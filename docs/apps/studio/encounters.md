@@ -24,7 +24,8 @@ Opening Squad selects the previous target or the first visible squad. Picking
 the same row again lets **Follow me** return to its BSP after flying away.
 On levels with several BSPs, the Squads list and Level tree show the BSP
 name and mark the current one. Level’s **Only this BSP** also filters the
-squads and areas in the tool. Use the World bar to change BSP.
+squads and areas in the tool. The status count follows the current BSP.
+Use the World bar to change BSP.
 
 Member numbers match the starts in the picture. The initial order links to
 its primary and secondary areas. Editing a shared order affects every squad
@@ -40,10 +41,10 @@ scripts or calls the event reader cannot understand.
  +---------------------------------------+  +-- Squad -----------------+
  | the picture                           |  | Name                     |
  |                                       |  | Who     character, team  |
- |                                       |  | Does    zone, order      |
- |                                       |  | Members 3   + rows       |
- +-- Squads -----------------------------+  | Member 2    its values   |
- | + delete go bind | views     [search] |  | More                     |
+ |                                       |  | Starts  3    + rows      |
+ |                                       |  | Member 2    its values   |
+ +-- Squads -----------------------------+  | Orders                   |
+ | + delete go bind | views     [search] |  | When they come           |
  | Name  Who  Weapon  Team  Members ...  |  | In a match  gold, red    |
  | Type here to add a squad              |  | [Ask Agent]              |
  +---------------------------------------+  +--------------------------+

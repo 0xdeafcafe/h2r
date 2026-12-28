@@ -6,7 +6,7 @@ use dear_imgui_rs::Ui;
 use crate::app::guide::{TOPICS, Topic};
 use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::Shown;
+use crate::ui::kit::card::{Shown, topic};
 use crate::ui::kit::start::{self, INSET};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -18,6 +18,12 @@ use crate::ui::kit::words;
 pub(super) const LEFT: f32 = size::LEFT.0;
 pub(super) const RIGHT: f32 = size::RIGHT.0;
 pub(super) const WIDE: f32 = 1000.0;
+
+/// Widths shared by desktop and browser Home.
+pub(super) fn columns(width: f32) -> (f32, f32) {
+    let right = if width >= WIDE { RIGHT } else { 0.0 };
+    ((width - LEFT - right).max(1.0), right)
+}
 
 /// Where the next thing of a column goes. Everything on the page is put
 /// down with it, one under another.
@@ -116,23 +122,41 @@ pub(super) fn steps_bar(ui: &Ui, pen: &mut Pen, done: [bool; 4]) -> Option<Press
     })
 }
 
-/// The cards of what can be made. `picture` is a level's, from the disc
-/// there is. The one pressed.
-pub(super) fn topics(ui: &Ui, pen: &mut Pen, mut picture: impl FnMut(&str) -> Option<Shown>) -> Option<&'static Topic> {
-    let ids = TOPICS.map(|topic| format!("home-topic-{}", topic.id));
-    let cards: Vec<start::Topic<'_>> = TOPICS
-        .iter()
-        .zip(&ids)
-        .map(|(topic, id)| start::Topic {
+/// Short captions fit beside the compact pictures. The guide and the
+/// card's tip have the longer descriptions.
+fn card_words(id: &str) -> (&str, &str) {
+    match id {
+        "level" => ("Level", "Bases and starts"),
+        "building" => ("Building", "Rooms and stairs"),
+        "sky" => ("Sky and fog", "Moon and mist"),
+        "model" => ("Models", "Parts and wear"),
+        "colour" => ("Colour", "Paint textures"),
+        "sound" => ("Sound", "Cut and mix"),
+        "voice" => ("Voice line", "Words and lips"),
+        "cinematic" => ("Cinematic", "Shots and people"),
+        "hud" => ("HUD", "Game overlay"),
+        "game-type" => ("Game type", "Rules and play"),
+        _ => (id, ""),
+    }
+}
+
+/// The cards of what can be made, with level pictures from the disc where
+/// available. The one pressed.
+pub(super) fn topics(ui: &Ui, pen: &mut Pen, large: bool, mut picture: impl FnMut(&str) -> Option<Shown>) -> Option<&'static Topic> {
+    let ids = TOPICS.each_ref().map(|topic| format!("home-topic-{}", topic.id));
+    let cards: Vec<_> = TOPICS.iter().zip(&ids).map(|(guide_topic, id)| {
+        let (name, about) = card_words(guide_topic.id);
+        let level = guide_topic.picture();
+        topic::Topic {
             id,
-            tip: Tip::new(topic.name, topic.line),
-            about: topic.about,
-            picture: if topic.picture().is_empty() { None } else { picture(topic.picture()) },
-            icon: guide::icon(topic.page),
+            tip: Tip::new(name, guide_topic.line),
+            about,
+            picture: (!level.is_empty()).then(|| picture(level)).flatten(),
+            icon: guide::icon(guide_topic.page),
             selected: false,
-        })
-        .collect();
-    pen.put(ui, |w| start::topics(ui, &cards, w)).map(|n| &TOPICS[n])
+        }
+    }).collect();
+    pen.put(ui, |w| topic::show(ui, &cards, w, large)).map(|n| &TOPICS[n])
 }
 
 /// The things worth knowing before there is a disc.

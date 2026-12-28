@@ -10,17 +10,19 @@ use self::pictures::{Destination, PackagePicture};
 use crate::app::Action;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Button;
-use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::card::{Card, PICTURE_ROW};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::across;
 use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-const CARD_W: f32 = 144.0;
+/// Leave room for the package bar, picture cards and the horizontal scroll bar.
+pub(super) const HEIGHT: f32 = size::PANE_TITLE + size::FOOT_TAB + size::PANE_TOOLS + PICTURE_ROW + size::ICON;
+const CARD_W: f32 = size::LEFT.0;
 const TEXTURES: &str = "maker-shelf/";
 const OPEN_PACKAGE: &str = "maker-shelf-package";
 
@@ -76,7 +78,7 @@ impl Shelf {
             return;
         };
         if pictures.is_empty() {
-            words::readout(ui, "No pictures in this package yet", None);
+            words::readout(ui, "Keep a picture to see it here.", None);
             return;
         }
 
@@ -121,7 +123,7 @@ enum Ask {
 fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
     let ui = cx.ui;
     let min = ui.cursor_screen_pos();
-    let max = [min[0] + CARD_W, min[1] + SMALL[1]];
+    let max = [min[0] + CARD_W, min[1] + PICTURE_ROW];
     let id = format!("maker-shelf-picture-{}", picture.index);
     let visible = ui.is_rect_visible_ex(min, max);
     if visible {
@@ -152,7 +154,7 @@ fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
         selected: false,
         off,
     };
-    let hit = card.small(ui, CARD_W, "");
+    let hit = card.row(ui, CARD_W);
     if let Some(_menu) = menu::context(ui, &id, &hit) {
         if MenuRow::new("maker-shelf-open", "Open")
             .icon(Icon::Open)

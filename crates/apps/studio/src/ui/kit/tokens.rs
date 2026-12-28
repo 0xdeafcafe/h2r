@@ -137,6 +137,10 @@ pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0
 /// The colours the Kit page's samples hold: a day's horizon from midnight
 /// to midnight, a fog as it goes away, a glow as it cools, and smoke.
 pub(crate) mod sample {
+    pub(crate) const ARMOUR: [f32; 3] = [0.0, 0.48, 0.8];
+    pub(crate) const LAMP: [f32; 3] = [6.0, 3.4, 1.2];
+    pub(crate) const DAY_TIMES: [[f32; 3]; 4] = [[0.01, 0.015, 0.04], [0.9, 0.32, 0.12], [0.25, 0.5, 1.0], [1.4, 0.35, 0.1]];
+    pub(crate) const SKY_HEIGHTS: [[f32; 3]; 3] = [[0.05, 0.12, 0.35], [0.2, 0.4, 0.75], [0.85, 0.6, 0.4]];
     pub(crate) const HORIZON: [[f32; 4]; 5] = [NIGHT, [0.8, 0.42, 0.24, 1.0], [0.35, 0.58, 0.9, 1.0], [0.85, 0.36, 0.18, 1.0], NIGHT];
     const NIGHT: [f32; 4] = [0.02, 0.03, 0.08, 1.0];
     pub(crate) const FOG: [[f32; 4]; 3] = [[0.4, 0.5, 0.6, 0.0], [0.4, 0.5, 0.6, 0.6], [0.7, 0.75, 0.8, 1.0]];
@@ -254,6 +258,9 @@ pub(crate) mod size {
     pub(crate) const FOOT_TAB: f32 = 24.0;
     /// Between two panes.
     pub(crate) const PANE_GAP: f32 = 4.0;
+    /// Bounds of a thumbnail strip and its cards.
+    pub(crate) const SCREEN_STRIP: [f32; 2] = [164.0, 224.0];
+    pub(crate) const SCREEN_THUMB: [f32; 2] = [96.0, 124.0];
     /// How wide a pane starts at the left and at the right, and what a drag
     /// keeps each between.
     pub(crate) const LEFT: (f32, [f32; 2]) = (240.0, [200.0, 480.0]);
@@ -300,13 +307,17 @@ pub(crate) mod size {
     draw_number!("size", dialog_footer, DIALOG_FOOT);
     pub(crate) const DIALOG_WIDTH: f32 = 480.0;
     draw_number!("size", modal_width, DIALOG_WIDTH);
+    pub(crate) const DIALOG_CREATION: f32 = 668.0;
+    draw_number!("size", dialog_creation, DIALOG_CREATION);
+    pub(crate) const DIALOG_REPORT: f32 = 560.0;
+    draw_number!("size", dialog_report, DIALOG_REPORT);
     pub(crate) const DIALOG_WIDE: f32 = 760.0;
     draw_number!("size", dialog_wide, DIALOG_WIDE);
     pub(crate) const DIALOG_PREVIEW: f32 = 280.0;
     draw_number!("size", dialog_preview, DIALOG_PREVIEW);
-    pub(crate) const DIALOG_ROW: f32 = 28.0;
+    pub(crate) const DIALOG_ROW: f32 = 22.0;
     draw_number!("size", dialog_row, DIALOG_ROW);
-    pub(crate) const DIALOG_CONTROL: f32 = 26.0;
+    pub(crate) const DIALOG_CONTROL: f32 = 22.0;
     draw_number!("size", dialog_control, DIALOG_CONTROL);
     pub(crate) const DIALOG_MIN_BUTTON: f32 = 88.0;
     draw_number!("size", dialog_min_button, DIALOG_MIN_BUTTON);

@@ -200,7 +200,7 @@ fn scaled_weapon_bitmap_keeps_its_anchor_and_each_authored_axis() {
 #[test]
 fn weapon_picture_is_added_to_an_empty_interface_for_both_hands() {
     use crate::h1hud::{Anchor, WEAPON_PICTURE_WIDGET, weapon::Interface};
-    use tags::defs::{self, Defs, Val};
+    use tags::defs::{self, Defs, Target, Val};
 
     let mut hud = Interface::new();
     hud.picture(TagId(7), TagId(8)).unwrap();
@@ -212,10 +212,12 @@ fn weapon_picture_is_added_to_an_empty_interface_for_both_hands() {
     let [primary, off_hand] = widgets.as_slice() else {
         panic!("expected one picture per hand");
     };
+    // A built reference holds no group until the map is written.
+    let to = |id| Val::Ref { group: 0, target: Target::Id(TagId(id)) };
     for (row, y) in [(primary, 30), (off_hand, 78)] {
         assert_eq!(row.get("name"), Some(&Val::text(WEAPON_PICTURE_WIDGET)));
-        assert_eq!(row.get("bitmap"), Some(&Val::tag(FourCC(*b"bitm"), TagId(7))));
-        assert_eq!(row.get("shader"), Some(&Val::tag(FourCC(*b"shad"), TagId(8))));
+        assert_eq!(row.get("bitmap"), Some(&to(7)));
+        assert_eq!(row.get("shader"), Some(&to(8)));
         assert_eq!(row.get("anchor"), Some(&Val::Enum(Anchor::TopRight as u32)));
         for mode in ["full", "half", "quarter"] {
             assert_eq!(row.get(&format!("sequence_{mode}")), Some(&Val::Int(0)));

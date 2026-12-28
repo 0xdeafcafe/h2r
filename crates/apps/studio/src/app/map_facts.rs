@@ -25,7 +25,6 @@ const GAME_TYPES: [(&str, &str, &str); 7] = [
 
 /// The most rooms one part of a level can have
 /// (`scene_extract::visibility::graph::MAX_CLUSTERS`).
-#[cfg(feature = "native")]
 const ROOMS: usize = 512;
 
 /// The header of a map file, and the game types of its edited scenario.
@@ -40,18 +39,17 @@ pub struct MapFacts {
     pub checksum: u32,
     pub kind: map::CacheType,
     pub game_types: Vec<&'static str>,
-    /// The solid faces of the BSP that has the most of its own. The pieces
-    /// built into it hold theirs apart.
-    pub solid: usize,
+    /// Solid faces by scenario BSP index. Built-in instances have separate limits.
+    solid: std::collections::HashMap<usize, usize>,
+    /// English objective strings in mission order. None means the list could not be read.
+    pub(crate) objectives: Option<Vec<String>>,
 }
 
 /// How near the open level is to what a game holds: each count and its most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LevelLimits {
-    /// The BSPs the level is cut into. The faces and the rooms are those of
-    /// the one that has the most.
-    pub parts: usize,
-    pub faces: [usize; 2],
+    /// Per-structure limits are absent until that structure has been read.
+    pub faces: Option<[usize; 2]>,
     /// `None` where the rooms are not read.
     pub rooms: Option<[usize; 2]>,
     /// The weapons and vehicles that come back: how many, the most here and
@@ -80,6 +78,47 @@ pub(crate) fn placed_now(session: &Session, scenario: &Scenario) -> Vec<Placed> 
     placed
 }
 
+/// The level's own list, not every string with a similar name in the map.
+/// scnr.txt declares the eight-byte objectives reference at 0x3b8.
+fn mission_objectives<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Option<Vec<String>> {
+    use tags::localization::{Language, Localization, Unic};
+    const OBJECTIVES: u32 = 0x3b8;
+    let location = map.scenario()?.location?;
+    if location.size < OBJECTIVES + 8 {
+        return None;
+    }
+    let bytes = map.read_file_range(location.file_offset().ok()? + u64::from(OBJECTIVES + 4), 4).ok()?;
+    let id = map::TagId(u32::from_le_bytes(bytes.try_into().ok()?));
+    if id == map::TagId::NULL {
+        return Some(Vec::new());
+    }
+    let list = Unic::read(map, id).ok()?;
+    let language = Language::English;
+    let strings = Localization::read(map).ok()?;
+    let entries = strings.entries_for(&list, language).ok()?;
+    let first = list.ranges[language as usize].start;
+    let mut objectives = Vec::new();
+    for i in 0..entries.len() {
+        let text = strings.table(language).text_at(usize::try_from(first).ok()? + i)?;
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !line.is_empty() {
+            objectives.push(line);
+        }
+    }
+    Some(objectives)
+}
+
+fn supported_games(kind: map::CacheType, markers: impl FnOnce() -> std::collections::HashSet<&'static str>) -> Vec<&'static str> {
+    if kind != map::CacheType::Multiplayer {
+        return Vec::new();
+    }
+    let kinds = markers();
+    GAME_TYPES.iter()
+        .filter(|(_, marker, _)| kinds.contains(marker))
+        .map(|(name, _, _)| *name)
+        .collect()
+}
+
 impl App {
     /// The open level's card: its package's when it has one, a store
     /// level's (a converted Halo 1 or Halo 3 level, `App::store_level_card`),
@@ -101,18 +140,16 @@ impl App {
     /// its edits change.
     pub fn map_facts(&self) -> Option<MapFacts> {
         let scenario = self.session.scenario()?;
-        let map = self.session.source()?.open().ok()?;
+        let mut map = self.session.source()?.open().ok()?;
+        let kind = map.header().cache_type;
+        let objectives = if kind == map::CacheType::Campaign { mission_objectives(&mut map) } else { None };
         let header = map.header();
-        let kinds: std::collections::HashSet<&'static str> =
-            placed_now(&self.session, scenario).iter().map(|p| p.marker.kind.name()).collect();
-        let game_types = GAME_TYPES
-            .iter()
-            .filter(|(_, kind, _)| kinds.contains(kind))
-            .map(|(name, _, _)| *name)
-            .collect();
+        let game_types = supported_games(kind, || {
+            placed_now(&self.session, scenario).iter().map(|p| p.marker.kind.name()).collect()
+        });
         let mut solid = std::collections::HashMap::<usize, usize>::new();
-        for s in self.session.collision().iter().flat_map(|c| &c.surfaces).filter(|s| s.instance.is_none()) {
-            *solid.entry(s.bsp).or_default() += 1;
+        for s in self.session.collision().iter().flat_map(|c| &c.surfaces) {
+            *solid.entry(s.bsp).or_default() += usize::from(s.instance.is_none());
         }
         Some(MapFacts {
             name: header.name.clone(),
@@ -121,7 +158,6 @@ impl App {
             checksum: header.checksum,
             kind: header.cache_type,
             game_types,
-            solid: solid.into_values().max().unwrap_or(0),
         })
     }
 
@@ -146,17 +182,9 @@ impl App {
     /// How near the open level is to its limits, from the `facts` held of it.
     pub(crate) fn level_limits(&mut self, facts: &MapFacts) -> LevelLimits {
         use map::limits::Limits;
-        #[cfg(feature = "native")]
-        let (parts, rooms) = {
-            let groups = self.bsp_groups();
-            (groups.len(), groups.iter().map(|g| g.clusters.len()).max().map(|n| [n, ROOMS]))
-        };
-        #[cfg(not(feature = "native"))]
-        let (parts, rooms) = (self.session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |b| b.len()), None);
         let items = self.session.scenario().map_or(0, |s| s.block(scenario_edit::BlockKind::NetgameEquipment).len());
         LevelLimits {
-            parts,
-            faces: [facts.solid, geometry_edit::collision_build::Limits::STRUCTURE.surfaces],
+            faces: structure.and_then(|(index, _)| facts.solid_faces(index)).map(|n| [n, geometry_edit::collision_build::Limits::STRUCTURE.surfaces]),
             rooms,
             items: [items, Limits::ENGINE.netgame_equipment, Limits::RETAIL.netgame_equipment],
         }
@@ -172,14 +200,27 @@ impl App {
 pub struct LevelCounts {
     pub bsps: usize,
     pub faces: usize,
-    /// Width, depth and height of every BSP's bounds, world units.
+    /// Width, depth and height of the reported geometry, in world units.
     pub size: Option<[f32; 3]>,
     pub scripts: Option<usize>,
     pub cinematics: Option<usize>,
 }
 
-#[cfg(feature = "native")]
 impl App {
+    /// With several structures, never report the first one's numbers while
+    /// the editor is still finding the current one. Groups are keyed by tag.
+    fn inspected_structure(&mut self) -> Option<(u16, map::TagId)> {
+        let bsps = self.scenario_bsps();
+        let bsp = match bsps.as_slice() {
+            [only] => only,
+            many => {
+                let current = self.bsp_now()?;
+                many.iter().find(|b| b.index == current)?
+            }
+        };
+        Some((bsp.index, bsp.tag))
+    }
+
     /// The BSP and face counts alone: cheap enough for the card's summary.
     pub fn level_outline(&mut self) -> LevelCounts {
         let groups = self.bsp_groups();
@@ -190,10 +231,18 @@ impl App {
     /// triangles, the scripts and the cutscenes, so it is for the open
     /// details, not every frame of the card.
     pub fn level_counts(&mut self) -> LevelCounts {
+        #[cfg(feature = "native")]
         self.sync_cinematics();
-        let mut counts = self.level_outline();
+        #[cfg(not(feature = "native"))]
+        if self.has_executable() {
+            self.sync_cinematics();
+        }
+        let tag = self.inspected_structure().map(|(_, tag)| tag);
+        let groups = self.bsp_groups();
+        let group = groups.iter().find(|g| Some(g.tag) == tag);
+        let mut counts = LevelCounts { bsps: usize::from(group.is_some()), faces: group.map_or(0, |g| g.faces()), ..LevelCounts::default() };
         let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
-        for geom in self.areas.geoms(&self.session).iter().filter(|g| !g.is_empty()) {
+        for geom in self.areas.geoms(&self.session).iter().filter(|g| !g.is_empty() && Some(g.target.tag) == tag) {
             bounds.add(geom.min);
             bounds.add(geom.max);
         }
@@ -201,26 +250,6 @@ impl App {
         counts.scripts = self.scripts_counted();
         counts.cinematics = self.cinematics_counted();
         counts
-    }
-}
-
-/// The browser's: what the level it opened says.
-#[cfg(not(feature = "native"))]
-impl App {
-    pub fn level_counts(&mut self) -> LevelCounts {
-        // Without the game's own file they do not read, and the Scripts page
-        // says so.
-        if self.has_executable() {
-            self.sync_cinematics();
-        }
-        let (world, _) = self.session.world();
-        let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
-        for corner in world.iter().flat_map(|t| t.p) {
-            bounds.add(corner);
-        }
-        let bsps = self.session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |b| b.len());
-        let size = (!bounds.is_empty()).then(|| std::array::from_fn(|i| bounds.max[i] - bounds.min[i]));
-        LevelCounts { bsps, faces: world.len(), size, scripts: self.scripts_counted(), cinematics: self.cinematics_counted() }
     }
 }
 
@@ -265,6 +294,10 @@ impl LevelCounts {
 }
 
 impl MapFacts {
+    fn solid_faces(&self, index: u16) -> Option<usize> {
+        self.solid.get(&usize::from(index)).copied()
+    }
+
     pub(crate) fn multiplayer(&self) -> bool {
         self.kind == map::CacheType::Multiplayer
     }
@@ -306,6 +339,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn campaign_starts_are_not_multiplayer_support() {
+        let starts = || std::collections::HashSet::from(["spawn"]);
+        assert!(supported_games(map::CacheType::Campaign, starts).is_empty());
+        assert_eq!(supported_games(map::CacheType::Multiplayer, starts), ["Slayer", "Juggernaut"]);
+    }
+
+    #[test]
     fn counts_say_one_many_or_not_read() {
         assert_eq!(count_words(Some(1), "script"), "1 script");
         assert_eq!(count_words(Some(0), "script"), "0 scripts");
@@ -322,6 +362,23 @@ mod tests {
     }
 
     #[test]
+    fn only_the_chosen_structure_contributes_solid_faces() {
+        let facts = MapFacts {
+            name: String::new(),
+            scenario_path: String::new(),
+            size: 0,
+            checksum: 0,
+            kind: map::CacheType::Campaign,
+            game_types: Vec::new(),
+            solid: [(0, 174), (1, 21)].into(),
+            objectives: None,
+        };
+        assert_eq!(facts.solid_faces(0), Some(174));
+        assert_eq!(facts.solid_faces(1), Some(21));
+        assert_eq!(facts.solid_faces(2), None);
+    }
+
+    #[test]
     fn sizes_round_to_whole_units_and_say_why_they_are_missing() {
         let mut c = LevelCounts { size: Some([320.4, 210.0, 44.6]), ..LevelCounts::default() };
         assert_eq!(c.size_words(), "320 x 210 x 45");
@@ -335,7 +392,8 @@ mod tests {
             checksum: 0xbeef,
             kind: map::CacheType::Multiplayer,
             game_types: vec!["Slayer", "Juggernaut"],
-            solid: 0,
+            solid: Default::default(),
+            objectives: None,
         };
         let plays: Vec<&str> = facts.plays().filter(|p| p.1).map(|p| p.0).collect();
         assert_eq!((facts.plays().count(), plays), (GAME_TYPES.len(), vec!["Slayer", "Juggernaut"]));

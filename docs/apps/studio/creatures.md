@@ -30,7 +30,7 @@ every number is one the game's own flock step reads.
  |        :      ~ ~    (o):            |  | Come from, Go to          |
  |        +- - - - - - - - +            |  | What they do              |
  +--------------------------------------+  | In the game               |
- | Behaviour graph                      |  +---------------------------+
+ | What they do                         |  +---------------------------+
  +--------------------------------------+
 ```
 
@@ -112,7 +112,8 @@ status bar: no place to come from, an end no rule makes for, an area that is
 gone. With no flock picked the pane has what the next one is.
 
 Choose a flock in **Level → Flocks** to take the Creature tool.
-The left Flocks pane lists the level's flocks with a search. Pick one to
+**Level** stays in front. The **Flocks** tab beside it searches the list.
+The count in the status bar follows the current BSP. Pick a flock to
 see its numbered entries and exits. The right pane keeps the population
 and the selected rule's values together. The maximum controls the population.
 The stored minimum has no confirmed effect. F2 edits the

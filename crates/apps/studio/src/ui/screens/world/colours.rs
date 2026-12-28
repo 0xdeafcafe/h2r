@@ -304,15 +304,17 @@ mod tests {
         app.level_textures().unwrap();
         h.step(&mut app, &Step::Wait(4)).unwrap();
         assert_eq!(panes(&app)[1].words, "Recolour");
-        let wheel = "pane-world-colours-change>##colour-many-wheel";
+        let wheel = |h: &crate::headless::Headless| {
+            h.scene.items.iter().any(|item| item.window.contains("pane-world-colours-change") && item.label == "##colour-many-wheel")
+        };
         let ready = "pane-world-colours-change>###colour-many-ready";
         h.step(&mut app, &Step::Click(ready.into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
-        assert!(h.scene.find(wheel).is_err());
+        assert!(!wheel(&h));
         let fold = "pane-world-colours-change>###colour-many-wheel-fold";
         h.step(&mut app, &Step::Click(fold.into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
-        assert!(h.scene.find(wheel).is_ok());
+        assert!(wheel(&h));
         many::close();
     }
 

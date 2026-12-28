@@ -33,8 +33,8 @@ and the panes at the foot and `RAISED` for controls.
 
 | Size | Value |
 |---|---|
-| Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head and dialog title SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
-| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
+| Type | Inter Regular 11 for captions and badges, 12 for body text. Inter SemiBold 12 for strong text and pane titles, 16 for page titles. Selawik Semilight 28 for the large title. JetBrains Mono 12 for code, with a 16 pt line in the terminal. See [the kit](component-kit.md#type) |
+| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 12 for body text. `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`). Bar ends have 12 pt of padding |
 | Radius | Use the [corner roles](#corner-roles) in `theme.rs` |
 | Heads | Pages and panels have a 56 pt head and a 12 pt left inset |
@@ -69,7 +69,7 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 | `paint_face` | the one surface painter of every custom control: `Face::Bare`, `Raised`, `Primary` or `Well` in its `Press` state |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
-| `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts. A row's label keeps its words before its note: the note shows only after the whole label, and a label or note that does not fit is the row's tooltip |
+| `tree_node`, `tree_row`, `fold`, `fold_count` | [List columns](component-kit.md#list-columns) keep a square for the arrow and centre each glyph. Counts and values sit flush right. The tooltip keeps the full label and detail |
 | `group_header` | Medium `DIM` text, then a 1 pt `RULE` to the right edge |
 | `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
 | `kv`, `kv_link`, `key_hint` | label and value rows; key caps |

@@ -42,11 +42,11 @@ const FILES: &str = "files";
 const DETAILS: &str = "details";
 const LEFT_OUT: &str = "left-out";
 /// Two rows of cards, under their tools.
-const LEVELS_H: f32 = 238.0;
+const LEVELS_H: f32 = size::PANE_TITLE + size::PANE_TOOLS + crate::ui::kit::things::Grid::two_rows() + size::FOOT_TAB;
 /// Under this wide the window has no room for a column at the right: what
 /// is there stands under the list, beside its levels.
 const NARROW: f32 = 900.0;
-const TAKE_OFF: &str = "Take it off the list###games-take-off-ask";
+const TAKE_OFF: &str = "Remove from list###games-take-off-ask";
 const START: &str = "Start a level###games-start-ask";
 const DELETE: &str = "Delete converted levels###games-delete-ask";
 
@@ -190,6 +190,8 @@ pub(in crate::ui) struct Games {
     on: Option<usize>,
     /// The arrows go through its levels, not through the list.
     in_levels: bool,
+    /// When the list has no room for Size, Details carries it.
+    size_in_list: bool,
     /// Bring the one picked into the list's sight.
     go: bool,
     levels: levels::Levels,
@@ -227,6 +229,9 @@ impl Games {
         self.rows = app.games_rows();
         let (show, words) = (app.imports.show, app.imports.query.trim());
         self.shown = (0..self.rows.len()).filter(|n| self.rows[*n].shows(show) && self.rows[*n].fits(words)).collect();
+        if self.bare() {
+            self.shown.clear();
+        }
         let picked = app.games_picked(&self.rows).and_then(|p| self.rows.iter().position(|r| r.id == p.id));
         // With what is picked not in the list, the first that is.
         self.on = picked.filter(|n| self.shown.contains(n)).or(self.shown.first().copied());
@@ -277,6 +282,9 @@ impl Games {
         if pressed(ui, K::L) {
             return Some(Ask::Show(LOG));
         }
+        if part.is_empty() && pressed(ui, K::Escape) && !cx.app.imports.query.is_empty() && !self.in_levels {
+            return Some(Ask::Everything);
+        }
         let row = self.picked()?.clone();
         let id = || row.id.clone();
         if part == LEVELS || (self.in_levels && part.is_empty()) {
@@ -303,7 +311,7 @@ impl Games {
             }
         } else if part.is_empty() {
             let at = self.shown.iter().position(|n| Some(*n) == self.on);
-            let page = (cx.room[1] / crate::ui::kit::things::THING) as usize;
+            let page = (cx.room[1] / size::row()) as usize;
             if let Some(to) = interact::list_step(ui, at, self.shown.len(), page) {
                 self.go = true;
                 return Some(Ask::Pick(self.rows[self.shown[to]].id.clone()));
@@ -315,9 +323,6 @@ impl Games {
             }
             if pressed(ui, K::Enter) {
                 return row.next().map(|next| Ask::Do(id(), next));
-            }
-            if pressed(ui, K::Escape) && !cx.app.imports.query.is_empty() {
-                return Some(Ask::Everything);
             }
         }
         if pressed(ui, K::U) && matches!(row.next(), Some(Next::Convert | Next::Update)) {
@@ -629,8 +634,8 @@ impl Games {
         let Some(asked) = &mut self.asked else { return };
         let mut answer = None;
         crate::ui::kit::dialog::Dialog::new(TAKE_OFF).show(ui, &mut true, |d| {
-            d.body(|| d.ask(&format!("Take {} off the list?", asked.name), "Its disc, converted levels and your packages stay. Add it again to have it back."));
-            answer = d.action("games-take-off", "Take it off", false, None);
+            d.body(|| d.ask(&format!("Remove {} from the list?", asked.name), "Its disc, converted levels and your packages stay. Add it again to have it back."));
+            answer = d.action("games-take-off", "Remove", false, None);
             answer.is_some()
         });
         let Some(yes) = answer else { return };
@@ -677,6 +682,11 @@ impl Screen for Games {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        // Without any games there is one invitation to add a disc. The
+        // Levels and Details panes would each ask for a game that isn't there.
+        if self.frame.is_some() && self.bare() {
+            return Vec::new();
+        }
         let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(self.half.unwrap_or(LEVELS_H));
         let side = |id, words, icon| match self.half {
             Some(_) => foot(id, words, icon),
@@ -741,8 +751,7 @@ impl Screen for Games {
         let needs = self.rows.iter().filter(|r| r.needs()).count();
         let mut cells = Vec::new();
         if needs > 0 {
-            let words = if needs == 1 { "1 needs you".to_owned() } else { format!("{needs} need you") };
-            cells.push(Cell { id: "needs", words, does: "Goes to the next one that needs you", acts: true });
+            cells.push(Cell { id: "needs", words: "Next issue".into(), does: "Goes to the next game that needs attention", acts: true });
         }
         if games > 0 {
             let words = format!("{}, {}", plural(games, "game", "games"), plural(levels, "level", "levels"));

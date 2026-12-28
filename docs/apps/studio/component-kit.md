@@ -40,7 +40,7 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Options bar, pane tools | 28 |
 | Pane title, pane tabs, search, status bar | 24 |
 | Section bar, menu row, table head | 24 |
-| Row of a list, tree or table | 20, indent 16 a level |
+| Row of a list, tree or table | 20, indent 16 a level. Home links and recent work, Games, History entries and dialog choices use 22 |
 | Form row | 26, with a 20 high field. The whole row lights up under the pointer, and a field has no line until it is pointed at |
 | Field, combo, button | 20 |
 | Dialog button | 26 high, 88 wide or more |
@@ -71,7 +71,16 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Title | 28, 36 light | Start only |
 | Code | 12, 18 JetBrains Mono | Scripts, bytes, console |
 
-Text is Selawik. Its "…" has one dot, so U+2026 comes from Inter.
+Inter Regular and SemiBold cover small text and headings. Selawik
+supplies the line metrics, fallback glyphs and the Semilight title.
+`theme.rs` sets each face's em size separately from the line height.
+
+`theme/typography.rs` uses the framebuffer scale for glyph density.
+Advances stay fractional. Studio aligns each glyph to device pixels
+after layout, so the linear sampler reads the centre of each texel.
+The font coverage follows the frame's appearance and target format.
+Switching appearance refreshes the glyphs in each window's atlas while
+keeping the font IDs and row heights.
 
 ## Colour
 
@@ -87,10 +96,10 @@ in local storage. System uses dark if the host reports no preference.
 |---|---|---|
 | Window, pane, document, popup | `2d2d30 252526 1e1e1e 1b1b1c` | `efeff2 f8f8fa ffffff fdfdfe` |
 | Field, its outline, decorative rule | `333337 434346 3f3f46` | `ffffff 787984 c9cad1` |
-| Text, label, quiet, off | `f1f1f1 d0d0d0 a0a0a0 7a7a7a` | `101014 303038 535660 62636b` |
+| Text, label, quiet, off | `f1f1f1 d0d0d0 a0a0a0 7a7a7a` | `0b0c0e 1c1e22 41444a 62636b` |
 | Active tool, focused pane and primary button | `007acc` | `007acc` |
 | Selected, selected elsewhere | `2a76c9 3f3f45` | `006cba cddff1` |
-| Focus and links, value fill | `55aaff 1f4a6b` | `005596 c9e5fa` |
+| Focus and links, value fill | `55aaff 1f4a6b` | `0048b8 c9e5fa` |
 | Changed, warning, good, bad | `4ea6ea e8c15a 7cc36e e8685c` | `005995 795300 206329 a32920` |
 | Playing, nothing open | `c45000 66206f` | `aa4200 66206f` |
 | Form rails | `3f7fb5 5c9a50 b98a3a 8a6fc0` | `236595 397030 83580c 674398` |
@@ -183,9 +192,9 @@ separate hover, press, focus or disabled face.
 |---|---|---|---|---|
 | `*` `body` `.app` | Bounds and ground | Border box, 1440 × 900, window, text, clipped | Viewport work area, same colours, adapts to size | `../shell/chrome.rs:60` |
 | `.a` `.r` `.c` `.sp` `.g4` `.g8` | Flow | Absolute, centred row, column, spare space, 4 and 8 gaps | Screen coordinates, same line, cursor advance, available width, 4 and 8 | `tokens.rs:236` |
-| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Selawik Semibold, 11 on 14, fit to measured width | `touch.rs:279` |
-| `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Round the origin, not individual glyph advances | `../../theme.rs:2690` |
-| `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Selawik Semibold 16, Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
+| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Inter SemiBold, 11 on 14, fit to measured width | `touch.rs:279` |
+| `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Snap glyph positions to device pixels after adding fractional advances | `../../theme/typography.rs` |
+| `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Inter SemiBold 16, Selawik Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
 | `.title` `.lights` | Height, padding, window controls | 28, left 12 right 4, gap 8, 12 circles 8 apart, dim, 37373b to 323236 | 28, host reserves its control area, 8 before the mark elsewhere, 4 at right, dim, same ramp | `../shell/chrome.rs:84` |
 | `.menu` | Bar, headings | 24, 4 inset, 323236 to 2f2f33, 20 high words with 8 each side and .01 em tracking | 24, 4, same ramp, 20, 8, .12 per letter | `menu.rs:528` |
 | `.menu.alt` `.menu .o` | Underline and open heading | Underline offset 2 with Alt, popup and 1 line | Alt or Option and keyboard navigation reveal marked letters. Open face 1b1b1c with 3f3f46 rule | `menu.rs:528` |
@@ -255,9 +264,9 @@ bar can open the same rows from its **Preview settings** button.
 | `.lv` `.lv.a1` `.lv.a2` `.lv.a3` `.lv.a4` | Nesting | 4 outer margin, 3 rail and 5 inset. 3f7fb5, 5c9a50, b98a3a, 8a6fc0 | 8 per level, rail 3, four colours. Inner rail differs from its parent | `form.rs:307`, `tokens.rs:45` |
 | `.crumb` | Navigation | Gap 2, words padded 4 | Clickable words with 12 separator space. Middle folds into a 32 menu at narrow widths | `form.rs:453`, `form.rs:508` |
 | `.list` | Nested list | 2b2b2f, 1 field line | 1 frame, 20 pt rows in the picker or side, 5 × 12 grip | `list.rs`, `list/title.rs` |
-| `.rw` `.rw .ar` `.rw .n` | Row | 20, 4 gap, 16 arrow, right inset 8, note dim and flush right | Full width, 16 indent, arrow in 20, 8 right, trailing action gets its own target | `row.rs:208` |
+| `.rw` `.rw .ar` `.rw .n` | Row | 20, 4 gap, 16 arrow, 16 icon | [List columns](#list-columns) keep the value flush right and the action in its own square | `row/grid.rs`, `row.rs` |
 | `.rw.h` `.rw.i` `.rw.o` `.rw.x` | States | 2f2f33 hover, idle 3f3f46, selected 2a76c9, white and e6f1fd, off text with 45% art | Same, press uses selected ink. Disabled rows suppress hover and focus. Read-only data can remain selectable | `row.rs:13`, `row.rs:46` |
-| `.rw.hd` `.hdr` | Small heading | 20 dim, 8 sides. Window and 1 line for hd | Group label 20, x + 8. Sortable column headings use the taller table head | `row.rs:322` |
+| `.rw.hd` `.hdr` | Small heading | 20 dim, 8 sides. Window and 1 line for hd | Group label 20 in the name column. Sortable column headings use the taller table head | `row.rs:322` |
 | `.tb` `.tb th` | Table and heading | Collapsed, full width, 24, sides 8, regular label, window, 1 line right and below except outer right | Full width, 24, 8, same ink and rules. Sort indicator 12. Hover and press use row colours | `row.rs:384` |
 | `.tb td` `.tb .R` | Data | 20, 8 sides, 1 right 2e2e31, last cell ellipsis and no rule. R aligns right | 20, 8, shared 1 internal rule. Values fit then align right. Right-aligned values are dim at rest and white when selected | `row.rs:425`, `row.rs:474` |
 | `.tb tr.o` `.tb tr.i` | Selection | Blue with white, idle grey | Whole row 2a76c9 and white, idle 3f3f46. Editable grids retain a separate active cell | `row.rs:22`, `grid.rs:809` |
@@ -421,6 +430,25 @@ field's keys and the few the window still answers. The shell offers the rows
 browser runs (`ui/browser.rs`); a menu that is open shows its own keys, so there
 is no card over it.
 
+## List columns
+
+`ui/kit/row/grid.rs` sets the columns for lists and trees. Start the list at
+the same edge as its search and toolbar. Use `Rows::scroll` with `rooted()`
+for a single fixed root and `actions()` if any row has an action, including
+one outside the visible range.
+
+| Column | Position |
+|---|---|
+| Arrow | A 16 pt square at each depth, blank on a leaf. A child's arrow sits under its parent's icon |
+| Icon | Centred in a 16 pt square, kept even when empty. A flat list or fixed root starts here |
+| Name | Starts 4 pt after the icon and shortens first |
+| Value | One line, flush right at every depth. If a recognisable name and the whole value cannot fit, the tooltip holds the value |
+| Action | The list keeps the same space on every row. The eye appears on hover or keyboard focus and stays crossed out while hidden |
+
+One gap separates the last column from the space held for the scrollbar,
+even when the list is short. `ui/kit/audit.rs` compares the columns of the
+painted rows, allowing for the depth of the arrow, icon and name.
+
 ## Tooltips
 
 | Line | Holds |
@@ -430,7 +458,7 @@ is no card over it.
 | 3 | Its shortcut, its limits and unit, or why it is off |
 
 A tag reference's tooltip adds a picture and the full path. A list row cut
-short shows its whole name. `tips::last` adds context to the last item,
+short shows its whole name and value. `tips::last` adds context to the last item,
 including a marker over the 3D picture.
 
 The words say what the thing does and its unit or range, and never repeat its
@@ -529,19 +557,20 @@ and shows while Option is held. An empty state's button takes one through
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
-| Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
+| Card of a set (`Card::member`): a card with a box at its right that shows membership | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
 | Card of hardware (`Card::drawn`): the same, with a [device's picture](#devices) in the place of its icon | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
-| One of a list of things (`things::Thing`): an icon, a name over where it is, what it has, a dot with its state, its size and the one thing it needs next. 36 high. `Columns::of` gives every row the same columns; in a narrow list what it has and its size go under the name | Picks it; the words at the end do that | | Return does what it needs next |
+| Game (`things::Thing`) | Picks it. The action at the right runs its next step | The tooltip holds the path and any details that do not fit beside the name and state | Return runs the next step |
 | The heads of those columns (`things::heads`), and a group's name with a note (`things::group`) | | | |
 | How something stands (`things::Dot`): good, busy, waits, care, bad or off. The words beside it say the same | | | |
 | Banner (`things::Banner`): what is going on or went wrong, how far, a line about it, a note and its buttons | The buttons do it | | Tab |
 | Level card (`things::Level`): its picture, its name and its state. `things::Grid` says how many stand side by side, by the longest name, so that a name is not cut while there is room | Picks it | | Return |
-| Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
+| Link row (`start::Link`) with an icon and its keys on the right | Runs it | | Return |
 | Section line of a page (`start::section`, `section_note`, `section_link`): a title on a band, with a note, a link or tools at the right | The link does it | | Tab |
 | What waits for an answer (`start::Want`): an icon, its words, a note, its button and a second, quieter one | The button does it | | Tab |
 | Under way (`start::Running`): its words, how far, a bar, and a cross when it can be stopped | Shows it; the cross stops it | | Tab |
-| Something that was open (`start::Was`): a small picture or an icon, its name and kind, what was changed, its package and when | Picks it | | Return, Up and Down |
+| Getting started card (`card::topic`): a picture with one name line and one caption line. A photo and an illustration occupy the same space | Opens its guide | | Return |
+| Recent work (`start::Was`) with a thumbnail, name and time. Wider rows add the package and what changed | Picks it | The tooltip includes the kind and full details | Return, Up and Down |
 | A step (`start::step_open`): its number or a tick, its words, and what it asks for under them | | | |
 | What is new (`start::news`): its name, a line, one link and a dot until it was looked at | The link does it | | Tab |
 | Words that tell how (`prose::say`, `head`, `step`, `notes`, `names`): a paragraph with names in bold and keys in caps, a heading, a numbered step, notes in a box, names with what they are | | | |
@@ -550,7 +579,7 @@ and shows while Option is held. An empty state's button takes one through
 | Something to make (`prose::make_cards`): a picture, its name and a line, **Read** and **Try it** | Picks it; the links open its page and its editor | | Tab |
 | What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
 | The splash (`splash::Splash`, 620 by 330) | | | |
-| Something that was done (`moment::Moment`): its picture with a badge of its kind, a sentence over at most two lines, who and when, and a dot when it waits or is not saved. 62 high. `head` is its day, `sitting` its hours, `point` a save point with a gold diamond ([History](design/history.md)) | Picks it; a right press has what can be done with it | | Return, Up and Down |
+| [History](design/history.md) entry (`moment::Moment`) with a thumbnail or icon, a sentence, who and when. A dot marks work waiting or unsaved and a gold diamond marks a save point | Picks it | Right click opens its actions | Return, Up and Down |
 | Before and after (`compare::Compare`): a picture with a line across it, side by side, or one after the other. `Sight` keeps the line and the zoom, `Ghost` is the box of a thing that moved | Changes the one that is up, with reduced motion | The line; near, the picture | Left and Right the line; `+`, `-` and `0` the zoom |
 | Two waves on one scale (`compare::waves::waves`), each with **Play** | Plays from there | | Return |
 | A text before and after (`compare::text::lines`), in two columns or one | A fold opens its lines | | Return |
@@ -1172,12 +1201,12 @@ Dialog::new("Rename###rename").lead("Rename *Cairn*.").show(ui, &mut open, |d| {
 
 | Part | Layout and behaviour |
 |---|---|
-| Frame | Centred, 480 pt wide or 760 with `.preview()`. The work area leaves 16 pt clear on each side. The square edge is 1 pt with a soft shadow. |
+| Frame | Centred, 480 pt wide by default, 560 with `.report()`, 668 with `.creation()` and 760 with `.preview()`. The work area leaves 16 pt clear on each side. The square edge is 1 pt with a soft shadow. |
 | Head | 32 pt high, 13 pt semibold title, Close at the right. The title, lead, body and footer note share a 16 pt inset. Stars in the lead mark a name in semibold. |
-| Body | `body` scrolls between the fixed bands. Use `search`, `list` and `pick` together. The frame adds 4 pt to the rows, each 28 pt up to 252 pt of content. `editable_list` keeps the `new_row` name and any refusal together in the first row. `well` holds custom rows. |
-| Form | `form` right-aligns the labels in 112 pt, with 12 pt before the values. `input` puts a refusal under the field. `ask` adds a warning icon. `preview` places the selection and its detail side by side. `split_preview` adds a draggable divider for interactive previews. `panel` gives Saved entries and Keep the package in Git room for their tools and scrolling views. |
+| Body | `body` scrolls between the fixed bands. Use `search`, `list` and `pick` together. The frame adds 4 pt to the rows, each 22 pt up to 252 pt of content. `editable_list` keeps the `new_row` name and any refusal together in the first row. `well` holds custom rows. |
+| Form | `form` uses `form::dialog_row` for right-aligned labels in 112 pt, a 12 pt gap and full-width 22 pt fields. `dialog::Choice` opens up to eight choices in place and longer lists in a grouped, searchable picker. `input` shows a refusal after leaving the field or trying to submit. `ask` adds a warning icon. `preview` places the selection and its detail side by side. `split_preview` adds a draggable divider for interactive previews. `panel` gives Saved entries and Keep the package in Git room for their tools and scrolling views. |
 | Work | `working` estimates time left from completed steps and otherwise shows elapsed time. `progress` accepts a job’s own status line. `background` lets the user dismiss a job while it runs. Only **Stop** interrupts it. |
-| Foot | A rule above a 48 pt band. `note` at the left, then a group at the right with the main action first, other actions and **Cancel** last. `action`, `actions` and `buttons` use the same layout. A destructive button has a red outline. An unavailable button explains why in its tip. |
+| Foot | A rule above a 48 pt band. `note` at the left, then a group at the right with the main action first, other actions and **Cancel** last. `action`, `actions` and `buttons` use the same layout. A destructive button has a red outline. An unavailable main action shows its reason beside the button and in its tip. |
 
 The first input or search takes focus. Arrows move the selection while
 the search keeps the caret. Return runs the enabled main action unless a

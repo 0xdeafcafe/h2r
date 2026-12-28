@@ -227,7 +227,7 @@ A face is explained by Studio from the level it has open, not by the game.
 `triangle` of the drawn structure, and the open level's `sbsp` holds the
 same mesh. So the Face lens has a Draft, works with no game, and the same
 analysis runs over a whole level as a check. The **Draft geometry** heading
-marks the source. In **Pick details**, a pixel links to its surface. Other hits open their
+marks the source. In **Pick details**, a pixel's surface row opens the Face lens in the same pane. Other hits open their
 own details and object hits open [Running game](design/running-game.md).
 The pane groups vertices and neighbours separately and lists findings only
 when it detects a seam. A neighbouring edge opens its face. Its tooltip

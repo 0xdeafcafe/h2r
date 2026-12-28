@@ -168,6 +168,9 @@ pub struct BringOpen {
     pub text: String,
     /// Known source levels when opened from a converted search result.
     pub(crate) donors: Vec<String>,
+    /// The destination of this copy only. An unopened form uses the working package.
+    pub(crate) package: Option<String>,
+    pub(crate) destination: crate::app::new_asset::PackageDraft,
     /// The closure counted by **Count**: the preview, or why it cannot be.
     pub preview: Option<Result<Preview, String>>,
 }
@@ -179,6 +182,8 @@ impl BringOpen {
             copy,
             text,
             donors: Vec::new(),
+            package: None,
+            destination: Default::default(),
             preview: None,
         }
     }
@@ -330,7 +335,7 @@ impl App {
     /// the open level.
     pub fn bring_count(&mut self) {
         let Some(open) = self.patch_state.bring.clone() else { return };
-        let pkg = self.patch_package(None);
+        let pkg = self.patch_package(open.package.as_deref());
         let result = (|| {
             let key = parse_key(&open.tag)?;
             let maps = self.bring_default_maps()?;

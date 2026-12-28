@@ -33,9 +33,10 @@ Use `button::action_off` for a disabled command with a reason.
 | `kit::pane::window::beside` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `kit::pane::window::fixed` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
 | `kit::dialog::Dialog` | A [modal](component-kit.md#dialog-commands) with a fixed head and foot, scrolling body and shared keys | pickers, questions, forms, progress and previews |
-| `form::layout::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](design-standards.md#data-views)) | Exposure, Play setup |
+| `form::layout::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](design-standards.md#data-views)) | Exposure |
+| `form::dialog_row` | Right-align labels and fill the remaining width with a 22 pt field | New, Play setup, Lightmaps |
 | `bar::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
-| `row::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
+| `row::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Physics, Forge |
 | `row::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `row::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `pane::section_card::card` and `card_filling` | Hold one group of controls that belong together on a panel ([Cards](design-standards.md#cards)) | Pose |

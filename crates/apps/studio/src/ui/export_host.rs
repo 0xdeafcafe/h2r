@@ -57,7 +57,7 @@ impl ExportUi {
         }
         let mut shown = true;
         let mut working = false;
-        Dialog::new(POPUP).preview().show(ui, &mut shown, |d| {
+        Dialog::new(POPUP).report().show(ui, &mut shown, |d| {
             let previous = app.xbox.this_game;
             let off = d.body_named("##xbox-rows", || self.body(ui, d, app, gpu, pictures));
             let this = app.xbox.this_game;
@@ -74,7 +74,7 @@ impl ExportUi {
             }
             self.refused = blocked;
             let save = Button::new("xbox-export-ok", "Choose where to save…", "Choose the destination of the map copy")
-                .off(off.as_deref().or((!dialogs).then_some("Choose a destination in the desktop app")));
+                .off(off.as_deref().or((!dialogs).then_some("Open the desktop app to choose a folder")));
             let cancel = Button::new("xbox-export-cancel", "Cancel", "Close without writing a file");
             let show = Button::new("xbox-problems", "Show in Problems", "List the checks in Problems and watch for changes");
             let mut buttons = Vec::new();

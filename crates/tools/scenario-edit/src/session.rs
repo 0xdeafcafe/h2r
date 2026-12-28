@@ -32,6 +32,8 @@ mod multi;
 mod names;
 mod nav;
 mod plants;
+mod opening;
+pub use opening::OpeningPoses;
 mod props;
 mod read;
 mod slide;
@@ -44,7 +46,7 @@ pub use multi::FieldEdit;
 pub use props::{CARRIED, GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
 pub use read::{
-    ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
+    MapDetail, ReadDetails, ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
 };
 pub use volume_edit::NEW_VOLUME_SIZE;
 
@@ -88,15 +90,18 @@ struct Doc {
     saved_flocks: Vec<content::creatures_doc::Flock>,
     /// The newest step at the last save ([`Session::unsaved_steps`]).
     saved_step: Option<u64>,
-    world: Vec<Tri>,
+    world: Arc<Vec<Tri>>,
+    max_clusters: Option<usize>,
+    opening_point: Option<usize>,
     /// How many BSP sections failed to load.
     world_failed: usize,
+    picker_geometry: Option<geometry::LitWorld>,
     /// The water the map came with, or why it did not read
     /// ([`crate::water`]).
     water: std::result::Result<crate::water::LevelWater, String>,
     /// The structure BSPs' collision surfaces, classified against the
     /// drawn triangles ([`crate::collision_view`]).
-    collision: crate::collision_view::LevelCollision,
+    collision: Option<crate::collision_view::LevelCollision>,
     /// The placed object tags' collision, read once per tag when the map
     /// opens or a placement first places it ([`crate::object_collision`]).
     objects: crate::object_collision::ObjectCollisions,
@@ -401,6 +406,8 @@ pub struct Session {
     scenes: Vec<(String, Arc<Scene>)>,
     /// Whether opening a map builds its [`Scene`] (textures and models).
     pub build_scenes: bool,
+    /// Retain the textured structure of multi-BSP levels for one picker draw.
+    pub keep_picker_geometry: bool,
 }
 
 impl Default for Session {
@@ -451,6 +458,7 @@ impl Session {
             last_package: None,
             scenes: Vec::new(),
             build_scenes: true,
+            keep_picker_geometry: false,
         }
     }
 
@@ -811,6 +819,12 @@ impl Session {
         Some((&doc.cache_name, &doc.scenario_path))
     }
 
+    /// Largest room count, read with the structure without a second
+    /// pass over the level's geometry targets.
+    pub fn max_clusters(&self) -> Option<usize> {
+        self.doc.as_ref()?.max_clusters
+    }
+
     /// The open map's source.
     pub fn source(&self) -> Option<&MapSource> {
         self.doc.as_ref().map(|d| &d.source)
@@ -820,7 +834,7 @@ impl Session {
     #[doc(hidden)]
     pub fn set_world_for_tests(&mut self, tris: Vec<Tri>) {
         if let Some(d) = self.doc.as_mut() {
-            d.world = tris;
+            d.world = Arc::new(tris);
         }
     }
 
@@ -1043,6 +1057,10 @@ impl Session {
         }
     }
 
+    pub fn opening_point(&self) -> Option<usize> {
+        self.doc.as_ref()?.opening_point
+    }
+
     pub fn camera(&self) -> &Camera {
         &self.camera
     }
@@ -1067,7 +1085,7 @@ impl Session {
     /// three-quarter view gives way to a view across the level when the
     /// structure hides its placements ([`Camera::frame_play_clear`]).
     pub fn frame_play(&mut self, aspect: f32) {
-        self.camera = opening_camera(self.world().0, &self.markers, aspect);
+        self.camera = Camera::frame_play_clear(&self.opening_bounds(), aspect, self.world().0, &opening_points(&self.markers));
     }
     /// Point the camera at the selected placement.
     pub fn focus_selected(&mut self) {
@@ -1291,13 +1309,27 @@ impl Session {
 
     /// Apply an edit as one undo step (or merged into the last, by its
     /// merge key).
-    pub fn apply(&mut self, mut command: Command) -> Result<()> {
+    pub fn apply(&mut self, command: Command) -> Result<()> {
+        self.apply_command(command, false)
+    }
+
+    /// The package supplies the saved structure assignments along with
+    /// its rows, even when the editor has not classified the floors yet.
+    pub fn apply_saved_rows(&mut self, command: Command) -> Result<()> {
+        self.apply_command(command, true)
+    }
+
+    fn apply_command(&mut self, mut command: Command, saved: bool) -> Result<()> {
         if let Some(why) = self.held {
             return Err(Error::Refused(why));
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         command.ops = doc.scenario.with_flag_rules(command.ops);
-        bsp::place(&doc.scenario, &doc.collision, self.current_bsp, &mut command);
+        if let Some(level) = &doc.collision {
+            bsp::place(&doc.scenario, level, self.current_bsp, &mut command);
+        } else if !saved && bsp::needs_location(&doc.scenario, &command) {
+            return Err(Error::Refused("The level's collision is still being read"));
+        }
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
         doc.history.share_steps(&self.steps);
         doc.history.apply(&mut doc.scenario, command)?;
@@ -1604,7 +1636,8 @@ impl Session {
         };
         let mut next = state.now.clone();
         let out = edit(&mut next, limits)?;
-        bsp::encounters(&state.now, &mut next, &doc.collision, self.pathfinding(), self.current_bsp)?;
+        let level = doc.collision.as_ref().ok_or(Error::Refused("The level's collision is still being read"))?;
+        bsp::encounters(&state.now, &mut next, level, self.pathfinding(), self.current_bsp)?;
         if next == state.now {
             return Ok(out);
         }
@@ -2213,13 +2246,6 @@ pub(crate) fn opening_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
     // Fewer than 4 placements: `play_space` takes the trimmed structure
     // and never compares widths.
     play_space(world, markers, 1.0, OPEN_WORLD_TRIM)
-}
-
-/// The view a level opens on, in open air over the play space its
-/// placements mark ([`Camera::frame_play_clear`]). It is searched for with
-/// rays through `world`, the structure's opaque triangles.
-pub fn opening_camera(world: &[Tri], markers: &[Marker], aspect: f32) -> Camera {
-    Camera::frame_play_clear(&opening_bounds(world, markers), aspect, world, &opening_points(markers))
 }
 
 /// The placements that mark where a level is played, as a player sees

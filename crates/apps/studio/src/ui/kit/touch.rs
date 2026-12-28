@@ -183,6 +183,15 @@ impl Touch {
         ui.is_key_pressed(key)
     }
 
+    /// Activate a preview or row that explicitly offers Return after a
+    /// pointer pick, even while the navigation ring is hidden.
+    pub(crate) fn return_pressed(&self, ui: &Ui) -> bool {
+        crate::ui::kit::touch::posed().is_none()
+            && !crate::ui::interact::text_active(ui)
+            && super::focus::owns(ui, self.id)
+            && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false))
+    }
+
     /// Its menu is asked for: a right click on it, or the menu key or
     /// Shift+F10 while it has the keyboard.
     pub(crate) fn asks_menu(&self, ui: &Ui) -> bool {
@@ -565,14 +574,23 @@ pub(crate) mod roll {
 
     thread_local! {
         static ROLL: RefCell<Option<Vec<(u32, String)>>> = const { RefCell::new(None) };
+        static PAGE: RefCell<String> = const { RefCell::new(String::new()) };
     }
 
     pub(crate) fn start() {
         ROLL.with(|r| *r.borrow_mut() = Some(Vec::new()));
+        PAGE.with_borrow_mut(String::clear);
     }
 
     pub(crate) fn take() -> Vec<(u32, String)> {
         ROLL.with(|r| r.borrow_mut().take()).unwrap_or_default()
+    }
+
+    /// Record the specimen's actual host, including any shell split.
+    pub(crate) fn page() {
+        if ROLL.with_borrow(Option::is_some) {
+            PAGE.with(|page| *page.borrow_mut() = crate::probe::current_window());
+        }
     }
 
     /// Part `id` of the kit's page was drawn. One that is off, held in a
@@ -583,13 +601,15 @@ pub(crate) mod roll {
         if super::ASIDE.get() || crate::ui::kit::touch::posed().is_some() || crate::ui::kit::touch::disabled::off_now().is_some() {
             return;
         }
-        // The window's own bars are not on the page's way either: Tab goes
-        // round one window and what lies in it.
-        if !crate::probe::current_window().contains("page-body-kit") {
-            return;
-        }
-        ROLL.with(|r| {
-            if let Some(roll) = r.borrow_mut().as_mut().filter(|_| id != 0) {
+        ROLL.with_borrow_mut(|roll| {
+            let Some(roll) = roll.as_mut().filter(|_| id != 0) else { return };
+            // Tab goes round the specimen and its child windows.
+            let window = crate::probe::current_window();
+            let in_page = PAGE.with_borrow(|page| {
+                !page.is_empty()
+                    && (window == *page || window.strip_prefix(page.as_str()).is_some_and(|tail| tail.starts_with('/')))
+            });
+            if in_page {
                 roll.push((id, name.to_owned()));
             }
         });

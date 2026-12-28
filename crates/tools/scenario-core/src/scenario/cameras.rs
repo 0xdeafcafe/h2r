@@ -61,6 +61,14 @@ impl Cameras {
 }
 
 impl Scenario {
+    /// The original camera points in map order, before document edits.
+    pub fn camera_poses(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + '_ {
+        self.cameras.rows.iter().map(|row| {
+            let triple = |at: usize| std::array::from_fn(|i| f32_at(row, at + i * 4));
+            (triple(PLACE), triple(PLACE + 12))
+        })
+    }
+
     /// The moved camera points as a level document says them; an error is a
     /// cutscene change no document holds.
     pub fn cameras_doc(&self) -> std::result::Result<Option<CamerasDoc>, String> {

@@ -162,17 +162,30 @@ impl Entries {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, writing: &mut Writing, query: &str) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, writing: &mut Writing, filter: &mut String, add: &mut bool) {
         let ui = cx.ui;
         problems(cx, h);
         if model::is_unused(h) {
             return kinds(cx, h);
         }
-        let query = query.trim().to_lowercase();
+        let query = filter.trim().to_lowercase();
         let shown: Vec<usize> = h.records.iter().enumerate()
             .filter_map(|(n, r)| matches(cx.app, r, &query).then_some(n)).collect();
         if shown.is_empty() {
-            return words_in(ui, if query.is_empty() { "Add a level for the first match." } else { "No matches. Try another level or game type." });
+            let empty = query.is_empty();
+            let (title, action) = if empty {
+                ("Choose the first match", ("Add level", "Choose a level to add to the rotation"))
+            } else {
+                ("No matching entries", ("Show all entries", "Clear the rotation search"))
+            };
+            if feedback::empty(ui, "playlist-empty", Icon::Playlist, title, "", Some(action), ui.content_region_avail()) {
+                if empty {
+                    *add = true;
+                } else {
+                    filter.clear();
+                }
+            }
+            return;
         }
         let chances = model::chances(h);
         let largest = h.records.iter().map(EditRecord::weight).max().unwrap_or(1);
@@ -339,9 +352,9 @@ fn kinds(cx: &mut Cx<'_, '_>, h: &EditHopper) {
             edit(cx, PlaylistEdit::Restore { playlist });
         }
         end_at(ui, [x, y + size::BUTTON + space::WORD]);
-        words_in(ui, "Or make another in its place:");
+        words_in(ui, "Or choose a replacement below.");
     } else {
-        words_in(ui, "There is no playlist here. Make one: it starts with that kind's sizes and one map.");
+        words_in(ui, "Choose a playlist to start with its player limits and first level.");
     }
     let [x, y] = ui.cursor_screen_pos();
     let across = (((ui.content_region_avail()[0] - GAP) / (CARD[0] + GAP)) as usize).max(1);

@@ -491,8 +491,10 @@ mod tests {
         variant.ops.clear();
         let item = TagKey { group: "bloc".into(), path: "objects\\invented\\crate".into() };
         let added = crate::app::forge_variants::place(&mut variant, BlockKind::Crates, item, [0.0; 3]).unwrap();
+        assert_eq!(variant.format, forge_doc::FORMAT, "a placement uses the base format");
         let target = Endpoint::Added(added.id);
         set_property(&mut variant, None, target, Property::Games(Some(GameSet::of(&[1, 2])))).unwrap();
+        assert_eq!(variant.format, forge_doc::FORMAT_ENTRIES);
         app.forge_variants.open = Some(Open::new("game-checks", Origin::Store, variant));
         let mut st = ForgeVariantUi::default();
 

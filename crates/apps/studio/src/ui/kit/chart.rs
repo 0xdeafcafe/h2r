@@ -93,9 +93,11 @@ impl Fit {
 
 /// The value the drawn bar `n` stands for: the longest, and marked if any is.
 fn longest(bars: &[Bar], fit: &Fit, n: usize) -> Option<Bar> {
-    let from = n * fit.each;
-    let of = bars.get(from..(from + fit.each).min(bars.len()))?;
-    let top = of.iter().copied().filter(|b| b.value.is_finite()).max_by(|a, b| a.value.total_cmp(&b.value)).unwrap_or(of[0]);
+    let from = n.checked_mul(fit.each)?;
+    let of = bars.get(from..)?;
+    let of = &of[..fit.each.min(of.len())];
+    let first = *of.first()?;
+    let top = of.iter().copied().filter(|b| b.value.is_finite()).max_by(|a, b| a.value.total_cmp(&b.value)).unwrap_or(first);
     Some(Bar { marked: of.iter().any(|b| b.marked), gap: of.iter().any(|b| b.gap), ..top })
 }
 

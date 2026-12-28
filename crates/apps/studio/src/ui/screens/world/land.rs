@@ -4,7 +4,6 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::app::terrain::coat::material_words as spoken;
 use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
 use crate::app::world_tool::WorldTool;
 use crate::app::App;
@@ -258,9 +257,11 @@ fn share(ui: &Ui, id: &str, tip: Tip<'_>, ends: [f32; 2], value: &mut f32) {
 
 /// The open level's name, for a sentence.
 pub(super) fn level(app: &App) -> String {
-    let Some(map) = app.session.map_name() else { return "This level".to_owned() };
-    let name = app.name_of_map(map);
-    if name == map { spoken(map) } else { name }
+    #[cfg(feature = "native")]
+    if let Some(card) = app.level_card().filter(|c| !c.name.is_empty()) {
+        return card.name.clone();
+    }
+    app.loaded_map().or_else(|| app.session.map_name()).map_or_else(|| "This level".to_owned(), |map| app.name_of_map(map))
 }
 
 /// What stands in the pane while the ground cannot be worked on: why it did

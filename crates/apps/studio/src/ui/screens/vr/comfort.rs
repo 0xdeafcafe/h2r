@@ -30,7 +30,7 @@ pub(super) struct Comfort {
 
 impl Default for Comfort {
     fn default() -> Self {
-        Self { dials: [true, true, false, false], open: [false; 4], stream: true, pacing: false, held: None }
+        Self { dials: [true; 4], open: [false; 4], stream: true, pacing: false, held: None }
     }
 }
 
@@ -91,7 +91,7 @@ impl Comfort {
                 note(ui, match (play.editor.graphics.reading, play.is_paired()) {
                     (true, _) => "Reading the game's own settings.",
                     (false, true) => "This game build lists no settings of its own.",
-                    (false, false) => "The game's own settings, as world scale, show here while a VR test runs.",
+                    (false, false) => "Start a VR test to change game settings such as world scale.",
                 });
                 return;
             }

@@ -722,6 +722,9 @@ pub struct LevelView {
     /// lenses or back: up to it, and one that was being drawn, it is of the
     /// other. And when that was.
     turned: Option<(u64, Instant)>,
+    /// The first renderer frame a capture may use after the latest change
+    /// to the camera, pane, or level appearance.
+    capture_from: u64,
 }
 
 impl Default for LevelView {
@@ -747,6 +750,7 @@ impl Default for LevelView {
             compare: Comparison::default(),
             lenses: None,
             turned: None,
+            capture_from: 1,
         }
     }
 }
@@ -802,6 +806,9 @@ impl LevelView {
         let (looks, holds) = (eyes != self.sent.eyes, held != self.sent.held && self.sent.run.is_none());
         if !looks && !holds {
             return;
+        }
+        if looks {
+            self.expect_capture_draw();
         }
         let Some(process) = &mut self.process else { return };
         if eyes.is_empty() != self.sent.eyes.is_empty() {
@@ -865,6 +872,14 @@ impl LevelView {
         self.placed.is_some_and(|placed| placed >= at)
     }
 
+    /// A sketch of this copy is enough to capture the opening frame.
+    /// A frame of an earlier edit may still be visible during a reload.
+    pub(crate) fn sketch_ready(&self, world: u64) -> bool {
+        self.sizing.is_none() && !self.edits.waiting() && self.opens(world).is_some_and(|opens| {
+            self.picture().and_then(Picture::frame).is_some_and(|f| f.tick == Some(opens.last))
+        })
+    }
+
     /// The picture of the level at `world` is not the one it will settle
     /// on: there is none yet, more of the level is being read, or the last
     /// change is not drawn.
@@ -876,15 +891,12 @@ impl LevelView {
 
     /// The picture is of the level at `world` with every edit there is.
     pub fn rests(&self, world: u64) -> bool {
-        !self.edits.waiting() && !self.catching_up(world) && self.opens(world).is_some_and(|opens| {
-            self.picture().and_then(Picture::frame).is_some_and(|f| f.tick == Some(opens.last))
-        })
+        self.sketch_ready(world) && !self.catching_up(world)
     }
 
     /// The status and picture travel separately. A capture needs the
     /// settled draw or a later frame, and a status at least as recent as
     /// the first frame from the requested camera.
-    #[cfg(test)]
     pub(crate) fn settled_frame(&self, world: u64, first: u64) -> bool {
         let status = &self.said.status;
         // On the first level the per-level count also names the draw,
@@ -896,6 +908,15 @@ impl LevelView {
         };
         self.rests(world) && self.picture().and_then(Picture::frame)
             .is_some_and(|f| (first..=f.present).contains(&present))
+    }
+
+    pub(crate) fn ready_for_capture(&self, world: u64) -> bool {
+        self.settled_frame(world, self.capture_from)
+    }
+
+    fn expect_capture_draw(&mut self) {
+        let picture = self.picture().and_then(Picture::frame).map_or(0, |f| f.present);
+        self.capture_from = picture.max(self.said.status.present).saturating_add(1);
     }
 
     /// Whether the picture is read here. The process draws for a reader
@@ -1039,6 +1060,7 @@ impl LevelView {
         let aspect = self.sent.size.filter(|[_, h]| *h > 0).map_or(DEFAULT_ASPECT, |[w, h]| w as f32 / h as f32);
         let pose = self.compare.view().map(|(pose, _)| pose).or_else(|| Pose::of(camera, aspect));
         let Some(pose) = pose.filter(|p| self.sent.pose != Some(*p)) else { return };
+        self.expect_capture_draw();
         let Some(process) = &mut self.process else { return };
         self.sent.pose = Some(pose);
         process.control.put(Wanted { pose: Some(pose.params()), ..Default::default() });
@@ -1054,6 +1076,7 @@ impl LevelView {
         self.edits = Edits::default();
         self.said = Said::default();
         self.sizing = None;
+        self.capture_from = 1;
     }
 
     /// Ends the process, and starts it again in the next turn from the
@@ -1252,6 +1275,11 @@ impl LevelView {
                 self.edits.step(app, &self.said.status, reading, process.files.path(), now, &mut wanted);
             }
         }
+        if wanted.open.is_some() || wanted.look.is_some() || wanted.size.is_some()
+            || wanted.dress.is_some() || wanted.air.is_some()
+        {
+            self.expect_capture_draw();
+        }
         if wanted.any()
             && let Some(process) = &self.process
         {
@@ -1268,7 +1296,7 @@ impl Play {
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         if app.creatures_go(now) {
-            crate::perf::keep_drawing("creatures");
+            crate::perf::keep_animating("creatures");
         }
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         // The running game has the creatures of its own copy.
@@ -1279,7 +1307,11 @@ impl Play {
         // had them.
         app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
         app.pairing.level_view = view;
-        app.refresh_bsp_pictures();
+        if app.bsp_atlas().is_some() {
+            app.refresh_bsp_pictures();
+        } else {
+            app.bsp_cache = Default::default();
+        }
         compare::drive(app, now);
         self.drive_handover(app, now);
         self.drive_upkeep(app, now);
@@ -1452,15 +1484,30 @@ impl App {
             self.bsp_cache = Default::default();
             return;
         }
-        if self.run_takes_the_world() || self.areas.rendered.live.on_level && !self.areas.rendered.live.held {
-            return;
-        }
         self.prepare_bsp_map();
-        let pictures = &mut self.areas.rendered.pictures;
-        if let Some(atlas) = &pictures.atlas {
-            for (i, overhead, rgba) in self.bsp_cache.step(&self.pairing.level_view, &self.session, atlas) {
-                pictures.receive(i, overhead, rgba);
-                crate::perf::keep_drawing("BSP pictures");
+        let r = &self.areas.rendered;
+        let Some(atlas) = &r.pictures.atlas else { return };
+        let events = self.bsp_cache.step(&mut self.session, atlas, r.current);
+        if !events.is_empty() || (self.bsp_cache.drawing() && r.pictures.open) {
+            crate::perf::keep_drawing("BSP pictures");
+        }
+        for event in events {
+            use bsp_cache::Event;
+            match event {
+                Event::Ready(i, rgba) => self.areas.rendered.pictures.receive(i, rgba),
+                Event::Failed(index, reason) => {
+                    let reason = match index.and_then(|i| self.scenario_bsps().get(i).map(|b| b.plain())) {
+                        Some(name) => format!("{name}: {reason}"),
+                        None => format!("BSP pictures: {reason}"),
+                    };
+                    self.log_only(&reason);
+                    self.areas.rendered.pictures.fail(index, reason);
+                }
+                Event::Warning(reason) => {
+                    self.log_only(&reason);
+                    self.areas.rendered.pictures.warn(reason);
+                }
+                Event::Done => {}
             }
         }
     }

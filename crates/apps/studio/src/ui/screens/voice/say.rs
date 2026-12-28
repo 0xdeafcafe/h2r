@@ -253,7 +253,7 @@ impl Say {
             let find = self.typed.to_lowercase();
             let rows = cx.app.voice_real_lines(voice);
             let hits: Vec<_> = rows.iter().filter(|l| l.tag.to_lowercase().contains(&find) || l.words.as_ref().is_some_and(|w| w.to_lowercase().contains(&find))).collect();
-            scroll(ui, "##voice-like-rows", [W, hits.len().clamp(1, 12) as f32 * size::MENU_ROW], || {
+            scroll(ui, "##voice-like-rows", [W, hits.len().clamp(1, 12) as f32 * size::dialog_row()], || {
                 if hits.is_empty() {
                     menu::group(ui, "No line of this voice on this level has them");
                 }

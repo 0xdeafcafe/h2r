@@ -513,9 +513,9 @@ studio crate only draws them and turns input into actions.
     tag and placement diffs sent as `edit.batch` (`tag_sync`, `sync`). `ui/shell/` draws the
     link and Play. `ui/play.rs` draws the Game panel and the live
     viewport frame.
-  - `theme.rs`: colours, spacing, fonts (Inter 15 pt with a Lucide icon
-    subset merged in; Dear ImGui 1.92 rasterises at the framebuffer scale,
-    so text is crisp on HiDPI).
+  - `theme.rs` and `theme/typography.rs` supply colours, spacing and fonts.
+    Inter 12 pt includes a Lucide icon subset. Studio rasterises text at
+    the framebuffer scale and aligns glyphs to device pixels.
   - `headless.rs`: renders real frames of the UI offscreen and writes PNGs.
   - `script.rs`, `probe.rs`: the `--do` steps and the widget lookup behind
     them (below).

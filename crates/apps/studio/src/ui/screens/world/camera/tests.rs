@@ -98,6 +98,23 @@ fn a_camera_picked_in_the_list_has_its_fields_and_a_cinematics_is_not_listed() {
 }
 
 #[test]
+fn closing_the_pose_section_leaves_lens_and_framing_available() {
+    with("camera-hand-sections", own_camera_source, |h, app| {
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        click(h, app, "pane-world-cameras>###camera-0", Press::Left);
+
+        click(h, app, "pane-world-cameras>###camera-picked", Press::Left);
+        assert!(h.scene.find("pane-world-cameras>###camera-here").is_err());
+        assert!(h.scene.find("pane-world-cameras>##camera-lens-press").is_ok());
+        click(h, app, "pane-world-cameras>###camera-picture", Press::Left);
+        assert!(app.map_picture.framing() && app.world.through);
+        click(h, app, "pane-world-cameras>###picture-cancel", Press::Left);
+        assert!(!app.map_picture.framing() && app.world.through);
+    });
+}
+
+#[test]
 fn looking_through_a_camera_is_its_view_and_escape_gives_back_the_one_there_was() {
     with("camera-hand-through", own_camera_source, |h, app| {
         let was = *app.session.camera();
@@ -122,7 +139,7 @@ fn a_camera_goes_to_where_the_level_is_seen_from() {
     with("camera-hand-here", own_camera_source, |h, app| {
         click(h, app, "pane-world-cameras>###camera-0", Press::Left);
         let view = *app.session.camera();
-        click(h, app, "tools-world>##camera-to-view", Press::Left);
+        click(h, app, "pane-world-cameras>###camera-here", Press::Left);
         let (_, point) = app.level_camera().unwrap();
         let from = camera_at(point.position, point.orientation).unwrap();
         assert!(!went(&view, &from), "{view:?} {from:?}");
@@ -160,7 +177,7 @@ fn a_level_whose_scripts_do_not_read_says_what_may_be_among_its_cameras() {
 }
 
 #[test]
-fn a_level_with_no_camera_says_so() {
+fn a_level_with_no_camera_offers_to_return_to_select() {
     let example = |dir: &std::path::Path| {
         let map = dir.join("example.map");
         std::fs::write(&map, scenario_edit::fixture::fixture_at_end()).unwrap();
@@ -169,5 +186,7 @@ fn a_level_with_no_camera_says_so() {
     with("camera-hand-none", example, |h, app| {
         assert!(h.scene.find("pane-world-cameras>###camera-0").is_err());
         assert_eq!(app.follow_level_cameras(), LevelCameras { unsure: app.follow_level_cameras().unsure, ..LevelCameras::default() });
+        click(h, app, "pane-world-cameras>###cameras-none", Press::Left);
+        assert_eq!(app.world_tool(), WorldTool::Select);
     });
 }

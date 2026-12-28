@@ -207,11 +207,16 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag and scena
 | 3 | `WebStudio::open_ranges`, `crates/apps/studio/src/web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
 | 4 | `shell::open_doc` | the document opens the path | built for the tag document |
 | 5 | `h2_web::scenario::record`, `h2w_scenario_open` | the worker opens the scenario document (`scenario_edit::Session`) over the map and the disc's shared caches, and sends the 4 KiB blocks of each file that were read | built |
-| 6 | `WebStudio::open_scenario`, `h2_web::scenario::open` | those files replace the map's, the shared caches beside it, and the same function opens the document from them | built |
+| 6 | `WebStudio::open_scenario`, `h2_web::scenario::open_shape` | the page opens the shape from those files and advances collision between frames | built |
 | 7 | `editor_core::MapSource` | opens the same path; `h2-web` needs a recorded load for each document over it | design |
 | 8 | Save | the level's and the tag document's changes go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the level and its tags |
 
-The level is read once the map's tags are open. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. The edits already made to the tags are handed to it. Asking for another map drops it first.
+The level opens once its tags are ready. The worker records the structure
+tags with the shape, skipping collision classification. The page uses
+those ranges for collision. Sky, models and textures come through the
+[frame readers](viewport-desk.md#the-levels-materials) separately
+(`Session::build_scenes` off). The level receives edits already made to
+the tags. Another open drops the remaining work.
 
 `scenario_edit::MapSource::on` names a file of a file system the caller has, with its shared caches beside it, on every target. The worker, Studio and the host tests all open the level through it.
 

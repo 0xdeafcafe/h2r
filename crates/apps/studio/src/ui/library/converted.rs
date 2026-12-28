@@ -9,8 +9,8 @@ use crate::app::{
 };
 
 use crate::ui::kit::{
-    feedback::{self, Level}, icon::Icon, menu::{self, MenuRow}, row::Row,
-    tips, tokens::size, touch::scroll,
+    button::{Button, Tone}, feedback::{self, Level}, icon::Icon, menu::{self, MenuRow}, row::{Row, Rows},
+    tips, tokens::size,
 };
 use dear_imgui_rs::{Key, Ui};
 
@@ -57,7 +57,7 @@ impl Results {
         };
         let _id = ui.push_id("converted");
         action_group(ui, |row| {
-            let refresh = row.ghost("Refresh", "refresh");
+            let refresh = row.show(Button::new("refresh", "Refresh", "Searches again for converted tags").tone(Tone::Ghost));
             if refresh || self.search.as_ref() != Some(&key) {
                 *self = Self {
                     found: Some(app.cross_search(query, 120)),
@@ -105,7 +105,7 @@ impl Results {
             && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
             && ui.is_key_pressed(Key::Enter);
         let mut open = enter.then_some(self.selected);
-        scroll(ui, "##matches", [0.0, 0.0], || {
+        Rows::default().scroll(ui, "##matches", [0.0, 0.0], || {
             if keyboard {
                 let top = next as f32 * size::row();
                 if top < ui.scroll_y() || top + size::row() > ui.scroll_y() + ui.content_region_avail()[1] {

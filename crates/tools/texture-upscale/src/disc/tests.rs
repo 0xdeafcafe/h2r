@@ -29,6 +29,29 @@ fn classification_respects_usage_and_cache_before_names() {
 }
 
 #[test]
+fn diffuse_sample_refuses_defaults_additive_maps_cubes_and_bumps() {
+    let bitmap = |bump| {
+        let mut map = Map::from_reader(Cursor::new(invented(bump))).unwrap();
+        let id = map.tags().iter().find(|t| t.group == FourCC(*b"bitm")).unwrap().id;
+        let TagData::Bitmap(bitmap) = DecodedTag::read(&mut map, id).unwrap().data else {
+            panic!("missing synthetic bitmap");
+        };
+        bitmap
+    };
+    let mut diffuse = bitmap(false);
+    assert!(diffuse_sample("objects\\launcher_metal", &diffuse));
+    for path in ["DEFAULT_MATERIAL", "default_additive_cube_map", "lamp_additive", "metal_bump"] {
+        assert!(!diffuse_sample(path, &diffuse), "{path}");
+    }
+    assert!(!diffuse_sample("plain", &bitmap(true)));
+    diffuse.header.usage.0 = 2;
+    assert!(!diffuse_sample("plain", &diffuse));
+    diffuse.header.usage.0 = 1;
+    diffuse.images[0].kind = TextureKind::Cube;
+    assert!(!diffuse_sample("plain", &diffuse));
+}
+
+#[test]
 fn sprites_share_an_edge_without_a_pixel_in_common() {
     assert_eq!(rect([0.0, 0.33333, 0.0, 1.0], 24, 4), Some([0, 0, 8, 4]));
     assert_eq!(rect([0.33333, 1.0, 0.0, 1.0], 24, 4), Some([8, 0, 16, 4]));
@@ -218,7 +241,7 @@ fn atlas_frames_stay_with_their_image_and_repeated_frames_share_one_rect() {
 
 #[test]
 fn an_interrupted_build_reuses_completed_frames_and_never_switches_a_partial_index() -> Result<()> {
-    use crate::{Pack, Settings, run};
+    use crate::{Inference, ModelControl, Pack, Settings, run};
     use std::cell::Cell;
     let dir = tempfile::tempdir()?;
     let disc = dir.path().join("test.map");
@@ -227,7 +250,11 @@ fn an_interrupted_build_reuses_completed_frames_and_never_switches_a_partial_ind
     std::fs::write(&disc, invented(false))?;
     std::fs::write(&sibling, vec![9; 0x280])?;
     let settings = Settings::default();
-    let estimate = run(&disc, &data, &settings, false, || false, |_| {})?;
+    // The default filters run here, so a job that starts the model is a fault.
+    let program = || -> Result<std::path::PathBuf> { anyhow::bail!("The model was started") };
+    let control = ModelControl::default();
+    let inference = Inference { program: &program, control: &control };
+    let estimate = run(&disc, &data, &settings, false, &inference, || false, |_| {})?;
     assert_eq!(estimate.all.images, 2);
     assert!(!data.exists());
     let stop = Cell::new(false);
@@ -237,19 +264,20 @@ fn an_interrupted_build_reuses_completed_frames_and_never_switches_a_partial_ind
             &data,
             &settings,
             true,
+            &inference,
             || stop.get(),
             |p| stop.set(p.visited == 2)
         )
         .is_err()
     );
     assert!(Pack::preview(&data)?.is_none());
-    let done = run(&disc, &data, &settings, true, || false, |_| {})?;
+    let done = run(&disc, &data, &settings, true, &inference, || false, |_| {})?;
     assert_eq!((done.written, done.reused), (1, 1));
     let pack = Pack::preview(&data)?.unwrap();
     let old = pack.lookup("test", "invented/marker", 1)?.unwrap();
     assert_eq!(old.width, 8);
     std::fs::write(sibling, vec![160; 0x280])?;
-    let changed = run(&disc, &data, &settings, true, || false, |_| {})?;
+    let changed = run(&disc, &data, &settings, true, &inference, || false, |_| {})?;
     assert_eq!((changed.written, changed.reused), (1, 1));
     let new = Pack::preview(&data)?
         .unwrap()

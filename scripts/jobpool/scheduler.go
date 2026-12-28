@@ -88,8 +88,25 @@ func measure(list string, roots map[int]bool) load {
 }
 
 func (s *service) measure() load {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,args=").Output()
-	if err != nil {
+	// macOS can leave ps in an uninterruptible wait, where a kill does not
+	// reach it. Its goroutine is left behind and the service goes on.
+	type answer struct {
+		out []byte
+		err error
+	}
+	listed := make(chan answer, 1)
+	go func() {
+		out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,args=").Output()
+		listed <- answer{out, err}
+	}()
+	var out []byte
+	select {
+	case a := <-listed:
+		if a.err != nil {
+			return load{playing: true}
+		}
+		out = a.out
+	case <-time.After(5 * time.Second):
 		return load{playing: true}
 	}
 	roots := map[int]bool{}

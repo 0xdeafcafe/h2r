@@ -443,7 +443,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
     if ui.io().mouse_delta() != [0.0, 0.0] {
         st.keyboard = false;
     }
-    scroll(ui, "##library-objects", [0.0, height], || {
+    row::Rows::default().scroll(ui, "##library-objects", [0.0, height], || {
         if let Some(pos) = target.and_then(|i| visible.binary_search(&i).ok()) {
             tag_explorer::scroll_to(ui, pos);
         }
@@ -482,7 +482,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                     .icon(entry.icon.or_else(|| entry.settings.map(kind_icon)).unwrap_or_else(|| class::icon(code)))
                     .cutout(icon)
                     .note(&note)
-                    .name_first()
                     .does(&details)
                     .tree(entry.depth, open(i))
                     .selected(on, inside)

@@ -22,7 +22,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags};
 use hopper_edit::model::{self, EditHopper};
 use hopper_edit::players;
-use live_proto::hopper::{HOPPERS, MAX_RECORDS};
+use live_proto::hopper::{HOPPERS, HopperType, MAX_RECORDS};
 
 use crate::app::patch_store::package_label;
 use crate::app::playlist_edit::playlist_title;
@@ -34,7 +34,7 @@ use crate::ui::kit::card::{CARD, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, group};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::field::search;
@@ -100,6 +100,38 @@ fn name(h: &EditHopper) -> String {
     if model::is_unused(h) && !h.clear { "Unused".to_owned() } else { playlist_title(h) }
 }
 
+/// Slot numbers belong to the file. Group only the displayed rows, using
+/// the descriptor rather than guessing which slots the server fills with bots.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Section {
+    Ranked,
+    Unranked,
+    Other,
+    Free,
+}
+
+impl Section {
+    fn of(h: &EditHopper) -> Self {
+        if model::is_unused(h) {
+            return Self::Free;
+        }
+        match HopperType::from_raw(h.hopper_type) {
+            Some(kind) if kind.ranked() => Self::Ranked,
+            Some(_) => Self::Unranked,
+            None => Self::Other,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Ranked => "Ranked",
+            Self::Unranked => "Unranked",
+            Self::Other => "Other",
+            Self::Free => "Unused slots",
+        }
+    }
+}
+
 /// Where the open playlists can come from.
 #[derive(Clone, Copy)]
 enum Origin {
@@ -116,9 +148,9 @@ impl Origin {
     fn says(self) -> (&'static str, &'static str, &'static str, &'static str, Icon) {
         match self {
             Origin::Live => ("live", "On Live now", "What everyone plays", "Opens the playlists Live serves", Icon::Download),
-            Origin::Lineup => ("lineup", "The built-in ones", "What Live starts with", "Opens the playlists Live serves until any are published", Icon::Playlist),
+            Origin::Lineup => ("lineup", "Built-in playlists", "Default rotation", "Open the playlists Live uses before the first publication", Icon::Playlist),
             Origin::File => ("file", "A file\u{2026}", "multiplayer_hopper.dat", "Opens the file a console keeps or Live serves", Icon::FolderOpen),
-            Origin::Blank => ("blank", "Blank", "Sixteen unused", "Starts with every playlist unused", Icon::New),
+            Origin::Blank => ("blank", "New playlists", "16 empty slots", "Start with a blank set of playlists", Icon::New),
         }
     }
 
@@ -207,15 +239,32 @@ impl Playlists {
     /// The 16 of the file.
     fn list(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Some(all) = cx.app.hoppers.hoppers().map(<[_]>::to_vec) else { return };
+        let Some(mut all) = cx.app.hoppers.hoppers().map(<[_]>::to_vec) else { return };
         let errors = cx.app.hoppers.errors();
         let [w, h] = cx.room;
         search(ui, "playlist-find", Tip::new("Find a playlist", "Searches slot numbers and titles"), "Find a playlist", &mut self.find, w);
         let query = self.find.trim().to_lowercase();
-        scroll(ui, "##playlist-list", [w, (h - size::SEARCH - space::EDGE).max(1.0)], || {
+        let room = [w, (h - size::SEARCH - space::EDGE).max(1.0)];
+        all.retain(|h| query.is_empty() || format!("{} {}", h.index + 1, name(h)).to_lowercase().contains(&query));
+        if all.is_empty() {
+            let reset = ("Show all playlists", "Clear the slot search");
+            if feedback::empty(ui, "playlist-find-reset", Icon::Search, "No matching playlists",
+                "Try a title or slot number.", Some(reset), room)
+            {
+                self.find.clear();
+            }
+            return;
+        }
+        all.sort_by_key(Section::of);
+        scroll(ui, "##playlist-list", room, || {
+            let mut last = None;
             for h in &all {
                 let n = h.index;
-                if !query.is_empty() && !format!("{} {}", n + 1, name(h)).to_lowercase().contains(&query) { continue; }
+                let section = Section::of(h);
+                if last != Some(section) {
+                    group(ui, section.title());
+                    last = Some(section);
+                }
                 let unused = model::is_unused(h);
                 let wrong = errors.iter().find(|e| e.starts_with(&format!("Playlist {}:", n + 1)));
                 let does = match (wrong, h.clear, unused) {
@@ -227,13 +276,13 @@ impl Playlists {
                 let note = match (h.clear, unused) {
                     (true, _) => "taken off".to_owned(),
                     (_, true) => String::new(),
-                    _ if h.records.len() == 1 => "1 map".into(),
-                    _ => format!("{} maps", h.records.len()),
+                    _ if h.records.len() == 1 => "1 entry".into(),
+                    _ => format!("{} entries", h.records.len()),
                 };
                 let id = format!("playlist-{n}");
                 let name = format!("{}  {}", n + 1, name(h));
-                let icon = if wrong.is_some() { Icon::Warning } else { Icon::Playlist };
-                let row = Row::new(&id, &name).list().icon(icon).dim(unused).note(&note).does(&does);
+                let icon = if wrong.is_some() { Icon::Warning } else if unused { Icon::Add } else { Icon::Playlist };
+                let row = Row::new(&id, &name).list().icon(icon).note(&note).does(&does);
                 let hit = row.selected(at(cx.app) == n, cx.focused).show(ui);
                 if hit.clicked || hit.opened {
                     self.rotation.clear();
@@ -269,7 +318,7 @@ impl Playlists {
         let [x, y] = ui.cursor_screen_pos();
         let wide = Origin::ALL.len() as f32 * (CARD[0] + GAP) - GAP;
         let top = (cx.room[1] * 0.35).min(200.0);
-        feedback::empty(ui, "playlist-closed", Icon::Playlist, "Open some playlists", "They say what Xbox Live finds matches for", None, [cx.room[0], top]);
+        feedback::empty(ui, "playlist-closed", Icon::Playlist, "Choose a starting point", "Set which levels and game types appear in matchmaking.", None, [cx.room[0], top]);
         let across = if wide + 2.0 * GAP <= cx.room[0] { Origin::ALL.len() } else { 2 };
         let left = x + ((cx.room[0] - across as f32 * (CARD[0] + GAP) + GAP) * 0.5).max(GAP);
         for (n, from) in Origin::ALL.into_iter().enumerate() {
@@ -323,7 +372,9 @@ impl Screen for Playlists {
         self.entries.filter(cx.app, &h, &self.rotation);
         self.keys(cx, &h);
         let room = cx.room;
-        scroll(ui, "##playlist-entries", room, || self.entries.draw(cx, &h, &mut self.writing, &self.rotation));
+        scroll(ui, "##playlist-entries", room, || {
+            self.entries.draw(cx, &h, &mut self.writing, &mut self.rotation, &mut self.add);
+        });
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
@@ -424,7 +475,7 @@ impl Playlists {
         bar::gap(ui);
         let unused = model::is_unused(h).then_some("There is no playlist here yet");
         let full = (h.records.len() >= MAX_RECORDS).then_some(FULL);
-        let add = Tool::new("playlist-add", Icon::Add, "Add a map", "Adds a map, played as the last one is").key(Bound::Panel("Add a map"));
+        let add = Tool::new("playlist-add", Icon::Add, "Add level", "Use the last entry's game type for a new level").key(Bound::Panel("Add a map"));
         let clicked = add.more().off(unused.or(full)).show(ui);
         if clicked || (std::mem::take(&mut self.add) && unused.or(full).is_none()) {
             menu::open_below(ui, ADD, false);
@@ -450,8 +501,8 @@ impl Playlists {
             cells.push(Cell { id: "weight", words: format!("Total weight {total}"), does: "All entries count, including those hidden by search", acts: false });
         }
         match &self.differ {
-            Some(0) => cells.push(Cell { id: "live", words: "As Live has them".into(), does: "Live serves these playlists", acts: true }),
-            Some(_) => cells.push(Cell { id: "live", words: "Not as Live has them".into(), does: "Shows what Live would change to", acts: true }),
+            Some(0) => cells.push(Cell { id: "live", words: "Matches Live".into(), does: "Show the comparison with Live", acts: true }),
+            Some(_) => cells.push(Cell { id: "live", words: "Compare with Live".into(), does: "Show the changes that would be published", acts: true }),
             None => {}
         }
         if let Some((_, place)) = &self.place {

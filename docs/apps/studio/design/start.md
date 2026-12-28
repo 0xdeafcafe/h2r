@@ -27,8 +27,9 @@ What each row does and when it shows is in [home.md](../home.md#home).
 |---|---|
 | The two outer columns | A pane's (`size::LEFT`, `size::RIGHT`), each scrolling on its own |
 | Under 1000 wide | The right column goes under the middle one |
-| What to carry on with | A picture of 248 by 140, its words beside it, or under it where they would have less than 240 |
-| A row of the list | `start::WAS`, seven before **N more** |
+| What to carry on with | A picture up to 248 by 140, its words beside it where they have room |
+| Getting started cards | Five across where they fit, two in the narrower column. Each card has one name line, one caption line and the same picture size |
+| A row of the list | `start::WAS`, 22 high, seven before **N more**. The time stays on the right. Hover for the kind and details |
 | The search over the list | 180, down to 72 |
 | The foot of the left column | At the bottom, or under the rest where the column is too low |
 
@@ -41,8 +42,8 @@ What each row does and when it shows is in [home.md](../home.md#home).
 | A row | Picks it, and the top tells of it | Twice, Return or `1` to `5` opens it; Delete takes it off; right click has the rest |
 | New | Starts one | ⌘N opens the whole list |
 | Open | A level (⌘O), anything by name, a package, a file, a device | A file dropped anywhere on the window does what **A file from this computer** does |
-| A card of what can be made | [Getting started](guide.md#getting-started) with it picked | Its words have two lines, and the cards take fewer columns before they are cut |
-| Getting started | What is left to do of the four steps | **All of it** opens [the guide](guide.md) |
+| A card of what can be made | [Getting started](guide.md#getting-started) with it picked | Its picture comes from the disc or the kit |
+| Getting started | What is left to do of the four steps | **Open** opens [the guide](guide.md) |
 | Needs you | The button puts it right, or goes to it | A second, quieter answer under it |
 | Running now | Goes to where it runs | The cross stops a level on its way |
 | What's new | **Show me** opens it here, **Read** its page of the guide | The dot goes with a look |
@@ -57,17 +58,17 @@ shortcuts under **Home**.
 |---|---|
 | No disc | The four steps with the first of them open: a field a file can be dropped on, the two buttons, and what the disc folder holds. Good to know at the right. What needs a level is off in the left column and says why |
 | Reading a new disc | How far it is in the place of the question, and a level's picture as soon as it can open. **Later** leaves it reading |
-| Nothing opened before | Three levels to start with in the place of the list |
-| Four steps done | No Getting started bar. The cards stay |
+| Nothing opened before | Getting started with larger pictures, then up to three levels to start with |
 | ick stopped by itself last time | "ick stopped before you closed it", with **Carry on** and **Start safe** |
 | The last level's disc is gone | What is not where it was, and **Find it** |
 | The list has nothing of what was asked | One line and one button: everything, or a search of every level and tag |
 | Text was left unsaved | Each string in Needs you with **Put back**, and one row for all of them |
 | Nothing needs you | The section is not there |
 
-In a browser the page has the same three columns with what works there: the
-disc or its folder picked from the computer, the disc's levels in the place
-of the list, the cards and the keys.
+In a browser the same columns hold the disc or folder picker, the open
+level with **Carry on**, and the Getting started cards. **Browse levels**
+goes to the disc's levels on the same page. Maps made in the browser have
+their own list.
 
 ## The splash
 

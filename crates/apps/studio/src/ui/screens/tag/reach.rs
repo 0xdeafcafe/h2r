@@ -27,7 +27,6 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::tags::TagsUi;
 
 pub(in crate::ui::screens) const WORDS: &str = "Edits apply to";
@@ -293,7 +292,7 @@ fn uses(ui: &Ui, st: &mut Uses, id: TagId, look: &Look) -> Option<Did> {
     let first = hits.iter().position(|i| look.here.contains(&look.uses[*i]));
     let opening = ui.is_window_appearing();
     let mut did = None;
-    scroll(ui, "##tag-reach-uses", [LIST_W, hits.len().min(SHOWN) as f32 * size::ROW], || {
+    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-reach-uses", [LIST_W, hits.len().min(SHOWN) as f32 * size::ROW], || {
         if let Some(first) = first.filter(|_| opening) {
             ui.set_scroll_y(first as f32 * size::ROW);
         }

@@ -113,8 +113,8 @@ impl<'a> Model<'a> {
         Self { mark, code }
     }
 
-    /// It on its plate, which is `size` from `at`. `bright` is less than one
-    /// for a device that is not here.
+    /// It on its plate, which is `size` from `at`. `bright` sets the
+    /// backing's opacity for a device that is away.
     pub(crate) fn plate(self, ui: &Ui, fonts: &Fonts, at: [f32; 2], size: [f32; 2], bright: f32) {
         const MARK: f32 = 18.0;
         let dl = theme::paint();
@@ -131,7 +131,7 @@ impl<'a> Model<'a> {
             let fit = (room[0] / w as f32).min(room[1] / h as f32);
             let [w, h] = [w as f32 * fit, h as f32 * fit];
             let from = [(at[0] + (size[0] - w) * 0.5).round(), (at[1] + (size[1] - h) * 0.5).round()];
-            ui.get_window_draw_list().add_image(picture, from, [from[0] + w, from[1] + h], [0.0; 2], [1.0; 2], theme::value_ink(theme::white(bright)));
+            dl.image(picture, from, [from[0] + w, from[1] + h], [0.0; 2], [1.0; 2], theme::IMAGE);
             return;
         }
         // The font has the mark at one size.

@@ -78,6 +78,40 @@ fn with_nothing_open_the_page_says_where_playlists_come_from() {
 }
 
 #[test]
+fn playlist_search_resets_keep_the_file_and_active_slot() {
+    page("playlists-reset", true, |h, app, _| {
+        let before = playlist(app);
+        for (search, reset) in [
+            ("pane-playlists-list>##playlist-find", "pane-playlists-list>###playlist-find-reset"),
+            ("tools-playlists>##playlist-filter", "screen-playlists>###playlist-empty"),
+        ] {
+            press(h, app, search, Button::Left);
+            h.step(app, &Step::Type("no such playlist".into())).unwrap();
+            frames(h, app, 3);
+            press(h, app, reset, Button::Left);
+            assert!(h.scene.find("pane-playlists-list>###playlist-0").is_ok());
+            assert!(h.scene.find(&card(app, 0)).is_ok());
+            assert_eq!(playlist(app), before);
+        }
+    });
+}
+
+#[test]
+fn playlist_groups_follow_the_descriptor_and_preserve_slot_numbers() {
+    page("playlists-groups", true, |_, app, _| {
+        let mut h = playlist(app);
+        let slot = h.index;
+        h.hopper_type = HopperType::Clan.raw();
+        assert!(Section::of(&h) == Section::Ranked);
+        h.hopper_type = HopperType::UnrankedTeams.raw();
+        assert!(Section::of(&h) == Section::Unranked);
+        h.clear = true;
+        assert!(Section::of(&h) == Section::Free);
+        assert_eq!(h.index, slot);
+    });
+}
+
+#[test]
 fn several_maps_are_added_from_one_list() {
     page("playlists-add", true, |h, app, _| {
         let was = playlist(app).records.len();
@@ -192,13 +226,16 @@ fn nothing_is_published_before_it_was_compared() {
     page("playlists-live", true, |h, app, fake| {
         let first = fake.playlists.lock().unwrap().clone();
         app.dispatch(Action::EditPlaylist(PlaylistEdit::Weight { playlist: 0, entry: 0, weight: 77 }));
+        frames(h, app, 3);
         // The status line has no way to it until they are compared.
-        assert!(h.scene.find("###live").is_err());
+        let status_link = |h: &Headless| h.scene.items.iter().any(|item| item.label.ends_with("###live"));
+        assert!(!status_link(h));
         assert!(h.scene.find("win:pane-playlists-live").is_ok());
         press(h, app, "pane-playlists-live>###playlist-publish", Button::Left);
         assert_eq!(fake.playlists.lock().unwrap().bytes, first.bytes, "it is off until they are compared");
         press(h, app, "pane-playlists-live>###playlist-compare", Button::Left);
         assert_eq!(app.playlist_changes().len(), 1);
+        assert!(status_link(h));
         assert!(h.scene.find("pane-playlists-live>###playlist-change-0").is_ok());
         press(h, app, "pane-playlists-live>###playlist-publish", Button::Left);
         assert_ne!(fake.playlists.lock().unwrap().bytes, first.bytes, "{:?}", app.playlist_live.last);

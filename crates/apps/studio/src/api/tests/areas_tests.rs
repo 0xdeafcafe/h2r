@@ -267,9 +267,25 @@ fn area_map_writes_the_picker_picture_for_a_single_structure() {
     let t = Temp::new("area-map");
     let (mut api, mut app) = plain(&t);
     let status = call(&mut api, &mut app, m::AREA_RENDERED, json!({}));
-    assert_eq!(status["bsps"][0]["picture"], "shape");
+    assert_eq!(status["bsps"][0]["picture"], "plan");
     let out = t.path("plan.png");
     let reply = call(&mut api, &mut app, m::AREA_MAP, json!({"out":out}));
     assert_eq!((reply["width"].as_u64(), reply["height"].as_u64()), (Some(360), Some(360)));
     assert!(std::fs::read(out).unwrap().starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn area_rendered_names_the_failure_while_the_plan_stays_available() {
+    let t = Temp::new("area-picture-error");
+    let (mut api, mut app) = plain(&t);
+    app.update_bsp();
+    app.prepare_bsp_map();
+    app.areas.rendered.pictures.fail(Some(0), "Could not read the structure mesh".into());
+    let state = call(&mut api, &mut app, m::AREA_RENDERED, json!({}));
+    assert_eq!(state["bsps"][0]["picture"], "failed");
+    assert_eq!(state["bsps"][0]["map"], "failed");
+    assert_eq!(state["bsps"][0]["picture_error"], "Could not read the structure mesh");
+    assert_eq!(state["picture_error"], state["bsps"][0]["picture_error"]);
+    let saved = call(&mut api, &mut app, m::AREA_MAP, json!({"out": t.path("wall-plan.png")}));
+    assert_eq!(saved["picture_error"], state["picture_error"]);
 }

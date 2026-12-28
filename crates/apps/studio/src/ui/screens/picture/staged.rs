@@ -10,12 +10,12 @@ use crate::app::new_asset::Staged;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::easel::{Easel, View};
-use crate::ui::kit::feedback::{self, badge};
+use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{self, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
@@ -48,22 +48,25 @@ impl Preview {
 
     pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         self.follow(cx);
-        let staged = cx.app.new_asset.staged.as_ref();
-        let off = unavailable(staged, cx.gpu.device.limits().max_texture_dimension_2d);
+        let Some(staged) = cx.app.new_asset.staged.as_ref() else {
+            return feedback::empty(
+                cx.ui, "make-staged-choose", Icon::Picture, "Drop a picture here",
+                "Preview a PNG, JPG, TGA, PSD or DDS file before saving it.",
+                Some(("Choose file…", "Open a picture from this computer")), cx.room,
+            );
+        };
+        let off = unavailable(Some(staged), cx.gpu.device.limits().max_texture_dimension_2d);
         let ui = cx.ui;
         let top = ui.cursor_screen_pos()[1];
-        let choose = self.source(ui, cx.room[0], staged.map(|s| s.file.as_str()), off);
+        let choose = self.source(ui, cx.room[0], Some(&staged.file), off);
         let room = [cx.room[0], cx.room[1] - (ui.cursor_screen_pos()[1] - top)];
         if room.into_iter().any(|side| side < 1.0) {
             return choose;
         }
 
-        match (staged, off) {
-            (None, _) => {
-                feedback::empty(ui, "make-staged-empty", Icon::Picture, "No picture selected", "Drop a PNG here or choose a file above", None, room);
-            }
-            (Some(_), Some(why)) => self.failed(ui, room, why),
-            (Some(staged), None) => {
+        match off {
+            Some(why) => self.failed(ui, room, why),
+            None => {
                 let key = if self.alpha { ALPHA } else { COLOUR };
                 let images = &mut cx.studio.map_list;
                 let gpu = &mut *cx.gpu;
@@ -180,21 +183,6 @@ impl Preview {
         .show(ui, room, &mut self.view, |_| Vec::new());
         if hit.touch.held && !hit.moving {
             self.view.slide(ui.io().mouse_delta());
-        }
-
-        let [width, height] = size.map(|side| words::thousands(side as usize));
-        let dimensions = format!("{width} by {height}");
-        let zoom = percent(hit.lies.zoom);
-        let [left, right] = [hit.touch.min[0] + space::EDGE, hit.touch.max[0] - space::EDGE];
-        let y = hit.touch.max[1] - size::BADGE - space::EDGE;
-        let zoom_x = right - badge::width(ui, &zoom);
-        if room[1] >= size::BADGE + 2.0 * space::EDGE {
-            if left + badge::width(ui, &dimensions) + space::EDGE <= zoom_x {
-                badge::at(ui, [left, y], t::TEXT, &dimensions);
-            }
-            if zoom_x >= left {
-                badge::at(ui, [zoom_x, y], t::TEXT, &zoom);
-            }
         }
     }
 

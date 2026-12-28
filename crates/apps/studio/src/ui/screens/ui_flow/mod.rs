@@ -632,7 +632,7 @@ impl FlowView {
         let ui = cx.ui;
         let mut to = None;
         let rows = (self.found.len() + check::Wrong::ALL.len()).clamp(1, LIST_ROWS);
-        scroll(ui, "##menu-flow-findings", [LIST_W * 1.6, rows as f32 * size::MENU_ROW], || {
+        scroll(ui, "##menu-flow-findings", [LIST_W * 1.6, rows as f32 * size::dialog_row()], || {
             if self.found.is_empty() {
                 menu::group(ui, "Nothing is wrong");
             }
@@ -786,7 +786,7 @@ impl FlowView {
         let fits: Vec<usize> = (0..graph.screens.len()).filter(|n| graph.screens[*n].name.to_lowercase().contains(&words) && sends(&graph, link, *n).is_ok()).collect();
         let rows = (fits.len() + 1).clamp(1, LIST_ROWS);
         let from = &graph.screens[graph.links[link].from].id;
-        scroll(ui, "##menu-flow-screens", [LIST_W, rows as f32 * size::MENU_ROW], || {
+        scroll(ui, "##menu-flow-screens", [LIST_W, rows as f32 * size::dialog_row()], || {
             let name = crate::app::ui_flow::named_new(from, &title);
             let (said, does) = if title.is_empty() { ("New screen here\u{2026}".to_owned(), String::new()) } else { (format!("New screen \u{201c}{title}\u{201d}"), format!("Makes {name} in the package, and sends the button there")) };
             let off = new_off(&graph, link, &title);

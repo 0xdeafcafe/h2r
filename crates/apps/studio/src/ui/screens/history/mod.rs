@@ -24,12 +24,14 @@ use crate::app::changes_view::View;
 use crate::app::dates;
 use crate::app::frame::plural;
 use crate::app::past::{Art, Ask, Book, Entry, Filter, Kind, Stands, Way, Who};
-use crate::app::shell::{LinkPage, Page};
+use crate::app::shell::{Dest, Doc, LinkPage, Page};
 use crate::app::{Action, App};
 use crate::ui::interact;
-use crate::ui::kit::card::Shown;
+use crate::ui::kit::card::{Shot, Shown};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::map_list::MapListUi;
 use crate::ui::shell::{Cell, Cx, Pane, Place, Screen, Status};
 use crate::viewport::Gpu;
@@ -227,6 +229,50 @@ impl History {
     fn send(&mut self, cx: &mut Cx<'_, '_>) {
         cx.actions.extend(self.asks.drain(..).map(Action::Past));
     }
+
+    /// Before the first edit the level card leads back to the editor. It
+    /// isn't a historical snapshot, so don't put it in the comparison.
+    fn first(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if !cx.app.session.is_open() {
+            let act = ("Open a level", "Choose a level in Games", Bound::None);
+            if feedback::empty_keyed(ui, "history-first", Icon::Clock, "Start with a level",
+                "Your first edit appears here. Pick an edit to compare what changed or undo it.", Some(act), cx.room)
+            {
+                cx.actions.push(Action::Go(Dest::Key("games".into())));
+            }
+            return;
+        }
+        let [w, h] = cx.room;
+        let [x, y] = ui.cursor_screen_pos();
+        let width = w.min(size::EMPTY_WIDTH);
+        let card = Shot::height(width);
+        let help = size::BAND * 6.0;
+        let mut room = cx.room;
+        if h >= card + help {
+            let title = cx.app.doc_title(Doc::Map);
+            let picture = cx.app.loaded_map().and_then(|map| cx.app.test_level_picture(map)).and_then(|p| {
+                Some((self.pictures.picture(cx.gpu, "history-level", &p)?, [p.width, p.height]))
+            });
+            let top = y + (h - card - help) * 0.5;
+            ui.set_cursor_screen_pos([x + (w - width) * 0.5, top]);
+            let level = Shot {
+                id: "history-level", tip: Tip::new(&title, "Return to the level editor"),
+                picture, icon: Icon::Level, note: "Open in World", off: None,
+            };
+            if level.show(ui, width).clicked {
+                cx.actions.push(Action::Go(Dest::Level));
+            }
+            ui.set_cursor_screen_pos([x, top + card + space::EDGE]);
+            room[1] = help - space::EDGE;
+        }
+        let act = ("Make a save point…", "Name this moment so you can return to it", Bound::Panel(POINT_KEY));
+        if feedback::empty_keyed(ui, "history-first", Icon::Clock, "Before your first edit",
+            "Make a save point to return to this version. Edits appear here automatically.", Some(act), room)
+        {
+            self.asks.push(Ask::Point(String::new()));
+        }
+    }
 }
 
 /// Where on `line` each day begins, and its name.
@@ -301,20 +347,7 @@ impl Screen for History {
             return;
         }
         if self.book.entries().is_empty() {
-            let hint = "Every change is kept from the first one, with a picture of it before and after";
-            let open = cx.app.session.is_open();
-            let act = if open {
-                ("Save point…", "Gives this moment a name to go back to", crate::ui::kit::tips::Bound::Panel(POINT_KEY))
-            } else {
-                ("Open a level", "Shows the levels to open", crate::ui::kit::tips::Bound::None)
-            };
-            if feedback::empty_keyed(cx.ui, "history-first", Icon::Clock, "What you change shows here", hint, Some(act), cx.room) {
-                if open {
-                    self.asks.push(Ask::Point(String::new()));
-                } else {
-                    cx.actions.push(Action::Go(crate::app::shell::Dest::Key("games".into())));
-                }
-            }
+            self.first(cx);
             self.send(cx);
             return;
         }
@@ -345,10 +378,13 @@ impl Screen for History {
 
     fn status(&self, app: &App) -> Status {
         let Some(book) = &app.past.book else { return Status::default() };
+        if book.entries().is_empty() {
+            return Status::default();
+        }
         let hint = if app.past.page.then.is_some() {
             "Everything shows as it was then. Escape goes back to now"
         } else {
-            "The arrows go from entry to entry. Drag the strip at the foot to look at an earlier time"
+            "Use the arrows to select an edit. Drag the timeline to look back."
         };
         let mut cells = Vec::new();
         let waits = book.waiting;
@@ -395,4 +431,18 @@ impl Screen for History {
             _ => {}
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn history_only_offers_timeline_navigation_with_entries() {
+    let mut app = App::new();
+    let history = History::default();
+    app.past = sample::first();
+    assert!(history.status(&app).hint.is_empty());
+    assert!(history.status(&app).cells.is_empty());
+    assert!(history.panes(&app).is_empty());
+    app.past = sample::day("hill");
+    assert!(history.status(&app).hint.contains("timeline"));
+    assert_eq!(history.panes(&app).len(), 1);
 }

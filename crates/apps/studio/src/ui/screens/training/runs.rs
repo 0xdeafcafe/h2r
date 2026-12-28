@@ -53,7 +53,7 @@ impl Runs {
         touch::scroll(ui, "##training-runs", room, || {
             if opens(ui, "training-runs-band", "Runs", &runs.len().to_string(), &mut self.open[0]) {
                 if runs.is_empty() {
-                    words_in(ui, "Choose a map in Setup to start a run.");
+                    words_in(ui, "Each run keeps its settings and results.");
                 }
                 for r in &runs {
                     run(ui, cx, r);
@@ -61,7 +61,7 @@ impl Runs {
             }
             if opens(ui, "training-models-band", "Kept bots", &models.len().to_string(), &mut self.open[1]) {
                 if models.is_empty() {
-                    words_in(ui, "Keep a bot from a finished step to use it again.");
+                    words_in(ui, "Keep a bot from any finished step.");
                 }
                 let on = self.picked(cx.app).map(|m| m.id.clone());
                 for m in &models {

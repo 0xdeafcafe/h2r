@@ -28,6 +28,7 @@ use crate::ui::shell::Cx;
 #[derive(Default)]
 pub(super) struct Placement {
     layer: Option<(Front, u64, String, Arc<Picture>)>,
+    focus: Option<usize>,
 }
 
 struct Choice {
@@ -109,6 +110,10 @@ impl Placement {
     fn compare(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, p: &Piece) {
         let ui = cx.ui;
         let picture = self.picture(cx, &f.front, p);
+        let ground = cx.app.hud_design_ground(cx.gpu).0.and_then(|still| {
+            cx.studio.map_list.picture(cx.gpu, "hud-placement-ground", &still)
+                .map(|texture| (texture, [still.width, still.height]))
+        });
         let choices = choices(cx.app.flat_mode(&f.front));
         let [x, y] = ui.cursor_screen_pos();
         let available = ui.content_region_avail()[0].max(1.0);
@@ -121,6 +126,7 @@ impl Placement {
         let pitch = (scale * high).round() + size::row() + space::icon();
         let does = format!("Preview {} at this size and position. Its offsets stay the same", p.name);
         let note = if !p.drawn { "The piece is hidden in this state" } else if picture.is_none() { "Only the outline is available" } else { "" };
+        let focus = self.focus.take();
         for (n, choice) in choices.iter().enumerate() {
             let view = choice.project(p);
             let left = x + width * (n % cols) as f32 + (width - view.pixels[0] * scale) * 0.5;
@@ -133,8 +139,22 @@ impl Placement {
                 mark: None,
                 selected: choice.selected(cx),
             };
-            if plate.projected(ui, &view, scale).clicked {
+            if cx.focused && focus == Some(n) {
+                ui.set_keyboard_focus_here();
+            }
+            let hit = plate.projected(ui, &view, scale, ground);
+            if hit.clicked || hit.return_pressed(ui) {
                 choice.choose(cx);
+            }
+            if cx.focused && crate::ui::kit::focus::owns(ui, hit.id) && !crate::ui::interact::text_active(ui) {
+                let to = [
+                    (dear_imgui_rs::Key::LeftArrow, n.checked_sub(1)),
+                    (dear_imgui_rs::Key::RightArrow, (n + 1 < choices.len()).then_some(n + 1)),
+                ].into_iter().find_map(|(key, to)| ui.is_key_pressed(key).then_some(to).flatten());
+                if let Some(to) = to {
+                    self.focus = Some(to);
+                    crate::perf::keep_drawing("focus the HUD placement preview");
+                }
             }
         }
         end_at(ui, [x, y + space::icon() + pitch * choices.len().div_ceil(cols) as f32]);
@@ -212,6 +232,10 @@ mod tests {
             for n in 0..4 {
                 h.scene.find(&format!("###hud-placement-{n}")).unwrap();
             }
+            let strip = h.scene.find("win:##hud-placement").unwrap().0;
+            let rows = h.scene.items.iter().filter(|item| item.label.contains("###hud-placement-"));
+            let failures = crate::ui::kit::audit::check_contained(rows, strip, Some(1));
+            assert!(failures.is_empty(), "{failures:?}");
             h.step(app, &Step::Click("###hud-placement-2".into(), Button::Left)).unwrap();
             assert_eq!((app.menus.size, app.shapes.centred), (Size::Wide, false));
             h.step(app, &Step::Key(Key::RightArrow, 1)).unwrap();

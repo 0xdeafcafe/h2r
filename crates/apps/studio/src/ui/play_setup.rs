@@ -9,8 +9,8 @@ use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::play::setup::{self, Sandbox, Setup, loadout};
-use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::{self, bar, button::{Button, Tone}, dialog::Dialog, field::Combo, form::dialog_row, row::Row,
+    tips::Tip, tokens::{size, space}, words};
 
 /// The loadout's fields: what `loadout::choices` calls each, and its label.
 const FIELDS: [(&str, &str); 3] = [
@@ -20,8 +20,9 @@ const FIELDS: [(&str, &str); 3] = [
 ];
 /// What an unset loadout field is called.
 const MODE_DEFAULT: &str = "Game mode default";
-/// The popup's width, less on a narrower screen.
-const WIDTH: f32 = 320.0;
+/// A list longer than this has a search box.
+const SEARCH_OVER: usize = 8;
+const WEAPONS: &str = "Choose a weapon###play-setup-weapons";
 
 /// Stable id and display name of each choice, per field of [`FIELDS`].
 type Choices = [Vec<(String, String)>; 3];
@@ -33,6 +34,9 @@ struct Draft {
     saved: Setup,
     staged: Setup,
     multiplayer: bool,
+    /// The loadout field whose picker is open over the form.
+    picking: Option<usize>,
+    query: String,
     error: Option<String>,
 }
 
@@ -76,6 +80,18 @@ fn name<'a>(choices: &'a [(String, String)], id: Option<&'a str>) -> &'a str {
     }
 }
 
+/// The choices whose name holds every word of `query`.
+fn matching<'a>(choices: &'a [(String, String)], query: &str) -> Vec<&'a (String, String)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    choices
+        .iter()
+        .filter(|(_, label)| {
+            let label = label.to_lowercase();
+            words.iter().all(|w| label.contains(w.as_str()))
+        })
+        .collect()
+}
+
 /// Whether a draft read for `map` still belongs to the open map.
 fn same_map(map: &str, open: Option<&str>) -> bool {
     open == Some(map)
@@ -108,8 +124,8 @@ pub(super) fn popup(ui: &Ui, app: &mut App) {
 
 fn sized(ui: &Ui) {
     let screen = ui.io().display_size();
-    let width = WIDTH.min(screen[0] - 16.0).max(200.0);
-    crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
+    let width = size::EMPTY_WIDTH.min(screen[0] - space::dialog_margin()).max(1.0);
+    kit::popup_anchor::next_popup_size([width, 0.0], [width, (screen[1] - space::dialog_margin()).max(1.0)]);
 }
 
 /// The popup is not open: its picks go.
@@ -149,6 +165,8 @@ fn body(ui: &Ui, app: &mut App, map: String) {
                 saved: current.clone(),
                 staged: current,
                 multiplayer,
+                picking: None,
+                query: String::new(),
                 error: None,
             }
         }
@@ -156,7 +174,11 @@ fn body(ui: &Ui, app: &mut App, map: String) {
     let keep = CHOICES.with(|c| {
         let mut c = c.borrow_mut();
         let choices = c.get_or_insert_with(read_choices);
-        form(ui, app, &mut draft, choices)
+        let keep = form(ui, app, &mut draft, choices);
+        if keep && let Some(field) = draft.picking {
+            pick(ui, &mut draft, field, &choices[field]);
+        }
+        keep
     });
     app.dialogs.show("play-setup", keep);
     if keep {
@@ -166,26 +188,20 @@ fn body(ui: &Ui, app: &mut App, map: String) {
     }
 }
 
-/// A list row, 22 points high, that leaves the popup open.
-fn row(ui: &Ui, label: &str, selected: bool) -> bool {
-    crate::ui::kit::row::ListRow::new(label, selected).keep_open().draw(ui)
-}
-
 /// The staged setup. False closes the popup.
 fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
-    crate::ui::kit::words::section(ui, "Sandbox");
-    for sandbox in Sandbox::ALL {
-        if row(
-            ui,
-            &format!("{}###sandbox-{}", sandbox.label(), sandbox.label()),
-            draft.staged.sandbox == sandbox,
-        ) {
-            draft.staged.sandbox = sandbox;
+    let labels = Sandbox::ALL.map(|s| s.label());
+    let selected = Sandbox::ALL.iter().position(|s| s == &draft.staged.sandbox).unwrap_or(labels.len());
+    dialog_row(ui, "Sandbox", |width| {
+        let tip = Tip::new("Sandbox", "Chooses the rules and equipment for this level");
+        if let Some(i) = Combo::new("play-setup-sandbox", tip, draft.staged.sandbox.label(), width).choose(ui, &labels, selected) {
+            draft.staged.sandbox = Sandbox::ALL[i].clone();
             draft.error = None;
         }
-    }
-    let mix = row(ui, "Mix sources…###sandbox-mix", matches!(draft.staged.sandbox, Sandbox::Custom(_)));
-    tips::says(ui, "Choose the six parts for multiplayer and campaign");
+    });
+    let mix = dialog_row(ui, "", |_| {
+        Button::new("sandbox-mix", "Mix sources…", "Chooses the six parts for multiplayer and campaign").tone(Tone::Link).show(ui)
+    });
     if mix {
         return match super::sandbox::open_mixer(app, draft.staged.sandbox.id()) {
             Ok(()) => false,
@@ -196,44 +212,49 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
         };
     }
     if draft.multiplayer {
-        crate::ui::kit::words::section(ui, "Starting loadout");
-        let column = crate::ui::kit::form::layout::field_column(ui, &FIELDS.map(|(_, label)| (label, "")));
+        words::section(ui, "Starting loadout");
         for (i, (field, label)) in FIELDS.iter().enumerate() {
-            crate::ui::kit::form::layout::field_row(ui, label, "", column, |width| {
+            dialog_row(ui, label, |width| {
                 let current = value(&draft.staged, i).as_deref();
-                let shown = name(&choices[i], current);
-                let labels: Vec<_> = std::iter::once(MODE_DEFAULT)
-                    .chain(choices[i].iter().map(|(_, label)| label.as_str()))
-                    .collect();
-                let on = current.map_or(0, |id| {
-                    choices[i].iter().position(|(key, _)| key == id).map_or(labels.len(), |at| at + 1)
-                });
-                let tip = crate::ui::kit::tips::Tip::new(label, "Choose what the player starts with for the next game");
-                if let Some(pick) = crate::ui::kit::field::Combo::new(&format!("play-setup-{field}"), tip, shown, width)
-                    .choose(ui, &labels, on)
-                {
-                    let pick = pick.checked_sub(1).map(|at| choices[i][at].0.clone());
-                    set_value(&mut draft.staged, i, pick);
-                    draft.error = None;
+                let full = name(&choices[i], current);
+                let tip = Tip::new(label, "Chooses what the player starts with");
+                let id = format!("play-setup-{field}");
+                if choices[i].len() > SEARCH_OVER {
+                    if kit::form::picker(ui, &id, tip, full, width, None) {
+                        draft.picking = Some(i);
+                        draft.query.clear();
+                    }
+                } else {
+                    let labels: Vec<_> = std::iter::once(MODE_DEFAULT).chain(choices[i].iter().map(|c| c.1.as_str())).collect();
+                    let at = choices[i].iter().position(|c| Some(c.0.as_str()) == current).map_or(0, |n| n + 1);
+                    if let Some(n) = Combo::new(&id, tip, full, width).choose(ui, &labels, at) {
+                        set_value(&mut draft.staged, i, n.checked_sub(1).map(|j| choices[i][j].0.clone()));
+                        draft.error = None;
+                    }
                 }
             });
         }
-        crate::ui::kit::words::note(ui, "Scripted game modes can override the loadout.", Some(theme::FAINT));
+        words::note(ui, "Scripted game modes can override the loadout.", None);
     }
-    ui.separator();
     if draft.staged.sandbox != Sandbox::Native {
-        crate::ui::kit::words::wrapped(ui,
-            "A different sandbox needs a clean map and its imported tags. That build uses the level spawn and leaves live map edits off.",
-        );
+        words::note(ui, "This sandbox needs a clean level and its imported tags. It uses the level spawn and leaves live edits off.", None);
     }
-    crate::ui::kit::words::wrapped(ui, "Apply ends this map’s editor game. Live World starts it again.");
+    let unchanged = (draft.staged == draft.saved).then_some("No changes");
     if let Some(why) = &draft.error {
-        crate::ui::kit::words::note(ui, why, Some(theme::FAINT));
+        words::note(ui, why, Some(kit::tokens::ERROR));
+    } else if unchanged.is_none() {
+        words::note(ui, "Apply ends this game. Live World starts it again.", None);
     }
-    let unchanged = (draft.staged == draft.saved).then_some("Nothing changed");
     let mut keep = true;
-    crate::ui::kit::bar::action_group(ui, |row| {
-        if tips::told(row.ui(), row.primary_action_off("Apply", "play-setup-apply", unchanged), "Keeps the setup and starts the game again with it") {
+    bar::action_group(ui, |row| {
+        if row.show(Button::new("play-setup-defaults", "Defaults", "Restores the game's own choices").tone(Tone::Ghost)) {
+            draft.staged = Setup::default();
+            draft.error = None;
+        }
+        if let Some(why) = unchanged {
+            row.item(ui.calc_text_size(why)[0], |ui| words::readout(ui, why, None));
+        }
+        if row.show(Button::new("play-setup-apply", "Apply", "Keeps the setup and restarts the game").tone(Tone::Primary).off(unchanged)) {
             if same_map(&draft.map, app.session.map_name()) {
                 match setup::set(app, draft.staged.clone()) {
                     Ok(()) => keep = false,
@@ -243,15 +264,72 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
                 keep = false;
             }
         }
-        if tips::told(row.ui(), row.action_off("Cancel", "play-setup-cancel", None), "Closes this and keeps the setup as it was") {
+        if row.show(Button::new("play-setup-cancel", "Cancel", "Closes without changing the setup")) {
             keep = false;
-        }
-        if tips::told(row.ui(), row.action_off("Defaults", "play-setup-defaults", None), "Puts every choice back to the game's own") {
-            draft.staged = Setup::default();
-            draft.error = None;
         }
     });
     keep
+}
+
+/// Keep the mode's own choice separate from explicit settings such as
+/// Map Default. The cursor moves through choices only, skipping headings.
+fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
+    let mut open = true;
+    let title = format!("Choose a {} weapon", FIELDS[field].0);
+    Dialog::new(WEAPONS).title(&title).show(ui, &mut open, |list| {
+        let mut picked = None;
+        list.body(|| {
+            if list.search("play-setup-search", "Find a weapon", &mut draft.query) {
+                list.select(0);
+            }
+            let found = matching(choices, &draft.query);
+            let default = draft.query.trim().is_empty();
+            let count = found.len() + usize::from(default);
+            let current = value(&draft.staged, field).as_deref();
+            let start = found.iter().position(|c| Some(c.0.as_str()) == current).map_or(0, |i| i + usize::from(default));
+            let mut at = list.cursor(count, start);
+            let is_weapon = |id: &str| !matches!(id, "none" | "random" | "map_default");
+            let groups = usize::from(default || found.iter().any(|c| !is_weapon(&c.0))) +
+                usize::from(found.iter().any(|c| is_weapon(&c.0)));
+            if count == 0 {
+                words::muted(ui, "No weapons match");
+                return;
+            }
+            list.list("##play-choices", count + groups, false, || {
+                if default {
+                    kit::row::group(ui, "Game settings");
+                    if list.pick(Row::new("play-setup-default", MODE_DEFAULT).does("Keeps the game mode's own choice"), at == 0) {
+                        at = 0;
+                    }
+                }
+                let mut last = default.then_some(false);
+                for (n, (id, label)) in found.iter().copied().enumerate() {
+                    let weapon = is_weapon(id);
+                    if last != Some(weapon) {
+                        kit::row::group(ui, if weapon { "Weapons" } else { "Game settings" });
+                        last = Some(weapon);
+                    }
+                    let i = n + usize::from(default);
+                    let key = format!("play-setup-choice-{id}");
+                    let row = Row::new(&key, label).does("Selects this starting choice");
+                    if list.pick(row, at == i) { at = i; }
+                }
+            });
+            list.select(at);
+            picked = Some(at.checked_sub(usize::from(default)).map(|n| found[n].0.clone()));
+        });
+        match list.action("play-setup-pick", "Choose", false, picked.is_none().then_some("Find a weapon first")) {
+            Some(true) => {
+                if let Some(id) = picked {
+                    set_value(&mut draft.staged, field, id);
+                    draft.error = None;
+                }
+                true
+            }
+            hit => hit.is_some(),
+        }
+    });
+    if !open { draft.picking = None; }
 }
 
 #[cfg(test)]
@@ -262,6 +340,50 @@ mod tests {
         [("br", "Battle Rifle"), ("smg", "SMG"), ("br-h1", "Halo 1 Rifle")]
             .map(|(id, label)| (id.to_owned(), label.to_owned()))
             .to_vec()
+    }
+
+    #[test]
+    fn play_setup_fields_share_one_grid_in_both_themes() {
+        use crate::{headless::{Headless, ONE_CONTEXT}, layout_check, theme};
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        for width in [1000.0, 1440.0] {
+            for palette in [theme::Theme::Dark, theme::Theme::Light] {
+                let _shot = theme::photograph(palette);
+                let size = [width, 800.0];
+                let Ok(mut h) = Headless::new(size, 1.0) else { return };
+                let mut app = App::new();
+                let mut draft = Draft {
+                    map: "example".into(), saved: Setup::default(), staged: Setup::default(),
+                    multiplayer: true, picking: None, query: String::new(), error: None,
+                };
+                let choices = read_choices();
+                for _ in 0..3 {
+                    h.draw(|ui| {
+                        kit::begin_frame(ui);
+                        ui.window("Setup harness").build(|| {
+                            if !ui.is_popup_open(LIST) { ui.open_popup(LIST); }
+                            sized(ui);
+                            if let Some(_popup) = kit::menu::popup(ui, LIST) {
+                                assert!(form(ui, &mut app, &mut draft, &choices));
+                            }
+                        });
+                        kit::end_frame(ui);
+                    }).unwrap();
+                }
+                let audit = kit::audit::forms();
+                audit.assert_aligned();
+                let fields: Vec<_> = audit.rows.iter().filter(|r| !r.1.is_empty()).collect();
+                assert_eq!(fields.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["Sandbox", "Primary", "Secondary", "Grenades"]);
+                for (_, label, _, edges, actual) in fields {
+                    assert!((actual[1] - edges[1]).abs() <= 1.0, "{label}: {actual:?} vs {edges:?}");
+                }
+                assert!(draft.error.is_none());
+                let found: Vec<_> = layout_check::check(&h.scene.items, &h.scene.windows, size).into_iter()
+                    .chain(layout_check::check_items(&h.scene.items, &h.scene.windows))
+                    .filter(|f| f.window.starts_with("##Popup")).collect();
+                assert!(found.is_empty(), "{palette:?} {width}: {found:#?}");
+            }
+        }
     }
 
     #[test]
@@ -276,6 +398,15 @@ mod tests {
         set_value(&mut setup, 1, None);
         assert_eq!(value(&setup, 1), &None);
         assert_eq!(value(&setup, 0).as_deref(), Some("primary"));
+    }
+
+    #[test]
+    fn search_takes_every_word_in_any_case() {
+        let all = choices();
+        let ids = |query| matching(&all, query).iter().map(|c| c.0.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids(""), ["br", "smg", "br-h1"]);
+        assert_eq!(ids("RIFLE halo"), ["br-h1"]);
+        assert!(ids("sniper").is_empty());
     }
 
     #[test]

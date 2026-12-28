@@ -141,8 +141,12 @@ pub fn item_percent(progress: u8, finished: usize, total: usize) -> u8 {
 /// "12 maps, 31 BSPs, about 3 min".
 pub fn summary(maps: usize, bsps: usize, seconds: f64) -> String {
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    let time = if seconds < 90.0 { format!("{:.0} s", seconds.max(1.0)) } else { format!("{:.0} min", (seconds / 60.0).ceil()) };
+    let time = duration(seconds);
     format!("{}, {}, about {time}", plural(maps, "map", "maps"), plural(bsps, "BSP", "BSPs"))
+}
+
+fn duration(seconds: f64) -> String {
+    if seconds < 90.0 { format!("{:.0} s", seconds.max(1.0)) } else { format!("{:.0} min", (seconds / 60.0).ceil()) }
 }
 
 /// The maps of a bake, one by one.
@@ -370,6 +374,8 @@ pub struct Dialog {
     /// Area requested by the selected Output step, independent of the next bake.
     pub inspect: Option<(String, Option<u16>, Option<usize>)>,
     pub open: bool,
+    /// Show the setup form even though a queue was run (New bake).
+    pub setup: bool,
     pub scope: Scope,
     /// Current map: every BSP, else the one in `bsp`.
     pub all_bsps: bool,
@@ -392,6 +398,7 @@ impl Default for Dialog {
         Self {
             inspect: None,
             open: false,
+            setup: false,
             scope: Scope::Current,
             all_bsps: true,
             bsp: 0,
@@ -413,7 +420,7 @@ impl Dialog {
     pub fn plan(&self, current: Option<&str>, all: &[String]) -> Result<Plan, String> {
         let (maps, bsps) = match self.scope {
             Scope::Current => {
-                let map = current.ok_or("no map: open a level or pick maps")?;
+                let map = current.ok_or("Open a custom level or choose Pick levels.")?;
                 let bsps = if self.all_bsps { Bsps::All } else { Bsps::One(self.bsp.clamp(0, i32::from(u16::MAX)) as u16) };
                 (vec![map.to_owned()], bsps)
             }
@@ -422,8 +429,8 @@ impl Dialog {
         };
         if maps.is_empty() {
             return Err(match self.scope {
-                Scope::Maps => "tick at least one map".into(),
-                _ => "no custom maps: make one with File > New".into(),
+                Scope::Maps => "Tick at least one level.".into(),
+                _ => "Create a custom level with File > New to bake its lighting.".into(),
             });
         }
         Ok(Plan {
@@ -445,7 +452,10 @@ impl Dialog {
                 Bsps::All => self.counts.get(m).copied().unwrap_or(ASSUMED_BSPS),
             })
             .sum();
-        summary(plan.maps.len(), bsps, bsps as f64 * SECONDS_PER_BSP)
+        let levels = super::frame::plural(plan.maps.len(), "level", "levels");
+        let areas = super::frame::plural(bsps, "area", "areas");
+        let time = duration(bsps as f64 * SECONDS_PER_BSP);
+        format!("{levels}, {areas}, about {time}")
     }
 }
 
@@ -533,6 +543,7 @@ impl App {
         }
         let counts = self.light_bake.dialog.counts.clone();
         self.light_bake.queue = Queue::new(&plan, |m| counts.get(m).copied());
+        self.light_bake.dialog.setup = false;
         self.light_queue_tick();
         Ok(plan.maps.len())
     }

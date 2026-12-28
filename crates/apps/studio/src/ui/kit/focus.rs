@@ -254,6 +254,22 @@ pub(crate) fn leave_text() {
     unsafe { dear_imgui_rs::sys::igClearActiveID() };
 }
 
+/// Activate a text input as it is drawn, so the next frame's characters
+/// go straight to the editor.
+pub(crate) fn activate_text<T>(item: sys::ImGuiID, draw: impl FnOnce() -> T) -> T {
+    // SAFETY: the next widget is this input in the current UI context.
+    // Restore the frame's navigation request once the input has read it.
+    let g = unsafe { sys::igGetCurrentContext() };
+    let previous = unsafe { ((*g).NavActivateId, (*g).NavActivateFlags) };
+    unsafe {
+        (*g).NavActivateId = item;
+        (*g).NavActivateFlags = sys::ImGuiActivateFlags_PreferInput;
+    }
+    let result = draw();
+    unsafe { ((*g).NavActivateId, (*g).NavActivateFlags) = previous };
+    result
+}
+
 /// A dialog's Enter target: the focus stroke on the button Enter runs
 /// (`crate::ui::kit::popup_anchor::enter_pressed`), so the key's target is seen before it
 /// is pressed.

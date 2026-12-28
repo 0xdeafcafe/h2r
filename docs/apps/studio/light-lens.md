@@ -4,7 +4,7 @@ Status: Built. Every value is Studio's own state; tested with no game.
 Code (the tools): the World's Sky tool `crates/apps/studio/src/ui/screens/world/sky.rs` (`Sky`, `Part`) with `sky/own.rs` (`sun`, `bodies`, `Own::clouds`, `Own::world`) and `sky/game.rs` (`Air`, `the_night`, `the_eye`), its Light tool `crates/apps/studio/src/ui/screens/world/light.rs` with `light/baked.rs`, `light/shown.rs` and `light/room.rs`, the dials' rows `crates/apps/studio/src/ui/screens/world/gauges.rs` (`rows`), which section is asked for `crates/apps/studio/src/app/env_tab.rs` (`env_tab_show`, `tab_of`), and the Generate lightmaps page `crates/apps/studio/src/ui/light_dialog.rs`.
 Code (the state): `crates/engine/level-light/src/` (the level lighting Studio reads with no game: `relight`, `lightmap_state`, `sky_light_package`, `material_look_package`, `rebake_job`, `sky_tag_store`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/app/light_queue.rs` (`Queue`, `Plan`, `Dialog`, `App::light_queue_start`, `light_queue_tick`, `light_queue_cancel`), `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`), `crates/apps/studio/src/app/light_sets.rs` (`Term`, `capture`, `plan_apply`, `SetStore`, `store`), `crates/apps/studio/src/app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `crates/apps/studio/src/play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`).
 Code (the socket): `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`), `crates/apps/studio/src/api/light_bake.rs`, `crates/apps/studio/src/api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`, `env.sky`, `env.tab`).
-Code (the time of day): the viewport's sun and moon handles `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`, `speeds`, `world`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`).
+Code (the time of day): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`, `speeds`, `world`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`).
 Tests: `ui::screens::world`, `play::look::tests`, `play::engine::tests`, `api::tests` (`world_tests`, `env_tests`, `light_tools_tests`), `app::env_tab::tests`, `app::environment::tests`, `app::light_bake::tests`, `app::light_queue::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `sky_light::environment::tests`, `level_light::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
@@ -100,7 +100,7 @@ The sun also has its handle in the picture
 
 On a map made here, and on a level given a sky with clouds in it, the clouds are
 layers of that sky ([one set of clouds](design/skybox.md#one-set-of-clouds)):
-the Sky tool and Skybox edit the cloud cover in the sky document.
+their numbers are the sky's, and so is the time bar's cover (`App::sky_set_cover`).
 On any other level the band edits the map's `clds` tag
 ([Clouds and the world as tags](#clouds-and-the-world-as-tags)). Every edit
 shows in the World's clouds the same frame. Its pictures, its ready-made
@@ -265,7 +265,7 @@ the world). Studio reads and writes them as tag data, in two places:
 | The `content/sky` source | the last `tag` item whose `maps` take the map and whose source ends `.clds.yaml` or `.wrld.yaml` (`sky_tags::item_of`), in the package the game read, else the checkout's | kept over the source in the draft (`EnvState::draft.clouds`, `world_draft`) while the open map holds no such tag (a map not built with the item yet). Each draft is unsaved on its own (`EnvState::cloud_draft`, `world_source_draft`): said at the foot of the Sky tool with **Save** and **Put back**, and a row of the unsaved-edits list with its map and package ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit") |
 
 ```text
- row / env.set    / Clouds   ──> clouds::set_field ──┬─> tag document's clds root
+ bar / env.set    / time bar ──> clouds::set_field ──┬─> tag document's clds root
    (the cover: set_cover,                            │     │  undo step, Pending
     coverage + its weather)                          │     └─> edit.batch ──> game, next frame
                                                      └─> no tag in the open map: the draft
@@ -279,14 +279,14 @@ the world). Studio reads and writes them as tag data, in two places:
 | Action | What it does |
 |---|---|
 | A cloud row | `clouds::set_field`: the value checked (`SkyClouds::check`, refused out of range), then the tag (or the draft) |
-| The Clouds pane cover, `env.set {cloud_cover}` | `clouds::set_cover`: `coverage` and the light fields its weather moves ([The cover's weather](#the-covers-weather)), as one edit by the same rules |
+| The time bar's cover, `env.set {cloud_cover}` | `clouds::set_cover`: `coverage` and the light fields its weather moves ([The cover's weather](#the-covers-weather)), as one edit by the same rules |
 | A world row, `env.set {world}` | `world_tag::set`: the whole root, checked (`SkyWorld::check`); a kind change drops the values that mean nothing on it (`with_kind`); a value cleared clears its `own_` bit |
 | Reset on a row | the source's value back (a world value: its `own_` bit cleared) |
 | **Save**, `clouds.save`, `env.set {save}` | the fields changed since the source, written into it. A source shared with other maps changes theirs too, and the band says which |
 | A ready-made sky (`clouds.style`), a row of the clouds' pane, a drag on their marks | `clouds::set_layer` or `set_fields`: a tag edit by the same rules ([clouds-editor.md](clouds-editor.md)) |
 | **Add clouds**, **Give it its own**, `clouds.save {add}`, `env.set {world_tag: "add"}` | a map no item takes gets `tags/<map>.clds.yaml` (or `.wrld.yaml`) from the open map's tag, else the defaults, and an item naming it alone, last in `package.toml`; a source of that name no item names (one a Remove left) is taken back as it is. The map takes it from its next build; Add clouds takes back the cover a Remove put on a paired game |
 | **Remove** (clouds), **Take it away** (the world), `clouds.save {remove}`, `env.set {world_tag: "remove"}` | the item that gives the map its tag names it no more (`sky_tags::plan_remove`): a shared item keeps its other maps, an item of the map alone leaves `package.toml` with its comment and its source stays on disc. From its next build the map draws no clouds (no `wrld`: a planet whose noon sun is the sky's). Removing clouds takes the layer out of the viewport at once: the renderer's cloud state is cleared, every `clouds.*` override over it is reset and the open map's tag, which stays until the next build, is not drawn (`EnvState::cloud_removed`); [clouds-sun-fog.md](../../engine/native-render/lighting/clouds-sun-fog.md) says what the viewport draws. Refused for an item whose `maps` is a scope |
-| The Sky pane's Real time speed preset | the world's day length (`environment::speeds`) |
+| The time bar's Real time | the world's day length (`environment::speeds`) |
 
 ### On the game
 
@@ -400,11 +400,11 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Current, Selected, All custom | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
-| Draft, Standard, Final | the tier, as for **Bake** |
-| Skip levels already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
-| Low, Balanced, High | the memory profile (`--memory`) |
-| Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
+| Quality · Detail | Draft, Standard or Final, as for **Bake** |
+| Memory | Low, Balanced or High (`--memory`) |
+| Skip up-to-date levels | On by default (`--resume`). Keeps areas baked at this quality or higher. Turning it off bakes areas of the same quality again and keeps higher quality bundles. |
+| Levels · Include | Current, Pick levels or All custom. Choose one area, every area in the open custom level or several eligible levels. Area numbers start at 1, as in the room list. Search narrows the list that Select all or a selection box acts on. |
+| Summary line | `12 levels, 31 areas, about 4 min`. Each area counts for 6 s. Only the open level has a known count. Other levels count as two areas each (`ASSUMED_BSPS`). |
 | **Generate**, **Cancel** | start the queue, or close the page |
 
 ```text
@@ -413,15 +413,17 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
 
-The **Lightmaps** page keeps the level picture between the **Levels** and
-**Bake** panes. Choose a level and quality there. **Queue** stays below the
-picture when it has entries. Click a room or use the arrow keys on the picture.
-**Frame room** centres it.
+Drag the divider between the level view and the bake form to resize them. **Quality**
+shows detail, memory and the option to skip finished levels above **Levels**.
+The **Rooms** list shows the sheet for each room. Click a
+room or use the arrow keys on the picture. **Frame room** centres it.
 Each room is a structure cluster. Its sheet follows the baker's sorted
 bitmap and palette pairs, including instances. Rooms on one sheet finish
 together. The selected outline is blue, finished outlines are green and
-waiting rooms are hatched. These are projected convex outlines. With
-only the level's catalogue picture there is no camera to project against.
+waiting rooms are hatched. These are projected convex outlines. **Room names**
+labels visible rooms, giving the selected room first choice of space.
+The catalogue picture fills the view while there is no camera. Use the
+room list or the arrow keys until the camera is ready.
 
 **Light only** and **Output** use a small ambient mip from each group
 of finished sheets. **Show in Lightmaps** on a partial picture selects the

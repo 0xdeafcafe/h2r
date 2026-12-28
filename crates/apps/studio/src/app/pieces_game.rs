@@ -31,7 +31,7 @@ impl App {
                 let why = if detail.contains("could not restore") {
                     "The game could not show its HUD again. Turn off Hide HUD in the game"
                 } else {
-                    "No clean game picture was available. The plain background is in use"
+                    "No clean game picture was available. The level backdrop is in use"
                 };
                 self.board.backdrop.detail = Some(detail);
                 self.error(why);
@@ -90,7 +90,8 @@ impl App {
                 {
                     return Err("The game did not confirm a clean frame".into());
                 }
-                self.board.backdrop.frame = Some(read_picture(capture["path"].as_str().ok_or("Missing game picture")?)?);
+                let picture = read_picture(capture["path"].as_str().ok_or("Missing game picture")?)?;
+                self.board.backdrop.frame = Some(Arc::new(picture));
             }
         } else if let Some(source) = &self.board.backdrop.requested && self.board.backdrop.frame.is_none() {
             let preview = json!({"what": "backdrop", "target": source.map});

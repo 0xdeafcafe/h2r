@@ -44,10 +44,10 @@ use crate::ui::kit::words::paragraph;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How wide the pane of devices starts, and the one of the game.
-const LIST_W: f32 = 264.0;
-const GAME_W: f32 = 344.0;
+const LIST_W: f32 = size::LEFT.0;
+const GAME_W: f32 = size::RIGHT.0;
 /// Round what is not a list in the document.
-const PAD: f32 = 16.0;
+const PAD: f32 = 2.0 * space::EDGE;
 
 /// The keys that pick a device, by its place in the list.
 const PICKS: [(Key, &str); 9] = [
@@ -154,7 +154,7 @@ impl Devices {
             self.watch = watch::State::default();
             self.pick(cx.app, &id);
         }
-        let opened = now != self.seen + 1;
+        let opened = self.seen == 0 || now != self.seen + 1;
         self.seen = now;
         // Another page asks for a kind: its first device, or its set-up.
         if let Some(target) = cx.app.device_build.open_target.take() {
@@ -305,10 +305,13 @@ impl Screen for Devices {
             Pane::new("devices", "Devices", Icon::Device, Place::Left).size(LIST_W),
         ];
         let performance = app.devices.shown().is_some_and(|d| self.performance(app, d));
-        if self.adding || app.devices.adds {
-            panes.push(Pane::new("checks", "Checks", Icon::Device, Place::Right).size(GAME_W));
-            if app.devices.board.set_up.is_some() {
+        let adding = self.adding || app.devices.adds;
+        if adding || app.devices.shown().is_none() {
+            if adding && app.devices.board.set_up.is_some() {
+                panes.push(Pane::new("checks", "Setup checks", Icon::Device, Place::Right).size(GAME_W));
                 panes.push(Pane::new("setup-log", "Setup history", Icon::Console, Place::Foot));
+            } else if app.devices.has_machine() {
+                panes.push(Pane::new("connect", "Connection", Icon::Link, Place::Right).size(GAME_W));
             }
         } else {
             if performance {
@@ -318,7 +321,7 @@ impl Screen for Devices {
             panes.push(Pane::new("running", "What is on it", Icon::Play, if performance { Place::Below } else { Place::Right }).size(GAME_W));
             panes.push(Pane::new("crashes", "Crashes", Icon::Warning, if performance { Place::Below } else { Place::Right }).size(GAME_W));
         }
-        if !self.adding && !app.devices.adds && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
+        if !adding && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot));
         }
         if app.device_build.state != State::Idle {
@@ -356,8 +359,9 @@ impl Screen for Devices {
             "last" => self.last_picture(cx),
             "memory" => scroll(cx.ui, "##device-memory-panel", cx.room, || self.memory_panel(cx)),
             "checks" => scroll(cx.ui, "##setup-checks", cx.room, || self.checks(cx)),
+            "connect" => scroll(cx.ui, "##device-connect", cx.room, || setup::connect(cx.ui)),
             "setup-log" => self.setup_log(cx),
-            "running" => scroll(cx.ui, "##device-contents", cx.room, || self.contents(cx)),
+            "running" => self.contents(cx),
             "game-log" => self.log_of_game(cx),
             "crashes" => self.crashes_pane(cx),
             _ => self.log_pane(cx),
@@ -366,7 +370,7 @@ impl Screen for Devices {
 
     fn bars(&self, app: &App) -> Bars {
         let readings = !self.adding && app.devices.shown().is_some_and(|d| self.has_readings(app, d));
-        Bars { tools: readings || app.device_build.busy() || app.devices.board.looks, strip: false }
+        Bars { tools: readings || app.device_build.busy(), strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -383,10 +387,6 @@ impl Screen for Devices {
             if Tool::new("device-stop", Icon::Stop, "Stop the command", "Ends the command of Details. What it has done so far stays").show(ui) {
                 self.details.error = cx.app.device_build.cancel().err();
             }
-        }
-        if cx.app.devices.board.looks {
-            bar::gap(ui);
-            bar::said(ui, "Looking for devices");
         }
     }
 
@@ -408,7 +408,9 @@ impl Screen for Devices {
     fn status(&self, app: &App) -> Status {
         let hub = &app.devices;
         let hint = match hub.shown() {
-            _ if self.adding => "Each step ticks itself off when it is seen to be done".to_owned(),
+            _ if !hub.has_machine() => "Use the desktop app to connect a device.".to_owned(),
+            _ if self.adding && hub.board.set_up.is_some() => "Checks update as you complete each step.".to_owned(),
+            _ if self.adding || hub.shown().is_none() => "Choose a device to start setup. R searches again.".to_owned(),
             Some(d) if self.performance(app, d) => "Choose a second to see its log lines. Esc follows the latest reading. V returns to Game.".into(),
             Some(d) if hub.under_way(&d.id).is_some() => "It goes on when you leave the page. S stops it".to_owned(),
             Some(d) if hub.board.live(&d.id).is_some() => format!("P plays what is open on {} again, S stops it", d.name),

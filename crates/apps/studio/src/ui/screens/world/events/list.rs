@@ -4,7 +4,7 @@
 use dear_imgui_rs::{Key, Ui};
 use ::rules::events::Event;
 
-use super::{ask, no_list, try_tools};
+use super::{ask, scope};
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, make, words};
 use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::Tool;
@@ -22,7 +22,7 @@ use crate::ui::shell::Cx;
 
 const VIEWS: [(&str, &str); 2] = [("List", "Every event as a row"), ("Script", "The same events as text. An edit in either shows in the other")];
 
-const SEARCH_W: f32 = 180.0;
+const SEARCH_W: f32 = size::FACT_LABEL[1] + size::ICON;
 
 /// The same edit as Properties, including renaming references in the script.
 pub(super) fn rename_event(app: &mut App, index: usize, event: &Event, name: &str) -> Result<(), String> {
@@ -53,8 +53,6 @@ impl List {
             game_type::text_alone(cx.ui, cx.app, &fonts, room[1]);
         } else if now.reading == Reading::Ready {
             self.rows(cx, now, room);
-        } else {
-            no_list(cx, now, "events-none", room);
         }
         ask(cx);
     }
@@ -72,16 +70,14 @@ impl List {
         }
         bar::next(ui);
         let copy = Tool::new("events-copy", Icon::Duplicate, "Duplicate", "Adds a copy of the picked event after it").off(none);
-        if let Some(i) = picked.filter(|_| copy.show(ui)) {
+        if copy.show(ui) && let Some(i) = picked {
             cx.actions.push(Action::Event(EventAction::Duplicate(i)));
         }
         bar::next(ui);
         let delete = Tool::new("events-delete", Icon::Delete, "Delete", "Takes the picked event out").key(Bound::Own("Delete")).off(none);
-        if let Some(i) = picked.filter(|_| delete.show(ui)) {
+        if delete.show(ui) && let Some(i) = picked {
             cx.actions.push(Action::Event(EventAction::Remove(i)));
         }
-        bar::gap(ui);
-        try_tools(cx, "events");
         bar::gap(ui);
         let closed = (now.reading == Reading::NoScript).then_some("No game type script is open");
         if Tool::new("events-page", Icon::Script, "Open the script", "Shows the whole script on its own page").off(closed).show(ui) {
@@ -105,28 +101,32 @@ impl List {
 
     fn rows(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, [w, h]: [f32; 2]) {
         let ui = cx.ui;
-        let columns = [("Name", 160.0), ("When", 0.0), ("If", 0.0), ("After", 56.0), ("How often", 96.0), ("Do", 0.0)]
+        let columns = [
+            ("Name", size::FACT_LABEL[1]),
+            ("When", w / 5.0),
+            ("If", w / 6.0),
+            ("After", size::VALUE_ROW_BAR),
+            ("How often", size::VALUE_ROW_NUMBER),
+            ("Do", 0.0),
+        ]
             .map(|(title, width)| Column { title, width, right: false });
         if let Some(by) = row::table_head(ui, "events", &columns, self.sorted) {
-            // A third press gives the script's order back.
-            self.sorted = match self.sorted {
-                Some((was, true)) if was == by => Some((by, false)),
-                Some((was, false)) if was == by => None,
-                _ => Some((by, true)),
-            };
+            row::sort_by(&mut self.sorted, by);
         }
-        let found = self.found(now, &cx.app.events.search);
+        let in_view = if cx.app.bsp_only() { scope::here(cx.app, &now.list.events) } else { (0..now.list.events.len()).collect() };
+        let all_visible = in_view.len() == now.list.events.len();
+        let found = self.found(now, in_view, &cx.app.events.search);
         let searched = !cx.app.events.search.trim().is_empty();
         let room = [w, (h - size::BAND).max(1.0)];
         if found.is_empty() && searched {
-            let act = Some(("Show all", "Empties the search"));
+            let act = Some(("Clear search", "Shows all events in view"));
             if feedback::empty(ui, "events-no-match", Icon::Search, "No events match", "Try a name, an area or a squad", act, room) {
                 cx.app.events.search.clear();
             }
             return;
         }
         // Moved by hand only in the order they run in, with every one shown.
-        let ordered = self.sorted.is_none() && !searched;
+        let ordered = self.sorted.is_none() && !searched && all_visible;
         let (picked, focused, try_off) = (cx.app.events.selected, cx.focused, cx.app.event_try_off());
         let mut acts = Vec::new();
         scroll(ui, "##event-rows", room, || {
@@ -172,10 +172,10 @@ impl List {
     }
 
     /// The events with every word typed, sorted.
-    fn found(&self, now: &EventsNow, typed: &str) -> Vec<usize> {
+    fn found(&self, now: &EventsNow, in_view: Vec<usize>, typed: &str) -> Vec<usize> {
         let typed = typed.trim();
         let fits = |i: &usize| typed.is_empty() || find::fits(&words::all(&now.list.events[*i]), typed).is_some();
-        let mut found: Vec<usize> = (0..now.list.events.len()).filter(fits).collect();
+        let mut found: Vec<usize> = in_view.into_iter().filter(fits).collect();
         if let Some((by, down)) = self.sorted {
             if by == 3 {
                 found.sort_by_key(|i| now.list.events[*i].delay.0);
@@ -218,7 +218,7 @@ fn keys(ui: &Ui, on: &Touch, i: usize, count: usize, ordered: bool) -> Option<Ev
 }
 
 fn menu_rows(ui: &Ui, i: usize, count: usize, ordered: bool, try_off: Option<&str>) -> Option<EventAction> {
-    let sorted = (!ordered).then_some("Show the events in the script's order first: press the sorted column again, or empty the search");
+    let sorted = (!ordered).then_some("Show the full list in script order to move an event");
     let up = sorted.or((i == 0).then_some("It is the first"));
     let down = sorted.or((i + 1 == count).then_some("It is the last"));
     let mut act = None;

@@ -46,6 +46,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 pub const OUT_FILE: &str = "out.png";
 
 pub(crate) const INSTALL: &str = "install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then run `codex login` and sign in with ChatGPT";
+pub(crate) const SIGN_IN: &str = "Codex is signed out. Run `codex login` in a terminal and sign in with ChatGPT.";
 
 /// The Codex CLI, run as a child process.
 #[derive(Clone, Debug)]
@@ -192,7 +193,7 @@ pub fn classify(message: &str) -> GenError {
     if quota.iter().any(|k| m.contains(k)) {
         GenError::Quota("ChatGPT has reached its picture usage limit. Try again later.".into())
     } else if auth.iter().any(|k| m.contains(k)) {
-        GenError::Unauthenticated("Sign in with ChatGPT through Codex. In a terminal, run `codex login`.".into())
+        GenError::Unauthenticated(SIGN_IN.into())
     } else {
         GenError::Failed("Codex could not make the picture. Check the connection and try again.".into())
     }
@@ -365,7 +366,7 @@ impl CodexCli {
         )?;
         let codex = crate::app::rush_session::Harness::Codex;
         if !codex.signed_in(ok, &out) && !codex.signed_in(ok, &err) {
-            return Err(GenError::Unauthenticated("Sign in with ChatGPT through Codex. In a terminal, run `codex login`.".into()));
+            return Err(GenError::Unauthenticated(SIGN_IN.into()));
         }
         Ok(version)
     }

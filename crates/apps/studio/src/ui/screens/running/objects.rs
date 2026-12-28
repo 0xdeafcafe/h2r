@@ -17,7 +17,7 @@ use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::changes::parts::{Head, Ring, Sight, beside};
+use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
@@ -25,10 +25,22 @@ use crate::ui::shell::Cx;
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Object", width: 0.0, right: false },
     Column { title: "Kind", width: 96.0, right: false },
-    Column { title: "Id", width: 168.0, right: false },
+    Column { title: "ID", width: size::LEVEL_CARD, right: false },
     Column { title: "Position", width: 176.0, right: true },
     Column { title: "Team", width: 56.0, right: true },
 ];
+
+pub(super) fn icon(kind: &str) -> Icon {
+    match kind {
+        "vehicle" => Icon::Vehicle,
+        "weapon" | "equipment" => Icon::Weapon,
+        "scenery" => Icon::Scenery,
+        "player" | "body" => Icon::Players,
+        "actor" => Icon::Bot,
+        "creature" => Icon::Creature,
+        _ => Icon::Crate,
+    }
+}
 
 /// Whether there are objects before the ones shown, and after them.
 pub(super) fn ends(live: &Live) -> (bool, bool) {
@@ -109,7 +121,6 @@ fn order(rows: &mut [ObjectRow], by: Option<(usize, bool)>) {
 
 #[derive(Default)]
 pub(super) struct Objects {
-    head: Head,
     ring: Ring,
     sorted: Option<(usize, bool)>,
     /// The ids listed, in their order, for the arrow keys.
@@ -161,11 +172,10 @@ impl Objects {
         order(&mut rows, self.sorted);
         self.listed = rows.iter().map(|r| r.id.clone()).collect();
         let [x, y] = ui.cursor_screen_pos();
-        if let Some(by) = self.head.draw(ui, "running-objects", &COLUMNS, self.sorted) {
+        if let Some(by) = row::table_head(ui, "running-objects", &COLUMNS, self.sorted) {
             row::sort_by(&mut self.sorted, by);
         }
         scroll(ui, "##running-objects", [w, (h - size::BAND).max(1.0)], || {
-            self.head.measure(ui);
             let sight = Sight::of(ui);
             for r in &rows {
                 let on = cx.app.pairing.engine_live.query.selected.as_deref() == Some(r.id.as_str());
@@ -186,7 +196,7 @@ impl Objects {
         let (at, team) = (position(r.position), team(r));
         let cells = [leaf(&r.definition), &r.kind, &r.id, &at, &team];
         let id = format!("running-object-{}", r.id);
-        let on = row::table_row_with(ui, &id, Some(Icon::Crate), &COLUMNS, &cells, picked, cx.focused, None);
+        let on = row::table_row_with(ui, &id, Some(icon(&r.kind)), &COLUMNS, &cells, picked, cx.focused, None);
         if self.ring.came(&on, &id) || (on.asks_menu(ui) && !picked) {
             cx.app.pairing.engine_live.select(Some(r.id.clone()));
         }

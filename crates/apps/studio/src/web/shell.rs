@@ -804,16 +804,16 @@ impl WebStudio {
                 .collect::<Result<Vec<_>, String>>()?;
             let bytes = self.disc_bytes(maps);
             let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
-            let level = scenario::open(Arc::clone(files.fs()), &scenario::maps_path(&file))?;
+            let level = scenario::open_shape(Arc::clone(files.fs()), &scenario::maps_path(&file))?;
             Ok((files, bytes, level))
         });
         match loaded {
-            Ok((files, bytes, level)) => {
+            Ok((files, bytes, (level, details))) => {
                 files.install();
                 self.files = files;
                 self.editor.start_mut().bytes = Some(bytes);
                 self.say(Tone::Info, format!("Read the level {file}: {}", level.status()));
-                self.editor.open_level(level, self.restart.opening);
+                self.editor.open_level(level, details, self.restart.opening);
                 self.finish_workspace();
             }
             Err(e) => self.incoming(Incoming::OpenFailed(format!("{file}: its level: {e}"))),

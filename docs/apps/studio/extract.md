@@ -12,20 +12,21 @@ has, so a file holds what Studio shows. Nothing it writes goes into the
 repository.
 
 With no level open, **Picked** offers **Choose a level**. The Tags pane
-keeps its search and kind filter. **Written** keeps the last run visible.
+keeps its search and kind filter. With a level open and no picks, **Find tags**
+focuses the search. **Written** keeps the last run visible.
 
 ```text
- [Picked 2|Written 0] | [Extract] | Pick shown | Clear
+ [Picked 2|Written 0] | [Extract] | Pick all shown | Clear picks
 +---------------------+------------------------------------+----------------------+
-| Tags  2 picked      | 2 tags will write 3 files          | Properties           |
-| [find    ] [kind v] | > snd!:blaster          2 files    | v Folder             |
-| v Sounds 1 picked,12|     blaster.r0.p0.wav              |   Files go in [    ] |
-|  v blaster    snd!  |     blaster.sound.json             |   [Choose...] [Show] |
-| v Models 1 picked, 4| > weap:rifle            1 file     | v Sounds        WAV  |
-|  v rifle      weap  |                                    |   FLAC  [ ]  JSON [x]|
-|    crate      scen  |                                    | v Models             |
+| Tags                | 3 files to extract                 | Properties           |
+| [find    ] [kind v] | v blaster               2 files    | v Destination        |
+| v Sounds 1 picked,12|     blaster.r0.p0.wav              |   [folder path]      |
+|  v blaster    Sound |     blaster.sound.json             |   [Choose...] [Show] |
+| v Models 1 picked, 4| > rifle                 1 file     | v Sounds        WAV  |
+|  v rifle     Weapon |                                    |   FLAC  [ ]  JSON [x]|
+|    crate    Scenery |                                    | v Models             |
 +---------------------+------------------------------------+----------------------+
-| E writes them, X lets go of them.            Writing 1 of 2 | 2 tags picked     |
+| E extracts the files. X clears the picks.                                       |
 +---------------------------------------------------------------------------------+
 ```
 
@@ -33,7 +34,7 @@ keeps its search and kind filter. **Written** keeps the last run visible.
 |---|---|
 | 1, 2 | Picked: what each tag will write. Written: what the last run wrote |
 | F, K | Find a tag. List the next kind alone, and after the last all of them |
-| A, X | Pick what is shown. Pick nothing |
+| A, X | Pick all shown. Clear picks |
 | E | Extract |
 | O, R | Choose the next destination. Reveal the folder for the current view |
 | Up, Down, Space | Goes along the tags, picks one or lets it go |
@@ -51,8 +52,9 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    by kind, with how many of each are picked. A press toggles a tag, and
    Shift picks all from the last one pressed. Drag a box over the listed
    tags to pick them. Shift adds to the picks and Cmd/Ctrl toggles them.
-   **Pick what is shown** takes
-   everything the search and the kind leave, and a tag's menu everything of
+   Rows show each tag's name and type. Repeated names of one type also show
+   the parent folder. Point to a tag for its full path. The pane counts picks
+   hidden by the current filters. **Pick all shown** takes everything the search and the kind leave, and a tag's menu everything of
    its kind. The search takes words of the path, so a folder is its words
    (`weapons rifle`). The picks are of one map: another in front starts with
    none.
@@ -71,6 +73,7 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    **Cancel** clears the remaining queue and discards an unfinished
    structure result. The files of tags already written stay in place.
    **Written** counts files and keeps the run's folder above the results.
+   The result appears at the right of the toolbar, or above the files in a narrow window.
    Each tag opens to its relative folders, file names and roles, or a reason
    it failed. Point to a file for the full path and press to reveal it.
    Changing Destination leaves these results and their folder intact.

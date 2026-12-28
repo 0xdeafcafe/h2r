@@ -144,7 +144,7 @@ fn commands(ui: &Ui, hub: &Hub, device: &Device) -> Option<Pick> {
 impl Devices {
     pub(super) fn list_pane(&mut self, cx: &mut Cx<'_, '_>) {
         let [w, h] = cx.room;
-        let has_connection = !self.adding && cx.app.devices.shown().is_some();
+        let has_connection = self.connection_device(&cx.app.devices).is_some();
         let height = if has_connection { (h * 0.56).round() } else { h };
         scroll(cx.ui, "##devices-list", [w, height], || {
             self.add(cx);
@@ -160,11 +160,7 @@ impl Devices {
     fn cards(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let hub = &cx.app.devices;
-        let shown = if self.adding {
-            hub.board.set_up.as_ref().and_then(|setup| setup.device.as_deref())
-        } else {
-            hub.shown().map(|d| d.id.as_str())
-        };
+        let shown = self.connection_device(hub).map(|d| d.id.as_str());
         let here = hub.board.devices.iter().filter(|d| !away(d)).count();
         let mut picked = None;
         for (n, device) in ordered(&hub.board).enumerate() {
@@ -210,15 +206,30 @@ impl Devices {
         }
     }
 
+    fn connection_device<'a>(&self, hub: &'a Hub) -> Option<&'a Device> {
+        if !self.adding {
+            return hub.shown();
+        }
+        let setup = hub.board.set_up.as_ref()?;
+        if let Some(id) = &setup.device {
+            return hub.board.device(id);
+        }
+        // Setup only confirms an ID at the last step. Never guess between
+        // two devices of the same kind while the checks run.
+        let mut candidates = hub.board.devices.iter().filter(|d| d.kind == setup.kind && !matches!(d.reach, Reach::Away(_)));
+        let first = candidates.next()?;
+        candidates.next().is_none().then_some(first)
+    }
+
     fn connection(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let hub = &cx.app.devices;
-        let Some(device) = hub.shown() else { return };
+        let Some(device) = self.connection_device(hub) else { return };
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
         ui.group(|| {
             // At rest the selected model and connection are in the document.
-            if self.watching(cx.app, device) || self.performance(cx.app, device) {
+            if self.adding || self.watching(cx.app, device) || self.performance(cx.app, device) {
                 words::group_header(ui, "Connection");
                 facts_of(ui, device);
             } else if let Holds::Game { at: Some(at), .. } = &device.holds {
@@ -226,6 +237,9 @@ impl Devices {
             }
             previous_times(ui, &hub.board, &device.id);
         });
+        if self.adding {
+            return;
+        }
         ui.set_cursor_screen_pos([x + space::EDGE, ui.cursor_screen_pos()[1]]);
         bar::action_group(ui, |bar| {
             if bar.show(Button::new("devices-details", "Details…", "Shows or hides build and install options").key(Bound::Own("D"))) {
@@ -242,7 +256,7 @@ impl Devices {
         let ui = cx.ui;
         let blind = cx.app.devices.board.blind.clone();
         for (kind, trouble) in blind {
-            row::group(ui, &format!("{} is not looked for", kind.words()));
+            row::group(ui, &format!("Can't search for {}", kind.words()));
             said(ui, Some(Level::Warning), &format!("{}. {}", trouble.what.trim_end_matches('.'), trouble.todo));
             if let Some(mend) = &trouble.mend {
                 let (words, does) = told::mend(mend);
@@ -260,17 +274,36 @@ impl Devices {
     fn add(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
+        let hub = &cx.app.devices;
+        if !hub.has_machine() {
+            return;
+        }
         ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
-        let words = if self.adding { "Back to devices" } else { "Add a device…" };
-        let does = if self.adding { "Leaves setup for later" } else { "Shows how to set up a device, one step at a time" };
-        let off = if cx.app.devices.has_machine() { cx.app.devices.board.looks.then_some("Looking for devices") } else { Some("Device discovery is unavailable here") };
+        let looking = hub.board.looks;
+        let choosing = hub.shown().is_none() && hub.board.set_up.is_none();
+        let off = looking.then_some("Looking for devices");
         if Tool::new("devices-look", Icon::Refresh, "Look again", "Looks for devices on cables and the network").key(Bound::Own("R")).off(off).show(ui) {
             self.look(cx.app);
         }
-        bar::next(ui);
-        let width = (ui.content_region_avail()[0] - space::ICON).max(1.0);
-        if Button::new("devices-add", words, does).icon(Icon::Add).key(Bound::Own("A")).width(width).show(ui) {
-            self.adding = !self.adding;
+        if !choosing {
+            bar::next(ui);
+            let (icon, words, does) = if self.adding {
+                (Icon::Back, "Back to devices", "Leaves setup for later")
+            } else if cx.app.devices.board.set_up.is_some() {
+                (Icon::Device, "Continue setup", "Returns to the unfinished setup")
+            } else {
+                (Icon::Add, "Add a device…", "Shows how to set up a device, one step at a time")
+            };
+            if Button::new("devices-add", words, does).icon(icon).key(Bound::Own("A")).show(ui) {
+                self.adding = !self.adding;
+            }
+        }
+        if looking || choosing {
+            if choosing {
+                bar::next(ui);
+            }
+            let waiting = looking || (!cx.app.devices.board.looked && self.refused.is_none());
+            bar::said(ui, if waiting { "Looking for devices…" } else { "No devices found" });
         }
         end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
     }

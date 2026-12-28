@@ -6,10 +6,10 @@ Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates
 Switch: none.
 
 ```text
- Source | Names Back | Format Rename | Open in | Reload Run scenarios          [Match|Script|Map setup]
+ [Match|Script|Map setup]  Source | Names Back | Format Rename | Open in | Reload in game   Run scenarios
 +----------------------------------------------------------------+  +-------------------------------+
 |  1  rules "Slayer" 1       Check · Run in game                 |  | Options | Check               |
-|  2  type slayer                                                |  | v Options                   3 |
+|  2  type slayer                                                |  | v Script defaults           3 |
 |  4  option kill_points: int 1..5 = 1 "Kill points"             |  | |Kill points        [ 2 ] 1   |
 |  8  on kill(victim, killer) {      worst case 12 ops           |  |  Suicide point loss [x]       |
 |  9      score(killer, kill_p                                   |  |  Death point loss   [ ]       |
@@ -19,7 +19,7 @@ Switch: none.
 |                +------------------------------+                |  |  A day lasts   As the Map     |
 +----------------------------------------------------------------+  +-------------------------------+
 | Script problems | Scenarios  1 failed | In the game             |
-| [run all] [+] 1 of 2 failed                                     |
+| [run all] [Keep a match…] 1 of 2 failed                         |
 |  v x ctf capture        failed, 1 missed | 1  tick 30: 2 calls  |
 |       player 0 scored 3, not 1   line 24 | 2    score(0, 3)     |
 |    v ctf flag return    passed, 90 ticks | 3  result: ...       |
@@ -46,8 +46,8 @@ own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 | Rename | Asks for the new name over the text, then changes every use | |
 | Source > Export | The script as a file, or a game variant of it | The variant: the script does not build |
 | Open in | VS Code, Zed or your own editor, and whether changes here go to its file | |
-| Reload | Puts the script in the running game, or starts ick's own with it | It does not build, or no game can take it. The tooltip says which |
-| Run scenarios | Plays them all and shows **Scenarios** | |
+| Reload in game | Puts the script in the running game, or starts ick's own with it | It does not build, or no game can take it. The tooltip says which |
+| Run scenarios | Plays them all and shows **Scenarios** | No matches to test |
 
 New and Open over a script with unsaved changes ask Save, Discard or Cancel.
 Save, Undo and Play are the window's own.
@@ -59,9 +59,11 @@ one row and Right expands it. This is a navigation view of the same
 source, with its original line numbers. Opening a line returns to the
 editor at the corresponding byte. Folding never rewrites the buffer.
 **Options** writes script defaults, independently of the preset picked
-in Match. **Check** shows the current map's menu picture when available
-and counts matching scenario flags for recognised labels. These counts
-do not establish whether an entire game type can run.
+in Match. **Map labels** in Options shows the current level's menu picture
+when available and counts matching flags for recognised labels. These
+counts do not establish whether an entire game type can run.
+**Host requirements** lists the capabilities the script asks for and
+whether a host can grant each one.
 
 | Where | Shows or does |
 |---|---|
@@ -82,7 +84,9 @@ unsaved changes: **Keep mine** or **Take the file's**.
 
 ## Options
 
-A row for each `option` line, with its label and its words from the script.
+**Script defaults** has a row for each `option` line. The selected option
+shows its description, numeric range where applicable and a link to its
+declaration. The first option appears until a selection is made.
 
 | Declared as | Is |
 |---|---|
@@ -113,8 +117,6 @@ line.
 | Band | Says |
 |---|---|
 | Its name | Whether it builds, verifies and fits the budget |
-| What it needs of the host | Each capability, and whether a host grants it |
-| What it needs of a map | Each label, of what kind, and how many |
 | What a tick costs | The worst tick against the budget, and each handler's part. A press goes to the handler |
 | What it holds | Its size and its variables against their limits |
 | What a variant starts with | The settings and the Quick Options it names |
@@ -133,7 +135,9 @@ A scenario is a match in a file: who plays, what happens at which tick, and
 what must come of it
 ([`expect`](../../../formats/rules/rules-engine-security.md#security-and-usability)). The pane
 lists `scenarios/<script>_<name>.json` beside the script's file, and a built-in
-game type's own.
+game type's own. With no matches the pane offers **Save script** for
+an unsaved file, **Show problems** if the saved script fails to build,
+or **Keep a match** to make its first test.
 
 | Part | Does |
 |---|---|

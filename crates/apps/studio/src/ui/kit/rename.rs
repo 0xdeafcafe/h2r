@@ -31,6 +31,22 @@ pub(crate) fn focused(ui: &Ui) -> bool {
     super::focus::owns(ui, id)
 }
 
+/// Repeat F2 in a name field that already owns the keyboard.
+pub(crate) fn reselect(ui: &Ui) -> bool {
+    if !focused(ui) || !ui.is_item_active() {
+        return false;
+    }
+    // SAFETY: the active input state belongs to the field just drawn.
+    unsafe {
+        let g = &mut *sys::igGetCurrentContext();
+        if g.InputTextState.ID != g.LastItemData.ID {
+            return false;
+        }
+        sys::ImGuiInputTextState_SelectAll(&mut g.InputTextState);
+    }
+    true
+}
+
 /// The decision made in the name field just drawn.
 pub(crate) fn finish(ui: &Ui, keeps_on_leave: bool) -> Option<bool> {
     if interact::cancelled_edit(ui) {
@@ -104,10 +120,9 @@ impl<T> Draft<T> {
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
         let width = field.width();
-        let field = if self.all { field.select_all() } else { field };
+        let field = (if self.all { field.select_all() } else { field }).on_return();
         self.edit(ui, width, keeps_on_leave, |w, text, end| {
-            field.with_width(w).show_at_end(ui, text, end);
-            false
+            field.with_width(w).show_at_end(ui, text, end)
         }, check)
     }
 
@@ -143,6 +158,7 @@ impl<T> Draft<T> {
         });
         let before = self.problem.as_ref().map(|_| self.typed.clone());
         let entered = field(width - gap, &mut self.typed, &mut self.end);
+        reselect(ui);
         let done = finish(ui, keeps_on_leave).or(entered.then_some(true));
         let left = ui.is_item_deactivated();
         if before.is_some_and(|text| text != self.typed) && done != Some(false) {
@@ -154,7 +170,16 @@ impl<T> Draft<T> {
         }
         match done {
             Some(false) => Some(None),
-            Some(true) => self.answer(check),
+            Some(true) => {
+                let answer = self.answer(check);
+                if self.focus {
+                    // This input is still the last item. Queue its focus
+                    // now, so the first frame after Return reopens it.
+                    ui.set_keyboard_focus_here_with_offset(-1);
+                    self.focus = false;
+                }
+                answer
+            }
             None if left && self.problem.is_none() => Some(None),
             None => None,
         }

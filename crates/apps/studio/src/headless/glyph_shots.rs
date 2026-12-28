@@ -156,6 +156,9 @@ fn ten_parts() -> Vec<u8> {
 
 #[test]
 fn a_sorted_element_table_marks_its_column() {
+    use crate::app::tag_tests;
+    use crate::fields::table::{self, Sort, SortBy};
+
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else { return };
     let dir = temp("table");
@@ -163,21 +166,25 @@ fn a_sorted_element_table_marks_its_column() {
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app, "data");
     // The tag's page has a view of its own from here.
-    let shown = crate::fields::table::View { table: true, ..Default::default() };
-    app.tag_fields.form.set_table(crate::app::tag_tests::weap_id(), "parts", shown);
-    app.tag_fields.form.set_open(crate::app::tag_tests::weap_id(), "parts", true);
+    let tag = tag_tests::weap_id();
+    let path = "parts";
+    let shown = table::View { table: true, ..Default::default() };
+    app.tag_fields.form.set_table(tag, path, shown);
+    app.tag_fields.form.set_open(tag, path, true);
     h.frames(&mut app, 4).unwrap();
-    let head = |h: &Headless| h.scene.items.iter().find(|i| i.label.contains("Value") && i.label.contains("##head")).map(|i| i.label.clone());
-    let value = head(&h).expect("the table's Value column");
+    let parts = crate::app::tag_structure::list(app.shown_tags(), tag, path).unwrap();
+    let column = table::default_columns(&parts.child).iter().position(|name| name == "value").unwrap();
+    // Index and Title precede the fixture's field columns.
+    let value = format!("##head{}", column + 2);
     // Twice: ascending, then descending.
-    for _ in 0..2 {
-        let label = head(&h).unwrap_or_else(|| value.clone());
-        h.step(&mut app, &Step::Click(label, Button::Left)).unwrap();
+    for descending in [false, true] {
+        h.step(&mut app, &Step::Click(value.clone(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.tag_fields.form.table(tag, path).sort, Some(Sort { by: SortBy::Field("value".into()), descending }));
     }
     shot(&mut h, &mut app, "table-sorted");
-    let label = head(&h).expect("the Value column");
-    assert!(label.contains('\u{2193}') || label.contains('\u{2191}'), "the sorted column has its arrow: {label}");
+    let item = h.scene.items.iter().find(|i| i.label.ends_with(&value)).expect("the Value column");
+    assert!(item.label.contains('\u{2193}'), "the sorted column has its descending arrow: {}", item.label);
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }

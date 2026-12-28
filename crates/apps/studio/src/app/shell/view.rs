@@ -177,6 +177,15 @@ pub fn single_doc(key: &str) -> Option<Doc> {
     })
 }
 
+pub const LEVEL_PAGES: &[(&str, Page)] = &[
+    ("scripts", Page::Scripts),
+    ("cinematics", Page::Cinematics),
+    ("sky", Page::Sky),
+];
+
+/// Other fixed shell destinations besides link pages and document tools.
+pub const SHELL_PAGE_KEYS: &[&str] = &["tags", "world", "packages", "changes", "patches", "review"];
+
 /// The level page `key` names (`scripts`, `cinematics`, or one bound to a
 /// map, `scripts:<map>`), with that map.
 pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
@@ -185,13 +194,8 @@ pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
         Some(_) => return None,
         None => (key, None),
     };
-    let page = match word {
-        "scripts" => Page::Scripts,
-        "cinematics" => Page::Cinematics,
-        "sky" => Page::Sky,
-        _ => return None,
-    };
-    Some((page, map))
+    let (_, page) = LEVEL_PAGES.iter().find(|(key, _)| *key == word)?;
+    Some((*page, map))
 }
 
 /// An item id `key` is ([`App::open_page`]): its kind and the rest.
@@ -549,7 +553,8 @@ impl App {
     /// (World with no level open, a tag the open level lacks).
     pub fn is_page_key(&self, key: &str) -> bool {
         LinkPage::from_key(key).is_some()
-            || matches!(key, "tags" | "world" | "packages" | "changes" | "patches" | "review")
+            || SHELL_PAGE_KEYS.contains(&key)
+            || crate::app::guide::address(key).is_some()
             || key.starts_with("pkg:")
             || level_page(key).is_some()
             || single_doc(key).is_some()

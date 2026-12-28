@@ -253,7 +253,7 @@ fn changed((from, was): (&HopperFile, &EditHopper), (to, now): (&HopperFile, &Ed
 impl App {
     /// [`super::Action::PlaylistLive`].
     pub(super) fn run_playlist_live(&mut self, action: PlaylistLiveAction) {
-        let done = match self.playlists_refusal() {
+        let done = match (!self.live_account.admin_now()).then_some(super::live_account::PLAYLISTS_NOT_ADMIN) {
             Some(why) => Err(why.to_owned()),
             None => match action {
                 PlaylistLiveAction::Open => self.playlist_live_open(),

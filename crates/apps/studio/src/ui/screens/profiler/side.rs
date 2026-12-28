@@ -10,7 +10,7 @@ use perf_recording::{Frame, Hitch, Part};
 use super::{Does, bytes, count, ms, open, part, run};
 use crate::app::App;
 use crate::app::films::date_line;
-use crate::app::profiler::{Against, Entry, Jump, Shown, object_argument};
+use crate::app::profiler::{Against, Entry, Jump, Line, Shown, object_argument};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::rename::Draft;
@@ -18,7 +18,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, feedback, row, touch};
+use crate::ui::kit::{bar, feedback, form, pane, row, touch};
 use crate::ui::shell::Cx;
 
 /// The parts a frame lists of each kind.
@@ -33,6 +33,10 @@ pub(super) struct Side {
     open: [bool; 4],
     folded: BTreeSet<String>,
     summary: bool,
+    live: bool,
+    beside: bool,
+    beside_height: Option<f32>,
+    targets: bool,
     show_hitches: bool,
     selected_process: Option<&'static str>,
 }
@@ -40,7 +44,8 @@ pub(super) struct Side {
 impl Default for Side {
     fn default() -> Self {
         Self {
-            rename: None, hitch: None, open: [true, true, true, false],
+            rename: None, hitch: None, open: [true; 4],
+            live: true, beside: true, beside_height: None, targets: true,
             folded: BTreeSet::new(), summary: true, show_hitches: true, selected_process: None,
         }
     }
@@ -152,9 +157,8 @@ fn call_actions(ui: &Ui, app: &mut App, calls: &[Part]) {
 impl Side {
     pub(super) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            "recordings" => self.recordings(cx),
+            "recordings" => self.left(cx),
             "hitches" => self.hitches(cx),
-            "beside" => self.beside(cx),
             _ => {
                 let p = &cx.app.profiler;
                 match p.picked.and_then(|n| p.showing()?.frame(n)).cloned() {
@@ -167,8 +171,25 @@ impl Side {
                             strip_hitches(cx.ui, cx.app, &mut self.show_hitches, cx.focused);
                         });
                     }
+                    None if cx.app.profiler.showing().is_none_or(|r| r.frames.is_empty()) => {
+                        let ui = cx.ui;
+                        touch::scroll(ui, "##profiler-targets", cx.room, || {
+                            part(ui, "frame-targets", "Frame time limits", "", &mut self.targets, || {
+                                for line in Line::ALL {
+                                    let name = format!("{} fps", line.fps());
+                                    let note = format!("{} ms", ms(line.ms()));
+                                    let id = format!("frame-target-{}", line.fps());
+                                    let row = row::Row::new(&id, &name)
+                                        .list().note(&note).selected(line == cx.app.profiler.line, cx.focused);
+                                    if row.does("Set the line on the chart. Slower frames appear in gold.").show(ui).clicked {
+                                        cx.app.profiler.line = line;
+                                    }
+                                }
+                            });
+                        });
+                    }
                     None => {
-                        feedback::empty(cx.ui, "profiler-no-frame", Icon::Clock, "No frame is picked", "Press one in the strip", None, cx.room);
+                        feedback::empty(cx.ui, "profiler-no-frame", Icon::Clock, "Choose a frame", "Select a bar to see its calls and timings.", None, cx.room);
                     }
                 }
             }
@@ -177,8 +198,38 @@ impl Side {
 
     // ---- recordings ------------------------------------------------------
 
-    fn recordings(&mut self, cx: &mut Cx<'_, '_>) {
+    fn left(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, [w, h]) = (cx.ui, cx.room);
+        let [x, y] = ui.cursor_screen_pos();
+        let top = size::PANE_TOOLS + size::BAND + size::row();
+        if cx.app.profiler.beside.is_empty() || h < top + size::PANE_GAP + size::BAND {
+            return self.recordings(cx, h);
+        }
+        let usual = size::BAND * 3.0 + size::row() * 6.0;
+        let limit = h - top - size::PANE_GAP;
+        let mut height = self.beside_height.unwrap_or(usual).min(limit);
+        let below = if self.beside { height } else { size::BAND };
+        let above = h - below - size::PANE_GAP;
+        self.recordings(cx, above);
+        ui.set_cursor_screen_pos([x, y + above]);
+        if self.beside {
+            let split = pane::Splitter {
+                id: "profiler-process-size", upright: false, length: w, after: true,
+                usual: &[usual], ends: [size::BAND + size::row(), limit],
+            };
+            if split.show(ui, &mut height) {
+                self.beside_height = Some(height);
+            }
+        }
+        ui.set_cursor_screen_pos([x, y + h - below]);
+        form::band(ui, "profiler-beside", "Beside Studio", "", &mut self.beside);
+        if self.beside && below > size::BAND {
+            self.beside(cx, [w, below - size::BAND]);
+        }
+    }
+
+    fn recordings(&mut self, cx: &mut Cx<'_, '_>, h: f32) {
+        let (ui, w) = (cx.ui, cx.room[0]);
         let shown = match &cx.app.profiler.shown {
             Shown::Kept(id) => Some(id.clone()),
             Shown::Live => None,
@@ -218,11 +269,15 @@ impl Side {
         }
         let list: Vec<Entry> = cx.app.profiler.files.list().to_vec();
         touch::scroll(ui, "##profiler-recordings", [w, (h - size::PANE_TOOLS).max(1.0)], || {
-            let live = if cx.app.profiler.paired() { "Live" } else { "Not running" };
-            let row = row::Row::new("recording-live", "The running game").list().icon(Icon::Link).selected(shown.is_none(), cx.focused);
-            if row.note(live).does("Its last 30 seconds").show(ui).clicked {
-                cx.app.profiler.show(Shown::Live);
-            }
+            part(ui, "recording-source", "Live", "", &mut self.live, || {
+                let p = &mut cx.app.profiler;
+                let label = if p.paired() { "The running game" } else if p.live().frames.is_empty() { "Game" } else { "Last game" };
+                let note = if p.held() { "Held" } else if p.paired() { "Last 30 seconds" } else { "" };
+                let row = row::Row::new("recording-live", label).list().icon(Icon::Link).selected(shown.is_none(), cx.focused);
+                if row.note(note).does("Show the last 30 seconds of gameplay").show(ui).clicked {
+                    p.show(Shown::Live);
+                }
+            });
             let mut groups = BTreeMap::<Option<&str>, Vec<&Entry>>::new();
             for entry in &list {
                 groups.entry(entry.head.map.as_deref()).or_default().push(entry);
@@ -244,7 +299,6 @@ impl Side {
             }
             if let Some(e) = list.iter().find(|e| matches!(&cx.app.profiler.shown, Shown::Kept(id) if *id == e.id)) {
                 let p = &mut cx.app.profiler;
-                let against = p.against_id().and_then(|id| p.files.entry(&id)).map(|a| a.head.name.clone());
                 let told = p.told();
                 part(ui, "recording-summary", &e.head.name, if e.elsewhere() { "Opened" } else { "Kept" }, &mut self.summary, || {
                     if let Some(spread) = e.head.spread {
@@ -253,9 +307,6 @@ impl Side {
                     }
                     if p.showing().is_some() {
                         fact(ui, "hitches", "Hitches", &count(told.hitches.len() as u64), "Slow frames in this recording. Pick one in Frame");
-                    }
-                    if let Some(name) = against {
-                        fact(ui, "against", "Against", &name, "Reference for the changes in Costs");
                     }
                 });
             }
@@ -438,29 +489,36 @@ impl Side {
 
     // ---- beside ----------------------------------------------------------
 
-    fn beside(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        if cx.app.profiler.beside.is_empty() {
-            let hint = if cx.app.profiler.wants(Instant::now()) { "Measured once a second" } else { "Measured while the strip runs" };
-            feedback::empty(ui, "profiler-no-beside", Icon::Layers, "Nothing measured yet", hint, None, [w, h]);
-            return;
-        }
+    fn beside(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+        let ui = cx.ui;
         let processes = &cx.app.profiler.beside;
         if !processes.iter().any(|p| Some(p.name) == self.selected_process) {
             self.selected_process = processes.first().map(|p| p.name);
         }
-        touch::scroll(ui, "##profiler-beside", [w, h], || {
-            let label = if cx.app.profiler.held() { "Last reading" } else { "Live processes" };
-            row::group(ui, label);
-            for p in processes {
-                let cpu = p.cpu.map(|v| format!("{v:.0}%"));
-                let ram = p.bytes.map(bytes);
-                let note = [cpu, ram].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                let id = format!("beside-process-{}", p.name);
-                let tip = format!("{}. Processor use as a percentage of one core, then memory. Select to see frame times.", p.does);
-                let row = row::Row::new(&id, p.name).list().selected(self.selected_process == Some(p.name), cx.focused);
-                if row.note(&note).does(&tip).show(ui).clicked {
-                    self.selected_process = Some(p.name);
+        touch::scroll(ui, "##profiler-beside", room, || {
+            let label = if cx.app.profiler.wants(Instant::now()) { "Live" } else { "Last reading" };
+            if let Some(table) = row::Table::data(ui, "##profiler-processes", 3, [0.0; 2]) {
+                table.column(label, Some(dear_imgui_rs::TableColumnWidth::Stretch(1.0)));
+                table.column("Core", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_INLINE)));
+                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_NUMBER)));
+                table.head(&[1, 2]);
+                for p in processes {
+                    table.row(size::row());
+                    table.next_cell();
+                    let name = if p.name == "Level renderer" { "Level" } else { p.name };
+                    let id = touch::label(name, &format!("beside-process-{}", p.name));
+                    let tip = Tip::new(p.name, p.does).note("Core shows the percentage of one processor core in use.");
+                    if table.pick(&id, &tip, self.selected_process == Some(p.name), size::row()) {
+                        self.selected_process = Some(p.name);
+                    }
+                    table.next_cell();
+                    if let Some(cpu) = p.cpu {
+                        row::cell_right(ui, &format!("{cpu:.0}%"));
+                    }
+                    table.next_cell();
+                    if let Some(ram) = p.bytes {
+                        row::cell_right(ui, &bytes(ram));
+                    }
                 }
             }
             if let Some(p) = processes.iter().find(|p| Some(p.name) == self.selected_process) {

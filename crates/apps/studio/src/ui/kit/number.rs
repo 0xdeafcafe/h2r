@@ -211,9 +211,9 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         }
         ui.set_cursor_screen_pos([x, y]);
     }
-    if NUMBER_REFOCUS.with(Cell::get) == Some(item) {
+    let refocus = NUMBER_REFOCUS.with(Cell::get) == Some(item);
+    if refocus {
         NUMBER_REFOCUS.with(|r| r.set(None));
-        ui.set_keyboard_focus_here();
     }
     let mut text = NUMBER_EDIT
         .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
@@ -227,10 +227,15 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let pad_y = if sheet.is_some() { (h - ui.text_line_height()) * 0.5 } else { ui.clone_style().frame_padding()[1] };
     let pad_x = if sheet.is_some() { space::FIELD + 1.0 } else { space::edge() };
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [pad_x + inset, pad_y]);
-    let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
+    let editing = typing || refocus;
     let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, HIDDEN_TEXT));
     ui.set_next_item_width(w);
-    field_input(ui, &label, || ui.input_text(&label, &mut text).auto_select_all(true).build());
+    let mut draw = || field_input(ui, &label, || ui.input_text(&label, &mut text).auto_select_all(true).build());
+    if refocus {
+        super::focus::activate_text(item, draw);
+    } else {
+        draw();
+    }
     drop(hidden_text);
     pop_vars(1);
     if let Some(style) = sheet && !editing {

@@ -89,6 +89,10 @@ fn the_page_key_opens_it_and_the_keys_change_the_maker() {
         app.make_picture_open(None, false).unwrap();
         frames(h, app, 3);
         assert!(with_references(app) && !has(h, MAKE));
+        assert!(!has(h, "###maker-view-0") && !has(h, "###maker-view-mode-0"));
+        let (_, menu) = h.scene.find("tools-maker>Start: Words and references###maker-view").unwrap();
+        let ([_, _, right, _], _) = h.scene.find("win:###screen-maker").unwrap();
+        assert!(right - menu[0] <= size::FORM_LABEL_W);
         from_code(h, app, "Words and references", 2);
         key(h, app, Key::Key1);
         assert!(with_references(app) && !has(h, MAKE));
@@ -153,10 +157,13 @@ fn a_script_runs_only_with_a_name_and_a_place() {
 #[test]
 fn the_librarys_new_lists_every_kind_there_is_to_make() {
     page("maker-new", true, |h, app, _| {
+        app.frame.tags_home.objects = false;
+        app.show_library(None);
+        frames(h, app, 4);
         h.step(app, &Step::Click("##library-new".into(), Press::Right)).unwrap();
         frames(h, app, 3);
         let kinds = CATALOGUE.iter().filter(|d| d.menu == Menu::File && d.group == "New");
-        let missing: Vec<&str> = kinds.map(|d| d.id).filter(|id| !has(h, &format!("##menu-{id}"))).collect();
+        let missing: Vec<&str> = kinds.map(|d| d.id).filter(|id| !has(h, &format!("###menu-{id}"))).collect();
         assert!(missing.is_empty(), "{missing:?}");
         app.open_page("home").unwrap();
         let from_code = catalogue::action(app, catalogue::get("new-code")).unwrap();
@@ -169,11 +176,23 @@ fn the_librarys_new_lists_every_kind_there_is_to_make() {
 #[test]
 fn dropping_a_file_waits_for_keep_and_opens_the_saved_picture() {
     page("maker-stage", false, |h, app, t| {
+        let (_, choose) = h.scene.find("##make-staged-choose").unwrap();
+        let ([left, top, right, bottom], _) = h.scene.find("win:###screen-maker").unwrap();
+        assert!((choose[0] - (left + right) * 0.5).abs() < size::ROW);
+        assert!(choose[1] > top + size::TOOLBAR && choose[1] < bottom);
+        assert!(!has(h, "##make-staged-zoom") && !has(h, "##staged-keep"));
+        assert!(!has(h, "##maker-shelf-package"));
         let path = t.path("Relay Paint.png");
         std::fs::write(&path, bitmap_edit::encode_png(4, 4, &[55, 100, 240, 160].repeat(16)).unwrap()).unwrap();
         app.take_file(path);
         frames(h, app, 4);
         assert!(has(h, "##make-staged-channel-1"));
+        let (_, fit) = h.scene.find("##make-staged-fit").unwrap();
+        assert!((fit[0] - right).abs() < size::TOOLBAR);
+        let (_, details) = h.scene.find("###staged-details").unwrap();
+        let (_, source) = h.scene.find("###staged-source").unwrap();
+        let (_, checks) = h.scene.find("###staged-checks").unwrap();
+        assert!(details[1] < source[1] && source[1] < checks[1]);
         assert!(has(h, "pane-maker-about>##staged-keep"));
         assert_eq!(app.staged_target().unwrap(), r"textures\relay_paint");
         assert!(!t.path("data/packages/scratch").exists());

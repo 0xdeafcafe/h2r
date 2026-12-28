@@ -68,12 +68,36 @@ pub(super) fn filled(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
 
 #[test]
 fn with_no_game_it_says_what_to_do() {
-    page("profiler-none", |h, _app| {
+    page("profiler-none", |h, app| {
         for part in ["win:screen-profiler", "win:pane-profiler-recordings", "win:pane-profiler-frame"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         assert!(h.scene.find(&format!("{PAGE}###profiler-no-game")).is_ok(), "a recording opens without a game");
         assert!(h.scene.find(&format!("{PAGE}##profiler-frames")).is_err(), "no strip of nothing");
+        press(h, app, "pane-profiler-frame>###frame-target-120");
+        assert_eq!(app.profiler.line, Line::OneTwenty);
+        app.profiler.take(window());
+        frames(h, app, 3);
+        assert!(h.scene.find("###frame-target-120").is_err());
+        assert!(h.scene.find("###frame-hitch-40").is_ok());
+    });
+}
+
+#[test]
+fn live_readings_sit_below_recordings_and_fold_away() {
+    filled("profiler-beside", |h, app| {
+        app.profiler.beside = vec![crate::app::profiler::Process {
+            name: "Studio", does: "This window", frame_ms: Some(12.0), fps: Some(60.0),
+            cpu: Some(24.0), bytes: Some(320_000_000),
+        }];
+        frames(h, app, 3);
+        let live = h.scene.find("###recording-live").unwrap().0;
+        let process = h.scene.find("###beside-process-Studio").unwrap().0;
+        assert!(live[1] < process[1]);
+        assert!(h.scene.find("###profiler-fact-beside-fps").is_ok());
+        press(h, app, "pane-profiler-recordings>###profiler-beside");
+        assert!(h.scene.find("###beside-process-Studio").is_err());
+        assert!(h.scene.find("###recording-live").is_ok());
     });
 }
 

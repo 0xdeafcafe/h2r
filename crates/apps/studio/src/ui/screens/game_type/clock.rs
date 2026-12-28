@@ -16,25 +16,38 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, arena: &mut Arena) {
     let hour = value("time_of_day");
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = cx.room;
-    let rows = if w < 520.0 { 3.0 } else { 2.0 };
-    let height = (h - day::MATCH_HEIGHT - rows * (size::button() + space::EDGE)).max(1.0);
+    let label = hour.map_or_else(|| "Level light".to_owned(), |h| format!("{:02}:00", h % 24));
+    let title = format!("Time of day    {label}");
+    let reset = Button::new("match-default", "Use level light", "Remove the starting hour from the game type");
+    let moves_w = ui.calc_text_size("Sun moves")[0] + size::TOOL + space::EDGE;
+    let length_w = size::COMBO_MIN + size::TOOL;
+    let widths = [ui.calc_text_size(&title)[0], reset.natural(ui), moves_w, length_w];
+    let mut rows = 1;
+    let mut left = w;
+    for width in widths {
+        if width > left && left < w {
+            rows += 1;
+            left = w;
+        }
+        left -= width + space::EDGE;
+    }
+    let height = (h - day::MATCH_HEIGHT - rows as f32 * (size::button() + space::EDGE)).max(1.0);
     arena.draw(cx, height, hour);
     ui.set_cursor_screen_pos([x, y + height + space::EDGE]);
     if read.is_empty() {
         words::muted(ui, "Fix the script before changing the starting light.");
         return;
     }
-    let label = hour.map_or_else(|| "Level light".to_owned(), |h| format!("{:02}:00", h % 24));
-    words::readout(ui, &format!("Start time    {label}"), None);
-    let mut edit = day::match_hour(ui, w, hour, None).map(|h| ("time_of_day", Some(h)));
-    bar::action_group(ui, |row| {
+    let mut edit = None;
+    bar::action_group_spaced(ui, space::EDGE, |row| {
+        row.item(widths[0], |ui| words::readout(ui, &title, None));
         let why = hour.is_none().then_some("The level already sets the starting light");
-        if row.show(Button::new("match-default", "Use level light", "Remove the starting hour from the game type").off(why)) {
+        if row.show(reset.off(why)) {
             edit = Some(("time_of_day", None));
         }
         let mut moves = value("day_night").is_some();
         let tip = Tip::new("Sun moves", "Let the sun travel across the sky during the match");
-        if row.item(125.0, |ui| check(ui, "match-moves", &tip, &mut moves, false, None)) {
+        if row.item(moves_w, |ui| check(ui, "match-moves", &tip, &mut moves, false, None)) {
             edit = Some(("day_night", moves.then_some(1)));
         }
         if let Some(length) = read.iter().find(|l| l.name == "day_length") {
@@ -43,12 +56,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, arena: &mut Arena) {
             let labels: Vec<_> = names.iter().map(String::as_str).collect();
             let tip = Tip::new("Day length", "Time for a full day while the sun moves");
             let now = length.words(at);
-            let combo = Combo::new("match-length", tip, &now, 150.0).off((!moves).then_some("Tick Sun moves to change the day length"));
-            if let Some(n) = row.item(150.0, |ui| combo.choose(ui, &labels, (at - length.lo) as usize)) {
+            let combo = Combo::new("match-length", tip, &now, length_w).off((!moves).then_some("Tick Sun moves to change the day length"));
+            if let Some(n) = row.item(length_w, |ui| combo.choose(ui, &labels, (at - length.lo) as usize)) {
                 edit = Some(("day_length", (n != 0).then_some(length.lo + n as i32)));
             }
         }
     });
+    ui.set_cursor_screen_pos([x, y + height + rows as f32 * (size::button() + space::EDGE)]);
+    if let Some(hour) = day::match_hour(ui, w, hour, None) {
+        edit = Some(("time_of_day", Some(hour)));
+    }
     if let Some((name, value)) = edit
         && cx.app.match_light(name, value).is_err()
     {

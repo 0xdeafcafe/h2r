@@ -26,7 +26,6 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
     use crate::ui::kit::{bar, bsp_map::{Picker, Region}, field::Combo, tips::Tip};
     let list = app.scenario_bsps();
     if list.len() < 2 { return; }
-    app.prepare_bsp_map();
     let r = &mut app.areas.rendered;
     let shown = r.label();
     let note = if r.follow { "Following the game, shot, selection or camera" } else { "Held here until Follow me is on again" };
@@ -39,17 +38,24 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
             return;
         }
         app.areas.rendered.pictures.open = true;
+        app.prepare_bsp_map();
         let atlas = app.bsp_atlas();
-        let regions: Vec<_> = list.iter().map(|b| Region {
-            index: b.index,
-            name: None,
-            file: &b.name,
-            picture: app.bsp_thumbnail(b.index),
-            floor: atlas.and_then(|a| a.parts.get(usize::from(b.index))).map_or(&[][..], |p| p.mask.as_slice()),
+        let regions: Vec<_> = list.iter().map(|b| {
+            let part = atlas.and_then(|a| a.parts.get(usize::from(b.index)));
+            Region {
+                index: b.index,
+                name: b.plain(),
+                picture: app.bsp_thumbnail(b.index),
+                walls: part.map_or(&[][..], |p| p.walls.as_slice()),
+                anchor: atlas.zip(part).filter(|(_, p)| p.mask.contains(&255))
+                    .map(|(a, p)| a.project(p.eye)),
+            }
         }).collect();
         let picker = Picker {
             regions: &regions,
             plan: app.bsp_map_texture(),
+            marker: atlas.map(|a| a.project(app.session.camera().eye())),
+            error: app.areas.rendered.pictures.error(),
             current: app.bsp_now(),
             previous: app.areas.rendered.hover,
             follow: app.areas.rendered.follow,
@@ -217,7 +223,7 @@ fn switch_volume(ui: &Ui, app: &mut App) {
 
 /// The same standing view the picker uses, beside a row naming the part.
 pub(in crate::ui) fn bsp_tip(app: &crate::app::App, on: &crate::ui::kit::touch::Touch, index: u16, detail: &str) {
-    if let Some(texture) = app.bsp_thumbnail(index) {
+    if on.hovered && let Some(texture) = app.bsp_thumbnail(index) {
         let name = app.areas.rendered.name_of(index);
         crate::ui::kit::tips::cutout(on, &name, detail, Some((texture, [192., 108.])));
     }

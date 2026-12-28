@@ -92,9 +92,11 @@ mod tests {
         let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
-        show_part(PARTS.iter().position(|p| *p == "Steer in 3D").unwrap());
+        let part = PARTS.iter().position(|p| *p == "Steer in 3D").unwrap();
+        show_part(part);
         SAMPLE.with(|s| s.borrow_mut().steer = Steer::default());
         h.step(&mut app, &Step::Wait(3)).unwrap();
+        h.step(&mut app, &Step::Click(format!("###kit-parts-{part}"), Button::Left)).unwrap();
         (h, app)
     }
 

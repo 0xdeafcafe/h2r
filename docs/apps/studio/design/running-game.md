@@ -11,12 +11,12 @@ Switch: none.
 ```text
  [Objects|Rendering] | hold  < >                                  [ Find objects ]
 +----------------+---------------------------------------------+----------------+
-| Session        | Object     Kind    Id        Position  Team | Properties     |
-| v Level        | rifle      weapon  weapon.2  1, 2, 3.5    0 | Id   weapon.2  |
-|   ascension    | crate      scenery scenery.1 -            - | [Go to it]     |
-| v Process      |                                             | [Open its tag] |
-|   60.0 fps     +---------------------------------------------+ [Let it go]    |
-| v Game code    | Memory  Timing                              | Pos  1, 2, 3.5 |
+| Session        | rifle  [Go to it] [Open its tag] [Let it go]| Properties     |
+| v Level        |          Tag preview from the disc          | v weapon.2     |
+|   Ascension    | Object     Kind    ID        Position  Team | Pos  1, 2, 3.5 |
+| v Process      | rifle      weapon  weapon.2  1, 2, 3.5    0 | Team         0 |
+|   60.0 fps     +---------------------------------------------+----------------+
+| v Game code    | Memory  Timing                              | Render passes  |
 | v Players  2   | Process | Data arrays | On the GPU           |                |
 +----------------+---------------------------------------------+----------------+
 ```
@@ -49,13 +49,14 @@ opens the package that gets your saves.
 
 ## With no game
 
-The page says why there is nothing to show and has the one way on. The panes
-say the same and leave the button to the page.
+The document offers one way to start or connect. Session names the level open
+in Studio, if any. Properties offers filters that apply as soon as the game
+connects. The Memory tabs describe the readings available during play.
 
 | Then | Says | Button |
 |---|---|---|
-| No game, a level is open | No game is running | **Start the game** |
-| No game, no level | No game is running | **Choose a game**: the games that run on this Mac, and one on another |
+| No game, a level is open | Inspect this level in play | **Start the game** |
+| No game, no level | Inspect a running game | **Choose a game** on this Mac or another device |
 | A game is starting for something | What for ([level-view.md](../level-view.md#what-needs-the-game)) | |
 | A game is starting | The step it is at | |
 | Starting failed | What failed and why | **Start the game** or **Choose a game** |
@@ -71,7 +72,7 @@ over it, and after 60 s with **Choose a game** beside it.
 What the page and each pane say of the game has one line at their top, which is
 empty the rest of the time, and nothing the game answers moves a button
 ([the rule](../component-kit.md#what-follows-the-running-game)). The buttons of
-the object that is picked are over its fields.
+the selected object sit above its preview and the object table.
 
 ## While it loads a level
 
@@ -102,8 +103,8 @@ words are looked for in the tags' names. A column's title sorts the page that is
 shown, and a row with nothing in the column stays last.
 
 The object that is picked stays picked through searches and pages, and Properties
-has every field the game gives. When available, the picture is a preview
-of its tag from the disc. Picking an object leaves the camera still. If the
+has every field the game gives. When available, a preview of its tag from
+the disc appears above the list. Picking an object leaves the camera still. If the
 object leaves, its last reading stays labelled until the selection, level or
 paired game changes.
 

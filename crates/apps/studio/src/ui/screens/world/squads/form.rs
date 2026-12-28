@@ -6,7 +6,7 @@
 use dear_imgui_rs::{Key, Ui};
 use scenario_edit::encounters::{self as enc, AreaSet, Encounters, EncounterState, Field, Finding, Severity, Target};
 
-use super::names::{self, Names, concerns, member, severity_icon};
+use super::names::{self, Names, concerns, member_parts, severity_icon};
 use super::sheet::{Sheet, Typed};
 use crate::app::EncounterAction as Do;
 use crate::app::encounters::{Fill, FillSource, Placing, fresh_name, removal_off};
@@ -35,7 +35,7 @@ pub(super) struct Form {
 
 impl Default for Form {
     fn default() -> Self {
-        Self { folded: vec!["squad-more"], typed: None, name_field: None, row_name: None, parent: None }
+        Self { folded: vec!["squad-more", "squad-match"], typed: None, name_field: None, row_name: None, parent: None }
     }
 }
 
@@ -91,8 +91,8 @@ impl Form {
             self.fields(about, whole, |f| f.name == "name");
             match whole {
                 Target::Squad(s) => {
-                    self.arrivals(about, s);
                     self.squad(about, s, part);
+                    self.arrivals(about, s);
                 }
                 Target::Area(z, a) => self.area(about, z, a, part),
                 Target::Zone(z) => self.zone(about, z),
@@ -100,8 +100,8 @@ impl Form {
                 Target::Group(g) => self.group(about, g),
                 Target::Start(..) | Target::Position(..) => self.fields(about, whole, main),
             }
-            if enc::fields(target).iter().any(|f| f.folded) && self.band(ui, "squad-more", "More", "") {
-                self.fields(about, target, |f| f.folded);
+            if enc::fields(target).iter().any(|f| more(target, f)) && self.band(ui, "squad-more", "More", "") {
+                self.fields(about, target, |f| more(target, f));
             }
             self.problems(about, target);
         });
@@ -157,33 +157,39 @@ impl Form {
     fn squad(&mut self, about: &mut About<'_>, s: usize, picked: Option<Target>) {
         let ui = about.ui;
         let whole = Target::Squad(s);
-        const WHAT: [&str; 3] = ["squad_group", "initial_zone", "initial_order"];
         if self.band(ui, "squad-who", "Who", "") {
-            self.fields(about, whole, |f| main(f) && !WHAT.contains(&f.name));
-        }
-        if self.band(ui, "squad-does", "Does", "") {
-            self.fields(about, whole, |f| WHAT.contains(&f.name));
+            self.named_fields(about, whole, WHO);
         }
         let Some(squad) = about.state.now.squads.get(s) else { return };
         let order = squad.order();
         let parts: Vec<Part> = (0..squad.starts.len())
-            .map(|i| Part {
-                target: Target::Start(s, i),
-                words: format!("{}. {}", i + 1, member(about.state, about.names, s, i)),
-                note: about.state.start_name(&squad.starts[i]).unwrap_or_default().to_owned(),
-                does: "One of the squad, and where it stands when it comes out",
+            .map(|i| {
+                let (character, weapon) = member_parts(about.state, about.names, s, i);
+                Part {
+                    target: Target::Start(s, i),
+                    words: format!("{}  {character}", i + 1),
+                    note: weapon.unwrap_or_default().to_owned(),
+                    does: "Edit this member’s starting point",
+                }
             })
             .collect();
         let add = ("squad-add-member", "Add a member", "Then press on the ground where it stands", Placing::Start);
-        if self.parts(about, "squad-members", "Members", &parts, picked, add) && parts.is_empty() {
-            lines(ui, Icon::Info, t::LABEL, "Nobody is in it yet. Press on the ground to put someone there.");
-        }
+        self.parts(about, "squad-members", "Starts", &parts, picked, add);
         if let Some(target @ Target::Start(_, i)) = picked
             && self.band(ui, "squad-member", &format!("Member {}", i + 1), "")
         {
-            self.fields(about, target, main);
+            self.named_fields(about, target, MEMBER);
         }
-        self.squad_order(about, order);
+        if self.band(ui, "squad-does", "Orders", "") {
+            self.named_fields(about, whole, ORDERS);
+            self.squad_order(about, order);
+        }
+    }
+
+    fn named_fields(&mut self, about: &mut About<'_>, target: Target, fields: &[&str]) {
+        for &name in fields {
+            self.fields(about, target, |field| field.name == name);
+        }
     }
 
     fn squad_order(&mut self, about: &mut About<'_>, index: i16) {
@@ -199,8 +205,8 @@ impl Form {
             about.acts.push(Do::Select(Some(Target::Order(o))));
         }
         for (id, label, set) in [
-            ("squad-order-primary", "Primary areas", AreaSet::Primary),
-            ("squad-order-secondary", "Secondary areas", AreaSet::Secondary),
+            ("squad-order-primary", "Hold", AreaSet::Primary),
+            ("squad-order-secondary", "Fall back to", AreaSet::Secondary),
         ] {
             let refs = order.set(set);
             if !self.band(ui, id, label, &refs.len().to_string()) {
@@ -388,10 +394,17 @@ impl Form {
         let ui = about.ui;
         let mine: Vec<&Finding> = about.findings.iter().filter(|f| f.target.is_some_and(|of| concerns(about.state, target, of))).collect();
         let squad = matches!(target, Target::Squad(_) | Target::Start(..));
-        if mine.is_empty() && !(about.idle && squad) {
+        if mine.is_empty() && !squad {
             return;
         }
-        if !self.band(ui, "squad-match", "In a match", "") {
+        let note = if about.idle && squad {
+            "Campaign and Firefight".into()
+        } else if mine.is_empty() {
+            "No problems".into()
+        } else {
+            names::count(mine.len(), "finding")
+        };
+        if !self.band(ui, "squad-match", "In a match", &note) {
             return;
         }
         for f in mine.iter().take(MOST) {
@@ -416,6 +429,19 @@ fn order_sharing(ui: &Ui, encounters: &Encounters, order: usize) {
 
 /// The findings the pane says in full.
 const MOST: usize = 4;
+
+const WHO: &[&str] = &["character", "initial_weapon", "team", "squad_group"];
+const ORDERS: &[&str] = &["initial_zone", "initial_order"];
+const MEMBER: &[&str] = &["initial_weapon", "position", "facing"];
+
+fn more(target: Target, f: &Field) -> bool {
+    f.folded
+        || main(f) && match target {
+            Target::Squad(_) => !WHO.contains(&f.name) && !ORDERS.contains(&f.name),
+            Target::Start(..) => !MEMBER.contains(&f.name),
+            _ => false,
+        }
+}
 
 /// The fields that matter most, but the name, which is over them all.
 fn main(f: &Field) -> bool {

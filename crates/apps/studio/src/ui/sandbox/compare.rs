@@ -9,7 +9,7 @@ use super::canvas::{Shape, put_background};
 use hud_edit::{Hud, HudSession, HudState, Mode, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId, TagQuery};
 
-use crate::app::App;
+use crate::app::{Action, App, Doc};
 use crate::app::map_pack::Picture;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::drag::{self, Cargo, Carried};
@@ -23,7 +23,7 @@ use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch;
-use crate::ui::kit::{keys, tabs, words, works::Works};
+use crate::ui::kit::{bar, keys, tabs, words, works::Works};
 use crate::ui::shell::Cx;
 
 const GAMES: [&str; 3] = ["Halo", "Halo 2", "Halo 3"];
@@ -763,27 +763,14 @@ fn copy_controls(ui: &Ui, app: &mut App) {
         && let Some(session) = app.sandbox_design.sessions[game].as_ref()
     {
         let (undo, redo) = (session.can_undo(), session.can_redo());
-        if undo
-            && Button::new("compare-undo", "Undo", "Undoes the last edit to this destination HUD")
-                .icon(Icon::Undo)
-                .show(ui)
-        {
-            history(app, false);
-        }
-        if undo && redo {
-            ui.same_line();
-        }
-        if redo
-            && Button::new(
-                "compare-redo",
-                "Redo",
-                "Restores the last undone edit to this destination HUD",
-            )
-            .icon(Icon::Redo)
-            .show(ui)
-        {
-            history(app, true);
-        }
+        bar::action_group(ui, |row| {
+            if undo && row.show(Button::new("compare-undo", "Undo", "Undoes the last edit to this destination HUD").icon(Icon::Undo)) {
+                app.dispatch(Action::UndoDoc(Doc::Hud));
+            }
+            if redo && row.show(Button::new("compare-redo", "Redo", "Restores the last undone edit to this destination HUD").icon(Icon::Redo)) {
+                app.dispatch(Action::RedoDoc(Doc::Hud));
+            }
+        });
     }
 }
 
@@ -1183,6 +1170,7 @@ mod tests {
             return;
         };
         let (mut app, _, art) = with_sessions(false);
+        super::super::enter(&mut app, super::super::Mode::Compare);
         let draw = |h: &mut Headless, app: &mut App| {
             h.draw(|ui| {
                 ui.window("Compare copy")
@@ -1207,6 +1195,9 @@ mod tests {
         assert!(h.scene.find("Undo###compare-undo").is_ok());
         press(&mut h, &mut app, "Undo###compare-undo");
         assert_eq!(target(&app), &before);
-        assert!(h.scene.find("Redo###compare-redo").is_ok());
+        draw(&mut h, &mut app);
+        assert!(h.scene.find("###compare-redo").is_ok());
+        press(&mut h, &mut app, "###compare-redo");
+        assert_eq!(target(&app).bitmap(), Some(art));
     }
 }

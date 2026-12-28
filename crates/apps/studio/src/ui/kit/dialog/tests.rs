@@ -4,14 +4,14 @@ use super::*;
 fn head_body_and_foot_follow_the_sheet() {
     assert_eq!(layout([1200.0, 900.0], false), Layout { width: 480.0, head: 32.0, body_max: 788.0, foot: 48.0 });
     assert_eq!(layout([1200.0, 900.0], true).width, 760.0);
-    assert_eq!((size::dialog_inset(), size::dialog_min_button(), size::dialog_control()), (16.0, 88.0, 26.0));
+    assert_eq!((size::dialog_inset(), size::dialog_min_button(), size::dialog_control()), (16.0, 88.0, 22.0));
 }
 
 #[test]
 fn one_three_and_fifty_rows_fit_then_scroll() {
-    assert_eq!(list_height(1, false), 32.0);
-    assert_eq!(list_height(3, false), 88.0);
-    assert_eq!(list_height(3, true), 96.0);
+    assert_eq!(list_height(1, false), 26.0);
+    assert_eq!(list_height(3, false), 70.0);
+    assert_eq!(list_height(3, true), 78.0);
     assert_eq!(list_height(50, false), 256.0);
 }
 
@@ -38,6 +38,53 @@ fn an_off_button_cannot_submit() {
     let off = Button::new("go", "Make", "Makes the package").off(Some("Name the package"));
     assert!(!off.foot().enabled());
     assert_eq!(answer(false, None, off.enabled(), true, false), None);
+}
+
+#[test]
+fn confirmation_and_destructive_dialog_layout_audit() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::theme::Theme;
+    use crate::ui::kit;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for palette in [Theme::Dark, Theme::Light] {
+        let _shot = theme::photograph(palette);
+        for width in [1000.0, 1440.0] {
+            let size = [width, 800.0];
+            let Ok(mut h) = Headless::new(size, 1.0) else { return };
+            for danger in [false, true] {
+                let mut want = true;
+                let verb = if danger { "Replace" } else { "Save" };
+                for _ in 0..4 {
+                    h.draw(|ui| {
+                        kit::begin_frame(ui);
+                        ui.window("Confirm host").build(|| {
+                            Dialog::new("Package###confirm-package").show(ui, &mut want, |d| {
+                                d.body(|| d.ask(&format!("{verb} the package?"), "History keeps the last copy."));
+                                let discard = (!danger).then(|| Button::new("discard", "Discard", "Drops these changes").tone(Tone::Danger));
+                                d.actions("confirm", verb, danger, None, discard).is_some()
+                            });
+                        });
+                        kit::end_frame(ui);
+                    }).unwrap();
+                }
+                kit::audit::forms().assert_aligned();
+                let ok = h.scene.find("###confirm-ok").unwrap().0;
+                let cancel = h.scene.find("###confirm-cancel").unwrap().0;
+                assert_eq!([ok[1], ok[3]], [cancel[1], cancel[3]]);
+                assert_eq!(ok[3] - ok[1], size::dialog_control());
+                assert!(ok[2] < cancel[0]);
+                if !danger {
+                    let discard = h.scene.find("###discard").unwrap().0;
+                    assert_eq!([ok[1], ok[3]], [discard[1], discard[3]]);
+                    assert!(ok[2] < discard[0] && discard[2] < cancel[0]);
+                }
+                let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                    .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                    .filter(|f| f.window.contains("###confirm-package")).collect();
+                assert!(issues.is_empty(), "{palette:?} {width} {verb}: {issues:?}");
+            }
+        }
+    }
 }
 
 #[cfg(feature = "native")]

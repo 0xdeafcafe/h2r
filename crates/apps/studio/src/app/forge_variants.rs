@@ -480,7 +480,7 @@ pub fn printed(doc: &ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Resu
 fn append(doc: &mut ForgeDoc, op: Op) -> Result<Op, String> {
     let before = doc.clone();
     doc.ops.push(op.clone());
-    doc.format = doc.format.max(doc.required_format());
+    doc.format = doc.required_format();
     doc.expect = None;
     if let Err(e) = forge_doc::validate(doc, &Limits::default()) {
         *doc = before;

@@ -29,10 +29,10 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 const ABOUT: &str = "about";
 const KINDS: &str = "kinds";
 const PICTURES: &str = "pictures";
-const STARTS: [&str; 5] = ["From a file", "Blank", "Words and references", "Like another", "From code"];
+const STARTS: [&str; 5] = ["Blank", "From a file", "Words and references", "Like another", "From code"];
 const TIPS: [&str; 5] = [
-    "Preview a picture before keeping it (3)",
     "Open New picture to paint a blank or use a game picture's dimensions",
+    "Preview a picture before keeping it (3)",
     "Describe a picture or material and add optional references",
     "Make pictures in the style of a game picture",
     "Make a picture or sound with a script (2)",
@@ -98,8 +98,8 @@ impl Maker {
     fn start(&mut self, app: &mut App, n: usize) {
         app.maker.ui.said = None;
         match n {
-            0 => app.maker.ui.route = Route::File,
-            1 => {
+            1 => app.maker.ui.route = Route::File,
+            0 => {
                 if let Err(why) = app.open_page("new-asset") {
                     app.maker.ui.said = Some(Err(why));
                 }
@@ -183,7 +183,7 @@ impl Maker {
         } else if pressed(Key::Key2) {
             cx.app.make_show(View::Code);
         } else if pressed(Key::Key3) {
-            self.start(cx.app, 0);
+            self.start(cx.app, 1);
         } else if !generator {
             return;
         } else if with_references(cx.app) && self.references.keys(cx, by) {
@@ -251,14 +251,17 @@ impl Screen for Maker {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         if with_references(app) {
-            return vec![Pane::new(ABOUT, "Picture AI", Icon::Picture, Place::Right).size(320.0)];
+            return vec![Pane::new(ABOUT, "Picture AI", Icon::Picture, Place::Right).size(size::RIGHT.0 + 2.0 * space::EDGE)];
         }
-        let mut panes = vec![Pane::new(KINDS, "Make", Icon::List, Place::Left)];
+        let mut panes = vec![Pane::new(KINDS, "Make", Icon::List, Place::Left).size(size::LEFT.0 + size::TOOL)];
         if app.maker.ui.route != Route::Other {
             panes.push(Pane::new(ABOUT, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         }
         if app.maker.ui.route == Route::File {
-            panes.push(Pane::new(PICTURES, "In this package", Icon::Picture, Place::Foot).size(140.0));
+            let package = app.staged_package();
+            if app.package_set().listed.iter().any(|entry| entry.id == package && entry.dir.is_some()) {
+                panes.push(Pane::new(PICTURES, "In this package", Icon::Picture, Place::Foot).size(shelf::HEIGHT));
+            }
         }
         panes
     }
@@ -306,20 +309,54 @@ impl Screen for Maker {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let selected = match cx.app.maker.ui.route {
-            Route::File => 0,
+            Route::File => 1,
             Route::References => 2,
             Route::Like => 3,
             Route::Code => 4,
             Route::Other => return,
         };
-        let width = (cx.room[0] - 245.0).max(100.0);
+        if cx.app.maker.ui.route == Route::File {
+            let width = cx.room[0];
+            let zoom = super::picture::import::ZOOM_WIDTH;
+            let available = width - 2.0 * space::icon() - space::WORD;
+            let show_zoom = cx.app.new_asset.staged.is_some() && available >= zoom + size::COMBO_MIN;
+            let mut picked = None;
+            bar::ends(ui, width, if show_zoom { zoom } else { 0.0 }, |end| match end {
+                bar::End::Left => {
+                    let room = if show_zoom { available - zoom } else { available };
+                    picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, room.max(1.0));
+                }
+                bar::End::Right if show_zoom => self.import.tools(cx),
+                bar::End::Right => {}
+            });
+            if let Some(n) = picked {
+                self.start(cx.app, n);
+            }
+            return;
+        }
+        if with_references(cx.app) {
+            // The preview mode belongs to the picture. Keep the other ways to
+            // start within reach without a second row of competing tabs.
+            let width = cx.room[0];
+            let menu = size::FORM_LABEL_W.min((width - 2.0 * space::icon()).max(1.0));
+            let mut picked = None;
+            bar::tools(ui, "maker-preview-tools", width, menu, |end, _| match end {
+                bar::End::Left => self.references.tools(cx),
+                bar::End::Right => {
+                    picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, menu);
+                }
+            });
+            if let Some(n) = picked {
+                self.start(cx.app, n);
+            }
+            return;
+        }
+        let width = (cx.room[0] - size::LEFT.0).max(size::COMBO_MIN);
         if let Some(n) = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, width) {
             self.start(cx.app, n);
         }
         bar::gap(ui);
         match cx.app.maker.ui.route {
-            Route::File => self.import.tools(cx),
-            Route::References => self.references.tools(cx),
             Route::Like => self.like.tools(cx),
             Route::Code => code::tools(cx),
             _ => {}
@@ -329,7 +366,11 @@ impl Screen for Maker {
     fn status(&self, app: &App) -> Status {
         match app.maker.ui.route {
             Route::File => return Status {
-                hint: "Drop a picture to preview it. K keeps it and opens it for painting.".into(),
+                hint: if app.new_asset.staged.is_some() {
+                    "Drop another file to replace the preview. K saves it and opens it for painting."
+                } else {
+                    "Choose Blank to paint, or Words and references to describe a picture."
+                }.into(),
                 cells: Vec::new(),
             },
             Route::Other => return Status { hint: "Choose how to begin.".into(), cells: Vec::new() },

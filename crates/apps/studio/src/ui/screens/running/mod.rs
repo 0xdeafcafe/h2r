@@ -39,7 +39,8 @@ const MEMORY: &str = "memory";
 const TIMING: &str = "timing";
 const EDITS: &str = "game-edits";
 const PASSES: &str = "passes";
-const BELOW_H: f32 = 232.0;
+const BELOW_H: f32 = size::PANE_TITLE + size::FOOT_TAB + size::PANE_TOOLS + size::BAND + 6.0 * size::PROPERTY;
+const PASS_H: f32 = size::PANE_TITLE + size::FOOT_TAB + 2.0 * size::BAND + 18.0 * size::ROW;
 const FIND: &str = "Find objects";
 const FIND_W: f32 = 220.0;
 /// How long a game may take to answer before the page says it does not.
@@ -141,14 +142,14 @@ fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
             }
             _ if app.session.is_open() => Instead::new(
                 Icon::Controller,
-                "No game is running",
-                "Start one on this level to see what it holds",
+                "Inspect this level in play",
+                "Start the game to see live objects, memory use and rendering.",
                 Some(Fix::StartGame),
             ),
             _ => Instead::new(
                 Icon::Controller,
-                "No game is running",
-                "Open a level to start one on it, or choose one that is running already",
+                "Inspect a running game",
+                "Connect to a game on this Mac or another device, or open a level and press Play.",
                 Some(Fix::PairGame),
             ),
         });
@@ -430,10 +431,10 @@ impl Screen for Running {
             Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right),
         ];
         if !rendering(app.front_page()) {
-            panes.push(Pane::new(PASSES, "Render passes", Icon::Layers, Place::Below).size(BELOW_H));
+            panes.push(Pane::new(PASSES, "Render passes", Icon::Layers, Place::Below).size(PASS_H));
         }
         panes.extend(below);
-        panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(BELOW_H));
+        panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(PASS_H));
         panes
     }
 
@@ -499,6 +500,10 @@ impl Screen for Running {
                 }
                 let hit = if passes { self.pass_tools(cx) } else { self.object_tools(cx) };
                 asked = hit.or(asked.take());
+                if !passes && let Some(count) = objects::shown(&cx.app.pairing.engine_live) {
+                    bar::gap(ui);
+                    bar::said(ui, &count);
+                }
             }
             bar::End::Right if passes => {}
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
@@ -552,7 +557,16 @@ impl Screen for Running {
             }
             return;
         }
-        let asked = if passes { self.passes.draw(cx) } else { self.objects.draw(cx) };
+        let asked = if passes {
+            self.passes.draw(cx)
+        } else {
+            let room = cx.room;
+            let (remaining, command) = self.side.preview(cx);
+            cx.room = remaining;
+            let row = self.objects.draw(cx);
+            cx.room = room;
+            command.or(row)
+        };
         if let Some(does) = asked {
             self.run(cx, does);
         }
@@ -562,16 +576,13 @@ impl Screen for Running {
         let live = &app.pairing.engine_live;
         if live.session_key().is_none() {
             return Status {
-                hint: "Nothing here is of the open level: it is what a running game says of itself.".into(),
+                hint: "The running game supplies these readings. Changes here leave your level file untouched.".into(),
                 cells: Vec::new(),
             };
         }
         let passes = rendering(app.front_page());
         let gate = live.gate(if passes { Which::Rendering } else { Which::Objects });
         let mut cells = Vec::new();
-        if !passes && let Some(words) = objects::shown(live) {
-            cells.push(Cell { id: "shown", words, does: "The objects listed, of those the game found", acts: false });
-        }
         if passes && self.passes.turned() > 0 {
             let words = format!(
                 "{} not as the game draws it",

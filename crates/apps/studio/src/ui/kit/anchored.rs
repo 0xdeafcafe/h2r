@@ -331,8 +331,8 @@ mod tests {
 
     #[test]
     fn anchored_views_check_finds_a_bare_window_and_passes_a_pinned_one() {
-        let text = "fn a(ui: &Ui) {\n    ui.window(\"Free\")\n        .size([1.0, 1.0], Condition::Always)\n        .build(|| {});\n    let w = pinned(ui.window(\"Pane\"), r, WindowFlags::empty());\n    pane(\n        ui.window(\"Two lines\"),\n        WindowFlags::empty(),\n    );\n    grants.window();\n}\n#[cfg(test)]\nmod tests {\n    fn t(ui: &Ui) { ui.window(\"Test\").build(|| {}); }\n}\n";
-        assert_eq!(free_windows(text), [2]);
+        let text = "fn a(ui: &Ui) {\n    ui.window(\"Free\")\n        .size([1.0, 1.0], Condition::Always)\n        .build(|| {});\n    let w = pinned(ui.window(\"Pane\"), r, WindowFlags::empty());\n    pane(\n        ui.window(\"Two lines\"),\n        WindowFlags::empty(),\n    );\n    grants.window();\n}\n#[cfg(test)]\nmod tests {\n    fn t(ui: &Ui) { ui.window(\"Test\").build(|| {}); }\n}\n#[test]\nfn t(ui: &Ui) { ui.window(\"Standalone test\").build(|| {}); }\nfn b(ui: &Ui) {\n    ui.window(\"Also free\").build(|| {});\n}\n";
+        assert_eq!(free_windows(&crate::source_scan::code(text)), [2, 19]);
     }
 }
 
@@ -351,22 +351,15 @@ const MOVABLE: [(&str, &str); 4] = [
     ("ui/kit/anchored.rs", "anchored_window"),
 ];
 
-/// The 1-based lines of each `ui.window(` in `text`, before its test
-/// module (a column-0 `#[cfg(test)]` over a `mod`), that no frame pane
-/// wraps (`pinned(` or `pane(` on its line or the line before).
+/// The 1-based lines of each production `ui.window(` in `text` that no
+/// frame pane wraps (`pinned(` or `pane(` on its line or the line before).
 #[cfg(test)]
 fn free_windows(text: &str) -> Vec<usize> {
-    let lines: Vec<&str> = text.lines().collect();
-    let is_mod = |l: &str| l.starts_with("mod ") || l.starts_with("pub mod ") || l.starts_with("pub(crate) mod ");
-    let end = (0..lines.len())
-        .find(|&i| {
-            (lines[i].starts_with("#[cfg(test)]") || lines[i].starts_with("#[cfg(all(test"))
-                && lines.get(i + 1).is_some_and(|l| is_mod(l))
-        })
-        .unwrap_or(lines.len());
+    let code = crate::source_scan::without_test_items(text.to_owned());
+    let lines: Vec<&str> = code.lines().collect();
     let ends_in_ui = |s: &str| s.ends_with("ui") && !s[..s.len() - 2].ends_with(|c: char| c.is_alphanumeric() || c == '_');
     let mut out = Vec::new();
-    for i in 0..end {
+    for i in 0..lines.len() {
         let line = lines[i];
         let Some(at) = line.find(".window(") else { continue };
         // The receiver: `ui` on this line, or `ui` ending the line before.

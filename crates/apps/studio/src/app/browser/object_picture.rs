@@ -55,14 +55,14 @@ pub(crate) struct PreviewLevel {
     world: Option<Result<Arc<Mutex<WorldBackdrop>>, String>>,
 }
 
-struct WorldBackdrop {
-    opaque: level_frame::Shared,
-    after: level_frame::Shared,
+pub(super) struct WorldBackdrop {
+    pub(super) opaque: level_frame::Shared,
+    pub(super) after: level_frame::Shared,
     spot: [f32; 3],
 }
 
 impl App {
-    fn preview_world(&mut self, ctx: &gfx::GfxContext) -> Option<Result<Arc<Mutex<WorldBackdrop>>, String>> {
+    pub(super) fn preview_world(&mut self, ctx: &gfx::GfxContext) -> Option<Result<Arc<Mutex<WorldBackdrop>>, String>> {
         let key = (self.art_map(), ctx.device.clone());
         let mut state = std::mem::take(&mut self.preview_level);
         if state.key.as_ref() != Some(&key) {
@@ -493,7 +493,7 @@ impl ObjectPicture {
             whole.objects.swing(whole.definition)
         };
         if self.swing.is_some() && shot.seconds.is_none() && app.object_clock.runs() {
-            crate::perf::keep_drawing("a material moves");
+            crate::perf::keep_animating("a material moves");
         }
         // One in which nothing moves is the same at any time.
         let seconds = self.swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));

@@ -30,6 +30,13 @@ pictures. A failed build also leaves the next pack unstarted.
 The switch and exclusions take effect on the next level load. The browser
 explains that this needs the desktop app.
 
+Settings compares the original and the selected Sharpen scale on a colour
+texture from the level. The sample uses a 2D diffuse texture with visible
+contrast. Select the texture name to search for another one. Settings
+shows a message if the level has no suitable texture. **Compare sizes**
+opens the selected texture in Picture. The sample is drawn by
+`crates/apps/studio/src/ui/screens/settings/pictures.rs`.
+
 In [Picture](picture.md), choose a frame or cube side and open **Upscale**.
 Drag either divider or tab to it and use Left and Right. Move the
 pointer or use the arrow keys on the picture to inspect one spot in

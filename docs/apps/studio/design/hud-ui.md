@@ -155,7 +155,7 @@ needs a level. A HUD of the level is not drawn while such a map has unsaved
 changes.
 
 **Placement** compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
-21:9 Centred. Choose a picture to try its size and position. The three stored
+21:9 Centred over the level backdrop. Choose a picture to try its size and position. The three stored
 offsets belong to player splits. No comparison changes them. A hidden piece
 has an outline. Below the comparisons are the placement rules, each
 with how it is known: read in the game's code, seen in the game, or only assumed
@@ -167,13 +167,17 @@ It is Studio's own draw at 640 by 480, the size the game lays a HUD and a menu
 out at. A HUD piece has a place for each split screen, and an edit is of the one
 shown. A menu has one.
 
-On a level HUD, **Game backdrop** or H takes one still from the paired game
-playing that level. Studio requests a fresh frame with the HUD hidden, restores
-the previous setting and fits the still to the preview by cropping the centre.
-The editable HUD is drawn once over it. Another press clears it. This works
-in Now at a single size with the layers together. When the game cannot supply
-a clean picture, the plain background remains. Game and Difference keep their
-own captures.
+A level HUD in **Now**, **Before** or **All sizes** uses a still of the open
+level. On the desktop, with no level open, Studio renders the level the disc's
+HUD gallery uses. Studio crops the still to fit each view and draws the HUD
+over it. A plain background carries the HUD while the render is unavailable
+and the picture says why. **Chequer background** or H switches between the
+level and the chequer.
+
+In **Now** at a single size with the layers together, **Game backdrop**
+takes one clean still from the paired game playing the HUD's level. Studio
+hides the game's HUD for the capture and restores its setting. Another press
+returns to the level render. Game and Difference keep their own captures.
 
 | Over it | Is |
 |---|---|
@@ -674,7 +678,7 @@ team: the colours a team gives it are worked out by its material.
 | Up, Down in the list | Picks the next, with Shift one more, with Option moves the picked |
 | S, O | Snap, Outlines |
 | M, L | Measure, Layers apart |
-| H | Take or clear the level HUD's game backdrop |
+| H | Switch between the level render and the chequer |
 | 1 to 4 | How many players, in its panes too |
 | A, G, I | All sizes, Safe area, String IDs, in its panes too |
 | P, Space | Plays the menu, plays the moment |

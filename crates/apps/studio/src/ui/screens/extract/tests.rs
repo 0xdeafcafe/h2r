@@ -64,6 +64,26 @@ fn with_no_map_the_page_says_so_and_offers_home() {
 }
 
 #[test]
+fn the_empty_preview_finds_tags_and_keeps_the_destination_actions_together() {
+    page("extract-layout", |h, app, _, _| {
+        let bounds = |id: &str| h.scene.find(id).unwrap().0;
+        let tags = bounds("win:pane-extract-tags");
+        let properties = bounds("win:pane-extract-options");
+        let path = bounds("##extract-out");
+        let choose = bounds("###extract-pick-folder");
+        let show = bounds("###extract-show-folder");
+        assert_eq!(tags[2] - tags[0], size::LEFT.0 + 2.0 * size::row());
+        assert!(path[2] - path[0] > (properties[2] - properties[0]) * 0.8);
+        assert!(choose[2] <= show[0] && choose[1] == show[1] && path[3] <= choose[1]);
+        press(h, app, &format!("{DOC}###extract-no-pick"));
+        h.step(app, &Step::Type("a tag name".into())).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.extract.query, "a tag name");
+        assert!(app.extract.picked.is_empty(), "search never picks everything");
+    });
+}
+
+#[test]
 fn a_tag_is_picked_and_written_and_its_files_are_listed() {
     page("extract-run", |h, app, sound, t| {
         app.extract.out = t.0.join("out").display().to_string();
@@ -89,6 +109,11 @@ fn a_tag_is_picked_and_written_and_its_files_are_listed() {
         assert_eq!(app.extract_result_root(), Some(t.0.join("out").as_path()));
         assert!(has(h, &format!("{DOC}###extract-written-root")));
         assert!(has(h, &format!("{DOC}###extract-file-0-0")));
+        let arrow = format!("{DOC}###extract-line-0@{},{}", crate::ui::kit::row::row_inset() + size::ICON * 0.5, size::row() * 0.5);
+        press(h, app, &arrow);
+        assert!(!has(h, &format!("{DOC}###extract-file-0-0")), "fold the result");
+        press(h, app, &arrow);
+        assert!(has(h, &format!("{DOC}###extract-file-0-0")), "open the result again");
         assert!(!t.0.join("next").exists());
         press(h, app, &format!("{TOOLS_AT}###extract-view-0"));
         press(h, app, &format!("{DOC}##extract-line-0-trail"));

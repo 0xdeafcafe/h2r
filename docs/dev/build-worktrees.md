@@ -410,7 +410,7 @@ scripts/agent-build --worker ./replay "$image"
 `--status` shows worker reservations, the current budget, running and
 waiting commands, game detection and outside workers. With no installation,
 the Rust launcher estimates the next command's budget from a process
-snapshot. A sandbox that denies process listing gets one local worker.
+snapshot. A sandbox that denies process listing, or a list that takes over two seconds, gets one local worker.
 
 Use the launcher for `cargo check`, `build`, `clippy`, `xtask`, `h2 build`,
 `h2 emit` and `scripts/game-web.sh`. Use `--worker` for one standalone

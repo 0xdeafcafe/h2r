@@ -495,6 +495,8 @@ pub struct LiveAccount {
     admin: Admin,
     /// Whether the vault has been read.
     loaded: bool,
+    /// The isolated tour can open the local Playlists editor.
+    preview_playlists: bool,
     job: Option<mpsc::Receiver<Done>>,
     /// The package the request in flight is sharing.
     pub sending: Option<Sending>,
@@ -528,7 +530,14 @@ impl Default for LiveAccount {
 
 impl LiveAccount {
     pub fn with(vault: Arc<dyn Vault>, client: Arc<dyn LiveClient>) -> Self {
-        LiveAccount { vault, client, entry: None, admin: Admin::Unread, loaded: false, job: None, sending: None, shared: None, packages: None, listing: None, note: None, gamertag_draft: String::new(), code_draft: String::new(), open_menu: false, preview: None }
+        LiveAccount { vault, client, entry: None, admin: Admin::Unread, loaded: false, preview_playlists: false, job: None, sending: None, shared: None, packages: None, listing: None, note: None, gamertag_draft: String::new(), code_draft: String::new(), open_menu: false, preview: None }
+    }
+
+    /// An isolated Studio previews local playlists with no account or network.
+    pub fn isolated() -> Self {
+        let mut live = Self::with(Arc::new(MemoryVault::default()), Arc::new(Offline));
+        live.preview_playlists = true;
+        live
     }
 
     /// Reads the Keychain once, when the sign-in is first asked about, and
@@ -887,7 +896,7 @@ impl App {
     /// `doc.open`, `shell.panel`, `--hopper` and `--tool playlists`; the
     /// palette and the command pane hide its rows ([`LiveAccount::is_admin`]).
     pub fn playlists_refusal(&mut self) -> Option<&'static str> {
-        (!self.live_account.admin_now()).then_some(PLAYLISTS_NOT_ADMIN)
+        (!self.live_account.preview_playlists && !self.live_account.admin_now()).then_some(PLAYLISTS_NOT_ADMIN)
     }
 
     /// The signed-in gamertag, reading the Keychain the first time.

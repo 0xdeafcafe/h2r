@@ -428,7 +428,7 @@ fn a_signed_out_codex_says_to_sign_in() {
     assert_eq!(r["error"], "unauthenticated");
     let why = r["why"].as_str().unwrap();
     assert!(why.contains("codex login"), "{why}");
-    assert!(why.contains("Not logged in"), "{why}");
+    assert!(why.contains("Codex is signed out"), "{why}");
 }
 
 #[test]

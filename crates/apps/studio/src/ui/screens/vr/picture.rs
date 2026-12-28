@@ -349,7 +349,7 @@ fn wide_shot(cx: &mut Cx<'_, '_>) {
 }
 
 /// No game: the scene that would start, or why it does not.
-fn idle(cx: &mut Cx<'_, '_>) {
+pub(super) fn idle(cx: &mut Cx<'_, '_>) {
     let (ui, room) = (cx.ui, cx.room);
     let (request, off) = super::headset::start(cx);
     let (words, hint) = match super::headset::scene_line(cx) {

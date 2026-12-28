@@ -174,7 +174,7 @@ impl Screen for Settings {
                 }
                 self.sections.mark(ui, Part::Appearance);
                 appearance(ui, cx.app);
-                let tip = Tip::new("Appearance", "Change Reduce Motion in your system's accessibility settings");
+                let tip = Tip::new("Motion", "Change Reduce Motion in your system's accessibility settings");
                 let motion = if host_shell::look().reduced_motion { "Reduced motion" } else { "Full motion" };
                 Property { id: "settings-look", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
                     Shown::new("settings-motion", tip, motion, w).show(ui);
@@ -209,12 +209,13 @@ impl Screen for Settings {
     }
 
     fn status(&self, app: &App) -> Status {
-        let on = KINDS.iter().filter(|kind| app.notices.is_on(**kind)).count();
-        let words = format!("{on} of {} on", KINDS.len());
-        Status {
-            hint: self.sections.hint().into(),
-            cells: vec![Cell { id: "notices", words, does: "How many kinds of job are told of when they end", acts: false }],
+        let mut status = Status { hint: self.sections.hint().into(), ..Status::default() };
+        if self.sections.selected() == Part::Notices {
+            let on = KINDS.iter().filter(|kind| app.notices.is_on(**kind)).count();
+            let words = format!("Notifications · {on} of {} on", KINDS.len());
+            status.cells.push(Cell { id: "notices", words, does: "Jobs that notify you when they finish", acts: false });
         }
+        status
     }
 }
 
@@ -224,6 +225,17 @@ mod tests {
     use crate::app::commands::{self, BarTarget, menu_bar};
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button as Press, Step};
+
+    #[test]
+    fn settings_only_counts_notifications_in_their_section() {
+        let app = App::new();
+        let mut settings = Settings::default();
+        assert!(settings.status(&app).cells.is_empty());
+        settings.sections.go(Part::Notices);
+        assert!(settings.status(&app).cells[0].words.starts_with("Notifications"));
+        settings.sections.go(Part::Skills);
+        assert!(settings.status(&app).cells.is_empty());
+    }
 
     #[test]
     fn settings_view_and_the_command_pane_share_the_theme() {

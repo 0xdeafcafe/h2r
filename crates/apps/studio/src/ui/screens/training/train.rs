@@ -100,14 +100,7 @@ impl Steps {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, [w, h]) = (cx.ui, cx.room);
         let training = &cx.app.training;
-        let Some(open) = &training.open else {
-            let last = training.runs().first().map(|_| ("Open the last run", "Shows it as it was left. It does not go on by itself"));
-            let hint = "Pick the maps and what is rewarded in Setup, then Start";
-            if feedback::empty(ui, "training-none", Icon::Bot, "No run is open", hint, last, cx.room) {
-                cx.actions.push(act(TrainingAction::Open("last".into())));
-            }
-            return;
-        };
+        let Some(open) = &training.open else { return };
         let [x, y] = ui.cursor_screen_pos();
         let (level, words) = said(training);
         let run = &open.run;

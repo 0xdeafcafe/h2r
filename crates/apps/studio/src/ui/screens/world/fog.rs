@@ -86,7 +86,7 @@ pub(super) fn several(cx: &mut Cx<'_, '_>, sky: &Sky, prefix: &str) -> Option<Op
             .dim(fog.hidden)
             .note(if fog.hidden { "hidden" } else { "" })
             .does("The Fog tool's numbers are of the picked one. Of two, the higher in the list leads")
-            .trail_on_hover(Icon::Show, name, does)
+            .eye(!fog.hidden, name, does)
             .show(cx.ui);
         if row.trail {
             asked = Some(Op::PutFog { fog: SkyFog { hidden: !fog.hidden, ..fog.clone() }, at: None });

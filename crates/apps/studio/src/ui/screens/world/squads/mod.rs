@@ -14,13 +14,13 @@ use super::hand::Hand;
 use super::parts;
 #[cfg(feature = "native")]
 use crate::app::agent_edit::Subject;
-use crate::app::encounters::{Placing, fresh_name};
+use crate::app::encounters::Placing;
 use crate::app::encounters_live::paired_endpoint;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, EncounterAction};
 #[cfg(feature = "native")]
 use crate::ui::console::{AskSubject, ask_about_squad};
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Tool, named_tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
@@ -36,10 +36,10 @@ use names::Names;
 pub(in crate::ui::screens) use names::TEAMS;
 
 /// What a press on the level puts there, as the bar has them.
-const PUTS: [(Placing, &str, Icon, &str, &str); 3] = [
-    (Placing::Squad, "squad-put-squad", Icon::Squad, "New squad", "A press on the ground puts a new squad there with one in it, and the next ones add to that squad"),
-    (Placing::Start, "squad-put-member", Icon::Encounter, "Member", "Each press on the ground adds one to the picked squad"),
-    (Placing::Position, "squad-put-point", Icon::Target, "Firing point", "Each press on the ground adds a point to the picked area"),
+const PUTS: [(Placing, &str, &str); 3] = [
+    (Placing::Squad, "squad-put-squad", "New squad"),
+    (Placing::Start, "squad-put-member", "Member"),
+    (Placing::Position, "squad-put-point", "Firing point"),
 ];
 
 #[derive(Default)]
@@ -105,14 +105,15 @@ impl Hand for Squads {
         let ui = cx.ui;
         let full = cx.app.squad_growth_off();
         let now = cx.app.encounters.placing;
-        for (n, (put, id, icon, name, does)) in PUTS.into_iter().enumerate() {
+        for (n, (put, id, name)) in PUTS.into_iter().enumerate() {
             if n > 0 {
                 bar::next(ui);
             }
             let off = full.as_deref().or(put_off(cx.app, put));
             let on = now == Some(put);
             // Pressed again, a press only picks.
-            if Tool::new(id, icon, name, does).on(on).off(off).show(ui) {
+            let _off = crate::ui::kit::touch::disabled::off(ui, off);
+            if named_tool(ui, name, id, on) {
                 cx.actions.push(Action::Encounter(EncounterAction::Arm((!on).then_some(put))));
             }
         }
@@ -150,7 +151,11 @@ impl Hand for Squads {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("squad", "Squad", Icon::Squad, Place::Right).size(size::RIGHT.0), Pane::new("squads", "Squads", Icon::Squad, Place::Foot)]
+        let foot = size::PANE_TITLE + size::PANE_TOOLS + size::BAND + size::FOOT_TAB + 4.0 * size::ROW + size::PANE_GAP;
+        vec![
+            Pane::new("squad", "Squad", Icon::Squad, Place::Right),
+            Pane::new("squads", "Squads", Icon::Squad, Place::Foot).size(foot),
+        ]
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
@@ -182,8 +187,13 @@ impl Hand for Squads {
                 let does = "Shows what is wrong with the squads and where they go";
                 cells.push(Cell { id: "squad-problems", words: names::count(wrong, "problem"), does, acts: true });
             }
-            let does = "How many squads the level has";
-            cells.push(Cell { id: "squad-count", words: names::count(state.now.squads.len(), "squad"), does, acts: false });
+            let count = (0..state.now.squads.len()).map(Target::Squad);
+            let (n, does) = if let Some(bsp) = app.bsp_now() {
+                (count.filter(|&target| app.encounter_bsp(target) == Some(bsp)).count(), "How many squads are in this BSP")
+            } else {
+                (count.count(), "How many squads are in the level")
+            };
+            cells.push(Cell { id: "squad-count", words: names::count(n, "squad"), does, acts: false });
         }
         Status { hint: hint(app), cells }
     }
@@ -276,11 +286,18 @@ impl Squads {
         if let Some(state) = readable(cx.app) {
             match picked {
                 None => {
-                    let words = if state.now.squads.is_empty() { "The level has no squads" } else { "No squad is picked" };
-                    let act = full.is_none().then_some(("Add a squad", "Adds one with nobody in it, for you to press on the ground where each stands"));
-                    if feedback::empty(ui, "squad-first", Icon::Squad, words, "Press on the ground, and one stands there", act, [w, h]) {
-                        let name = fresh_name("squad", state.now.ai_names());
-                        acts.extend([EncounterAction::AddSquad { name }, EncounterAction::Arm(Some(Placing::Start))]);
+                    let words = if state.now.squads.is_empty() {
+                        "No squads yet"
+                    } else if cx.app.bsp_only() && !(0..state.now.squads.len()).any(|s| visible(cx.app, Target::Squad(s))) {
+                        "No squads in this BSP"
+                    } else {
+                        "Pick a squad"
+                    };
+                    let ready = cx.app.encounters.placing == Some(Placing::Squad);
+                    let act = (!ready && full.is_none()).then_some(("New squad", "Choose where its first member stands"));
+                    let detail = full.as_deref().unwrap_or(if words == "Pick a squad" { "Use the Squads list below." } else { "" });
+                    if feedback::empty(ui, "squad-first", Icon::Squad, words, detail, act, [w, h]) {
+                        acts.push(EncounterAction::Arm(Some(Placing::Squad)));
                     }
                 }
                 Some(target) => {
@@ -392,9 +409,9 @@ fn hint(app: &App) -> String {
     let picked = app.desk().encounter_selected();
     let name = |target| readable(app).map(|state| names::title(state, &Names::read(app, state), target).0).unwrap_or_default();
     match (app.encounters.placing, squad_of(picked)) {
-        (None, _) => "Click a member or a firing point to pick it, and drag it to move it.".into(),
-        (Some(Placing::Start), Some(s)) => format!("Click the ground to add one to {}. Drag a member to move it.", name(Target::Squad(s))),
-        (Some(Placing::Squad | Placing::Start), _) => "Click the ground to put a new squad there. Drag a member to move it.".into(),
+        (None, _) => "Click a member or firing point to select it.".into(),
+        (Some(Placing::Start), Some(s)) => format!("Click the ground to add one to {}.", name(Target::Squad(s))),
+        (Some(Placing::Squad | Placing::Start), _) => "Click the ground to put a new squad there.".into(),
         (Some(Placing::Position), _) => match readable(app).and_then(|state| area_of(state, picked)) {
             Some((z, a)) => format!("Click the ground to add a firing point to {}.", name(Target::Area(z, a))),
             None => "Pick an area under Squads first, then click the ground for a firing point.".into(),

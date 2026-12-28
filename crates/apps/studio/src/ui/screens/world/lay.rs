@@ -16,7 +16,7 @@ use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{Combo, Limit};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -28,8 +28,8 @@ use crate::ui::shell::Cx;
 use crate::viewport::scatter::{MAX_JITTER, MAX_POINTS, Spec, Yaw};
 
 /// Pictures in a row of "More like this", and how many there are.
-const ACROSS: usize = 3;
-const LIKE: usize = 6;
+const ACROSS: usize = 4;
+const LIKE: usize = ACROSS;
 const AREAS: [AreaKind; 4] = [AreaKind::Box, AreaKind::Circle, AreaKind::Volume, AreaKind::Flag];
 const SCATTER_BLOCKS: [BlockKind; 9] = [
     BlockKind::Scenery, BlockKind::Crates, BlockKind::Weapons, BlockKind::Equipment,
@@ -98,8 +98,10 @@ fn switch(cx: &Cx<'_, '_>, id: &str, name: &str, words: &str, does: &str, on: &m
 impl Lay {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, way: Way) {
         let ui = cx.ui;
-        if way != Way::Scatter {
-            place_tools::launcher(ui, cx.app, &mut self.launcher_open);
+        // A launcher acts on a selection, never on a new piece.
+        if cx.app.session.selected().is_none() {
+            cx.app.place_tools.launcher.picking = false;
+            cx.app.place_tools.launcher.dragging = None;
         }
         let Some(id) = cx.app.world.piece.clone() else {
             let area = [ui.content_region_avail()[0], 6.0 * size::ROW + size::BUTTON];
@@ -109,6 +111,8 @@ impl Lay {
             }
             if way == Way::Scatter {
                 self.scatter(cx);
+            }
+            if cx.app.session.selected().is_some() {
                 place_tools::launcher(ui, cx.app, &mut self.launcher_open);
             }
             return;
@@ -124,15 +128,17 @@ impl Lay {
         }
         if way == Way::Scatter {
             self.scatter(cx);
-            place_tools::launcher(ui, cx.app, &mut self.launcher_open);
         }
         self.like(cx, &id);
         let kind = block_of(cx, &id);
         if let Some(kind) = kind {
-            form::band(ui, "place-room", "Room in the level", "", &mut self.open[4]);
+            form::band(ui, "place-room", "Limits", "", &mut self.open[4]);
             if self.open[4] {
                 room(cx, kind);
             }
+        }
+        if cx.app.session.selected().is_some() {
+            place_tools::launcher(ui, cx.app, &mut self.launcher_open);
         }
     }
 
@@ -479,16 +485,34 @@ fn scatter_source(cx: &mut Cx<'_, '_>) {
     });
 }
 
+fn xbox_limit(kind: BlockKind) -> Option<usize> {
+    use map::limits::Limits;
+    if kind == BlockKind::NetgameEquipment {
+        return Some(Limits::RETAIL.netgame_equipment);
+    }
+    let ty = usize::try_from(scenario_edit::layout::block(kind).object_type?).ok()?;
+    Some(Limits::RETAIL.placements_of(ty)).filter(|&n| n > 0)
+}
+
 /// How many of its kind the level has, and what it can hold.
 fn room(cx: &mut Cx<'_, '_>, kind: BlockKind) {
     let ui = cx.ui;
     let def = scenario_edit::layout::block(kind);
     let have = cx.app.session.scenario().map_or(0, |s| s.block(kind).len());
-    let words = match def.max_count {
-        Some(most) => format!("{} of {}", thousands(have), thousands(most)),
-        None => thousands(have),
+    let limit = |id: &str, tip: Tip<'_>, most: usize| {
+        land::property(ui, id, tip, None, |width| {
+            Limit { id: &format!("{id}-of"), tip, now: have, most, width }.show(ui);
+        });
     };
-    shown(ui, "place-have", Tip::new(def.label, "How many the level has, and the most the game holds"), &words);
+    let tip = Tip::new(def.label, "How many the whole level has, and the most the game holds");
+    if let Some(most) = def.max_count {
+        limit("place-have", tip, most);
+        if let Some(xbox) = xbox_limit(kind) {
+            limit("place-xbox", Tip::new("On an Xbox", "How many of this kind the original game holds across the level"), xbox);
+        }
+    } else {
+        shown(ui, "place-have", tip, &thousands(have));
+    }
     if let Some(why) = cx.app.session.add_refusal(kind) {
         land::say(ui, Level::Warning, why);
     }
@@ -504,6 +528,13 @@ mod tests {
     use crate::ui::screens::world::tests::window;
     use crate::viewport::launch::Axis;
     use crate::viewport::scatter::Region;
+
+    #[test]
+    fn place_limits_follow_the_kind_in_hand() {
+        assert_eq!(xbox_limit(BlockKind::Scenery), Some(2000));
+        assert_eq!(xbox_limit(BlockKind::NetgameEquipment), Some(100));
+        assert_eq!(xbox_limit(BlockKind::StartingLocations), None);
+    }
 
     fn press(h: &mut Headless, app: &mut App, part: &str) {
         h.step(app, &Step::Click(part.to_owned(), Mouse::Left)).unwrap();

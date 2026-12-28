@@ -8,11 +8,12 @@ use super::{Num, buttons, note, part};
 use crate::app::vr_desk::dials::{DIALS, Dial, Group, Kind, STARTS, pointing, set_pointing};
 use crate::app::vr_desk::wear::Shows;
 use crate::app::vr_desk::{See, View, VrDesk};
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::space;
 use crate::ui::kit::{bar, live, touch};
 use crate::ui::shell::Cx;
 
@@ -48,6 +49,9 @@ pub(super) fn group(cx: &mut Cx<'_, '_>, group: Group, open: &mut bool) {
 
 pub(super) fn rows(cx: &mut Cx<'_, '_>, group: Group) {
     for dial in DIALS.iter().filter(|d| d.group == group) {
+        if dial.id == "menu_view_deg" && !crate::ui::kit::disclosure::fold(cx.ui, "Follow and cutscenes###vr-follow", false) {
+            break;
+        }
         if let Some(v) = row(cx.ui, dial, &cx.app.vr_desk)
             && let Err(why) = cx.app.vr_desk.turn_dial(dial.id, v, true)
         {
@@ -113,17 +117,23 @@ pub(super) fn comfort(cx: &mut Cx<'_, '_>, open: &mut [bool; 4]) {
     let [sets, movement, height, menu] = open;
     part(ui, "vr-starts", "Start from", "", sets, || {
         let mut from = None;
-        let w = ui.content_region_avail()[0];
-        for pair in STARTS.chunks(2) {
+        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+        let total = STARTS.iter().map(|s| Button::new(s.id, s.name, s.does).natural(ui)).sum::<f32>();
+        let count = if total + (STARTS.len() - 1) as f32 * bar::NEXT <= w { STARTS.len() } else { 2 };
+        for line in STARTS.chunks(count) {
+            let used = line.iter().map(|s| Button::new(s.id, s.name, s.does).natural(ui)).sum::<f32>();
+            let extra = (w - used - (line.len() - 1) as f32 * bar::NEXT) / line.len() as f32;
             buttons(ui, || {
-                for s in pair {
+                for (n, s) in line.iter().enumerate() {
+                    if n > 0 {
+                        bar::next(ui);
+                    }
                     let on = s.is(&cx.app.vr_desk.tuning.now);
                     let id = format!("vr-from-{}", s.id);
-                    let button = Button::new(&id, s.name, s.does).width((w * 0.5 - 12.0).max(60.0)).off(on.then_some("Everything it sets is so already"));
-                    if button.show(ui) {
+                    let button = Button::new(&id, s.name, s.does).tone(if on { Tone::Primary } else { Tone::Plain });
+                    if button.width((button.natural(ui) + extra).floor()).show(ui) && !on {
                         from = Some(s.id);
                     }
-                    bar::next(ui);
                 }
             });
         }

@@ -44,8 +44,8 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const KEY: &str = "new-picture";
 const FROM_GAME: &str = "new-picture-from";
-const WIDE: f32 = 347.0;
-const GAP: f32 = 8.0;
+const WIDE: f32 = size::EMPTY_WIDTH;
+const GAP: f32 = space::EDGE;
 /// Why none is made here.
 const NO_MAKER: Option<&str> = if cfg!(feature = "native") { None } else { Some("Not in the browser: a page cannot start the program that makes pictures") };
 const NOT_YET: &str = "Make the picture first";
@@ -131,8 +131,9 @@ pub(super) fn fields(ui: &dear_imgui_rs::Ui, app: &mut App) -> bool {
     });
     let locals = app.local_packages();
     let to = package(app);
+    let fallback = crate::app::patch_store::package_label(&to);
     let tip = Tip::new("Kept in", "The package it goes into");
-    let shown = locals.iter().find(|(id, _)| *id == to).map_or(to.as_str(), |(_, name)| name.as_str());
+    let shown = locals.iter().find(|(id, _)| *id == to).map_or(fallback, |(_, name)| name.as_str());
     Property { id: "new-picture-package-row", tip, value: shown, ..Property::default() }.show(ui, |w, _| {
         let names: Vec<&str> = locals.iter().map(|(_, name)| name.as_str()).collect();
         let at = locals.iter().position(|(id, _)| *id == to).unwrap_or(usize::MAX);
@@ -441,13 +442,18 @@ impl Screen for NewPicture {
             }
             return;
         }
-        let views = &VIEWS[..super::View::ALL.len()];
+        let views = super::View::ALL.map(|view| VIEWS[view as usize]);
         let mut to = None;
-        let right = tabs::switch_width(ui, views);
+        let right = tabs::switch_width(ui, &views);
         let room = cx.room[0] - right - 2.0 * bar::GAP;
         bar::ends(ui, cx.room[0], right, |end| match end {
-            bar::End::Left => tools::options(ui, cx.app, &mut self.hand, None, Some(NOT_YET), room),
-            bar::End::Right => to = tabs::switch(ui, "new-picture-view", views, 0),
+            bar::End::Left => tools::new_options(ui, &mut self.hand, NOT_YET, room),
+            bar::End::Right => {
+                let labels = views.map(|(label, _)| label);
+                let tips = views.map(|(_, tip)| tip);
+                let off = [None, Some(NOT_YET), NO_MAKER];
+                to = tabs::segmented_all(ui, &labels, &tips, &off, "new-picture-view", 0);
+            }
         });
         if to == Some(super::View::Make as usize) && NO_MAKER.is_none() {
             self.go(cx, Way::Make);
@@ -511,7 +517,7 @@ impl Screen for NewPicture {
         if self.importing {
             return Status { hint: "K keeps this picture and opens it for painting.".into(), cells: Vec::new() };
         }
-        let hint = "Return paints an empty one. Its size can be changed later.".to_owned();
+        let hint = "Press Return to start painting. You can change the size later.".to_owned();
         Status { hint, cells: vec![Cell { id: "made", words: "Nothing made yet".to_owned(), does: "The picture is in no package until you begin", acts: false }] }
     }
 }

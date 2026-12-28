@@ -38,7 +38,19 @@ fn a_press_picks_and_lets_go_and_shift_picks_the_run() {
     assert!(app.extract.picked.is_empty());
     list.pick_shown(&mut app);
     assert_eq!(app.extract.picked.len(), 4);
-    assert_eq!((folder("a\\b\\c"), folder("c")), ("a\\b", ""));
+    assert_eq!((folder("a\\b\\c"), folder("c")), ("b", ""));
+}
+
+#[test]
+fn only_repeated_names_of_the_same_type_need_a_folder() {
+    let rows = [
+        item(1, Kind::Sound, r"engines\fast"),
+        item(2, Kind::Sound, r"motors\fast"),
+        item(3, Kind::Bitmap, r"icons\fast"),
+        item(4, Kind::Sound, r"motors\idle"),
+    ];
+    assert_eq!(repeated(&rows), HashSet::from([TagId(1), TagId(2)]));
+    assert!(repeated(&rows[1..]).is_empty());
 }
 
 fn page(name: &str, check: impl FnOnce(&mut Headless, &mut App, TagId, TagId)) {
@@ -70,18 +82,17 @@ fn shows_count(h: &Headless, expected: &str) -> bool {
 #[test]
 fn the_tick_and_keyboard_toggle_picks_and_arrows_only_move_focus() {
     page("extract-list-picks", |h, app, sound, scenario| {
-        let total = app.extract_candidates().len();
         let target = format!("{}@{},{}", row(sound), row_inset() + size::CHECK * 0.5, size::row() * 0.5);
         step(h, app, Step::Click(target, Button::Left));
         assert_eq!(app.extract.picked, [sound]);
-        assert!(shows_count(h, &format!("1 picked · {total} shown")));
+        assert!(!shows_count(h, "1 picked outside this filter"));
         assert!(h.scene.find(&row(sound)).is_ok());
 
         step(h, app, Step::Key(Key::DownArrow, 1));
         assert_eq!(app.extract.picked, [sound]);
         step(h, app, Step::Key(Key::Space, 1));
         assert_eq!(app.extract.picked, [sound, scenario]);
-        assert!(shows_count(h, &format!("2 picked · {total} shown")));
+        assert!(!shows_count(h, "2 picked outside this filter"));
         step(h, app, Step::Key(Key::Space, 1));
         assert_eq!(app.extract.picked, [sound]);
     });
@@ -97,7 +108,7 @@ fn searching_and_choosing_a_kind_keep_a_pick_hidden_by_the_filter() {
         assert_eq!(app.extract.picked, [scenario]);
         assert!(h.scene.find(&row(sound)).is_ok());
         assert!(h.scene.find(&row(scenario)).is_err());
-        assert!(shows_count(h, "1 picked · 1 shown"));
+        assert!(shows_count(h, "1 picked outside this filter"));
 
         step(h, app, Step::Click(format!("{PANE}>##extract-find"), Button::Left));
         step(h, app, Step::Type("no such tag".into()));
@@ -105,6 +116,6 @@ fn searching_and_choosing_a_kind_keep_a_pick_hidden_by_the_filter() {
         assert_eq!(app.extract.kinds, [Kind::Sound]);
         assert_eq!(app.extract.picked, [scenario]);
         assert!(h.scene.find(&row(sound)).is_err());
-        assert!(shows_count(h, "1 picked · 0 shown"));
+        assert!(shows_count(h, "1 picked outside this filter"));
     });
 }

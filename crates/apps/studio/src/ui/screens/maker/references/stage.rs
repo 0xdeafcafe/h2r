@@ -57,7 +57,7 @@ impl References {
         self.collect(cx.app);
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let strip = if self.done() { (room[1] * 0.19).clamp(94.0, 122.0) } else { 0.0 };
+        let strip = if self.done() { (room[1] * 0.19).clamp(size::SCREEN_THUMB[0], size::SCREEN_THUMB[1]) } else { 0.0 };
         let area = [room[0], (room[1] - strip).max(1.0)];
         let front = super::super::has_keys(cx.app);
         let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
@@ -226,11 +226,11 @@ impl References {
             self.keep(cx.app);
         }
         if more {
-            end_at(ui, [left, ui.item_rect_max()[1] + space::word()]);
+            ui.set_cursor_screen_pos([left, ui.item_rect_max()[1] + space::word()]);
             let full = cx.app.maker.ui.picture.as_ref().is_some_and(|d| d.references.len() >= MAX_REFERENCES);
             let off = before.then_some("Choose a result first").or_else(|| full.then_some("Remove a reference first"));
             if Button::new("maker-picture-more", "More like this", "Add this finish to the references for the next Make")
-                .key(Bound::Panel(MORE)).tone(Tone::Ghost).off(off).width(buttons).show(ui)
+                .key(Bound::Panel(MORE)).off(off).width(buttons).show(ui)
             {
                 self.more(cx.app);
             }

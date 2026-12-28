@@ -5,18 +5,18 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use map::TagId;
 
-use crate::app::App;
 use crate::app::extract::{Item, Kind, filter};
+use crate::app::{App, kinds};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search, seeking};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::touch::tight;
 use crate::ui::kit::{bar, focus, keys, words};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::screens::parts::leaf;
@@ -36,9 +36,21 @@ pub(super) fn icon(kind: Kind) -> Icon {
     }
 }
 
-/// The folder of a tag's path.
+/// Only a repeated name of the same type needs its folder in the row.
+/// The full path is always available on hover.
+fn repeated(items: &[Item]) -> HashSet<TagId> {
+    let mut first = HashMap::new();
+    let mut repeated = HashSet::new();
+    for item in items {
+        if let Some(other) = first.insert((&item.group, leaf(&item.name)), item.tag) {
+            repeated.extend([other, item.tag]);
+        }
+    }
+    repeated
+}
+
 fn folder(name: &str) -> &str {
-    name.rsplit_once('\\').map_or("", |(folder, _)| folder)
+    name.rsplit_once('\\').map_or("", |(folder, _)| leaf(folder))
 }
 
 /// What the list was made from: the map, its tags' revision and how many
@@ -60,6 +72,7 @@ pub(super) struct List {
     words: String,
     kinds: Vec<Kind>,
     shown: Vec<Item>,
+    repeated: HashSet<TagId>,
     folded: Vec<Kind>,
     /// The tag pressed last: where Shift starts.
     last: Option<TagId>,
@@ -106,6 +119,7 @@ impl List {
             self.words.clone_from(&now.query);
             self.kinds.clone_from(&now.kinds);
             self.shown = filter(self.all.clone(), &self.words, &self.kinds);
+            self.repeated = repeated(&self.shown);
         }
     }
 
@@ -210,8 +224,12 @@ impl List {
         });
         self.filter(cx.app, false);
         let picked: HashSet<_> = cx.app.extract.picked.iter().copied().collect();
-        let counts = format!("{} picked · {} shown", picked.len(), self.shown.len());
-        tight(ui, || words::readout(ui, &counts, None));
+        if !picked.is_empty() && self.shown.len() < self.all.len() {
+            let hidden = picked.len().saturating_sub(self.shown.iter().filter(|item| picked.contains(&item.tag)).count());
+            if hidden > 0 {
+                tight(ui, || words::readout(ui, &format!("{hidden} picked outside this filter"), None));
+            }
+        }
         let room = [w, (h - (ui.cursor_screen_pos()[1] - top)).max(1.0)];
         if self.all.is_empty() {
             // Picked already gives the reason and the Choose a level action.
@@ -236,7 +254,7 @@ impl List {
         let mut focused_tag = None;
         let focus_on = self.focus.take();
         let row_h = size::row();
-        scroll(ui, "##extract-tags", room, || {
+        Rows::default().scroll(ui, "##extract-tags", room, || {
             let sight = Sight::of(ui);
             let origin = ui.cursor_screen_pos();
             let view = selection::window(ui);
@@ -286,23 +304,29 @@ impl List {
                     let checked = square.map_or_else(|| picked.contains(&item.tag), |square| square.holds(&item.tag, hit));
                     let id = format!("extract-tag-{:x}", item.tag.0);
                     let does = format!("Space toggles this pick. Shift+Space picks a range.\n{}", item.name);
+                    let group = cx.app.shown_tags().tag(item.tag).and_then(|tag| kinds::group_word(tag.group));
+                    let place = if self.repeated.contains(&item.tag) { folder(&item.name) } else { "" };
                     let hit = Row::new(&id, leaf(&item.name))
                         .list()
                         .tick(checked)
                         .icon(icon(kind))
-                        .of(folder(&item.name))
+                        .of(place)
+                        .note(group.unwrap_or(item.group.as_str()))
                         .selected(checked, cx.focused)
                         .does(&does)
                         .show(ui);
-                    if cx.focused && focus::owns(ui, hit.at.id) {
+                    let has_focus = cx.focused && focus::owns(ui, hit.at.id);
+                    if has_focus {
                         focused_tag = Some(item.tag);
                     }
-                    if hit.clicked && sweep.is_none() {
+                    let space = has_focus && !crate::ui::interact::text_active(ui)
+                        && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Space, false);
+                    if (hit.clicked || space) && sweep.is_none() {
                         take = Some(if ui.io().key_shift() { Pick::To(item.tag) } else { Pick::One(item.tag) });
                     }
                     if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                        let words = if checked { "Let it go" } else { "Pick it" };
-                        let does = "What a press on it does";
+                        let words = if checked { "Clear pick" } else { "Pick" };
+                        let does = "Changes the selection for this tag";
                         if MenuRow::new("extract-one", words).does(does).icon(Icon::Done).show(ui) {
                             take = Some(Pick::One(item.tag));
                         }
@@ -312,8 +336,8 @@ impl List {
                         if MenuRow::new("extract-these", &words).does(does).icon(icon(kind)).show(ui) {
                             take = Some(Pick::Kind(kind));
                         }
-                        let words = format!("Let go of these {kinds}");
-                        let does = "Lets go of every one of the kind that the list shows";
+                        let words = format!("Clear these {kinds}");
+                        let does = "Clears the visible picks of this kind";
                         if MenuRow::new("extract-drop", &words).does(does).icon(Icon::Remove).show(ui) {
                             take = Some(Pick::Drop(kind));
                         }

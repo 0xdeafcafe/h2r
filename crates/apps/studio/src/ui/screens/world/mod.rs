@@ -150,6 +150,8 @@ pub(super) struct World {
     carried: Option<String>,
     /// The play session supplies its drawer only during a round.
     game: Option<fn(&mut Cx<'_, '_>)>,
+    #[cfg(feature = "native")]
+    take_controls: bool,
     properties: Properties,
     go: goto::Go,
     colours: colours::Together,
@@ -175,6 +177,8 @@ impl Default for World {
             framing: None,
             carried: None,
             game: None,
+            #[cfg(feature = "native")]
+            take_controls: false,
             properties: Properties::default(),
             go: Default::default(),
             colours: Default::default(),
@@ -238,6 +242,14 @@ fn load(cargo: &Cargo) -> Option<Load> {
 }
 
 impl World {
+    fn player_view(&self, _app: &App) -> bool {
+        #[cfg(feature = "native")]
+        if self.game.is_some() {
+            return _app.pairing.view.mode() == crate::play::camera::Mode::Player;
+        }
+        false
+    }
+
     fn at(&self, tool: WorldTool) -> usize {
         // A tool with no hand yet has Select's.
         self.hands.iter().position(|h| h.tool() == tool).unwrap_or(0)
@@ -522,6 +534,14 @@ impl Screen for World {
                 self.bring = Some("game");
             }
             self.game = running.then_some(crate::ui::play::game_pane);
+            if std::mem::take(&mut self.take_controls) && view::in_play(cx.app) {
+                // dear-imgui-rs calls the no-argument SetWindowFocus overload
+                // here. It focuses this document on either side of a split.
+                ui.set_window_focus(None);
+                if ui.is_window_focused() {
+                    cx.app.pairing.input.request_capture();
+                }
+            }
             self.follow_tab(cx);
         }
         #[cfg(feature = "native")]
@@ -538,7 +558,14 @@ impl Screen for World {
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
             level_picture::lend(cx, self.framing.take());
+            // Cinematics draws every shot as a square and a direction line.
+            // World has its own camera handles. Leave the director's choice intact.
+            let hidden = cx.app.cinematics.hide_points;
+            if cx.app.cinematics.shown_authored().is_none() {
+                cx.app.cinematics.hide_points = true;
+            }
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+            cx.app.cinematics.hide_points = hidden;
             level_picture::take_back(cx, &mut self.framing);
             if self.framing.is_some()
                 && let Some(drawn) = cx.app.frame.world.drawn
@@ -567,7 +594,7 @@ impl Screen for World {
         #[cfg(not(feature = "native"))]
         let foot = false;
         self.landing(cx, [x, y], [x + w, y + h]);
-        if !foot && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
+        if !foot && !self.player_view(cx.app) && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
             bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
         }
         #[cfg(feature = "native")]
@@ -643,44 +670,40 @@ impl Screen for World {
         }
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
-        let right_width = view::WIDTH + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
+        let round = self.game.is_some() && (self.player_view(cx.app) || cx.app.world_tool() == WorldTool::Select);
+        let width = if round { view::NAV_W } else { view::WIDTH };
+        let right_width = width + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
         let rests = playing(cx.app);
+        let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
         #[cfg(feature = "native")]
-        let controls = !cx.app.game_window.popped()
-            && (view::in_play(cx.app) || cx.app.pairing.play_state == crate::play::warm::PlayState::Playing);
+        let colours = if round { 0.0 } else { colours::width(ui, cx.app) };
         #[cfg(feature = "native")]
-        let colours = colours::width(ui, cx.app);
-        #[cfg(feature = "native")]
-        let separate_preview = w >= right_width + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
+        let separate_preview = !round && w >= right_width + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
         #[cfg(feature = "native")]
         let right = right_width + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
         #[cfg(not(feature = "native"))]
         let right = right_width;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
-                #[cfg(feature = "native")]
-                if controls {
-                    if crate::ui::play::play_picture_controls(ui, cx.app, true) {
-                        ui.set_window_focus(Some("###screen-world"));
-                    }
-                    if rests.is_some() {
-                        return;
-                    }
-                    bar::gap(ui);
-                }
-                let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
                 let whole = std::mem::replace(&mut cx.room[0], room);
-                self.hands[n].options(cx);
+                #[cfg(feature = "native")]
+                if round {
+                    self.take_controls |= view::play_options(cx);
+                }
+                if !round {
+                    self.hands[n].options(cx);
+                }
                 cx.room[0] = whole;
             }
             bar::End::Right => {
-                let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
                 #[cfg(feature = "native")]
-                colours::tools(ui, cx.app);
+                if !round {
+                    colours::tools(ui, cx.app);
+                }
                 #[cfg(feature = "native")]
-                view::draw(cx, separate_preview);
+                view::draw(cx, separate_preview, round);
                 #[cfg(not(feature = "native"))]
-                view::draw(cx);
+                view::draw(cx, round);
             }
         });
         // The World's keys go on after a press here.
@@ -719,6 +742,10 @@ impl Screen for World {
     fn status(&self, app: &App) -> Status {
         if let Some(variant) = Self::variant(app) {
             return (variant.status)(app);
+        }
+        if self.player_view(app) {
+            let hint = playing(app).unwrap_or("Click the picture to play, or choose Free cam to edit the level");
+            return Status { hint: hint.to_owned(), cells: Vec::new() };
         }
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };

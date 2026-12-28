@@ -254,8 +254,8 @@ fn play_key(held: Held, f6: bool, f5: bool) -> Option<PlayKey> {
     None
 }
 
-/// Camera and input belong to the picture, wherever it is docked.
-pub(in crate::ui) fn play_picture_controls(ui: &Ui, app: &mut App, cameras: bool) -> bool {
+/// Camera and input controls for the detached picture.
+pub(super) fn play_picture_controls(ui: &Ui, app: &mut App, cameras: bool) {
     use crate::play::camera::Mode;
     use crate::ui::kit::{bar, tabs};
     let captured = app.pairing.input.captured();
@@ -283,10 +283,8 @@ pub(in crate::ui) fn play_picture_controls(ui: &Ui, app: &mut App, cameras: bool
                 super::game_view::choose_play_camera(app, Mode::Player);
             }
             app.pairing.input.request_capture();
-            return true;
         }
     }
-    false
 }
 
 /// The round's settings belong beside the picture.

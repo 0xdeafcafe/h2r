@@ -283,10 +283,9 @@ and the kit's pane parts. An overlay anchored to a stage corner uses
 
 ## Page head
 
-[Home](design/start.md) has a head of its own. The other full-width link
-pages that are not made from the component kit yet (the tool pages
-Kit and Generate lightmaps) share the standard `kit::page_head`
-(`ui/kit/page_head.rs`).
+[Home](design/start.md) has a head of its own. Generate lightmaps uses the
+standard `kit::page_head` (`ui/kit/page_head.rs`). The Component kit opens
+with the tabs for its specimens.
 
 The page, sidebar, inspector, outline and
 panes at the foot use the same 56 pt head and 12 pt left inset. Centre their first

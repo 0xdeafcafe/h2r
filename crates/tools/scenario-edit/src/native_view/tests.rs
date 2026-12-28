@@ -1017,6 +1017,12 @@ fn a_map_open_keeps_no_decoded_texture_lightmap_or_bake() {
     let mut ed = crate::Session::new();
     ed.open(crate::save::MapSource::file(&path)).unwrap();
     assert!(!ed.native_loaded(), "no native world, bake or model read at open");
+    for marker in ed.markers() {
+        let mut missing = *marker;
+        missing.object = Some(map::TagId::NULL);
+        let _ = ed.placement_bounds(&missing);
+    }
+    assert!(!ed.native_loaded(), "overlay bounds must not read the native world");
     let scene = ed.scene().expect("the sky and models are still built");
     assert_eq!(scene.world.triangle_count(), 0, "no textured world mesh");
     assert_eq!(scene.stats.lightmap_pages, 0, "no lightmap page decoded");

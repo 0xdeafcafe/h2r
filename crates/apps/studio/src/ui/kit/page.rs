@@ -262,6 +262,8 @@ pub(super) fn sample_bytes<T>(on: impl FnOnce(&bytes::Bytes) -> T) -> T {
 
 /// The page's body.
 pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
+    #[cfg(test)]
+    crate::ui::kit::touch::roll::page();
     SAMPLE.with(|s| {
         let mut s = s.borrow_mut();
         if let Some(n) = tabs::word_tabs(ui, "kit-parts", &PARTS, s.part) {
@@ -1205,8 +1207,10 @@ mod tests {
         let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
-        show_part(PARTS.iter().position(|p| *p == part).expect("a part of the page"));
+        let part_index = PARTS.iter().position(|p| *p == part).expect("a part of the page");
+        show_part(part_index);
         h.step(&mut app, &Step::Wait(3)).unwrap();
+        h.step(&mut app, &Step::Click(format!("###kit-parts-{part_index}"), Button::Left)).unwrap();
         tips::nameless();
         roll::start();
         h.step(&mut app, &Step::Wait(1)).unwrap();

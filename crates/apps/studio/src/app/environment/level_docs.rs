@@ -321,7 +321,7 @@ impl Own {
         [self.sky.rev, self.water.rev, self.mist.rev, self.clouds.rev]
     }
 
-    fn autosave_pending(&self) -> bool {
+    pub(super) fn autosave_pending(&self) -> bool {
         self.unwritten() && self.failed_write != Some(self.write_revisions())
     }
 

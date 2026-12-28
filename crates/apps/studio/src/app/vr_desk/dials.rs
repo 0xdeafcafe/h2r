@@ -127,8 +127,8 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "turn_dead",
         group: Group::Turning,
-        name: "Stick lets go under",
-        does: "How far the stick goes before it turns anything",
+        name: "Stick dead zone",
+        does: "How far the stick moves before you start turning",
         kind: number("%", 0.0, 60.0, 0),
         read: |t| t.hand_aim.turn_dead * 100.0,
         write: |t, v| t.hand_aim.turn_dead = v / 100.0,
@@ -136,8 +136,8 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "walk_deadband_deg",
         group: Group::Walking,
-        name: "Keeps straight within",
-        does: "A turn smaller than this does not bend the way walked",
+        name: "Keep straight",
+        does: "Head turns below this angle leave your walking direction unchanged",
         kind: number(DEG, 0.0, 30.0, 0),
         read: |t| t.hand_aim.walk_deadband_deg,
         write: |t, v| t.hand_aim.walk_deadband_deg = v,
@@ -145,7 +145,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "lift_cm",
         group: Group::Height,
-        name: "Raised by",
+        name: "Raise eyes",
         does: "Lifts the eyes and the hands above where the game has them",
         kind: number("cm", -50.0, 50.0, 0),
         read: |t| t.eye_height.lift_m * 100.0,
@@ -154,7 +154,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "below_cm",
         group: Group::Height,
-        name: "Bends down to",
+        name: "Bend down",
         does: "The furthest the eyes go below standing. A crouch in the game is 67 cm",
         kind: number("cm", 10.0, 120.0, 0),
         read: |t| t.eye_height.below_m * 100.0,
@@ -163,7 +163,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "above_cm",
         group: Group::Height,
-        name: "Reaches up to",
+        name: "Reach up",
         does: "The furthest the eyes go above standing",
         kind: number("cm", 5.0, 100.0, 0),
         read: |t| t.eye_height.above_m * 100.0,
@@ -172,7 +172,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "menu_distance_m",
         group: Group::Menu,
-        name: "Away",
+        name: "Distance",
         does: "How far ahead of the head the menu stands",
         kind: number("m", 0.5, 6.0, 2),
         read: |t| t.menu.distance_m,
@@ -181,7 +181,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "menu_width_m",
         group: Group::Menu,
-        name: "Wide",
+        name: "Width",
         does: "How wide the menu is. Its height follows the picture's shape",
         kind: number("m", 0.4, 6.0, 2),
         read: |t| t.menu.width_m,
@@ -190,7 +190,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "menu_drop_cm",
         group: Group::Menu,
-        name: "Below the eyes",
+        name: "Drop",
         does: "How far its middle is under the height of the eyes",
         kind: number("cm", -100.0, 100.0, 0),
         read: |t| t.menu.drop_m * 100.0,
@@ -199,7 +199,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "laser",
         group: Group::Menu,
-        name: "Pointer in",
+        name: "Pointer",
         does: "The hand that points at a menu and presses in it",
         kind: Kind::Choice(&["The right hand", "The left hand"]),
         read: |t| f32::from(t.menu.dominant_left),
@@ -244,7 +244,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "hud_distance_m",
         group: Group::Hud,
-        name: "Away",
+        name: "Distance",
         does: "How far ahead of the eyes the HUD hangs. It turns with the head",
         kind: number("m", 0.3, 3.0, 2),
         read: |t| t.hud.distance_m,
@@ -253,7 +253,7 @@ pub const DIALS: [Dial; 21] = [
     Dial {
         id: "hud_width_deg",
         group: Group::Hud,
-        name: "Takes in",
+        name: "Width",
         does: "How much of the view the HUD spans, from side to side",
         kind: number(DEG, 20.0, 110.0, 0),
         read: |t| t.hud.width_deg,

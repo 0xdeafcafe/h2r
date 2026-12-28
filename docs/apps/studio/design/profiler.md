@@ -58,8 +58,10 @@ starts, and its bars are where they ran.
 of zero when the cost fell and right when it rose. Every row uses the same
 scale. A blank comparison means the reference lacks that measurement.
 **Frame** shows a single frame, where the system times include their calls.
-**Live hitches** keeps its own history. **Beside Studio** shares the left
-dock with Recordings and always describes live resource use.
+**Live hitches** keeps its own history. **Beside Studio** sits below the
+recording list when process readings are available. Drag the divider to
+resize it or press the heading to fold it. The table shows the last reading
+while the strip is held or a saved recording is open.
 
 The lists start with the largest cost in milliseconds per frame.
 
@@ -134,7 +136,7 @@ the thing it drew: a draw has no name.
 
 | State | Shows |
 |---|---|
-| No game | "No game is running" with **Open a recording** |
+| No game | **Find slow frames** with **Open a recording**. Pick a frame time limit on the right before playing |
 | Waiting | "Waiting for the first frames". A held game has none |
 | The game does not say | Its own words |
 | No GPU times | Why, over the GPU's strip, which stands empty |

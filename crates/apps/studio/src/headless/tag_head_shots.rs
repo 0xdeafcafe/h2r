@@ -178,13 +178,13 @@ fn each_kinds_tab_row() {
     h.scene.find("win:###screen-sound").expect("the sound opens on Wave");
     click(&mut h, &mut app, "##tag-head-more");
     click(&mut h, &mut app, "###menu-tag-act-as-data");
-    for id in ["Wave###tag-lens-0", "Lips###tag-lens-1", "Form###tag-lens-2", "Bytes###tag-lens-3"] {
-        h.scene.find(id).unwrap();
+    for tab in 0..4 {
+        h.scene.find(&format!("###tag-lens-{tab}")).unwrap();
     }
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-sound.png")).unwrap();
     h.scene.find("win:###screen-tag").expect("the sound's form");
     assert_eq!(app.frame.chain.current().unwrap().lens, "data");
-    click(&mut h, &mut app, "Wave###tag-lens-0");
+    click(&mut h, &mut app, "###tag-lens-0");
     assert_eq!(app.frame.chain.current().unwrap().lens, "primary");
     h.scene.find("win:###screen-sound").expect("back on Wave");
     let _ = std::fs::remove_dir_all(&dir);
@@ -204,7 +204,8 @@ fn each_kinds_tab_row() {
     }
     assert_eq!(app.tag_fields.tab, crate::fields::rich::DATA_TAB, "its form");
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon.png")).unwrap();
-    click(&mut h, &mut app, "Weapon###tag-lens-1");
+    click(&mut h, &mut app, "###tag-lens-1");
+    assert_eq!(app.frame.chain.current().unwrap().lens, "model", "the Weapon tab keeps its lens");
     assert!(h.scene.find("win:###screen-model").is_ok(), "its own view is the Model screen");
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon-view.png")).unwrap();
 

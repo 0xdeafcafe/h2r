@@ -203,6 +203,8 @@ impl NewTagDraft {
             .folder
             .filter(|f| f.to_ascii_lowercase().starts_with(prefix))
             .unwrap_or_else(|| prefix.to_owned());
+        let suggested = path.is_empty();
+        let path = if suggested { example_tag_path(group) } else { path };
         let package = context.package.filter(|p| locals.iter().any(|(id, _)| id == p)).unwrap_or_default();
         Self {
             scope,
@@ -214,7 +216,7 @@ impl NewTagDraft {
             checked: None,
             failure: None,
             written: None,
-            caret_end: true,
+            caret_end: !suggested,
         }
     }
 }

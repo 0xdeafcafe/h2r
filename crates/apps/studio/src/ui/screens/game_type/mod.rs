@@ -35,10 +35,10 @@ use crate::app::rules_edit::{self, LensAction, RulesEditor, outline as declarati
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, menu, tabs};
 use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -166,16 +166,17 @@ impl GameType {
             let note = format!("Line {} · Player {} scored {}, expected {}", fix.line, fix.player, fix.got, fix.expected);
             let edit = format!("{} → {}", fix.before, fix.after);
             let mut use_it = false;
-            bar::pane_bar(ui, "score-miss", cx.room[0], 0.0, |end, _| {
-                if let bar::End::Left = end {
-                    if Tool::new("score-call", Icon::Warning, &note, "Go to the score call which caused the miss").show(ui) {
+            let apply = Button::new("score-use-option", "Use option", "Checks the replacement, changes the award and runs the scenario again")
+                .tone(Tone::Primary).key(Bound::Panel("Use the option and rerun the scenario"));
+            bar::pane_bar(ui, "score-miss", cx.room[0], apply.natural(ui), |end, _| match end {
+                bar::End::Left => {
+                    if Button::new("score-call", &note, "Go to the score call which caused the miss").icon(Icon::Error).tone(Tone::Ghost).show(ui) {
                         cx.app.rules.jump(fix.byte);
                     }
                     bar::gap(ui);
                     bar::word(ui, &edit);
-                    use_it = Tool::new("score-use-option", Icon::Done, "Use option", "Checks the replacement, changes the award and runs the scenario again")
-                        .key(Bound::Panel("Use the option and rerun the scenario")).show(ui);
                 }
+                bar::End::Right => use_it = bar::centred(ui, size::button(), || apply.show(ui)),
             });
             if use_it { Self::mend(cx, &fix); }
         }
@@ -214,23 +215,24 @@ impl GameType {
             app.rules.jump_back();
         }
         bar::gap(ui);
-        if Tool::new("rules-format", Icon::Text, "Format", "Lays the script out the standard way").key(Bound::Panel("Format")).show(ui)
+        let format = Button::new("rules-format", "Format", "Lays the script out the standard way").key(Bound::Panel("Format"));
+        if bar::centred(ui, size::button(), || format.show(ui))
             && let Err(why) = app.rules.format()
         {
             app.error(why);
         }
         bar::next(ui);
-        let rename = Tool::new("rules-rename-start", Icon::Label, "Rename", "Changes the name at the cursor and every use of it");
-        if rename.key(Bound::Panel("Rename")).show(ui)
+        let rename = Button::new("rules-rename-start", "Rename…", "Changes the name at the cursor and every use of it").key(Bound::Panel("Rename"));
+        if bar::centred(ui, size::button(), || rename.show(ui))
             && let Err(why) = app.rules.start_rename()
         {
             app.info(why);
         }
         bar::gap(ui);
-        let edits = Tool::new("rules-open-in", Icon::Open, "Open in", "Edits the script in an outside editor. What is saved there comes back here").more();
+        let edits = Button::new("rules-open-in", "Open in…", "Edits the script in an outside editor. What is saved there comes back here");
         #[cfg(feature = "native")]
         {
-            if edits.show(ui) {
+            if bar::centred(ui, size::button(), || edits.show(ui)) {
                 menu::open_below(ui, OPEN_IN, false);
             }
             if let Some(_list) = menu::popup(ui, OPEN_IN) {
@@ -238,18 +240,13 @@ impl GameType {
             }
         }
         #[cfg(not(feature = "native"))]
-        edits.off(Some("Not in the browser: a page cannot start another program")).show(ui);
+        bar::centred(ui, size::button(), || edits.off(Some("A browser cannot start another program")).show(ui));
         bar::gap(ui);
         let why = game::off(app);
-        let go = Tool::new("rules-reload", Icon::Play, "Reload", "Puts the script in the running game or starts a test game with it");
-        if go.key(Bound::Panel("Reload the script into the game")).off(why.as_deref()).show(ui) {
+        let go = Button::new("rules-reload", "Reload in game", "Puts the script in the running game or starts a test game with it")
+            .icon(Icon::Refresh).key(Bound::Panel("Reload the script into the game")).off(why.as_deref());
+        if bar::centred(ui, size::button(), || go.show(ui)) {
             game::reload(app);
-        }
-        bar::next(ui);
-        let run = Tool::new("rules-scenarios", Icon::Done, "Run scenarios", "Simulates each scenario and checks the result");
-        if run.key(Bound::Panel("Run the script's scenarios")).show(ui) {
-            scenarios::run(app, &mut self.scenarios, None);
-            cx.show_pane("scenarios");
         }
     }
 }
@@ -360,26 +357,43 @@ impl Screen for GameType {
         let on = lens(cx.app);
         let placement = on == Lens::MapSetup || cx.app.game_type_info().map_mode.is_some() || !cx.app.session.is_open();
         let lenses = &LENSES[..if placement { 3 } else { 2 }];
-        bar::ends(ui, cx.room[0], tabs::switch_width(ui, lenses) + space::ICON, |end| match end {
-            bar::End::Left if scripting(cx.app) => self.verbs(cx),
-            bar::End::Left if on == Lens::Presets => {
-                self.presets.tools(cx);
-                if !placement {
-                    bar::gap(ui);
-                    let off = cx.app.match_forge_off();
-                    if Tool::new("match-forge", Icon::Level, "Edit in Forge", "Edit the open level's spawns and objectives").off(off).show(ui) {
-                        map::open_forge(cx);
-                    }
-                }
-            }
-            bar::End::Left if on == Lens::MapSetup => map::tools(cx),
-            bar::End::Left => {}
-            bar::End::Right => {
+        let script = scripting(cx.app);
+        let run = Button::new("rules-scenarios", "Run scenarios", "Simulates each scenario and checks the result")
+            .icon(Icon::Play).key(Bound::Panel("Run the script's scenarios"));
+        let run_w = if script { run.natural(ui) } else { 0.0 };
+        bar::tools(ui, "rules-more", cx.room[0], run_w, |end, _| match end {
+            bar::End::Left => {
                 let at = VIEWS.iter().position(|l| *l == on).unwrap_or(0);
                 if let Some(n) = tabs::switch(ui, "game-type-lens", lenses, at) {
                     cx.actions.push(Action::GameSetup(SetupAction::Lens(VIEWS[n])));
                 }
+                if script {
+                    bar::gap(ui);
+                    self.verbs(cx);
+                } else if on == Lens::Presets {
+                    bar::gap(ui);
+                    self.presets.tools(cx);
+                    if !placement {
+                        bar::gap(ui);
+                        let off = cx.app.match_forge_off();
+                        let forge = Button::new("match-forge", "Edit in Forge…", "Edit the open level's spawns and objectives").off(off);
+                        if bar::centred(ui, size::button(), || forge.show(ui)) {
+                            map::open_forge(cx);
+                        }
+                    }
+                } else if on == Lens::MapSetup {
+                    bar::next(ui);
+                    map::tools(cx);
+                }
             }
+            bar::End::Right if script => {
+                let off = cx.app.rules.cases_listed().is_empty().then_some("Keep a match in Scenarios first");
+                if bar::centred(ui, size::button(), || run.off(off).show(ui)) {
+                    scenarios::run(cx.app, &mut self.scenarios, None);
+                    cx.show_pane("scenarios");
+                }
+            }
+            bar::End::Right => {}
         });
         self.new.show(cx);
     }

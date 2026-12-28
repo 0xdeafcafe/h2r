@@ -401,7 +401,7 @@ impl Poses {
             }
             _ => "",
         };
-        let hit = Row::new(&id, name).icon(icon).picture(picture).note(note).name_first().list()
+        let hit = Row::new(&id, name).icon(icon).picture(picture).note(note).list()
             .selected(self.selected.as_ref() == Some(&item), cx.focused).does(&does).show_width(ui, width);
         if hit.at.hovered {
             self.hovered = Some(item.clone());
@@ -429,7 +429,7 @@ impl Poses {
                 count: 1,
             });
         }
-        if !drag::carrying() && (hit.clicked || hit.opened || hit.at.key(ui, Key::KeypadEnter)) {
+        if !drag::carrying() && (hit.clicked || hit.opened || hit.at.return_pressed(ui)) {
             self.apply(cx, c, key, item.clone());
         }
         if let Item::Saved(saved) = &item

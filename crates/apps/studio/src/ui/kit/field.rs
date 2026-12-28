@@ -300,7 +300,7 @@ pub(crate) struct Combo<'a> {
 pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
     let label = theme::hidden(id);
     let name = id.trim_start_matches('#').split("##").next().filter(|name| !name.is_empty()).unwrap_or("Choice");
-    Combo::from_label(&label, Tip::new(name, "Opens the available choices"), preview, width.max(size::COMBO_MIN)).begin_list(ui)
+    Combo::from_label(&label, Tip::new(name, "Opens the available choices"), preview, width.max(size::COMBO_MIN)).begin_list(ui, false)
 }
 
 /// A list longer than this has a search at its top.
@@ -418,13 +418,25 @@ impl<'a> Combo<'a> {
     /// Its list drawn by the caller, as [`MenuRow`]s: groups, rules and
     /// menus of their own.
     pub(crate) fn list(&self, ui: &Ui, rows: impl FnOnce()) {
-        if let Some(_list) = self.begin_list(ui) {
+        if let Some(_list) = self.begin_list(ui, false) {
             rows();
         }
     }
 
-    fn begin_list<'ui>(&self, ui: &'ui Ui) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
+    /// A menu audited at its opener, before the popup draws any rows.
+    pub(super) fn list_as_menu(&self, ui: &Ui, rows: impl FnOnce()) {
+        if let Some(_list) = self.begin_list(ui, true) {
+            rows();
+        }
+    }
+
+    fn begin_list<'ui>(&self, ui: &'ui Ui, audit_menu: bool) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
         let at = self.face(ui);
+        if audit_menu && at.id != 0 {
+            let default_label = label(self.shown, self.id);
+            super::audit::record_shown(super::audit::Kind::Menu, self.label.unwrap_or(&default_label),
+                &format!("{} {}", self.shown, super::audit::CHEVRON));
+        }
         let list = format!("##{}-list", self.id);
         let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
         if self.off.is_none() && asked && !ui.is_popup_open(&list) {
@@ -508,7 +520,7 @@ impl<'a> Combo<'a> {
         let hits: Vec<usize> =
             (0..options.len()).filter(|n| typed.trim().is_empty() || super::find::fits(options[*n], typed.trim()).is_some()).collect();
         let mut picked = None;
-        let h = hits.len().clamp(1, 16) as f32 * size::MENU_ROW;
+        let h = hits.len().clamp(1, 16) as f32 * size::dialog_row();
         scroll(ui, &format!("##{}-found", self.id), [w, h], || {
             if hits.is_empty() {
                 note(ui, "None by that name");
@@ -595,6 +607,10 @@ impl<'a> TextField<'a> {
 
     pub(super) fn width(&self) -> f32 {
         self.width
+    }
+
+    pub(super) fn id(&self) -> &str {
+        self.id
     }
 
     pub(super) fn with_width(mut self, width: f32) -> Self {
@@ -1343,7 +1359,8 @@ impl<'a> Shown<'a> {
 
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
-        let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip);
+        let height = super::dialog::field_height(size::field());
+        let on = touch(ui, &label(self.words, self.id), [self.width, height], &self.tip);
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let mut x = on.min[0] + self.lead;
@@ -1353,7 +1370,7 @@ impl<'a> Shown<'a> {
         }
         PLAIN.set(!self.pressed);
         let ink = if well.disabled { t::DISABLED } else { self.ink };
-        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - VALUE_PAD - x, ink, self.words);
+        text(ui, &dl, x, on.min[1], height, on.max[0] - VALUE_PAD - x, ink, self.words);
         if self.pressed {
             well.finish(ui, &dl, on.min, on.max, FieldBorder::Value(self.change), on.focused || on.held);
         } else {

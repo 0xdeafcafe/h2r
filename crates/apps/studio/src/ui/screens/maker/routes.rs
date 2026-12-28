@@ -1,6 +1,6 @@
 //! Make's choice of kind and the starting points outside the Picture maker.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use dear_imgui_rs::{Key, PopupQueryFlags, Ui};
 
@@ -12,10 +12,11 @@ use crate::asset_maker::Route as MakerRoute;
 use crate::ui::interact;
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::touch::{scroll, tight};
 use crate::ui::kit::{focus, pane, start, words};
 use crate::ui::screens::game_type;
+use crate::ui::screens::parts::facts::band;
 use crate::ui::shell::Cx;
 
 #[derive(Clone, Copy)]
@@ -39,20 +40,26 @@ use Route::File;
 const ART: &str = "Art and sound";
 const GAME: &str = "Game";
 static KINDS: [Kind; 7] = [
-    Kind { id: "picture", name: "Picture", input: "Blank, PNG, words or references", icon: Icon::Picture, group: ART, routes: &[] },
-    Kind { id: "sound", name: "Sound", input: "Tracks, 16-bit PCM WAV or code", icon: Icon::Sound, group: ART, routes: &[File("new-sound"), File("new-sound-file"), File("new-code")] },
-    Kind { id: "voice", name: "Voice line", input: "A set-up voice and text", icon: Icon::Mic, group: ART, routes: &[Route::Voice] },
-    Kind { id: "model", name: "Model", input: "model.yaml and its PNG atlas", icon: Icon::Crate, group: ART, routes: &[File("new-model-file")] },
-    Kind { id: "level", name: "Level", input: "A name and a starter or mesh", icon: Icon::Level, group: GAME, routes: &[File("new-map"), File("import-mesh")] },
-    Kind { id: "tag", name: "Tag", input: "A type, a path and a package", icon: Icon::Label, group: GAME, routes: &[File("new-tag"), File("new-effect")] },
-    Kind { id: "game-type", name: "Game type", input: "A name and a script or starter", icon: Icon::Rules, group: GAME, routes: &[Route::GameType] },
+    Kind { id: "picture", name: "Picture", input: "Blank, file or words", icon: Icon::Picture, group: ART, routes: &[] },
+    Kind { id: "sound", name: "Sound", input: "Tracks, WAV or code", icon: Icon::Sound, group: ART, routes: &[File("new-sound"), File("new-sound-file"), File("new-code")] },
+    Kind { id: "voice", name: "Voice line", input: "Voice and text", icon: Icon::Mic, group: ART, routes: &[Route::Voice] },
+    Kind { id: "model", name: "Model", input: "model.yaml and PNG atlas", icon: Icon::Crate, group: ART, routes: &[File("new-model-file")] },
+    Kind { id: "level", name: "Level", input: "Starter or mesh", icon: Icon::Level, group: GAME, routes: &[File("new-map"), File("import-mesh")] },
+    Kind { id: "tag", name: "Tag", input: "Type, path and package", icon: Icon::Label, group: GAME, routes: &[File("new-tag"), File("new-effect")] },
+    Kind { id: "game-type", name: "Game type", input: "Script or starter", icon: Icon::Rules, group: GAME, routes: &[Route::GameType] },
 ];
 
 /// The search matches the kind's name and what it takes as input.
 fn matching(find: &str) -> Vec<&'static Kind> {
     let query = find.to_lowercase();
     KINDS.iter().filter(|kind| {
-        let terms = format!("{} {}", kind.name, kind.input).to_lowercase();
+        let extra = match kind.id {
+            "picture" => "PNG JPG TGA PSD DDS references",
+            "sound" => "16-bit PCM",
+            "level" | "game-type" => "name",
+            _ => "",
+        };
+        let terms = format!("{} {} {extra}", kind.name, kind.input).to_lowercase();
         query.split_whitespace().all(|word| terms.contains(word))
     }).collect()
 }
@@ -61,6 +68,7 @@ fn matching(find: &str) -> Vec<&'static Kind> {
 pub(super) struct Routes {
     kind: Option<&'static Kind>,
     find: String,
+    folded: BTreeSet<&'static str>,
     finding: bool,
     find_pick: Option<&'static str>,
     new_game_type: game_type::New,
@@ -79,6 +87,9 @@ impl Routes {
         let shown = matching(&self.find);
         if changed {
             self.find_pick = shown.first().map(|kind| kind.id);
+            for kind in &shown {
+                self.folded.remove(kind.group);
+            }
         }
         let mut chose = None;
         if cx.focused && (typing || was_typing) && free_keys(ui) {
@@ -102,10 +113,14 @@ impl Routes {
                 words::note(ui, "No kinds match this search.", None);
             }
             let mut group = "";
+            let mut open = true;
             for kind in shown {
                 if kind.group != group {
                     group = kind.group;
-                    row::group(ui, group);
+                    open = band(ui, &mut self.folded, kind.group, kind.group, "");
+                }
+                if !open {
+                    continue;
                 }
                 let selected = if typing && self.find_pick.is_some() {
                     self.find_pick == Some(kind.id)
@@ -113,7 +128,7 @@ impl Routes {
                     picked == kind.id
                 };
                 let hit = Row::new(&format!("maker-kind-{}", kind.id), kind.name)
-                    .list().icon(kind.icon).note(kind.input).name_first()
+                    .list().icon(kind.icon).note(kind.input)
                     .selected(selected, cx.focused)
                     .does("Shows the starting points for this kind").show(ui);
                 focus::row(ui);
@@ -121,7 +136,7 @@ impl Routes {
                     chose = Some(kind);
                 }
             }
-            recent(cx);
+            recent(cx, &mut self.folded);
         }));
 
         chose.map(|kind| {
@@ -196,13 +211,12 @@ fn recent_docs(app: &App) -> impl Iterator<Item = Doc> + '_ {
         .filter(move |doc| seen.insert(*doc) && app.tabs().iter().any(|tab| tab.doc == *doc))
 }
 
-fn recent(cx: &mut Cx<'_, '_>) {
+fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>) {
     let ui = cx.ui;
     let mut docs = recent_docs(cx.app).peekable();
-    if docs.peek().is_none() {
+    if docs.peek().is_none() || !band(ui, folded, "maker-recent", "Recent", "") {
         return;
     }
-    row::group(ui, "Recent");
     for doc in docs {
         let icon = match doc {
             Doc::Map => Icon::Level,

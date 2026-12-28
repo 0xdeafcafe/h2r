@@ -250,17 +250,22 @@ fn trim_labels(ui: &Ui, screen: &Screen<'_>, curve: &Curve, recipe: &PathRecipe)
     [start, end]
 }
 
-type Projected = (f64, Option<[f32; 2]>);
+type Projected = (f64, Option<([f32; 2], f32)>);
 
 fn nearest_distance(line: &[Projected], cursor: [f32; 2], previous: f64) -> Option<f64> {
     line.windows(2)
         .filter_map(|pair| {
-            let [(a, Some(from)), (b, Some(to))] = [pair[0], pair[1]] else { return None };
+            let [(a, Some((from, near_w))), (b, Some((to, far_w)))] = [pair[0], pair[1]] else { return None };
             if from == to {
                 return None;
             }
             let (near, fraction) = along_segment(cursor, from, to);
-            let distance = a + (b - a) * f64::from(fraction);
+            // Screen fractions are perspective-divided. Undo that divide
+            // before interpolating distance along the world-space chord.
+            let f = f64::from(fraction);
+            let (near_w, far_w) = (f64::from(near_w), f64::from(far_w));
+            let along = f * near_w / ((1.0 - f) * far_w + f * near_w);
+            let distance = a + (b - a) * along;
             // At a crossing, favour the branch already under the handle.
             Some((dist(cursor, near), (distance - previous).abs(), distance))
         })
@@ -282,13 +287,17 @@ pub(crate) struct TrimDrag {
 impl TrimDrag {
     fn new(label: &TrimLabel, curve: &Curve, screen: &Screen<'_>, recipe: &PathRecipe, pressed_at: [f32; 2]) -> Self {
         let length = curve.length();
+        let view_proj = screen.camera.view_proj(screen.aspect);
         Self {
             end: label.end,
             mark: label.at,
             pressed_at,
             previous: label.end.distance(label.end.offset(recipe), length),
             length,
-            line: samples(curve, 0.0, length).map(|(s, at)| (s, screen.at(at))).collect(),
+            line: samples(curve, 0.0, length).map(|(s, p)| {
+                let clip = scenario_edit::geometry::transform(&view_proj, [p[0], p[1], p[2], 1.0]);
+                (s, screen.at(p).map(|at| (at, clip[3])))
+            }).collect(),
         }
     }
 
@@ -333,12 +342,11 @@ pub(crate) fn input(
             *trim = None;
             return true;
         }
-        let mouse = ui.io().mouse_pos();
-        let travel = trim.as_ref().map_or_else(|| dist(drag.from, here), |trim| dist(trim.pressed_at, mouse));
+        let travel = dist(drag.from, here);
         let (grip, moving) = (drag.grip, drag.moving || travel > SLACK);
         if moving {
             if let Some(trim) = trim {
-                trim.update(&mut desk.path_tool.doc.recipe, mouse);
+                trim.update(&mut desk.path_tool.doc.recipe, here);
             } else if let Some(to) = follow(&desk.read(), pointer, grip, ui.io().key_shift()) {
                 move_grip(&mut desk.path_tool.doc.recipe, grip, to);
             }
@@ -387,7 +395,7 @@ pub(crate) fn input(
         if !press.released {
             let last = doc.recipe.points.len() - 1;
             let grip = Grip::Point(match label.end { Trim::Start => 0, Trim::End => last });
-            *trim = Some(TrimDrag::new(&label, &curve, &screen, &doc.recipe, ui.io().mouse_pos()));
+            *trim = Some(TrimDrag::new(&label, &curve, &screen, &doc.recipe, here));
             desk.path_tool.drag = Some(Drag { grip, before: doc.clone(), from: here, moving: false });
         }
         return true;
@@ -709,16 +717,23 @@ mod tests {
 
     #[test]
     fn a_trim_distance_follows_the_bend_and_skips_hidden_segments() {
-        let line = [(0.0, Some([0.0, 0.0])), (10.0, Some([10.0, 0.0])), (20.0, Some([10.0, 10.0]))];
+        let at = |x, y| Some(([x, y], 1.0));
+        let line = [(0.0, at(0.0, 0.0)), (10.0, at(10.0, 0.0)), (20.0, at(10.0, 10.0))];
         assert_eq!(nearest_distance(&line, [9.0, 5.0], 10.0), Some(15.0));
         assert_eq!(nearest_distance(&[(0.0, line[0].1), (10.0, None), (20.0, line[2].1)], [9.0, 5.0], 10.0), None);
         let crossing = [
-            (0.0, Some([0.0, 0.0])),
-            (10.0, Some([10.0, 10.0])),
-            (20.0, Some([0.0, 10.0])),
-            (30.0, Some([10.0, 0.0])),
+            (0.0, at(0.0, 0.0)),
+            (10.0, at(10.0, 10.0)),
+            (20.0, at(0.0, 10.0)),
+            (30.0, at(10.0, 0.0)),
         ];
         assert_eq!(nearest_distance(&crossing, [5.0, 5.0], 24.0), Some(25.0));
+    }
+
+    #[test]
+    fn trim_distance_accounts_for_perspective_along_the_chord() {
+        let line = [(0.0, Some(([0.0, 0.0], 1.0))), (12.0, Some(([10.0, 0.0], 3.0)))];
+        assert_eq!(nearest_distance(&line, [5.0, 0.0], 0.0), Some(3.0));
     }
 
     #[test]
@@ -730,7 +745,7 @@ mod tests {
             pressed_at: [100.0, 12.0],
             length: 10.0,
             previous: 10.0,
-            line: vec![(0.0, Some([0.0, 0.0])), (10.0, Some([100.0, 0.0]))],
+            line: vec![(0.0, Some(([0.0, 0.0], 1.0))), (10.0, Some(([100.0, 0.0], 1.0)))],
         };
         drag.update(&mut recipe, [75.0, 12.0]);
         assert_eq!((recipe.start_offset, recipe.end_offset), (0.0, 2.5));

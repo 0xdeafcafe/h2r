@@ -83,6 +83,9 @@ fn expand_trial_keeps_the_weapon_and_range_options() {
     open_weapon(&mut h, &mut app);
     let doc = app.front_doc();
     press(&mut h, &mut app, "pane-tag-preview>###tag-preview-tab-2");
+    // The preview draws its tools before it handles the picked tab.
+    h.frames(&mut app, 1).unwrap();
+    assert!(h.scene.find("pane-tag-preview>###tag-try-launch").is_ok());
     press(&mut h, &mut app, "pane-tag-preview>##expand-trial");
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.front_doc(), doc);
@@ -539,7 +542,8 @@ fn an_inherited_section_starts_folded_and_opens_on_a_press() {
     let drawn = |h: &Headless, path: &str| h.studio.tags.panel.drawn.iter().any(|d| d.path == path);
     assert!(drawn(&h, "magnification_levels"));
     assert!(!drawn(&h, "speed"));
-    h.step(&mut app, &Step::Click("Item###section-".into(), crate::script::Button::Left)).unwrap();
+    let item = format!("###section-{:x}-item", crate::app::tag_tests::WEAP);
+    h.step(&mut app, &Step::Click(item, crate::script::Button::Left)).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert!(drawn(&h, "speed"));
     let _ = std::fs::remove_dir_all(&dir);

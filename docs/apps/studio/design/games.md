@@ -9,7 +9,7 @@ Switch: none.
 and every address and call that asks for `imports`.
 
 ```text
- [Add a game...] [Look in a folder...]  [All|Need you 1|Ready]            [search]
+ [Add a game...] [Look in a folder...]  [All|Issues 1|Ready]            [search]
 +------------------------------------------------------------------+  +-----------+
 |      Game            Levels in it          State      Size       |  | Details   |
 | Halo 2   opens as it is, straight from the disc                  |  |  banner   |
@@ -29,9 +29,9 @@ levels and the folders that hold them.
 
 | Size | Points |
 |---|---|
-| A game | 36, name over place |
+| A game | 20, with the location beside the name when it fits and the full path in the tooltip |
 | A group's heading | 24 |
-| Levels pane | 238: two rows of cards |
+| Levels pane | 312 including the title, tools, two rows of cards with wrapped names and bottom tabs |
 | A level's picture | 50 high |
 | Details | the kit's right pane |
 
@@ -49,6 +49,8 @@ Under a game's heading the game itself is first, then the Multiplayer Map Pack,
 then downloaded levels, and what was made for Windows last
 (`Row::place_in_group`). Until one is picked, the first that needs you is; with
 none, the first of the list.
+
+With no games, the page asks for a disc and hides Levels and Details.
 
 The list is `<data>/studio/games.json`: the places added, what was taken off,
 and the levels left alone. Taking a game off takes nothing off the disk. The
@@ -92,14 +94,14 @@ multiplayer is listed as the others are.
 |---|---|---|
 | **Add a game...** | Picks a disc image or a map file. A map file adds the folder it is in | A drop anywhere on the page does the same |
 | **Look in a folder...** | Picks a folder, and lists every game in it | |
-| **All, Need you, Ready** | Which games are listed | |
+| **All, Issues, Ready** | Which games are listed | |
 | A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, convert it again, its log, show it in Finder, take it off |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
 | A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, start a level from it, convert it by itself, what was left out, leave it out, delete it |
 | A level, dragged | Onto the tabs over the page: opens it. Onto the World's tab: brings the World in front after 0.6 s, where letting go opens it too. The card says why one can't be opened | |
 | A box dragged from between level cards | Picks levels that can be converted or updated together | Shift adds. The primary shortcut modifier toggles. The box scrolls at the pane edge |
 | A red line of the log | Picks its level | |
-| **Take it off the list...** | Asks, then takes the game off | Its disc, the levels converted from it and the packages stay. A line at the end of the list puts back what was taken off |
+| **Remove from list...** | Asks, then takes the game off | Its disc, the levels converted from it and the packages stay. A line at the end of the list puts back what was taken off |
 
 | Key | Does |
 |---|---|
@@ -287,7 +289,7 @@ fields. **One file...** does so for one `.utoc` or
 
 | Where | Changes |
 |---|---|
-| A narrow list | The number of levels and the size go under the name, and the heads of the columns go |
+| A narrow list | Size moves to Details first. With less room the level count and headings disappear. The action stays in place and the tooltip keeps the full row. |
 | A window under 900 points wide | There is no column at the right. The lower half is one part, with Levels, Details, Left out and Log as its tabs. Moving or closing a pane there leaves the wide window as it was |
 | Browser | The disc or folder that is open, its levels as on Home, and a row that says Halo and Halo 3 need ick on the computer. One disc is open at a time, so there is no list to keep. A pane at the right says that the disc stays on the computer, and what is only in the app |
 
@@ -336,4 +338,3 @@ levels share the store's.
 |---|---|
 | Deleting the levels of Campaign Evolved, the Map Pack and Halo 2 for Windows | They are not converted level by level, so there is no receipt of what one reads |
 | Choosing which games of a folder to list | All are listed, and each can be taken off |
-

@@ -4,9 +4,11 @@
 //! Page lists levels.
 
 pub(crate) mod captioned;
+mod illustration;
 pub(crate) mod level;
 pub(crate) mod picture;
 pub(crate) mod poster;
+pub(crate) mod topic;
 
 use dear_imgui_rs::{TextureId, Ui};
 
@@ -45,9 +47,8 @@ pub(crate) fn cover_uv(size: [u32; 2], room: [f32; 2], focus: [f32; 2]) -> ([f32
 }
 
 /// Draw a picture over `a`..`b`, filled as [`cover_uv`] says.
-pub(crate) fn cover(ui: &Ui, (texture, size): Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
-    let (from, to) = cover_uv(size, [b[0] - a[0], b[1] - a[1]], focus);
-    picture::part(ui, texture, [a, b], [from, to], theme::value_ink(theme::IMAGE));
+pub(crate) fn cover(_ui: &Ui, picture: Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
+    picture::cover_on(&theme::paint(), picture, a, b, focus);
 }
 
 /// A square application mark with a quiet inset plate while it uploads.
@@ -96,11 +97,7 @@ impl Shot<'_> {
     fn face(&self, ui: &Ui, on: &Touch, foot: f32) {
         let dl = theme::paint();
         let (a, b) = (on.min, [on.max[0], foot]);
-        fill(&dl, a, b, THUMB);
-        match self.picture {
-            Some(picture) => cover(ui, picture, a, b, [0.5; 2]),
-            None => icon::draw_at(ui, self.icon, [mid(a[0], b[0] - a[0], 24.0), mid(a[1], b[1] - a[1], 24.0)], 24.0, 0.6),
-        }
+        picture::preview(ui, &dl, a, b, self.picture, self.icon);
     }
 
     /// Its picture alone, `size`.
@@ -197,9 +194,8 @@ pub(crate) const CARD: [f32; 2] = [132.0, CARD_PICTURE_H + PICK_WORDS];
 /// A pane's card, three across, and its picture.
 pub(crate) const SMALL: [f32; 2] = [SMALL_PICTURE[0], SMALL_PICTURE[1] + PICK_WORDS];
 pub(crate) const SMALL_PICTURE: [f32; 2] = [88.0, 52.0];
-/// A picture row, and the picture in it.
-pub(crate) const PICTURE_ROW: f32 = 60.0;
-const ROW_PICTURE: [f32; 2] = [92.0, 52.0];
+/// A list uses a square preview. The full picture is in the tooltip.
+pub(crate) const PICTURE_ROW: f32 = size::ROW;
 /// How tall a way to go on is, its icon's inset and size, and how much its
 /// two lines close up.
 pub(crate) const CHOICE: f32 = 50.0;
@@ -211,15 +207,12 @@ const MEMBER_BOX: f32 = 32.0;
 impl Card<'_> {
     fn picture(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
         let dl = theme::paint();
-        fill(&dl, a, b, THUMB);
         match self.picture {
             Some(picture) => {
-                ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
+                fill(&dl, a, b, THUMB);
+                dl.image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
             }
-            None => {
-                let mid = [(a[0] + b[0] - 24.0) * 0.5, (a[1] + b[1] - 24.0) * 0.5];
-                icon::draw_at(ui, self.icon, mid, 24.0, 0.6);
-            }
+            None => illustration::draw(ui, &dl, a, b, self.icon),
         }
     }
 
@@ -248,7 +241,7 @@ impl Card<'_> {
         let tip = if self.selected { self.tip.key(Bound::Focused("Return")) } else { self.tip };
         let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
         super::focus::row(ui);
-        self.words(ui, &on, on.max[0], 1.0);
+        self.words(ui, &on, on.max[0]);
         on.ring(ui, &theme::paint(), false);
         drop(off);
         on
@@ -272,14 +265,13 @@ impl Card<'_> {
 
     /// One of the things a set can have, `width` wide, laid out as a
     /// [`Self::choice`]. The box at its right says whether the set has it
-    /// (`has`) and has a tip of its own; its picture is faint while it has
-    /// not. The card, and whether the box was pressed.
+    /// (`has`) and has a tip of its own. The card, and whether the box was pressed.
     pub(crate) fn member(&self, ui: &Ui, width: f32, has: bool, tick: &Tip<'_>) -> (Touch, bool) {
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let on = touch(ui, &label(self.tip.name, self.id), [width - MEMBER_BOX, CHOICE], &self.tip.key(Bound::Focused("Return")));
         super::focus::row(ui);
-        self.words(ui, &on, x + width, if has { 1.0 } else { 0.4 });
+        self.words(ui, &on, x + width);
         ui.set_cursor_screen_pos([x + width - MEMBER_BOX, y]);
         let boxed = touch(ui, &format!("##{}-has", self.id), [MEMBER_BOX, CHOICE], &tick.key(Bound::Focused("Space")));
         let dl = theme::paint();
@@ -292,10 +284,10 @@ impl Card<'_> {
     }
 
     /// The face of a [`Self::choice`] and its words, as far as `end`.
-    fn words(&self, ui: &Ui, on: &Touch, end: f32, bright: f32) {
+    fn words(&self, ui: &Ui, on: &Touch, end: f32) {
         self.ground(on, end);
         let x = on.min[0] + CHOICE_ICON[0];
-        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], bright);
+        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], 1.0);
         self.lines(ui, on, x + CHOICE_ICON[1] + space::edge());
     }
 
@@ -354,23 +346,36 @@ impl Card<'_> {
         on
     }
 
-    /// One list line with a small picture or icon. Keep the name ahead of
-    /// the short note and show the full description and picture on hover.
+    /// A single list line with the full description and picture on hover.
     pub(crate) fn compact(&self, ui: &Ui, width: f32) -> Touch {
-        let hit = super::row::Row::new(self.id, self.tip.name)
-            .list()
+        self.line(ui, width, None)
+    }
+
+    /// The same row nested under a tree branch.
+    pub(crate) fn child(&self, ui: &Ui, width: f32, depth: usize) -> Touch {
+        self.line(ui, width, Some(depth))
+    }
+
+    fn line(&self, ui: &Ui, width: f32, depth: Option<usize>) -> Touch {
+        let row = super::row::Row::new(self.id, self.tip.name);
+        let hit = depth.map_or(row.list(), |n| row.tree(n, None))
             .picture(self.picture)
             .icon(self.icon)
             .note(self.note)
-            .name_first()
             .does(self.tip.does)
             .selected(self.selected, ui.is_window_focused())
             .off(self.off)
             .show_width(ui, width);
         super::focus::row(ui);
         if self.off.is_none() {
+            let note = if self.tip.note.is_empty() || self.tip.note == self.note || self.note.is_empty() {
+                if self.note.is_empty() { self.tip.note.to_owned() } else { self.note.to_owned() }
+            } else {
+                format!("{} · {}", self.note, self.tip.note)
+            };
             let tip = Tip {
                 picture: self.tip.picture.or(self.picture),
+                note: &note,
                 key: if self.tip.key == Bound::None { Bound::Focused("Return") } else { self.tip.key },
                 ..self.tip
             };
@@ -379,26 +384,8 @@ impl Card<'_> {
         hit.at
     }
 
-    /// A row across `width`, its words beside the picture.
     pub(crate) fn row(&self, ui: &Ui, width: f32) -> Touch {
-        let off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, PICTURE_ROW], &self.tip.key(Bound::Focused("Return")));
-        super::focus::row(ui);
-        let dl = theme::paint();
-        fill(&dl, on.min, on.max, if self.selected { t::SELECTED_IDLE } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::LINE) });
-        let a = [on.min[0] + space::icon(), on.min[1] + space::icon()];
-        let b = [a[0] + ROW_PICTURE[0], a[1] + ROW_PICTURE[1]];
-        self.picture(ui, a, b);
-        line(&dl, a, b, t::LINE);
-        let x = b[0] + 12.0;
-        let room = on.max[0] - x - space::WORD;
-        let ink = on.ease(t::TEXT, t::ACCENT_HOVER, t::LINK);
-        let y = mid(on.min[1], PICTURE_ROW, 2.0 * size::ROW);
-        text(ui, &dl, x, y, size::ROW, room, ink, self.tip.name);
-        text(ui, &dl, x, y + size::ROW, size::ROW, room, t::DIM, self.note);
-        on.ring(ui, &dl, false);
-        drop(off);
-        on
+        self.compact(ui, width)
     }
 }
 

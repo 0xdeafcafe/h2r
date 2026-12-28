@@ -165,6 +165,7 @@ impl App {
             Some(Target::Lighting) => {
                 self.light_bake.dialog.scope = crate::app::light_queue::Scope::Current;
                 self.light_bake.dialog.all_bsps = true;
+                self.light_bake.dialog.setup = true;
                 return self.open_tool_page(crate::app::shell::LinkPage::GenerateLightmaps);
             }
             None => return,

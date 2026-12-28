@@ -504,9 +504,7 @@ fn env_model() -> Option<String> {
 fn say(e: GenError) -> GenError {
     match e {
         GenError::Missing(_) => GenError::Missing(format!("Codex is not installed: {INSTALL}.")),
-        GenError::Unauthenticated(_) => GenError::Unauthenticated(
-            "Sign in with ChatGPT through Codex. Search for \"Codex: Sign in\" or run `codex login`.".into(),
-        ),
+        GenError::Unauthenticated(_) => GenError::Unauthenticated(crate::imagegen::codex::SIGN_IN.into()),
         other => other,
     }
 }

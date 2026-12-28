@@ -5,7 +5,7 @@
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::made::{MadeHere, NO_DISC};
-use super::parts::{self, LEFT, Pen, RIGHT, WIDE};
+use super::parts::{self, LEFT, Pen};
 use crate::app::App;
 use crate::app::guide::START;
 use crate::app::shell::{LinkPage, Page};
@@ -86,8 +86,8 @@ impl Screen for Home {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
-        let beside = w >= WIDE;
-        let right = if beside { RIGHT } else { 0.0 };
+        let (middle, right) = parts::columns(w);
+        let beside = right > 0.0;
         {
             let dl = theme::paint();
             fill(&dl, [x, y], [x + LEFT - 1.0, y + h], t::PANE);
@@ -100,18 +100,39 @@ impl Screen for Home {
         scroll(ui, "##home-ways", [LEFT - 1.0, h], || ways(ui, cx.app));
         ui.set_cursor_screen_pos([x + LEFT, y]);
         let focused = cx.focused;
-        scroll(ui, "##home-page", [(w - LEFT - right).max(1.0), h], || {
+        scroll(ui, "##home-page", [middle, h], || {
             let mut pen = Pen::here(ui);
             let left = pen.x;
             reading(ui, cx.app, &mut pen);
             choose_disc(ui, cx.app, &mut pen, &mut self.change_place);
             disc_storage(ui, cx.app, &mut pen, &mut self.change_place);
             if cx.app.start.disc.is_some() {
+                let recent = current_level(cx, &mut pen);
+                let open = Button::new("home-steps-open", "Open", "Opens Getting started");
+                let browse = Button::new("home-browse-levels", "Browse levels", "Goes to the levels on this disc").tone(Tone::Link);
+                let open = open.tone(Tone::Link);
+                let next = browse.natural(ui) + space::WORD;
+                let (guide, browse) = pen.put(ui, |w| {
+                    start::section(ui, "Getting started", w, [next + open.natural(ui), size::BUTTON], || {
+                        let [x, y] = ui.cursor_screen_pos();
+                        let browse = browse.show(ui);
+                        ui.set_cursor_screen_pos([x + next, y]);
+                        (open.show(ui), browse)
+                    })
+                });
+                if guide {
+                    guide::show(cx.app, START);
+                }
+                show_topics(cx, &mut pen, !recent);
+                self.made.draw(ui, cx.app, &mut pen, focused);
+                if browse {
+                    ui.set_scroll_from_pos_y(pen.y - ui.window_pos()[1], 0.0);
+                }
                 self.maps.draw(ui, cx.app, &mut pen, focused);
             } else {
-                first(ui, cx.app, &mut pen);
+                first(ui, cx, &mut pen);
+                self.made.draw(ui, cx.app, &mut pen, focused);
             }
-            self.made.draw(ui, cx.app, &mut pen, focused);
             if !beside {
                 parts::good_to_know(ui, &mut pen, &FACTS);
             }
@@ -145,7 +166,7 @@ fn ways(ui: &Ui, app: &mut App) {
     let left = pen.x;
     let mut asked = None;
     pen.put(ui, |w| start::section_note(ui, "Open", "", w));
-    let mut list = pen.inside(INSET);
+    let mut list = pen;
     list.gap(space::ICON);
     if let Some(name) = &app.start.remembered
         && app.start.disc_storage.isos.is_empty()
@@ -169,7 +190,7 @@ fn ways(ui: &Ui, app: &mut App) {
     }
     pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Carry on", "", w));
-    let mut list = pen.inside(INSET);
+    let mut list = pen;
     list.gap(space::ICON);
     let tip = Tip::new("New level\u{2026}", "Builds a map of your own out of the disc: ground to shape, a sky and its spawns");
     let off = app.start.disc.is_none().then_some(NO_DISC);
@@ -182,7 +203,7 @@ fn ways(ui: &Ui, app: &mut App) {
     }
     pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Read", "", w));
-    let mut list = pen.inside(INSET);
+    let mut list = pen;
     list.gap(space::ICON);
     if list.put(ui, |w| {
         Link::new(
@@ -317,7 +338,8 @@ pub(in crate::ui::screens) fn reading(ui: &Ui, app: &mut App, pen: &mut Pen) {
 
 /// Before there is a disc: what to do, the first step open, and what can
 /// be made.
-fn first(ui: &Ui, app: &mut App, pen: &mut Pen) {
+fn first(ui: &Ui, cx: &mut Cx<'_, '_>, pen: &mut Pen) {
+    let app = &mut *cx.app;
     pen.put(ui, |w| start::section_note(ui, "Getting started", "", w));
     pen.put(ui, |w| start::step_open(ui, 0, Stage::Next, STEPS[0].0, STEPS[0].1, w));
     let mut inner = Pen { x: pen.x + STEP_WORDS, w: (pen.w - STEP_WORDS - INSET).max(1.0), ..*pen };
@@ -337,9 +359,48 @@ fn first(ui: &Ui, app: &mut App, pen: &mut Pen) {
         pen.put(ui, |w| start::step(ui, n, Stage::Later, name, about, w));
     }
     pen.put(ui, |w| start::section_note(ui, "What can be made", "", w));
-    if let Some(topic) = parts::topics(ui, pen, |_| None) {
-        guide::show_topic(app, topic);
+    show_topics(cx, pen, false);
+}
+
+fn show_topics(cx: &mut Cx<'_, '_>, pen: &mut Pen, large: bool) {
+    let ui = cx.ui;
+    if let Some(topic) = parts::topics(ui, pen, large, |level| level_picture(cx, level)) {
+        guide::show_topic(cx.app, topic);
     }
+}
+
+fn level_picture(cx: &mut Cx<'_, '_>, level: &str) -> Option<crate::ui::kit::card::Shown> {
+    let picture = cx.app.campaign_level_picture("halo2", level).or_else(|| cx.app.test_level_picture(level))?;
+    let texture = cx.studio.map_list.picture(cx.gpu, &format!("home-browser-{level}"), &picture)?;
+    Some((texture, [picture.width, picture.height]))
+}
+
+/// The browser can return to the level it has open.
+fn current_level(cx: &mut Cx<'_, '_>, pen: &mut Pen) -> bool {
+    let Some(map) = cx.app.loaded_map().map(str::to_owned) else { return false };
+    let ui = cx.ui;
+    let title = cx.app.name_of_map(&map);
+    let photo = level_picture(cx, &map);
+    let open = Button::new("home-resume-level", "Carry on", "Returns to the open level");
+    let carry = pen.put(ui, |w| start::section_link(ui, "Where you were", &open, w));
+    let row = start::Was {
+        id: "home-current-level",
+        tip: Tip::new(&title, "Returns to the open level").key(Bound::Focused("Return")).picture(photo.map(|p| p.0)),
+        picture: photo,
+        icon: Icon::Level,
+        kind: "Level",
+        unsaved: false,
+        said: "",
+        package: "",
+        when: "Open now",
+        selected: false,
+        focused: cx.focused,
+    };
+    let on = pen.put(ui, |w| row.show(ui, w));
+    if (carry || on.clicked || on.key(ui, Key::Enter)) && let Err(why) = cx.app.open_page("world") {
+        cx.app.error(why);
+    }
+    true
 }
 
 impl Maps {

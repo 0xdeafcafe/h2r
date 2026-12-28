@@ -90,7 +90,12 @@ impl Sheet<'_> {
         let choices = self.choices(target, field);
         let (shown, old) = (words(&choices, field, &value), was.as_ref().map(|w| words(&choices, field, w)).unwrap_or_default());
         let id = format!("{}-{}", target.kind(), field.name);
-        let tip = Tip::new(field.label, does(field));
+        let label = match (target, field.name) {
+            (Target::Start(..), "position") => "Stands at",
+            (Target::Start(..), "facing") => "Faces",
+            _ => field.label,
+        };
+        let tip = Tip::new(label, does(field));
         let tip = if field.name == "name" && !field.read_only { tip.key(Bound::Own("F2")) } else { tip };
         let row = Property { id: &id, tip, change, was: &old, value: &shown, ..Property::default() };
         let mut edit = Edit::None;

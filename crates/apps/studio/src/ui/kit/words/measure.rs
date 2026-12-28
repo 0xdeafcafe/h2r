@@ -6,7 +6,8 @@ use crate::theme::ELLIPSIS;
 
 /// Where text of the current font sits vertically in a box `y`..`y + h`.
 pub(crate) fn text_top(ui: &Ui, y: f32, h: f32) -> f32 {
-    (y + (h - ui.text_line_height()) * 0.5).round()
+    // The glyph pass rounds the baseline in device pixels.
+    y + (h - ui.text_line_height()) * 0.5
 }
 
 /// `text` cut to fit `max` points of the current font, ending in

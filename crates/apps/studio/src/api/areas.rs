@@ -67,14 +67,14 @@ impl Provider for Areas {
                 m::AREA_MAP,
                 "Write the structure picker's map with its camera marker, including any current preview.",
                 r#"{"out":"PNG path outside Git"}"#,
-                r#"{"out":"string","width":360,"height":360}"#,
+                r#"{"out":"string","width":360,"height":360,"picture_error":"string|null"}"#,
                 r#"{"out":"$OUT/bsp.png"}"#,
             ),
             def(
                 m::AREA_RENDERED,
                 "Read Studio's current structure, the game's separate read-back and optionally locate a point",
                 r#"{"at?":{"point":"[x,y,z]"}}"#,
-                r#"{"current":"integer|null","why":"game|cinematic|selected|camera|picked|null","follow":"boolean","only":"boolean","at":"integer|null","rendered":"integer|null","loading":"integer|null","bsps":"array including picture and map (shape|ready)"}"#,
+                r#"{"current":"integer|null","why":"game|cinematic|selected|camera|picked|null","follow":"boolean","only":"boolean","at":"integer|null","rendered":"integer|null","loading":"integer|null","picture_error":"string|null","bsps":"array including picture and map (plan|ready|failed) and picture_error"}"#,
                 "{}",
             ),
             def(
@@ -242,7 +242,10 @@ fn plan(app: &mut App, p: &P) -> Reply {
     }
     crate::headless::write_png(path, &pic.rgba, pic.width, pic.height)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    Ok(json!({"out":path, "width":pic.width, "height":pic.height}))
+    Ok(json!({
+        "out": path, "width": pic.width, "height": pic.height,
+        "picture_error": app.areas.rendered.pictures.error(),
+    }))
 }
 
 fn rendered(app: &mut App, point: Option<[f32; 3]>) -> Value {
@@ -254,11 +257,13 @@ fn rendered(app: &mut App, point: Option<[f32; 3]>) -> Value {
     let bsps: Vec<Value> = list
         .iter()
         .map(|b| {
-            let (picture, map) = r.picture_state(b.index);
+            let picture = r.picture_state(b.index);
             json!({
                 "index": b.index,
                 "picture": picture,
-                "map": map,
+                "map": picture,
+                "picture_error": r.pictures.error_for(b.index),
+                "label": b.plain(),
                 "tag": format!("{:#010x}", b.tag.0),
                 "name": b.name,
                 "rendered": shown == Some(b.index),
@@ -269,6 +274,7 @@ fn rendered(app: &mut App, point: Option<[f32; 3]>) -> Value {
         .collect();
     json!({
         "label": r.label(),
+        "picture_error": r.pictures.error(),
         "status": r.status_line(),
         "rendered": shown,
         "loading": loading,

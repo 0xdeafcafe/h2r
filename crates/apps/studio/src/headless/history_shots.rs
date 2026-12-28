@@ -198,7 +198,7 @@ fn package_saves_and_tag_links_at_two_windows() {
         // Open the older tag change from its own History pane.
         click(&mut h, &mut app, "###history-saved-close", &context, &mut missing);
         open_tag(&mut h, &mut app);
-        click(&mut h, &mut app, "History###tag-below-3", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-below-3", &context, &mut missing);
         let older = "##tag-history-reach-br-c-0001";
         shot(&mut h, &mut app, &dir, "tag-history", size, &mut missing);
         // The probe also reports clipped items. Check the first entry

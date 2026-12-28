@@ -275,8 +275,8 @@ fn step(app: &mut App, p: &P<'_>) -> Reply {
         app.training.step = Some(n);
         let panes = app.frame.panes.edit("training");
         use crate::app::panes::Place;
-        for (pane, home) in [("compare", Place::Below), ("values", Place::Right)] {
-            panes.show(pane, panes.moved.get(pane).copied().unwrap_or(home));
+        for (pane, home) in [("compare", Place::Foot), ("values", Place::Right)] {
+            panes.show(pane, panes.place(pane, home));
         }
     }
     Ok(answer)

@@ -47,6 +47,11 @@ fn shoot(h: &mut Headless, app: &mut App, state: &str, controls: &[&str]) {
             assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[2] <= w && r[3] <= height
                 && r[2] > r[0] && r[3] > r[1], "{state} {w} {id}: {r:?}");
         }
+        if controls.contains(&MORE) {
+            let (last, _) = h.scene.find("##maker-picture-output-3").unwrap();
+            let (more, _) = h.scene.find(MORE).unwrap();
+            assert!(more[0] >= last[2], "{state} {w}: More like this covers the result strip");
+        }
     }
 }
 
@@ -181,7 +186,7 @@ fn the_make_page_shows_references_before_making_a_picture() {
     // More like this and editing a reference prepare another Make. Neither
     // sends a request or loses the variations the person is looking at.
     click(&mut h, &mut app, MORE);
-    assert_eq!(app.maker.ui.picture.as_ref().unwrap().references.len(), 4);
+    assert_eq!(app.maker.ui.picture.as_ref().unwrap().references.len(), 4, "{:?}", app.maker.ui.said);
     h.step(&mut app, &Step::Hover("##maker-reference-thumb-3".into())).unwrap();
     click(&mut h, &mut app, "##maker-reference-remove-3");
     let draft = app.maker.ui.picture.as_ref().unwrap();

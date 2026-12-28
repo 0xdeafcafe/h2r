@@ -39,6 +39,43 @@ fn a_script_opens_with_its_options_and_its_problems_beside_it() {
 }
 
 #[test]
+fn script_commands_and_requirements_are_visible_without_switching_panes() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Capture the Flag");
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    let mut end = 0.0;
+    for label in ["Match###game-type-lens-0", "Script###game-type-lens-1", "Format###rules-format",
+        "Rename…###rules-rename-start", "Open in…###rules-open-in", "Reload in game###rules-reload", "Run scenarios###rules-scenarios"] {
+        let (rect, _) = h.scene.find(&format!("tools-game-type>{label}")).unwrap();
+        assert!(rect[0] >= end, "{label} overlaps its neighbour");
+        end = rect[2];
+    }
+    assert!(end <= h.scene.find("win:tools-game-type").unwrap().0[2]);
+    for id in ["rules-option-info", "rules-declaration", "rules-check-map", "rules-label-0"] {
+        assert!(h.scene.find(&format!("pane-game-type-options>##{id}")).is_ok(), "{id}");
+    }
+    click(&mut h, &mut app, "pane-game-type-options>###rules-declaration");
+    assert!(app.rules.analysis.outline.iter().any(|s| s.detail.starts_with("option:") && s.at == app.rules.cursor));
+}
+
+#[test]
+fn a_new_script_offers_to_save_then_keep_a_test_match() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.path().to_owned());
+    app.rules.new_blank();
+    app.dispatch(Action::OpenDoc(Doc::Rules));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    assert!(h.scene.find("pane-game-type-scenarios>##rules-cases-run").is_err());
+    click(&mut h, &mut app, "pane-game-type-scenarios>Save script###rules-cases-none");
+    assert!(app.rules.path.is_some());
+    assert!(h.scene.find("pane-game-type-scenarios>Keep a match…###rules-cases-none").is_ok());
+}
+
+#[test]
 fn the_lenses_change_what_is_in_front_and_take_the_scripts_panes_away() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = opened("Slayer");
@@ -176,6 +213,9 @@ fn the_match_clock_writes_the_script_and_undo_restores_the_level_light() {
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
     click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
+    let reset = h.scene.find("screen-game-type>###match-default").unwrap().0;
+    let strip = h.scene.find("screen-game-type>##match-hour").unwrap().0;
+    assert!(reset[3] <= strip[1], "the time controls belong above the strip");
     click(&mut h, &mut app, "screen-game-type>##match-hour");
     assert!(app.rules.form_read().light.iter().any(|l| l.name == "time_of_day" && l.value == Some(12)));
     assert!(h.scene.items.iter().any(|i| i.label.contains("match-default")));

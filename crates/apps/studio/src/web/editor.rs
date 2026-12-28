@@ -35,6 +35,10 @@ pub use crate::viewport::Gpu;
 /// The window's screens and the map they show. One is made with the page.
 pub struct Editor {
     app: App,
+    // Each session starts with the same world revision. Use the page's
+    // unique level number so even reopening the same file cancels the job.
+    details: Option<(u64, Box<scenario_edit::session::ReadDetails>)>,
+    first_frame: bool,
     studio: Studio,
     /// The copy of the level that the disc worker is writing, its tags'
     /// edits in it.
@@ -47,7 +51,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn new() -> Self {
-        Self { app: App::new(), studio: Studio::new(), saving: None, came_back: false, first: None }
+        Self { app: App::new(), details: None, first_frame: false, studio: Studio::new(), saving: None, came_back: false, first: None }
     }
 
     /// The page has the visitor's keys, or something else does.
@@ -103,6 +107,7 @@ impl Editor {
             app.load_tags(&name, &mut map)
         })?;
         self.saving = None;
+        self.details = None;
         let tags = app.tags.tags();
         let scenario = tags.iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
         self.first = scenario.or_else(|| tags.first().map(|t| t.id)).map(Doc::Tag);
@@ -128,7 +133,7 @@ impl Editor {
 
     /// Show the level, read from the same map. It comes to the front unless
     /// another page was opened while it was read.
-    pub fn open_level(&mut self, session: Session, background: bool) {
+    pub fn open_level(&mut self, session: Session, mut details: Box<scenario_edit::session::ReadDetails>, background: bool) {
         let previous = self.app.front_page();
         let link = background.then(|| self.app.frame.chain.current().cloned()).flatten();
         let waiting = match self.app.front_page() {
@@ -137,6 +142,9 @@ impl Editor {
             _ => true,
         };
         self.app.open_level(session);
+        details.restore_opening(&mut self.app.session);
+        self.details = Some((self.app.level, details));
+        self.first_frame = true;
         if background {
             if let Some(link) = link {
                 self.app.frame.chain.open(link);
@@ -174,12 +182,14 @@ impl Editor {
 
     /// Close the level alone, for its memory: the tags stay, edits and all.
     pub fn close_level(&mut self) {
+        self.details = None;
         self.saving = None;
         self.app.close_level();
     }
 
     /// Close the map.
     pub fn close(&mut self) {
+        self.details = None;
         self.saving = None;
         self.first = None;
         self.app.close_map();
@@ -869,6 +879,20 @@ impl Editor {
         if std::mem::take(&mut self.came_back) {
             self.app.made_maps.look();
             self.app.lay_what_came();
+        }
+        if let Some((level, mut details)) = self.details.take()
+            && level == self.app.level && self.app.session.is_open()
+        {
+            if !std::mem::take(&mut self.first_frame)
+                && let Some(part) = details.step(&|| false)
+            {
+                let session = &mut self.app.session;
+                session.install_detail(session.world_rev(), part);
+            }
+            if details.stage().is_some() {
+                self.details = Some((level, details));
+                crate::perf::keep_drawing("the level's collision");
+            }
         }
         self.app.read_tables();
         self.app.poll_mixes();

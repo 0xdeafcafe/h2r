@@ -9,7 +9,7 @@ mod form;
 mod list;
 mod species;
 
-use ::content::creatures_doc::{Flock, MANNERS};
+use ::content::creatures_doc::Flock;
 use dear_imgui_rs::{MouseButton, TextureId};
 
 use super::hand::Hand;
@@ -19,12 +19,10 @@ use super::pieces;
 use crate::app::creatures::{Pick, Put};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, CreatureAction};
-use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid};
 use crate::ui::kit::{bar, feedback, menu};
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::GizmoOp;
@@ -32,14 +30,14 @@ use behaviour::{Ask, Itself, Sheet};
 use form::Form;
 
 /// What a press on the level puts there, as the bar has them.
-const PUTS: [(Put, &str, Icon, &str, &str); 4] = [
-    (Put::Flock, "creature-put-flock", Icon::Creature, "New flock", "A drag over the ground draws where a new flock stays. A press puts one in a small place"),
-    (Put::Source, "creature-put-source", Icon::Drop, "Comes from", "Each press on the ground adds a place the picked flock comes in"),
-    (Put::Sink, "creature-put-sink", Icon::Target, "Goes to", "Each press on the ground adds a place the picked flock goes to, and is gone"),
-    (Put::Area, "creature-put-area", Icon::Volume, "Where they stay", "A drag over the ground draws the picked flock's area again"),
+const PUTS: [(Put, &str, &str); 4] = [
+    (Put::Flock, "creature-put-flock", "New flock"),
+    (Put::Source, "creature-put-source", "Comes from"),
+    (Put::Sink, "creature-put-sink", "Goes to"),
+    (Put::Area, "creature-put-area", "Area"),
 ];
 
-const GRAPH: &str = "behaviour";
+pub(super) const GRAPH: &str = "behaviour";
 
 #[derive(Default)]
 pub(super) struct Creatures {
@@ -76,6 +74,18 @@ fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
+fn in_bsp(flock: &Flock, bsp: u16) -> bool {
+    u16::try_from(flock.bsp).ok() == Some(bsp)
+}
+
+fn visible(app: &App, flock: &Flock) -> bool {
+    !app.bsp_only() || app.bsp_now().is_some_and(|bsp| in_bsp(flock, bsp))
+}
+
+fn bsp_count(app: &App, bsp: Option<u16>) -> usize {
+    app.session.flocks().iter().filter(|flock| bsp.is_none_or(|bsp| in_bsp(flock, bsp))).count()
+}
+
 /// Why `put` cannot be put down.
 fn put_off(app: &App, put: Put) -> Option<&'static str> {
     (put != Put::Flock && flock(app).is_none()).then_some("Pick a flock first")
@@ -107,14 +117,15 @@ impl Hand for Creatures {
         let ui = cx.ui;
         let none = cx.app.creatures_off();
         let now = cx.app.creatures.placing;
-        for (n, (put, id, icon, name, does)) in PUTS.into_iter().enumerate() {
+        for (n, (put, id, name)) in PUTS.into_iter().enumerate() {
             if n > 0 {
                 bar::next(ui);
             }
             let off = none.as_deref().or(put_off(cx.app, put));
             let on = now == Some(put);
             // Pressed again, a press only picks.
-            if Tool::new(id, icon, name, does).on(on).off(off).show(ui) {
+            let _off = crate::ui::kit::touch::disabled::off(ui, off);
+            if button::named_tool(ui, name, id, on) {
                 cx.actions.push(Action::Creature(CreatureAction::Arm((!on).then_some(put))));
             }
         }
@@ -139,40 +150,19 @@ impl Hand for Creatures {
         bar::gap(ui);
         parts::snap(cx);
         bar::gap(ui);
-        let moving = cx.app.creatures.moving;
-        let (icon, name, does) = if moving {
-            (Icon::Pause, "Pause", "Holds the preview and the flight path where they are")
-        } else {
-            (Icon::Play, "Play", "Continues the preview from here")
-        };
-        if Tool::new("creature-moving", icon, name, does).show(ui) {
-            cx.actions.push(Action::Creature(CreatureAction::Moving(!moving)));
-        }
-        bar::next(ui);
-        let empty = cx.app.session.flocks().is_empty().then_some("Add a flock first");
-        if Tool::new("creature-restart", Icon::Refresh, "Restart", "Starts the same preview again and clears the path")
-            .off(empty).show(ui)
-        {
-            cx.app.creatures.restart();
-        }
-        bar::next(ui);
-        let flight = cx.app.creatures.show_flight;
-        let off = match picked {
-            None => Some("Pick a flock to follow one animal"),
-            Some(p) if !cx.app.creatures.life.flies(p.flock()) => Some("This creature stays on the ground"),
-            _ => None,
-        };
-        if Tool::new("creature-flight", Icon::Path, "Show flight", "Traces the last eight seconds of one animal's movement")
-            .switch(flight).off(off).show(ui)
-        {
-            cx.app.creatures.show_flight = !flight;
+        let mut moving = cx.app.creatures.moving;
+        let off = cx.app.session.flocks().is_empty().then_some("Add a flock first");
+        let tip = Tip::new("Going about", "Runs or pauses the flock preview");
+        if button::check(ui, "creature-moving", &tip, &mut moving, false, off) {
+            cx.actions.push(Action::Creature(CreatureAction::Moving(moving)));
         }
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
             Pane::new("flock", "Flock", Icon::Creature, Place::Right).size(size::RIGHT.0),
-            Pane::new(GRAPH, "Behaviour", Icon::Graph, Place::Foot).size(280.0),
+            Pane::new(GRAPH, "What they do", Icon::Graph, Place::Foot)
+                .size(size::PANE_TITLE + size::PANE_TOOLS + 8.0 * size::ROW),
             Pane::new("flocks", "Flocks", Icon::List, Place::Left).size(size::LEFT.0),
         ]
     }
@@ -211,8 +201,9 @@ impl Hand for Creatures {
             let does = "Shows the flocks, with what keeps each from doing what it says";
             cells.push(Cell { id: "creature-problems", words: count(wrong, "problem"), does, acts: true });
         }
-        let does = "How many flocks the level has";
-        cells.push(Cell { id: "creature-count", words: count(app.session.flocks().len(), "flock"), does, acts: false });
+        let bsp = app.bsp_now();
+        let does = if bsp.is_some() { "How many flocks are in this BSP" } else { "How many flocks are in the level" };
+        cells.push(Cell { id: "creature-count", words: count(bsp_count(app, bsp), "flock"), does, acts: false });
         Status { hint: self.hint(app), cells }
     }
 
@@ -226,7 +217,6 @@ impl Hand for Creatures {
         cx.studio.viewport.disarm();
         cx.studio.viewport.op = GizmoOp::Translate;
         cx.show_pane("flock");
-        cx.show_pane("flocks");
         cx.show_pane(GRAPH);
     }
 
@@ -253,41 +243,50 @@ impl Creatures {
     fn graph(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some((f, flock)) = flock(cx.app).map(|(f, flock)| (f, flock.clone())) else {
-            let (words, hint) = if cx.app.session.flocks().is_empty() {
-                ("The level has no flocks", "Drag over the ground to draw where one stays")
-            } else {
-                ("No flock is picked", "Press on one in the picture, or in the list")
-            };
-            feedback::empty(ui, "behaviour-none", Icon::Graph, words, hint, None, cx.room);
+            if cx.app.session.flocks().iter().any(|flock| visible(cx.app, flock)) {
+                feedback::empty(ui, "behaviour-none", Icon::Graph, "Pick a flock to see its rules", "", None, cx.room);
+            }
             return;
         };
         let mut acts = Vec::new();
         let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-        if Tool::new("behaviour-add", Icon::Add, "Add a rule", "One more thing they do").show(ui) {
-            menu::open_below(ui, "##behaviour-add-list", false);
-        }
-        if let Some(_list) = menu::popup(ui, "##behaviour-add-list") {
-            acts.extend(self.sheet.add_row(ui, &flock, f));
-        }
-        bar::next(ui);
-        if Tool::new("behaviour-fit", Icon::Fit, "Fit the whole graph", "Brings every node into sight").show(ui) {
-            self.sheet.view.fit(false);
-        }
-        bar::next(ui);
-        if Tool::new("behaviour-sort", Icon::Sort, "Sort into columns", "Puts every node back where it lay").show(ui) {
-            self.sheet.sort();
-        }
-        bar::gap(ui);
-        let like = flock.manner();
-        let on = like.and_then(|m| MANNERS.iter().position(|of| of == m)).unwrap_or(MANNERS.len());
-        let tip = Tip::new("Like", "Puts every number to those of one way of going about, to start from");
-        let chosen = Combo::new("behaviour-like", tip, like.map_or("Their own way", |m| m.name), 140.0).bar().choose(ui, &MANNERS.map(|m| m.name), on);
-        if let Some(manner) = chosen.and_then(|n| MANNERS.get(n)) {
-            acts.push(CreatureAction::Change { flock: f, change: crate::app::creatures::Change::Manner(manner), drag: false });
-        }
-        end_at(ui, [x, y + size::PANE_TOOLS]);
+        let zoom = format!("{:.0}%", self.sheet.view.zoom() * 100.0);
+        let mut flight = cx.app.creatures.show_flight;
+        let flight_tip = Tip::new("Show flight", "Traces the last eight seconds of one animal’s movement");
+        let flight_off = (!cx.app.creatures.life.flies(f)).then_some("This creature stays on the ground");
+        let flight_width = (size::CHECK + space::tab() + ui.calc_text_size(flight_tip.name)[0]).ceil();
+        let preview_width = flight_width + bar::NEXT + size::TOOL;
+        bar::pane_bar(ui, "flock-graph-tools", w, preview_width, |end, _| match end {
+            bar::End::Left => {
+                if Tool::new("behaviour-add", Icon::Add, "Add a rule", "One more thing they do").show(ui) {
+                    menu::open_below(ui, "##behaviour-add-list", false);
+                }
+                if let Some(_list) = menu::popup(ui, "##behaviour-add-list") {
+                    acts.extend(self.sheet.add_row(ui, &flock, f));
+                }
+                bar::next(ui);
+                let off = (!self.sheet.has_picked_rule()).then_some("Pick a rule first");
+                if Tool::new("behaviour-remove", Icon::Delete, "Remove rule", "Takes the picked rules out of the graph")
+                    .key(Bound::Own("Delete")).off(off).show(ui)
+                {
+                    acts.extend(self.sheet.delete(&flock, f));
+                }
+                bar::next(ui);
+                if Tool::new("behaviour-fit", Icon::Fit, "Fit the whole graph", "Brings every node into sight").show(ui) {
+                    self.sheet.view.fit(false);
+                }
+                bar::next(ui);
+                bar::said(ui, &zoom);
+            }
+            bar::End::Right => {
+                button::check(ui, "creature-flight", &flight_tip, &mut flight, false, flight_off);
+                bar::next(ui);
+                if Tool::new("creature-restart", Icon::Refresh, "Restart", "Starts the preview again and clears the path").show(ui) {
+                    cx.app.creatures.restart();
+                }
+            }
+        });
+        cx.app.creatures.show_flight = flight;
         let name = species::called(&flock.creature);
         let picture = if flock.creature.is_empty() { None } else { picture(cx, &flock.creature) };
         let room = [w, (h - size::PANE_TOOLS).max(1.0)];
@@ -313,7 +312,7 @@ impl Creatures {
         let held = || app.creature_held().map(|id| species::called(&id).to_lowercase());
         match (app.creatures.placing, flock(app)) {
             (Some(Put::Flock), _) => match held() {
-                Some(name) => format!("Drag over the ground to draw where a new flock of {name} stays. Click a flock to pick it."),
+                Some(name) => format!("Drag over the ground to draw where a new flock of {name} stays."),
                 None => "Pick a creature first: this level has none of its own.".into(),
             },
             (Some(Put::Source), Some((f, flock))) => format!("Click the ground to add a place {} comes from.", title(flock, f)),

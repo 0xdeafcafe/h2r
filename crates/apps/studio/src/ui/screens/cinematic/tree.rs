@@ -286,7 +286,7 @@ impl Tree {
         field::search(ui, "cine-find", tip, "Search this cinematic", &mut self.find, w);
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + size::SEARCH]);
         let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
-        touch::scroll(ui, "##cine-rows", room, || self.rows(cx, room));
+        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##cine-rows", room, || self.rows(cx, room));
     }
 
     fn looks(cx: &mut Cx<'_, '_>) {

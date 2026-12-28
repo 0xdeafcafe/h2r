@@ -343,7 +343,8 @@ fn the_frame_screens_render_with_one_shape() {
     // its right.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data");
-    h.scene.find("Weapon###section-").expect("the kind's own section");
+    let weapon = format!("###section-{:x}-", crate::app::tag_tests::WEAP);
+    h.scene.find(&weapon).expect("the weapon's own section");
     assert_eq!(app.frame.chain.links.len(), 3);
     assert!(rect(&h, "viewport").is_none(), "the form has the document");
     let (library, page) = (rect(&h, "pane-tag-library").unwrap(), rect(&h, "screen-tag").unwrap());
@@ -376,10 +377,14 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
         .filter(|i| i.window == "##edge-row" && i.label != "##edge-row")
-        .map(|i| crate::ui::kit::audit::visible(&i.label).to_owned())
+        .map(|i| i.label.as_str())
         .collect();
     assert!(
-        foot.len() == 3 && foot.iter().all(|label| ["Console", "Problems", "Output"].iter().any(|tab| label.starts_with(tab))),
+        foot.len() == Drawer::ALL.len()
+            && Drawer::ALL.iter().all(|tab| {
+                let id = format!("###edge-{}", tab.id());
+                foot.iter().any(|label| label.ends_with(&id))
+            }),
         "the window's own panes are put away along its edge: {foot:?}"
     );
     app.frame.chain.restore(kept);
@@ -436,12 +441,13 @@ fn the_frame_screens_render_with_one_shape() {
     let explained = crate::app::inspect::explain(&level, &face, None).unwrap();
     assert!(!explained.findings.is_empty(), "the seam is on the face");
     app.seed_face(explained);
-    app.pairing.inspect.on = true;
+    app.open_world().unwrap();
+    app.take_world_tool(crate::app::world_tool::WorldTool::Inspect).unwrap();
     app.pairing.inspect.rail = vec![crate::app::places::game_address(0x0001_0007)];
     app.frame.chain.restore(None);
     hop(&mut app, face.address(), "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "10-face-lens");
-    assert!(rect(&h, "bench-face").is_some(), "the Face lens is the bench");
+    assert!(rect(&h, "pane-world-inspect-details").is_some(), "the Face lens is in World Inspect");
     assert!(
         h.controls.iter().any(|c| c.label.starts_with("1/10")),
         "the strip's speed is a segmented control of the helpers"
@@ -581,6 +587,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
             ("01a_tutorial", "Armory", Some(Campaign)),
             ("zanzibar", "Zanzibar", Some(Multiplayer)),
             ("beavercreek", "Beaver Creek", Some(Multiplayer)),
+            ("example", "Example", Some(Multiplayer)),
             ("shared", "", None),
             ("mainmenu", "", None),
             ("single_player_shared", "", None),
@@ -617,7 +624,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // in turn (Halo 1's maps are on the Halo 1 tab).
     let want = [
         "h2-01a_tutorial", "h2-03b_newmombasa", // Opened · Campaign, in play order
-        "h2-beavercreek", "h2-zanzibar",        // Opened · Multiplayer
+        "h2-beavercreek", "h2-example", "h2-zanzibar", // Opened · Multiplayer
         "h2-mainmenu", "h2-shared", "h2-single_player_shared", // Opened · Shared / UI
     ];
     assert_eq!(row_ids(&h), want);
@@ -639,6 +646,10 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     }
     let found = crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
     assert!(found.is_empty(), "{found:#?}");
+
+    h.step(&mut app, &Step::Click("##here-tabs".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###menu-here-tabs-0".into(), Button::Left)).unwrap();
+    assert_eq!(row_ids(&h), ["h1-a10", "h1-c10", "h1-beavercreek", "h1-bloodgulch", "h1-ui"]);
 
     // Package: every row shows, none over another.
     h.step(&mut app, &Step::Click("###open-selection-cancel".into(), Button::Left)).unwrap();
@@ -1535,7 +1546,7 @@ fn vr_page_shots(width: f32) {
     h.studio.play.play.editor.keys.listening = None;
 
     // The keyboard in the document, then its views by their keys.
-    h.step(&mut app, &Step::Click("win:screen-vr@300,300".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("win:###screen-vr".into(), Button::Left)).unwrap();
     let press = |h: &mut Headless, app: &mut App, key: Key| {
         h.step(app, &Step::Key(key, 1)).unwrap();
         h.frames(app, 3).unwrap();

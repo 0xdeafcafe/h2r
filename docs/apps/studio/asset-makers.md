@@ -157,9 +157,9 @@ blank script or a starter. Recent returns to an open document.
 
 For a picture, **From a file** shows the file before it writes anything.
 Choose or drop a picture. Zoom, fit and switch between Colour and Alpha.
-Properties checks the name, use and destination. **Keep and open** checks
+Properties shows the source size and transparency, and checks the name, use and destination. **Keep and open** checks
 again, writes the previewed pixels and opens Picture. A marked file from
-the disc is refused. **In this package** follows the destination. Open a
+the disc is refused. **In this package** appears for an existing local destination. Open a
 picture there or use its size and type for a blank. **Open package**
 leaves the draft in Make. **Blank** goes to [New picture](new-asset.md),
 where a game picture can supply dimensions without supplying its pixels.
@@ -172,6 +172,7 @@ commands appear in the Library and command pane.
 
 ### Picture AI
 
+The **Start** menu keeps the other ways to begin beside the preview.
 Describe the change under **What do you want?** Drop pictures on the
 reference strip, paste them or use **+** to pick a file, an open picture
 or a Library tag. Open a square to choose **Style**, **Shape**, **Colours**
@@ -203,7 +204,7 @@ request. Only **Make again** starts another job.
 
 **Keep** or K writes the selected result as one change in History.
 For a new picture the arrow above Make reveals the name and destination.
-**This map only** limits the change to the open map. New map resources
+**This level only** limits the change to the open level. New level resources
 appear on its next build and load. A material uses one coordinated set
 of maps in place of alternatives. Repeating slots use matching edges.
 Pictures keep the original format, usage and mip count supplied by the

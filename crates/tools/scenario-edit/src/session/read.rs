@@ -1,15 +1,14 @@
-//! Opening a map in two halves, so the slow half runs off the UI thread
-//! (docs/apps/studio/loading.md): [`read_map`] reads the scenario, the
-//! structure, the collision, the pathfinding and the art into a
-//! [`ReadMap`] and touches no [`Session`]; [`Session::install`] makes it
-//! the open map. [`Session::open_named`] is the two back to back.
+//! Read a level without touching a session, then install the shape and
+//! camera. Interactive callers take the continuation before installation
+//! and deliver collision and art as they finish (docs/apps/studio/loading.md).
+//! Inline callers run the same steps before returning.
 use std::sync::Arc;
 use std::time::Duration;
 
 use timeline::host_clock::Instant;
 
 use super::{
-    Doc, FRAME_ASPECT, SCENE_CACHE, Session, opening_camera, placed_objects, scene_key,
+    Doc, FRAME_ASPECT, SCENE_CACHE, Session, OpeningPoses, placed_objects, scene_key,
 };
 use crate::edit::History;
 use crate::geometry::{self, Camera};
@@ -22,14 +21,14 @@ use crate::{Error, Result};
 /// can run on another thread ([`Session::read_options`]).
 #[derive(Clone)]
 pub struct ReadOptions {
-    /// Read an authored opening pose from the map already in hand. When
-    /// present it takes precedence over searching the BSP for a clear view.
-    pub opening_camera: Option<fn(&mut map::Map<crate::save::MapReader>) -> Option<Camera>>,
     /// Picture aspect to use when fitting an automatic opening view.
     pub opening_aspect: f32,
+    /// Hand collision and art back as a continuation for the window or browser.
+    pub defer_details: bool,
     /// Whether the read builds the map's [`Scene`] (sky, atmosphere, object
     /// models) and lets the native world load when something draws it.
     pub build_scenes: bool,
+    keep_picker_geometry: bool,
     #[cfg(feature = "native-preview")]
     pub palette: Option<crate::native_view::ScenePalette>,
     /// Where the native worlds take their bakes from ([`Session::bake_roots`]).
@@ -45,9 +44,9 @@ pub struct ReadOptions {
 pub enum ReadStage {
     Scenario,
     Structure,
-    Collision,
     Pathfinding,
     Objects,
+    Collision,
     Art,
 }
 
@@ -79,6 +78,7 @@ pub const SUPERSEDED: &str = "a newer open took this one's place";
 /// A map read by [`read_map`], waiting for [`Session::install`].
 pub struct ReadMap {
     doc: Doc,
+    details: Option<Box<ReadDetails>>,
     camera: Camera,
     fitted_aspect: Option<f32>,
     status: String,
@@ -97,6 +97,11 @@ const _: fn() = || {
 };
 
 impl ReadMap {
+    /// Take before installation when ReadOptions::defer_details is set.
+    pub fn take_details(&mut self) -> Option<Box<ReadDetails>> {
+        self.details.take()
+    }
+
     /// The aspect the worker framed the level for. An authored pose
     /// stays fixed at every aspect and has no automatic fit.
     pub fn fitted_aspect(&self) -> Option<f32> {
@@ -170,17 +175,13 @@ pub fn read_map_offering(
     }
     stage(ReadStage::Structure)?;
     let mut raw = geometry::RawFiles::open(&source)?;
-    let started = Instant::now();
-    let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
+    let (lit, leaves) = geometry::world_parts_for_open(&mut map, &mut raw).unwrap_or_default();
     let world_failed = lit.failed;
     let world = geometry::opaque_triangles(&lit.parts);
+    let indexed = Instant::now();
+    let mut index = crate::collision_view::RenderIndex::new(&world, leaves);
+    let index_time = indexed.elapsed();
     let water = crate::water::read(&mut map, &lit).map_err(|e| e.to_string());
-    stage(ReadStage::Collision)?;
-    let collision = crate::collision_view::LevelCollision::read(
-        &mut map,
-        &crate::collision_view::render_triangles(&lit.parts),
-    )
-    .unwrap_or_default();
     stage(ReadStage::Pathfinding)?;
     let pathfinding = crate::nav_view::LevelPathfinding::read(&mut map).unwrap_or_default();
     let markers = geometry::markers(&scenario);
@@ -189,50 +190,26 @@ pub fn read_map_offering(
         &mut map,
         markers.iter().filter_map(|m| m.object),
     );
-    let mut new_scene = None;
-    let scene = if options.build_scenes {
-        stage(ReadStage::Art)?;
-        let key = scene_key(&source, name, cache_key);
-        Some(match options.scenes.iter().find(|(k, _)| *k == key) {
-            Some((_, hit)) => hit.clone(),
-            None => {
-                let mut b =
-                    SceneBuilder::new(&mut map, &mut raw, crate::scene::resource_files(&source));
-                b.lighting(&lit.bsps);
-                b.sky();
-                b.atmosphere();
-                b.objects(placed_objects(&scenario, &markers));
-                let scene = Arc::new(b.finish());
-                new_scene = Some((key, scene.clone()));
-                scene
-            }
-        })
-    } else {
-        None
-    };
+    let key = options.build_scenes.then(|| scene_key(&source, name, cache_key));
+    let scene = key.as_ref().and_then(|key| options.scenes.iter()
+        .find(|(k, _)| k == key).map(|(_, hit)| hit.clone()));
+    let art = key.filter(|_| scene.is_none()).map(|key| Art {
+        key, source: source.clone(), raw, bsps: lit.bsps.clone(), objects: placed_objects(&scenario, &markers),
+    });
     began.push(("the opening camera", Instant::now()));
-    let (camera, fitted_aspect) = match options.opening_camera.and_then(|read| read(&mut map)) {
-        Some(camera) => (camera, None),
-        None => {
-            let camera = opening_camera(&world, &markers, options.opening_aspect);
-            (camera, Some(options.opening_aspect))
-        }
-    };
+    let poses = OpeningPoses::of(&scenario, &markers, map.header().cache_type == map::CacheType::Multiplayer);
+    let camera = poses.choose(&mut index, &world, &markers, Some(&pathfinding), options.opening_aspect);
+    let opening_point = camera.exact.and_then(|_| scenario.camera_poses().take(4)
+        .position(|(eye, angles)| Camera::at(eye, angles) == Some(camera)));
+    let fitted_aspect = (world.is_empty() && camera.exact.is_none()).then_some(options.opening_aspect);
     let ends = began.iter().skip(1).map(|(_, at)| *at).chain([Instant::now()]);
-    let times = began.iter().zip(ends).map(|((what, at), end)| (*what, end.duration_since(*at))).collect();
-    let art = match &scene {
-        Some(s) => format!(
-            "{}{}, {} of {} objects modelled ({} ms)",
-            s.unlit_note(),
-            s.sky_note(),
-            s.stats.modelled,
-            s.stats.objects,
-            started.elapsed().as_millis()
-        ),
-        None => String::new(),
-    };
+    let mut times: Vec<_> = began.iter().zip(ends).map(|((what, at), end)| (*what, end.duration_since(*at))).collect();
+    let structure = ReadStage::Structure.index();
+    times[structure].1 = times[structure].1.saturating_sub(index_time);
+    times.insert(structure + 1, ("the structure index", index_time));
+    let art_note = scene.as_ref().map_or_else(String::new, |s| scene_note(s));
     let status = format!(
-        "{} triangles{}, {} placements{art}{area_note}",
+        "{} triangles{}, {} placements{art_note}{area_note}",
         world.len(),
         if world_failed > 0 {
             format!(" ({world_failed} sections not loaded)")
@@ -244,6 +221,8 @@ pub fn read_map_offering(
     let tag_memory = map::writer::max_metadata_size(map.header().cache_type)
         .ok()
         .map(|limit| (limit, map.header().meta_size));
+    // The collision read takes the glass. The picker, when kept, takes the rest whole.
+    let see_through = lit.parts.iter().filter(|part| part.transparent).cloned().collect();
     let doc = Doc {
         tag_memory,
         cache_type: map.header().cache_type,
@@ -264,10 +243,13 @@ pub fn read_map_offering(
         saved_plants: Default::default(),
         saved_fog: Default::default(),
         opened_plants: Default::default(),
-        world,
+        world: Arc::new(world),
+        max_clusters: lit.max_clusters,
+        opening_point,
         world_failed,
+        picker_geometry: (options.keep_picker_geometry && lit.bsps.len() > 1).then_some(lit),
         water,
-        collision,
+        collision: None,
         objects,
         pathfinding,
         ground_pathfinding: None,
@@ -286,24 +268,170 @@ pub fn read_map_offering(
         derived: false,
         imported: false,
     };
-    Ok(ReadMap {
-        doc,
-        camera,
-        fitted_aspect,
-        status,
-        new_scene,
-        times,
-    })
+    let mut details = Box::new(ReadDetails {
+        map,
+        collision: Some(crate::collision_view::CollisionRead::new(
+            index, doc.world.clone(), see_through, doc.scenario.structure_bsps().unwrap_or_default(),
+        )),
+        art,
+        times: times.clone(),
+    });
+    let mut read = ReadMap { doc, camera, fitted_aspect, status, new_scene: None, times, details: None };
+    if options.defer_details {
+        read.details = Some(details);
+    } else {
+        while let Some(stage) = details.stage() {
+            if details.times.last().is_none_or(|(last, _)| *last != stage.label()) && !progress(stage) {
+                return Err(Error::Refused(SUPERSEDED));
+            }
+            if let Some(detail) = details.step(&|| false) {
+                read.new_scene = detail.apply(&mut read.doc);
+            }
+        }
+        if let Some((_, scene)) = &read.new_scene {
+            read.status.push_str(&scene_note(scene));
+        }
+        read.times = details.times;
+    }
+    Ok(read)
+}
+
+fn scene_note(s: &Scene) -> String {
+    format!("{}{}, {} of {} objects modelled", s.unlit_note(), s.sky_note(), s.stats.modelled, s.stats.objects)
+}
+
+struct Art {
+    key: String,
+    source: MapSource,
+    raw: geometry::RawFiles<crate::save::MapReader>,
+    bsps: Vec<geometry::BspLit>,
+    objects: Vec<map::TagId>,
+}
+
+/// Kept on the reader's thread, or advanced once per frame in a browser.
+/// No session references, no second read of the scenario or structure.
+pub struct ReadDetails {
+    map: map::Map<crate::save::MapReader>,
+    collision: Option<crate::collision_view::CollisionRead>,
+    art: Option<Art>,
+    times: Vec<(&'static str, Duration)>,
+}
+
+pub enum MapDetail {
+    Collision(crate::collision_view::LevelCollision),
+    Scene(String, Arc<Scene>),
+}
+
+impl MapDetail {
+    fn apply(self, doc: &mut Doc) -> Option<(String, Arc<Scene>)> {
+        match self {
+            Self::Collision(level) => {
+                doc.collision = Some(level);
+                None
+            }
+            Self::Scene(key, scene) => {
+                doc.scene = Some(scene.clone());
+                Some((key, scene))
+            }
+        }
+    }
+}
+
+impl ReadDetails {
+    /// Check the document's moved first camera against the same geometry
+    /// and remaining ray allowance before handing the read to a worker.
+    pub fn restore_opening(&mut self, session: &mut Session) {
+        if session.cache_type() != Some(map::CacheType::Multiplayer) { return; }
+        let Some((at, angles)) = session.scenario().and_then(|s| s.moved_camera(0)) else { return };
+        let began = Instant::now();
+        if let Some(camera) = Camera::at(at, angles)
+            && self.collision.as_mut().is_some_and(|read| read.accepts_camera(camera))
+        {
+            *session.camera_mut() = camera;
+            if let Some(doc) = session.doc.as_mut() { doc.opening_point = Some(0); }
+        } else if let Some(doc) = session.doc.as_mut() && doc.opening_point == Some(0) {
+            doc.opening_point = None;
+        }
+        if let Some((_, time)) = self.times.last_mut() { *time += began.elapsed(); }
+    }
+
+    pub fn stage(&self) -> Option<ReadStage> {
+        if self.collision.is_some() { Some(ReadStage::Collision) }
+        else { self.art.as_ref().map(|_| ReadStage::Art) }
+    }
+
+    pub fn times(&self) -> String {
+        self.times.iter().map(|(what, took)| format!("{what} {} ms", took.as_millis())).collect::<Vec<_>>().join(", ")
+    }
+
+    /// One BSP or batch of collision surfaces. Only desktop requests
+    /// scene art here. Its builder checks cancellation between models.
+    pub fn step(&mut self, cancelled: &dyn Fn() -> bool) -> Option<MapDetail> {
+        let stage = self.stage()?;
+        let started = Instant::now();
+        let result = if let Some(read) = self.collision.as_mut() {
+            let ready = read.step(&mut self.map);
+            if ready.is_some() { self.collision = None; }
+            ready.map(MapDetail::Collision)
+        } else {
+            let mut art = self.art.take()?;
+            let mut b = SceneBuilder::new(&mut self.map, &mut art.raw, crate::scene::resource_files(&art.source));
+            b.lighting(&art.bsps);
+            b.sky();
+            b.atmosphere();
+            b.objects(art.objects.into_iter().take_while(|_| !cancelled()));
+            if cancelled() { return None; }
+            Some(MapDetail::Scene(art.key, Arc::new(b.finish())))
+        };
+        let took = started.elapsed();
+        if let Some((last, time)) = self.times.last_mut() && *last == stage.label() {
+            *time += took;
+        } else {
+            self.times.push((stage.label(), took));
+        }
+        result
+    }
 }
 
 impl Session {
+    /// Meshes for fitting a structure that has no recorded floor.
+    pub fn picker_geometry(&self) -> Option<&geometry::LitWorld> {
+        self.doc.as_ref()?.picker_geometry.as_ref()
+    }
+
+    /// Transfer the meshes already read for picking, without rereading the level.
+    pub fn take_picker_geometry(&mut self) -> Option<geometry::LitWorld> {
+        self.doc.as_mut()?.picker_geometry.take()
+    }
+
+    /// Keep edits, camera, selection and world revision intact. Only the
+    /// overlay inputs that use collision or model bounds change.
+    pub fn install_detail(&mut self, world: u64, detail: MapDetail) {
+        if self.world_rev != world { return; }
+        let Some(doc) = self.doc.as_mut() else { return };
+        if let Some(entry) = detail.apply(doc) {
+            self.cache_scene(entry);
+            self.placement_rev += 1;
+        }
+        self.markers_rev += 1;
+    }
+
+    fn cache_scene(&mut self, entry: (String, Arc<Scene>)) {
+        self.scenes.retain(|(k, _)| *k != entry.0);
+        self.scenes.push(entry);
+        if self.scenes.len() > SCENE_CACHE {
+            self.scenes.remove(0);
+        }
+    }
+
     /// What [`read_map`] needs from this session, to read a map on
     /// another thread.
     pub fn read_options(&self) -> ReadOptions {
         ReadOptions {
-            opening_camera: None,
             opening_aspect: FRAME_ASPECT,
+            defer_details: false,
             build_scenes: self.build_scenes,
+            keep_picker_geometry: self.keep_picker_geometry,
             #[cfg(feature = "native-preview")]
             palette: self.scene_palette.clone(),
             #[cfg(feature = "native-preview")]
@@ -322,6 +450,7 @@ impl Session {
             status,
             new_scene,
             times: _,
+            details: _,
         } = read;
         if let Some(hit) = doc.scene.as_ref() {
             // Newest last: a hit moves to the end, a new scene joins it.
@@ -331,11 +460,7 @@ impl Session {
             }
         }
         if let Some(entry) = new_scene {
-            self.scenes.retain(|(k, _)| *k != entry.0);
-            self.scenes.push(entry);
-            if self.scenes.len() > SCENE_CACHE {
-                self.scenes.remove(0);
-            }
+            self.cache_scene(entry);
         }
         self.camera = camera;
         self.status = status;

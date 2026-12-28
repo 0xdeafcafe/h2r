@@ -184,7 +184,6 @@ fn facts(desk: &VrDesk) -> (String, String) {
     let how = if wear.head_m < -0.2 { "Seated" } else { "Standing" };
     let mut words = vec![format!("eyes {:.2} m up", wear.eyes_m(tuning))];
     words.extend(wear.held_at(tuning).map(|why| why.to_lowercase()));
-    words.push(format!("turns {:.0}\u{b0} a second", tuning.hand_aim.turn_rate.to_degrees()));
     let on = desk.hold.docs().and_then(|d| wear.gun(tuning, &d.grip).left);
     words.extend(on.map(|on| format!("left hand {:.0}% on the gun", on * 100.0)));
     (how.to_owned(), words.join(", "))
@@ -274,7 +273,11 @@ impl Look {
         let (ui, room) = (cx.ui, cx.room);
         let open = cx.app.session.is_open();
         if !open && !fitting {
-            feedback::empty(ui, "vr-look-none", Icon::Headset, "No level is open", "Open one to stand in it with a headset on. No game is started for it", None, room);
+            let hint = "Preview the level and adjust your view without a headset or a running game.";
+            let action = ("Choose a level", "Show the levels on Home");
+            if feedback::empty(ui, "vr-look-none", Icon::Headset, "No level is open", hint, Some(action), room) {
+                cx.studio.run_fix(ui, cx.app, crate::app::panel_state::Fix::ShowLevels, cx.actions);
+            }
             return;
         }
         if open && !cx.app.vr_desk.wear.stands_in(cx.app.session.world_rev())

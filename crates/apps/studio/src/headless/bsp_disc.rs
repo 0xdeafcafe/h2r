@@ -114,3 +114,88 @@ levels!(bsp_00a_introduction, bsp_01a_tutorial, bsp_01b_spacestation,
     bsp_03a_oldmombasa, bsp_03b_newmombasa, bsp_04a_gasgiant, bsp_04b_floodlab,
     bsp_05a_deltaapproach, bsp_05b_deltatowers, bsp_06a_sentinelwalls, bsp_06b_floodzone,
     bsp_07a_highcharity, bsp_07b_forerunnership, bsp_08a_deltacliffs, bsp_08b_deltacontrol);
+
+/// Bypass the on-disk cache so that a previous render cannot make the test
+/// pass. Use the same meshes, wall cut, compositor and row crops as the picker.
+fn picker_picture(name: &str) {
+    use level_view::atlas::SIDE;
+    use level_view::atlas_picture::Renderer;
+    use std::collections::HashSet;
+    use std::time::Instant;
+
+    let path = super::cine_shots::disc().expect("H2_DISC or disc/halo2.iso");
+    let mut app = App::new();
+    app.session.build_scenes = false;
+    app.session.open_disc(&path).unwrap();
+    let source = app.session.disc_maps().iter().find(|(n, _)| n == name).unwrap().1.clone();
+    app.session.open(source.clone()).unwrap();
+    let started = Instant::now();
+    app.update_bsp();
+    let cold = app.bsp_map_picture().unwrap();
+    let atlas = app.bsp_atlas().unwrap().clone();
+    assert!(!atlas.parts.is_empty(), "{name}: no structures");
+    println!("{name}: cold plan {:?}", started.elapsed());
+
+    // Count actual wall intersections well inside the floor extents, away
+    // from the arrow. A closed rectangle with its perimeter traced fails.
+    let [mx, my] = atlas.project(app.session.camera().eye()).map(|v| v.clamp(10., SIDE as f32 - 11.));
+    let mut interior = 0;
+    for part in &atlas.parts {
+        let (mut lo, mut hi) = ([SIDE; 2], [0; 2]);
+        for (i, &v) in part.mask.iter().enumerate() {
+            if v == 0 { continue; }
+            let xy = [i%SIDE, i/SIDE];
+            for k in 0..2 {
+                lo[k] = lo[k].min(xy[k]);
+                hi[k] = hi[k].max(xy[k]);
+            }
+        }
+        for (i, &wall) in part.walls.iter().enumerate() {
+            let xy = [i%SIDE, i/SIDE];
+            if wall < 96 || (xy[0] as f32 - mx).hypot(xy[1] as f32 - my) < 16. { continue; }
+            if (0..2).all(|k| xy[k] > lo[k]+2 && xy[k]+2 < hi[k])
+                && cold.rgba[4*i..4*i+3] != cold.rgba[..3]
+            {
+                interior += 1;
+            }
+        }
+    }
+    assert!(interior >= 12, "{name}: only {interior} internal wall pixels on the cold plan");
+
+    let loaded = app.session.take_picker_geometry();
+    assert!(atlas.parts.len() == 1 || loaded.is_some(), "{name}: picker lost the opening meshes");
+    let mut renderer = Renderer::new(&source, loaded, None).unwrap();
+    let colours = |bytes: &[u8]| {
+        bytes.chunks_exact(4).filter(|p| p[3] != 0)
+            .map(|p| [p[0],p[1],p[2]]).collect::<HashSet<_>>().len()
+    };
+    for i in 0..atlas.parts.len() {
+        let layer = renderer.draw(&atlas, i).unwrap_or_else(|e| panic!("{name} BSP {i}: {e}"));
+        let distinct = colours(&layer.rgba);
+        println!("{name} BSP {i}: {distinct} colours, {:?}, {:?}", started.elapsed(), layer.warning);
+        assert!(distinct >= 24, "{name} BSP {i}: {distinct} colours before walls and labels");
+        app.areas.rendered.pictures.receive(i, layer.rgba);
+        assert_eq!(app.areas.rendered.picture_state(i as u16), "ready");
+    }
+    let picture = app.bsp_map_picture().unwrap();
+    assert!(colours(&picture.rgba) >= 128 && picture.rgba != cold.rgba, "{name}: flat picker");
+    let mut rows = 0;
+    app.areas.rendered.pictures.upload_rows(|i, row| {
+        assert!(colours(&row.rgba) >= 24, "{name} BSP {i}: flat crop");
+        rows += 1;
+        None
+    });
+    assert_eq!(rows, atlas.parts.len());
+}
+
+#[test]
+#[ignore = "reads the Halo 2 disc"]
+fn bsp_picker_03a_oldmombasa() { picker_picture("03a_oldmombasa"); }
+
+#[test]
+#[ignore = "reads the Halo 2 disc"]
+fn bsp_picker_05a_deltaapproach() { picker_picture("05a_deltaapproach"); }
+
+#[test]
+#[ignore = "reads the Halo 2 disc"]
+fn bsp_picker_08b_deltacontrol() { picker_picture("08b_deltacontrol"); }

@@ -170,7 +170,7 @@ impl App {
     }
 
     fn library_model(&mut self, key: &TagKey, maps: impl FnOnce(&App) -> Vec<String>) -> Stands {
-        if self.object_thumbnails.disc.is_none() {
+        if self.object_thumbnails.disc.as_ref().and_then(|(_, source)| source.as_ref()).is_none() {
             return self.local_model(key);
         }
         // Share the large preview with the command pane. A tag confined

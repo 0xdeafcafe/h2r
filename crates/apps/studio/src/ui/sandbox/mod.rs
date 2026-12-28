@@ -248,6 +248,32 @@ pub(crate) fn catalogue(app: &mut App) -> Result<(), String> {
     Ok(())
 }
 
+/// Prime the preview cache with invented HUDs and a held weapon for socket
+/// examples. Their level remains open in the editor throughout.
+#[cfg(test)]
+pub(crate) fn example_huds(app: &mut App) {
+    let (bytes, player, weapon, _) = hud_edit::fixture::build();
+    let source = scenario_edit::MapSource {
+        bytes: Some(bytes.into()),
+        ..scenario_edit::MapSource::file("hudtest.map")
+    };
+    let path = r"invented\weapons\blaster";
+    for game in 0..GAMES.len() {
+        let mix = load::design_mix(game, 0).unwrap();
+        let request = load::Request::new(app, mix, Some(path.into())).unwrap();
+        let mut session = HudSession::open_with(source.clone(), "Fixture", None).unwrap();
+        session.select(player).unwrap();
+        session.set_with(weapon, true).unwrap();
+        app.sandbox_design.requests[game] = Some(request);
+        app.sandbox_design.sessions[game] = Some(session);
+    }
+    let weapons = &mut app.sandbox_design.weapons;
+    weapons.rows.push(weapons::Row {
+        label: "Blaster".into(), game: 0, path: path.into(), icon: Vec::new(), review: false,
+    });
+    weapons.selected = Some(0);
+}
+
 pub(crate) fn hold(app: &mut App, row: usize) -> Result<(), String> {
     let d = &app.sandbox_design;
     let game = d.game;
@@ -519,7 +545,7 @@ impl Screen for Sandbox {
         let play = &mut cx.app.sandbox_design.playback;
         if play.playing {
             play.advance(cx.ui.io().delta_time().min(0.1));
-            crate::perf::keep_drawing("HUD playback");
+            crate::perf::keep_animating("HUD playback");
         }
         match cx.app.sandbox_design.mode {
             Mode::Mixer => mixer::document(cx),

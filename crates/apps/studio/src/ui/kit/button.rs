@@ -132,6 +132,10 @@ impl<'a> Button<'a> {
         self.off.is_none()
     }
 
+    pub(super) fn reason(&self) -> Option<&'a str> {
+        self.off
+    }
+
     pub(crate) fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
         self
@@ -736,7 +740,7 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
 pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
     let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let height = size::button();
-    let at = touch(ui, &label(tip.name, id), [size::CHECK, height], tip);
+    let at = touch(ui, &label("", id), [size::CHECK, height], tip);
     let dl = theme::paint();
     box_face(&dl, [at.min[0], mid(at.min[1], height, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
     at.ring(ui, &dl, false);

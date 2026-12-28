@@ -3,7 +3,7 @@
 //! to. The World's Camera tool looks through them and moves them. The map
 //! marks none of them as the one for its intro or its picture: all it holds
 //! of a point is a name, a place and a turn. Studio opens a multiplayer
-//! level on the first ([`super::cinematics::opening_camera`]).
+//! level on the first clear point (scenario_edit::session::OpeningPoses).
 //!
 //! The edits are the cinematics' ([`super::CinematicAction::Gesture`]), and
 //! so is their history: a camera moved here is undone in either place.
@@ -47,12 +47,11 @@ const READING: &str = "The level's scripts are still being read: a cinematic's c
 const NOT_READ: &str = "The level's scripts could not be read: a cinematic's cameras may be among these";
 const SOME_NOT_READ: &str = "Some of the level's scripts could not be read: a cinematic's cameras may be among these";
 
-/// The cameras of `points` that nothing in `used` names. The first point is
-/// where a level that `opens` on it is seen from.
-fn own(points: &[CameraPoint], used: &[&str], opens: bool) -> Vec<LevelCamera> {
+/// Only mark the point the loader actually chose.
+fn own(points: &[CameraPoint], used: &[&str], opens: Option<usize>) -> Vec<LevelCamera> {
     let free = |p: &CameraPoint| !used.iter().any(|name| name.eq_ignore_ascii_case(&p.name));
     let name = |i: usize, p: &CameraPoint| if p.name.trim().is_empty() { format!("Camera {}", i + 1) } else { p.name.clone() };
-    points.iter().enumerate().filter(|(_, p)| free(p)).map(|(index, p)| LevelCamera { index, name: name(index, p), opens: opens && index == 0 }).collect()
+    points.iter().enumerate().filter(|(_, p)| free(p)).map(|(index, p)| LevelCamera { index, name: name(index, p), opens: opens == Some(index) }).collect()
 }
 
 impl App {
@@ -71,7 +70,7 @@ impl App {
     /// Reading Level must leave the Cinematics page's own selection alone.
     pub(crate) fn level_cameras(&mut self) -> LevelCameras {
         self.sync_cinematics();
-        let opens = self.opens_on_a_camera();
+        let opens = self.session.opening_point();
         let tool = &self.cinematics;
         let mut found = LevelCameras::default();
         match &tool.level {
@@ -104,18 +103,6 @@ impl App {
         self.run_cinematic(super::CinematicAction::SelectPoint(Some(index)));
         self.look_through_camera(through);
         Ok(())
-    }
-
-    /// Whether Studio opens the level on its first camera.
-    #[cfg(feature = "native")]
-    fn opens_on_a_camera(&mut self) -> bool {
-        self.map_mode_level() == super::game_setup::OpenLevel::Multiplayer
-    }
-
-    /// The browser frames the whole level.
-    #[cfg(not(feature = "native"))]
-    fn opens_on_a_camera(&mut self) -> bool {
-        false
     }
 
     /// The camera point that is picked, and its place in the level's.
@@ -176,13 +163,13 @@ mod tests {
     #[test]
     fn a_cinematics_cameras_are_left_out_and_the_first_is_where_a_level_opens() {
         let points = [point("start"), point("CAM_A"), point("")];
-        let found = own(&points, &["cam_a"], true);
+        let found = own(&points, &["cam_a"], Some(0));
         let seen: Vec<_> = found.iter().map(|c| (c.index, c.name.as_str(), c.opens)).collect();
         assert_eq!(seen, [(0, "start", true), (2, "Camera 3", false)]);
         // The first is a cinematic's: the level still opens on it, so no
         // other is said to be the one.
-        assert!(own(&points, &["start"], true).iter().all(|c| !c.opens));
-        assert!(own(&points, &[], false).iter().all(|c| !c.opens));
+        assert!(own(&points, &["start"], Some(0)).iter().all(|c| !c.opens));
+        assert!(own(&points, &[], None).iter().all(|c| !c.opens));
     }
 
     #[test]

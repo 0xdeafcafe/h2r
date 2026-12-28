@@ -91,7 +91,7 @@ The browser build has an `app` and a `ui` of the same names, so the viewport, th
 | `app` | `app.rs` | `app/browser.rs`: the native files of the level's edits, the tags (`tag_doc`, `tag_api`, `tag_run`), the log, the panes and the chain, and an `App` of one `Session` and one `TagDoc`. It is the `Stage`. `app/browser/` has what differs: the open map (`documents.rs`), the tabs and pages (`pages.rs`), the script's files (`game_type.rs`) |
 | `app::Action` | every command | the level's, the tags', the script's and the tabs' |
 | `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `tags`, `library`, `interact` and what they use, and a `Studio` of the viewport, the picture, the Library, the tag form and the shell |
-| Home | `ui/screens/home/mod.rs` | `ui/screens/home/browser.rs`: what to open, and the disc's maps |
+| Home | `ui/screens/home/mod.rs` | `ui/screens/home/browser.rs`: what to open, where to return, Getting started and the disc's maps |
 | Games | `ui/screens/games/mod.rs` | `ui/screens/games/browser.rs`: the disc that is open, its maps, and what is only in the app |
 | the foot panes | `ui/shell/window_panes.rs`: Problems, Output, Console | `ui/shell/browser_panes.rs`: Log, Not in the browser |
 | the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells, what is being read, the error nobody has seen |
@@ -353,7 +353,13 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 ### The level's art
 
-`h2_web::scenario::open` reads a level without its art (`Session::build_scenes`). `app/browser/level_art.rs` reads it afterwards out of the open map and the disc ([bytes read on demand](web-editor.md#bytes-read-on-demand)), a part a frame while the World is on show, and hands `EditPicture` a picture three times:
+`h2_web::scenario::open_shape` reads the shape and [opening view](../studio/loading.md#opening-camera).
+After the first frame, `crates/apps/studio/src/web/editor.rs` advances `ReadDetails` once per
+frame, adding glass to the grid, decoding one structure or classifying
+up to 512 collision surfaces. Another level number discards the read.
+The page handles art separately (`Session::build_scenes` off).
+
+`app/browser/level_art.rs` reads it afterwards out of the open map and the disc ([bytes read on demand](web-editor.md#bytes-read-on-demand)), a part a frame while the World is on show, and hands `EditPicture` a picture three times:
 
 ```text
  structures ─> lightmap pages ─> 1  grey, in the baked light

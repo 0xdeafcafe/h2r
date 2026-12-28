@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::{Key, MouseButton};
 
-use super::{Does, OFF, SOLO, hung, instead, over, say};
+use super::{Does, OFF, SOLO, hung, over};
 use crate::play::engine::Ask;
 use crate::play::engine::live::Which;
 use crate::play::render_passes::{Row, RowKind, rows};
@@ -22,7 +22,7 @@ use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::changes::parts::{Head, Ring, Sight, beside};
+use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::{button, fact, words_in};
 use crate::ui::shell::Cx;
 
@@ -102,7 +102,6 @@ pub(super) struct Passes {
     /// The bands that are folded, by the id of their heading.
     folded: BTreeSet<String>,
     pub(super) picked: Option<String>,
-    head: Head,
     ring: Ring,
     bring: bool,
 }
@@ -277,9 +276,8 @@ impl Passes {
         let ui = cx.ui;
         if cx.app.pairing.engine_live.session_key().is_none() {
             self.forget();
-            if let Some(it) = instead(cx.app, Which::Rendering, Instant::now()) {
-                say(ui, "running-no-compact", &it, false, cx.room);
-            }
+            feedback::empty(ui, "running-no-compact", Icon::Layers, "Compare render passes",
+                "During play, hide a pass or draw it alone to see what it changes.", None, cx.room);
             return;
         }
         let said = self.refresh(cx);
@@ -352,10 +350,9 @@ impl Passes {
         let [x, y] = ui.cursor_screen_pos();
         // They stand in the order they are drawn, which is what they are
         // read for: a column pressed changes nothing.
-        let _ = self.head.draw(ui, "running-passes", &COLUMNS, None);
+        let _ = row::table_head(ui, "running-passes", &COLUMNS, None);
         let shown: Vec<Row> = self.listed().into_iter().cloned().collect();
         scroll(ui, "##running-passes", [w, (h - size::BAND).max(1.0)], || {
-            self.head.measure(ui);
             let sight = Sight::of(ui);
             for r in &shown {
                 if r.kind == RowKind::Heading && r.depth == 0 {
@@ -452,8 +449,8 @@ impl Passes {
                 ui,
                 "running-no-pass",
                 Icon::Layers,
-                "No pass is picked",
-                "Press one in the list",
+                "Inspect a pass",
+                "Select a pass to see whether it ran and why.",
                 None,
                 cx.room,
             );
@@ -499,9 +496,8 @@ pub(super) fn timing(cx: &mut Cx<'_, '_>) -> Option<Does> {
     let ui = cx.ui;
     let [w, h] = cx.room;
     if cx.app.pairing.engine_live.session_key().is_none() {
-        if let Some(it) = instead(cx.app, Which::Rendering, Instant::now()) {
-            say(ui, "running-no-timing", &it, false, cx.room);
-        }
+        feedback::empty(ui, "running-no-timing", Icon::Clock, "Frame timings",
+            "Compare average and peak times for each part of the frame during play.", None, cx.room);
         return None;
     }
     cx.app.pairing.engine.wanted = true;

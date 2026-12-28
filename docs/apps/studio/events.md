@@ -72,13 +72,13 @@ script finds it by its name. An object with none is refused.
 ### The tool
 
 ```text
- [area][squad][place][door] | [play][put back] Try this event
+ [area][squad][place][door] | [Try this event][Put the script back]
  +---------------------------------------+  +-- Event -----------------+
  | the picture                           |  | Name                     |
  |                                       |  | When       happens, area |
  |                                       |  | Only if    + conditions  |
  +-- Events -----------------------------+  | Do 3       + rows        |
- | + copy delete | play | List  Script   |  | Open gate  its values    |
+ | + copy delete        | List  Script   |  | Open gate  its values    |
  | Name  When  If  After  How often  Do  |  | In a match gold, red     |
  +---------------------------------------+  +--------------------------+
 ```
@@ -86,7 +86,8 @@ script finds it by its name. An object with none is refused.
 | Part | Does |
 |---|---|
 | The four at the left of the bar | what a press on the picture puts in, below |
-| Play, Put back | [Try](#try). What the game waits for stands beside them |
+| Try this event, Put the script back | [Try](#try) restarts the match with one event or restores the script |
+| Only this BSP | A located trigger puts an event in its BSP. Level-wide events and unresolved triggers stay visible. The status count follows the current BSP |
 | **Happens**, **Does** | the kind. One the level has nothing for is grey and says what is missing |
 | The square at the right of a value | filled when the value is not as it was when the script was saved. A press puts it back |
 | A row under **Only if** or **Do** | shows its values in the band under the two. The cross, or Delete, takes it out |

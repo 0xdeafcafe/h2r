@@ -38,9 +38,19 @@ fn buildings_are_made_under_the_picture_and_one_pressed_is_in_hand() {
     click(&mut h, &mut app, "pane-world-buildings>###building-card-0");
     done(&mut h, &mut app);
     assert!(app.building.hand().is_some() && app.building.is_carried());
-    for part in ["###building-look", "###building-place", "###building-like", "###building-save"] {
-        assert!(h.scene.find(&format!("pane-world-building>{part}")).is_ok(), "{part}");
+    assert!(h.scene.find("pane-world-buildings>###building-card-0").is_err(), "the offer gives the World its space back");
+    assert!(h.scene.find("pane-world-building-outline>###building-outline-floors").is_ok());
+    assert!(h.scene.find("pane-world-building>###building-look").is_err(), "the World is the default preview");
+    let row = |id| h.scene.find(&format!("pane-world-building>###{id}")).unwrap().0[1];
+    assert!(row("building-shape") < row("building-place"));
+    assert!(row("building-place") < row("building-checks"));
+    assert!(row("building-checks") < row("building-more"));
+    click(&mut h, &mut app, "pane-world-building>###building-more");
+    for part in ["building-like", "building-save", "building-show-offer"] {
+        assert!(h.scene.find(&format!("pane-world-building>###{part}")).is_ok(), "{part}");
     }
+    click(&mut h, &mut app, "pane-world-building>###building-show-offer");
+    assert!(h.scene.find("pane-world-buildings>###building-card-0").is_ok());
 }
 
 #[test]
@@ -51,6 +61,7 @@ fn a_handle_is_pulled_from_its_row_and_undo_takes_it_back() {
     with_one(&mut app);
     let mut h = window(&mut app, WorldTool::Building);
     let was = long(&app);
+    click(&mut h, &mut app, "pane-world-building>###building-more");
     click(&mut h, &mut app, "pane-world-building>##building-x-high-more");
     done(&mut h, &mut app);
     assert!(long(&app) > was + 1.0);
@@ -67,6 +78,9 @@ fn a_handle_is_pulled_from_its_row_and_undo_takes_it_back() {
     assert!(h.scene.find(first).is_err());
     assert!(app.building.fitting().is_some());
     assert_eq!(long(&app), was);
+    click(&mut h, &mut app, "pane-world-building-fits>###building-fit-empty");
+    assert!(h.scene.find(first).is_ok(), "clearing search returns the original matches");
+    assert!(h.scene.find("pane-world-buildings>###building-make").is_err());
 }
 
 #[test]
@@ -78,8 +92,9 @@ fn an_opening_is_added_with_a_press_and_taken_away_from_its_row() {
     app.building.set_ghost(Some(structure_pack::Stand { at: [0.0; 3], turn: 0.0 }));
     app.building.carry(false);
     let mut h = window(&mut app, WorldTool::Building);
-    // Folded, the rows under them are in view.
+    click(&mut h, &mut app, "pane-world-building>###building-more");
     click(&mut h, &mut app, "pane-world-building>###building-parts");
+    click(&mut h, &mut app, "pane-world-building>###building-openings");
     click(&mut h, &mut app, "pane-world-building>###building-add-opening");
     assert_eq!(app.building.adding(), Some(Puts::Opening));
     assert!(hint(&app).starts_with("Press on the wall where the opening goes"));
@@ -93,6 +108,8 @@ fn an_opening_is_added_with_a_press_and_taken_away_from_its_row() {
     click(&mut h, &mut app, "pane-world-building-fits>###building-fit-0");
     done(&mut h, &mut app);
     assert_eq!(app.building.hand().unwrap().held.judged.openings, 1);
+    assert!(app.building.fitting().is_none());
+    assert!(h.scene.find("pane-world-building-fits>###building-fit-0").is_err());
     click(&mut h, &mut app, "pane-world-building>##building-opening-1-close");
     done(&mut h, &mut app);
     assert_eq!(app.building.hand().unwrap().held.judged.openings, 0);
@@ -102,13 +119,31 @@ fn an_opening_is_added_with_a_press_and_taken_away_from_its_row() {
 fn the_status_says_what_a_press_does() {
     let t = Temp::new("building-hand-status");
     let mut app = level_app(&t.0);
-    assert!(hint(&app).starts_with("Make buildings"));
+    assert!(hint(&app).is_empty(), "the offer is the way into the tool");
     with_one(&mut app);
     assert!(hint(&app).starts_with("Press on the ground"));
     app.building.set_ghost(Some(structure_pack::Stand { at: [0.0; 3], turn: 0.0 }));
     app.building.carry(false);
-    assert!(hint(&app).starts_with("Drag it to move it"));
+    assert!(hint(&app).starts_with("Drag the building to move it"));
     let hand = Building::default();
     let (name, words) = hand.facts(&app).unwrap();
-    assert_eq!((name.as_str(), words.contains("triangles")), ("hall", true));
+    assert_eq!(name, "hall");
+    assert_eq!(words, size(app.building.hand().unwrap().held.judged.size));
+}
+
+#[test]
+fn the_view_switch_shows_a_floor_plan_only_on_request() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("building-floor-view");
+    let mut app = level_app(&t.0);
+    with_one(&mut app);
+    let mut h = window(&mut app, WorldTool::Building);
+    let section = "pane-world-building>##building-section";
+    assert!(h.scene.find(section).is_err());
+    click(&mut h, &mut app, "tools-world>###building-view-1");
+    assert_eq!(app.world.building_view, crate::app::world_tool::BuildingView::Inside);
+    assert!(h.scene.find(section).is_ok());
+    click(&mut h, &mut app, "tools-world>###building-view-0");
+    assert_eq!(app.world.building_view, crate::app::world_tool::BuildingView::Outside);
+    assert!(h.scene.find(section).is_err());
 }

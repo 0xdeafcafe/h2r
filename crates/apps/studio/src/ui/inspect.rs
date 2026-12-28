@@ -129,6 +129,7 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
         if let Some(face) = &source
             && Row::new("pick-face", &title(face)).list().icon(Icon::Mesh).does("Open the surface under this pixel").show(ui).clicked
         {
+            app.pairing.inspect.lens = 0;
             frame::hop(app, Address::Other { kind: "game".into(), rest: face.clone() });
         }
     }

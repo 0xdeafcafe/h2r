@@ -76,10 +76,14 @@ pub(super) struct Sections {
 }
 
 impl Sections {
+    pub(super) fn selected(&self) -> Part {
+        self.selected
+    }
+
     pub(super) fn hint(&self) -> &'static str {
         match self.selected {
-            Pictures | Larger | Cost => "Changing the picture settings leaves a running pack alone.",
-            Skills | Tools => "Right-click a name for its source and where it is on.",
+            Pictures | Larger | Cost => "A build in progress keeps its original picture settings.",
+            Skills | Tools => "Right-click a name for more options.",
             Notices => "These switches apply to every window.",
             _ => "Select a section or search for a setting.",
         }

@@ -58,9 +58,9 @@ Game type page, Match
 |  SWAT                |       Test level and objectives      | Find an option       |
 |  Duel                |                                      | Match options        |
 | Test level           |                                      | Team options         |
-| Search               | Start time                           | Equipment            |
-|  Level pictures      | 00       06       12       18     24 | Script options       |
-|                      | Use level light   Sun moves   Length |                      |
+| Search               | Time of day    Level light           | Equipment            |
+|  Level pictures      | Use level light   Sun moves   Length | Script options       |
+|                      | 00       06       12       18     24 |                      |
 +----------------------+--------------------------------------+----------------------+
 ```
 
@@ -76,8 +76,9 @@ same mark on the corresponding painted base from `content/ui/art`.
 The skull's name lights up
 when picked. Full brightness and the tick mean it belongs to the set.
 Click to inspect, then double-click, press Space or use the tick to
-change membership. Search matches names, effects and missions. Filter
-by membership or multiplayer eligibility.
+change membership. Search matches words across names, effects and missions.
+Filter by membership or multiplayer eligibility. **Show all skulls** clears
+both the search and the filter when nothing matches.
 
 Search the saved rows at the left. Each shows its members in miniature.
 **Duplicate set** (Cmd+D) makes a named copy with the same dials in the
@@ -89,6 +90,7 @@ picked: its box, what it does, its tier, whether a multiplayer game may
 name it (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it.
 A matching mission in the disc catalogue opens from its picture. The
 difficulty and tier come from `content::skull_about::ABOUT`.
+**Also in this set** opens another member without changing the set.
 Our skulls have the effect's dials too, each a number that is dragged or
 typed, with the mark that says it was moved and puts it back. A dial's
 default is the effect's constant (`game_core::skulls_custom`).
@@ -127,8 +129,9 @@ in a campaign on one console; co-op keeps the defaults.
 #### Where a set or a campaign saves
 
 Each page's **Properties** says under the name which file Save writes and
-in which package (`App::skulls_destination`, `App::campaign_destination`),
-and the status bar says it too. Why Save can't work is said there in words
+in which package (`App::skulls_destination`, `App::campaign_destination`).
+The Skulls status bar shows how many skulls are on and opens **Properties**.
+The Campaigns status bar shows the destination. Why Save can't work is said there in words
 (`ui::screens::setup::saves`).
 With no edit target Save goes to Unsorted (`scratch`), as every other Save
 does (`App::save_package`), and the place names Unsorted.

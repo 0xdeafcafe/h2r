@@ -65,54 +65,84 @@ fn picture(look: &Look) -> Picture {
 
 pub(super) struct Looks {
     made: swatch::Made<Look>,
+    more_open: bool,
 }
 
 impl Default for Looks {
     fn default() -> Self {
-        Self { made: swatch::Made::new("water-look-") }
+        Self { made: swatch::Made::new("water-look-"), more_open: false }
     }
 }
 
 impl Looks {
-    /// The looks, and the numbers of the one `on` has.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, open: &mut [bool; 2]) {
+    /// The main looks and the selected look's surface fields.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, open: &mut bool) -> Option<Look> {
         let ui = cx.ui;
         let has = on.look(cx.app);
         let looks = all(waters);
-        form::band(ui, "water-looks", "Look", &words(&has), &mut open[0]);
-        if open[0] {
-            let mut shown = Vec::new();
-            for look in &looks {
-                shown.push((words(&look.name), format!("water-look-{}", look.name), self.made.show(cx, &look.name, look, picture)));
+        let current = looks.iter().find(|look| look.name == has);
+        form::band(ui, "water-looks", "Look", "", open);
+        if *open {
+            let (first, rest) = card_groups(&looks, &has);
+            if let Some(name) = self.cards(cx, on, &has, &first) {
+                on.take_look(cx, name);
+                return looks.iter().find(|look| look.name == name).cloned();
             }
-            let does = format!("Gives {} this look", on.words());
-            let list: Vec<Card<'_>> = shown
-                .iter()
-                .zip(&looks)
-                .map(|((name, id, picture), look)| Card {
-                    id,
-                    tip: Tip::new(name, &does),
-                    note: "",
-                    picture: *picture,
-                    icon: Icon::Water,
-                    selected: look.name == has,
-                    off: None,
-                })
-                .collect();
-            if let Some(n) = swatch::cards(ui, &list) {
-                on.take_look(cx, &looks[n].name);
+            if let Some(look) = current {
+                numbers(cx, on, look, false);
+            }
+            if !rest.is_empty() {
+                form::band(ui, "water-more-looks", "More looks", "", &mut self.more_open);
+                if self.more_open
+                    && let Some(name) = self.cards(cx, on, &has, &rest)
+                {
+                    on.take_look(cx, name);
+                    return looks.iter().find(|look| look.name == name).cloned();
+                }
             }
         }
-        form::band(ui, "water-numbers", "How it looks", "", &mut open[1]);
-        if open[1]
-            && let Some(look) = looks.iter().find(|l| l.name == has)
-        {
-            numbers(cx, on, waters, look);
+        current.cloned()
+    }
+
+    fn cards<'a>(&mut self, cx: &mut Cx<'_, '_>, on: &Target, has: &str, looks: &[&'a Look]) -> Option<&'a str> {
+        let mut shown = Vec::new();
+        for look in looks {
+            shown.push((card_words(&look.name), format!("water-look-{}", look.name), self.made.show(cx, &look.name, look, picture)));
         }
+        let does = format!("Gives {} this look", on.words());
+        let list: Vec<Card<'_>> = shown
+            .iter()
+            .zip(looks)
+            .map(|((name, id, picture), look)| Card {
+                id,
+                tip: Tip::new(name, &does),
+                note: "",
+                picture: *picture,
+                icon: Icon::Water,
+                selected: look.name == has,
+                off: None,
+            })
+            .collect();
+        swatch::cards(cx.ui, &list).map(|n| looks[n].name.as_str())
     }
 }
 
-fn numbers(cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, was: &Look) {
+fn card_words(name: &str) -> String {
+    match name {
+        "lake" => "Lake, calm".to_owned(),
+        "sea" => "Sea, rough".to_owned(),
+        _ => words(name),
+    }
+}
+
+fn card_groups<'a>(looks: &'a [Look], selected: &str) -> (Vec<&'a Look>, Vec<&'a Look>) {
+    let third = if matches!(selected, "lake" | "sea") || !looks.iter().any(|look| look.name == selected) { "plain" } else { selected };
+    let first: Vec<_> = ["lake", "sea", third].into_iter().filter_map(|name| looks.iter().find(|look| look.name == name)).collect();
+    let rest = looks.iter().filter(|look| !first.contains(look)).collect();
+    (first, rest)
+}
+
+fn numbers(cx: &mut Cx<'_, '_>, on: &Target, was: &Look, advanced: bool) {
     let ui = cx.ui;
     let mut look = was.clone();
     let usual = Look::presets().into_iter().find(|l| l.name == was.name).unwrap_or_else(|| was.clone());
@@ -122,27 +152,54 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, was: &Look) {
         let decimals = if step < 0.01 { 3 } else { 2 };
         land::number(ui, id, Tip::new(name, does).note(&all_of_it), usual, value, |n| n.ends(ends).step(step, decimals).unit(unit))
     };
-    let tip = Tip::new("Colour", "The colour of water too deep to see through").note(&all_of_it);
-    changed |= swatch::colour(ui, "water-colour", tip, &mut look.colour, 1.0);
     let units = "units";
-    changed |= number("water-clear", "Clear to", "How far down one sees into it", usual.clarity, &mut look.clarity, [0.05, 60.0], 0.02, units);
-    changed |=
-        number("water-waves", "Waves", "How high they are, from the bottom of one to its top", usual.waves.height, &mut look.waves.height, [0.0, 4.0], 0.01, units);
-    if look.waves.height > 0.0 {
-        changed |= number("water-wave-length", "Wave length", "From one to the next", usual.waves.length, &mut look.waves.length, [0.2, 60.0], 0.05, units);
-        changed |= number("water-wave-speed", "Wave speed", "How fast they go", usual.waves.speed, &mut look.waves.speed, [0.0, 20.0], 0.02, "units a second");
-        changed |= number("water-crests", "Foam on waves", "How much breaks on their tops", usual.foam.crests, &mut look.foam.crests, [0.0, 1.0], 0.005, "");
+    if advanced {
+        if look.waves.height > 0.0 {
+            changed |= number("water-wave-length", "Wave length", "From one to the next", usual.waves.length, &mut look.waves.length, [0.2, 60.0], 0.05, units);
+            changed |=
+                number("water-wave-speed", "Wave speed", "How fast they go", usual.waves.speed, &mut look.waves.speed, [0.0, 20.0], 0.02, "units a second");
+            changed |=
+                number("water-crests", "Foam on waves", "How much breaks on their tops", usual.foam.crests, &mut look.foam.crests, [0.0, 1.0], 0.005, "");
+        }
+        changed |= number("water-ripples", "Ripples", "How strong the small ones are", usual.ripples, &mut look.ripples, [0.0, 1.0], 0.005, "");
+        if look.foam.amount > 0.0 {
+            changed |= number(
+                "water-foam-width",
+                "Foam reaches",
+                "How far out from the shore it lies",
+                usual.foam.width,
+                &mut look.foam.width,
+                [0.0, 20.0],
+                0.02,
+                units,
+            );
+        }
+        changed |= drawn_by(cx, &mut look);
+    } else {
+        let tip = Tip::new("Colour", "The colour of water too deep to see through").note(&all_of_it);
+        changed |= swatch::colour(ui, "water-colour", tip, &mut look.colour, 1.0);
+        changed |= number("water-clear", "Clear to", "How far down one sees into it", usual.clarity, &mut look.clarity, [0.05, 60.0], 0.02, units);
+        changed |= number(
+            "water-waves",
+            "Waves",
+            "How high they are, from the bottom of one to its top",
+            usual.waves.height,
+            &mut look.waves.height,
+            [0.0, 4.0],
+            0.01,
+            units,
+        );
+        changed |= number("water-foam", "Foam at edges", "How much lies along the shore", usual.foam.amount, &mut look.foam.amount, [0.0, 1.0], 0.005, "");
+        changed |= number("water-shine", "Shine", "How much of the sky it shows, looked straight down on", usual.shine, &mut look.shine, [0.0, 1.0], 0.002, "");
     }
-    changed |= number("water-ripples", "Ripples", "How strong the small ones are", usual.ripples, &mut look.ripples, [0.0, 1.0], 0.005, "");
-    changed |= number("water-foam", "Foam at edges", "How much lies along the shore", usual.foam.amount, &mut look.foam.amount, [0.0, 1.0], 0.005, "");
-    if look.foam.amount > 0.0 {
-        changed |= number("water-foam-width", "Foam reaches", "How far out from the shore it lies", usual.foam.width, &mut look.foam.width, [0.0, 20.0], 0.02, units);
-    }
-    changed |= number("water-shine", "Shine", "How much of the sky it shows, looked straight down on", usual.shine, &mut look.shine, [0.0, 1.0], 0.002, "");
-    changed |= drawn_by(cx, &mut look);
     if changed {
         on.edit(cx, &[Op::PutLook { look, at: None }]);
     }
+}
+
+pub(super) fn details(cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, was: &Look) {
+    numbers(cx, on, was, true);
+    let ui = cx.ui;
     let own = waters.looks.iter().any(|l| l.name == was.name);
     let mine = !Look::presets().iter().any(|l| l.name == was.name);
     land::action_row(ui, |w, buttons| {
@@ -151,7 +208,8 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, was: &Look) {
             let named = new_name(waters, &was.name);
             on.keep_look(cx, Look { name: named, ..was.clone() });
         }
-        let (words, does) = if mine { ("Take it away", "Takes this look out of the map") } else { ("As it was", "Gives the look back the numbers it came with") };
+        let (words, does) =
+            if mine { ("Take it away", "Takes this look out of the map") } else { ("As it was", "Gives the look back the numbers it came with") };
         let used = mine && uses(waters, &was.name);
         let off = if used { Some("Water has this look: give it another first") } else { (!own).then_some("It is as it came") };
         if buttons.show(Button::new("water-look-back", words, does).width(half).off(off)) {
@@ -173,7 +231,9 @@ fn drawn_by(cx: &mut Cx<'_, '_>, look: &mut Look) -> bool {
     let names: Vec<&str> = std::iter::once("These numbers").chain(own.iter().map(|l| tag_api::path_leaf(l).unwrap_or(l))).collect();
     let on = look.material.as_ref().and_then(|m| own.iter().position(|l| l == m)).map_or(0, |n| n + 1);
     let tip = Tip::new("Drawn with", "The numbers here, or one of the level's own water materials in place of them");
-    let Some(n) = land::choice(cx.ui, "water-material", tip, &names, on) else { return false };
+    let Some(n) = land::choice(cx.ui, "water-material", tip, &names, on) else {
+        return false;
+    };
     look.material = n.checked_sub(1).map(|n| own[n].clone());
     true
 }
@@ -191,6 +251,16 @@ fn new_name(waters: &Waters, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn water_cards_keep_the_active_custom_look_in_the_first_row() {
+        let mut looks = Look::presets();
+        looks.push(Look { name: "tar".into(), ..looks[0].clone() });
+        let (first, rest) = card_groups(&looks, "tar");
+        assert_eq!(first.iter().map(|look| look.name.as_str()).collect::<Vec<_>>(), ["lake", "sea", "tar"]);
+        assert_eq!(first.len() + rest.len(), looks.len());
+        assert_eq!(card_groups(&looks, "lake").0[2].name, "plain");
+    }
 
     #[test]
     fn a_map_s_own_look_takes_the_place_of_the_one_it_is_named_after() {
