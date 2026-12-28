@@ -359,25 +359,16 @@ pub fn store_findings(store: &Path, loaded: &Loaded) -> Vec<Finding> {
                 .push((path.as_str(), hash));
         }
     }
-    let mut todo = vec![store.join("tags")];
-    while let Some(dir) = todo.pop()
-        && !by_len.is_empty()
-    {
-        let Ok(read) = hostfs::read_dir(&dir) else {
-            continue;
-        };
-        for e in read.flatten() {
-            // A link is not followed: the store's tree is folders and files.
-            if e.file_type().is_ok_and(|t| t.is_dir()) {
-                todo.push(e.path());
-                continue;
+    if by_len.is_empty() {
+        return out;
+    }
+    let files = crate::store_files::StoreFiles::of(store);
+    for (len, mut want) in by_len {
+        for path in files.as_long_as(len) {
+            if want.is_empty() {
+                break;
             }
-            let Some(want) = e.metadata().ok().and_then(|m| by_len.get_mut(&m.len())) else {
-                continue;
-            };
-            let Ok(bytes) = hostfs::read(e.path()) else {
-                continue;
-            };
+            let Ok(bytes) = hostfs::read(&path) else { continue };
             let hash = Sha256::of(&bytes).to_string();
             want.retain(|(file, h)| {
                 if *h != hash {
@@ -387,7 +378,6 @@ pub fn store_findings(store: &Path, loaded: &Loaded) -> Vec<Finding> {
                 false
             });
         }
-        by_len.retain(|_, files| !files.is_empty());
     }
     out
 }
