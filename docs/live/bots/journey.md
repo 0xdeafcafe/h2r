@@ -1,0 +1,67 @@
+# A Clanker plays a campaign level by itself
+
+Status: Built, not seen in a running game.
+Code: `crates/live/bot-journey/src/lib.rs` (what to do next), `crates/extensions/game-superbounce/src/player_bot/journey.rs` (what it reads, and the seat).
+Tests: `crates/live/bot-journey/src/tests.rs`.
+Switch: `player.bot {"goal":"campaign","hints":false}` hides where the scripts wait.
+
+`player.bot {"goal":"campaign"}` is the whole instruction. Each tick
+`Journey::step` takes what the level offers a player and answers where to
+walk, whether to plan the way afresh and whether to hold the action button.
+The Clanker's own brain ([bots.md](bots.md)) walks, fights and drives.
+
+```text
+ what it sees ──▶ got anywhere? ──▶ keep the aim ──▶ no nearer ──▶ plan afresh ──▶ rest the aim
+                                        │                                              │
+                                        └── none ──▶ weigh what there is to do ◀───────┘
+                                                      nothing left ──▶ search again ──▶ stuck
+```
+
+## What it weighs
+
+An aim's worth less a quarter for each unit of walking, and less 30 for each
+time it was tried.
+
+| Aim | Worth | From |
+|---|---|---|
+| Marker on the screen | 120 | the scripts' nav point calls |
+| Where a script waits for the player | 80 | `campaign.waits`, only with hints on |
+| Switch | 60 | control objects in the level |
+| New ground | 55 | the nearest cell of the nav mesh it has not been on |
+| Ground across a gap, while driving | 40 | cells feet can't reach |
+| Get in a vehicle | 10 | the nearest upright one with a free driver's seat |
+
+With none of these worth anything it goes for the nearest enemy, gets out of
+its vehicle, or stands by a shut door for 40 seconds. On a lift that moves
+it stands still.
+
+## When it is stuck
+
+Getting somewhere means new ground, a save, a wait never seen before, a door
+open for the first time, another structure or fewer enemies. A door that
+opens and shuts, or two scripts that take turns, don't count.
+
+An aim that gets no nearer for 8 seconds has its way planned again, and 8
+seconds later it rests for 30 seconds or more. A shut door beside it then
+counts as a wall until it opens. With nothing left it searches the same
+ground twice more, then says it is stuck, and goes on trying.
+
+| Cause | Meaning |
+|---|---|
+| `no_way` | nothing it knows of can be walked to |
+| `blocked` | a shut door stands in the way |
+| `script` | it has been everywhere and a script still waits |
+| `fell` | there is no ground under it |
+
+The report says which steps it found itself (`by_itself`) and which came
+from a script's wait (`by_hint`), and `tried` lists what it did.
+
+## Not verified
+
+Everything in a running game: the readers of doors, switches, markers and
+vehicles, the press that boards a vehicle, and driving across a gap.
+
+## Related
+
+[Unattended level checks](../../apps/cli/play-check.md) and
+[`player.bot`](../../extensions/agent/agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat).

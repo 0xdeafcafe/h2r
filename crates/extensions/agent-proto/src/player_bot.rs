@@ -23,6 +23,14 @@ pub struct BotParams {
     /// One destination. Implies on, releases the controller on completion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<Waypoint>,
+    /// What to play for: [`CAMPAIGN`], the level from here to its end, worked
+    /// out by the brain itself. Implies on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    /// With `goal`: whether the brain may weigh where the running scripts
+    /// wait for the player (default true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hints: Option<bool>,
     /// Allow the route driver to engage enemies (default true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engage: Option<bool>,
@@ -53,6 +61,8 @@ pub struct BotParams {
     pub stuck_seconds: Option<u32>,
 }
 
+/// [`BotParams::goal`]: play the campaign level.
+pub const CAMPAIGN: &str = "campaign";
 /// The default reach tolerance, world units.
 pub const WITHIN: f32 = 1.5;
 /// The default stuck window, seconds.
@@ -174,6 +184,10 @@ pub struct BotStatus {
     /// The route, when one was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<RouteStatus>,
+    /// With `goal`, how the level goes (`bot_journey::Report`, with `map`
+    /// and `fault`): `aim`, `steps`, `stuck`, `by_itself`, `by_hint`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<serde_json::Value>,
     /// The map's nav mesh as the brain has it, once a game was read.
     /// Without one the brain has no way to walk.
     #[serde(default, skip_serializing_if = "Option::is_none")]

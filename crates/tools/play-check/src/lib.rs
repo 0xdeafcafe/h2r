@@ -4,9 +4,11 @@
 mod campaign;
 mod checks;
 mod items;
+mod page;
 mod terrain;
 mod vehicles;
 
+pub use page::page;
 pub use checks::{Connection, Fault, FaultKind, check_level, log_is_fault};
 
 use std::collections::BTreeMap;
@@ -130,6 +132,9 @@ pub struct CheckResult {
     pub tick: Option<u64>,
     pub log: Vec<String>,
     pub picture: bool,
+    /// Pictures kept with the report, by their path in its folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_physics: Option<Game>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -156,6 +161,7 @@ impl CheckResult {
             tick: None,
             log: Vec::new(),
             picture: false,
+            pictures: Vec::new(),
             requested_physics: None,
             moved_by: None,
             moved_tick: None,
@@ -202,6 +208,11 @@ pub struct LevelReport {
     pub changes: Vec<Change>,
 }
 
+/// A row that only shows when something is wrong there.
+fn is_place(id: &str) -> bool {
+    ["campaign.stuck.", "campaign.crash.", "campaign.script_fault."].iter().any(|p| id.starts_with(p))
+}
+
 impl LevelReport {
     pub fn new(level: Level) -> Self {
         Self {
@@ -219,6 +230,8 @@ impl LevelReport {
         let changed = match (previous.get(&check.id), check.status) {
             (Some(Passed), Failed) => Some(NewlyBroken),
             (Some(Failed), Passed) => Some(NewlyMended),
+            // A place it was never stuck at before, on a level played before.
+            (None, Failed) if is_place(&check.id) && !previous.is_empty() => Some(NewlyBroken),
             _ => None,
         };
         if let Some(status) = changed {
@@ -230,7 +243,29 @@ impl LevelReport {
         self.checks.push(check);
     }
 
+    /// The places that failed last time and didn't this time, once the
+    /// level was played to its end: they have no row to say so.
+    pub fn settle(&mut self, previous: &BTreeMap<String, Status>) {
+        let finished = self
+            .checks
+            .iter()
+            .any(|c| c.id == "campaign.end" && c.numbers.get("finished") == Some(&1.0));
+        if !finished {
+            return;
+        }
+        for (id, status) in previous {
+            if *status == Status::Failed && is_place(id) && self.checks.iter().all(|c| c.id != *id) {
+                self.changes.push(Change { id: id.clone(), status: ChangeStatus::NewlyMended });
+            }
+        }
+    }
+
     pub fn remember(&self, previous: &mut BTreeMap<String, Status>) {
+        for change in &self.changes {
+            if change.status == ChangeStatus::NewlyMended && is_place(&change.id) {
+                previous.remove(&change.id);
+            }
+        }
         for check in &self.checks {
             if check.status != Status::NotRun {
                 previous.insert(check.id.clone(), check.status);

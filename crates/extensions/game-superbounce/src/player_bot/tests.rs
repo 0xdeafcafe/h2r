@@ -704,3 +704,19 @@ fn a_handback_says_which_press_made_it() {
     pad.buttons = Buttons::START;
     assert_eq!(press_of(&pad).as_deref(), Some("start"), "a button first");
 }
+
+#[test]
+fn the_campaign_goal_is_one_instruction() {
+    let ask = |v| want(&serde_json::from_value::<BotParams>(v).unwrap());
+    let campaign = |hints| Ok(Want::Campaign(Ask::default(), hints));
+    assert_eq!(ask(serde_json::json!({"goal": "campaign"})), campaign(true));
+    assert_eq!(ask(serde_json::json!({"goal": "campaign", "hints": false})), campaign(false));
+    for bad in [
+        serde_json::json!({"goal": "flag"}),
+        serde_json::json!({"hints": true}),
+        serde_json::json!({"goal": "campaign", "on": false}),
+        serde_json::json!({"goal": "campaign", "to": [1.0, 2.0, 3.0]}),
+    ] {
+        assert!(ask(bad.clone()).is_err(), "{bad}");
+    }
+}

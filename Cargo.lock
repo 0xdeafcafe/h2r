@@ -1116,6 +1116,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bot-journey"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bots"
 version = "0.1.0"
 dependencies = [
@@ -5447,6 +5455,7 @@ dependencies = [
  "anyhow",
  "audio",
  "background",
+ "bot-journey",
  "bots",
  "engine",
  "font",
@@ -10559,6 +10568,7 @@ dependencies = [
 name = "play-check"
 version = "0.1.0"
 dependencies = [
+ "bot-journey",
  "serde",
  "serde_json",
 ]

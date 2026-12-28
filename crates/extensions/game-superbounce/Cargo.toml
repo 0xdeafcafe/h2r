@@ -15,6 +15,7 @@ agent-proto = { path = "../agent-proto" }
 anyhow.workspace = true
 audio = { path = "../../platform/audio", default-features = false }
 background.workspace = true
+bot-journey = { path = "../../live/bot-journey" }
 bots = { path = "../../live/bots" }
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 font = { path = "../../formats/font" }

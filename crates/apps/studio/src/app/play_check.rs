@@ -24,6 +24,8 @@ pub(crate) struct Spec {
     pub level: Option<String>,
     pub only: Option<String>,
     pub physics: Option<String>,
+    /// Campaign: false plays with no hint of where the scripts wait.
+    pub hints: Option<bool>,
     pub out: Option<PathBuf>,
     pub image: Option<PathBuf>,
 }
@@ -258,6 +260,9 @@ impl App {
             if let Some(value) = value {
                 command.arg(flag).arg(value);
             }
+        }
+        if spec.hints == Some(false) {
+            command.arg("--no-hints");
         }
         if let Some(image) = spec.image {
             command.arg("--image").arg(image);

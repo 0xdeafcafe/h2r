@@ -4,7 +4,8 @@
 //! `sleep_forever` frame on the thread's stack, printed as source, with
 //! the trigger volumes it tests against the player.
 
-use agent_proto::campaign::{WAITS, Wait, WaitsParams, WaitsReply};
+use agent_proto::campaign::{WAITS, WaitsParams, WaitsReply};
+pub use agent_proto::campaign::Wait as Rest;
 use agent_proto::{RpcError, code};
 use hs::vm::{ThreadState, Vm};
 use hs::{Datum, Expression, Literal, Scenario};
@@ -23,13 +24,18 @@ pub(super) fn install(agent: &Agent) {
             serde_json::from_value::<WaitsParams>(params)
                 .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("{WAITS}: {e}")))?;
         }
-        let waits = engine::hs_runtime::inspect(waits)
+        let waits = now()
             .ok_or_else(|| unavailable("no map's scripts are loaded"))?;
         Ok(serde_json::to_value(WaitsReply { waits }).expect("campaign.waits serialises"))
     });
 }
 
-fn waits(vm: &Vm<'_>) -> Vec<Wait> {
+/// What each live thread waits on now (`None` with no map's scripts loaded).
+pub fn now() -> Option<Vec<Rest>> {
+    engine::hs_runtime::inspect(waits)
+}
+
+fn waits(vm: &Vm<'_>) -> Vec<Rest> {
     let s = vm.scenario();
     vm.threads()
         .filter_map(|(slot, t)| {
@@ -44,7 +50,7 @@ fn waits(vm: &Vm<'_>) -> Vec<Wait> {
 }
 
 /// The wait of a thread whose frames, root first, evaluate `frames`.
-fn wait(s: &Scenario, script: &str, thread: u32, wake: i32, frames: &[Datum]) -> Option<Wait> {
+fn wait(s: &Scenario, script: &str, thread: u32, wake: i32, frames: &[Datum]) -> Option<Rest> {
     let (rest, call) = frames.iter().rev().find_map(|&d| match s.expression(d) {
         Ok(Expression::Call { name, .. }) if RESTS.contains(&name) => Some((name, d)),
         _ => None,
@@ -73,7 +79,7 @@ fn wait(s: &Scenario, script: &str, thread: u32, wake: i32, frames: &[Datum]) ->
     if text.chars().count() > MAX_TEXT {
         text = text.chars().take(MAX_TEXT).collect::<String>() + "...";
     }
-    Some(Wait {
+    Some(Rest {
         script: script.to_owned(),
         thread,
         wake,
@@ -93,21 +99,13 @@ fn print(s: &Scenario, d: Datum, depth: usize, out: &mut String) {
         out.push_str("...");
         return;
     }
-    let mut call = |name: &str, kids: Vec<Datum>| {
-        out.push('(');
-        out.push_str(name);
-        for k in kids {
-            out.push(' ');
-            print(s, k, depth + 1, out);
-        }
-        out.push(')');
-    };
     match e {
         Expression::Call { name, children, .. } => {
-            call(name, children.filter_map(Result::ok).collect());
+            call(s, name, children.filter_map(Result::ok).collect(), depth, out);
         }
         Expression::ScriptCall { script, children, .. } => {
-            call(script.name().unwrap_or("?"), children.filter_map(Result::ok).collect());
+            let name = script.name().unwrap_or("?");
+            call(s, name, children.filter_map(Result::ok).collect(), depth, out);
         }
         Expression::Global { name, .. } => out.push_str(name),
         Expression::Atom { literal, .. } => out.push_str(&match literal {
@@ -121,6 +119,17 @@ fn print(s: &Scenario, d: Datum, depth: usize, out: &mut String) {
             Literal::Symbol { spelling, .. } => spelling.to_owned(),
         }),
     }
+}
+
+/// Prints a call of `name` with the arguments `kids`.
+fn call(s: &Scenario, name: &str, kids: Vec<Datum>, depth: usize, out: &mut String) {
+    out.push('(');
+    out.push_str(name);
+    for k in kids {
+        out.push(' ');
+        print(s, k, depth + 1, out);
+    }
+    out.push(')');
 }
 
 #[cfg(test)]

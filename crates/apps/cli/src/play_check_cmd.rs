@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 static HELP: Help = Help {
     name: "h2 play-check",
-    usage: &["h2 play-check [--game halo1|halo2|halo3] [--level NAME] [--only CHECK] --out DIR"],
+    usage: &["h2 play-check [--game halo1|halo2|halo3] [--level NAME] [--only CHECK] [--no-hints] --out DIR"],
     summary: "Play installed levels in a private headless game and retain each check as it finishes.",
     commands: &[],
     options: &[
@@ -35,6 +35,10 @@ static HELP: Help = Help {
         (
             "--physics <GAME>",
             "limit movement checks to one physics choice (default: all three)",
+        ),
+        (
+            "--no-hints",
+            "campaign: the Clanker gets no hint of where the scripts wait",
         ),
         ("--out <DIR>", "reports, comparisons and logs"),
         (
@@ -55,6 +59,7 @@ static HELP: Help = Help {
     see: &["docs/apps/cli/play-check.md"],
 };
 
+#[derive(Clone)]
 struct Config {
     disc: PathBuf,
     data: PathBuf,
@@ -64,11 +69,13 @@ struct Config {
     level: Option<String>,
     only: Option<Group>,
     physics: Option<Game>,
+    hints: bool,
 }
 
 fn options(args: Vec<String>) -> Result<Config> {
     let (mut disc, mut data, mut image, mut out) = (None, None, None, None);
     let (mut game, mut level, mut only, mut physics) = (None, None, None, None);
+    let mut hints = true;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut next = || {
@@ -90,6 +97,7 @@ fn options(args: Vec<String>) -> Result<Config> {
                         .ok_or_else(|| HELP.error(format!("unknown check {name:?}")))?,
                 );
             }
+            "--no-hints" => hints = false,
             "--help" | "-h" => HELP.exit(),
             _ => return Err(HELP.unknown(&arg)),
         }
@@ -109,6 +117,7 @@ fn options(args: Vec<String>) -> Result<Config> {
         level,
         only,
         physics,
+        hints,
     })
 }
 
@@ -121,7 +130,10 @@ const BOOT_TIME: Duration = Duration::from_secs(75);
 const LEVEL_TIME: Duration = Duration::from_secs(240);
 const OPEN_TIME: Duration = Duration::from_secs(65);
 const CHECK_TIME: Duration = Duration::from_secs(24);
-const ROUTE_TIME: Duration = Duration::from_secs(40);
+/// A whole level, played faster than real time.
+const CAMPAIGN_TIME: Duration = Duration::from_secs(60 * 60);
+/// One answer while a level is played: longer than a load or a hang takes.
+const ANSWER_TIME: Duration = Duration::from_secs(190);
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let cfg = options(args)?;
@@ -195,7 +207,10 @@ fn execute(cfg: &Config, output: &Output, report: &mut RunReport) -> Result<()> 
             write_json(&paths.latest, item)?;
             output.snapshot(report)
         };
-        let fault = play_check::check_level(connection, &level, cfg.only, &scope, &mut record)?;
+        let fault = play_check::check_level(connection, &level, cfg.only, &scope, cfg.hints, &mut record)?;
+        report.levels[index].settle(&baseline);
+        write_json(&paths.latest, &report.levels[index])?;
+        output.snapshot(report)?;
         if fault.is_some() {
             process = None;
         }
@@ -330,6 +345,7 @@ impl Output {
     }
 
     fn snapshot(&self, report: &RunReport) -> Result<()> {
+        fs::write(self.dir.join("report.html"), play_check::page(report))?;
         write_json(&self.dir.join("report.json"), report)
     }
 }
@@ -373,6 +389,10 @@ struct Serve {
     named_stop: PathBuf,
     level_deadline: Instant,
     check_deadline: Instant,
+    /// Playing a campaign level: its own time, and one answer's limit.
+    campaign: bool,
+    cfg: Config,
+    out: PathBuf,
 }
 
 impl Serve {
@@ -391,8 +411,11 @@ impl Serve {
             named_stop: output.named_stop.clone(),
             level_deadline: Instant::now() + BOOT_TIME,
             check_deadline: Instant::now() + BOOT_TIME,
+            campaign: false,
+            cfg: cfg.clone(),
+            out: output.dir.clone(),
         };
-        match game.connect(cfg, output) {
+        match game.connect() {
             Ok(()) => Ok(game),
             Err(error) => {
                 game.error = Some(error);
@@ -401,8 +424,8 @@ impl Serve {
         }
     }
 
-    fn connect(&mut self, cfg: &Config, output: &Output) -> std::result::Result<(), Fault> {
-        self.launch(cfg, output).map_err(|e| {
+    fn connect(&mut self) -> std::result::Result<(), Fault> {
+        self.launch().map_err(|e| {
             Fault::new(
                 FaultKind::Disconnected,
                 format!("Could not start h2 serve. {e:#}"),
@@ -441,9 +464,10 @@ impl Serve {
         Ok(())
     }
 
-    fn launch(&mut self, cfg: &Config, output: &Output) -> Result<()> {
+    fn launch(&mut self) -> Result<()> {
+        let cfg = self.cfg.clone();
         let scratch = tempfile::Builder::new().prefix("h2pc").tempdir()?;
-        let logs = output.dir.join("logs");
+        let logs = self.out.join("logs");
         fs::create_dir_all(&logs)?;
         let (log, path) = tempfile::Builder::new()
             .prefix("serve-")
@@ -455,7 +479,12 @@ impl Serve {
         let root = scratch.path();
         let data = root.join("data");
         crate::sim_cmd::link_run_data(&data, &cfg.data)?;
-        let child = Command::new(std::env::current_exe()?)
+        let mut command = Command::new(std::env::current_exe()?);
+        if cfg.only == Some(Group::Campaign) {
+            // It draws, so a place and a cutscene can have a picture.
+            command.env("H2_BOOT_GFX", root.join("frames")).env("H2_BOOT_GFX_EVERY", "never");
+        }
+        let child = command
             .arg("serve")
             .arg(&cfg.disc)
             .arg("--out")
@@ -493,6 +522,7 @@ impl Serve {
     }
 
     fn begin_level(&mut self) {
+        self.campaign = false;
         self.level_deadline = Instant::now() + LEVEL_TIME;
         self.check_deadline = self.level_deadline;
         if !self.new_process {
@@ -529,16 +559,25 @@ impl Serve {
 
 impl Connection for Serve {
     fn begin(&mut self, group: Group) {
+        if group == Group::Campaign {
+            if !std::mem::replace(&mut self.campaign, true) {
+                self.level_deadline = Instant::now() + CAMPAIGN_TIME;
+            }
+            self.check_deadline = self.level_deadline;
+            return;
+        }
         self.check_deadline = Instant::now()
             + match group {
                 Group::Opens => OPEN_TIME,
-                Group::Campaign => ROUTE_TIME,
                 _ => CHECK_TIME,
             };
     }
 
     fn call(&mut self, method: &str, mut params: Value) -> std::result::Result<Value, Fault> {
-        let remaining = self.remaining()?;
+        let mut remaining = self.remaining()?;
+        if self.campaign {
+            remaining = remaining.min(ANSWER_TIME);
+        }
         if let Some(error) = &self.error {
             return Err(error.clone());
         }
@@ -608,6 +647,30 @@ impl Connection for Serve {
             };
             Fault::new(kind, format!("{method} did not complete. {error}"))
         })
+    }
+
+    fn picture(&mut self, name: &str) -> Option<String> {
+        let taken = self.call("render.capture", json!({})).ok()?;
+        let safe: String =
+            name.chars().map(|c| if c.is_alphanumeric() || ".-_".contains(c) { c } else { '_' }).collect();
+        let map = taken["at"]["map"].as_str().unwrap_or("level").replace(['/', '\\', ':'], "_");
+        let dir = self.out.join("pictures").join(&map);
+        fs::create_dir_all(&dir).ok()?;
+        fs::copy(taken["path"].as_str()?, dir.join(format!("{safe}.png"))).ok()?;
+        Some(format!("pictures/{map}/{safe}.png"))
+    }
+
+    fn restart(&mut self) -> bool {
+        self.client.take();
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.error = None;
+        // Its log is read from the start.
+        (self.log_offset, self.log_cursor) = (0, 0);
+        self.faults.clear();
+        self.connect().is_ok()
     }
 
     fn log_cut(&mut self) -> Vec<String> {

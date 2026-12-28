@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+bot-journey = { path = "../../live/bot-journey" }
 serde.workspace = true
 serde_json.workspace = true
 

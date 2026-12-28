@@ -1,0 +1,391 @@
+//! Situations a campaign level puts a player in, played on a small grid:
+//! one cell is 2 units, `.` is ground, `D` a door, `L` a lift, a space
+//! nothing. The body walks to the goal by the shortest way that is open.
+
+use super::*;
+
+const SIZE: f32 = 2.0;
+
+struct Grid {
+    wide: usize,
+    cells: Vec<u8>,
+}
+
+impl Grid {
+    fn new(rows: &[&str]) -> Self {
+        let wide = rows.iter().map(|r| r.len()).max().unwrap();
+        let cells = rows
+            .iter()
+            .flat_map(|r| r.bytes().chain(std::iter::repeat(b' ')).take(wide))
+            .collect();
+        Self { wide, cells }
+    }
+
+    fn find(&self, c: u8) -> Vec3 {
+        self.middle(self.cells.iter().position(|&x| x == c).unwrap() as u32)
+    }
+}
+
+impl Ground for Grid {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn on(&self, p: Vec3) -> Option<u32> {
+        let (x, y) = ((p[0] / SIZE).floor(), (p[1] / SIZE).floor());
+        if x < 0.0 || y < 0.0 || x as usize >= self.wide || p[2] < -1.0 {
+            return None;
+        }
+        let i = y as usize * self.wide + x as usize;
+        (self.cells.get(i).copied().unwrap_or(b' ') != b' ').then_some(i as u32)
+    }
+
+    fn near(&self, p: Vec3) -> Option<u32> {
+        (0..self.count())
+            .filter(|&c| self.cells[c as usize] != b' ')
+            .min_by(|&a, &b| apart(self.middle(a), p).total_cmp(&apart(self.middle(b), p)))
+    }
+
+    fn next(&self, cell: u32, out: &mut Vec<u32>) {
+        let m = self.middle(cell);
+        for (x, y) in [(SIZE, 0.0), (-SIZE, 0.0), (0.0, SIZE), (0.0, -SIZE)] {
+            out.extend(self.on([m[0] + x, m[1] + y, 0.0]));
+        }
+    }
+
+    fn middle(&self, cell: u32) -> Vec3 {
+        let (x, y) = (cell as usize % self.wide, cell as usize / self.wide);
+        [(x as f32 + 0.5) * SIZE, (y as f32 + 0.5) * SIZE, 0.0]
+    }
+
+    fn count(&self) -> u32 {
+        self.cells.len() as u32
+    }
+}
+
+/// A level being played: the grid, the brain, and the body.
+struct Play {
+    grid: Grid,
+    brain: Journey,
+    s: Sight,
+    presses: u32,
+}
+
+impl Play {
+    fn new(rows: &[&str], hints: bool) -> Self {
+        let grid = Grid::new(rows);
+        let at = grid.find(b'S');
+        let s = Sight {
+            alive: true,
+            at,
+            ..Sight::default()
+        };
+        Self {
+            grid,
+            brain: Journey::new(hints),
+            s,
+            presses: 0,
+        }
+    }
+
+    fn door(&mut self, id: &str) -> &mut Self {
+        let at = self.grid.find(b'D');
+        self.s.doors.push(Door {
+            id: id.into(),
+            at,
+            open: 0.0,
+            moving: false,
+        });
+        self
+    }
+
+    /// Plays until `done` or for `seconds`, with `world` run each tick.
+    fn play(
+        &mut self,
+        seconds: u32,
+        mut world: impl FnMut(&mut Sight, u32),
+        done: impl Fn(&Self) -> bool,
+    ) -> bool {
+        for _ in 0..seconds * SECOND {
+            if done(self) {
+                return true;
+            }
+            self.s.tick += 1;
+            let act = self.brain.step(&self.s, &self.grid);
+            self.presses += u32::from(act.press);
+            if let Some(goal) = act.goal {
+                self.walk(goal);
+            }
+            world(&mut self.s, self.presses);
+        }
+        done(self)
+    }
+
+    fn walk(&mut self, goal: Vec3) {
+        let shut: Vec<u32> = self
+            .s
+            .doors
+            .iter()
+            .filter(|d| d.shut())
+            .filter_map(|d| self.grid.on(d.at))
+            .collect();
+        let to = if self.s.riding.is_some() {
+            goal
+        } else {
+            // Back from the goal: the neighbour nearest it.
+            let Some(end) = self.grid.on(goal) else {
+                return;
+            };
+            let back = Reach::from(&self.grid, goal, &|c| shut.contains(&c));
+            let here = self.grid.on(self.s.at).unwrap();
+            if here == end {
+                goal
+            } else {
+                let mut around = Vec::new();
+                self.grid.next(here, &mut around);
+                around.retain(|c| !shut.contains(c));
+                let Some(next) = around
+                    .into_iter()
+                    .filter_map(|c| back.to(&self.grid, self.grid.middle(c)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                else {
+                    return;
+                };
+                next.0
+            }
+        };
+        let d = apart(self.s.at, to);
+        let step = (0.1 / d.max(0.001)).min(1.0);
+        for i in 0..3 {
+            self.s.at[i] += (to[i] - self.s.at[i]) * step;
+        }
+    }
+
+    fn at(&self, mark: u8) -> bool {
+        apart(self.s.at, self.grid.find(mark)) < 1.5
+    }
+
+    fn did(&self, kind: Kind, outcome: Outcome) -> bool {
+        self.brain
+            .steps
+            .iter()
+            .any(|s| s.kind == kind && s.outcome == outcome)
+    }
+}
+
+#[test]
+fn it_finds_the_end_of_an_empty_way_by_itself() {
+    let mut p = Play::new(&["S.....", "     .", "E....."], false);
+    assert!(p.play(120, |_, _| {}, |p| p.at(b'E')));
+    let r = p.brain.report();
+    assert!(r.stuck.is_none());
+    assert_eq!(r.by_hint, 0);
+    assert!(r.by_itself > 0);
+}
+
+#[test]
+fn a_door_that_opens_after_a_fight_is_gone_through() {
+    let mut p = Play::new(&["S....D...E"], false);
+    p.door("blast door");
+    p.s.enemies.push(Thing {
+        id: "grunt".into(),
+        at: p.grid.find(b'.'),
+    });
+    let world = |s: &mut Sight, _| {
+        // The seat shoots what it stands near; the door opens a while later.
+        if s.enemies.first().is_some_and(|e| apart(e.at, s.at) < 3.0) && s.tick > 900 {
+            s.enemies.clear();
+        }
+        if s.enemies.is_empty() && s.tick > 1500 {
+            s.doors[0].open = 1.0;
+        }
+    };
+    assert!(
+        p.play(300, world, |p| p.at(b'E')),
+        "{:#?}",
+        p.brain.report()
+    );
+    assert!(p.did(Kind::Fight, Outcome::Done));
+    assert!(p.brain.report().stuck.is_none());
+}
+
+#[test]
+fn a_door_that_opens_with_time_is_waited_for() {
+    let mut p = Play::new(&["S....D...E"], false);
+    p.door("blast door");
+    let world = |s: &mut Sight, _| s.doors[0].open = if s.tick > 1200 { 1.0 } else { 0.0 };
+    assert!(
+        p.play(300, world, |p| p.at(b'E')),
+        "{:#?}",
+        p.brain.report()
+    );
+    assert!(p.did(Kind::Door, Outcome::Done));
+}
+
+#[test]
+fn a_door_that_never_opens_is_named_with_what_it_tried() {
+    let mut p = Play::new(&["S....D...E"], false);
+    p.door("blast door");
+    assert!(
+        p.play(400, |_, _| {}, |p| p.brain.report().stuck.is_some()),
+        "{:#?}",
+        p.brain.report()
+    );
+    let stuck = p.brain.report().stuck.unwrap();
+    assert_eq!(stuck.cause, Cause::Blocked);
+    assert!(stuck.why.contains("blast door"));
+    assert!(
+        stuck.tried.iter().any(|t| t == "waited at blast door"),
+        "{:?}",
+        stuck.tried
+    );
+}
+
+#[test]
+fn a_door_that_opens_and_shuts_does_not_count_as_getting_anywhere() {
+    let mut p = Play::new(&["S....D...."], false);
+    p.door("door");
+    let world = |s: &mut Sight, _| s.doors[0].open = f32::from(u8::from(s.tick / 60 % 2 == 0));
+    assert!(p.play(700, world, |p| p.brain.report().stuck.is_some()));
+}
+
+#[test]
+fn a_loop_is_walked_round_and_then_said_to_lead_nowhere() {
+    let mut p = Play::new(&["S....", ".   .", "....."], false);
+    // Two scripts that take turns to wait must not look like progress.
+    let world =
+        |s: &mut Sight, _| s.waits = vec![format!("(> (list_count group{}) 0)", s.tick / 40 % 2)];
+    assert!(p.play(700, world, |p| p.brain.report().stuck.is_some()));
+    let r = p.brain.report();
+    assert_eq!(r.ground_seen, 12);
+    assert_eq!(r.stuck.unwrap().cause, Cause::Script);
+}
+
+#[test]
+fn it_turns_back_from_a_dead_end() {
+    let mut p = Play::new(&["  S...", "  .   ", "  .   ", "  ....E"], false);
+    assert!(p.play(200, |_, _| {}, |p| p.at(b'E')));
+}
+
+#[test]
+fn a_gap_is_crossed_in_a_vehicle() {
+    let mut p = Play::new(&["S..V.      ....E"], false);
+    p.s.vehicles.push(Thing {
+        id: "warthog".into(),
+        at: p.grid.find(b'V'),
+    });
+    let world = |s: &mut Sight, presses| {
+        if presses >= 30 && s.riding.is_none() {
+            s.riding = Some("warthog".into());
+            s.vehicles.clear();
+        }
+    };
+    assert!(
+        p.play(300, world, |p| p.at(b'E')),
+        "{:#?}",
+        p.brain.report()
+    );
+    assert!(p.did(Kind::Board, Outcome::Done));
+}
+
+#[test]
+fn it_stands_still_on_a_lift_that_moves() {
+    let mut p = Play::new(&["S...L"], false);
+    p.s.nav_points.push(Thing {
+        id: "lift".into(),
+        at: p.grid.find(b'L'),
+    });
+    assert!(p.play(60, |_, _| {}, |p| p.at(b'L')));
+    p.s.doors.push(Door {
+        id: "lift".into(),
+        at: p.s.at,
+        open: 0.1,
+        moving: true,
+    });
+    p.s.climbing = true;
+    p.s.tick += 1;
+    assert_eq!(p.brain.step(&p.s, &p.grid), Do::default());
+    assert_eq!(p.brain.report().aim.unwrap().kind, Kind::Lift);
+    p.s.climbing = false;
+    p.s.doors[0].moving = false;
+    p.s.tick += 1;
+    p.brain.step(&p.s, &p.grid);
+    assert!(p.did(Kind::Lift, Outcome::Done));
+}
+
+#[test]
+fn a_switch_is_pressed_and_the_door_it_opens_is_used() {
+    let mut p = Play::new(&["S...X", ".    ", "D    ", "E    "], false);
+    p.door("door");
+    p.s.switches.push(Thing {
+        id: "panel".into(),
+        at: p.grid.find(b'X'),
+    });
+    let world = |s: &mut Sight, presses| {
+        if presses >= 30 {
+            s.doors[0].open = 1.0;
+        }
+    };
+    assert!(
+        p.play(300, world, |p| p.at(b'E')),
+        "{:#?}",
+        p.brain.report()
+    );
+}
+
+#[test]
+fn hints_are_weighed_only_when_they_are_on() {
+    for hints in [true, false] {
+        let mut p = Play::new(&["......S........T"], hints);
+        let at = p.grid.find(b'T');
+        p.s.hints.push(Hint {
+            name: "ambush".into(),
+            at,
+            inside: false,
+        });
+        let world = |s: &mut Sight, _| s.hints.retain(|h| apart(h.at, s.at) > 1.0);
+        assert!(p.play(200, world, |p| p.s.hints.is_empty()));
+        p.play(1, |_, _| {}, |_| false);
+        assert_eq!(p.brain.report().by_hint, u32::from(hints));
+    }
+}
+
+#[test]
+fn a_cutscene_has_the_player_to_itself() {
+    let mut p = Play::new(&["S...."], false);
+    p.s.cinematic = true;
+    p.s.tick = 1;
+    assert_eq!(p.brain.step(&p.s, &p.grid), Do::default());
+    assert_eq!(p.brain.report().quiet_ticks, 0);
+}
+
+#[test]
+fn falling_with_no_ground_is_said() {
+    let mut p = Play::new(&["S...."], false);
+    p.s.at = [-50.0, -50.0, -200.0];
+    p.s.falling = true;
+    assert!(p.play(120, |_, _| {}, |p| p.brain.report().stuck.is_some()));
+    assert_eq!(p.brain.report().stuck.unwrap().cause, Cause::Fell);
+}
+
+#[test]
+fn being_moved_on_starts_it_again() {
+    let mut p = Play::new(&["S....D...E..............."], false);
+    p.door("door");
+    assert!(p.play(400, |_, _| {}, |p| p.brain.report().stuck.is_some()));
+    p.s.at = [40.0, 1.0, 0.0];
+    p.s.tick += 1;
+    p.brain.step(&p.s, &p.grid);
+    assert!(p.brain.report().stuck.is_none());
+}
+
+#[test]
+fn the_report_reads_back() {
+    let mut p = Play::new(&["S....."], true);
+    p.play(20, |_, _| {}, |_| false);
+    let text = serde_json::to_string(&p.brain.report()).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Report>(&text).unwrap(),
+        p.brain.report()
+    );
+}
