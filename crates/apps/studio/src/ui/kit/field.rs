@@ -726,6 +726,29 @@ impl<'a> TextField<'a> {
         self.show_at_end(ui, value, &mut false)
     }
 
+    /// The same with the names in use behind an arrow at its right: one is
+    /// picked, and any other is typed. A name that is not in use yet is as
+    /// good as one that is, so what is typed is never held to the list.
+    pub(crate) fn show_with_names(&self, ui: &Ui, value: &mut String, names: &[String]) -> bool {
+        let arrow = size::field();
+        let mut changed = false;
+        ui.group(|| {
+            let field = Self { width: (self.width - arrow - super::bar::NEXT).max(1.0), ..*self };
+            changed = field.show(ui, value);
+            ui.same_line_with_spacing(0.0, super::bar::NEXT);
+            let id = format!("{}-names", self.id);
+            let tip = Tip::new("Names in use", "Picks one of the names that are there already");
+            let off = self.off.or(names.is_empty().then_some("No names are in use yet"));
+            let words: Vec<&str> = names.iter().map(String::as_str).collect();
+            let on = names.iter().position(|name| name == value).unwrap_or(names.len());
+            if let Some(n) = Combo::new(&id, tip, "", arrow).off(off).choose(ui, &words, on) {
+                names[n].clone_into(value);
+                changed = true;
+            }
+        });
+        changed
+    }
+
     /// Move the caret to the end once when the caller requests it.
     pub(crate) fn show_at_end(&self, ui: &Ui, value: &mut String, end: &mut bool) -> bool {
         self.with_callback(ui, value, CaretEnd(end), InputTextCallback::ALWAYS)

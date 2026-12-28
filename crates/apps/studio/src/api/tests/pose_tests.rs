@@ -398,6 +398,49 @@ fn pose_brow_is_refused_for_a_skeleton_without_brow_bones() {
     assert_eq!(got["can_undo"], false, "no step was made: {got}");
 }
 
+/// He is put in no look his model lacks, and stays on the page.
+#[test]
+fn pose_open_refuses_a_look_the_model_lacks() {
+    let (_t, mut app, mut api) = open("pose-wears");
+    let e = api.call(&mut app, m::POSE_OPEN, json!({"character": BIPED, "wears": "no such look"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    let got = call(&mut api, &mut app, m::POSE_OPEN, json!({}));
+    assert!(got["character"]["looks"].is_array(), "{got}");
+    assert!(app.pose_worn().is_empty());
+}
+
+/// The same of its hands, which have no fingers, and of its eyes.
+#[test]
+fn pose_curl_and_blink_say_why_not() {
+    let (_t, mut app, mut api) = open("pose-curl");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let got = call(&mut api, &mut app, m::POSE_CURL, json!({}));
+    for (hand, side) in got["hands"].as_array().unwrap().iter().zip(["left", "right"]) {
+        assert_eq!((hand["side"].as_str(), hand["amount"].is_null()), (Some(side), true), "{got}");
+        assert!(hand["why"].is_string(), "{got}");
+    }
+    for (method, params) in [
+        (m::POSE_CURL, json!({"amount": 0.5})),
+        (m::POSE_CURL, json!({"grip": "none"})),
+        (m::POSE_BLINK, json!({"amount": 0.5})),
+        (m::POSE_BLINK, json!({})),
+    ] {
+        let e = api.call(&mut app, method, params).unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{e}");
+    }
+    for (method, params) in [
+        (m::POSE_CURL, json!({"amount": 1.5})),
+        (m::POSE_CURL, json!({"amount": 0.5, "side": "top"})),
+        (m::POSE_CURL, json!({"amount": 0.5, "grip": "Rifle"})),
+        (m::POSE_BLINK, json!({"amount": -1})),
+    ] {
+        let e = api.call(&mut app, method, params).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    }
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(got["can_undo"], false, "no step was made: {got}");
+}
+
 /// The picker's picture of a character, drawn on the worker from the
 /// source's map, no character opened for it.
 #[test]

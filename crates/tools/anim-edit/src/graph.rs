@@ -40,6 +40,22 @@ pub const PARTS: [&str; 11] = [
 ];
 /// The frame events with a word, from 0.
 pub const EVENTS: [&str; 4] = ["primary_key", "secondary_key", "left_foot", "right_foot"];
+/// A transition the game takes whichever frame the clip being left is on.
+pub const LINK_NONE: u8 = 0;
+/// The frame events a transition can be tied to, by its link from 1. The
+/// game asks for each at the frame being played, and takes the transition
+/// when the event is that frame or up to [`CHANGE_LEAD`] after it
+/// (`1ccda0`, docs/tools/anim-edit/animation-documents.md, "Ways between states").
+pub const CHANGE_POINTS: [i16; 4] = [5, 6, 7, 8];
+/// How many frames before its change point a tied transition is taken.
+pub const CHANGE_LEAD: i16 = 2;
+
+/// The frame event the link names, none for [`LINK_NONE`].
+pub fn change_point(link: u8) -> Option<i16> {
+    let n = usize::from(link).checked_sub(1)?;
+    CHANGE_POINTS.get(n).copied()
+}
+
 /// More entries than any list has: a count past it is not a list.
 const MOST: u32 = 0x4000;
 
@@ -240,6 +256,18 @@ pub struct Clip {
     pub movement: u8,
     /// Every event, by frame.
     pub events: Vec<Event>,
+}
+
+impl Clip {
+    /// The frames a transition with `link` can be taken at the end of, in
+    /// order. Empty for [`LINK_NONE`], and for a point this clip lacks.
+    pub fn change_frames(&self, link: u8) -> Vec<i16> {
+        let Some(point) = change_point(link) else {
+            return Vec::new();
+        };
+        let at = |e: &&Event| e.what == What::Frame(point);
+        self.events.iter().filter(at).map(|e| e.frame).collect()
+    }
 }
 
 /// A name and the clip it plays: an action or an overlay.
@@ -622,7 +650,35 @@ impl<S: Source + ?Sized> Reader<'_, S> {
     }
 }
 
+/// The names a graph plays its clips by, each list in order and once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Names {
+    pub modes: Vec<String>,
+    pub classes: Vec<String>,
+    pub types: Vec<String>,
+    pub plays: Vec<String>,
+}
+
 impl Graph {
+    /// The names it plays its actions by, or its `overlay`s.
+    pub fn names(&self, overlay: bool) -> Names {
+        let in_order = |mut all: Vec<&str>| -> Vec<String> {
+            all.retain(|name| !name.is_empty());
+            all.sort_unstable();
+            all.dedup();
+            all.into_iter().map(str::to_owned).collect()
+        };
+        let classes = || self.modes.iter().flat_map(|mode| &mode.classes);
+        let types = || classes().flat_map(|class| &class.types);
+        let plays = types().flat_map(|kind| kind.plays(overlay));
+        Names {
+            modes: in_order(self.modes.iter().map(|mode| mode.name.as_str()).collect()),
+            classes: in_order(classes().map(|class| class.name.as_str()).collect()),
+            types: in_order(types().map(|kind| kind.name.as_str()).collect()),
+            plays: in_order(plays.map(|play| play.name.as_str()).collect()),
+        }
+    }
+
     pub fn read<S: Source + ?Sized>(source: &S) -> Result<Self, String> {
         let r = Reader(source);
         let root = &schema::GRAPH;

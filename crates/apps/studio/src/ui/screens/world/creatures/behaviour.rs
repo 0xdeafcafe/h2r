@@ -578,7 +578,7 @@ fn turn_rules(rules: &[Rule], compact: bool) -> &[Rule] {
 /// The lines there are: from the neighbours to the rules about them, from
 /// each rule the flock has to Turn, and on to the creature.
 fn wires(rules: &[Rule], flock: &Flock, compact: bool) -> Vec<Wire<'static>> {
-    let wire = |from: u32, to: u32, row: usize| Wire { from: End { node: from, row: 0, gives: true }, to: End { node: to, row, gives: false }, bends: &[], broken: false };
+    let wire = |from: u32, to: u32, row: usize| Wire { from: End { node: from, row: 0, gives: true }, to: End { node: to, row, gives: false }, bends: &[], broken: false, words: "" };
     let sees = rules.iter().filter(|r| r.of_others()).map(|r| wire(OTHERS, node_of(*r), 0));
     let pulls = turn_rules(rules, compact).iter().enumerate().filter(|(_, r)| flock.has(**r)).map(|(row, r)| wire(node_of(*r), TURN, row));
     sees.chain(pulls).chain([wire(TURN, ITSELF, 0)])

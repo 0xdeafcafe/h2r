@@ -22,7 +22,7 @@ use crate::app::pose_ik::{self, Limb};
 use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, check};
-use crate::ui::kit::field::{Change, Number, Slider, TextField, Vector};
+use crate::ui::kit::field::{Change, Number, Shown, Slider, TextField, Vector};
 use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -33,6 +33,9 @@ use crate::ui::shell::Cx;
 /// How fast a turn and a move are dragged: degrees and model units a point.
 const TURN_SPEED: f32 = 0.5;
 const MOVE_SPEED: f32 = 0.002;
+/// The least an elbow or a knee opens to, in degrees: an arm folded on
+/// itself has no side to bend to.
+const LEAST_BEND: f32 = 20.0;
 
 /// The clip a pose is saved as.
 struct ClipForm {
@@ -49,11 +52,11 @@ impl Default for ClipForm {
 
 /// The bands folded or opened by hand; the others are as they start.
 #[derive(Default)]
-pub(super) struct Bands(BTreeMap<&'static str, bool>);
+pub(in crate::ui::screens) struct Bands(BTreeMap<&'static str, bool>);
 
 impl Bands {
     /// A band, and whether what is under it shows.
-    pub(super) fn show(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
+    pub(in crate::ui::screens) fn show(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
         let mut open = self.0.get(id).copied().unwrap_or(starts);
         if band(ui, id, words, note, &mut open) {
             self.0.insert(id, open);
@@ -69,6 +72,7 @@ pub(super) struct Side {
     /// Each side of the brows has its own.
     apart: bool,
     clip: ClipForm,
+    grips: fingers::Grips,
 }
 
 /// A button as wide as a field.
@@ -186,6 +190,13 @@ impl Side {
         {
             hand.put(ui, app, "move", node, Kind::Translation, at);
         }
+        let why = "A pose keeps how far each bone is turned and moved, not its size. The Bones bench changes the bones themselves";
+        let tip = Tip::new("Size", why);
+        property(ui, "rig-size", tip, "", Some(why), |w| {
+            let mut field = Shown::new("rig-size-field", tip, "1.00", w);
+            field.off = Some(why);
+            field.show(ui);
+        });
     }
 
     /// The limb the bone is of: whether its end stays, and which way it
@@ -221,14 +232,26 @@ impl Side {
             let done = hand.step(app, "pole").and_then(|step| app.pose_ik(l.end, end, Some(pole), Some(step)).map_err(|e| e.to_string()));
             tell(app, done);
         }
+        let Some(degrees) = pose_ik::bend(&world, l) else { return };
+        let does = format!("How far the {} is open: 180 is straight", bend.to_lowercase());
+        let tip = Tip::new("Bends to", &does).note("degrees");
+        let mut to = degrees;
+        let mut changed = false;
+        property(ui, "rig-bends", tip, "", None, |w| {
+            changed = (Slider { id: "rig-bends-field", tip, width: w, ends: [LEAST_BEND, 180.0], decimals: 0, unit: "\u{b0}", usual: 180.0, off: None }).show(ui, &mut to);
+        });
+        if changed && let Some(at) = pose_ik::bent_to(&world, l, to.clamp(LEAST_BEND, 180.0)) {
+            hand.reach(ui, app, "bend", l.end, at);
+        }
     }
 
     fn face(&mut self, ui: &Ui, app: &mut App, hand: &mut Hand, view: &View) {
         let drive = view.face.as_ref().map(|f| f.drive.clone());
         let brows = app.pose_brows().unwrap_or_default();
+        let blink = app.pose_blink().ok().flatten();
         let head = app.pose_nodes().ok().and_then(pose_ik::head_and_neck);
         let still = matches!(drive, None | Some(Drive::None));
-        if still && brows.is_empty() && head.is_none() {
+        if still && brows.is_empty() && blink.is_none() && head.is_none() {
             return;
         }
         if !self.band(ui, "rig-face", "Face", "", true) {
@@ -253,31 +276,31 @@ impl Side {
         if let Some((head, neck)) = head {
             looks(ui, app, head, neck);
         }
+        if let Some(shut) = blink {
+            blinks(ui, app, hand, shut);
+        }
         if !still {
             says(ui, app);
         }
     }
 
-    /// A slider for each end of the brows: both sides at once, or each its
-    /// own.
+    /// One slider for the brows, or one for each end of each.
     fn brows(&mut self, ui: &Ui, app: &mut App, hand: &mut Hand, have: &[(Brow, f32)]) {
-        let rows: Vec<(String, Option<bool>, Part)> = Part::ALL
-            .into_iter()
-            .flat_map(|part| {
-                let end = part.name();
-                if self.apart {
-                    vec![(format!("Left {end}"), Some(true), part), (format!("Right {end}"), Some(false), part)]
-                } else {
-                    vec![(format!("Brows {end}"), None, part)]
-                }
-            })
-            .collect();
-        for (name, side, part) in rows {
-            let on: Vec<(usize, f32)> = have.iter().filter(|(b, _)| b.part == part && side.is_none_or(|left| b.left == left)).map(|(b, w)| (b.node, *w)).collect();
+        let rows: Vec<(String, Option<(bool, Part)>)> = if self.apart {
+            let ends = Part::ALL.into_iter().flat_map(|part| [("Left", true, part), ("Right", false, part)]);
+            ends.map(|(side, left, part)| (format!("{side} {}", part.name()), Some((left, part)))).collect()
+        } else {
+            vec![("Brows".to_owned(), None)]
+        };
+        // Apart, the other side follows only while the tools mirror.
+        let both = hand.mirrors(ui);
+        for (name, end) in rows {
+            let of = |left: bool, part: Part| end.is_none_or(|(l, p)| p == part && l == left);
+            let on: Vec<(usize, f32)> = have.iter().filter(|(b, _)| of(b.left, b.part)).map(|(b, w)| (b.node, *w)).collect();
             if on.is_empty() {
                 continue;
             }
-            let tip = Tip::new(&name, "Raises this end of the brow, or lowers it");
+            let tip = Tip::new(&name, if end.is_some() { "Raises this end of the brow, or lowers it" } else { "Raises both brows, or lowers them" });
             let id = format!("rig-brow-{}", name.to_lowercase().replace(' ', "-"));
             let mut raised = on.iter().map(|w| w.1).sum::<f32>() / on.len() as f32 * 100.0;
             let mut changed = false;
@@ -285,12 +308,14 @@ impl Side {
                 changed = (Slider { id: &id, tip, width: w, ends: [-100.0, 100.0], decimals: 0, unit: "%", usual: 0.0, off: None }).show(ui, &mut raised);
             });
             if changed {
-                let set: Vec<(usize, f32)> = on.iter().map(|w| (w.0, (raised / 100.0).clamp(-1.0, 1.0))).collect();
+                let to = (raised / 100.0).clamp(-1.0, 1.0);
+                let across = |b: &Brow| both && end.is_some_and(|(_, part)| b.part == part);
+                let set: Vec<(usize, f32)> = have.iter().filter(|(b, _)| of(b.left, b.part) || across(b)).map(|(b, _)| (b.node, to)).collect();
                 let done = hand.step(app, &id).and_then(|step| app.pose_brow(&set, Some(step)).map_err(|e| e.to_string()));
                 tell(app, done);
             }
         }
-        let tip = Tip::new("Brows apart", "Each side of the brows has its own");
+        let tip = Tip::new("Brows apart", "Each end of each brow has its own");
         property(ui, "rig-brows-apart", tip, "", None, |_| {
             check(ui, "rig-brows-apart-field", &Tip::new("each its own", tip.does), &mut self.apart, false, None);
         });
@@ -364,6 +389,20 @@ impl Side {
             });
             app.pose.said = Some(saved);
         }
+    }
+}
+
+/// How far both his eyes are shut.
+fn blinks(ui: &Ui, app: &mut App, hand: &mut Hand, shut: f32) {
+    let tip = Tip::new("Blinks", "How far both his eyes are shut");
+    let mut to = (shut * 100.0).clamp(0.0, 100.0);
+    let mut changed = false;
+    property(ui, "rig-blinks", tip, "", None, |w| {
+        changed = (Slider { id: "rig-blinks-field", tip, width: w, ends: [0.0, 100.0], decimals: 0, unit: "%", usual: 0.0, off: None }).show(ui, &mut to);
+    });
+    if changed {
+        let done = hand.step(app, "blink").and_then(|step| app.pose_blink_set((to / 100.0).clamp(0.0, 1.0), Some(step)).map_err(|e| e.to_string()));
+        tell(app, done);
     }
 }
 

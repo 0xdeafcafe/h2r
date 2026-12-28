@@ -251,7 +251,10 @@ pub mod pose_background;
 pub mod pose_brow;
 pub mod pose_catalog;
 pub mod pose_clip;
+pub mod pose_fingers;
 pub mod pose_hand;
+pub mod pose_lid;
+pub mod pose_worn;
 pub use anim_edit::ik as pose_ik;
 /// What drew a posed character, and what stands behind him. The stage of a
 /// page is [`object_picture`].

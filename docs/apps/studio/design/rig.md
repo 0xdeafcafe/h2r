@@ -42,8 +42,9 @@ current frame. **Keyed** shows bones with keys. Both keep ancestors in view.
 | Right click | Back to rest, copy, paste, paste to the other side, lock, look at |
 | Drop a pose on him | Apply all matching bones |
 
-**Hands** uses the bones present on the open skeleton. **Face** has jaw,
-brows and gaze controls where the character supports them.
+**Hands** curls each hand as one, takes the grips of the game's own clips and
+turns every finger joint the open skeleton has. **Face** has jaw, brows, gaze
+and blinks where the character supports them.
 
 | Pose | Does |
 |---|---|
@@ -55,7 +56,9 @@ brows and gaze controls where the character supports them.
 
 **Show** holds the bone overlay, views and a link to **Light and background**.
 The **Pose** bench puts light and background choices below the hands. The pose shelf uses compact rows when docked in a narrow pane.
-**Preview settings** chooses whether the handles follow the bone or the scene.
+**Turn about**, which follows the bone or the scene, **Look**, the variant he
+is drawn in, and the light he stands in are on the bar. **Changes**, **Used
+by**, **Uses** and **History** under **Properties** are his own tag's.
 How a pose is kept, mirrored, lit and drawn is in
 [pose-studio.md](../pose-studio.md).
 
@@ -63,13 +66,11 @@ How a pose is kept, mirrored, lit and drawn is in
 
 | Part | What stands in its way |
 |---|---|
-| **Look**, the character's variant | the pose's picture takes none |
 | **Size** | the pose has no scale of its own |
-| Whole-hand curls, blinks and joint stops | no confirmed finger axes and limits or eyelid mapping |
+| Joint stops | the tag has no confirmed limit for a finger |
 | A weapon in his hand | the picture draws the character alone |
 | Several bones picked, and a box | the app keeps one |
 | A finer ring with Shift | the gizmo has one speed |
-| **Changes**, **Used by**, **History** | the document is a pose, not a tag |
 
 ## Bones
 
@@ -100,7 +101,7 @@ drawn with the old one.
 
 ## Match
 
-For a clip made on another skeleton. In **Preview settings**, **From** opens a `.glb` or a `.gltf` and
+For a clip made on another skeleton. On the bar, **From** opens a `.glb` or a `.gltf` and
 has the last eight opened, **Clip** picks one of the file's, and the player
 plays it on him. Only the bones the clip moves are listed.
 
@@ -184,7 +185,7 @@ The rest are in [pose-studio.md](../pose-studio.md#controls).
 ## Calls
 
 `pose.open`, `pose.get`, `pose.set`, `pose.select`, `pose.reset`, `pose.ik`,
-`pose.mirror`, `pose.mouth`, `pose.brow`, `pose.look`, `pose.presets`,
+`pose.mirror`, `pose.mouth`, `pose.brow`, `pose.curl`, `pose.blink`, `pose.look`, `pose.presets`,
 `pose.preset.save`, `pose.preset.apply`, `pose.preset.delete`, `pose.clips`,
 `pose.clip.apply`, `pose.panel`, `pose.animation.save`, `pose.match`,
 `pose.characters`, `pose.camera`, `pose.lights`, `pose.background`,

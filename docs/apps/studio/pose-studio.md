@@ -135,12 +135,30 @@ The animation graph's `jmad.nodes` block stores names, parent and sibling
 links, model flags, joint flags, a base vector and a range. The tag reader
 in `crates/formats/tags/src/anim.rs` records zero base vectors for the
 retail samples it inspected. Model nodes in `mode` give the rest transform.
-These fields do not establish a safe bend axis and angular limits for each
-finger. In Properties, each hand lists its recognised finger joints in
-chain order with a local three-axis turn per joint. Other named joints
-stay available in Bones. Hold solves the arm through the wrist. Mirror
-hand copies matched turns only. Back to rest resets the hand and digit
-rotations together. See `ui/screens/rig/side/fingers.rs`.
+None of these says which way a finger bends or how far, so a curl is read
+off the hand at rest (`anim_edit::curl`): fingers bend about the line of
+their knuckles, to the side they lean to, and the thumb about its own lean.
+
+| Control | Does |
+|---|---|
+| **Left hand**, **Right hand** | pick the hand |
+| **Grips** | the fingers of both hands as the first frame of the game's own `combat:<what he holds>:idle` clip has them, or **None** for at rest. It says **By hand** once a finger is moved (`App::pose_grip`) |
+| **Left curls**, **Right curls** | the fingers and thumb together, 0 at rest to 100 closed. Each joint keeps its turn to the side. With **Both sides** the other hand follows. Off, with why, for a hand with fewer than two fingers or one that rests flat (`App::pose_curl_set`) |
+| **Mirror hand** | copies the matched turns to the other hand |
+| **Back to rest** | the hand and its fingers |
+| **Left fingers**, **Right fingers** | each joint in chain order, turned about its own three axes |
+
+How far a joint goes at a whole curl is Studio's own measure
+(`curl::FINGER`, `curl::THUMB`). A curl is kept nowhere: it is read off the
+joints, so an undo, a preset or a turned joint moves its slider.
+
+**Hold** has the elbow or knee of the picked bone's limb. **Bends to** is its
+angle, 180 straight: the hand or foot goes nearer the shoulder or hip along
+the line it is on (`ik::bend`, `ik::bent_to`).
+
+**Look** on the bar puts him in one of his model's variants. It says how he
+is drawn here, on the Clip screen and in Lips, and changes no tag
+(`app/pose_worn.rs`).
 
 ### Save picture
 
@@ -233,8 +251,9 @@ whole brow has no brow sliders.
 
 | Control | Does |
 |---|---|
-| **Brows inner**, **Brows outer** | the bones' weight, -100 lowered to 100 raised: a move of the bone's translation key up the face, 100 being 0.35 of the brow's length (`pose_brow::REACH`, Studio's own measure, not the game's). One drag is one step (**Undo Set brows**) |
-| **Brows apart** | off, each slider moves both sides and shows their mean; on, each side has its own two |
+| **Brows** | the bones' weight, -100 lowered to 100 raised: a move of the bone's translation key up the face, 100 being 0.35 of the brow's length (`pose_brow::REACH`, Studio's own measure, not the game's). One drag is one step (**Undo Set brows**) |
+| **Brows apart** | on, each end of each brow has its own slider, and with **Both sides** the other side follows |
+| **Blinks** | how far both eyes are shut: the upper lids moved to where the lower ones rest, 100 being shut (`pose_lid::lids`). One drag is one step (**Undo Blink**). A skeleton without an upper and a lower lid has no slider |
 
 A slider reads its weight off the bone's key, so **Move**, a mirror, a
 preset and an undo move it too, and a preset or a saved animation carries
@@ -591,7 +610,7 @@ from it ([Background](#background)).
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
 `pose.preset.delete`, `pose.clips`, `pose.clip.apply`, `pose.animation.save`, `pose.match`,
-`pose.mouth`, `pose.brow`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
+`pose.mouth`, `pose.brow`, `pose.curl`, `pose.blink`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
 `pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
 call the functions the screen's controls call and share its state.
@@ -617,6 +636,7 @@ call the functions the screen's controls call and share its state.
 
 - Lip sync against a retail sound and a graph with a talk overlay.
 - The brows' reach on a drawn human face.
+- The way the disc's own hands curl, and a grip of each class.
 - A saved pose played by a running game.
 
 ## Related

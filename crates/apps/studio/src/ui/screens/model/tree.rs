@@ -63,23 +63,9 @@ fn seats(app: &crate::app::App, f: &Facts) -> BTreeMap<String, String> {
     } else if let Some(model) = f.setup.target.hlmt {
         donors.extend(doc.tags().iter().filter(|tag| vi(tag.id) && app.model_of(tag.id) == Some(model)).map(|tag| tag.id));
     }
-    let mut roles: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for tag in donors {
-        let Ok(list) = crate::app::tag_structure::list(doc, tag, "seats") else { continue };
-        let field = |name| list.child.fields.iter().find(|f| f.name == name);
-        let (Some(marker), Some(flags), Some(ai)) = (field("seat_marker_name"), field("flags"), field("ai_seat_role")) else { continue };
-        for i in 0..list.count {
-            let at = list.address + i * list.child.size;
-            let name = tag_api::value(doc, tag, at, marker);
-            let Some(name) = name.as_str().filter(|s| !s.is_empty()) else { continue };
-            let flags = tag_api::value(doc, tag, at, flags);
-            let ai = tag_api::value(doc, tag, at, ai);
-            if let Some(role) = crate::app::props::seat_role(&flags, &ai) {
-                roles.entry(name.to_ascii_lowercase()).or_default().insert(role);
-            }
-        }
-    }
-    roles.into_iter().map(|(name, roles)| (name, roles.into_iter().collect::<Vec<_>>().join(", "))).collect()
+    let mut roles = crate::app::props::seat_roles(doc, donors, "seat_marker_name");
+    roles.retain(|_, role| !role.is_empty());
+    roles
 }
 
 impl Tree {

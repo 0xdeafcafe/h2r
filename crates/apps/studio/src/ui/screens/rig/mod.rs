@@ -17,6 +17,8 @@ pub(super) mod picture;
 mod poses;
 mod side;
 
+pub(in crate::ui::screens) use side::Bands;
+
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -25,6 +27,7 @@ use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
 use tags::anim_keys::Kind;
 
 use super::model::free;
+use super::tag;
 use crate::app::pose::{Angle, Character, RigBench, RigPane, Space, Step, Tool as Does};
 use crate::app::pose_stage::Quality;
 use crate::app::shell::{Dest, LinkPage, Page};
@@ -182,14 +185,13 @@ fn rest(app: &mut App, whole: bool) {
 }
 
 /// The lamps he stands in.
-fn rig_light(cx: &mut Cx<'_, '_>, width: f32, bar: bool) {
+fn rig_light(cx: &mut Cx<'_, '_>, width: f32) {
     let ui = cx.ui;
     let light = &mut cx.app.pose.light;
     let names: Vec<&str> = stage_light::PRESETS.iter().map(|p| p.label).collect();
     let shown = light.name();
     let tip = Tip::new("Lit by", "The light he stands in. Its pane changes each lamp").key(Bound::Own("L"));
-    let field = Combo::new("rig-lit-by", tip, &shown, width);
-    let field = if bar { field.bar() } else { field };
+    let field = Combo::new("rig-lit-by", tip, &shown, width).bar();
     if let Some(n) = field.choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
         light.pick(n);
     }
@@ -236,6 +238,9 @@ pub(in crate::ui) struct Rig {
     bones: bones::Bones,
     side: side::Side,
     poses: poses::Poses,
+    /// What is beside the character's own tag: its changes, its links and
+    /// its history.
+    beside: tag::side::Panes,
 }
 
 impl Rig {
@@ -265,6 +270,12 @@ impl Rig {
             }
         }
         let who = Rc::new(studio.pose.who(cx.app, cx.gpu, &mut studio.map_list));
+        if let Who::Here(character) = who.as_ref()
+            && let Some(entry) = cx.app.shown_tags().tag(character.object).cloned()
+        {
+            self.beside.sync(cx, &entry);
+        }
+        let studio = &mut *cx.studio;
         if matches!(who.as_ref(), Who::Here(_)) {
             let _ = cx.app.pose_presets();
         }
@@ -451,50 +462,49 @@ impl Rig {
         act_out::button(cx);
     }
 
-    fn preview_settings(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let matching = cx.app.pose.bench == RigBench::Match;
-        let mut labels = vec!["Backdrop", "Lit by"];
-        labels.extend(if matching { &["From", "Clip"][..] } else { &["Turn about"][..] });
-        let rows = Settings::new(ui, &labels);
-        if let Some(backdrop) = rows.show(ui, "Backdrop", |width| super::lit_by::backdrop(cx, "rig-backdrop", width)) {
-            cx.app.pose.background = backdrop.background();
-        }
-        rows.show(ui, "Lit by", |width| rig_light(cx, width, false));
-        if matching {
-            self.table.settings(cx, &rows);
-        } else {
-            rows.show(ui, "Turn about", |width| Self::turn_about(cx, width, false));
-        }
-    }
-
-    fn turn_about(cx: &mut Cx<'_, '_>, width: f32, bar: bool) {
+    fn turn_about(cx: &mut Cx<'_, '_>, width: f32) {
         let names = ["The bone", "The scene"];
         let on = usize::from(cx.app.pose.space == Space::World);
         let tip = Tip::new("Turn about", "Aligns the handles with the bone or the scene");
-        let combo = Combo::new("rig-about", tip, names[on], width);
-        let combo = if bar { combo.bar() } else { combo };
+        let combo = Combo::new("rig-about", tip, names[on], width).bar();
         if let Some(n) = combo.choose(cx.ui, &names, on) {
             cx.app.pose.space = if n == 1 { Space::World } else { Space::Local };
         }
     }
 
+    /// Which of his model's looks he is in.
+    fn look(cx: &mut Cx<'_, '_>, width: f32) {
+        let looks = cx.app.pose_looks();
+        let off = match &looks {
+            Err(why) => Some(why.as_str()),
+            Ok((looks, _)) => (looks.names.len() < 2).then_some("His model has the one look"),
+        };
+        let none = Default::default();
+        let (all, on) = looks.as_ref().map_or((&none, 0), |(all, on)| (all, *on));
+        let names: Vec<&str> = all.names.iter().map(String::as_str).collect();
+        let tip = Tip::new("Look", "Which of his model's looks he is drawn in. His tag keeps its own");
+        let field = Combo::new("rig-wears", tip, names.get(on).copied().unwrap_or("Its own"), width).bar().off(off);
+        if let Some(n) = field.choose(cx.ui, &names, on) {
+            let done = cx.app.pose_wear(names[n]);
+            tell(cx.app, done);
+        }
+    }
+
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if cx.app.pose.bench == RigBench::Pose {
+        if cx.app.pose.bench != RigBench::Match {
             bar::word(ui, "Turn about");
-            Self::turn_about(cx, size::COMBO_MIN, true);
-            bar::gap(ui);
-            rig_light(cx, size::COMBO_MIN, true);
+            Self::turn_about(cx, size::COMBO_MIN);
             bar::gap(ui);
         }
+        bar::word(ui, "Look");
+        Self::look(cx, size::COMBO_MIN);
+        bar::gap(ui);
+        rig_light(cx, size::COMBO_MIN);
+        bar::gap(ui);
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
         Combo::new("rig-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx));
         bar::gap(ui);
-        if cx.app.pose.bench != RigBench::Pose {
-            Settings::popup(ui, "rig-settings", || self.preview_settings(cx));
-            bar::next(ui);
-        }
         if Tool::new("rig-light", Icon::Light, "Light", "Shows the light or his plain colours").switch(cx.app.lit()).show(ui) {
             cx.actions.push(cx.app.other_light());
         }
@@ -584,6 +594,13 @@ impl Screen for Rig {
             Pane::new(RigPane::Properties.id(), "Properties", Icon::Settings, Place::Right),
             Pane::new(RigPane::Setting.id(), "Light and background", Icon::Sun, Place::Right),
         ];
+        // Beside Properties, under it.
+        if let Some((_, who)) = &self.who
+            && let Who::Here(character) = who.as_ref()
+            && let Some(entry) = app.shown_tags().tag(character.object)
+        {
+            panes.extend(tag::side::panes(entry.group, false).into_iter().filter(|pane| pane.place == Place::Below));
+        }
         // At rest he takes no pose.
         if app.pose.bench == RigBench::Pose {
             panes.push(Pane::new(RigPane::Poses.id(), "Poses", Icon::Players, Place::Foot).size(POSES_H));
@@ -600,9 +617,19 @@ impl Screen for Rig {
         }
     }
 
+    fn note(&self, _app: &App, id: &str) -> Option<String> {
+        self.beside.note(id)
+    }
+
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let who = self.ready(cx);
         let Who::Here(c) = who.as_ref() else { return };
+        if !RigPane::ALL.map(RigPane::id).contains(&id) {
+            if let Some(entry) = cx.app.shown_tags().tag(c.object).cloned() {
+                self.beside.draw(id, cx, &entry);
+            }
+            return;
+        }
         self.keys(cx, c, false);
         let bench = cx.app.pose.bench;
         if id == RigPane::Setting.id() {
@@ -626,14 +653,9 @@ impl Screen for Rig {
         if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
             return;
         }
-        let posing = cx.app.pose.bench == RigBench::Pose;
-        let settings = if posing {
-            cx.ui.calc_text_size("Turn about")[0].ceil() + 2.0 * size::COMBO_MIN + 2.0 * bar::gap_width()
-                + crate::ui::kit::tokens::space::WORD
-        } else {
-            size::TOOL + bar::next_width()
-        };
-        let right = SHOW_W + bar::gap_width() + size::TOOL + settings;
+        let named = |words: &str| cx.ui.calc_text_size(words)[0].ceil() + 2.0 * crate::ui::kit::tokens::space::icon() + size::COMBO_MIN + bar::gap_width();
+        let about = if cx.app.pose.bench == RigBench::Match { 0.0 } else { named("Turn about") };
+        let right = about + named("Look") + size::COMBO_MIN + SHOW_W + 2.0 * bar::gap_width() + size::TOOL;
         bar::tools(cx.ui, "rig-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),

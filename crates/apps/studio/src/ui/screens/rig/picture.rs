@@ -49,6 +49,9 @@ const LIGHT_TURN: f32 = 0.5;
 const WHEEL: f32 = 1.12;
 /// Leave room around a joint for its marks and handles.
 const NAME_OFF: f32 = 14.0;
+/// The least width with room for the key that hides the bones, beside what is
+/// said of the bone picked.
+const HIDES_FROM: f32 = size::DIALOG_WIDTH;
 /// What a controller does to it.
 const DOES: Does = Does { slides: true, picked: Some("Goes to the bone picked") };
 
@@ -458,6 +461,9 @@ impl View {
                 words.push_str(&format!("Held by the {what}: {} follows", app.pose_bone_name(l.lower)));
             }
             over.facts(ui, &name, &words);
+        }
+        if poses && !app.pose.bones_hidden && room[0] >= HIDES_FROM {
+            over.count(ui, "H hides the bones");
         }
         let lacks = if matches!(app.pose.shown, Shown::Game(_)) { app.pose.lacks.clone() } else { Vec::new() };
         let camera = OrbitRecord::from(app.pose.view);

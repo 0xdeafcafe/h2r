@@ -354,7 +354,7 @@ impl FlowView {
             .collect();
         let nodes: Vec<Node<'_>> = self.sheet.nodes.iter().zip(drawn).map(|(n, picture)| n.node(picture, !words.is_empty() && !n.name.to_lowercase().contains(&words))).collect();
         let wires = self.sheet.wires();
-        let groups: Vec<Group<'_>> = self.sheet.groups.iter().map(|(a, nodes)| Group { name: AREAS[*a].1, nodes }).collect();
+        let groups: Vec<Group<'_>> = self.sheet.groups.iter().map(|(a, nodes)| Group { name: AREAS[*a].1, note: "", nodes }).collect();
         let sheet = &self.sheet;
         let joins = |from: End, to: End| may(graph, sheet, from, to).map(|_| ());
         let key = [

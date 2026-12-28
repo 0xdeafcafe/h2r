@@ -3,12 +3,16 @@
 //! in sight: the panel's title, a field's label, unit and help, team names
 //! and swatches, netgame flag types by game type, and what a flag's
 //! identifier means. `scenario.group` answers with the same words.
+use std::collections::{BTreeMap, BTreeSet};
+
+use map::TagId;
 use scenario_edit::geometry::flag_type_name;
 use scenario_edit::layout::{FieldDef, FieldType, Role};
 use scenario_edit::marker_view::game_markers::look;
 use scenario_edit::{BlockKind, Scenario, Value};
 
 use super::tag_api;
+use super::TagDoc;
 
 /// Halo 2's eight teams in its team order (`look::TEAMS`).
 pub const TEAM_NAMES: [&str; 8] = ["Red", "Blue", "Yellow", "Green", "Purple", "Orange", "Brown", "Pink"];
@@ -35,6 +39,27 @@ pub(crate) fn seat_role(flags: &serde_json::Value, ai: &serde_json::Value) -> Op
     } else {
         ai.as_str().filter(|name| *name != "none").map(crate::fields::row::words)
     }
+}
+
+/// The roles of the seats of `vehicles`, by what the seat's `name` field
+/// says (`label`, or `seat_marker_name`). Vehicles that differ name each.
+pub(crate) fn seat_roles(doc: &TagDoc, vehicles: impl IntoIterator<Item = TagId>, name: &str) -> BTreeMap<String, String> {
+    let mut roles: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for tag in vehicles {
+        let Ok(list) = super::tag_structure::list(doc, tag, "seats") else { continue };
+        let field = |name: &str| list.child.fields.iter().find(|f| f.name == name);
+        let (Some(named), Some(flags), Some(ai)) = (field(name), field("flags"), field("ai_seat_role")) else { continue };
+        for i in 0..list.count {
+            let at = list.address + i * list.child.size;
+            let name = tag_api::value(doc, tag, at, named);
+            let Some(name) = name.as_str().filter(|s| !s.is_empty()) else { continue };
+            let flags = tag_api::value(doc, tag, at, flags);
+            let ai = tag_api::value(doc, tag, at, ai);
+            let of = roles.entry(name.to_ascii_lowercase()).or_default();
+            of.extend(seat_role(&flags, &ai));
+        }
+    }
+    roles.into_iter().map(|(name, roles)| (name, roles.into_iter().collect::<Vec<_>>().join(", "))).collect()
 }
 
 /// A team value's swatch (display sRGB): the team's stand-in colour, the

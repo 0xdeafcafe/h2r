@@ -86,6 +86,13 @@ fn nothing_keyed(app: &App, s: &Showing) -> bool {
     doc_of(app, s).is_some_and(|d| d.channels().next().is_none())
 }
 
+/// Why there is nothing to mirror: with no bone picked, a clip with no key
+/// has no sides to swap.
+fn no_mirror<'a>(app: &App, s: &'a Showing) -> Option<&'a str> {
+    let bare = app.anim.bench.bones.is_empty() && nothing_keyed(app, s);
+    s.why.as_deref().or(bare.then_some("Nothing is keyed yet. Pick a bone, or key the body first"))
+}
+
 /// The frames with a key on the bones picked, or on any with none picked.
 fn stops(app: &App, s: &Showing) -> BTreeSet<usize> {
     let bones = &app.anim.bench.bones;
@@ -421,6 +428,8 @@ impl Clip {
         let tip = Tip::new("Key as I go", does).key(Bound::Panel("Key as I go, or not"));
         bar::centred(ui, size::CHECK, || check_box(ui, "clip-as-i-go", &tip, &mut hands.key_as_i_go, false, off));
         bar::gap(ui);
+        Self::wearer(cx);
+        let hands = &mut cx.app.anim.bench.hands;
         for (id, icon, name, does, key, on) in [
             ("clip-both", Icon::Mirror, "Both sides", "The other side does the same. Option does the other while it is down", Bound::None, &mut hands.mirror),
             ("clip-hold", Icon::Link, "Hold", "A hand or a foot is dragged where it should be, and the limb follows", Bound::Panel("Move a hand or a foot with its limb, or alone"), &mut hands.hold),
@@ -433,8 +442,8 @@ impl Clip {
         }
     }
 
-    /// Who wears the clip, what he holds, and what an overlay goes over.
-    fn wearer(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, rows: &Settings) {
+    /// Who wears the clip and what he holds, on the bar.
+    fn wearer(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let names: Vec<String> = app.clip_info().map(|i| i.users.iter().map(|u| short(&u.name).to_owned()).collect()).unwrap_or_default();
@@ -442,11 +451,21 @@ impl Clip {
         let on = app.anim.bench.model;
         let tip = Tip::new("On", "Who the clip is seen and checked on");
         let none = shown.is_empty().then_some("Nobody in this level plays these clips");
-        if let Some(n) = rows.show(ui, "On", |width| {
-            Combo::new("clip-on", tip, shown.get(on).copied().unwrap_or("Nobody"), width).off(none).choose(ui, &shown, on)
-        }) {
+        bar::word(ui, "On");
+        let field = Combo::new("clip-on", tip, shown.get(on).copied().unwrap_or("Nobody"), size::COMBO_MIN).bar().off(none);
+        if let Some(n) = field.choose(ui, &shown, on) {
             app.clip_wearer(n);
         }
+        bar::next(ui);
+        bar::word(ui, "Holding");
+        Self::holding(ui, app, size::COMBO_MIN, true);
+        bar::gap(ui);
+    }
+
+    /// What an overlay goes over.
+    fn over(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, rows: &Settings) {
+        let ui = cx.ui;
+        let app = &mut *cx.app;
         let mut to_clips = false;
         if s.overlay() {
             let info = app.clip_info();
@@ -461,13 +480,12 @@ impl Clip {
                 });
             });
         }
-        Self::holding(ui, app, rows);
         if to_clips {
             cx.show_pane(CLIPS);
         }
     }
 
-    fn holding(ui: &Ui, app: &mut App, rows: &Settings) {
+    fn holding(ui: &Ui, app: &mut App, width: f32, on_bar: bool) {
         let current = app.anim.bench.weapon;
         let off = app.clip_hand_marker().err();
         let tags = app.shown_tags();
@@ -477,10 +495,9 @@ impl Clip {
         let options: Vec<_> = std::iter::once("None").chain(weapons.iter().map(|(_, name)| *name)).collect();
         let on = current.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id)).map_or(0, |n| n + 1);
         let tip = Tip::new("Holding", "Choose a weapon to show in the character's right hand");
-        let picked = rows.show(ui, "Holding", |width| {
-            Combo::new("clip-holding", tip, short(options[on]), width).off(off.as_deref()).choose(ui, &options, on)
-        });
-        if let Some(n) = picked {
+        let field = Combo::new("clip-holding", tip, short(options[on]), width).off(off.as_deref());
+        let field = if on_bar { field.bar() } else { field };
+        if let Some(n) = field.choose(ui, &options, on) {
             let weapon = n.checked_sub(1).map(|i| weapons[i].0);
             let done = app.clip_hold_weapon(weapon);
             tell(app, done);
@@ -490,13 +507,12 @@ impl Clip {
     fn settings(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
         let ui = cx.ui;
         let swing = self.view.swing();
-        let mut labels = vec!["On"];
+        let mut labels = Vec::new();
         labels.extend(s.overlay().then_some("Over"));
-        labels.extend(["Holding", "Lit from", "Brightness"]);
+        labels.push("Brightness");
         labels.extend(swing.map(|_| "Time"));
         let rows = Settings::new(ui, &labels);
-        self.wearer(cx, s, &rows);
-        rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "clip-lit-from", width, Bound::Panel("The next light"), false));
+        self.over(cx, s, &rows);
         rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "clip-brightness", width));
         if let Some(swing) = swing {
             rows.show(ui, "Time", |width| lit_by::time_field(cx, "clip-time", width, swing));
@@ -527,6 +543,8 @@ impl Clip {
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
         let ui = cx.ui;
         self.show_menu(cx);
+        bar::gap(ui);
+        lit_by::lit_from(cx, "clip-lit-from", size::COMBO_MIN, Bound::Panel("The next light"), true);
         bar::gap(ui);
         Settings::popup(ui, "clip-settings", || self.settings(cx, s));
         bar::next(ui);
@@ -591,13 +609,16 @@ impl Screen for Clip {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let Some(entry) = tag::entry(app) else { return Vec::new() };
         if self.graph.showing() {
-            return vec![
+            let mut panes = vec![
                 Pane::new(CLIPS, "Clips", Icon::Film, Place::Left),
                 Pane::new(BONES, "Bones", Icon::Bone, Place::Left),
                 Pane::new(PREVIEW, "Preview", Icon::Show, Place::Right),
                 Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Below).size(graph::PROPERTIES_HEIGHT),
                 Pane::new(ALSO_PLAYS, "Also plays", Icon::Film, Place::Foot).size(graph::LIST_HEIGHT),
             ];
+            // Beside Properties, under the preview.
+            panes.extend(tag::side::panes(entry.group, false).into_iter().filter(|pane| pane.place == Place::Below));
+            return panes;
         }
         let empty = self.front.as_ref().is_some_and(|(_, front)| match front.as_ref() {
             Front::Here(s) => s.tag == entry.id && nothing_keyed(app, s),
@@ -653,7 +674,7 @@ impl Screen for Clip {
                 let (ui, room) = (cx.ui, cx.room);
                 let mut pane = Dock::new(ui, Area::here(ui, room));
                 pane.top(size::FIELD, |_| {
-                    Self::holding(ui, cx.app, &Settings::new(ui, &["Holding"]));
+                    Settings::new(ui, &["Holding"]).show(ui, "Holding", |width| Self::holding(ui, cx.app, width, false));
                 });
                 pane.fill(|picture| {
                     cx.room = picture.size();
@@ -725,8 +746,8 @@ impl Screen for Clip {
             return;
         };
         let tools = 3.0 + f32::from(u8::from(self.view.swing().is_some()));
-        let right = SHOW_W + bar::gap_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width();
-        bar::ends(cx.ui, cx.room[0], right, |end| match end {
+        let right = SHOW_W + size::COMBO_MIN + 2.0 * bar::gap_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width();
+        bar::tools(cx.ui, "clip-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => {
                 if graph.is_some() {
                     if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
@@ -765,7 +786,7 @@ impl Screen for Clip {
         if Tool::new("clip-bones", Icon::Bone, "Bones", "Shows his bones over him").key(Bound::Panel("Show his bones, or not")).switch(*shown).show(ui) {
             *shown = !*shown;
         }
-        if Tool::new("clip-mirror", Icon::Mirror, "Mirror it", "Gives the other side what the bones picked have here, or swaps the sides of the whole clip with none picked").key(Bound::Panel("Mirror what is picked, or the whole clip")).off(off).show(ui) {
+        if Tool::new("clip-mirror", Icon::Mirror, "Mirror it", "Gives the other side what the bones picked have here, or swaps the sides of the whole clip with none picked").key(Bound::Panel("Mirror what is picked, or the whole clip")).off(no_mirror(app, s)).show(ui) {
             act(app, &Act::Mirror {});
         }
         bar::strip_gap(ui);

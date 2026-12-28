@@ -1025,6 +1025,9 @@ impl App {
                 .map(|n| format!("{n} keys gone"))
             }
             Act::Mirror {} if bones.is_empty() => {
+                if self.anim_doc(id).map_err(|e| e.to_string())?.channels().next().is_none() {
+                    return Err("Nothing is keyed yet. Pick a bone, or key the body first".to_owned());
+                }
                 let done = self.anim_edit_clip(id, &[ClipEdit::Mirror {}], s.model.as_deref()).map_err(|e| e.to_string())?;
                 Ok(done.words.join(". "))
             }

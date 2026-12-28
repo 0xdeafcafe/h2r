@@ -1501,6 +1501,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_IK
         | m::POSE_LOOK
         | m::POSE_BROW
+        | m::POSE_CURL
+        | m::POSE_BLINK
         | m::POSE_ANIMATION_SAVE
         | m::POSE_MATCH
         | m::POSE_SELECT
@@ -3182,8 +3184,11 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e))
                 if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_TRIM | m::FILMS_CLIPS_DELETE)
                     && e.code == code::INVALID_PARAMS => {}
-            // The invented stickman has no brow bones (`pose_tests`).
+            // The invented stickman has no brows, eyelids or fingers
+            // (`pose_tests`, `app::pose_fingers`).
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
+            (None, Err(e)) if d.name == m::POSE_BLINK && e.message.contains("eyelid") => {}
+            (None, Err(e)) if d.name == m::POSE_CURL && e.code == code::REFUSED => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if matches!(d.name, m::PLAYTEST_RUN | m::PLAYTEST_WATCH) && e.code == code::REFUSED => {}

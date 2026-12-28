@@ -118,6 +118,12 @@ pub enum Edit {
         #[serde(default)]
         link: u8,
     },
+    /// The moment of the clip being left that a transition is tied to:
+    /// [`LINK_NONE`](super::LINK_NONE), or 1 to 4 for a change point.
+    Link {
+        at: Place,
+        link: u8,
+    },
     /// Everything a weapon type plays, under another name.
     CopySet {
         set: Set,
@@ -170,6 +176,7 @@ impl Edit {
             Self::AddState { overlay: true, .. } => "add an overlay",
             Self::AddState { .. } => "add a state",
             Self::AddTransition { .. } => "add a transition",
+            Self::Link { .. } => "tie a transition to a moment",
             Self::CopySet { .. } => "copy a weapon type's set",
             Self::Rename { .. } => "rename in the graph",
             Self::Remove { .. } => "remove from the graph",
@@ -638,6 +645,7 @@ fn one<H: Host + ?Sized>(host: &mut H, edit: &Edit) -> Result<String, String> {
             clip,
             link,
         } => add_transition(host, &g, set, from, to, clip.find(&g)?, *link),
+        Edit::Link { at, link } => tie(host, &g, at, *link),
         Edit::CopySet { set, to } => copy_set(host, &g, set, to),
         Edit::Rename { at, name } => rename(host, &g, at, name),
         Edit::Remove { at } => remove(host, &g, at),
@@ -824,6 +832,21 @@ fn add_transition<H: Host + ?Sized>(
         "{set} {from} to {to} plays {}",
         clip_words(g, clip)
     ))
+}
+
+fn tie<H: Host + ?Sized>(host: &mut H, g: &Graph, at: &Place, link: u8) -> Result<String, String> {
+    if usize::from(link) > super::CHANGE_POINTS.len() {
+        return Err(format!("no link {link}: 0 is any time, 1 to 4 a change point"));
+    }
+    let spot = at.find(g)?;
+    if spot.what != Spotted::Transition {
+        return Err(format!("{} is not a transition: give a state and to", at.words()));
+    }
+    host.set(&format!("{}.frame_event_link", spot.path()), Value::Int(link.into()))?;
+    Ok(match super::change_point(link) {
+        Some(event) => format!("{} waits for event {event}", at.words()),
+        None => format!("{} is taken at any time", at.words()),
+    })
 }
 
 fn copy_set<H: Host + ?Sized>(

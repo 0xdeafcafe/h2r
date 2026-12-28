@@ -72,14 +72,15 @@ the clips' own names on the disc's characters spell it.
 
 **Frame events** are numbers. Four have words: 0 the primary key, 1 the
 secondary key, 2 the left foot, 3 the right foot
-(`crates/games/h1-assets/src/models/jmad/player.rs`). The rest read as
-`event 10`.
+(`crates/games/h1-assets/src/models/jmad/player.rs`). 5 to 8 are change
+points A to D ([below](#ways-between-states)). The rest read as `event 10`.
 
 | Edit (`Edit`) | What it does |
 |---|---|
 | `play` | a state, an overlay, a transition or a damage part plays another clip |
 | `add_state` | a state or an overlay, with the mode, class and type it needs |
 | `add_transition` | from a state to another, through a clip |
+| `link` | the moment of the clip being left that a transition waits for ([below](#ways-between-states)) |
 | `copy_set` | a weapon type's whole set under another name |
 | `rename` | a mode, class, type, state or overlay; a state's transitions follow |
 | `remove` | any of these, with the transitions out of it and those that would arrive nowhere |
@@ -106,6 +107,23 @@ In Studio a list grows only with map growth on. The refusal says so.
 tab's player read the draft (`TagDoc::draft_space`), and read it again
 when an edit changes the graph (`TagDoc::draft_mark`). An unsaved edit
 plays there, and an undo takes it back.
+
+### Ways between states
+
+A transition plays its clip from the first frame when he goes from the one
+state to the other. Its `link` says when that clip may start:
+
+| `link` | The clip starts |
+|---|---|
+| 0 | at any frame of the clip being left |
+| 1 to 4 | where the clip being left has frame event 5 to 8 (change points A to D), or at most two frames before it |
+
+The game matches it in `1ccda0`, ported in
+`crates/engine/engine/src/sim_anim/manager/channel_blend.rs`. The tag has no
+place for a frame to arrive at, or for a foot to be on, and none for a
+condition: the game itself picks the state. `graph::change_point`,
+`graph::CHANGE_LEAD` and `Clip::change_frames` say where a way can be taken,
+and `Edit::Link` ties it.
 
 ## Clips
 
@@ -447,6 +465,3 @@ digit, and another language is read as if it were English.
 - What frame events from 4 up do. The disc's own use of them: 4 and 5 near
   the end of a step or a move, 9 at the start of a turn, 10 where a body
   falls.
-- What a transition's `link` does. The definitions
-  (`tag-defs-data/defs/jmad.txt`) call 0 no keyframe and 1 to 4 keyframe
-  types A to D; an edit keeps what it does not name.

@@ -211,6 +211,7 @@ fn graph(ui: &Ui, room: [f32; 2]) {
         },
         bends: &[],
         broken: false,
+        words: "",
     };
     let wires = [wire(1, 3, 0), wire(2, 3, 1), wire(3, 4, 0)];
     let mut view = View::default();

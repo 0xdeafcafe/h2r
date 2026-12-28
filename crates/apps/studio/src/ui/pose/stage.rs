@@ -22,7 +22,8 @@ impl PictureKey {
         let bones = app.bones_mark(c.graph);
         let (bench, weight) = (app.pose.bench, app.pose.mouth.weight.to_bits());
         let clip = if bench == pose::RigBench::Match { app.pose.matching.mark() } else { (0, 0) };
-        Self { doc: c.doc, object: c.object, revision, bones, bench, clip, weight }
+        let look = app.pose_looks().ok().map(|(_, on)| on);
+        Self { doc: c.doc, object: c.object, revision, bones, look, bench, clip, weight }
     }
 }
 
@@ -103,7 +104,7 @@ impl PoseUi {
         &mut self, app: &App, gpu: &mut Gpu<'_>, c: &pose::Character, model: &crate::app::anim::PoseModel, pose: u64, view: View, size: [u32; 2],
     ) -> Result<TextureId, [String; 2]> {
         // No document has this number.
-        let key = PictureKey { doc: u64::MAX, object: c.object, revision: pose, bones: app.bones_mark(c.graph), bench: pose::RigBench::Pose, clip: (0, 0), weight: 0 };
+        let key = PictureKey { doc: u64::MAX, object: c.object, revision: pose, bones: app.bones_mark(c.graph), look: None, bench: pose::RigBench::Pose, clip: (0, 0), weight: 0 };
         let (light, background) = app.stage_lit(Default::default(), app.model_view.backdrop.background());
         let drawn = Drawn { key, view, size, background, sky: 0, level: 0, light, lit: app.lit(), game: false };
         self.preview(app, gpu, model, &view.camera(model, size), drawn).map(|id| id.texture_id())

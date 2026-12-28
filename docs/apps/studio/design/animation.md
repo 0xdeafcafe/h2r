@@ -19,7 +19,7 @@ flowchart LR
 
 ## What plays when
 
-The **Clips** pane lists clips by use. **Doing**, **Holding**, and **Which** choose a mode, weapon class, and weapon type from the graph. Use **Graph** to see how states connect, **Table** to compare transitions, and **Clip** to edit the current clip.
+The **Clips** pane lists clips by use. **In a seat** has the seats of the level's vehicles by name, and **Behind cover** the corner and bunker stands. **Doing**, **Holding**, and **Which** choose a mode, weapon class, and weapon type from the graph. Use **Graph** to see how states connect, **Table** to compare transitions, and **Clip** to edit the current clip.
 
 | Part | Shows |
 |---|---|
@@ -30,6 +30,16 @@ The **Clips** pane lists clips by use. **Doing**, **Holding**, and **Which** cho
 | Preview and Properties | The selected local clip and the selected transition’s clip name and length |
 
 Click a state, connection, transition row or overlay to see its local clip. Double-click a state to open its clip for editing. A reference to a parent graph is marked **Inherited clip**.
+
+**Goes to** is the picked connection. **Starts** has when it is taken: the
+game itself picks the state, so **When** only says what he is told to do.
+**Waits for** ties it to a change point of the clip being left, A to D, which
+is one undo step and says on which frames the clip has it
+([what the tag holds](../../../tools/anim-edit/animation-documents.md#ways-between-states)).
+A clip gets a change point in its **Moments**. **Joins** has the frame it
+arrives at and the foot it is on, which are off: the tag has no place for
+either. Ways to run fold into one **Move** group, and nodes stay where they are
+dragged for as long as the graph is open.
 
 Drag from a state's free output dot to the destination's free input dot,
 then choose a **Clip** in **Goes through**. From the keyboard, select a
@@ -45,8 +55,9 @@ The character in the middle, his bones at the left, the kit's one
 [timeline](../component-kit.md#the-timeline) below. The bones, rings and tools
 are [Rig](rig.md)'s.
 
-**Preview settings** picks who wears the clip, the weapon in their right
-hand, the clip under an overlay, the light and its brightness. **Holding**
+The bar has who wears the clip, the weapon in his right hand and the light he
+stands in. What has no room is behind its arrow. **Preview settings** has the
+clip under an overlay and the light's brightness. **Holding**
 requires a character with a named hand marker. **Time** is the clock of what moves in the
 materials. The lamp and Run stay on the bar.
 
@@ -72,9 +83,10 @@ materials. The lamp and Run stay on the bar.
 | In **The clip** | Says |
 |---|---|
 | Plays | Whole body, on top of the rest, or in place of part of it |
-| Goes round | It repeats |
+| Goes round to | The frame it goes on from when it repeats. The game decides whether it does |
 | Moves him | No, forward, forward and turning, or up as well |
-| Used for | Each place it plays, as links |
+| Ends in | Off: the game picks what he does next, and a clip has no place to say it |
+| Used for | Each place it plays, as links. For a new clip, **Doing**, **Holding**, **Of the type** and **When**: picked from the names the graph has, or typed |
 
 A clip is 1 to 18,000 frames, 30 a second. **Check** finds sliding feet, a jump
 where it repeats, a joint past its limit and a moment outside the clip; a click

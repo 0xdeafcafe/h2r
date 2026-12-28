@@ -208,6 +208,9 @@ pub struct PoseStudio {
     pub(super) asks: Option<super::pose_ask::Ask>,
     /// Each character's pose document, by map and object.
     docs: HashMap<(Option<String>, TagId), u64>,
+    /// The look each character was put in, by its map and object
+    /// (`app::pose_worn`). One in the look of his own tag has none here.
+    pub(super) worn: HashMap<(Option<String>, TagId), String>,
     /// The drafts Save as animation made (`app::pose_clip`).
     pub(super) clips: super::pose_clip::PoseClips,
     /// The clips acted out (`app::mocap`).

@@ -12,6 +12,7 @@ mod angles;
 mod carry;
 mod check;
 mod clip;
+pub mod curl;
 mod fit;
 mod foot;
 mod gltf;

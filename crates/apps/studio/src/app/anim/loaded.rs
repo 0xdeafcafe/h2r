@@ -103,6 +103,8 @@ pub(super) struct Loaded {
     pub(super) clips: HashMap<usize, Result<AnimationClip, String>>,
     /// A Sound close-up omits removable headgear on this model only.
     pub(super) portrait: Option<TagId>,
+    /// The looks its models were read in.
+    pub(super) worn: crate::app::pose_worn::Worn,
     /// Frame zero of the referenced parent overlay in this skeleton's order.
     pub(super) inherited_talk: Option<Result<(Pose, AnimSummary), AnimError>>,
     /// The models that use the graph, each with the piece to pose.
@@ -349,6 +351,7 @@ pub(super) fn graph_in(space: &DraftSpace, key: GraphKey, graph_name: String, ad
         resources: HashMap::new(),
         clips: HashMap::new(),
         portrait: None,
+        worn: Default::default(),
         inherited_talk: None,
         models: Vec::new(),
         filed: Vec::new(),

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use anim_edit::graph::{EVENTS, Event, What};
+use anim_edit::graph::{CHANGE_POINTS, EVENTS, Event, What};
 use anim_edit::{AnimDoc, Body, Bone, ClipEdit, ClipKind, Node};
 use serde::Serialize;
 
@@ -81,7 +81,10 @@ pub(crate) fn event_words(event: i16) -> String {
         Some(&"primary_key") => "key moment 1".to_owned(),
         Some(&"secondary_key") => "key moment 2".to_owned(),
         Some(name) => name.replace('_', " "),
-        None => format!("moment {event}"),
+        None => match CHANGE_POINTS.iter().position(|point| *point == event) {
+            Some(n) => format!("change point {}", char::from(b'A' + n as u8)),
+            None => format!("moment {event}"),
+        },
     }
 }
 

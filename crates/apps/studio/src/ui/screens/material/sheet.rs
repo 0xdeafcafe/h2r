@@ -548,10 +548,10 @@ impl Sheet {
         let wires: Vec<Wire<'_>> = graph
             .wires
             .iter()
-            .filter_map(|w| Some(Wire { from: row_of(&graph, &w.from, true)?, to: row_of(&graph, &w.to, false)?, bends: &w.bends, broken: false }))
+            .filter_map(|w| Some(Wire { from: row_of(&graph, &w.from, true)?, to: row_of(&graph, &w.to, false)?, bends: &w.bends, broken: false, words: "" }))
             .collect();
         let framed: Vec<Vec<u32>> = graph.groups.iter().map(|g| g.nodes.iter().map(|n| n.0).collect()).collect();
-        let groups: Vec<Group<'_>> = graph.groups.iter().zip(&framed).map(|(g, nodes)| Group { name: &g.name, nodes }).collect();
+        let groups: Vec<Group<'_>> = graph.groups.iter().zip(&framed).map(|(g, nodes)| Group { name: &g.name, note: "", nodes }).collect();
         let joins = |from: End, to: End| match (end_of(&graph, from), end_of(&graph, to)) {
             (Some(from), Some(to)) => graph.cannot_join(&from, &to).map_or(Ok(()), Err),
             _ => Err("That dot is gone".to_owned()),

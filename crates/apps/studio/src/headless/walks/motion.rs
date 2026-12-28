@@ -11,7 +11,7 @@ use tags::anim_keys::Kind;
 
 use super::{Button, Run, Step, Walk, picture::Rect, walk, world::point};
 use crate::app::{
-    App, Doc, films, lips,
+    App, Doc, films, lips, pose::Space,
     shell::{LinkPage, Page},
 };
 use ::workspace::cinematic::{Cinematic, Player};
@@ -41,6 +41,15 @@ fn open_small(run: &mut Run) -> Result<Walk<'_>> {
 fn type_in(w: &mut Walk<'_>, field: &str, words: &str) -> Result<()> {
     w.click(field)?;
     w.input(Step::Type(words.into()))
+}
+
+/// Click a field of the toolbar, from behind the arrow when the bar has no
+/// room for it.
+fn on_bar(w: &mut Walk<'_>, field: &str, more: &str) -> Result<()> {
+    if w.h.scene.find(field).is_err() {
+        w.click(more)?;
+    }
+    w.click(field)
 }
 
 fn open_tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
@@ -270,6 +279,22 @@ fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
             ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the chosen clip did not join the states");
             let after = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
             ensure!(before.clips == after.clips, "assigning a route edited a clip");
+            // The way just made is the one shown: what it waits for is one edit.
+            let link = |w: &Walk<'_>| -> Result<Option<u8>> {
+                let graph = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+                let (_, kind) = graph.set(&pair.set).context("the edited animation set is missing")?;
+                Ok(kind.transitions.iter().filter(|row| row.state == pair.states[0]).flat_map(|row| &row.to)
+                    .find(|way| way.mode == pair.set.mode && way.state == pair.states[1]).map(|way| way.link))
+            };
+            w.until("what the way waits for", |w| w.h.scene.find("###clip-route-waits").is_ok())?;
+            w.click("###clip-route-waits")?;
+            w.click("###clip-route-waits-2")?;
+            ensure!(link(w)? == Some(2), "Waits for did not tie the way to change point B");
+            w.shortcut(Key::Z, false)?;
+            ensure!(link(w)? == Some(0), "Undo did not let the way go at any time");
+            for off in ["###clip-graph-joins-at-field", "###clip-graph-joins-on-field"] {
+                w.h.scene.find(off)?;
+            }
             w.shortcut(Key::Z, false)?;
             ensure!(w.app.anim_graph(tag).map_err(anyhow::Error::msg)? == before, "Undo did not take back the whole route");
             w.shortcut(Key::Z, true)?;
@@ -285,6 +310,103 @@ fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
             let tag = open_tag(w, *b"jmad", &pair.tag)?;
             ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the transition did not reopen");
             Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn animation_folds_seats_cover_and_the_ways_he_runs() -> Result<()> {
+    walk("motion-groups", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("seats-and-cover", |w| {
+            w.until("Delta Approach tags", |w| w.app.session.map_name() == Some(LIPS_MAP) && !w.app.shown_tags().tags().is_empty())?;
+            let vehicles = w.app.shown_tags().tags().iter().filter(|tag| tag.group == FourCC(*b"vehi")).map(|tag| tag.id);
+            let seats = crate::app::props::seat_roles(w.app.shown_tags(), vehicles, "label");
+            let graphs: Vec<_> = w.app.shown_tags().tags().iter()
+                .filter(|tag| tag.group == FourCC(*b"jmad") && tag.name.starts_with(r"objects\characters\"))
+                .map(|tag| (tag.id, tag.name.clone())).collect();
+            // One who both rides and takes cover, and runs more ways than one.
+            let (name, first) = graphs.into_iter().find_map(|(id, name)| {
+                let graph = w.app.anim_graph(id).ok()?;
+                let runs = graph.modes.first()?.classes.first()?.types.first()?.actions.iter().filter(|a| a.name.starts_with("move_")).count();
+                let modes: std::collections::BTreeSet<&str> = graph.clips.iter().filter_map(|clip| clip.name.split_once(':')).map(|(mode, _)| mode).collect();
+                let seat = modes.iter().find(|mode| seats.contains_key(**mode))?;
+                let cover = modes.iter().find(|mode| !seats.contains_key(**mode) && (mode.starts_with("corner_") || mode.starts_with("bunker_")))?;
+                (runs > 1).then(|| (name, [seat.to_string(), cover.to_string()]))
+            }).context("no character of the level rides, takes cover and runs")?;
+            open_tag(w, *b"jmad", &name)?;
+            w.until("animation ready", |w| w.app.clip_graph_read().is_some() && w.h.scene.find("###clip-display-1").is_ok())?;
+            let before = w.app.clip_graph_read().context("no graph shown")?;
+            let pane = "pane-clip-clips";
+            for (key, mode) in ["in-a-seat", "behind-cover"].into_iter().zip(first) {
+                let (row, mode) = (format!("{pane}>###clips-{key}"), format!("{pane}>###clips-mode-{mode}"));
+                // Only the rows in sight are drawn: down the list to the
+                // group's first mode, which its own row is just above.
+                for _ in 0..400 {
+                    if w.h.scene.find(&mode).is_ok() { break }
+                    w.h.aim(&format!("win:{pane}"))?;
+                    w.input(Step::Wheel(-3.0))?;
+                    w.input(Step::Wait(1))?;
+                }
+                w.h.scene.find(&mode).context(key)?;
+                w.click(&row)?;
+                ensure!(w.h.scene.find(&mode).is_err(), "folding {key} left its modes listed");
+                w.click(&row)?;
+                ensure!(w.h.scene.find(&mode).is_ok(), "opening {key} did not list its modes again");
+            }
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "folding a group edited the graph");
+            Ok(())
+        });
+        w.step("ways-he-runs", |w| {
+            let before = w.app.clip_graph_read().context("no graph shown")?;
+            w.click("###clip-display-1")?;
+            let (group, folded) = ("###clip-graph-group-0", format!("###clip-graph-node-{}", u32::MAX));
+            w.until("the ways he runs, together", |w| w.h.scene.find(group).is_ok())?;
+            w.input(Step::Click(group.into(), Button::Double))?;
+            w.until("one node for the ways he runs", |w| w.h.scene.find(&folded).is_ok() && w.h.scene.find(group).is_err())?;
+            w.input(Step::Click(folded.clone(), Button::Double))?;
+            w.until("the ways he runs, apart", |w| w.h.scene.find(group).is_ok() && w.h.scene.find(&folded).is_err())?;
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "folding the ways he runs edited the graph");
+            w.words("", "%");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn pose_shuts_both_eyes_and_raises_both_brows() -> Result<()> {
+    walk("motion-pose-face", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("blink-and-brows", |w| {
+            pose_page(w)?;
+            // Master Chief has no face: the first of the level who can blink.
+            let rows = w.app.pose_characters().map_err(anyhow::Error::msg)?;
+            let blinks = rows.iter().any(|row| w.app.pose_open(row.object).is_ok()
+                && matches!(w.app.pose_blink(), Ok(Some(_))) && w.app.pose_brows().is_ok_and(|brows| brows.len() > 1));
+            ensure!(blinks, "nobody on the level has eyelids and brows");
+            let (pane, lids, brow) = ("pane-rig-properties", "##rig-blinks-field", "##rig-brow-brows");
+            w.until("his eyelids", |w| w.h.scene.find(&format!("{pane}>{lids}")).is_ok())?;
+            let shut = |w: &Walk<'_>| Ok::<_, anyhow::Error>(w.app.pose_blink().map_err(anyhow::Error::msg)?.unwrap_or_default());
+            let open = shut(w)?;
+            w.reveal(pane, lids)?;
+            w.click(&at(w, lids, 0.8, 0.5)?)?;
+            ensure!(shut(w)? > 0.5, "Blinks did not shut his eyes");
+            w.shortcut(Key::Z, false)?;
+            ensure!((shut(w)? - open).abs() < 1e-3, "Undo left his eyes shut");
+            w.reveal(pane, brow)?;
+            w.click(&at(w, brow, 0.9, 0.5)?)?;
+            let brows = w.app.pose_brows().map_err(anyhow::Error::msg)?;
+            ensure!(brows.iter().all(|(_, raised)| *raised > 0.3), "Brows did not raise every end of both brows");
+            w.shortcut(Key::Z, false)?;
+            let brows = w.app.pose_brows().map_err(anyhow::Error::msg)?;
+            ensure!(brows.iter().all(|(_, raised)| raised.abs() < 1e-3), "Undo left the brows up");
+            rest_pointer(w)
         });
         Ok(())
     })
@@ -310,6 +432,22 @@ fn clip_playback_choice_undoes_and_reopens() -> Result<()> {
             ensure!(playback(w) == Some("base"), "Undo did not put Whole body back");
             w.shortcut(Key::Z, true)?;
             ensure!(playback(w) == Some("overlay"), "Redo did not restore On top of the rest");
+            Ok(())
+        });
+        w.step("names-in-use", |w| {
+            let doc = clip_doc(w)?;
+            let names = w.app.clip_graph_read().context("no graph")?.names(true);
+            for (field, all) in [("###clip-doing-field-names", &names.modes), ("###clip-with-field-names", &names.classes)] {
+                let (n, named) = all.iter().enumerate().find(|(_, name)| *name != "any").context("the graph has no names to pick")?;
+                w.reveal("##clip-side", field)?;
+                w.click(field)?;
+                w.click(&format!("{field}-{n}"))?;
+                let place = w.app.clip_placement(doc);
+                ensure!([&place.mode, &place.class].contains(&named), "{named:?} was picked and is not where the clip plays");
+                w.shortcut(Key::Z, false)?;
+            }
+            let place = w.app.clip_placement(doc);
+            ensure!([place.mode.as_str(), place.class.as_str()] == ["any"; 2], "Undo left {place:?}");
             Ok(())
         });
         w.step("save-playback", |w| {
@@ -355,14 +493,29 @@ fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
             w.app.clip_hand_marker().map_err(anyhow::Error::msg)?;
             Ok(())
         });
+        w.step("who-and-light", |w| {
+            // Who wears it: another where the level has one, then him again.
+            let users = w.app.clip_info().context("no clips")?.users.len();
+            let was = w.app.anim.bench.model;
+            if let Some(other) = (0..users).find(|&n| n != was) {
+                for to in [other, was] {
+                    on_bar(w, "###clip-on", "###clip-more")?;
+                    w.click(&format!("###clip-on-{to}"))?;
+                    ensure!(w.app.anim.bench.model == to, "On did not change who wears the clip");
+                }
+            }
+            on_bar(w, "###clip-lit-from", "###clip-more")?;
+            w.click("###clip-lit-from-0")?;
+            ensure!(w.app.preview_light.picked.is_some(), "Lit from did not pick a light");
+            Ok(())
+        });
         w.step("hold-weapon", |w| {
             let doc = clip_doc(w)?;
             let revision = w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.revision();
             let rifle = w.app.shown_tags().tags().iter()
                 .find(|t| t.group.0 == *b"weap" && t.name == RIFLE)
                 .context("the level has no battle rifle")?.id;
-            w.click("##clip-settings")?;
-            w.click("###clip-holding")?;
+            on_bar(w, "###clip-holding", "###clip-more")?;
             w.input(Step::Type(RIFLE.to_owned()))?;
             w.key(Key::Enter)?;
             ensure!(w.app.anim.bench.weapon == Some(rifle), "the preview did not pick the rifle");
@@ -370,10 +523,7 @@ fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
             Ok(())
         });
         w.step("put-weapon-down", |w| {
-            if w.h.scene.find("###clip-holding").is_err() {
-                w.click("##clip-settings")?;
-            }
-            w.click("###clip-holding")?;
+            on_bar(w, "###clip-holding", "###clip-more")?;
             w.input(Step::Type("None".to_owned()))?;
             w.click("###clip-holding-0")?;
             ensure!(w.app.anim.bench.weapon.is_none(), "None left the weapon in his hand");
@@ -664,6 +814,70 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             ensure!(w.app.pose_serial() == change, "filtering edited the pose");
             Ok(())
         });
+        w.step("bones-over-him", |w| {
+            const WORDS: &str = "H hides the bones";
+            let [left, _, right, _] = bounds(w, POSE_PICTURE)?;
+            if right - left >= crate::ui::kit::tokens::size::DIALOG_WIDTH {
+                w.words("", WORDS);
+            }
+            w.click("pane-rig-bones>###bones-show")?;
+            ensure!(w.app.pose.bones_hidden && !crate::probe::says("", WORDS), "the picture offers to hide bones that are hidden");
+            w.click("pane-rig-bones>###bones-show")?;
+            ensure!(!w.app.pose.bones_hidden, "the bones did not come back");
+            Ok(())
+        });
+        w.step("hands-and-bend", |w| {
+            let pane = "pane-rig-properties";
+            let arm = bone()?;
+            let turned = local(&w.app, arm)?;
+            // The handles turn about the scene, then about the bone again.
+            for (n, space) in [(1, Space::World), (0, Space::Local)] {
+                on_bar(w, "###rig-about", "###rig-more")?;
+                w.click(&format!("###rig-about-{n}"))?;
+                ensure!(w.app.pose.space == space, "Turn about did not change the handles");
+            }
+            // The elbow, by its angle: one step, and Undo puts it back.
+            w.reveal(pane, "##rig-bends-field")?;
+            drag_number(w, &format!("{pane}>##rig-bends-field"), -20.0)?;
+            ensure!(local(&w.app, arm)? != turned, "Bends to did not bend the elbow");
+            w.shortcut(Key::Z, false)?;
+            ensure!(local(&w.app, arm)? == turned, "Undo left the elbow bent");
+            // A hand closes as one.
+            for (field, left) in [("##rig-curl-left-field", true), ("##rig-curl-right-field", false)] {
+                w.reveal(pane, field)?;
+                drag_number(w, &format!("{pane}>{field}"), 30.0)?;
+                let curled = w.app.pose_curl(left).map_err(anyhow::Error::msg)?;
+                ensure!(curled > 0.05, "{field} closed the hand by {curled} only");
+                let other = w.app.pose_curl(!left).map_err(anyhow::Error::msg)?;
+                ensure!(other.abs() < 0.01, "{field} closed the other hand too");
+                w.shortcut(Key::Z, false)?;
+                ensure!(w.app.pose_fingers_rest(), "Undo left the fingers curled");
+            }
+            // The fingers of the game's own clips.
+            let mut waited = 0;
+            while !w.app.pose_grips().is_ok_and(|grips| !grips.is_empty()) {
+                ensure!(waited < 1200, "his clips show no grip: {:?}", w.app.pose_grips().err());
+                w.input(Step::Wait(2))?;
+                waited += 1;
+            }
+            w.reveal(pane, "###rig-grips-field")?;
+            w.click(&format!("{pane}>###rig-grips-field"))?;
+            w.click("###rig-grips-field-1")?;
+            w.until("the grip read", |w| !w.app.pose_fingers_rest())?;
+            ensure!(local(&w.app, arm)? == turned, "a grip moved the arm");
+            w.click(&format!("{pane}>###rig-grips-field"))?;
+            w.click("###rig-grips-field-0")?;
+            ensure!(w.app.pose_fingers_rest(), "None left the fingers in the grip");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.pose_fingers_rest(), "Undo left the fingers in the grip");
+            // A size is not a pose's to keep: the row says so and does nothing.
+            let step = w.app.pose_serial();
+            w.reveal(pane, "###rig-size-field")?;
+            w.click(&format!("{pane}>###rig-size-field"))?;
+            ensure!(w.app.pose_serial() == step, "Size changed the pose");
+            rest_pointer(w)
+        });
         w.step("properties-light", |w| {
             let pane = "pane-rig-properties";
             let cold = "###pose-light-cold";
@@ -683,6 +897,38 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             w.click(&format!("###rig-lit-by-{noon}"))?;
             ensure!(w.app.pose.light.name() == "Noon", "the toolbar did not change the stage light");
             Ok(())
+        });
+        w.step("look", |w| {
+            let (looks, on) = w.app.pose_looks().map_err(anyhow::Error::msg)?;
+            let step = w.app.pose_serial();
+            // A model with the one look says so, and its field is off.
+            let Some(other) = (0..looks.names.len()).find(|&n| n != on) else { return Ok(()) };
+            for to in [other, on] {
+                w.click("tools-rig>###rig-wears")?;
+                w.click(&format!("###rig-wears-{to}"))?;
+                ensure!(w.app.pose_looks().is_ok_and(|(_, on)| on == to), "Look did not put him in {}", looks.names[to]);
+                w.until("him in the look", |w| w.h.scene.find(POSE_PICTURE).is_ok())?;
+            }
+            ensure!(w.app.pose_serial() == step, "a look edited the pose");
+            Ok(())
+        });
+        w.step("beside-the-tag", |w| {
+            for (tab, pane) in [(0, "pane-rig-changes"), (1, "pane-rig-used-by"), (3, "pane-rig-history")] {
+                w.click(&format!("###rig-below-{tab}"))?;
+                ensure!(w.h.scene.windows.iter().any(|win| win.name.contains(pane)), "{pane} is not under Properties");
+            }
+            // The other two benches keep the light on the bar, and Match has
+            // its file and clip there.
+            w.click("tools-rig>###rig-bench-2")?;
+            for field in ["###rig-match-file", "###rig-match-clip"] {
+                if w.h.scene.find(field).is_err() {
+                    w.click("###rig-more")?;
+                }
+                w.h.scene.find(field)?;
+            }
+            w.key(Key::Escape)?;
+            w.h.scene.find("tools-rig>###rig-lit-by")?;
+            w.click("tools-rig>###rig-bench-0")
         });
         w.step("save-pose", |w| {
             w.click("##bar-save")?;

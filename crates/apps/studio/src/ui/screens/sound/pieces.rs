@@ -280,7 +280,7 @@ impl Arrangement {
                 let from = End { node: edge[0] as u32, row: 0, gives: true };
                 let to = End { node: edge[1] as u32, row: 0, gives: false };
                 if !wires.iter().any(|w: &Wire<'_>| w.from == from && w.to == to) {
-                    wires.push(Wire { from, to, bends: &[], broken: false });
+                    wires.push(Wire { from, to, bends: &[], broken: false, words: "" });
                 }
             }
         }
