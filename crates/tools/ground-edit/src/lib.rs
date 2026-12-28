@@ -82,6 +82,7 @@ pub use erode::Erode;
 pub use join::{Join, Strip};
 pub use look::{Dress, Kind, Look, Offer};
 pub use materials::{Biome, Source};
+pub use surface_materials::lay;
 pub use surface_materials::sources as materials;
 pub use mesh_edit::Falloff;
 pub use op::Op;

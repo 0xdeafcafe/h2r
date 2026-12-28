@@ -5,6 +5,7 @@
 //!
 //! Times are whole frames at the project's rate, from its start.
 mod change;
+mod editing;
 mod history;
 mod ops;
 mod snap;
@@ -21,6 +22,7 @@ use crate::pool::Pool;
 use crate::target::Target;
 
 pub use change::{Change, On};
+pub use editing::{QuietScan, zero_crossing};
 pub use history::History;
 pub use ops::{Clipboard, Edge, Ripple, Selection};
 pub use snap::{Grid, Snap};
@@ -166,6 +168,7 @@ impl Clip {
                 Fade::default()
             },
             volume: self.volume.part(a, b),
+            effects: editing::part_effects(&self.effects, self.len, a, b),
             ..self.clone()
         }
     }
@@ -185,6 +188,9 @@ impl Clip {
                 self.from, self.len, self.source, source.frames
             ));
         }
+        self.at
+            .checked_add(self.frames())
+            .ok_or("The clip goes past the end of the timeline")?;
         level(self.gain_db, self.pan)?;
         self.volume.check()?;
         self.effects.check()
@@ -261,6 +267,9 @@ pub struct Project {
     /// ([`crate::mixdown::LoopMix::cut`]).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub seam_ms: f64,
+    /// Named settings saved with this project.
+    #[serde(default, skip_serializing_if = "crate::fx::presets::Named::is_empty")]
+    pub presets: crate::fx::presets::Named,
     /// The whole mix's, after every track: effects, then gain and line.
     #[serde(default, skip_serializing_if = "Chain::is_empty")]
     pub effects: Chain,
@@ -289,6 +298,7 @@ impl Project {
             marks: Vec::new(),
             loop_points: None,
             seam_ms: 0.0,
+            presets: Default::default(),
             effects: Chain::default(),
             gain_db: 0.0,
             volume: Envelope::default(),
@@ -301,7 +311,15 @@ impl Project {
     /// It with nothing of what its samples do not go by: its loop, its marks
     /// and where it goes. Two that are the same are heard the same.
     pub fn as_heard(&self) -> Self {
-        Project { marks: Vec::new(), loop_points: None, seam_ms: 0.0, target: None, taken: None, ..self.clone() }
+        Project {
+            marks: Vec::new(),
+            loop_points: None,
+            seam_ms: 0.0,
+            presets: Default::default(),
+            target: None,
+            taken: None,
+            ..self.clone()
+        }
     }
 
     /// A package sound opened as one clip on one track, at its own rate and
@@ -386,6 +404,7 @@ impl Project {
         level(self.gain_db, 0.0)?;
         self.volume.check()?;
         self.effects.check().map_err(|e| format!("the mix: {e}"))?;
+        self.presets.check()?;
         self.target.as_ref().map_or(Ok(()), Target::check)?;
         for range in self.noise_samples() {
             let frames = self.sources.get(&range.source).map(|s| s.frames);

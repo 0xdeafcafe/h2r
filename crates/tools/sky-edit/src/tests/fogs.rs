@@ -294,3 +294,19 @@ fn colours_by_height_are_read_evenly() {
     assert_eq!((lo, hi, read[0], read[2]), (2.0, 10.0, keys[0].1, keys[1].1));
     assert!((read[1][0] - 0.5).abs() < 1e-3);
 }
+
+#[test]
+fn fog_gives_back_as_much_of_the_light_as_it_takes() {
+    let sky = [0.2, 0.3, 0.4];
+    let half = Fog { takes: keyed(&[(6.0, 0.5), (18.0, 1.0)]), ..Fog::everywhere("air", 10.0, 100.0, 0.5) };
+    assert_eq!(half.ramps_at(6.0, sky).near.unwrap().colour, [0.1, 0.15, 0.2]);
+    assert_eq!(half.ramps_at(18.0, sky).near.unwrap().colour, sky);
+    // A panel changes the colour one sees.
+    let near = Ramp { colour: [0.25; 3], ..half.ramps_at(6.0, sky).near.unwrap() };
+    let to = Ramps { near: Some(near), beyond: None };
+    let next = half.with_ramps(6.0, sky, &to).unwrap();
+    assert_eq!((next.ramps_at(6.0, sky), &next.takes), (to, &half.takes));
+    assert_eq!(next.colour, Tint::Own([0.5; 3].into()));
+    let plain = serde_json::to_string(&Fog::everywhere("air", 10.0, 100.0, 0.5)).unwrap();
+    assert!(!plain.contains("takes"), "what takes all of it is written as before: {plain}");
+}

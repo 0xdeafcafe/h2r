@@ -3,6 +3,7 @@
 //! the same however the work was cut up.
 use audio::meter::{Meter, SILENCE_DB};
 
+use super::long::Stretch;
 use super::run::{Stream, settled, tail};
 use super::stretch::{Pitching, Speeding};
 use super::{Chain, Effect};
@@ -51,6 +52,7 @@ enum Stage {
     },
     Speed(Box<Speeding>),
     Pitch(Box<Pitching>),
+    Stretch(Box<Stretch>),
 }
 
 #[derive(Clone, Copy)]
@@ -121,6 +123,30 @@ impl Whole {
             Effect::Pitch { semitones } => {
                 let buf = std::mem::take(&mut self.buf);
                 Stage::Pitch(Box::new(Pitching::new(buf, *semitones, self.rate)))
+            }
+            Effect::Paulstretch {
+                ratio,
+                window_ms,
+                seed,
+            } => {
+                let buf = std::mem::take(&mut self.buf);
+                Stage::Stretch(Box::new(Stretch::paul(
+                    buf, *ratio, *window_ms, *seed, self.rate,
+                )?))
+            }
+            Effect::SlidingStretch {
+                start_speed,
+                end_speed,
+                start_semitones,
+                end_semitones,
+            } => {
+                let buf = std::mem::take(&mut self.buf);
+                Stage::Stretch(Box::new(Stretch::slide(
+                    buf,
+                    [*start_speed, *end_speed],
+                    [*start_semitones, *end_semitones],
+                    self.rate,
+                )?))
             }
             _ => Stage::Play {
                 stream: Stream::new(std::slice::from_ref(effect), self.rate, &self.pool)?,
@@ -250,6 +276,14 @@ impl Whole {
                     Stage::Next
                 } else {
                     Stage::Speed(speeding)
+                }
+            }
+            Stage::Stretch(mut stretch) => {
+                if stretch.step() {
+                    self.buf = stretch.finish();
+                    Stage::Next
+                } else {
+                    Stage::Stretch(stretch)
                 }
             }
             Stage::Pitch(mut pitching) => {

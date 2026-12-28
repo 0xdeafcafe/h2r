@@ -8,7 +8,7 @@ use ground_edit::materials::{Biome, source};
 use super::paint::texture;
 use crate::app::terrain::coat::material_words;
 use crate::ui::kit::card::{Card, SMALL};
-use crate::ui::kit::field::{self, Combo};
+use crate::ui::kit::field::{self, Combo, TagField, TagHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
@@ -52,47 +52,59 @@ impl Materials {
     /// Draws `field`, whose list is `offers`; `on` is the one in effect.
     /// The place of the one picked. Return picks the first.
     pub(super) fn pick(&mut self, cx: &mut Cx<'_, '_>, id: &str, field: &Combo<'_>, offers: &[String], on: Option<&str>) -> Option<usize> {
+        let mut picked = None;
+        field.list(cx.ui, || picked = self.rows(cx, id, offers, on));
+        picked
+    }
+
+    /// [`Self::pick`] from a tag's field, which can open the tag and leave
+    /// it out as well.
+    pub(super) fn browse(&mut self, cx: &mut Cx<'_, '_>, field: &TagField<'_>, name: &str, offers: &[String], on: &str) -> (Option<TagHit>, Option<usize>) {
+        let mut picked = None;
+        let hit = field.list_named(cx.ui, name, || picked = self.rows(cx, field.id, offers, Some(on)));
+        (hit, picked)
+    }
+
+    fn rows(&mut self, cx: &mut Cx<'_, '_>, id: &str, offers: &[String], on: Option<&str>) -> Option<usize> {
         let ui = cx.ui;
         let mut picked = None;
-        field.list(ui, || {
-            let opening = ui.is_window_appearing();
-            if opening {
-                self.find.clear();
-                ui.set_keyboard_focus_here();
+        let opening = ui.is_window_appearing();
+        if opening {
+            self.find.clear();
+            ui.set_keyboard_focus_here();
+        }
+        let tip = Tip::new("Find a material", "By its name, its kind, or the country or level it is from");
+        field::search(ui, &format!("{id}-find"), tip, "Find a material", &mut self.find, LIST[0]);
+        let found = groups(offers, &self.find);
+        if !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
+            picked = found.first().map(|(_, of)| of[0]);
+        }
+        Area::here(ui, LIST).scroll(ui, &format!("##{id}-found"), |column| {
+            if found.is_empty() {
+                column.put(|_| menu::group(ui, "No material by that name"));
             }
-            let tip = Tip::new("Find a material", "By its name, its kind, or the country or level it is from");
-            field::search(ui, &format!("{id}-find"), tip, "Find a material", &mut self.find, LIST[0]);
-            let found = groups(offers, &self.find);
-            if !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
-                picked = found.first().map(|(_, of)| of[0]);
-            }
-            Area::here(ui, LIST).scroll(ui, &format!("##{id}-found"), |column| {
-                if found.is_empty() {
-                    column.put(|_| menu::group(ui, "No material by that name"));
-                }
-                for (title, of) in &found {
-                    column.put(|_| menu::group(ui, title));
-                    column.inset(Pad { top: 0.0, ..Pad::all(GAP) }, |group| {
-                        group.put(|width| layout::flow(ui, width, [GAP; 2], &vec![SMALL; of.len()], |at, tile| {
-                            let n = of[at];
-                            let name = &offers[n];
-                            // Only what is on screen is drawn off the disc.
-                            let picture = if ui.is_rect_visible(tile.size()) { cx.app.material_picture(name) } else { None };
-                            let picture = texture(cx, name, picture);
-                            let (words, kind) = (material_words(name), kind(name));
-                            let tip = Tip::new(&words, "Makes the layer of this").note(name);
-                            let card = Card { id: name, tip, note: &kind, picture, icon: Icon::Material, selected: on == Some(name.as_str()), off: None };
-                            if card.small(ui, tile.width(), "").clicked {
-                                picked = Some(n);
-                            }
-                        }));
-                    });
-                }
-            });
-            if picked.is_some() {
-                ui.close_current_popup();
+            for (title, of) in &found {
+                column.put(|_| menu::group(ui, title));
+                column.inset(Pad { top: 0.0, ..Pad::all(GAP) }, |group| {
+                    group.put(|width| layout::flow(ui, width, [GAP; 2], &vec![SMALL; of.len()], |at, tile| {
+                        let n = of[at];
+                        let name = &offers[n];
+                        // Only what is on screen is drawn off the disc.
+                        let picture = if ui.is_rect_visible(tile.size()) { cx.app.material_picture(name) } else { None };
+                        let picture = texture(cx, name, picture);
+                        let (words, kind) = (material_words(name), kind(name));
+                        let tip = Tip::new(&words, "Makes the layer of this").note(name);
+                        let card = Card { id: name, tip, note: &kind, picture, icon: Icon::Material, selected: on == Some(name.as_str()), off: None };
+                        if card.small(ui, tile.width(), "").clicked {
+                            picked = Some(n);
+                        }
+                    }));
+                });
             }
         });
+        if picked.is_some() {
+            ui.close_current_popup();
+        }
         picked
     }
 }

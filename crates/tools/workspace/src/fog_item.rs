@@ -226,7 +226,7 @@ fn fill(cx: &mut Cx<'_>, scenario: &Block, air: &LevelAir) -> Result<(), Failure
     for (id, mut sky) in skies {
         cx.touch(id)?;
         cx.keep_base(id, &sky);
-        for (at, fog) in SKY_FOGS.into_iter().zip([&air.near, &air.beyond]) {
+        for (at, fog) in SKY_FOGS.into_iter().zip(&air.lit()) {
             let bytes = fog.as_ref().map(sky_fog).unwrap_or_default();
             put_array(&mut sky, at, bytes.len() / SKY_FOG, bytes, Vec::new());
         }

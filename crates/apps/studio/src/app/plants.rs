@@ -19,6 +19,8 @@ use crate::viewport::brush::nearest;
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::scatter::{Point, Region, reroll};
 
+pub(crate) mod layer;
+
 /// How far from the pointer the laid plants are marked, world units, and the
 /// most marks at once.
 const MARKED: f32 = 24.0;

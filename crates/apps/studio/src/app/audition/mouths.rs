@@ -217,6 +217,13 @@ impl App {
     /// pass over the map's headers (20 bytes each), nothing decoded. A
     /// header that does not read is left out.
     pub fn sound_tags(&self) -> Result<Vec<SoundTag>, SoundError> {
+        Ok(self.sound_headers()?.into_iter().map(|(id, name, header)| SoundTag {
+            id, name, class: header.class, ms: header.max_play_time,
+        }).collect())
+    }
+
+    /// The disc headers only. No raw resources or samples are loaded.
+    pub(in crate::app) fn sound_headers(&self) -> Result<Vec<(TagId, String, tags::sound::SoundHeader)>, SoundError> {
         let mut map = self.open_shown_map()?;
         let ids: Vec<(TagId, String)> = map
             .tags()
@@ -228,12 +235,7 @@ impl App {
             .into_iter()
             .filter_map(|(id, name)| {
                 let h = tags::sound::read_header(&mut map, id).ok()?;
-                Some(SoundTag {
-                    id,
-                    name,
-                    class: h.class,
-                    ms: h.max_play_time,
-                })
+                Some((id, name, h))
             })
             .collect())
     }

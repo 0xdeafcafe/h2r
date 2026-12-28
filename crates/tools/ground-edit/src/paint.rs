@@ -15,6 +15,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use surface_materials::Kind;
+use surface_materials::lay::{self, Lay, MOST_TIMES};
+
 use crate::area::Area;
 use crate::rules::{MAX_RULES, Rule};
 use crate::sheet::{Draft, Ground};
@@ -49,11 +52,35 @@ pub struct Material {
     /// Its rules and hand paint are kept.
     #[serde(default = "yes")]
     pub shown: bool,
+    /// How often its picture repeats along a square of ground
+    /// ([`surface_materials::ground::TILE`]). `None` is as it comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub times: Option<u8>,
+    /// Quarter turns of its picture, 0 to 3.
+    #[serde(default, skip_serializing_if = "no_turn")]
+    pub turns: u8,
+    /// What it sounds like underfoot in a built map. `None` is what it is a
+    /// picture of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sounds: Option<Kind>,
+}
+
+fn no_turn(turns: &u8) -> bool {
+    *turns == 0
 }
 
 impl Material {
     pub fn new(name: impl Into<String>) -> Material {
-        Material { name: name.into(), shown: true }
+        Material { name: name.into(), shown: true, times: None, turns: 0, sounds: None }
+    }
+
+    /// Its name for what draws it, which says how its picture lies.
+    pub fn drawn(&self) -> String {
+        // The plain material is drawn with no picture.
+        if self.name == "dev" {
+            return self.name.clone();
+        }
+        lay::write(&self.name, Lay { times: self.times, turns: self.turns })
     }
 }
 
@@ -92,8 +119,14 @@ impl Paint {
             return Err(bad("materials", format!("{n}; the game's ground holds 1 to {MAX_MATERIALS}")));
         }
         for (k, m) in self.materials.iter().enumerate() {
-            if m.name.is_empty() || m.name.len() > MAX_NAME {
+            if m.name.is_empty() || m.drawn().len() > MAX_NAME {
                 return Err(bad("materials", format!("a name takes 1 to {MAX_NAME} characters")));
+            }
+            if m.times.is_some_and(|n| !(1..=MOST_TIMES).contains(&n)) {
+                return Err(bad("texture size", format!("it repeats 1 to {MOST_TIMES} times in a square of ground")));
+            }
+            if m.turns > 3 {
+                return Err(bad("texture turn", "it takes 0 to 3 quarter turns"));
             }
             if self.find(&m.name) != Some(k) {
                 return Err(bad("materials", format!("\"{}\" is there twice", m.name)));
@@ -281,6 +314,24 @@ impl Ground {
         let (_, [c, r]) = self.cell_and_part(at.map(f64::from))?;
         let w = self.weights(c, r);
         Some((1..MAX_MATERIALS).fold(0, |best, k| if w[k] > w[best] { k } else { best }))
+    }
+
+    /// What the cells up to `reach` from `(c, r)` are on average, nearer ones
+    /// counting more. Whole-number sums, so the order of adding does not
+    /// matter.
+    pub(crate) fn paint_round(&self, c: usize, r: usize, reach: usize) -> Weights {
+        let [wide, deep] = self.cells();
+        let (mut sums, mut total) = ([0u32; MAX_MATERIALS], 0u32);
+        for y in r.saturating_sub(reach)..=(r + reach).min(deep - 1) {
+            for x in c.saturating_sub(reach)..=(c + reach).min(wide - 1) {
+                let w = ((reach + 1 - x.abs_diff(c)) * (reach + 1 - y.abs_diff(r))) as u32;
+                for (sum, part) in sums.iter_mut().zip(self.weights(x, y)) {
+                    *sum += w * u32::from(part);
+                }
+                total += w;
+            }
+        }
+        share(sums.map(|sum| f64::from(sum) / f64::from(total)))
     }
 
     pub(crate) fn only(&self, material: Option<usize>) -> Result<Weights> {

@@ -155,7 +155,7 @@ impl App {
     }
 
     fn mesh_steps(&self, undo: bool, most: usize) -> Vec<String> {
-        own(self.modeling.session.steps(undo).map(|(_, what)| what), most)
+        own(self.geometry_steps(undo).into_iter().map(|(_, what, _)| what), most)
     }
 
     fn ui_steps(&self, undo: bool, most: usize) -> Vec<String> {

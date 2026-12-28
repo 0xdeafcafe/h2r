@@ -2,15 +2,15 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use map::TagId;
+use map::{FourCC, RawPointer, TagId};
 use serde_json::{Value, json};
 use tags::effects::function::Function;
 use tags::registry::{Field, FieldView, Layout};
 
-use super::{Cx, Row, RowAt, curve, hex};
+use super::{Cx, Row, RowAt, curve, hex, row::List};
 use crate::app::{Action, TagDoc};
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::{Search, Shown};
+use crate::ui::kit::field::{self, Search, Shown};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -202,8 +202,9 @@ fn describe(
             let dimension = |name| -> Option<usize> {
                 Some(u16::from_le_bytes(sibling(name, 2)?.try_into().ok()?) as usize)
             };
+            // The HUD glyph atlas stores one packed ARGB4444 word per pixel.
             if let (Some(w), Some(h)) = (dimension("width"), dimension("height"))
-                && w.checked_mul(h) == Some(bytes.len())
+                && w.checked_mul(h).and_then(|pixels| pixels.checked_mul(2)) == Some(bytes.len())
             {
                 return Contents::Known(format!("Picture pixels, {w} × {h}"));
             }
@@ -249,14 +250,9 @@ fn utf16_strings(bytes: &[u8]) -> Option<Vec<String>> {
     if !rest.iter().all(|&b| b == 0xcd) {
         return None;
     }
-    let end = pairs
-        .iter()
-        .rposition(|pair| !matches!(*pair, [0, 0] | [0xcd, 0xcd]))?
-        + 1;
-    if pairs.get(end) != Some(&[0, 0]) {
-        return None;
-    }
+    let end = pairs.iter().rposition(|pair| *pair != [0xcd, 0xcd])? + 1;
     let units: Vec<_> = pairs[..end]
+        .strip_suffix(&[[0, 0]])?
         .iter()
         .copied()
         .map(u16::from_le_bytes)
@@ -307,6 +303,111 @@ fn exact_bytes(n: u32) -> String {
     quantity(n as usize, "byte", "bytes")
 }
 
+/// Scenario script rows stored as lists of records in the cache layout.
+pub(super) struct ScriptList {
+    pub(super) title: &'static str,
+    pub(super) count: String,
+}
+
+impl ScriptList {
+    pub(super) fn read(
+        doc: &TagDoc,
+        tag: TagId,
+        field: &Field,
+        child: &Layout,
+        list: List,
+    ) -> Option<Self> {
+        if doc.tag(tag)?.group.0 != *b"scnr" {
+            return None;
+        }
+        match field.name.as_str() {
+            "script_source" => Some(Self {
+                title: "Script source",
+                count: quantity(list.count as usize, "reference", "references"),
+            }),
+            "script_syntax_nodes" if child.size as usize == hs::Node::SIZE => {
+                let steps = if list.count == 0 {
+                    0
+                } else {
+                    let bytes =
+                        doc.read_view(tag, list.address, list.count.checked_mul(child.size)?)?;
+                    script_steps(&bytes)
+                };
+                Some(Self {
+                    title: "Compiled scripts",
+                    count: quantity(steps, "step", "steps"),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+fn script_steps(bytes: &[u8]) -> usize {
+    bytes
+        .chunks_exact(hs::Node::SIZE)
+        .filter(|bytes| {
+            !is_filler(bytes) && hs::Node::decode(bytes).ok().is_some_and(hs::Node::live)
+        })
+        .count()
+}
+
+/// Some caches store the payload outside the tag. Summarize the resource
+/// descriptor itself without loading the external bytes.
+pub(super) fn resource_fact(
+    doc: &TagDoc,
+    tag: TagId,
+    list: &str,
+    at: u32,
+    width: u32,
+) -> Option<String> {
+    let group = doc.tag(tag)?.group.0;
+    let read = || {
+        doc.read_view(tag, at, width)
+            .filter(|record| !is_filler(record))
+    };
+    match (&group, list) {
+        (b"ugh!", "chunks") => {
+            let chunk = tags::sound::Chunk::decode(&read()?).ok()?;
+            Some(format!("Sound, {}", byte_size(chunk.size as usize)))
+        }
+        (b"jmad", "data_resources") => {
+            let anim = tags::anim::DataResource::decode(&read()?).ok()?;
+            anim.pointer?;
+            Some(format!("Animation data, {}", byte_size(anim.size as usize)))
+        }
+        (b"mode" | b"sbsp" | b"ltmp" | b"PRTM", "resources") => {
+            use tags::geometry::{BlockResource, ResourceKind};
+            let vertex = BlockResource::decode(&read()?).ok()?;
+            vertex.offset?;
+            (vertex.kind == ResourceKind::VertexBuffer)
+                .then(|| format!("Vertex data, {}", byte_size(vertex.size as usize)))
+        }
+        (b"bitm", "images") => {
+            use tags::{records::BitmapImage, wire::Wire};
+            let image = BitmapImage::decode(&read()?).ok()?;
+            if image.signature != FourCC(*b"bitm").as_u32() {
+                return None;
+            }
+            let size = image
+                .lod_pointers
+                .iter()
+                .copied()
+                .zip(image.lod_sizes)
+                .find_map(|(ptr, size)| {
+                    (size != 0 && RawPointer::decode(ptr).is_some()).then_some(size)
+                })?;
+            Some(format!(
+                "Picture pixels, {} × {}, {}",
+                image.width,
+                image.height,
+                byte_size(size as usize)
+            ))
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn byte_size(n: usize) -> String {
     let (divisor, label) = match n {
         n if n >= 1_000_000_000 => (1_000_000_000, "GB"),
@@ -331,7 +432,8 @@ impl Cx<'_, '_> {
             _ => None,
         };
         let can_fold = !matches!(&data.contents, Contents::Empty | Contents::Unavailable);
-        let mut open = can_fold && self.st.data_open.contains_key(&key);
+        let was_open = can_fold && self.st.data_open.contains_key(&key);
+        let mut open = was_open;
         let mut activate = false;
         let mut bytes = false;
         if self.form && self.st.cursor.field(r.address) {
@@ -415,7 +517,7 @@ impl Cx<'_, '_> {
                         .side(cell.width().min(cell.height()))
                         .show(ui)
                 {
-                    self.actions.push(Action::OpenPage(page.to_owned()));
+                    self.actions.push(Action::Go(crate::app::shell::Dest::Key(page.to_owned())));
                 }
             })
         });
@@ -436,7 +538,11 @@ impl Cx<'_, '_> {
         if open {
             if let Some(strings) = strings {
                 let search = self.st.data_open.entry(key).or_default();
-                strings_list(ui, place, strings, search);
+                if was_open {
+                    strings_list(ui, place, strings, search);
+                } else {
+                    field::seeking(|| strings_list(ui, place, strings, search));
+                }
             } else {
                 self.st.data_open.entry(key).or_default();
                 self.data_bytes(r, place, data.length, data.start);
@@ -458,7 +564,8 @@ fn strings_list(ui: &dear_imgui_rs::Ui, place: RowAt, strings: &[String], query:
             value.put(|width| {
                 let width = width.min(place.place.w);
                 let mut caret = false;
-                Search::new("data-find", "Find a string", width).show(ui, query, &mut caret);
+                let (changed, _) =
+                    Search::new("data-find", "Find a string", width).show(ui, query, &mut caret);
                 let found = matching(strings, query);
                 if found.is_empty() {
                     words::muted(ui, "No matching strings");
@@ -471,7 +578,7 @@ fn strings_list(ui: &dear_imgui_rs::Ui, place: RowAt, strings: &[String], query:
                     [width, height],
                     found.len(),
                     false,
-                    None,
+                    changed.then_some(0),
                     |i| {
                         let (index, text) = found[i];
                         let text = one_line(text);

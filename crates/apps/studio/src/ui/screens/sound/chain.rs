@@ -4,7 +4,7 @@
 
 use sound_edit::envelope::gain_of;
 use sound_edit::fx::presets::Voice;
-use sound_edit::fx::{Band, BandShape, Chain, Effect, SourceRange};
+use sound_edit::fx::{Band, BandShape, Chain, Effect, RoomKind, SourceRange};
 
 use super::{EVEN, Held, ask, edit};
 use crate::app::mixes::{Edit, EffectOp, Whose};
@@ -40,6 +40,30 @@ fn words(effect: &Effect) -> (&'static str, &'static str) {
         Effect::Pitch { .. } => ("Pitch", "Higher or lower, and as long as it was"),
         Effect::Speed { .. } => ("Longer or shorter", "Faster or slower, at the same pitch"),
         Effect::Reverse => ("Backwards", "Plays it from its end"),
+        Effect::ClickRemoval { .. } => ("Remove clicks and pops", "Repairs short spikes between otherwise similar samples"),
+        Effect::HumRemoval { .. } => ("Remove hum", "Removes the mains frequency and its harmonics"),
+        Effect::Deesser { .. } => ("De-esser", "Tames loud high frequencies in speech"),
+        Effect::NoiseGate { .. } => ("Noise gate", "Closes when the input gets quiet"),
+        Effect::Chorus { .. } => ("Chorus", "Layers short, slowly varying delays"),
+        Effect::Flanger { .. } => ("Flanger", "Sweeps a short delay with feedback"),
+        Effect::Phaser { .. } => ("Phaser", "Sweeps the phase of a copy of the sound"),
+        Effect::Tremolo { .. } => ("Tremolo", "Modulates the volume"),
+        Effect::Wah { .. } => ("Wah", "Sweeps a resonant filter"),
+        Effect::StereoWidth { .. } => ("Stereo width", "Changes how wide the left and right sound"),
+        Effect::Mono => ("Mono", "Combines left and right"),
+        Effect::DcOffsetRemoval => ("Remove DC offset", "Centres the waveform around zero"),
+        Effect::Invert => ("Invert polarity", "Flips the waveform around zero"),
+        Effect::Vocoder { .. } => ("Vocoder", "Shapes a synthetic carrier with the input"),
+        Effect::Room { space, .. } => (match space {
+            RoomKind::Small => "Small room",
+            RoomKind::Large => "Large room",
+            RoomKind::Cave => "Cave",
+            RoomKind::Corridor => "Corridor",
+        }, "Adds reflections and a reverb tail"),
+        Effect::Paulstretch { .. } => ("Paulstretch", "Stretches the sound into overlapping spectral windows"),
+        Effect::SlidingStretch { .. } => ("Sliding stretch", "Changes pitch and speed along the clip"),
+        Effect::SampleEdit { .. } => ("Sample edit", "Applies the pencil or spectrogram change"),
+        Effect::Automation { .. } => ("Effect line", "Changes the effect between the points of its line"),
         Effect::NoiseRemoval { .. } => ("Take out noise", "Takes out a steady noise, learnt where it is heard alone"),
     }
 }
@@ -137,7 +161,54 @@ fn dials(effect: &mut Effect) -> Vec<Dial<'_>> {
         Effect::Pitch { semitones } => vec![dial("by", "By", "Twelve are an octave", semitones, [-24.0, 24.0], 1, "semitones")],
         // Shown as its length: longer is slower.
         Effect::Speed { factor } => vec![dial("times", "Times as fast", "2 is half as long", factor, [0.25, 4.0], 2, "")],
-        Effect::Reverse => Vec::new(),
+        Effect::ClickRemoval { threshold } => vec![Dial { ends: [0.1, 100.0], ..part("threshold", "Threshold", "How far a spike must stand out to be repaired", threshold) }],
+        Effect::Deesser { hz, threshold_db, reduction_db } => vec![
+            dial("hz", "Crossover", "Where the high band starts", hz, [500.0, 12_000.0], 0, "Hz"),
+            dial("threshold", "Threshold", "How loud the high band can be", threshold_db, LEVEL, 1, "dB"),
+            dial("reduction", "Reduction", "How far the high band can be turned down", reduction_db, [0.0, 48.0], 1, "dB"),
+        ],
+        Effect::NoiseGate { threshold_db, attack_ms, release_ms } => vec![
+            dial("threshold", "Threshold", "How loud the input needs to be", threshold_db, [-96.0, 0.0], 1, "dB"),
+            dial("attack", "Opens in", "How quickly the gate opens", attack_ms, [0.1, 200.0], 1, "ms"),
+            dial("release", "Closes in", "How quickly the gate closes", release_ms, [1.0, 1000.0], 0, "ms"),
+        ],
+        Effect::Chorus { rate_hz, depth, mix }
+        | Effect::Phaser { rate_hz, depth, mix }
+        | Effect::Wah { rate_hz, depth, mix } => vec![
+            dial("rate", "Rate", "Modulation cycles each second", rate_hz, [0.02, 30.0], 2, "Hz"),
+            part("depth", "Depth", "How far the modulation goes", depth),
+            part("mix", "Heard", "How much of the effect is heard", mix),
+        ],
+        Effect::Flanger { rate_hz, depth, feedback, mix } => vec![
+            dial("rate", "Rate", "Modulation cycles each second", rate_hz, [0.02, 30.0], 2, "Hz"),
+            part("depth", "Depth", "How far the delay moves", depth),
+            Dial { ends: [-85.0, 85.0], ..part("feedback", "Feedback", "How much of the delay feeds back into itself", feedback) },
+            part("mix", "Heard", "How much of the effect is heard", mix),
+        ],
+        Effect::Tremolo { rate_hz, depth } => vec![
+            dial("rate", "Rate", "Modulation cycles each second", rate_hz, [0.02, 30.0], 2, "Hz"),
+            part("depth", "Depth", "How far the volume falls", depth),
+        ],
+        Effect::StereoWidth { width } => vec![
+            dial("width", "Width", "Zero is mono and one is the original stereo width", width, [0.0, 2.0], 2, ""),
+        ],
+        Effect::Vocoder { carrier_hz, mix } => vec![
+            dial("carrier", "Carrier", "The pitch of the synthetic carrier", carrier_hz, [40.0, 1000.0], 0, "Hz"),
+            part("mix", "Heard", "How much of the effect is heard", mix),
+        ],
+        Effect::Room { mix, .. } => vec![part("mix", "Heard", "How much of the effect is heard", mix)],
+        Effect::Paulstretch { ratio, window_ms, .. } => vec![
+            dial("ratio", "Length", "The new length as a multiple of the original", ratio, [1.0, 20.0], 2, "×"),
+            dial("window", "Window", "How much sound the effect analyses at a time", window_ms, [20.0, 1500.0], 0, "ms"),
+        ],
+        Effect::SlidingStretch { start_speed, end_speed, start_semitones, end_semitones } => vec![
+            dial("start-speed", "Start speed", "Speed at the beginning", start_speed, [0.25, 4.0], 2, "×"),
+            dial("end-speed", "End speed", "Speed at the end", end_speed, [0.25, 4.0], 2, "×"),
+            dial("start-pitch", "Start pitch", "Pitch change at the beginning", start_semitones, [-24.0, 24.0], 1, "semitones"),
+            dial("end-pitch", "End pitch", "Pitch change at the end", end_semitones, [-24.0, 24.0], 1, "semitones"),
+        ],
+        Effect::Reverse | Effect::HumRemoval { .. } | Effect::Mono | Effect::DcOffsetRemoval
+        | Effect::Invert | Effect::SampleEdit { .. } | Effect::Automation { .. } => Vec::new(),
         Effect::NoiseRemoval { reduce_db, sensitivity_db, .. } => vec![
             dial("by", "Down by", "How far the noise is turned down", reduce_db, [0.0, 40.0], 0, "dB"),
             dial("over", "Keep over", "How far over the noise a sound must be to stay", sensitivity_db, [0.0, 24.0], 0, "dB"),

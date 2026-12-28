@@ -11,11 +11,12 @@
 //! It goes off with a press, when another tab comes to the front, and when
 //! the sound is closed. The device is `audio::input`'s on the desktop. The
 //! browser's page has none ([`ears::open`]).
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sound_edit::overview::Overview;
 use sound_edit::project::Track;
-use sound_edit::take::Take;
+use sound_edit::take::{self, Cleanup, CompPart, Take};
 use timeline::host_clock::Instant;
 
 use super::super::App;
@@ -34,6 +35,20 @@ const DEAF_S: f64 = 1.5;
 const FALLS: f32 = 24.0;
 /// The most a device can be late and be put right, ms.
 const LATEST_MS: f64 = 1000.0;
+/// The longest count-in the controls can ask for, seconds.
+const COUNT_IN_S: f64 = 10.0;
+/// The loudest sample that still leaves a decibel of headroom.
+const HOT: f32 = 0.891_250_9;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TakeOptions {
+    /// Seconds for the person to get ready.
+    pub count_in: f64,
+    /// The end of a punch, in project frames.
+    pub to: Option<u64>,
+    /// Play the rest for this take, or use the remembered choice.
+    pub along: Option<bool>,
+}
 
 /// A press of a button or a key in Studio's window.
 pub struct ByHand(());
@@ -83,6 +98,14 @@ pub(super) struct Taking {
     /// Where in the sound its first sample was heard, by one look after
     /// another.
     began: Vec<f64>,
+    /// Input frames left in the count-in.
+    count: usize,
+    /// Start accompanying playback when the count-in reaches zero.
+    pending_playback: bool,
+    /// The punch end in project frames, if it has one.
+    to: Option<u64>,
+    /// The monitor clock keeps running past the last note.
+    monitor_end: u64,
 }
 
 /// The microphone, while it is on.
@@ -98,6 +121,7 @@ pub struct Recorder {
     level: f32,
     loudest: f32,
     taking: Option<Taking>,
+    last_clip: Option<u64>,
 }
 
 /// What is kept of the microphone while it is off.
@@ -119,7 +143,7 @@ impl Default for Kept {
 impl Recorder {
     fn new(mix: u64, ear: Box<dyn Ear + Send>) -> Self {
         let now = Instant::now();
-        Recorder { mix, ear, since: now, last: now, hears: false, level: 0.0, loudest: 0.0, taking: None }
+        Recorder { mix, ear, since: now, last: now, hears: false, level: 0.0, loudest: 0.0, taking: None, last_clip: None }
     }
 
     /// The sound it is on for.
@@ -137,6 +161,28 @@ impl Recorder {
 
     pub fn is_taking(&self) -> bool {
         self.taking.is_some()
+    }
+
+    /// Seconds left before the take keeps the input.
+    pub fn count_in(&self) -> f64 {
+        self.taking.as_ref().map_or(0.0, |t| t.count as f64 / f64::from(t.take.rate()))
+    }
+
+    pub fn last_clip(&self) -> Option<u64> {
+        self.last_clip
+    }
+
+    pub fn too_loud(&self) -> bool {
+        self.loudest > HOT
+    }
+
+    pub fn input_late_ms(&self) -> Option<f64> {
+        self.hears.then(|| self.ear.late_ms())
+    }
+
+    pub fn alignment_ms(&self, project_rate: u32) -> Option<f64> {
+        let t = self.taking.as_ref()?;
+        t.first_frame().map(|first| (t.at as f64 - first) * 1000.0 / f64::from(project_rate))
     }
 
     /// The take so far, s.
@@ -164,7 +210,7 @@ impl Recorder {
         self.taking.as_ref().map(|t| (t.at, t.track))
     }
 
-    /// Takes in what was heard. Whether a take has got as long as one can.
+    /// Takes in what was heard. Whether new samples went into a take.
     fn hear(&mut self) -> bool {
         let heard = self.ear.heard();
         let gone = self.last.elapsed().as_secs_f32();
@@ -172,18 +218,52 @@ impl Recorder {
         let peak = heard.iter().filter(|s| s.is_finite()).fold(0.0f32, |a, s| a.max(s.abs()));
         self.hears |= peak > 0.0;
         self.level = peak.max(self.level * 10f32.powf(-FALLS * gone / 20.0));
-        self.loudest = self.loudest.max(peak);
-        let Some(t) = &mut self.taking else { return false };
-        t.take.append(&heard);
-        t.take.frames() >= LONGEST_S * t.take.rate() as usize
+        let Some(t) = &mut self.taking else {
+            self.loudest = self.loudest.max(peak);
+            return false;
+        };
+        let channels = t.take.channels();
+        let skipped = t.count.min(heard.len() / channels);
+        t.count -= skipped;
+        let samples = &heard[skipped * channels..];
+        if t.count > 0 {
+            self.loudest = self.loudest.max(peak);
+        } else if skipped > 0 {
+            self.loudest = 0.0;
+        }
+        self.loudest = self.loudest.max(t.take.append(samples));
+        !samples.is_empty()
     }
 }
 
 /// The middle one of `looks`. One look is out by as much as a block of the
 /// device's.
-fn middle(mut looks: Vec<f64>) -> Option<f64> {
+fn middle(looks: &[f64]) -> Option<f64> {
+    let mut looks = looks.to_vec();
     looks.sort_by(f64::total_cmp);
     looks.get(looks.len() / 2).copied()
+}
+
+impl Taking {
+    fn first_frame(&self) -> Option<f64> {
+        middle(&self.began)
+    }
+
+    fn observe(&mut self, heard: Option<u64>, input_ms: f64, project_rate: u32) {
+        // Estimate the timeline location of the first frame from a few
+        // distinct updates, then hold it so a long take does not drift.
+        if self.began.len() < 15 && let Some(heard) = heard.filter(|&at| at > self.at) {
+            let late = input_ms.clamp(0.0, LATEST_MS) * f64::from(project_rate) / 1000.0;
+            let so_far = self.take.frames_at(project_rate) as f64;
+            self.began.push(heard as f64 - late - so_far);
+        }
+    }
+
+    fn reached_punch_end(&self, rate: u32) -> bool {
+        let Some(to) = self.to else { return false };
+        let first = self.first_frame().unwrap_or(self.at as f64);
+        first + self.take.frames_at(rate) as f64 >= to as f64
+    }
 }
 
 /// Whether a take from `at` to `end` can go on `track`: over nothing but
@@ -193,37 +273,49 @@ fn free(track: &Track, at: u64, end: u64) -> bool {
 }
 
 impl Mix {
-    /// Puts a take in at `at`, or where its first sample was heard by
-    /// `began`, on `track` when it is free there and else on one of its own.
-    fn keep_take(&mut self, mut take: Take, mut at: u64, began: Option<f64>, track: Option<u64>) -> Result<u64, String> {
+    /// Puts at most the recorded part of a punch in place. Without a punch
+    /// the take goes on the picked track when it is free, or a new track.
+    fn keep_take(&mut self, mut take: Take, mut at: u64, began: Option<f64>, track: Option<u64>, to: Option<u64>) -> Result<u64, String> {
         let rate = f64::from(self.rate());
         if let Some(began) = began {
             let off = began - at as f64;
             if off < 0.0 {
                 take.late((-off * 1000.0 / rate).min(LATEST_MS))?;
             } else {
-                at += off.round() as u64;
+                at = at.checked_add(off.round() as u64).ok_or("the take is too far along the timeline")?;
             }
         }
-        if take.frames() == 0 {
+        if let Some(to) = to {
+            let available = to.checked_sub(at).filter(|&n| n > 0).ok_or("no part of the recording fell inside the punch")?;
+            let frames = (u128::from(available) * u128::from(take.rate())).div_ceil(u128::from(self.rate()));
+            take.truncate(frames.min(usize::MAX as u128) as usize);
+        }
+        let frames = take.frames_at(self.rate()) as u64;
+        if frames == 0 {
             return Err("nothing was recorded".into());
         }
-        let mut key = key_of("take", &take.wave());
+        let wave = take.wave();
+        let mut key = key_of("take", &wave);
         let mut next = self.project().clone();
         // Two takes of silence are the same sound.
         while next.sources.contains_key(&key) {
             key.push_str("-2");
         }
         let mut pool = self.pool.clone();
-        let end = at + (take.frames() as f64 * rate / f64::from(take.rate())).ceil() as u64;
-        let there = track.and_then(|t| next.track(t).ok()).filter(|t| free(t, at, end)).map(|t| t.id);
+        let end = at.checked_add(frames).ok_or("the take is too far along the timeline")?;
+        let actual_end = to.map_or(end, |to| end.min(to));
+        let there = track.and_then(|t| next.track(t).ok()).filter(|t| to.is_some() || free(t, at, end)).map(|t| t.id);
         let track = there.unwrap_or_else(|| next.add_track("Recorded"));
-        let count = next.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.take).count();
-        let done = take.finish(&mut next, &mut pool, (track, at), &key, &format!("{key}.wav"))?;
+        let count = next.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.take)
+            .map(|c| c.source.as_str()).collect::<BTreeSet<_>>().len();
+        if to.is_some() {
+            take::punch(&mut next, track, at, actual_end)?;
+        }
+        let done = Take::finish_wave(wave, &mut next, &mut pool, (track, at), &key, &format!("{key}.wav"), to)?;
         next.clip_mut(done.clip)?.name = format!("Take {}", count + 1);
         // What is played has to be there before it is.
         let was = std::mem::replace(&mut self.pool, pool);
-        if let Err(why) = self.step("Record", None, |p| {
+        if let Err(why) = self.step(if to.is_some() { "Punch in" } else { "Record" }, None, |p| {
             *p = next;
             Ok(())
         }) {
@@ -279,11 +371,32 @@ impl App {
     }
 
     /// Turns to microphone `to` of those there are, or the system's choice.
-    /// It is on already: which one hears is still the person's.
-    pub fn mix_choose_input(&mut self, to: Option<usize>, by: ByHand) -> Result<(), String> {
+    pub fn mix_choose_input(&mut self, to: Option<usize>, _by: ByHand) -> Result<(), String> {
         let id = self.mixes.recorder.as_ref().ok_or(OFF)?.mix;
-        self.mixes.kept.chosen = to.and_then(|n| self.mixes.kept.inputs.get(n)).map(|i| i.id.clone());
-        self.mix_listen(id, by)
+        self.mix_armed_input(id, to)
+    }
+
+    /// Changes the device within a local arm. Open it before replacing the
+    /// active ear so a refused device choice preserves the current arm.
+    pub fn mix_armed_input(&mut self, id: u64, to: Option<usize>) -> Result<(), String> {
+        let recorder = self.mix_recorder(id).ok_or(OFF)?;
+        if self.front_mix() != Some(id) {
+            return Err("bring its Sound screen to the front to choose an input".into());
+        }
+        if recorder.is_taking() {
+            return Err("end the take before changing the microphone".into());
+        }
+        let chosen = to.map(|n| {
+            self.mixes.kept.inputs.get(n).map(|i| i.id.clone()).ok_or("that microphone is not in the list")
+        }).transpose()?;
+        if self.mixes.kept.chosen == chosen && recorder.ear.lost().is_none() {
+            return Ok(());
+        }
+        let ear = ears::open(chosen.as_deref())?;
+        self.mixes.kept.chosen = chosen;
+        self.mixes.kept.listing = Some(ears::list());
+        self.mix_hears(id, ear);
+        Ok(())
     }
 
     /// Whether the rest of the sound plays along with a take.
@@ -299,32 +412,56 @@ impl App {
         self.mixes.recorder = None;
     }
 
-    /// Begins a take on sound `id`, at `at` or the playhead and on `track` or
-    /// the picked one. Refused while the microphone is off for it.
+    /// Begins a take on sound `id` with the remembered monitoring setting.
     pub fn mix_take_begin(&mut self, id: u64, at: Option<u64>, track: Option<u64>) -> Result<(), String> {
-        let mix = self.mixes.get(id)?;
-        if let Some(track) = track {
-            mix.project().track(track)?;
-        }
-        let track = track.or(mix.lane).or(mix.project().tracks.first().map(|t| t.id));
-        let (at, end) = (at.unwrap_or(mix.head), mix.end());
+        self.mix_take_begin_with(id, at, track, TakeOptions::default())
+    }
+
+    /// Begins a take at the playhead or `at`. Only the person can arm the
+    /// microphone. A punch records up to `options.to` on the chosen track.
+    pub fn mix_take_begin_with(&mut self, id: u64, at: Option<u64>, track: Option<u64>, options: TakeOptions) -> Result<(), String> {
         let recorder = match &self.mixes.recorder {
             Some(r) if r.mix == id => r,
             Some(r) => return Err(format!("the microphone is on for sound {}. Only a person can turn it on for this one, by pressing Record on the Sound screen", r.mix)),
             None => return Err(OFF.into()),
         };
+        if self.front_mix() != Some(id) {
+            return Err("bring its Sound screen to the front to record".into());
+        }
         if recorder.is_taking() {
             return Err("a take is being recorded already".into());
         }
+        if !(0.0..=COUNT_IN_S).contains(&options.count_in) {
+            return Err("the count-in must be between 0 and 10 seconds".into());
+        }
+        let mix = self.mixes.get(id)?;
+        if let Some(track) = track {
+            mix.project().track(track)?;
+        }
+        let track = track.or(mix.lane).or(mix.project().tracks.first().map(|t| t.id));
+        let at = at.unwrap_or(mix.head);
+        if let Some(to) = options.to {
+            if to <= at || to - at > u64::from(mix.rate()) * LONGEST_S as u64 {
+                return Err("choose a punch stretch longer than zero and up to ten minutes".into());
+            }
+            if let Some(track) = track {
+                take::punch_clips(mix.project(), track, at, to)?;
+            }
+        }
+        let end = mix.end();
+        let monitor_end = at.checked_add(u64::from(mix.rate()) * (LONGEST_S as u64 + 1))
+            .ok_or("the take starts too far along the timeline")?;
         if let Some(why) = recorder.ear.lost() {
             return Err(why);
         }
         let (rate, channels) = recorder.ear.format().ok_or("the microphone is still being opened")??;
         let take = Take::start(channels, rate)?;
+        let count = (options.count_in * f64::from(rate)).round() as usize;
+        let monitoring = options.along.unwrap_or(self.mixes.kept.along) && at < end;
         self.mix_stop(false);
         let mut along = None;
-        if self.mixes.kept.along && at < end {
-            self.mix_start(id, at, Some(end), at)?;
+        if monitoring && count == 0 {
+            self.mix_record_play(id, at, monitor_end, options.to.and(track))?;
             along = self.mixes.playing.as_ref().map(|p| p.turn);
         }
         self.mixes.get_mut(id)?.head = at;
@@ -332,7 +469,11 @@ impl App {
             // What came before the press is not of it.
             r.ear.heard();
             r.loudest = 0.0;
-            r.taking = Some(Taking { take, overview: Overview::new(channels), at, track, along, began: Vec::new() });
+            r.last_clip = None;
+            r.taking = Some(Taking {
+                take, overview: Overview::new(channels), at, track, along,
+                began: Vec::new(), count, pending_playback: monitoring && count > 0, to: options.to, monitor_end,
+            });
         }
         Ok(())
     }
@@ -340,16 +481,66 @@ impl App {
     /// Ends the take, and keeps it: its clip. None when there is none.
     pub fn mix_take_end(&mut self) -> Result<Option<u64>, String> {
         let Some(r) = &mut self.mixes.recorder else { return Ok(None) };
-        r.hear();
+        let appended = r.hear();
         let id = r.mix;
-        let Some(t) = r.taking.take() else { return Ok(None) };
+        let late = r.ear.late_ms();
+        let Some(mut t) = r.taking.take() else { return Ok(None) };
+        if appended {
+            let heard = t.along.and_then(|turn| self.audition.heard(turn));
+            t.observe(heard, late, self.mixes.get(id)?.rate());
+        }
         if t.along.is_some() && self.mixes.playing.as_ref().map(|p| p.turn) == t.along {
             self.mix_stop(false);
         }
+        if t.count > 0 || t.take.frames() == 0 {
+            return Ok(None);
+        }
+        let (track, warning) = match (t.track, t.to) {
+            (Some(track), Some(to)) => match take::punch_clips(self.mixes.get(id)?.project(), track, t.at, to) {
+                Ok(_) => (Some(track), None),
+                Err(why) => (None, Some(why)),
+            },
+            (track, _) => (track, None),
+        };
+        let first = t.first_frame();
+        t.take.truncate(LONGEST_S * t.take.rate() as usize);
         let mix = self.mixes.get_mut(id)?;
-        let clip = mix.keep_take(t.take, t.at, middle(t.began), t.track)?;
+        let clip = mix.keep_take(t.take, t.at, first, track, t.to)?;
         mix.head = t.at;
+        if let Some(recorder) = &mut self.mixes.recorder {
+            recorder.last_clip = Some(clip);
+        }
+        if let Some(why) = warning {
+            self.info(format!("The take is on a track of its own: {why}"));
+        }
         Ok(Some(clip))
+    }
+
+    /// Choose parts of already recorded takes in one undoable edit.
+    pub fn mix_take_comp(&mut self, id: u64, choices: &[CompPart]) -> Result<Vec<u64>, String> {
+        let mix = self.mixes.get_mut(id)?;
+        let ids = mix.step("Choose take parts", None, |project| take::comp(project, choices))?;
+        mix.picked.clone_from(&ids);
+        Ok(ids)
+    }
+
+    /// Measure the raw recording, and optionally add the suggested effects.
+    pub fn mix_take_clean(&mut self, id: u64, clip: u64, apply: bool) -> Result<Cleanup, String> {
+        let mix = self.mixes.get_mut(id)?;
+        let clip = mix.project().clip(clip)?;
+        if !clip.take {
+            return Err("choose a recorded take to clean up".into());
+        }
+        let sound = mix.pool.get(&clip.source).ok_or("the recording is still being read")?;
+        let profile = take::analyse(sound, &clip.source, clip.from, clip.len)?;
+        let id = clip.id;
+        if apply {
+            mix.step("Clean up take", None, |project| {
+                project.clip_mut(id)?.effects.slots.extend(profile.effects.slots.iter().cloned());
+                Ok(())
+            })?;
+        }
+        Ok(profile)
     }
 
     /// Goes on with what the microphone hears, each frame.
@@ -372,27 +563,48 @@ impl App {
             return;
         }
         crate::perf::keep_drawing("microphone");
-        let rate = self.mixes.get(id).map_or(0.0, |m| f64::from(m.rate()));
+        let Ok(mix) = self.mixes.get(id) else { return };
+        let rate = mix.rate();
         let Some(r) = &mut self.mixes.recorder else { return };
-        let full = r.hear();
+        let appended = r.hear();
         let wrong = r.ear.lost().or_else(|| r.ear.format().and_then(Result::err));
-        let late = r.ear.late_ms() * rate / 1000.0;
-        if let Some(t) = &mut r.taking
-            && let Some(heard) = t.along.and_then(|turn| self.audition.heard(turn))
-            && heard > t.at
-        {
-            // The last sample that came was heard as this played, or a
-            // little before.
-            let so_far = t.take.frames() as f64 * rate / f64::from(t.take.rate());
-            t.began.push(heard as f64 - late - so_far);
+        let late = r.ear.late_ms();
+        let (mut punch, mut full, mut launch) = (false, false, None);
+        if let Some(t) = &mut r.taking {
+            let played = t.along.and_then(|turn| self.audition.heard(turn));
+            if appended {
+                t.observe(played, late, rate);
+            }
+            full = t.take.frames() >= LONGEST_S * t.take.rate() as usize;
+            punch = t.reached_punch_end(rate);
+            if t.count == 0 && t.pending_playback {
+                t.pending_playback = false;
+                launch = Some((t.at, t.monitor_end, t.to.and(t.track)));
+            }
         }
         if let Some(why) = wrong {
             self.mix_deafen();
             self.error(format!("The microphone is off: {why}"));
-        } else if full {
+        } else if punch || full {
             match self.mix_take_end() {
+                Ok(_) if punch => self.info("The take reached the end of the punch"),
                 Ok(_) => self.info(format!("The take ended: {} minutes is the longest there is", LONGEST_S / 60)),
                 Err(why) => self.error(why),
+            }
+        } else if let Some((at, monitor_end, without)) = launch {
+            match self.mix_record_play(id, at, monitor_end, without) {
+                Ok(()) => {
+                    let turn = self.mixes.playing.as_ref().map(|p| p.turn);
+                    if let Some(t) = self.mixes.recorder.as_mut().and_then(|r| r.taking.as_mut()) {
+                        t.along = turn;
+                    }
+                }
+                Err(why) => {
+                    if let Err(keep) = self.mix_take_end() {
+                        self.error(keep);
+                    }
+                    self.error(format!("The other tracks could not play: {why}"));
+                }
             }
         }
     }

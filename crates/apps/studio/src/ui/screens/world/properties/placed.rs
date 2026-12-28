@@ -647,7 +647,7 @@ impl Sheet<'_> {
                 }
                 Err(why) => self.asked.say = Some(why.to_string()),
             },
-            Some(Ask::Open(page)) => self.asked.actions.push(Action::OpenPage(page)),
+            Some(Ask::Open(page)) => self.asked.actions.push(Action::Go(crate::app::shell::Dest::Key(page))),
             None => {}
         }
         true

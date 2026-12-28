@@ -124,7 +124,7 @@ pub(in crate::ui::screens::world) fn card_words(name: &str) -> String {
 }
 
 fn card_groups<'a>(looks: &'a [Look], selected: &str) -> (Vec<&'a Look>, Vec<&'a Look>) {
-    let third = if matches!(selected, "lake" | "sea") || !looks.iter().any(|look| look.name == selected) { "plain" } else { selected };
+    let third = if matches!(selected, "lake" | "sea") || !looks.iter().any(|look| look.name == selected) { "shallows" } else { selected };
     let first: Vec<_> = ["lake", "sea", third].into_iter().filter_map(|name| looks.iter().find(|look| look.name == name)).collect();
     let rest = looks.iter().filter(|look| !first.contains(look)).collect();
     (first, rest)
@@ -247,8 +247,8 @@ mod tests {
         let (first, rest) = card_groups(&looks, "tar");
         assert_eq!(first.iter().map(|look| look.name.as_str()).collect::<Vec<_>>(), ["lake", "sea", "tar"]);
         assert_eq!(first.len() + rest.len(), looks.len());
-        assert_eq!(card_groups(&looks, "lake").0[2].name, "plain");
-        assert_eq!(["lake", "sea", "tar"].map(card_words), ["Lake, calm", "Sea, rough", "Tar"]);
+        assert_eq!(card_groups(&looks, "lake").0[2].name, "shallows");
+        assert_eq!(["lake", "sea", "shallows", "tar"].map(card_words), ["Lake, calm", "Sea, rough", "Shallows", "Tar"]);
     }
 
     #[test]

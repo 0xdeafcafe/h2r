@@ -27,6 +27,7 @@ use crate::app::Refused;
 use crate::app::environment::{EnvState, SkyPick};
 use crate::app::level_fog::FogView;
 use crate::app::mist_places::{Hold, Placing};
+use crate::app::pools::Way;
 use crate::app::sky_pick::Lights;
 #[cfg(feature = "native")]
 use crate::app::{
@@ -157,6 +158,12 @@ pub(crate) trait Pools {
     fn put_drag(&mut self, body: Body, gesture: u64);
     /// New water of a shape, which is picked.
     fn lay(&mut self, shape: Shape);
+    /// Takes a tool of the bar in hand.
+    fn take(&mut self, way: Way);
+    /// A copy of the picked body on the other side of the line from `a` to `b`.
+    fn mirror(&mut self, a: [f32; 2], b: [f32; 2]);
+    /// The picked body, or the next one made, looks like the body `id`.
+    fn take_look(&mut self, id: &str);
     /// New water that fills the ground round `at`.
     fn fill(&mut self, at: Vec3);
     /// The stream that was drawn is laid.
@@ -176,6 +183,9 @@ pub(crate) trait Fogs {
     fn set_sight(&mut self, far: f32);
     /// A distance the Fog pane's curve is pointed at.
     fn ringed(&self) -> Option<f32>;
+    /// How far one sees in the mist in hand while that is pointed at, and the
+    /// place the pointer last was on the ground, else the mist's middle.
+    fn within(&self) -> Option<(Option<Vec3>, f32)>;
     /// How the patches of the mist in hand go by, and where in it that is
     /// shown; `None` for the mist over all of the level, and all of it `None`
     /// for mist that is even.
@@ -223,7 +233,7 @@ pub(crate) trait Mists {
     fn lift(&mut self, by: f32);
     /// Only the picked one shows, or they all do again.
     fn only(&mut self);
-    /// The picked one has a key at the hour.
+    /// What changed of the picked one has a key at the hour.
     fn key_here(&mut self);
     /// The day goes so many quarters of an hour on, or back.
     fn hour_by(&mut self, quarters: f32);

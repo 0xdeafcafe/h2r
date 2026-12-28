@@ -1131,7 +1131,7 @@ impl App {
             return self.model_can();
         }
         if self.geometry_takes_undo() {
-            return (self.modeling.session.can_undo(), self.modeling.session.can_redo());
+            return self.geometry_can();
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
@@ -1424,8 +1424,7 @@ impl App {
                     self.edit_nothing(undo);
                 }
             }
-            Action::Undo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Undo),
-            Action::Redo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Redo),
+            Action::Undo | Action::Redo if self.geometry_takes_undo() => self.geometry_step(action == Action::Undo),
             Action::Undo => {
                 if !self.map_step(true) {
                     self.edit_nothing(true);

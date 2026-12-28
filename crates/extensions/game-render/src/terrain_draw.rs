@@ -20,7 +20,7 @@ use native_render::gpu::Image;
 use native_render::model::ModelInput;
 use native_render::model::Model;
 use sim_collision::patches::{CELLS, SAMPLES};
-use surface_materials::ground::{PREFIX, TILE};
+use surface_materials::ground::TILE;
 
 use crate::built_light::{Item, Key, Skirt};
 use crate::instance_draw;
@@ -131,22 +131,19 @@ pub struct Meshes {
     entries: Vec<Entry>,
     /// [`units_per_repeat`] of the patches, 0 before there are any.
     repeat: f32,
-    /// Materials repeated to fill a tile, with the picture each was made of.
+    /// Materials repeated or turned to fill a tile, with the picture each was made of.
     filled: HashMap<String, (Image, Image)>,
 }
 
 impl Meshes {
     /// `name`'s picture for a set that repeats every [`TILE`] units.
     fn sized(&mut self, name: &str, picture: Image) -> Image {
-        if name.starts_with(PREFIX) {
-            return picture;
-        }
         if let Some((of, filled)) = self.filled.get(name)
             && std::ptr::eq(&**of, &*picture)
         {
             return filled.clone();
         }
-        let Some(filled) = picture::filled(&picture, picture::repeat_of(name)) else { return picture };
+        let Some(filled) = picture::laid(name, &picture) else { return picture };
         self.filled.insert(name.to_owned(), (picture, filled.clone()));
         filled
     }

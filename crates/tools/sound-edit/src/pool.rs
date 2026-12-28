@@ -1,6 +1,7 @@
 //! The decoded sources of a [`Project`]: samples at the project's rate,
 //! shared by every clip over them and never written again. The caller reads
 //! the files; nothing here opens one.
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -92,6 +93,41 @@ impl Audio {
         }
         let out = resample_sinc(&self.samples, self.channels, self.rate, rate);
         Audio::new(self.channels, rate, out)
+    }
+
+    /// Convert part of this source to a new WAV. Round its duration up to a
+    /// whole output frame so it can play the original length on the timeline.
+    pub fn converted_wave(
+        &self, from: usize, len: usize, rate: u32, channels: u16,
+    ) -> Result<Wave, String> {
+        if !(8_000..=192_000).contains(&rate) || !(1..=2).contains(&channels) {
+            return Err("choose a sample rate from 8,000 to 192,000 Hz and mono or stereo".into());
+        }
+        let to = from.checked_add(len).filter(|&to| len > 0 && to <= self.frames())
+            .ok_or("the source range is empty or outside its file")?;
+        let ch = usize::from(channels);
+        let samples = if ch == self.channels {
+            Cow::Borrowed(&self.samples[from * ch..to * ch])
+        } else if ch == 1 {
+            Cow::Owned((from..to).map(|i| {
+                let [l, r] = self.frame(i);
+                0.5 * (l + r)
+            }).collect())
+        } else {
+            Cow::Owned((from..to).flat_map(|i| self.frame(i)).collect())
+        };
+        let frames = (len as u128 * u128::from(rate)).div_ceil(u128::from(self.rate));
+        let size = usize::try_from(frames).ok().and_then(|n| n.checked_mul(ch))
+            .ok_or("the converted sound is too long")?;
+        let mut pcm = Vec::new();
+        pcm.try_reserve_exact(size).map_err(|_| "there is not enough memory to convert this sound")?;
+        let mut block = [0.0f32; READ];
+        for start in (0..size).step_by(READ) {
+            let buf = &mut block[..(size - start).min(READ)];
+            resample_sinc_part(&samples, ch, self.rate, rate, start / ch, buf);
+            pcm.extend(buf.iter().map(|&s| (s * 32768.0).round() as i16));
+        }
+        Ok(Wave { channels, rate, pcm })
     }
 
     /// The frame nearest `at`, within `reach`, where the sound rises through

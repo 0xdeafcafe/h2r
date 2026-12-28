@@ -17,6 +17,8 @@ pub(crate) struct Title<'a> {
     /// Additional page commands while a modified click has left the
     /// picker open and the search no longer owns text editing.
     pub row_command: Option<&'a dyn Fn() -> bool>,
+    /// A one-press jump to the list's own editor.
+    pub editor: Option<(Tool<'a>, &'a dyn Fn())>,
     pub open_menu: bool,
     pub nested: bool,
     pub table: bool,
@@ -115,7 +117,10 @@ impl BlockList<'_> {
             let _bold = words::push_bold(ui);
             ui.calc_text_size(self.words)[0] + if self.count == 0 { 20.0 } else { 40.0 }
         };
-        let widths = widths(w, name_w, (ui.calc_text_size(&shown)[0] + 36.0).min(360.0), ui.calc_text_size(&count)[0] + 8.0, self.count);
+        let editor = title.editor.filter(|_| w >= 4.0 * SIDE);
+        let editor_w = if editor.is_some() { SIDE } else { 0.0 };
+        let name_w = name_w + if editor.is_some() { ui.calc_text_size(self.note)[0] } else { 0.0 };
+        let widths = widths(w - editor_w, name_w, (ui.calc_text_size(&shown)[0] + 36.0).min(360.0), ui.calc_text_size(&count)[0] + 8.0, self.count);
         let side = picked.side.choose(*open, self.count, w, title.nested || title.table);
         let head = Head {
             id: self.id, words: self.words, note: self.note, here: self.here[0] || self.here[1],
@@ -214,7 +219,14 @@ impl BlockList<'_> {
                 }
             }
             let end = bar.max[0];
-            ui.set_cursor_screen_pos([end - if self.count == 0 { SIDE } else { 2.0 * SIDE }, side_y]);
+            let add_x = end - if self.count == 0 { SIDE } else { 2.0 * SIDE };
+            if let Some((tool, open_editor)) = editor {
+                ui.set_cursor_screen_pos([add_x - editor_w, side_y]);
+                if tool.side(editor_w).show(ui) {
+                    open_editor();
+                }
+            }
+            ui.set_cursor_screen_pos([add_x, side_y]);
             let add = format!("{}-tool-0", self.id);
             if Tool::new(&add, Icon::Add, "Add", "Adds an entry at the end").key(Bound::Focused("+")).off(self.why(ADD, None)).show(ui) {
                 hit = Some(ListHit::Add);

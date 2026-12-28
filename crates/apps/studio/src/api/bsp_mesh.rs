@@ -415,7 +415,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if role.is_some() && matches!(to, SnipKind::Structure { .. }) {
                 return Err(err(code::INVALID_PARAMS, "role applies to a snipped instance"));
             }
-            surgery(app, SurgeryAction::Snip { to, matrix, role: role.map(str::to_owned), landmark })?;
+            surgery(app, SurgeryAction::Snip { to, matrix, role: role.map(str::to_owned), landmark, use_form_pivot: false })?;
             Ok(state(app))
         }
         m::BSP_MESH_JOIN => {
@@ -435,11 +435,11 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                             .ok_or_else(|| err(code::INVALID_PARAMS, format!("instance.{k}: give a whole number")))
                     };
                     let (definition, placement) = (at("definition")?, at("placement")?);
-                    surgery(app, SurgeryAction::Place { definition, placement, matrix, copy })?;
+                    surgery(app, SurgeryAction::Place { definition, placement, matrix, copy, use_form_pivot: false })?;
                 }
                 None => {
                     can_cut(app)?;
-                    surgery(app, SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false })?;
+                    surgery(app, SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false, use_form_pivot: false })?;
                 }
             }
             Ok(state(app))

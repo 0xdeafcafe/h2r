@@ -12,7 +12,7 @@ use sky_edit::{Fog as SkyFog, Op, Ramp, Ramps, Sky, Tint};
 
 use super::day::{Day, Whose as Rows};
 use super::hand::Hand;
-use super::keyed::Hour;
+use super::keyed::{Hour, pointed};
 use super::land;
 use super::sky::Dials;
 use crate::app::environment as env;
@@ -24,7 +24,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::colour::{Along, Gradient, Kept, value::display};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::Number;
+use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form;
 use crate::ui::kit::haze::{HazeLine, Slope, round_past};
 use crate::ui::kit::icon::Icon;
@@ -149,6 +149,8 @@ enum Part {
     Game,
 }
 
+const IDS: [&str; 8] = ["fog-starts", "fog-air", "fog-mist", "fog-own", "fog-moving", "fog-light", "fog-painted", "fog-game"];
+
 /// Which of the bands are open.
 struct Bands([bool; 8]);
 
@@ -157,8 +159,13 @@ impl Bands {
         self.band_with(ui, part, words, note, 0.0, || {})
     }
 
+    /// The same with `more` to say while its heading is pointed at.
+    fn band_told(&mut self, ui: &Ui, part: Part, words: &str, more: &str) -> bool {
+        form::band_told(ui, IDS[part as usize], words, more, &mut self.0[part as usize])
+    }
+
     fn band_with(&mut self, ui: &Ui, part: Part, words: &str, note: &str, tools_w: f32, tools: impl FnOnce()) -> bool {
-        let id = ["fog-starts", "fog-air", "fog-mist", "fog-own", "fog-moving", "fog-light", "fog-painted", "fog-game"][part as usize];
+        let id = IDS[part as usize];
         let open = &mut self.0[part as usize];
         form::band_with(ui, id, words, note, open, tools_w, tools);
         *open
@@ -171,8 +178,12 @@ pub(super) struct Fog {
     /// The preset and the distance the pointer is on, for the picture.
     trying: Option<&'static str>,
     ringed: Option<f32>,
-    /// The light is held off, for the picture too.
+    /// The light is held off the mist, for the picture too.
     dark: bool,
+    /// And off the air.
+    dark_air: bool,
+    /// How far one sees in the mist, while that is pointed at.
+    within: Option<f32>,
     air_with_mist: bool,
     picked: places::Picked,
     naming: Option<crate::ui::kit::rename::Draft<String>>,
@@ -193,6 +204,8 @@ impl Default for Fog {
             trying: None,
             ringed: None,
             dark: false,
+            dark_air: false,
+            within: None,
             air_with_mist: false,
             picked: Default::default(),
             naming: None,
@@ -253,9 +266,19 @@ impl Fog {
             self.far = round_past(far);
         }
         let mut done = None;
-        let open = self.bands.band_with(ui, Part::Air, "The air", "", size::TOOL, || {
+        let clear = air.ramps == Ramps::default();
+        let mut dark = false;
+        let tools = if clear { size::TOOL } else { 2.0 * size::TOOL + bar::NEXT };
+        let open = self.bands.band_with(ui, Part::Air, "The air", "", tools, || {
+            if !clear {
+                let does = "Hold it down: the picture has the air without the light in it, until you let go";
+                Tool::new("fog-air-light-off", Icon::Light, "Without its light", does).key(Bound::None).show(ui);
+                dark = ui.is_item_active();
+                bar::next(ui);
+            }
             done = air_menu(ui, cx.app, &air, self.far, refusal.as_deref());
         });
+        self.dark_air = dark;
         if let Some(done) = done {
             self.told(done);
         }
@@ -301,6 +324,15 @@ impl Fog {
                     {
                         self.set_air(cx, with_slope(&ramps, beyond, now));
                     }
+                    if let Some(mut takes) = cx.app.air_takes().filter(|_| off.is_none()) {
+                        let was = takes;
+                        let tip = Tip::new("Takes the light", "How much of the light that falls on it the air gives back. 0 is black");
+                        number(ui, "fog-air-takes", tip, 1.0, &mut takes, [0.0, 1.0], 0.005, "");
+                        if takes != was {
+                            let done = cx.app.set_air_takes(takes);
+                            self.told(done);
+                        }
+                    }
                 }
             }
         }
@@ -344,7 +376,7 @@ impl Fog {
     fn by_the_hour(&mut self, cx: &mut Cx<'_, '_>, sky: &Sky, fog: &SkyFog) {
         let (hour, runs) = (cx.app.fog_hour(), cx.app.pairing.environment.playing());
         let dials = Dials::new(sky, hour, runs);
-        let mut asked: Vec<Op> = dials.show(cx, &fog.id, &["starts", "full", "thickest"]).into_iter().collect();
+        let mut asked: Vec<Op> = dials.show(cx, &fog.id, &["starts", "full", "thickest", "takes"]).into_iter().collect();
         let own = matches!(fog.colour, Tint::Own(_));
         let tip = Tip::new("Takes", "The colour of the sky low over the horizon, whichever way one looks, or one of its own");
         let picked = land::choice(cx.ui, "fog-takes", tip, &["The sky's colour", "Its own"], usize::from(own));
@@ -413,7 +445,7 @@ impl Fog {
             }
         }
         if let Some(place) = cx.app.placed_mist().cloned() {
-            let done = self.picked.draw(cx, &place, volumes, &mut self.bands, &mut self.dark);
+            let done = self.picked.draw(cx, &place, volumes, &mut self.bands, &mut self.dark, &mut self.within);
             self.said(done);
         } else if let Some(was) = cx.app.level_mist().cloned() {
             self.over_all(cx, &was, volumes, skipped);
@@ -441,12 +473,13 @@ impl Fog {
         let mut now = was.clone();
         let usual = cx.app.usual_mist();
         let hour = Hour { at: cx.app.mist_hour(), runs: cx.app.pairing.environment.playing(), keys: volumes.is_none() };
+        let wind = cx.app.level_wind();
         let mut lift = false;
         if self.bands.band_with(ui, Part::Own, places::OVER_ALL, "", size::TOOL, || {
             form::Settings::popup(ui, "fog-ground-options", || {
                 if hour.keys {
                     amount(ui, hour, &mut now);
-                    drift(ui, &usual.body, &mut now.body);
+                    drift(ui, &usual.body, &mut now.body, wind);
                     patch_size(ui, &usual.body, &mut now.body);
                     shadows(ui, &usual.body, &mut now.body);
                 }
@@ -457,7 +490,7 @@ impl Fog {
                 }
             });
         }) {
-            lies(ui, &usual, &mut now, hour);
+            self.within = lies(ui, &usual, &mut now, hour);
             if volumes.is_some() {
                 // The game's own fog planes, which have sheets.
                 sheets(ui, &cx.app.drifting_fogs(), &mut now);
@@ -528,13 +561,16 @@ fn lower(words: &str) -> String {
     out
 }
 
-/// What both the game's plane and a volume take of a mist.
-fn lies(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist, hour: Hour) {
+/// What both the game's plane and a volume take of a mist. Answers how far one
+/// sees in it while that is pointed at.
+fn lies(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist, hour: Hour) -> Option<f32> {
     hour.colour(ui, "fog-colour", Tip::new("Colour", "What it is seen in. The game has none brighter than white"), &mut mist.colour);
     let tip = Tip::new("Ceiling", "Everything below this height in world units is in the mist. It is the arrow in the picture");
     hour.number(ui, "fog-height", tip, &mut mist.height, |n| n.step(0.05, 2));
     let tip = Tip::new("See in it", "World units before a thing disappears in the mist for someone standing in it");
-    hour.number(ui, "fog-in-sight", tip, &mut mist.sight, |n| n.ends([0.5, 200.0]).step(0.05, 2));
+    let on = pointed(ui, || {
+        hour.number(ui, "fog-in-sight", tip, &mut mist.sight, |n| n.ends([0.5, 200.0]).step(0.05, 2));
+    });
     let tip = Tip::new("Thins upwards", "It is whole this many world units under its ceiling, and thins from there up. More is a softer top");
     number(ui, "fog-deep", tip, usual.deep, &mut mist.deep, [0.05, 40.0], 0.02, "");
     if !hour.keys {
@@ -542,6 +578,7 @@ fn lies(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist, hour: Hour) {
         let tip = Tip::new("Hides", "How much of a thing it hides at the most");
         number(ui, "fog-thickest", tip, usual.thickest, &mut mist.thickest, [0.0, 1.0], 0.005, "");
     }
+    on.then(|| sky_edit::day::at(&mist.sight, hour.at))
 }
 
 fn amount(ui: &Ui, hour: Hour, mist: &mut LevelMist) {
@@ -572,11 +609,11 @@ fn sheets(ui: &Ui, own: &[String], mist: &mut LevelMist) {
 
 /// What a fog volume draws of a mist besides: how it moves, and the light in
 /// it. Whether that light is held off.
-fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) -> bool {
+fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body, wind: Option<[f32; 2]>) -> bool {
     let mut dark = false;
     if bands.band(ui, Part::Moving, "Torn and moving", "") {
         patches(ui, was, body);
-        drift(ui, was, body);
+        drift(ui, was, body, wind);
     }
     if bands.band(ui, Part::Light, "Light in it", "") {
         dark = takes_light(ui, was, body);
@@ -586,14 +623,38 @@ fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) -> bool {
     dark
 }
 
+/// How much of the wind mist takes to start with, and at the most.
+const BLOWN: f32 = 0.2;
+const SHARE: f32 = 4.0;
+
 fn patches(ui: &Ui, was: &Body, body: &mut Body) {
     let tip = Tip::new("Patches", "0 is even, 1 patches with clear air between them");
     number(ui, "fog-torn", tip, was.patches.torn, &mut body.patches.torn, [0.0, 1.0], 0.005, "");
 }
 
-fn drift(ui: &Ui, was: &Body, body: &mut Body) {
+/// How it goes by: with the wind of the level, `wind`, or a way of its own.
+fn drift(ui: &Ui, was: &Body, body: &mut Body, wind: Option<[f32; 2]>) {
     // Even mist looks the same wherever it drifts to.
     if body.patches.torn <= 0.0 {
+        return;
+    }
+    let tip = Tip::new("Drift", "With the wind it goes the way the Sky tool's wind blows, as strong as you say");
+    let off = (wind.is_none() && body.drift.wind.is_none()).then_some("The level has no sky of its own, so it has no wind");
+    let (words, on) = (["With the wind", "Its own way"], usize::from(body.drift.wind.is_none()));
+    let mut picked = None;
+    land::property(ui, "fog-drift-way", tip, None, |w| picked = Combo::new("fog-drift-way", tip, words[on], w).off(off).choose(ui, &words, on));
+    match picked.filter(|n| *n != on) {
+        // It goes on as fast as it went, where the wind allows that.
+        Some(0) => {
+            let share = wind.filter(|[_, speed]| *speed > 0.0).map_or(BLOWN, |[_, speed]| body.drift.speed / speed);
+            body.drift.wind = Some(share.clamp(0.0, SHARE));
+        }
+        Some(_) => body.drift.wind = None,
+        None => {}
+    }
+    if let Some(share) = &mut body.drift.wind {
+        let tip = Tip::new("How much", "How much of the wind's speed it goes at. The gold arrow gives it a way of its own");
+        number(ui, "fog-drift-share", tip, BLOWN, share, [0.0, SHARE], 0.005, "×");
         return;
     }
     let tip = Tip::new("How much", "How fast the patches go by. It is the gold arrow in the picture");
@@ -739,6 +800,8 @@ impl Hand for Fog {
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         (cx.app.fog.trying, cx.app.fog.ringed) = (self.trying.take(), self.ringed.take());
         cx.app.fog.dark = std::mem::take(&mut self.dark);
+        cx.app.fog.dark_air = std::mem::take(&mut self.dark_air);
+        cx.app.fog.within = self.within.take();
         // What is let go of was one step of Undo.
         if !cx.ui.is_mouse_down(MouseButton::Left) && !cx.ui.is_any_item_active() && cx.app.fog.placing.hold.is_none() {
             cx.app.fog_let_go();

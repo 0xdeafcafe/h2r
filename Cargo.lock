@@ -12945,6 +12945,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sound-dsp"
+version = "0.1.0"
+
+[[package]]
 name = "sound-edit"
 version = "0.1.0"
 dependencies = [
@@ -12952,6 +12956,7 @@ dependencies = [
  "key-curves",
  "serde",
  "serde_yaml_ng",
+ "sound-dsp",
 ]
 
 [[package]]

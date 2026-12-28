@@ -117,11 +117,19 @@ pub struct FogTool {
     pub view: FogView,
     /// No light falls on the picked mist in Studio's picture.
     pub dark: bool,
+    /// None falls on the level's air there.
+    pub dark_air: bool,
     /// The mists whose keys are dragged, as they were.
     pub(super) day_held: Vec<Kept>,
     /// The run of a drag of keys of the sky's and of a mist's together
     /// ([`App::environment_run`]).
     pub(super) day_run: Option<u64>,
+    /// The change of the wind that took mist along, and when: a drag of it is
+    /// one step of Undo.
+    wind_run: Option<(u64, Instant)>,
+    /// How far one sees in the mist, while the pane's number of it is pointed
+    /// at: a ring in the picture.
+    pub(crate) within: Option<f32>,
     /// The fog the game's play copy was made with.
     pub(crate) in_play: Option<LevelFog>,
 }
@@ -193,6 +201,12 @@ fn kept(ramp: Ramp) -> AirFog {
     }
 }
 
+/// The wind of `sky` as it blows at noon, without its gusts: its way, and how
+/// fast it goes. Mist takes one wind all day, whatever hour the level is at.
+fn wind_of(sky: &Sky) -> [f32; 2] {
+    [&sky.wind.towards, &sky.wind.speed].map(|number| day::at(number, 12.0))
+}
+
 /// The air `sky` has at the hour it starts at.
 fn air_of(sky: &Sky) -> Ramps {
     let hour = sky.day.hour(0.0);
@@ -230,7 +244,7 @@ fn body(moves: fogs::Moves) -> Body {
         glow: moves.glow,
         takes: moves.takes,
         patches: Patches { torn: moves.torn, size: moves.size, seed: 0 },
-        drift: Drift { towards: moves.towards, speed: moves.speed },
+        drift: Drift { towards: moves.towards, speed: moves.speed, wind: None },
         ..Body::default()
     }
 }
@@ -434,12 +448,38 @@ impl App {
             return Air { whose: Whose::Sky, ramps: ramps.unwrap_or_default() };
         }
         match self.session.fog().and_then(|f| f.air.as_ref()) {
-            Some(LevelAir { near, beyond, .. }) => {
+            Some(air) => {
+                let [near, beyond] = air.lit();
                 let ramps = Ramps { near: near.as_ref().map(ramp), beyond: beyond.as_ref().map(ramp) };
                 Air { whose: Whose::Document, ramps }
             }
             None => Air { whose: Whose::Level, ramps: self.tag_air() },
         }
+    }
+
+    /// How much of the light the level's air gives back, 0 to 1, where that is
+    /// not a number of its sky's.
+    pub fn air_takes(&self) -> Option<f32> {
+        if self.fog_in_sky() {
+            return None;
+        }
+        Some(self.session.fog().and_then(|f| f.air.as_ref()).map_or(1.0, |air| air.takes))
+    }
+
+    /// The level's air gives back so much of the light that falls on it. Air
+    /// the level came with is its own from then on.
+    pub fn set_air_takes(&mut self, takes: f32) -> Result<(), String> {
+        if let Some(why) = self.air_refusal() {
+            return Err(why);
+        }
+        if self.air_takes().is_none() {
+            return Err("The air of a map made here is its sky's: its fog there has this number".into());
+        }
+        let came = self.tag_air();
+        self.fog_edit("the air", |fog| {
+            let own = || LevelAir { near: came.near.map(kept), beyond: came.beyond.map(kept), ..LevelAir::default() };
+            fog.air.get_or_insert_with(own).takes = takes.clamp(0.0, 1.0);
+        })
     }
 
     /// How far one sees through the level's air; `None` when it is clear.
@@ -491,15 +531,54 @@ impl App {
         let now = self.session.fog().ok_or(NO_LEVEL)?;
         let mut next = now.clone();
         edit(&mut next);
+        if let Some([towards, speed]) = self.level_wind() {
+            next.blow(towards, speed);
+        }
         let next = next.rounded();
         if next == *now {
             return Ok(());
+        }
+        if let Some(since) = self.mist_before(now) {
+            self.fog.placing.since = Some(since);
         }
         let merge = Some(self.fog_run(what));
         // One undo order with the tags' steps (`app::map_undo`).
         self.session.share_steps(self.tags.step_clock());
         let command = Command { label: format!("Change {what}"), ops: vec![Op::Fog(next)], merge };
         self.session.apply(command).map_err(|e| e.to_string())
+    }
+
+    /// The way the level's wind goes and how fast, as mist takes it. `None`
+    /// for a level with no sky of its own.
+    pub fn level_wind(&self) -> Option<[f32; 2]> {
+        self.level_sky().map(wind_of)
+    }
+
+    /// The level's fog after `ops` of its sky, where they change the wind some
+    /// of its mist goes with.
+    pub(super) fn fog_in_new_wind(&self, ops: &[SkyOp]) -> Option<LevelFog> {
+        let fog = self.session.fog().filter(|fog| fog.takes_wind())?;
+        let sky = self.level_sky()?;
+        let mut next = sky.clone();
+        for op in ops {
+            next.apply(op).ok()?;
+        }
+        let [towards, speed] = wind_of(&next);
+        let mut to = fog.clone();
+        to.blow(towards, speed);
+        let to = to.rounded();
+        (to != *fog).then_some(to)
+    }
+
+    /// Does `ops` of the sky with the mist that goes along in its wind, `fog`.
+    pub(super) fn wind_change(&mut self, ops: &[SkyOp], fog: LevelFog) -> Result<(), String> {
+        let now = Instant::now();
+        let run = match self.fog.wind_run {
+            Some((run, at)) if now.duration_since(at) < super::environment_undo::MERGE => run,
+            _ => self.environment_run(),
+        };
+        self.fog.wind_run = Some((run, now));
+        self.level_fog_change(run, ops, fog)
     }
 
     /// Gives the level this air, in place of its own or of what it has. With
@@ -510,8 +589,23 @@ impl App {
         }
         if !self.fog_in_sky() {
             return self.fog_edit("the air", |fog| {
-                let shafts = fog.air.as_ref().is_some_and(|a| a.shafts);
-                fog.air = Some(LevelAir { near: to.near.map(kept), beyond: to.beyond.map(kept), shafts });
+                let was = fog.air.take().unwrap_or_default();
+                let [near, beyond] = was.lit();
+                // A ramp has its colour in the light it takes. One that did
+                // not change stays as the document has it.
+                let one = |to: Option<Ramp>, lit: Option<AirFog>, held: Option<AirFog>| {
+                    to.map(|to| {
+                        let same = lit.zip(held).filter(|(lit, _)| ramp(lit).colour == to.colour).map(|(_, held)| held.colour);
+                        let unlit = if was.takes > 0.0 { to.colour.map(|c| c / was.takes) } else { to.colour };
+                        let fog = kept(Ramp { colour: unlit, ..to });
+                        AirFog { colour: same.unwrap_or(fog.colour), ..fog }
+                    })
+                };
+                fog.air = Some(LevelAir {
+                    near: one(to.near, near, was.near.clone()),
+                    beyond: one(to.beyond, beyond, was.beyond.clone()),
+                    ..was
+                });
             });
         }
         let clear = to.near.is_none() && to.beyond.is_none();
@@ -616,7 +710,7 @@ impl App {
         let air = fogs::air(name).map_err(|e| e.to_string())?.ramps_at(self.fog_hour(), self.horizon());
         let done = self.fog_edit("the fog", |fog| {
             let shafts = fog.air.as_ref().is_some_and(|a| a.shafts);
-            fog.air = Some(LevelAir { near: air.near.map(kept), beyond: air.beyond.map(kept), shafts });
+            fog.air = Some(LevelAir { near: air.near.map(kept), beyond: air.beyond.map(kept), shafts, ..LevelAir::default() });
             fog.mist = Some(mist);
         });
         self.fog_let_go();
@@ -635,9 +729,12 @@ impl App {
         } else {
             let shafts = now.air.as_ref().is_some_and(|a| a.shafts);
             let air = air_of(sky);
-            Some(LevelAir { near: air.near.map(kept), beyond: air.beyond.map(kept), shafts })
+            Some(LevelAir { near: air.near.map(kept), beyond: air.beyond.map(kept), shafts, ..LevelAir::default() })
         };
-        Ok(LevelFog { air, mist, ..now }.rounded())
+        let [towards, speed] = wind_of(sky);
+        let mut fog = LevelFog { air, mist, ..now };
+        fog.blow(towards, speed);
+        Ok(fog.rounded())
     }
 
     /// The level's mist is as `look` has it.
@@ -706,6 +803,24 @@ impl App {
     }
 
     fn veils_now(&self) -> Option<Veils> {
+        let dark = self.fog.dark_air && self.world_tool() == WorldTool::Fog;
+        let veils = self.veils_lit(dark)?;
+        if !dark {
+            return Some(veils);
+        }
+        // Air no light falls on is black, and hides as much.
+        let airs = veils.airs.into_iter().map(|air| Standing {
+            near: Ramp { colour: [0.0; 3], ..air.near },
+            beyond: air.beyond.map(|b| Ramp { colour: [0.0; 3], ..b }),
+            heights: None,
+            ..air
+        });
+        Some(Veils { airs: airs.collect(), ..veils })
+    }
+
+    /// `own_air` asks for the air though it is as the level came, which the
+    /// picture has without it.
+    fn veils_lit(&self, own_air: bool) -> Option<Veils> {
         // Where the game has no volumes it has the mist flat, at one hour.
         let at = if self.volumes_off().is_some() { self.mist_hour() } else { self.tag_hour() };
         let flat = self.fog_shown().filter(|_| !self.volumes_drawn()).and_then(|f| f.mist.as_ref()?.at(at));
@@ -716,10 +831,10 @@ impl App {
         }
         let Air { whose, ramps } = self.level_air();
         let own = whose != Whose::Document;
-        if own && mists.is_empty() {
+        if own && mists.is_empty() && !own_air {
             return None;
         }
-        Some(Veils { airs: Standing::built(ramps).into_iter().collect(), mists, by_depth: true, air_is_drawn: own })
+        Some(Veils { airs: Standing::built(ramps).into_iter().collect(), mists, by_depth: true, air_is_drawn: own && !own_air })
     }
 
     /// Whether the fog is another than the game's play copy has.
@@ -843,6 +958,15 @@ impl Fogs for App {
 
     fn ringed(&self) -> Option<f32> {
         self.fog.ringed
+    }
+
+    fn within(&self) -> Option<(Option<Vec3>, f32)> {
+        let middle = self.placed_mist().map(|place| {
+            let [x, y] = place.shape.middle();
+            let under = place.ground.as_ref().map_or(0.0, |g| g.at([0.5; 2]));
+            [x, y, place.heights(self.mist_hour())[0] + under]
+        });
+        self.fog.within.map(|far| (self.fog.placing.last.or(middle), far))
     }
 
     fn drift(&self) -> Option<(Option<Vec3>, Drift)> {

@@ -119,18 +119,69 @@ fn the_microphone_goes_off_when_another_tab_is_in_front_and_the_take_stays() {
 #[test]
 fn a_take_with_the_rest_playing_is_put_where_it_was_heard() {
     // Three looks, one of them out by a block.
-    assert_eq!(middle(vec![990.0, 1200.0, 995.0]), Some(995.0));
-    assert_eq!(middle(Vec::new()), None);
+    assert_eq!(middle(&[990.0, 1200.0, 995.0]), Some(995.0));
+    assert_eq!(middle(&[]), None);
     let (mut app, id) = new();
     let mut place = |began: f64, loud: f32| {
         let mut take = Take::start(1, RATE).unwrap();
         take.append(&[loud; 1000]);
         let mix = app.mixes.get_mut(id).unwrap();
-        let clip = mix.keep_take(take, 5000, Some(began), None).unwrap();
+        let clip = mix.keep_take(take, 5000, Some(began), None, None).unwrap();
         let clip = mix.project().clip(clip).unwrap();
         (clip.at, clip.len)
     };
     // It was on its way before the sound was heard to begin, or after.
     assert_eq!(place(4900.0, 0.1), (5000, 900));
     assert_eq!(place(5100.0, 0.2), (5100, 1000));
+}
+
+#[test]
+fn the_count_in_omits_its_samples_even_when_a_block_crosses_its_end() {
+    let (mut app, id) = new();
+    let options = TakeOptions { count_in: 0.01, ..TakeOptions::default() };
+    assert_eq!(app.mix_take_begin_with(id, None, None, options).unwrap_err(), OFF);
+    let heard = on(&mut app, id);
+    app.mix_take_begin_with(id, Some(100), None, options).unwrap();
+    heard.lock().unwrap().extend([0.95; 220]);
+    app.poll_mixes();
+    let r = app.mix_recorder(id).unwrap();
+    assert!(r.count_in() > 0.0 && r.too_loud());
+    {
+        let mut block = heard.lock().unwrap();
+        block.extend([0.95; 221]);
+        block.extend([0.25; 441]);
+    }
+    app.poll_mixes();
+    let r = app.mix_recorder(id).unwrap();
+    assert_eq!(r.count_in(), 0.0);
+    assert!(!r.too_loud());
+    let new = app.mix_take_end().unwrap().unwrap();
+    let mix = app.mixes.get(id).unwrap();
+    let clip = mix.project().clip(new).unwrap();
+    assert_eq!((clip.at, clip.len), (100, 441));
+    assert_eq!(mix.waves[&clip.source].pcm, vec![8192; 441]);
+}
+
+#[test]
+fn a_punch_stops_at_its_bound_preserves_either_side_and_is_one_undo() {
+    let (mut app, id) = new();
+    let heard = on(&mut app, id);
+    let original = take(&mut app, &heard, id, 0, 1000);
+    let track = app.mixes.get(id).unwrap().project().tracks[0].id;
+    let options = TakeOptions { to: Some(600), ..TakeOptions::default() };
+    app.mix_take_begin_with(id, Some(400), Some(track), options).unwrap();
+    heard.lock().unwrap().extend([0.5; 441]);
+    app.poll_mixes();
+    let r = app.mix_recorder(id).unwrap();
+    assert!(!r.is_taking());
+    let new = r.last_clip().unwrap();
+    let mix = app.mixes.get_mut(id).unwrap();
+    let punch = mix.project().clip(new).unwrap();
+    assert_eq!((punch.at, punch.len), (400, 200));
+    let intervals: Vec<_> = mix.project().track(track).unwrap().clips.iter().filter(|c| c.id != new)
+        .map(|c| (c.at, c.end(), c.mute)).collect();
+    assert_eq!(intervals, [(0, 400, false), (400, 600, true), (600, 1000, false)]);
+    assert_eq!(mix.undo_redo(true).as_deref(), Some("Punch in"));
+    assert_eq!(mix.project().track(track).unwrap().clips.len(), 1);
+    assert_eq!(mix.project().clip(original).unwrap().len, 1000);
 }

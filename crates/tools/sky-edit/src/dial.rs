@@ -127,6 +127,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
         out.extend(number(id, "starts", &mut fog.starts, STARTS, "units"));
         out.extend(number(id, "full", &mut fog.full, FULL, "units"));
         out.extend(number(id, "thickest", &mut fog.thickest, share, ""));
+        out.extend(number(id, "takes", &mut fog.takes, share, ""));
         if let Tint::Own(value) = &mut fog.colour {
             out.extend(colour(id, "colour", value));
         }

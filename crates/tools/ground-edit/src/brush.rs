@@ -132,6 +132,23 @@ pub enum Brush {
         #[serde(default = "one")]
         strength: f32,
     },
+    /// Runs the paint there into the paint round it: a hard edge becomes a
+    /// soft one. No layer is added.
+    BlendPaint {
+        /// 0 to 1.
+        #[serde(default = "one")]
+        amount: f32,
+    },
+    /// Lays what another place is made of, as it is seen there. The heights
+    /// stay.
+    CopyPaint {
+        /// The place that comes under the first point of the path; the rest
+        /// keeps its way and distance from it.
+        from: [f32; 2],
+        /// How much of what is there one stroke covers, 0 to 1.
+        #[serde(default = "one")]
+        strength: f32,
+    },
 }
 
 /// One brush stroke.
@@ -200,7 +217,17 @@ impl Stroke {
             }
             Brush::Hole { .. } => Ok(()),
             Brush::Paint { strength, .. } => within("paint strength", strength, 0.0, 1.0).map(drop),
+            Brush::BlendPaint { amount } => within("blend", amount, 0.0, 1.0).map(drop),
+            Brush::CopyPaint { from, strength } => {
+                check_path(1, from.iter())?;
+                within("stamp strength", strength, 0.0, 1.0).map(drop)
+            }
         }
+    }
+
+    /// How many samples or cells to each side a smoothing looks at.
+    fn reach(&self) -> usize {
+        (f64::from(self.radius) / CELL / 4.0).round().max(1.0).min(6.0) as usize
     }
 
     /// New values for the ground the stroke reaches from segment `first` of
@@ -233,6 +260,32 @@ impl Stroke {
             });
             return Ok(out);
         }
+        if let Brush::BlendPaint { amount: share } | Brush::CopyPaint { strength: share, .. } = self.brush {
+            let reach = self.reach();
+            swath.scan(first, middle, CELL, base.cells(), |c, r, p| {
+                out.visited += 1;
+                let w = f64::from(self.weight(swath.near(p).distance as f32)) * f64::from(share);
+                if w <= 0.0 {
+                    return;
+                }
+                let to = match self.brush {
+                    Brush::CopyPaint { from, .. } => {
+                        let q = [0, 1].map(|k| p[k] + f64::from(from[k]) - f64::from(self.path[0][k]));
+                        // Past the edge of the ground there is nothing to lay.
+                        if base.onto(q) != q {
+                            return;
+                        }
+                        base.cell_and_part(q).map(|(_, [x, y])| base.weights(x, y))
+                    }
+                    _ => Some(base.paint_round(c, r, reach)),
+                };
+                if let Some(to) = to {
+                    let i = base.cell_index(c, r);
+                    out.hand.push((i as u32, toward(base.coat().hand[i], to, w)));
+                }
+            });
+            return Ok(out);
+        }
         swath.scan(first, base.origin(), CELL, [base.columns(), base.rows()], |c, r, p| {
             out.visited += 1;
             let near = swath.near(p);
@@ -252,8 +305,7 @@ impl Stroke {
         match self.brush {
             Brush::Raise { by } => h + f64::from(by) * Z_UNITS * w,
             Brush::Smooth { amount } => {
-                let reach = (f64::from(self.radius) / CELL / 4.0).round().max(1.0).min(6.0) as usize;
-                toward(average(base, c, r, reach), Side::Both, f64::from(amount))
+                toward(average(base, c, r, self.reach()), Side::Both, f64::from(amount))
             }
             Brush::Flatten { to, amount, side, lean } => {
                 let from = self.path[0].map(f64::from);
@@ -277,7 +329,7 @@ impl Stroke {
                 }
                 h + f64::from(by) * Z_UNITS * w * (left / f64::from(wall)).max(0.0).min(1.0)
             }
-            Brush::Hole { .. } | Brush::Paint { .. } => h,
+            Brush::Hole { .. } | Brush::Paint { .. } | Brush::BlendPaint { .. } | Brush::CopyPaint { .. } => h,
         }
     }
 }

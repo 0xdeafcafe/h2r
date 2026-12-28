@@ -44,14 +44,19 @@ again by the `file` it names.
 
 | Runs | Effects |
 |---|---|
-| As it plays | gain, equaliser, high pass, low pass, compressor, limiter, echo, reverb, drive, noise removal |
-| Over the whole signal first | normalise (peak, loudness), pitch, speed, reverse |
+| As it plays | Filters, dynamics, delay, reverb, drive, noise removal, modulation, stereo and sample edits. See the [effects in Studio](../../apps/studio/design/sound.md#effects) |
+| Over the whole signal first | Normalise peak or loudness, pitch, speed, reverse, Paulstretch, sliding stretch |
 
-A clip's effects are all worked out when the clip changes, and kept. On a
-track or the mix the first kind runs as it plays; the second is worked out
-over the whole track or mix each time anything on it changes. The reverb is the game mixer's own
-(`audio::reverb`). `fx::presets::Voice` gives the radio and helmet chains,
-tuned by us.
+Each clip, track and mix prepares the chain up to the last effect that
+needs its whole input. It streams the remaining effects in order, even
+when a slider changes one of them. The reverb uses `audio::reverb`.
+`fx::presets::Voice` gives the radio and helmet settings.
+
+The `catalog` effect operation returns starting settings. `presets`,
+`preset_save`, `preset_load` and `preset_remove` manage named stacks in
+the project. An `automation` slot holds `points: [{at, effect}]`. The point
+settings are of the same block effect, and their frames are relative to
+the scope's start.
 
 ### Working while it plays
 
@@ -159,11 +164,13 @@ undo what an agent does. They are on the one in front, or the one `mix` names.
 | `mix.read` | `{}` | The document as `project`, and what is picked, playing, unsaved and `behind`. `open` lists every open sound |
 | `mix.save` | `{package?}` | Writes the finished take, the document and its files into a package. `clipped` counts the samples cut to fit. One that goes into a looping sound is cut into its start, loop and end; a way out or a detail is all of it. A part the looping sound does not have is a new sound, and a looping sound no level has is made new |
 | `mix.source` | `{file}` or `{tag}`, `{track?, at?, wait?}` | Brings a sound in as a new clip, on a track of its own when `track` is left out |
-| `mix.target` | `{tag?, permutation?, range?, looping?: {track, alternate?, way_out?} or {detail}, every?, when?, class?, distance?, pitch_cents?}`, `{clear: true}`, `{remove: true}` or `{remove_take: true}` | Sets where it goes. A `tag` that starts `lsnd:` is a looping sound, its first track unless `looping` says, and a new one when the level has none of that path. `places` lists what of it there is and what it has room for, each a `looping` to set. `way_out` is said with `alternate`. `every` (`[shortest, longest]`, seconds) and `when` (`always`, `usual`, `alternate`) are a detail's. `remove` takes that part out of the looping sound, when `removable`: a detail, a way out, an alternate with its way out, or a track that was added. `remove_take` takes out a take that was added, one past the `own` the sound came with. What is after either is one less ([Taking out](../../apps/studio/design/sound.md#taking-out)). A field left out stays, and one that is `null` is as the game's sound has it. `range` is the pitch range of a sound of the level. `takes` counts the takes there, with those the package adds; `permutation: takes` is one more |
+| `mix.target` | `{tag?, permutation?, range?, looping?: {track, alternate?, way_out?} or {detail}, every?, when?, class?, distance?, pitch_cents?, volume_db?, format?}`, `{clear: true}`, `{remove: true}` or `{remove_take: true}` | Sets where it goes. A `tag` that starts `lsnd:` is a looping sound, its first track unless `looping` says, and a new one when the level has none of that path. `places` lists what of it there is and what it has room for, each a `looping` to set. `way_out` is said with `alternate`. `every` (`[shortest, longest]`, seconds) and `when` (`always`, `usual`, `alternate`) are a detail's. `remove` takes that part out of the looping sound, when `removable`: a detail, a way out, an alternate with its way out, or a track that was added. `remove_take` takes out a take that was added, one past the `own` the sound came with. What is after either is one less ([Taking out](../../apps/studio/design/sound.md#taking-out)). A field left out stays, and one that is `null` is as the game's sound has it. `range` is the pitch range of a sound of the level. `takes` counts the takes there, with those the package adds; `permutation: takes` is one more |
 | `mix.undo` | `{op?: "undo" \| "redo", steps?}` | `undone` names the steps. One that took a take or a part out of a sound puts the package's files and the other open sounds back, and is refused when one of the files was written since. `stopped` says why it went no further than `undone`, `null` when it did all |
 | `mix.play` | `{from?, to?, repeat?, away?}` or `{join: true}` | Plays at once: what is `behind` is heard as it was. `join` is the loop's end into its start, over and over. `away` is a distance in world units, and `heard_db` how much quieter it is there |
 | `mix.stop` | `{stay?}` | The playhead goes back to where play began, or stays |
-| `mix.record` | `{op?: "state" \| "start" \| "stop", at?, track?}` | `{on, recording, seconds, level_db, peak_db, clip}`. `REFUSED` while the microphone is off: only a person can turn it on, by pressing Record in the window. No call can |
+| `mix.record` | `{op?: "state"}`, `{op: "input", input}`, `{op: "start", at?, to?, track?, count_in?, along?}`, `{op: "punch", at?, to?, track?, count_in?, along?}`, `{op: "stop"}`, `{op: "comp", parts: [{clip,from,to}]}` or `{op: "clean", clip, apply?}` | Reads the input, meter, overload warning, countdown and estimated timing correction. A person arms the microphone in the window. An armed, idle microphone can change inputs. Start begins after `count_in` seconds, and a punch ends at `to` or the end of the picked stretch. Comp chooses pieces of overlapping takes on one track. Clean adds the measured cleanup settings or previews them with `apply: false`. Stops and completed punches return or remember the new clip id. |
+| `mix.compare` | `{on, from?, to?, play?}` | Meters the same timeline stretch with the chosen stack off and on. Play either side with the returned loudness-matching gain |
+| `mix.game` | `{op}` with kind, reference, format or labels as appropriate | Available kinds, defaults from the open level, target settings, batch takes or tags that use the sound |
 | `mix.measure` | `{clip?, from?, to?, bins?, join?, wait?}` | `peak_db`, `over` (samples too loud for a file), a clip's waveform, and with `join` how the loop's end meets its start: `{jump, usual, clicks, start_ms, loop_ms, end_ms}`. `NOT_YET` while it is being worked out |
 
 ```json
@@ -196,6 +203,9 @@ opens no audio device without that.
 | `mix.track` | by `op`: `add {name?}`, `remove {track}`, `move {track, to}`, `set {track, name?, gain_db?, pan?, mute?, solo?}` | `{track}` |
 | `mix.effect` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {effect, at?}`, `set {index, effect?, enabled?}`, `move {from, to}`, `remove {index}`, `voice {name: "radio" \| "helmet"}` | `{effects: [{on, effect}]}` |
 | `mix.line` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {at, db?}`, `move {index, at?, db?}`, `remove {index}`, `clear`. `at` is from the start of a clip, or of the sound | `{points: [{at, db}]}` |
+| `mix.labels` | `{op}` with label id, bounds, text, label IDs or export folder as appropriate | Label points, stretches and exported WAV files |
+| `mix.editing` | `{op}` with clip or selection, then operation settings | Repeat, align, join, rate and channel conversion, silence edits, zero crossing, sample reads and time-frequency or pencil edits |
+| `mix.generate` | `{signal, frames, name?, at?, track?, peak_dbfs?}` | The new clip ID |
 | `mix.mark` | `{op: "loop", from, to}`, `{op: "unloop"}` or `{op: "blend", ms}`: how much of the loop's end turns into its start | `{loop, blend_ms}` |
 
 ```json
@@ -221,9 +231,8 @@ opens no audio device without that.
 - An edit made as the project plays fades in over 20 ms, and what was playing
   fades out under it, so a tail the edit cuts short does not click. A jump
   (`seek`) is not faded.
-- Changing a track's effects starts that track's effects again from at least
-  half a second back. Changing the mix's does so for every track. A tail
-  longer than that comes back shorter.
+- A changed streaming clip warms its effects before the current position.
+  Track and mix effects warm up for at least half a second when they restart.
 - A piece of work is short but for these, which take longer the longer the
   sound: learning from a noise sample (again at each `seek`, and at an edit
   that starts the effect afresh), a source's own `trim` and `loop_crossfade`,

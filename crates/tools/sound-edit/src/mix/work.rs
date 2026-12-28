@@ -152,11 +152,9 @@ impl Job {
     }
 
     pub fn clip(clip: &Clip, rate: u32, pool: &Pool) -> Result<Self, String> {
-        let voice = Voiced {
-            recipe: Recipe::new(&clip.effects, pool),
-            ..Voiced::plain(clip, pool)?
-        };
-        let effects = voice.recipe.effects.clone();
+        let mut voice = Voiced::plain(clip, pool)?;
+        voice.recipe = Recipe::new(&clip.effects, pool);
+        let effects = voice.recipe.effects[..voice.recipe.live()].to_vec();
         Ok(Self::new(
             format!("clip {:?}", clip.name),
             Input::Clip(clip.id, voice),
@@ -236,8 +234,11 @@ impl Job {
         let audio = Audio::new(BUS, self.rate, wet)?;
         Ok(match self.input {
             Input::Clip(id, voice) => {
-                let made = Some(audio);
-                Found::Voice(id, Voiced { made, ..voice })
+                let recipe = voice.recipe.clone();
+                let voice = voice
+                    .with_audio(audio)
+                    .running(recipe, self.rate, &self.pool)?;
+                Found::Voice(id, voice)
             }
             Input::Track(key, ..) | Input::Mix(key, _) => Found::Made(Made { key, audio }),
         })
@@ -257,9 +258,18 @@ impl Job {
             .behind()
             .into_iter()
             .any(|behind| match (&self.input, behind) {
-                (Input::Clip(_, voice), Behind::Clip(id)) => {
-                    project.clip(id).is_ok_and(|c| voice.is(c, &mixer.pool))
-                }
+                (Input::Clip(_, voice), Behind::Clip(id)) => project.clip(id).is_ok_and(|c| {
+                    voice.is(c, &mixer.pool)
+                        || (voice.from == c.from
+                            && voice.len == c.len
+                            && mixer
+                                .pool
+                                .get(&c.source)
+                                .is_some_and(|a| a.same(&voice.audio))
+                            && voice
+                                .recipe
+                                .same_prefix(&Recipe::new(&c.effects, &mixer.pool)))
+                }),
                 (Input::Track(key, ..), Behind::Track(id)) => project
                     .track(id)
                     .is_ok_and(|t| same(key, Key::track(t, &mixer.pool))),

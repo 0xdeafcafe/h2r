@@ -184,6 +184,7 @@ impl Project {
     fn change_one(&mut self, id: u64, change: Change) -> Result<(), String> {
         let (t, c) = self.place(id)?;
         let track = &mut self.tracks[t];
+        let start = track.clips[c].at;
         let was = track.clips[c].end();
         track.clips[c].change(change);
         track.clips[c].check(&self.sources)?;
@@ -197,6 +198,7 @@ impl Project {
             } else {
                 track.volume.close(now, was);
             }
+            self.stretch_labels(t, start, was, now);
         }
         Ok(())
     }

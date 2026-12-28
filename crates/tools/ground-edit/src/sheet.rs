@@ -513,8 +513,8 @@ impl Ground {
             self.coat.hand[h.at as usize] = h.after;
         }
         if let Some((before, after)) = &edit.paint {
-            // Every patch names every material.
-            if !before.materials.iter().map(|m| &m.name).eq(after.materials.iter().map(|m| &m.name)) {
+            // Every patch names every material, and how it lies.
+            if !before.materials.iter().map(|m| m.drawn()).eq(after.materials.iter().map(|m| m.drawn())) {
                 touched.fill(true);
             }
             self.coat.paint = after.clone();

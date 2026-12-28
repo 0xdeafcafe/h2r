@@ -21,17 +21,17 @@
 //! files. A take of the level's comes from the disc there, so what needs one
 //! says [`READING`](super::super::art_reads::READING) before it writes, and is
 //! asked again a frame later.
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use content::package::Kind;
+use content::package::{Item, Kind};
 use hostfs::PathExt;
 use map::FourCC;
-use sound_edit::mixdown::mixdown_of;
+use sound_edit::mixdown::{label_mixdowns_of, mixdown_of};
 use sound_edit::{Permutation, SoundDoc, Target};
 use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
-use super::super::into_package::Puts;
 use super::super::art_reads::is_reading;
 use super::super::lsnd::SND;
 use super::super::sound_replace::{NewTake, Placing, take_file};
@@ -182,6 +182,9 @@ impl App {
         if let Some(tag) = sound_named(self.shown_tags(), &target.tag) {
             self.sound_whole(tag)?;
         }
+        if !target.labels.is_empty() {
+            return self.mix_save_labels(id, &target, package.as_deref());
+        }
         let mix = self.mixes.get_mut(id)?;
         let made = {
             // A copy, so what plays goes on.
@@ -189,7 +192,7 @@ impl App {
             mixdown_of(&mixer, None, &mix.output())?
         };
         let duration_ms = made.wave.duration_ms();
-        let placing = Placing { class: target.class.clone(), distance: target.distance, pitch_cents: target.pitch_cents };
+        let placing = Placing::from(&target);
         let (package, wav) = match sound_named(self.shown_tags(), &target.tag) {
             Some(tag) => {
                 let new = NewTake { wave: made.wave, edits: Vec::new(), placing: Some(placing) };
@@ -206,6 +209,52 @@ impl App {
         Ok(Saved { package, tag: target.tag, path, duration_ms, clipped: made.clipped })
     }
 
+    /// Save a batch from one mix render. If a later write fails, put
+    /// back the package changes already recorded by the save.
+    fn mix_save_labels(&mut self, id: u64, target: &Target, package: Option<&str>) -> Result<Saved, String> {
+        let mix = self.mixes.get(id)?;
+        let mixer = mix.mixer().map(|m| m.clone()).ok_or("Its sounds are still being read")?;
+        let made = label_mixdowns_of(&mixer, &target.labels, &mix.output())?;
+        let duration_ms = made.iter().map(|(_, made)| made.wave.duration_ms()).sum();
+        let clipped = made.iter().map(|(_, made)| made.clipped).sum();
+        let package = self.save_package(package)?;
+        let before = self.change_list(&package)?.len();
+        let native_tag = sound_named(self.shown_tags(), &target.tag);
+        let audition = native_tag.map(|_| self.audition.replaced.clone());
+        let placing = Placing::from(target);
+        let written = (|| {
+            let wav = match native_tag {
+                Some(tag) => {
+                    let takes = made.into_iter().map(|(_, made)| (made.wave, Vec::new())).collect();
+                    self.sound_replace_takes(tag, target.range, target.permutation, takes, Some(placing), Some(&package))?.file
+                }
+                None => {
+                    let wavs: Vec<_> = made.into_iter().map(|(_, made)| made.wave.to_wav()).collect();
+                    let waves: Vec<_> = wavs.iter().map(Vec::as_slice).collect();
+                    self.mix_put_many(target, placing, &waves, Some(&package))?.1
+                }
+            };
+            let dir = super::super::sound_replace::package_dir_in(&self.data_root(), &package)?;
+            let path = mix_beside(&dir.join(wav));
+            self.mix_write(id, &package, &dir, &path)?;
+            self.mix_written(id, &package, &path)?;
+            Ok::<_, String>(path)
+        })();
+        let path = match written {
+            Ok(path) => path,
+            Err(why) => {
+                let mut changes = self.change_list(&package)?.into_iter().skip(before).map(|c| c.id).collect();
+                self.changes_revert(&package, &mut changes, "Restore after a failed label save")
+                    .map_err(|error| format!("{why}. Could not restore {package}: {error}"))?;
+                if let Some(audition) = audition {
+                    self.audition.replaced = audition;
+                }
+                return Err(why);
+            }
+        };
+        Ok(Saved { package, tag: target.tag.clone(), path, duration_ms, clipped })
+    }
+
     /// Writes the document and the sounds it plays, as `data` of the
     /// package, so they go where it goes.
     pub(super) fn mix_write(&mut self, id: u64, package: &str, dir: &Path, path: &Path) -> Result<(), String> {
@@ -217,25 +266,21 @@ impl App {
             Ok(hostfs::slash_path(rel))
         };
         let parts = parts_of(path);
-        let mut puts = Puts::new(dir);
-        let mut files = vec![inside(path)?];
+        let mut writes = BTreeMap::new();
+        let file = inside(path)?;
+        let mut items = vec![(Kind::Data, file.clone())];
         for (key, source) in &document.sources {
             let part = parts.join(&source.file);
             let name = inside(&part)?;
             // A part's name says what is in it, so one that is there is it.
             if !part.fs_is_file() {
                 let wave = mix.waves.get(key).ok_or_else(|| format!("{key} is not read yet"))?;
-                puts.file(&name, &wave.to_wav())?;
+                writes.insert(name.clone(), Some(wave.to_wav()));
             }
-            files.push(name);
+            items.push((Kind::Data, name));
         }
-        puts.file(&files[0], document.to_yaml().as_bytes())?;
-        let items: Vec<_> = files.into_iter().map(|f| (Kind::Data, f, None)).collect();
-        puts.items(&self.data_root(), package, &items)?;
-        puts.record(package)?;
-        // Files that were there already are not what the lock has.
-        package_doc::relock(dir).map_err(|e| e.to_string())?;
-        Ok(())
+        writes.insert(file, Some(document.to_yaml().into_bytes()));
+        self.mix_assets(package, "Save sound tracks", items, &writes)
     }
 
     /// The sound of `package`'s own that is called `path`, if it has one.
@@ -331,6 +376,13 @@ impl App {
 
     /// A sound of the package's own: the package and its file there.
     pub(super) fn mix_put(&mut self, target: &Target, placing: Placing, wav: &[u8], package: Option<&str>) -> Result<(String, String), String> {
+        self.mix_put_many(target, placing, &[wav], package)
+    }
+
+    fn mix_put_many(
+        &mut self, target: &Target, placing: Placing, waves: &[&[u8]], package: Option<&str>,
+    ) -> Result<(String, String), String> {
+        let first = *waves.first().ok_or("Choose at least one take")?;
         if let Some(maps) = self.mix_elsewhere(SND, &target.tag) {
             return Err(format!("{} is a sound of {maps}: open that level to save over it", target.tag));
         }
@@ -347,54 +399,79 @@ impl App {
         }
         let mut doc = had.as_ref().map(|s| s.doc.clone()).unwrap_or_default();
         // The first take has the say of what the sound is. Another adds to it.
-        let said = Placing { class: doc.class.take(), distance: doc.distance, pitch_cents: doc.pitch_cents };
+        let said = Placing { class: doc.class.take(), distance: doc.distance, pitch_cents: doc.pitch_cents, volume_db: doc.volume_db, format: doc.format };
         let placing = if at == 0 { placing } else { placing.over(said) };
         // A line somebody says comes with the mouth heard in it.
         let spoken = match &placing.class {
             Some(class) => ::workspace::import::speaks(::workspace::import::class_of(class)?),
             None => false,
         };
-        let clip = ::workspace::import::read_wav(wav)?;
-        let mouth = match spoken {
-            true => ::workspace::import::heard(&clip)?,
-            false => ::sound_edit::Mouth::default(),
-        };
+        let mut mouths = waves.iter().map(|wav| {
+            let clip = ::workspace::import::read_wav(wav)?;
+            ::workspace::import::encode(&clip)?;
+            if spoken { ::workspace::import::heard(&clip) } else { Ok(sound_edit::Mouth::default()) }
+        }).collect::<Result<Vec<_>, String>>()?.into_iter();
         (doc.replace, doc.class, doc.distance, doc.pitch_cents) = (false, placing.class, placing.distance, placing.pitch_cents);
+        doc.volume_db = placing.volume_db;
+        doc.format = placing.format;
+        doc.check()?;
         let data = self.data_root();
-        let mut items = Vec::new();
-        let (mut puts, first, rel) = match had.filter(|_| at > 0) {
-            Some(had) => {
-                ::workspace::import::encode(&clip)?;
-                let file = had.file(at);
-                let new = Permutation { mouth, ..Permutation::new(&file) };
-                match doc.permutations.get_mut(at - 1) {
-                    Some(p) => *p = Permutation { weight: p.weight, gain_db: p.gain_db, skip_fraction: p.skip_fraction, ..new },
-                    None => doc.permutations.push(new),
-                }
-                doc.check()?;
-                self.mouths_leave(&package, &target.tag)?;
-                let mut puts = Puts::new(&had.dir);
-                puts.file(&file, wav)?;
-                items.push((Kind::Sound, file.clone(), None));
-                (puts, had.source, file)
-            }
-            None => {
-                doc.edits.clear();
-                doc.mouth = mouth;
-                doc.check()?;
-                self.mouths_leave(&package, &target.tag)?;
-                let path = package_doc::put_sound(&data, &package, "", Some((target.tag.as_str(), Default::default())), wav).map_err(|e| e.to_string())?;
-                let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
-                let rel = hostfs::slash_path(path.strip_prefix(&dir).map_err(|e| e.to_string())?);
-                (Puts::new(&dir), rel.clone(), rel)
-            }
+        let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
+        self.mouths_leave(&package, &target.tag)?;
+        let first_path = if at == 0 {
+            doc.edits.clear();
+            doc.mouth = mouths.next().ok_or("The first take has no settings")?;
+            let path = package_doc::put_sound(&data, &package, "", Some((target.tag.as_str(), Default::default())), first).map_err(|e| e.to_string())?;
+            hostfs::slash_path(path.strip_prefix(&dir).map_err(|e| e.to_string())?)
+        } else {
+            had.as_ref().map(|sound| sound.source.clone()).ok_or("The sound has no first take")?
         };
-        let sidecar = ::workspace::import::sidecar_path(&first);
-        puts.file(&sidecar, doc.to_yaml().as_bytes())?;
-        items.push((Kind::Data, sidecar, None));
-        puts.items(&data, &package, &items)?;
-        puts.record(&package)?;
+        let sound = NewSound { dir, source: first_path, doc };
+        let mut rel = sound.source.clone();
+        let mut writes = BTreeMap::new();
+        let mut items = Vec::new();
+        let mut doc = sound.doc.clone();
+        for (i, (wav, mouth)) in (at.max(1)..).zip(waves.iter().skip(usize::from(at == 0)).zip(mouths)) {
+            let file = sound.file(i);
+            let new = Permutation { mouth, ..Permutation::new(&file) };
+            match doc.permutations.get_mut(i - 1) {
+                Some(p) => *p = Permutation { weight: p.weight, gain_db: p.gain_db, skip_fraction: p.skip_fraction, ..new },
+                None => doc.permutations.push(new),
+            }
+            writes.insert(file.clone(), Some(wav.to_vec()));
+            items.push((Kind::Sound, file.clone()));
+            if i == at {
+                rel = file;
+            }
+        }
+        doc.check()?;
+        let sidecar = ::workspace::import::sidecar_path(&sound.source);
+        writes.insert(sidecar.clone(), Some(doc.to_yaml().into_bytes()));
+        items.push((Kind::Data, sidecar));
+        self.mix_assets(&package, "Save sound takes", items, &writes)?;
         Ok((package, rel))
+    }
+
+    fn mix_assets(
+        &self,
+        package: &str,
+        name: &str,
+        items: Vec<(Kind, String)>,
+        writes: &BTreeMap<String, Option<Vec<u8>>>,
+    ) -> Result<(), String> {
+        let data = self.data_root();
+        let before = package_doc::manifest_of(&data, package).map_err(|why| why.to_string())?;
+        let mut after = before.clone();
+        for (kind, source) in items {
+            if !after.items.iter().any(|item| item.kind == kind && item.source.as_ref() == Some(&source)) {
+                after.items.push(Item {
+                    kind, source: Some(source), inputs: Vec::new(), tag: None, maps: Default::default(),
+                    replaces: None, was: None, like: None, preset: None,
+                });
+            }
+        }
+        package_doc::put_asset_set(&data, package, &before, &after, writes, name.to_owned())
+            .map(drop).map_err(|why| why.to_string())
     }
 
     /// The levels of the disc that have a tag of `group` called `path`, when

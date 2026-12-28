@@ -545,6 +545,37 @@ fn paint_lays_the_picked_layer_and_option_picks_the_one_under_the_pointer() {
 }
 
 #[test]
+fn blend_and_stamp_are_a_step_each_and_the_stamp_is_told_where_to_copy_from() {
+    use ground_edit::{Paint, Repaint};
+    let t = Temp::new("terrain-stamp");
+    let mut app = on_ground(&t);
+    let layers = Repaint { paint: Paint::new(["starter/grass", "starter/dirt"]), swap: Vec::new() };
+    app.desk_mut().terrain_do("Layers", vec![Op::Paint(layers)]).unwrap();
+    app.take_world_tool(WorldTool::Paint).unwrap();
+    app.terrain.layer = 1;
+    (app.terrain.flow.size, app.terrain.flow.strength, app.terrain.flow.soft) = (3.0, 1.0, 0.0);
+    drag(&mut app, &[[5.0, 5.0, 1.0]], NONE);
+    let dirt = |app: &App, at: [f32; 2]| {
+        let ground = app.terrain.sheet().unwrap().ground();
+        ground.weights(((at[0] + 32.0) * 2.0) as usize, ((at[1] + 32.0) * 2.0) as usize)[1]
+    };
+    app.terrain.coat = CoatTool::Stamp;
+    drag(&mut app, &[[5.0, 5.0, 1.0]], NONE);
+    assert_eq!((app.terrain.stamp_from, steps(&app).len()), (Some([5.0, 5.0]), 2), "the first press only picks the place");
+    drag(&mut app, &[[-15.0, -15.0, 1.0]], NONE);
+    assert_eq!((dirt(&app, [-15.0, -15.0]), dirt(&app, [-15.0, -9.0])), (255, 0));
+    drag(&mut app, &[[20.0, 20.0, 1.0]], Held { other: true, ..NONE });
+    assert_eq!((app.terrain.stamp_from, steps(&app).len()), (Some([20.0, 20.0]), 3), "Ctrl picks another");
+    app.terrain.coat = CoatTool::Blend;
+    drag(&mut app, &[[-12.0, -15.0, 1.0]], NONE);
+    assert!((1..255).contains(&dirt(&app, [-12.0, -15.0])), "the edge is run together");
+    assert_eq!(steps(&app), ["Layers", "Paint", "Stamp paint", "Blend paint"]);
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(dirt(&app, [-15.0, -15.0]), 0);
+}
+
+#[test]
 fn the_pointers_ray_meets_the_ground_it_shows() {
     let t = Temp::new("terrain-ray");
     let mut app = on_ground(&t);

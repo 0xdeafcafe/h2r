@@ -184,23 +184,35 @@ pub enum CoatTool {
     Brush,
     Eraser,
     Fill,
+    /// Runs what is there together.
+    Blend,
+    /// Lays the paint of a picked place.
+    Stamp,
     Pick,
 }
 
 impl CoatTool {
-    pub const ALL: [CoatTool; 4] = [CoatTool::Brush, CoatTool::Eraser, CoatTool::Fill, CoatTool::Pick];
+    /// In the bar's order, which is that of their keys.
+    pub const ALL: [CoatTool; 6] = [CoatTool::Brush, CoatTool::Eraser, CoatTool::Fill, CoatTool::Blend, CoatTool::Stamp, CoatTool::Pick];
 
     pub const fn id(self) -> &'static str {
         match self {
             CoatTool::Brush => "brush",
             CoatTool::Eraser => "eraser",
             CoatTool::Fill => "fill",
+            CoatTool::Blend => "blend",
+            CoatTool::Stamp => "stamp",
             CoatTool::Pick => "pick",
         }
     }
 
     pub fn from_id(id: &str) -> Option<CoatTool> {
         Self::ALL.into_iter().find(|t| t.id() == id)
+    }
+
+    /// Whether a drag lays it, with a brush of a size.
+    pub const fn brushes(self) -> bool {
+        matches!(self, CoatTool::Brush | CoatTool::Eraser | CoatTool::Blend | CoatTool::Stamp)
     }
 }
 
@@ -549,6 +561,8 @@ pub struct TerrainTool {
     pub layer: usize,
     /// Where Copy copies from.
     pub source: Option<[f32; 2]>,
+    /// Where Paint's Stamp takes its paint from.
+    pub stamp_from: Option<[f32; 2]>,
     /// The cave that was dug or pressed last, by its name.
     pub chosen: Option<String>,
     /// Where Water was pressed last, and how high it stood then: the ground
@@ -624,6 +638,7 @@ impl Default for TerrainTool {
             ways: Ways::default(),
             layer: 0,
             source: None,
+            stamp_from: None,
             chosen: None,
             pressed: None,
             cursor: None,
@@ -780,7 +795,7 @@ impl TerrainTool {
             Holding::Shape => {
                 !matches!(self.tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water | ShapeTool::Cave | ShapeTool::Edge)
             }
-            Holding::Coat => matches!(self.coat, CoatTool::Brush | CoatTool::Eraser),
+            Holding::Coat => self.coat.brushes(),
         }
     }
 
@@ -901,6 +916,8 @@ impl TerrainTool {
             Holding::Coat => match (self.coat, held.other) {
                 (CoatTool::Brush, false) => ("Paint", Brush::Paint { material: Some(self.layer), strength: b.strength }),
                 (CoatTool::Brush, true) | (CoatTool::Eraser, _) => ("Take paint off", Brush::Paint { material: None, strength: b.strength }),
+                (CoatTool::Blend, _) => ("Blend paint", Brush::BlendPaint { amount: b.strength }),
+                (CoatTool::Stamp, _) => ("Stamp paint", Brush::CopyPaint { from: self.stamp_from?, strength: b.strength }),
                 _ => return None,
             },
             Holding::Shape if held.smooth && self.tool.brushes() => ("Smooth", Brush::Smooth { amount: b.strength }),
@@ -1218,6 +1235,7 @@ impl DeskMut<'_> {
         let g = &mut *self.terrain;
         (g.sheet, g.opening, g.key, g.problem) = (None, None, None, None);
         (g.gesture, g.run, g.under, g.cursor, g.source, g.chosen) = (None, None, None, None, None, None);
+        g.stamp_from = None;
         (g.game_refused, g.said, g.things, g.stood, g.grown, g.laid) = (None, None, None, None, None, None);
         g.outbox.clear();
         g.undrawn.clear();
@@ -1593,6 +1611,12 @@ impl DeskMut<'_> {
         let place = [at[0], at[1]];
         let g = &mut *self.terrain;
         let Some(sheet) = g.sheet.as_mut() else { return };
+        // The first press says where the paint comes from, and so does one
+        // with Ctrl after it.
+        if g.holding == Holding::Coat && g.coat == CoatTool::Stamp && !held.take && (held.other || g.stamp_from.is_none()) {
+            g.stamp_from = Some(place);
+            return;
+        }
         if g.holding == Holding::Coat && (held.take || g.coat == CoatTool::Pick) {
             if let Some(w) = weights(sheet, place) {
                 g.layer = (0..w.len()).rev().max_by_key(|&k| w[k]).unwrap_or(0);

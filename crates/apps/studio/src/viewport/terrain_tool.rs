@@ -38,6 +38,8 @@ const OVER: f32 = 0.06;
 /// Between the sheet's lines round the pointer, and how far they go.
 const GRID: f32 = 2.0;
 const GRID_REACH: f32 = 24.0;
+/// Paint's tools in the order of the bar. `app::shortcuts` lists them.
+const TOOLS: [Key; 6] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6];
 
 /// A mark on the ground.
 struct Line {
@@ -209,6 +211,9 @@ fn lines(tool: &TerrainTool) -> Vec<Line> {
     if let (Some(edge), Some(sheet)) = (tool.edge(), tool.sheet()) {
         out.extend(border(sheet.ground(), &edge));
     }
+    if let (Holding::Coat, CoatTool::Stamp, Some(from)) = (tool.holding, tool.coat, tool.stamp_from) {
+        out.push(Line { points: ring(tool, from, b.size), closed: true, dashed: true, colour: FROM });
+    }
     if let (Holding::Shape, ShapeTool::Copy, Some(from)) = (tool.holding, tool.tool, tool.source) {
         out.push(Line { points: ring(tool, from, b.size), closed: true, dashed: true, colour: FROM });
     }
@@ -326,6 +331,13 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
                 desk.info(why);
             }
         }
+        if desk.terrain.holding == Holding::Coat && !io.key_ctrl() && !io.key_super() && !io.key_alt() {
+            for (key, tool) in TOOLS.into_iter().zip(CoatTool::ALL) {
+                if ui.is_key_pressed_with_repeat(key, false) {
+                    desk.terrain.coat = tool;
+                }
+            }
+        }
         for (key, up) in [(Key::LeftBracket, false), (Key::RightBracket, true)] {
             if ui.is_key_pressed(key) {
                 if desk.terrain.caving() {
@@ -339,7 +351,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     }
     let can_dab = match desk.terrain.holding {
         Holding::Shape => matches!(desk.terrain.tool, ShapeTool::Raise | ShapeTool::Dig | ShapeTool::Erode),
-        Holding::Coat => matches!(desk.terrain.coat, CoatTool::Brush | CoatTool::Eraser),
+        Holding::Coat => desk.terrain.coat.brushes(),
         Holding::Nothing => false,
     };
     if can_dab && ui.is_window_focused() && !io.want_text_input() && !io.key_ctrl() && !io.key_super()

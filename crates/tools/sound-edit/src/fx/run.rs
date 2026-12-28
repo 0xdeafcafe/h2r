@@ -7,12 +7,15 @@ use super::dynamics::{Compressor, Drive, Limiter};
 use super::filters::{Biquads, Gain};
 use super::space::{Echo, Room};
 use crate::envelope::gain_of;
-use crate::pool::Pool;
+use crate::pool::{BUS, Pool};
 
 /// An effect that runs as the sound plays, over interleaved left and right.
-pub(crate) trait Processor: Send + Copied {
+pub(crate) trait Processor: Send + Sync + Copied {
     /// Blocks are whole frames, of any number.
     fn process(&mut self, buf: &mut [f32]);
+
+    /// Absolute input frame when starting a fresh stream after a seek.
+    fn position(&mut self, _at: u64) {}
 
     /// Frames it holds back: what goes in comes out this much later.
     fn latency(&self) -> usize {
@@ -58,7 +61,13 @@ impl Effect {
     /// Whether it moves sounds in time, so that a tail before it has no
     /// place after it.
     fn reshapes(&self) -> bool {
-        matches!(self, Effect::Speed { .. } | Effect::Reverse)
+        matches!(
+            self,
+            Effect::Speed { .. }
+                | Effect::Reverse
+                | Effect::Paulstretch { .. }
+                | Effect::SlidingStretch { .. }
+        )
     }
 
     /// Frames it rings on for after its input ends.
@@ -79,6 +88,27 @@ impl Effect {
                 pre_delay_ms,
                 ..
             } => decay_s + pre_delay_ms / 1000.0 + 0.06,
+            Effect::Automation { points, .. } => {
+                points
+                    .iter()
+                    .map(|p| p.effect.tail(rate))
+                    .max()
+                    .unwrap_or(0) as f64
+                    / f64::from(rate)
+            }
+            Effect::Room { space, .. } => {
+                let (decay, pre, _) = space.settings();
+                decay + pre / 1000.0 + 0.06
+            }
+            Effect::Chorus { mix, .. } if *mix != 0.0 => 0.034,
+            Effect::Flanger { feedback, mix, .. } if *mix != 0.0 => {
+                let repeats = if feedback.abs() <= TAIL_END {
+                    1.0
+                } else {
+                    (TAIL_END.ln() / feedback.abs().ln()).ceil()
+                };
+                0.008 * repeats
+            }
             _ => 0.0,
         };
         (seconds.min(LONGEST_TAIL_S) * f64::from(rate)).ceil() as usize
@@ -121,6 +151,14 @@ impl Effect {
                 damping,
                 mix,
             } => Box::new(Room::new(*decay_s, *pre_delay_ms, *damping, *mix, rate)),
+            Effect::Room { space, mix } => {
+                let (decay, pre, damping) = space.settings();
+                Box::new(Room::new(decay, pre, damping, *mix, rate))
+            }
+            Effect::Automation { points, offset } => {
+                Box::new(super::automation::Automation::new(points, *offset, rate, pool)?)
+            }
+            Effect::SampleEdit { edit } => Box::new(edit.processor(rate)?),
             Effect::Drive { db, mix } => Box::new(Drive::new(*db, *mix)),
             Effect::NoiseRemoval {
                 sample,
@@ -144,7 +182,11 @@ impl Effect {
             | Effect::NormaliseLoudness { .. }
             | Effect::Pitch { .. }
             | Effect::Speed { .. }
+            | Effect::Paulstretch { .. }
+            | Effect::SlidingStretch { .. }
             | Effect::Reverse => return Err(format!("{} takes the whole sound", self.name())),
+            _ => super::rich::processor(self, rate)
+                .ok_or_else(|| format!("{} cannot play", self.name()))?,
         };
         Ok(stage)
     }
@@ -154,24 +196,42 @@ impl Effect {
 #[derive(Clone, Default)]
 pub(crate) struct Stream {
     stages: Vec<Box<dyn Processor>>,
+    // Frames before the first valid input of each stage after a seek.
+    prefix: Vec<usize>,
 }
 
 impl Stream {
     /// None of `effects` needs the whole signal.
     pub fn new(effects: &[Effect], rate: u32, pool: &Pool) -> Result<Self, String> {
-        let stages = effects
+        let stages: Vec<_> = effects
             .iter()
             .map(|e| {
                 e.stream(rate, pool)
                     .map_err(|m| format!("{}: {m}", e.name()))
             })
             .collect::<Result<_, _>>()?;
-        Ok(Stream { stages })
+        let mut stream = Stream { prefix: vec![0; stages.len()], stages };
+        stream.position(0);
+        Ok(stream)
     }
 
     pub fn process(&mut self, buf: &mut [f32]) {
-        for stage in &mut self.stages {
-            stage.process(buf);
+        for (stage, prefix) in self.stages.iter_mut().zip(&mut self.prefix) {
+            let silent = (*prefix).min(buf.len() / BUS);
+            *prefix -= silent;
+            let valid = &mut buf[silent * BUS..];
+            if !valid.is_empty() {
+                stage.process(valid);
+            }
+        }
+    }
+
+    pub fn position(&mut self, at: u64) {
+        let mut late = 0;
+        for (stage, prefix) in self.stages.iter_mut().zip(&mut self.prefix) {
+            stage.position(at);
+            *prefix = late;
+            late += stage.latency();
         }
     }
 
@@ -196,8 +256,11 @@ pub(crate) fn playable<'a>(
     rate: u32,
 ) -> Result<(), String> {
     for effect in effects {
-        if let Effect::NoiseRemoval { sample, .. } = effect {
+        for sample in effect.noise_ranges() {
             Denoise::enough(sample.len, rate).map_err(|m| format!("{}: {m}", effect.name()))?;
+        }
+        if let Effect::SampleEdit { edit } = effect {
+            edit.check_at_rate(rate)?;
         }
     }
     Ok(())

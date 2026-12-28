@@ -176,8 +176,10 @@ impl Project {
         if all {
             let later = |v: u64| if v >= at { v + len } else { v };
             for mark in &mut self.marks {
+                if mark.from >= at || mark.to != at {
+                    mark.to = later(mark.to);
+                }
                 mark.from = later(mark.from);
-                mark.to = later(mark.to);
             }
             if let Some(l) = &mut self.loop_points {
                 l.from = later(l.from);
@@ -462,6 +464,13 @@ impl Project {
             }
             targets.push(to as usize);
         }
+        for &id in &clips {
+            let clip = self.clip(id)?;
+            if clip.at.saturating_add_signed(by).checked_add(clip.frames()).is_none() {
+                return Err("a clip would end outside the timeline".into());
+            }
+        }
+        self.move_labels_with_clips(|id, _| if clips.contains(&id) { i128::from(by) } else { 0 });
         for (&id, to) in clips.iter().zip(targets) {
             let mut clip = self.remove_clip(id)?;
             clip.at = clip.at.saturating_add_signed(by);

@@ -1581,6 +1581,9 @@ impl GeometrySession {
     pub fn can_redo(&self) -> bool {
         self.undo.can_redo()
     }
+    pub fn discard_redo(&mut self) {
+        self.undo.discard_redo();
+    }
     pub fn undo(&mut self) -> bool {
         self.pending_level = None;
         let done = self.undo.undo(&mut self.state);

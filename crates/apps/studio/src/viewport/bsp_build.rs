@@ -13,6 +13,7 @@ use geometry_edit::mesh_edit::ModalView;
 use geometry_edit::mesh_edit::math::{self, Vec3};
 use geometry_edit::mesh_edit::seal::Seal;
 use geometry_edit::{Health, Target};
+use scenario_edit::geometry::Camera;
 
 use super::StageAction;
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
@@ -20,6 +21,17 @@ use super::desk::Desk;
 use super::stage::Stage;
 use crate::app::bsp_build::{BuildOp, BuildTools, Trying, Way};
 use crate::app::bsp_edit::BspAction;
+use crate::ui::kit::marks::Arms;
+
+pub(super) const PULL_WAYS: [Way; 3] = [Way::X, Way::Y, Way::Up];
+
+/// Keep the handles at the start of the pull while its preview changes.
+pub(crate) fn pull_arrows(centre: Vec3, camera: &Camera, size: [f32; 2]) -> Option<Arms> {
+    let at = camera.project(centre, size[0] / size[1].max(1.0))?;
+    let [_, right, up] = camera.basis();
+    let directions = [0, 1, 2].map(|k| [right[k], -up[k]]);
+    Some(Arms::projected(at, size, directions))
+}
 
 /// Pixels along a cut's edge for all of its length.
 const CUT_PIXELS: f32 = 200.0;
@@ -107,12 +119,17 @@ pub(super) fn label(op: BuildOp, tools: &BuildTools, follow: &Follow) -> String 
     } else {
         follow.typed.clone()
     };
+    let name = match (op, tools.way) {
+        (BuildOp::Pull, Way::X) => "X",
+        (BuildOp::Pull, Way::Y) => "Y",
+        (BuildOp::Pull, Way::Up) => "Up",
+        _ => op.name(),
+    };
     let across = match op {
-        BuildOp::Pull if tools.way != Way::Out => format!(" {}", tools.way.name().to_lowercase()),
         _ if op.has_plane() => format!(" across {}", ["X", "Y", "Z"][tools.plane.axis.min(2)]),
         _ => String::new(),
     };
-    format!("{}{across} {number}{unit}", op.name())
+    format!("{name}{across} {number}{unit}")
 }
 
 /// X, Y or Z: the pull or the plane kept to that axis, and the same key
@@ -121,7 +138,7 @@ fn axis_key(op: BuildOp, k: usize, tools: &mut BuildTools) {
     if op.has_plane() {
         tools.plane.axis = k;
     } else if op == BuildOp::Pull {
-        let way = [Way::X, Way::Y, Way::Up][k];
+        let way = PULL_WAYS[k];
         tools.way = if tools.way == way { Way::Out } else { way };
     }
 }
@@ -129,7 +146,7 @@ fn axis_key(op: BuildOp, k: usize, tools: &mut BuildTools) {
 impl Follow {
     /// One frame of `trying`: the number moved to where the pointer or the
     /// keys have it. What ends it, when something did.
-    pub(super) fn run(&mut self, ui: &Ui, stage: &mut dyn Stage, trying: &Trying, over: &Over) -> Option<End> {
+    pub(super) fn run(&mut self, ui: &Ui, stage: &mut dyn Stage, trying: &Trying, over: &Over, arrow: Option<usize>) -> Option<End> {
         let op = trying.op;
         let now = stage.desk().bsp.build;
         let mut tools = now;
@@ -138,11 +155,12 @@ impl Follow {
         }
         let keys = !ui.io().want_text_input();
         let pressed = |k: Key| keys && ui.is_key_pressed_with_repeat(k, false);
-        for (k, key) in [Key::X, Key::Y, Key::Z].into_iter().enumerate() {
-            if pressed(key) {
-                axis_key(op, k, &mut tools);
-                self.from = None;
-            }
+        let click = |b: MouseButton| over.on && !ui.io().key_alt() && ui.is_mouse_clicked(b);
+        let picked = arrow.filter(|_| click(MouseButton::Left));
+        let keyed = [Key::X, Key::Y, Key::Z].into_iter().position(pressed);
+        if let Some(k) = picked.or(keyed) {
+            axis_key(op, k, &mut tools);
+            self.from = None;
         }
         if keys {
             self.type_keys(ui);
@@ -150,7 +168,7 @@ impl Follow {
 
         // The camera is being moved, or the pointer is elsewhere: the
         // number stays, and goes on from there.
-        let moves = over.on && ![MouseButton::Middle, MouseButton::Right].into_iter().any(|b| ui.is_mouse_down(b)) && !ui.io().key_alt();
+        let moves = over.on && picked.is_none() && ![MouseButton::Middle, MouseButton::Right].into_iter().any(|b| ui.is_mouse_down(b)) && !ui.io().key_alt();
         let amount = now.amount(op).unwrap_or_default();
         let from = match self.from {
             Some(from) if from.op == op && moves => from,
@@ -173,11 +191,10 @@ impl Follow {
         }
 
         // Alt and a drag turns the camera round, and keeps nothing.
-        let click = |b: MouseButton| over.on && !ui.io().key_alt() && ui.is_mouse_clicked(b);
         if click(MouseButton::Right) {
             return Some(End::PutBack);
         }
-        let done = pressed(Key::Enter) || pressed(Key::KeypadEnter) || click(MouseButton::Left);
+        let done = pressed(Key::Enter) || pressed(Key::KeypadEnter) || (picked.is_none() && click(MouseButton::Left));
         let can = stage.desk().whole_trying().is_some_and(|t| t.error.is_none());
         (done && can).then_some(End::Keep)
     }
@@ -359,6 +376,9 @@ mod tests {
         let mut t = BuildTools::default();
         let mut follow = Follow::default();
         assert_eq!(label(BuildOp::Pull, &t, &follow), "Pull out 0.50");
+        t.way = Way::Up;
+        assert_eq!(label(BuildOp::Pull, &t, &follow), "Up 0.50");
+        t.way = Way::Out;
         assert_eq!(label(BuildOp::Cut, &t, &follow), "Cut 50%");
         t.plane.axis = 2;
         assert_eq!(label(BuildOp::Slice, &t, &follow), "Slice across Z 0.00");

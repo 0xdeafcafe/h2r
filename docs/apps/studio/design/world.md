@@ -404,20 +404,30 @@ Escape stops them. **Wear settings** on Whole ground sets the number of steps.
 
 ### Paint
 
+The bar has Brush, Eraser, Fill, Blend, Stamp and Pick on `1` to `6`.
+Blend and Stamp take the size, flow and edge of the brush. A dashed ring
+shows where Stamp copies from.
+
 **Layers** adds and removes layers, up to four. Each row shows a sample,
 a name, the rule and the share of the whole ground sheet. The eye hides
 a layer. Option-click a visible eye to hide the other layers. The base
 always fills the unpainted ground. The selected
-layer's material comes next. **Lies on its own** sets the slope and height
+layer's material comes next, with Open, Browse and Clear in its field, then
+**Texture size**, **Turn** by quarters, and **Sounds like** for feet, wheels and
+shots in the built level. **Lies on its own** sets the slope and height
 a layer takes without painting. A stroke stays over it. **More rules** shows how much
-the rule covers. **Plants** opens the plant brush. With no sheet, **Open Ground** leads to the tool that makes one.
+the rule covers. **Plants on this layer** has the
+grass that grows where the layer lies and how thick it is, and opens the plant
+brush. With no sheet, **Open Ground** leads to the tool that makes one.
 
 ### Water
 
 **Sheet** draws a flat sheet; **Fill the ground** fills the hollow that is
 pressed; **Stream** follows a path. Corners drag, a double click on an edge
-adds one, Delete takes it away. The arrow in the middle is the height. Looks
-are pictures. **All low ground** in the pane is one height for the whole map.
+adds one, Delete takes it away. The arrow in the middle is the height. The
+eyedropper takes the look of the water that is pressed; the mirror copies the
+picked water over a line. Looks are pictures: a calm lake, a rough sea and
+shallows first. **All low ground** in the pane is one height for the whole map.
 Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 ### Sky and air

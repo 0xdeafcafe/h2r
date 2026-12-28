@@ -7,7 +7,7 @@ use audio::resample::resample_sinc;
 use crate::Wave;
 use crate::mix::Mixer;
 use crate::pool::{BUS, Pool};
-use crate::project::{Loop, Project};
+use crate::project::{Loop, Mark, Project};
 
 /// The rates a `snd!` names. The package build keeps a sound at one of them
 /// as it is (`workspace::import::target_rate`).
@@ -168,6 +168,66 @@ fn mixed(mixer: Mixer, range: Option<(u64, u64)>, output: &Output) -> Result<Mix
     }
     let (wave, clipped) = output.round(&samples);
     Ok(Mixdown { wave, clipped })
+}
+
+/// Renders consecutive takes from the labels at one of the game's rates.
+pub fn label_mixdowns_of(
+    mixer: &Mixer,
+    ids: &[u64],
+    output: &Output,
+) -> Result<Vec<(Mark, Mixdown)>, String> {
+    output.check()?;
+    label_waves_of(mixer, ids, output)
+}
+
+/// Renders labels to WAV at 8,000 to 192,000 Hz. Processes the timeline
+/// once so stateful effects sound the same in each take as in a full mix.
+/// Keeps only the samples inside the labels.
+pub fn label_waves_of(
+    mixer: &Mixer,
+    ids: &[u64],
+    output: &Output,
+) -> Result<Vec<(Mark, Mixdown)>, String> {
+    if !(8000..=192_000).contains(&output.rate) || !(1..=BUS as u16).contains(&output.channels) {
+        return Err("Choose a WAV rate from 8,000 to 192,000 Hz and mono or stereo".into());
+    }
+    let rate = mixer.project().rate;
+    let labels = mixer.project().label_spans(ids)?;
+    let mut order: Vec<_> = (0..labels.len()).collect();
+    order.sort_by_key(|&index| labels[index].1.start);
+    let mut samples = vec![Vec::new(); labels.len()];
+    let mut fresh = mixer.clone();
+    fresh.work(|| true)?;
+    fresh.seek(0)?;
+    let mut buf = [0.0; 4096 * BUS];
+    let mut next = 0;
+    let mut active = Vec::new();
+    let end = labels.iter().map(|(_, span)| span.end).max().unwrap_or(0);
+    let mut frame = 0;
+    while frame < end {
+        let to = end.min(frame + 4096);
+        fresh.render(&mut buf[..(to - frame) as usize * BUS]);
+        active.retain(|&index: &usize| labels[index].1.end > frame);
+        while let Some(&index) = order.get(next).filter(|&&index| labels[index].1.start < to) {
+            active.push(index);
+            next += 1;
+        }
+        for &index in &active {
+            let span = &labels[index].1;
+            let from = (span.start.max(frame) - frame) as usize * BUS;
+            let to = (span.end.min(to) - frame) as usize * BUS;
+            samples[index].extend_from_slice(&buf[from..to]);
+        }
+        frame = to;
+    }
+    labels.into_iter().zip(samples).map(|((mark, _), pcm)| {
+        let samples = output.conform(pcm, rate);
+        if samples.is_empty() {
+            return Err(format!("Label {:?} is shorter than one output frame", mark.text));
+        }
+        let (wave, clipped) = output.round(&samples);
+        Ok((mark, Mixdown { wave, clipped }))
+    }).collect()
 }
 
 /// `wave` as the game's own Xbox ADPCM, whole blocks.

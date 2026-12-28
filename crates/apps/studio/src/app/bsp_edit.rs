@@ -26,6 +26,9 @@ use scenario_edit::save::MapSource;
 use super::bsp_areas::AreaMode;
 use super::modeling::ModelAction;
 use super::App;
+use super::tag_doc::{TagAction, TagWrite};
+
+pub(crate) mod properties;
 #[cfg(feature = "native")]
 use super::{SaveTarget, package_doc};
 
@@ -97,6 +100,8 @@ pub enum BspAction {
     /// The Geometry tool's numbers, as they are to be: tried again at once
     /// while an operation is being tried.
     BuildTools(super::bsp_build::BuildTools),
+    /// Change one of the level's room or surface palette indices.
+    Property(TagWrite),
     /// BSP surgery (`app::bsp_surgery`, docs/apps/studio/bsp-surgery.md).
     Surgery(super::bsp_surgery::SurgeryAction),
 }
@@ -159,6 +164,15 @@ impl App {
     pub(super) fn run_bsp(&mut self, a: BspAction) {
         let r = match a {
             BspAction::Whole(a) => self.run_whole(a),
+            BspAction::Property(write) => {
+                self.sync_tags();
+                let before = self.tags.newest_step();
+                self.run_map_tag(TagAction::Write(write));
+                if self.tags.newest_step() != before {
+                    self.modeling.session.discard_redo();
+                }
+                Ok(())
+            }
             BspAction::WholeTools(t) => {
                 self.bsp.whole_tools = t;
                 Ok(())
