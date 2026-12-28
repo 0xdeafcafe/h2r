@@ -210,20 +210,8 @@ fn first_placement(reply: &Value, name: Option<&str>) -> Option<(u64, [f64; 3])>
 /// Copy real placements and use their coordinates to give the sample
 /// volume a nearby centre. The offsets and box sizes are invented here.
 fn place_examples(replay: &mut Replay<'_>) -> (Vec<Value>, Option<u64>) {
-    let growth_off = replay
-        .optional("level", m::SHELL_MENUS, json!({"match":"allow-growth"}))
-        .and_then(|menus| {
-            menus["items"]
-                .as_array()?
-                .iter()
-                .find(|item| item["id"] == "allow-growth")?["current"]
-                .as_bool()
-        })
-        == Some(false);
-    let growth_changed = growth_off
-        && replay
-            .optional("level", m::SHELL_MENU, json!({"item":"allow-growth"}))
-            .is_some();
+    let allow_growth = replay.app.session.allow_growth();
+    replay.app.dispatch(crate::app::Action::SetAllowGrowth(true));
 
     let mut added = Vec::new();
     let mut centre = [0.0, 0.0, 2.0];
@@ -267,9 +255,7 @@ fn place_examples(replay: &mut Replay<'_>) -> (Vec<Value>, Option<u64>) {
         )
         .and_then(|reply| reply["index"].as_u64());
     replay.optional("level", m::VOLUME_SELECT, json!({}));
-    if growth_changed {
-        replay.optional("level", m::SHELL_MENU, json!({"item":"allow-growth"}));
-    }
+    replay.app.dispatch(crate::app::Action::SetAllowGrowth(allow_growth));
     (added, volume)
 }
 

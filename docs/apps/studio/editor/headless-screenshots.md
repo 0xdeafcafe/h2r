@@ -146,10 +146,11 @@ also contains each worker's Studio log.
 ## Studio match
 
 `studio-match` reads the drawing recipes in the photo tour manifest.
-Three workers replay independently. Each recipe starts with a fresh
-isolated Studio and seeds Canyon night through `tour.example`.
-First-run recipes use an empty Studio so they can show the source
-picker. Chrome or Chromium draws the matching HTML at 2× scale. The
+Four workers replay independently by default. The run builds Canyon
+night once with `tour.example` and gives each fresh isolated Studio a
+private copy of the saved workspace. The run warms World and palettes
+when the selected recipes use World. First-run recipes use empty data
+so they can show the source picker. Chrome or Chromium draws the matching HTML at 2× scale. The
 bundled browser helper uses Node.js on PATH and loads the drawings with
 their local CSS, fonts and images.
 
@@ -157,6 +158,8 @@ their local CSS, fonts and images.
 cargo xtask studio-match --studio target/debug/h2studio --disc disc/halo2.iso --drawings /path/to/drawings
 ```
 
+`--jobs N` controls concurrent Studios. The progress line gives each
+recipe's elapsed time, startup, actions, capture and any pending work.
 `--only PATTERN` selects drawing stems, `--theme dark|light|both` filters
 their recorded appearances and defaults to both, and `--out DIR` sets the parent for a
 fresh `match-*` directory. The default parent is `studio-match` under
@@ -207,8 +210,8 @@ observed tools and modes. Levels, names, values, wording and pictures
 can differ. The report lists
 **NOT COMPARABLE** and the reasons for missing recipes, known recipe
 gaps, failed replay calls and observed state mismatches. These pages
-have no pair, geometry overlay or layout measurements, and a geometry
-acceptance cannot clear a state mismatch.
+show available images side by side under the reasons. Geometry overlays
+and scores require comparable state. System icon sheets are excluded.
 
 | Measurement | Source and match |
 | --- | --- |

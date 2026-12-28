@@ -12,6 +12,7 @@ use super::Options;
 
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 const START_LIMIT: Duration = Duration::from_secs(60);
+const CLIENT_LOOK_EVERY: Duration = Duration::from_millis(5);
 const CALL_LIMIT: Duration = Duration::from_secs(120);
 const STOP_LIMIT: Duration = Duration::from_secs(4);
 
@@ -20,7 +21,7 @@ const STOP_LIMIT: Duration = Duration::from_secs(4);
 struct OwnedChild(Child);
 
 impl OwnedChild {
-    fn wait_for(&mut self, time: Duration) -> std::io::Result<Option<ExitStatus>> {
+    fn wait_for(&mut self, time: Duration, interval: Duration) -> std::io::Result<Option<ExitStatus>> {
         let start = Instant::now();
         loop {
             if let Some(status) = self.0.try_wait()? {
@@ -29,7 +30,7 @@ impl OwnedChild {
             if start.elapsed() >= time {
                 return Ok(None);
             }
-            thread::sleep(LOOK_EVERY);
+            thread::sleep(interval);
         }
     }
 }
@@ -42,7 +43,7 @@ impl Drop for OwnedChild {
         } else {
             Duration::ZERO
         };
-        if !matches!(self.wait_for(grace), Ok(Some(_))) {
+        if !matches!(self.wait_for(grace, LOOK_EVERY), Ok(Some(_))) {
             // Child::kill targets this child only, even when several Studios
             // and the owner's window have the same executable name.
             let _ = self.0.kill();
@@ -72,14 +73,21 @@ impl Studio {
         worker: usize,
         theme: &str,
         no_disc: bool,
+        seed: Option<&Seed>,
+        shared_cache: Option<&Path>,
     ) -> Result<Self> {
         let temp = super::outside_git(&std::env::temp_dir())?;
         let scratch = tempfile::Builder::new().prefix("st").tempdir_in(temp)?;
         let data = scratch.path().join("d");
-        let cache = scratch.path().join("c");
+        let private_cache = scratch.path().join("c");
+        let cache = shared_cache.unwrap_or(&private_cache);
         let socket = scratch.path().join("s");
-        fs::create_dir(&data)?;
-        fs::create_dir(&cache)?;
+        if let Some(seed) = seed {
+            clone_data(&seed.scratch.path().join("d"), &data)?;
+        } else {
+            fs::create_dir(&data)?;
+        }
+        fs::create_dir_all(cache)?;
         let log_path = out.join(format!("studio-{worker}.log"));
         let mut log = OpenOptions::new()
             .create(true)
@@ -103,7 +111,7 @@ impl Studio {
             .arg(&data)
             .env("H2_DATA", &data)
             .env("H2_CONFIG_ROOT", &data)
-            .env("H2_CACHE_ROOT", &cache)
+            .env("H2_CACHE_ROOT", cache)
             .env("H2_CODEX", scratch.path().join("no-codex"))
             .env("TMPDIR", scratch.path())
             .env("TMP", scratch.path())
@@ -144,6 +152,11 @@ impl Studio {
             "no levels found on {}",
             options.disc.display()
         );
+        if source["loaded"].is_string() {
+            studio
+                .call("shell.close", json!({"doc":"map","discard":true}))
+                .map_err(|error| anyhow::anyhow!("closing the source's initial level: {}", error.message))?;
+        }
         Ok(studio)
     }
 
@@ -198,7 +211,7 @@ impl Studio {
             .with_context(|| format!("starting client for {method}"))?;
         let mut client = OwnedChild(child);
         let status = client
-            .wait_for(CALL_LIMIT)?
+            .wait_for(CALL_LIMIT, CLIENT_LOOK_EVERY)?
             .with_context(|| format!("{method} did not answer in {CALL_LIMIT:?}"))?;
         if status.success() {
             stdout.rewind()?;
@@ -222,6 +235,88 @@ impl Studio {
         };
         Ok(Err(CallError { message, rpc }))
     }
+}
+
+/// The only shared writeable files are caches. Every replay gets a private
+/// copy of the saved project and a new process with empty document state.
+pub(super) struct Seed {
+    scratch: tempfile::TempDir,
+    example: Value,
+}
+
+impl Seed {
+    pub(super) fn build(options: &Options, out: &Path, cache: &Path, warm_world: bool) -> Result<Self> {
+        let start = Instant::now();
+        let studio = Studio::start(options, out, 0, "dark", false, None, Some(cache))?;
+        let call = |method, params| studio.call(method, params)
+            .map_err(|error| anyhow::anyhow!("{method}: {}", error.message));
+        if warm_world {
+            // Read the catalogue while the example is being authored. The
+            // result lives in the shared run cache and is independent of level.
+            call("palettes.list", json!({"limit":1}))?;
+        }
+        let mut example = call("tour.example", json!({"profile":"workspace"}))?;
+        println!("Seed Coagulation/workspace {} ms", start.elapsed().as_millis());
+        if warm_world {
+            let start = Instant::now();
+            let warm = (|| -> Result<Value> {
+                call("shell.open", json!({"map":"coagulation","discard":true}))?;
+                call("world.tool", json!({"tool":"place"}))?;
+                let png = studio.scratch.path().join("warm.png");
+                call("shell.capture", json!({
+                    "out":png, "size":[800,500], "scale":1, "items":false,
+                    "settle_timeout_ms":super::SETTLE_TIMEOUT_MS
+                }))
+            })();
+            let problem = match warm {
+                Ok(reply) if reply["settled"] == true && reply["errors"].as_array().is_none_or(Vec::is_empty) => None,
+                Ok(reply) => Some(format!("waiting for {}; errors {}", reply["pending"], reply["errors"])),
+                Err(error) => Some(error.to_string()),
+            };
+            println!("Warm World and palettes {} ms{}",
+                start.elapsed().as_millis(),
+                problem.as_ref().map_or_else(String::new, |why| format!(" ({why})")));
+            if let Some(message) = problem
+                && let Some(issues) = example["issues"].as_array_mut()
+            {
+                issues.push(json!({"stage":"warm-up","method":"shell.capture","message":message}));
+            }
+        }
+        let Studio { child, scratch, .. } = studio;
+        // Flush the seed process before any worker copies its data.
+        drop(child);
+        Ok(Self { scratch, example })
+    }
+
+    pub(super) fn example_for(&self, studio: &Studio) -> Value {
+        let mut example = self.example.clone();
+        let picture = example["assets"]["picture_file"].as_str().and_then(|path| {
+            Path::new(path).strip_prefix(self.scratch.path().join("d")).ok()
+                .map(|relative| studio.scratch.path().join("d").join(relative))
+        });
+        example["assets"]["picture_file"] = json!(picture);
+        example
+    }
+}
+
+fn clone_data(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        if Command::new("cp").arg("-cR").arg(from).arg(to)
+            .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+        {
+            return Ok(());
+        }
+        if to.exists() {
+            fs::remove_dir_all(to)?;
+        }
+    }
+    let mut copy = Command::new("cp");
+    #[cfg(target_os = "linux")]
+    copy.arg("--reflink=auto");
+    let status = copy.arg("-R").arg(from).arg(to).status().context("copying the example data")?;
+    ensure!(status.success(), "copying the example data: {status}");
+    Ok(())
 }
 
 fn read_text(file: &mut File) -> std::io::Result<String> {
