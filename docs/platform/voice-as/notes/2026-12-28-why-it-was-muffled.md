@@ -38,3 +38,35 @@ cut at 8 kHz beside the whole one yet, which is what would settle it.
 
 How to do it again: `1-disc.sh` and `bands.sh` in
 `~/Library/Caches/h2recomp/voice-clone/rvc/`.
+
+### The quick version, by numbers
+
+`say` with `clear`, on the same 12 lines (`4-quick.sh`, `8-score.sh`).
+
+- Bands: from 8 to 16 kHz the takes are within 3 dB of her own lines, where
+  there was nothing. From 4 to 8 kHz they are 1 to 5 dB brighter than her.
+- Likeness by the speaker network stays within 0.03 of the old takes on her
+  lines. On the seven of the two actresses it moves both ways, from -0.15 to
+  +0.03.
+- Whisper hears every word of all 12.
+
+Nobody has listened to them.
+
+### RVC on Burn, by numbers
+
+| Check | Result |
+|---|---|
+| ContentVec against the publisher's own values for its silence file | 114,432 values, alike 0.999995, furthest off 0.039 |
+| Her two lines through the published voice's own ear and back | pitch 0.10 and 0.11 semitones off, 99% of the voiced moments, bands within 1.5 dB up to 16 kHz |
+| Losses at step 1 | against 4.04, fooled 3.85, unlike 14.9, mel 21.6, apart 5.5 |
+
+The pitch network has no published values to be held against.
+
+**The teaching goes wrong.** Mel was 21 to 24 in steps 1 to 5, 30 at step 25
+and 52 at step 50, where it should stay near 20 and fall. The first step gives
+the same losses with the layers as convolutions and as products, so what is
+worked out going forward is not what differs. What is wrong is not known.
+
+A step took 21 s with Burn's own slopes for convolutions, and 4.4 s with the
+judges' and the voice's layers as products (`Conv::product` in
+`src/layers.rs`), on an M1 Max that other programs were using too.

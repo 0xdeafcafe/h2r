@@ -11,6 +11,10 @@ pub(crate) trait Source<B: Backend> {
     /// A tensor's own shape, and its numbers in a row.
     fn flat(&self, key: &str) -> Result<(Vec<usize>, Tensor<B, 1>)>;
     fn has(&self, key: &str) -> bool;
+    /// Whether what is made of these is taught, and not only used.
+    fn taught(&self) -> bool {
+        false
+    }
 
     /// A tensor of `shape`. Sides of one don't count.
     fn get<const N: usize>(&self, key: &str, shape: [usize; N]) -> Result<Tensor<B, N>> {
@@ -51,6 +55,7 @@ pub(crate) trait Source<B: Backend> {
                 None
             },
             how,
+            taught: self.taught(),
         })
     }
     fn norm(&self, p: &str, n: usize) -> Result<Norm<B>> {
@@ -110,6 +115,9 @@ impl<B: Backend> Source<B> for Leaves<B> {
     fn has(&self, key: &str) -> bool {
         self.contains_key(key)
     }
+    fn taught(&self) -> bool {
+        true
+    }
 }
 
 pub(crate) struct Dense<B: Backend> {
@@ -129,21 +137,21 @@ pub(crate) struct Conv<B: Backend> {
     w: Tensor<B, 3>,
     bias: Option<Tensor<B, 1>>,
     how: ConvOptions<1>,
+    taught: bool,
 }
 impl<B: Backend> Conv<B> {
     pub fn apply(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
+        if self.taught {
+            return self.product(x);
+        }
         module::conv1d(x, self.w.clone(), self.bias.clone(), self.how.clone())
     }
-    /// The same as [`Conv::apply`], for a layer in groups that is taught.
-    /// Burn finds the slope of such a kernel one group at a time, which for
-    /// the 596 groups of [`crate::act`]'s judge is most of a step. Here each
-    /// window of the sound is cut out by one plain convolution, and all
-    /// groups are one product.
-    pub fn by_groups(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
+    /// The same as a convolution, for a layer that is taught. The slope of
+    /// a convolution's kernel is slow to find in Burn: ten times as slow for
+    /// what [`crate::act`] teaches against. Here each window of the sound is
+    /// cut out by one plain convolution, and the rest is a product.
+    fn product(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
         let groups = self.how.groups;
-        if groups == 1 {
-            return self.apply(x);
-        }
         let ([b, c, t], [to, from, k]) = (x.dims(), self.w.dims());
         let cut = Tensor::<B, 2>::eye(k, &x.device()).reshape([k, 1, k]);
         let mut how = self.how.clone();
@@ -198,13 +206,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn groups_at_once_are_the_same_as_one_by_one() {
+    fn a_layer_is_the_same_when_it_is_taught() {
         type B = burn::backend::Autodiff<burn::backend::NdArray>;
         let device = Default::default();
         let some =
             |n: usize, by: f32| -> Vec<f32> { (0..n).map(|i| (i as f32 * by).sin()).collect() };
         // 6 values in to 9 out in 3 groups, 5 wide, every 4th.
-        let run = |at_once: bool| {
+        let run = |taught: bool| {
             let up = |v: Vec<f32>, shape: [usize; 3]| {
                 Tensor::<B, 3>::from_data(TensorData::new(v, shape), &device).require_grad()
             };
@@ -216,11 +224,9 @@ mod tests {
                     &device,
                 )),
                 how: ConvOptions::new([4], [2], [1], 3),
+                taught,
             };
-            let y = match at_once {
-                true => layer.by_groups(x.clone()),
-                false => layer.apply(x.clone()),
-            };
+            let y = layer.apply(x.clone());
             let slopes = (y.clone() * y.clone()).sum().backward();
             let all = [
                 y.inner(),

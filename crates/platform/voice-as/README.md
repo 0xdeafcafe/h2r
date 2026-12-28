@@ -109,6 +109,8 @@ The weights, the recordings and what is made of them are never committed.
 
 ## Limits
 
+- `teach` does not work yet: its mel loss climbs from 21 to 52 in 50 steps
+  ([numbers](../../../docs/platform/voice-as/notes/2026-12-28-why-it-was-muffled.md)).
 - kNN-VC's own sound ends at 8 kHz, as its HiFi-GAN speaks at 16 kHz.
 - The accent and the way of speaking are those of whoever acts the line.
 - A sound the voice never makes in its lines comes from the nearest one it

@@ -78,7 +78,7 @@ impl<B: Backend> One<B> {
         }
         let mut out = Vec::new();
         for (i, layer) in self.layers.iter().enumerate() {
-            x = layer.by_groups(x);
+            x = layer.apply(x);
             if i + 1 < self.layers.len() {
                 x = leaky_relu(x, 0.1);
             }
