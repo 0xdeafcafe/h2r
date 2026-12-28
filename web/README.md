@@ -53,7 +53,7 @@ Keep its GitHub links in sync with the [project README](../README.md).
 - `src/state/`: the live store, the stream client, the pure reducer, frames and replays, signature verification.
 - `src/dash/`: the dashboard (the "live" side). `src/stats/`: the stats site. `src/map/`, `src/viewer/`: the 2D map and the 3D viewer.
 - `src/lib/`, `src/styles/`: pure helpers, CSS. `src/shared/`: what the halo2 page shares (the theme tokens, the Michroma face, the brand mark).
-- `src/halo2/`: h2r in the browser, the lazy route at `/halo2/` (`test/halo2/`, `scripts/halo2/`; its public files in `public/halo2/`, Studio's page in `halo2/editor/index.html`) ([web-play.md](../docs/apps/h2-web/web-play.md)).
+- `src/halo2/`: h2r in the browser, the lazy route at `/couch` and `/sofa` (`test/halo2/`, `scripts/halo2/`; its public files in `public/halo2/`, Studio's page, `/ick`, in `ick.html`) ([web-play.md](../docs/apps/h2-web/web-play.md)).
 - `mock/`: the Bun mock server, with real Ed25519 signing and a simulated world.
 - `public/art/`: original raster art ([ART.md](public/art/ART.md)).
 - `banner/`, `brand/`, `bench/`, `test/`: generators, benchmarks and tests.

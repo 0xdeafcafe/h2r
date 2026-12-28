@@ -186,7 +186,7 @@ bindings. [Live Worker architecture](../live-worker/live-worker.md)
 
 Clanker Training is available there with an admin account
 (`/games/halo2/admin?tab=training`). It lists opt-in
-[`h2 sim --upload` recordings](../sim-bench/sim.md#watching-in-uplink)
+[`h2 sim --upload` recordings](../sim-bench/sim.md#watching-on-h2-live)
 and batches. Filter by map, tuning or batch, select two matches to compare
 their summaries, or open a match for its report, bot stats and the shared
 game viewer.
@@ -265,28 +265,22 @@ Moved to [Web app: the pages](web-app-pages.md#artwork).
 
 `src/brand.ts` holds the product names: `DASH_NAME` ("Live
 Dashboard", /dash: the page titles, the header, the installed app's name),
-`STATS_NAME` (the stats site, "h2 Uplink") and `SITE_NAME` ("h2 live", the
-service itself, which only the link-preview card's mark carries), plus the
+and `STATS_NAME` (the stats site, "h2 live", which is the service's own
+name: its page titles, link previews and header), plus the
 two sides' theme colours. Renaming is a one-line
 change there; routes never change with a name. `vite.config.ts` writes the
 names into `index.html` (`%H2_DASH_NAME%`, `%H2_STATS_NAME%`), and the
-server reads them back out of the built HTML (`h2-dash-name`, `h2-stats-name`) for link previews. Names
-considered for the stats site, avoiding anyone's trademarks as a product
-name: **h2 Uplink** (chosen: a terminal you dial into for the record, in
-the network-era voice of the old stats sites), h2 Debrief, h2 Dispatch,
-Combat Record (too close to the Service Record pages), h2 Archive, and the
-old "h2 live Online".
+server reads them back out of the built HTML (`h2-dash-name`, `h2-stats-name`) for link previews.
 
 ### Icons
 
-`bun run brand` draws the favicons (`favicon.ico` at 16, 32 and
+`bun run brand` (`brand/plan.ts`, `brand/run.ts`) draws the favicons (`favicon.ico` at 16, 32 and
 48 from the hand-tuned micro icon, `favicon.svg`), the Apple touch icon,
-the manifest's 192, 512 and maskable 512 icons, `manifest.webmanifest` and
-the default link-preview card (`og/default.jpg`, 1200 x 630) into
-`public/`, from the project's own icon art (`content/app-icon/`, the iOS,
-tvOS and Mac exports; `brand/plan.ts` lists them). A headless Chrome draws
-them. Rerun it when the art or a name changes and commit the results:
-they are our art, not the game's.
+the manifest's 192, 512 and maskable 512 icons and `manifest.webmanifest`
+into `public/`, from the project's own icon art (`content/app-icon/`, the
+iOS and Mac exports; `brand/plan.ts` lists them), and the link-preview
+cards ("Link previews"). A headless Chrome draws them. Rerun it when the
+art, the dashboard's main menu or a name changes and commit the results.
 
 ### Link previews
 
@@ -304,9 +298,21 @@ The machine's
 server does it in its SPA fallback; the Worker for the paths
 `wrangler.toml` sends it first, reading `index.html` through the `ASSETS`
 binding and asking the hub (`GET /v1/page-meta?path=`) only for a page that
-names a player, game or clan. Pages stay `no-cache`.
+names a player, game or clan. Pages stay `no-cache`. The editor's page has
+HTML of its own (`ick.html`) with the same block, filled in the same way.
 
-Every page shares the default card for now. Planned: per-game and
+`Side::card` in `page_meta.rs` says which card a page shows. Each is a
+1200 x 630 JPEG in `public/og/`, made by `bun run brand`:
+
+| Pages | Card | `og:site_name` | How it is made |
+|---|---|---|---|
+| `/ick` | `ick.jpg` | ick | `brand/page.html`: the editor's window, Cortana's face written in script |
+| `/games/halo2` and the rest of the stats site, shared clips | `h2-live.jpg` | h2 live | `brand/card-live.html`: "h2 live" in Inter SemiBold over the strip's metal (`public/art/stats/header-shell@2x.webp`) |
+| `/`, `/dash`, the rooms, anything else | `dash.jpg` | Live Dashboard | `/dash` itself, built and photographed signed out, its clock stopped (`DASH_SHOT`) |
+
+`test/brand.test.ts` holds `brand/plan.ts`'s list and `page_meta.rs`'s together.
+
+Planned: per-game and
 per-player cards (a game's map picture, score and players; a player's
 emblem and record) drawn on request at `/og/game/{id}.png` and
 `/og/player/{tag}.png`, in Rust so both homes share it (a small rasteriser

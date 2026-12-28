@@ -1,4 +1,4 @@
-// Render the same table used by Uplink with synthetic member packages.
+// Render the same table used by the stats site with synthetic member packages.
 import { beforeAll, expect, test } from "bun:test";
 import { plugin } from "bun";
 import { parseContent } from "../src/admin/content";

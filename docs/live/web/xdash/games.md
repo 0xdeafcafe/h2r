@@ -7,7 +7,7 @@ Switch: none.
 | Retail | Games screen |
 |---|---|
 | The disk's name, and TOTAL and FREE | GAMES, and the hours played |
-| The device row | Halo 2, its pod the box art's top middle: a line of badges (open an ISO or play, the editor, h2 Uplink), then a line of the cloud's kinds or saves, read only |
+| The device row | Halo 2, its pod the box art's top middle: a line of badges (open an ISO or play, the editor, the stats site), then a line of the cloud's kinds or saves, read only |
 | A title | None yet: the model has no lists |
 | A saved game | One of the row's things, its icon its kind's glyph (or a save's own picture) |
 | The meta panel | The selection's name and lines |
@@ -106,7 +106,7 @@ none is in the repo, and the dashboard reads them with `gameImage`.
 | Badge | Kind | Picture | From the game's screen |
 |---|---|---|---|
 | PLAY, OPEN ISO | `disc` | `menu/profile/controller` | the profile editor's controller settings |
-| UPLINK | `stats` | `menu/live_menu/standings` | the online menu's matchmaking ladder |
+| H2 LIVE | `stats` | `menu/live_menu/standings` | the online menu's matchmaking ladder |
 | PROFILES | `profile` | `menu/profile/appearance` | the profile editor's appearance (the helmet) |
 | VARIANTS, VARIANT | `variant` | `menu/live/variants` | the online menu's game variants (the crowned skull and flags, the settings screen's Variants picture) |
 | CAMPAIGN | `campaign` | `menu/difficulty/heroic` | the difficulty screen's Heroic emblem |

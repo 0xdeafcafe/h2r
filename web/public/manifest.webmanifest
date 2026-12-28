@@ -1,7 +1,7 @@
 {
   "name": "Live Dashboard",
   "short_name": "Live Dashboard",
-  "description": "The dashboard and h2 Uplink: who is online, live games, service records and clans for h2recomp.",
+  "description": "The dashboard and h2 live: who is online, live games, service records and clans for h2recomp.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -36,8 +36,8 @@
   ],
   "shortcuts": [
     {
-      "name": "h2 Uplink",
-      "short_name": "h2 Uplink",
+      "name": "h2 live",
+      "short_name": "h2 live",
       "url": "/games/halo2"
     },
     {

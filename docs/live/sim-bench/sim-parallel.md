@@ -1,6 +1,6 @@
 # Sim mode: parallel runs and A/B
 
-Status: Built. Batches, arm swaps, Uplink watching and batches on hosts. Part of [Sim mode](sim.md).
+Status: Built. Batches, arm swaps, watching on h2 live and batches on hosts. Part of [Sim mode](sim.md).
 
 ## 7. Parallel runs, A/B and tuning
 
@@ -213,7 +213,7 @@ H2_OPT=2 h2 sim sweep docs/runtime/sim-examples/tune-bots.toml --disc disc/halo2
 - `objective_ticks` (ticks in an objective activity, a mean a bot) is in
   the comparison's metrics for any batch.
 
-### Watching in Uplink
+### Watching on h2 live
 
 ```sh
 h2 sim run docs/runtime/sim-examples/lockout-2v2.toml --upload
@@ -228,7 +228,7 @@ accounts match, choose an admin with `--as GAMERTAG` and optionally narrow
 the selection with `--server URL`. HTTPS and loopback HTTP are supported.
 Use the same disc, image and nav meshes you use for local runs.
 
-Sign into that server as an admin in h2 Uplink. Open **Halo Admin →
+Sign into that server as an admin on h2 live. Open **Halo Admin →
 Clanker Training** and select a running match to watch it. The viewer follows
 the live edge on the simulation's clock and shows its usual **Live** control
 for returning to it after a seek. The live clock runs at the stream's
@@ -355,5 +355,5 @@ transfer can change the bill. [Dedicated host cost assumptions](../live-server/d
 As reports arrive, the CLI saves them to `<out>/runs/<id>/report.json` and
 uses the same comparison code as local batches for `compare.json` and
 `compare.txt`. The comparison lists budget-skipped and unsuccessful runs
-as missing. `batch.json` carries the Live batch ID for Uplink. A failed
+as missing. `batch.json` carries the Live batch ID for h2 live. A failed
 host makes the command exit unsuccessfully after it writes the comparison.

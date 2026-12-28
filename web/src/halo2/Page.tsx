@@ -33,9 +33,8 @@ const meta = (name: string) => () => Object.assign(document.createElement("meta"
 export default function Page() {
   const at = useLocation();
   const where = createMemo(() => roomOf(at.pathname) ?? { root: ROOMS[0], at: "room" as const });
-  // Studio is a page of its own: its address under the other name (or any
-  // that reached the app) loads it.
-  createEffect(() => { if (where().at === "edit" && !location.pathname.startsWith(STUDIO_PAGE)) location.replace(STUDIO_PAGE); });
+  // Studio is a page of its own: its old address in the room loads it.
+  createEffect(() => { if (where().at === "edit") location.replace(STUDIO_PAGE); });
   onMount(() => {
     const title = document.title;
     document.title = TITLE;

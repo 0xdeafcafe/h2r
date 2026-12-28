@@ -319,7 +319,7 @@ function Side(props: { game: GameState; scores: GameState; kills: FeedKill[]; at
   );
 }
 
-/** The shared live and recorded game viewer, also embedded in Uplink. */
+/** The shared live and recorded game viewer, also embedded in the admin pages. */
 export function GameView(props: { game: GameState; embedded?: boolean; focus?: () => number | null; clip?: Clip; hostFilm?: HostFilm; speed?: number }) {
   const [search] = useSearchParams<{ t?: string | string[]; view?: string; cam?: string }>();
   const at = useLocation();

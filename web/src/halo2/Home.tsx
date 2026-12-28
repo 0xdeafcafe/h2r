@@ -946,7 +946,7 @@ export function Home(props: { where: Accessor<Where> }) {
 
   /** The PC: the camera glides to its monitor, the BIOS runs, then the page
    * goes to the editor. The monitor's glass and the editor's canvas share a
-   * view transition's name (`monitor`, styles.css and editor/index.html), so
+   * view transition's name (`monitor`, styles.css and web/ick.html), so
    * the browser grows the one into the other, and Back shrinks it again. */
   function startEditor() {
     setEditor(true);

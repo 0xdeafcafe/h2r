@@ -16,7 +16,7 @@ back; neither is a page transition. The Games screen's model is
   file picker, remembers it and goes into the game through the room's TV;
   where the browser can't remember a file, or a pad pressed it, it goes to
   the couch, whose setup opens one. With a disc remembered it is PLAY, and
-  an EDITOR badge opens Studio. UPLINK opens h2 Uplink.
+  an EDITOR badge opens Studio. H2 LIVE opens the stats site.
 - Its next lines, read only: the signed-in player's cloud saves, each kind
   with its own icon, or one slot for each kind the cloud keeps (profiles,
   game variants, campaign saves, skulls and choices).

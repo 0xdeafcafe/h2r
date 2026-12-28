@@ -1,7 +1,7 @@
 //! What the Worker answers itself, ahead of the hub: the game art at
 //! `/art/game/*`, composed emblems at `/art/emblem/*`, the stats site's old addresses (`/stats/*`, a 301 to
 //! the same page under `/games/halo2`, in entry.rs), and the app's pages
-//! (the built `index.html` with each page's link preview
+//! (the built `index.html`, or the editor's `ick.html`, with each page's link preview
 //! [`live_server::page_meta`], and a game page's pre-rendered header
 //! [`live_server::page_header`], built from the hub's anonymous reads).
 //!
@@ -60,6 +60,17 @@ pub fn page_meta_url(path: &str) -> Option<String> {
         "https://hub/v1/page-meta?path={}",
         encode_query(path)
     ))
+}
+
+/// The static asset that holds the HTML of the page at `path`: the
+/// editor's own, else the app's. The assets serve `ick.html` as `/ick` and
+/// answer `/ick.html` with a redirect there.
+pub fn html_asset(path: &str) -> &'static str {
+    if path == page_meta::EDITOR_PAGE {
+        page_meta::EDITOR_PAGE
+    } else {
+        "/"
+    }
 }
 
 /// Build the app HTML from the hub's anonymous metadata. An older hub may
@@ -232,13 +243,20 @@ mod tests {
             "/halo2/",
             "/halo2/index.html",
             "/halo2/blobs.json",
-            "/halo2/editor/",
+            "/halo2/studio/studio-web.js",
+            "/og/ick.jpg",
         ] {
             assert!(!to_worker(asset), "{asset} is the assets'");
             assert!(!crate::siteblob::is_route(asset));
         }
         for page in [
             "/",
+            "/ick",
+            "/ick/",
+            "/couch",
+            "/couch/halo2/edit/",
+            "/sofa/halo2",
+            "/halo2/editor/",
             "/dash",
             "/dash/x",
             "/stats",
@@ -286,6 +304,23 @@ mod tests {
         ] {
             assert_eq!(page_meta_url(path), None, "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_editors_page_is_its_own_html_with_its_card() {
+        assert_eq!(html_asset("/ick"), "/ick");
+        for path in ["/", "/dash", "/games/halo2", "/couch"] {
+            assert_eq!(html_asset(path), "/", "{path}");
+        }
+        assert_eq!(page_meta_url("/ick"), None);
+        let html = include_str!("../../../../web/ick.html");
+        let out = app_html(html, ORIGIN, "/ick", |_| ready(None)).await;
+        assert!(out.contains(
+            "<meta property=\"og:image\" content=\"https://live.example.net/og/ick.jpg\" />"
+        ));
+        assert!(out.contains("<meta property=\"og:title\" content=\"ick\" />"));
+        let old = page_meta::moved("/couch/halo2/edit/", None);
+        assert_eq!(old.as_deref(), Some("/ick"));
     }
 
     #[test]

@@ -102,7 +102,7 @@ The Halo Admin sections are:
   viewer, or select two runs to compare them. Filtered to one batch, the
   tab shows a grid of map tiles above the results, one per run, playing
   finished runs fast-forwarded in sync and running ones live. See
-  [Watching in Uplink](../../sim-bench/sim.md#watching-in-uplink).
+  [Watching on h2 live](../../sim-bench/sim.md#watching-on-h2-live).
 
 The playlist editor (`web/src/admin/HopperBuilder.tsx`) groups maps by
 game variant. Choose maps from a dialog that shows previews from game art

@@ -110,8 +110,8 @@ async fn route(
             crate::site::GameArt::NotFound(why) => live_server::app::not_found(why).into_response(),
         });
     }
-    // Old stats and whole-film URLs lead to their canonical pages.
-    // (live_server::page_meta::moved; wrangler.toml routes both prefixes here.)
+    // Old editor, stats and whole-film URLs lead to their canonical pages.
+    // (live_server::page_meta::moved; wrangler.toml routes their prefixes here.)
     if matches!(*req.method(), http::Method::GET | http::Method::HEAD)
         && let Some(to) = live_server::page_meta::moved(&path, req.uri().query())
     {
@@ -328,9 +328,10 @@ async fn app_page(req: &HttpRequest, env: &Env) -> Result<http::Response<axum::b
     );
     // The assets answer by path; the request's own origin makes the URL.
     let here = format!(
-        "{}://{}/",
+        "{}://{}{}",
         req.uri().scheme_str().unwrap_or("https"),
-        req.uri().authority().map_or("localhost", |a| a.as_str())
+        req.uri().authority().map_or("localhost", |a| a.as_str()),
+        crate::site::html_asset(path)
     );
     let assets = env.assets(crate::bindings::ASSETS)?;
     let mut index = Response::try_from(assets.fetch(here, None).await?)?;

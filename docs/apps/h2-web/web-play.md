@@ -58,7 +58,7 @@ sequenceDiagram
   are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
   kept in the site's IndexedDB (`web/src/halo2/remember.ts`). The next visit
   offers "Continue", which asks the browser for read permission again on
-  that click; "Clear Continue" drops the handle. Studio at /editor/ reads
+  that click; "Clear Continue" drops the handle. Studio at `/ick` reads
   and writes the same entry, so a disc opened in either is the one the
   other continues with. Elsewhere the page uses a plain file input and
   remembers nothing.
@@ -229,8 +229,9 @@ route opens; the Live app's first bundle holds none of it.
 |---|---|
 | `/couch`, `/sofa` | the room |
 | `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload, or the browser's Forward back to it, lands at the TV with the remembered disc on its CD player, asking for the browser's permission again if it needs it, or falls back to the room at the room's address without one, or when its last boot broke ("A disc that broke"; `atGamePath` in `Home.tsx`) |
-| `/couch/halo2/edit` | Studio, a page of its own (`STUDIO_PAGE`); `/sofa/halo2/edit` goes there |
-| `/halo2`, `/halo2/editor` | old links: the room, or Studio (`movedPlayPath`) |
+| `/ick` | Studio, a page of its own (`STUDIO_PAGE`) |
+| `/couch/halo2/edit`, `/sofa/halo2/edit`, `/halo2/editor`, `/ick/` | a 301 to `/ick` from the servers (`page_meta::moved`); on the dev server the app sends them on |
+| `/halo2` | an old link: the room (`movedPlayPath`) |
 
 A link from the rest of the app into the room goes through the TV
 ([web-room.md](web-room.md#into-the-room-from-the-dashboard)).
@@ -239,7 +240,7 @@ A link from the rest of the app into the room goes through the TV
 |---|---|
 | The page | `web/src/halo2/` (`Page.tsx` is the route: the page's title, description and icon while it is open, and its box), `web/test/halo2/`, `web/scripts/halo2/` |
 | Its public files | `web/public/halo2/`, served at `/halo2/` (`PLAY_ROOT`: the room, the licences, the icon, and the modules the build steps write) |
-| Studio's page | `web/couch/halo2/edit/index.html`, the app's second Vite input, at `/couch/halo2/edit/` |
+| Studio's page | `web/ick.html`, the app's second Vite input, at `/ick` |
 | Shared with the Live app | `web/src/shared/`: `theme.css` (the tokens and the Michroma face), `fonts/Michroma-*` |
 | The build | `web/vite.config.ts` into `web/dist/` (the page's public files into `web/dist/halo2/`) |
 
@@ -283,7 +284,7 @@ lifted game's `web_runtime_bg.wasm` and `lift_web.wasm` in
 on live.forbes.red, swap the path for its blob's ("Heavy files").
 
 Vite rewrites the two HTML pages' own links (`web/index.html`,
-`web/couch/halo2/edit/index.html`). It leaves Studio's importmap as it is,
+`web/ick.html`). It leaves Studio's importmap as it is,
 so the importmap names the public files' path itself (`/halo2/studio/`). Otherwise
 the modules' glue finds its `.wasm` beside itself (`import.meta.url`).
 
@@ -293,7 +294,7 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 `.github/workflows/live-deploy.yml`) builds the web app (`bun run build` in
 `web/`), so the page ships with it as the Live Worker's static assets
 ([live-worker.md](../../live/live-worker/live-worker.md), "Deploy"). The
-room is at https://live.forbes.red/couch and Studio at /couch/halo2/edit/.
+room is at https://live.forbes.red/couch and Studio at https://live.forbes.red/ick.
 
 Live uses the complete `web-modules` artifact from the same commit's
 successful Pages job on master. Without it, three parallel jobs build
@@ -420,7 +421,7 @@ the page can lift the visitor's XBE into one module and run it against the
 runtime's wasm32 port. Lifted code is made in the browser from their disc
 and never served.
 
-The editor at live.forbes.red/halo2/editor/ is Studio's own `web` build, a module of
+The editor at live.forbes.red/ick is Studio's own `web` build, a module of
 its own (`crates/apps/studio-web`). It opens the disc through this site's
 picker, the remembered disc and this worker: the worker reads the disc and
 hands Studio the bytes a map's document needs (`doc.open`), and writes the

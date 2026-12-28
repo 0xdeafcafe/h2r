@@ -20,7 +20,7 @@ use web_sys::HtmlElement;
 
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, memory, too_big};
 
-/// The page's status line over the canvas (`web/halo2/editor/index.html`).
+/// The page's status line over the canvas (`web/ick.html`).
 const STATUS_ID: &str = "studio-status";
 
 #[wasm_bindgen]
@@ -214,7 +214,7 @@ pub fn status(message: Option<&str>) {
     }
 }
 
-/// Go to another page of the site, relative to /editor/.
+/// Go to another page of the site, relative to /ick.
 pub fn navigate(href: &str) {
     if let Some(w) = web_sys::window() {
         let _ = w.location().set_href(href);

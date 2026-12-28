@@ -31,18 +31,56 @@ pub const BEGIN: &str = "<!-- page-meta -->";
 /// The comment that closes it.
 pub const END: &str = "<!-- /page-meta -->";
 
-/// The default card, in web/public (`bun run brand` in web/ draws it).
-pub const DEFAULT_IMAGE: &str = "/og/default.jpg";
-pub const DEFAULT_IMAGE_SIZE: (u32, u32) = (1200, 630);
+/// A link-preview card: a picture in web/public (`bun run brand` in web/
+/// makes them; web/brand/plan.ts holds the same paths) and what it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Card {
+    pub image: &'static str,
+    pub alt: &'static str,
+}
 
-/// The browser's colour on each side: the dashboard's dark green and the
-/// stats site's navy (web/src/shared/theme.css).
+/// Every card's width and height.
+pub const CARD_SIZE: (u32, u32) = (1200, 630);
+
+/// The editor's card.
+pub const ICK_CARD: Card = Card {
+    image: "/og/ick.jpg",
+    alt: "The ick editor's window, with Cortana's face written in lines of level script",
+};
+
+/// The stats site's card.
+pub const LIVE_CARD: Card = Card {
+    image: "/og/h2-live.jpg",
+    alt: "h2 live, in small white letters over dark blue metal",
+};
+
+/// The dashboard's card, and every other page's.
+pub const DASH_CARD: Card = Card {
+    image: "/og/dash.jpg",
+    alt: "The dashboard's main menu: a glowing green orb beside Sign In, Create Account, Games and Life's Short",
+};
+
+/// The browser's colour on each side: the dashboard's dark green (the
+/// editor's too) and the stats site's navy (web/src/shared/theme.css).
 pub const DASH_THEME: &str = "#0c4406";
 pub const STATS_THEME: &str = "#071a35";
 
 /// Names used when the HTML carries none.
 pub const DEFAULT_DASH_NAME: &str = "Live Dashboard";
-pub const DEFAULT_STATS_NAME: &str = "h2 Uplink";
+pub const DEFAULT_STATS_NAME: &str = "h2 live";
+
+/// The editor's name (crates/apps/studio/src/brand.rs, `PRODUCT`).
+pub const EDITOR_NAME: &str = "ick";
+
+/// Where the editor lives: web/src/routes.ts's `STUDIO_PAGE`, a page of its
+/// own ([`EDITOR_HTML`]), not the app's.
+pub const EDITOR_PAGE: &str = "/ick";
+
+/// The editor's page in the web app's build (web/ick.html).
+pub const EDITOR_HTML: &str = "ick.html";
+
+/// The editor's older addresses: a permanent redirect to [`EDITOR_PAGE`].
+const OLD_EDITOR_PAGES: [&str; 3] = ["/couch/halo2/edit", "/sofa/halo2/edit", "/halo2/editor"];
 
 /// Where the stats site lives: web/src/routes.ts's `STATS_ROOT`. It
 /// leaves `/games/` for each game's site (Halo 2's now, Halo 1's later).
@@ -56,12 +94,32 @@ pub const OLD_STATS_ROOT: &str = "/stats";
 /// The longest description written (crawlers cut at about 200).
 const DESCRIPTION_MAX: usize = 200;
 
-/// Which half of the site a page is on: its colour and the name it goes by.
+/// Which part of the site a page is on: its colour, its card and the name
+/// it goes by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
     Dash,
     Stats,
+    Editor,
+}
+
+impl Side {
+    /// The card its pages share.
+    pub fn card(self) -> Card {
+        match self {
+            Side::Editor => ICK_CARD,
+            Side::Stats => LIVE_CARD,
+            Side::Dash => DASH_CARD,
+        }
+    }
+
+    fn theme(self) -> &'static str {
+        match self {
+            Side::Stats => STATS_THEME,
+            Side::Dash | Side::Editor => DASH_THEME,
+        }
+    }
 }
 
 /// What a page is, before it is written as tags.
@@ -116,6 +174,7 @@ impl Names {
         match side {
             Side::Dash => &self.dash,
             Side::Stats => &self.stats,
+            Side::Editor => EDITOR_NAME,
         }
     }
 }
@@ -167,10 +226,26 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Canonical address for an old stats page or whole-film link. Both homes
-/// answer with a 301. Clip links keep their own address and preview.
+/// Whether `path` is `root` or under it.
+fn under(path: &str, root: &str) -> bool {
+    path.strip_prefix(root)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Whether `path` is one of the editor's older addresses, or
+/// [`EDITOR_PAGE`] with something after it (`/ick/`).
+fn old_editor_page(path: &str) -> bool {
+    OLD_EDITOR_PAGES.iter().any(|old| under(path, old))
+        || (path != EDITOR_PAGE && under(path, EDITOR_PAGE))
+}
+
+/// Canonical address for an older address of the editor, an old stats page
+/// or a whole-film link. Both homes answer with a 301. Clip links keep their
+/// own address and preview.
 pub fn moved(path: &str, query: Option<&str>) -> Option<String> {
-    let (mut to, fragment) = if let Some(rest) = path.strip_prefix(OLD_STATS_ROOT) {
+    let (mut to, fragment) = if old_editor_page(path) {
+        (EDITOR_PAGE.to_string(), "")
+    } else if let Some(rest) = path.strip_prefix(OLD_STATS_ROOT) {
         if !(rest.is_empty() || rest.starts_with('/')) {
             return None;
         }
@@ -238,14 +313,23 @@ pub fn subject(path: &str) -> Option<Subject> {
 }
 
 /// Whether `path` is one of the app's pages (as opposed to the API, art
-/// or a file): what the Worker answers with the app's HTML, or for a
-/// page under [`OLD_STATS_ROOT`], its redirect ([`moved`]).
+/// or a file): what the Worker answers with the app's HTML (the editor's
+/// for [`EDITOR_PAGE`]), or for a page that has [`moved`], its redirect.
 pub fn is_page(path: &str) -> bool {
     let first = path.trim_start_matches('/').split('/').next().unwrap_or("");
     matches!(
         first,
-        "" | "dash" | "stats" | "players" | "games" | "events" | "signin" | "theater"
-    )
+        "" | "dash"
+            | "stats"
+            | "players"
+            | "games"
+            | "events"
+            | "signin"
+            | "theater"
+            | "couch"
+            | "sofa"
+            | "ick"
+    ) || old_editor_page(path)
 }
 
 /// The page at `path` without the read model: its section's title, or
@@ -267,6 +351,7 @@ pub fn describe_static(path: &str) -> PageMeta {
         kind: website(),
         header: None,
     };
+    const EDITOR: &str = "ick, the h2r editor, in the browser: open your own Halo 2 disc image or game folder, browse and edit a map's tags, and download a patched copy. Nothing is uploaded; your disc stays on your machine.";
     const DASH: &str = "Find Halo 2 matches, friends, clans and service records on h2 live, the community multiplayer service for h2recomp.";
     const STATS: &str = "Watch live Halo 2 games and explore leaderboards, service records and postgame carnage reports for h2recomp.";
     if let Some(page) = stats_page(&s) {
@@ -289,6 +374,10 @@ pub fn describe_static(path: &str) -> PageMeta {
     }
     match s.as_slice() {
         [] | ["dash"] => dash(None, DASH),
+        ["ick", ..] => PageMeta {
+            side: Side::Editor,
+            ..dash(None, EDITOR)
+        },
         ["signin"] => stats(Some("Sign in"), STATS),
         ["dash", "signin"] => dash(Some("Sign in"), DASH),
         ["dash", "signup"] => dash(Some("Create an account"), DASH),
@@ -580,20 +669,18 @@ fn clan(live: &Live, id: &str, side: Side) -> Option<PageMeta> {
 /// [`PageMeta`] as tags, for `path` under `origin` (`https://host`, no
 /// trailing slash).
 pub fn render(meta: &PageMeta, names: &Names, origin: &str, path: &str) -> String {
-    let site = names.of(meta.side);
+    let name = names.of(meta.side);
     let title = match &meta.page {
-        Some(page) => format!("{page} · {site}"),
-        None => site.to_string(),
+        Some(page) => format!("{page} · {name}"),
+        None => name.to_string(),
     };
-    let og_title = meta.page.clone().unwrap_or_else(|| site.to_string());
+    let og_title = meta.page.clone().unwrap_or_else(|| name.to_string());
     let description = clip(&meta.description, DESCRIPTION_MAX);
-    let theme = match meta.side {
-        Side::Dash => DASH_THEME,
-        Side::Stats => STATS_THEME,
-    };
+    let theme = meta.side.theme();
     let url = format!("{origin}{}", clean_path(path));
-    let image = format!("{origin}{DEFAULT_IMAGE}");
-    let (w, h) = DEFAULT_IMAGE_SIZE;
+    let card = meta.side.card();
+    let image = format!("{origin}{}", card.image);
+    let (w, h) = CARD_SIZE;
     let e = escape;
     let mut out = String::new();
     let _ = write!(
@@ -616,16 +703,13 @@ pub fn render(meta: &PageMeta, names: &Names, origin: &str, path: &str) -> Strin
          <meta name=\"twitter:image\" content=\"{}\" />",
         e(&title),
         e(&description),
-        e(site),
+        e(name),
         e(&meta.kind),
         e(&og_title),
         e(&description),
         e(&url),
         e(&image),
-        e(&format!(
-            "{}: a chrome 2 over the Earth at sunrise",
-            names.of(meta.side)
-        )),
+        e(card.alt),
         e(&og_title),
         e(&description),
         e(&image),
@@ -724,7 +808,7 @@ mod tests {
     const INDEX: &str = "<!doctype html>\n<html>\n  <head>\n    <meta charset=\"UTF-8\" />\n    \
         <!-- page-meta -->\n    <title>%H2_DASH_NAME%</title>\n    <!-- /page-meta -->\n    \
         <meta name=\"h2-dash-name\" content=\"Live Dashboard\" />\n    \
-        <meta name=\"h2-stats-name\" content=\"h2 Uplink\" />\n  </head>\n  <body></body>\n</html>\n";
+        <meta name=\"h2-stats-name\" content=\"h2 live\" />\n  </head>\n  <body></body>\n</html>\n";
 
     #[test]
     fn names_come_from_the_html() {
@@ -732,7 +816,7 @@ mod tests {
             Names::from_html(INDEX),
             Names {
                 dash: "Live Dashboard".into(),
-                stats: "h2 Uplink".into()
+                stats: "h2 live".into()
             }
         );
         // Unreplaced placeholders and missing tags fall back.
@@ -795,6 +879,12 @@ mod tests {
             "/signin",
             "/theater/abc",
             "/theater/abc/clip/xyz",
+            "/couch",
+            "/sofa/halo2",
+            "/ick",
+            "/ick/",
+            "/couch/halo2/edit/",
+            "/halo2/editor/",
         ] {
             assert!(is_page(page), "{page}");
         }
@@ -803,7 +893,10 @@ mod tests {
             "/assets/x.js",
             "/art/game/x",
             "/favicon.ico",
-            "/og/default.jpg",
+            "/og/ick.jpg",
+            "/ick.html",
+            "/halo2/",
+            "/halo2/studio/studio-web.js",
             "/healthz",
         ] {
             assert!(!is_page(not), "{not}");
@@ -834,6 +927,86 @@ mod tests {
             (m.page.as_deref(), m.side),
             (Some("Theater Clip"), Side::Stats)
         );
+    }
+
+    /// The `content` of `key`'s tag on the page at `path`.
+    fn tag(path: &str, key: &str) -> String {
+        let t = render(
+            &describe_static(path),
+            &Names::default(),
+            "https://live.example",
+            path,
+        );
+        let (_, rest) = t.split_once(&format!("\"{key}\" content=\"")).unwrap();
+        rest.split_once('"').unwrap().0.to_string()
+    }
+
+    #[test]
+    fn each_address_has_its_card() {
+        for (path, card, site) in [
+            ("/ick", ICK_CARD, "ick"),
+            ("/games/halo2", LIVE_CARD, "h2 live"),
+            ("/games/halo2/players/afr", LIVE_CARD, "h2 live"),
+            ("/games/halo2/games/abc", LIVE_CARD, "h2 live"),
+            ("/games/halo2/clans/x", LIVE_CARD, "h2 live"),
+            ("/games/halo2/ranks", LIVE_CARD, "h2 live"),
+            ("/theater/abc/clip/xyz", LIVE_CARD, "h2 live"),
+            ("/", DASH_CARD, "Live Dashboard"),
+            ("/dash", DASH_CARD, "Live Dashboard"),
+            ("/dash/settings", DASH_CARD, "Live Dashboard"),
+            ("/couch", DASH_CARD, "Live Dashboard"),
+            ("/sofa/halo2", DASH_CARD, "Live Dashboard"),
+        ] {
+            let image = format!("https://live.example{}", card.image);
+            assert_eq!(tag(path, "og:image"), image, "{path}");
+            assert_eq!(tag(path, "twitter:image"), image, "{path}");
+            assert_eq!(tag(path, "og:image:alt"), escape(card.alt), "{path}");
+            assert_eq!(tag(path, "og:site_name"), site, "{path}");
+        }
+        assert_eq!(tag("/games/halo2", "og:title"), "h2 live");
+        assert_eq!(tag("/ick", "og:title"), "ick");
+        assert_eq!(tag("/ick", "og:url"), "https://live.example/ick");
+        assert!(tag("/ick", "description").ends_with("stays on your machine."));
+    }
+
+    #[test]
+    fn the_editors_page_takes_its_preview() {
+        let index = include_str!("../../../../web/ick.html");
+        let out = page_html(
+            index,
+            &describe_static("/ick"),
+            "https://live.example",
+            "/ick",
+        );
+        assert_eq!(out.matches("<title>").count(), 1);
+        assert_eq!(out.matches("og:image\"").count(), 1);
+        assert!(out.contains("content=\"https://live.example/og/ick.jpg\""));
+        assert!(out.contains("<canvas id=\"studio-canvas\""));
+    }
+
+    #[test]
+    fn the_editors_old_addresses_move_to_ick() {
+        for old in [
+            "/ick/",
+            "/couch/halo2/edit",
+            "/couch/halo2/edit/",
+            "/sofa/halo2/edit",
+            "/halo2/editor",
+            "/halo2/editor/",
+        ] {
+            assert_eq!(moved(old, None).as_deref(), Some("/ick"), "{old}");
+        }
+        assert_eq!(moved("/ick/", Some("a=b")).as_deref(), Some("/ick?a=b"));
+        for not in [
+            "/ick",
+            "/icky",
+            "/couch",
+            "/couch/halo2",
+            "/halo2/",
+            "/halo2/editorial",
+        ] {
+            assert_eq!(moved(not, None), None, "{not}");
+        }
     }
 
     #[test]
@@ -876,7 +1049,7 @@ mod tests {
     fn tags_name_the_page_and_its_side_and_are_escaped() {
         let names = Names {
             dash: "Live Dashboard".into(),
-            stats: "h2 Uplink".into(),
+            stats: "h2 live".into(),
         };
         let meta = PageMeta {
             page: Some("<b>\"x\" & y".into()),
@@ -892,17 +1065,17 @@ mod tests {
             "/games/halo2/players/x?y=1#z",
         );
         assert!(
-            t.contains("<title>&lt;b&gt;&quot;x&quot; &amp; y · h2 Uplink</title>"),
+            t.contains("<title>&lt;b&gt;&quot;x&quot; &amp; y · h2 live</title>"),
             "{t}"
         );
-        assert!(t.contains("<meta property=\"og:site_name\" content=\"h2 Uplink\" />"));
+        assert!(t.contains("<meta property=\"og:site_name\" content=\"h2 live\" />"));
         assert!(t.contains("<meta property=\"og:type\" content=\"profile\" />"));
         assert!(t.contains("<meta name=\"description\" content=\"one two\" />"));
         assert!(t.contains(
             "<meta property=\"og:url\" content=\"https://live.example/games/halo2/players/x\" />"
         ));
         assert!(t.contains(
-            "<meta property=\"og:image\" content=\"https://live.example/og/default.jpg\" />"
+            "<meta property=\"og:image\" content=\"https://live.example/og/h2-live.jpg\" />"
         ));
         assert!(t.contains("<meta name=\"theme-color\" content=\"#071a35\" />"));
         assert!(t.contains("<meta name=\"twitter:card\" content=\"summary_large_image\" />"));

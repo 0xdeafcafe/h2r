@@ -9,9 +9,9 @@ a mid-2000s game stats site: a fixed 902px column on a navy page, a header
 with the Welcome box, a black nav strip, breadcrumbs, a banner strip, then a
 290px menu column (pill menu, People Finder, reports, Recent Games) beside
 the content. The header's logo and the banner strip's mark are the
-"h2 | UPLINK" wordmark (`stats/Wordmark.tsx`, original art), so the site
+site's name, "h2 live", in plain white letters (`stats/Wordmark.tsx`), so it
 reads as `STATS_NAME` throughout. The nav's tabs start with the home,
-"h2 Uplink"; the way back to the dashboard is the small "‹ Live Dashboard"
+"h2 live"; the way back to the dashboard is the small "‹ Live Dashboard"
 chip in the header's corner (`DASH_NAME`, as are the other links back to
 it), not a tab, and every page's breadcrumbs start at "Home" (`/games/halo2`).
 
@@ -409,7 +409,8 @@ All bundled fonts are under the SIL Open Font Licence, each with
 its licence file beside it: Michroma (`src/shared/fonts`, the "h2 live" name
 on the dashboard), and Orbitron and Barlow Condensed (`src/dash/fonts`, the
 dashboard's headings and its condensed labels). The stats site draws its
-wordmark as SVG (`stats/Wordmark.tsx`) and otherwise
+name as SVG paths, the letters of Inter SemiBold (`stats/Wordmark.tsx`; the
+font and its licence are in `crates/apps/studio/assets/fonts`), and otherwise
 uses system fonts (Arial for copy and headings, Verdana for the nav strip).
 
 ### Artwork

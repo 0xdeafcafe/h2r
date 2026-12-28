@@ -3,18 +3,14 @@
 // for link previews (crates/live/live-server/src/page_meta.rs), so a rename is
 // a one-line change here. Routes never change with a name.
 
-/** The service's name: the link-preview card's mark, and what the CLI and
- *  server call themselves. Neither site is named this. */
-export const SITE_NAME = "h2 live";
-
 /** The dashboard's name (/dash): the app the manifest installs, the page
  *  titles and the header. */
 export const DASH_NAME = "Live Dashboard";
 
 /** The stats site's name (/games/halo2): where the dashboard sends you for
- *  games, service records and leaderboards. The options considered are in
- *  docs/live/web/web-app.md, "Names, icons and link previews". */
-export const STATS_NAME = "h2 Uplink";
+ *  games, service records and leaderboards. It goes by the service's own
+ *  name, as the CLI and the server do. */
+export const STATS_NAME = "h2 live";
 
 /** The browser's colour on each side, and the web app manifest's: the
  *  dashboard's dark green and the stats site's navy (shared/theme.css).

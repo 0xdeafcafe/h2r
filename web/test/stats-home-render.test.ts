@@ -69,11 +69,12 @@ describe("the stats home, rendered", () => {
     expect(html).toMatch(/<a [^>]*href="\/" class="s-exit[^"]*"[^>]*>‹ Live Dashboard<\/a>/);
   });
 
-  test("the marks name the site h2 Uplink, not h2 live", () => {
-    // The header logo and the banner strip's mark are the Uplink wordmark.
+  test("the marks are the site's name in one flat colour", () => {
+    // The header logo and the banner strip's mark are the wordmark.
     const marks = [...html.matchAll(/<svg [^>]*class="wordmark[^"]*"[^>]*>/g)].map((m) => m[0]);
     expect(marks.length).toBeGreaterThanOrEqual(2);
     for (const m of marks) expect(m).toContain(`aria-label="${STATS_NAME}"`);
+    expect(html).not.toMatch(/linearGradient|stroke-opacity/);
     expect(html).not.toMatch(/h2 live Players Online/);
     expect(html).toMatch(/\d+ Players Online \(\d+ Games? Live\)/);
     // Every link back to the dashboard says which one.
