@@ -812,8 +812,7 @@ impl Shell {
                 let locked = cx.app.frame.panel.locked;
                 let grip_id = format!("drawer-grip-{}", p.id);
                 if resize_focus && !locked {
-                    keys::take();
-                    ui.set_keyboard_focus_here();
+                    crate::ui::kit::focus::next(ui);
                 }
                 if grip.show(ui, &grip_id, rail, &mut to, locked) {
                     resize(cx.app, id, item, grip.place, grip.saved_size(to));
@@ -1082,8 +1081,7 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Are
             let owner = if *place == Place::Right && !has(Place::Right) { Place::Below } else { *place };
             if focus == Some(owner) && !locked {
                 cx.ui.set_window_focus(Some(&window));
-                keys::take();
-                cx.ui.set_keyboard_focus_here();
+                crate::ui::kit::focus::next(cx.ui);
             }
             changed = grip.show(cx.ui, &gap_id, *gap, &mut to, locked);
         });
