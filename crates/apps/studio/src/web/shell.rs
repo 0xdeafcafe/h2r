@@ -69,6 +69,7 @@ pub fn memory() -> u64 {
 /// Where the visitor's packages are, of what the tools write
 /// (`package_doc`).
 const PACKAGES: &str = "/data/packages/";
+const SAVE_MAP: &str = "Save into the package";
 
 /// The game's executable, beside the maps: the tables its materials and models
 /// are drawn with are in it (`web/src/halo2/studio/model.ts`, `EXECUTABLE`).
@@ -1001,7 +1002,10 @@ impl WebStudio {
         self.shortcuts(ui);
         self.menu_bar(ui);
         let area = ui.main_viewport();
-        self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
+        let (pos, size) = (area.work_pos(), area.work_size());
+        #[cfg(not(any(feature = "native", test)))]
+        let (pos, size) = self.command_strip(ui, pos, size);
+        self.editor.frame(ui, gpu, pos, size);
         kit::end_frame(ui);
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {
@@ -1072,15 +1076,7 @@ impl WebStudio {
                 Command::OpenSource => self.editor.open_dialog(),
                 Command::Row("new-map") => self.editor.new_map(),
                 Command::Row("maps") if !self.editor.script_in_front() => self.requests.push(Request::PickFolder),
-                Command::Save => {
-                    if !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound()
-                        && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup()
-                        && !self.editor.save_playlists() && !self.editor.save_controls() && !self.editor.save_font() && !self.editor.save_pose()
-                        && !self.editor.save_strings()
-                    {
-                        self.save_map();
-                    }
-                }
+                Command::Save => self.save_in_front(),
                 Command::Undo if !typing => self.editor.undo(),
                 Command::Redo if !typing => self.editor.redo(),
                 _ => {}
@@ -1088,18 +1084,117 @@ impl WebStudio {
         }
     }
 
+    fn save_command(&self) -> (&'static str, Option<&'static str>) {
+        let editor = &self.editor;
+        if editor.material_in_front() { ("Save the material", None) }
+        else if editor.script_in_front() { ("Save the script", None) }
+        else if editor.sound_in_front() { ("Save the sound", None) }
+        else if editor.picture_in_front() { ("Save the picture", None) }
+        else if editor.screen_in_front() { ("Keep the UI screens", None) }
+        else if let Some(words) = editor.setup_in_front() { (words, None) }
+        else if editor.playlists_in_front() { ("Save the playlists", None) }
+        else if editor.controls_in_front() {
+            ("Save cursors and buttons", (!editor.controls_dirty()).then_some("No cursor or button sets have changed"))
+        }
+        else if editor.font_in_front() { ("Download the font", None) }
+        else if editor.pose_in_front() { ("Keep the pose…", None) }
+        else if editor.strings_in_front() {
+            ("Save the strings", (!editor.strings_can_save()).then_some("The displayed language has no unsaved strings"))
+        }
+        else { (SAVE_MAP, self.save_map_off()) }
+    }
+
+    fn save_map_off(&self) -> Option<&'static str> {
+        if self.file().is_none() {
+            Some("Open a map first")
+        } else {
+            (!self.editor.can_save()).then_some("The map has no change to save")
+        }
+    }
+
+    fn save_in_front(&mut self) {
+        let handled = self.editor.save_material() || self.editor.save_script() || self.editor.save_sound()
+            || self.editor.save_picture() || self.editor.save_screen() || self.editor.save_setup()
+            || self.editor.save_playlists() || self.editor.save_controls() || self.editor.save_font()
+            || self.editor.save_pose() || self.editor.save_strings();
+        if !handled {
+            self.save_map();
+        }
+    }
+
+    #[cfg(not(any(feature = "native", test)))]
+    fn command_strip(&mut self, ui: &Ui, pos: [f32; 2], size: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+        use crate::ui::frame::Rect;
+        use crate::ui::kit::{bar, button::Tool, tokens};
+        let (strip, pages) = Rect::new(pos[0], pos[1], size[0], size[1]).cut_top(tokens::size::toolbar());
+        crate::ui::shell::row(ui, "##browser-command-strip", strip, || {
+            let width = strip.size[0];
+            bar::top(ui, bar::Top::Tools, width);
+            bar::tools(ui, "browser-command-strip-more", width, 0.0, |end, _| {
+                if end != bar::End::Left {
+                    return;
+                }
+                if Tool::new("web-new", Icon::New, "New", "Choose what to make").key(Bound::Shell(Shortcut::Row("new-map"))).show(ui) {
+                    self.editor.new_map();
+                }
+                bar::next(ui);
+                if Tool::new("web-open", Icon::Open, "Open", "Choose a level, tag or package").key(Bound::Shell(Shortcut::OpenSource)).show(ui) {
+                    self.editor.open_dialog();
+                }
+                bar::next(ui);
+                let off = self.save_command().1;
+                if Tool::new("web-save", Icon::Save, "Save", "Saves the document in front").key(Bound::Shell(Shortcut::Save)).off(off).show(ui) {
+                    self.save_in_front();
+                }
+                bar::gap(ui);
+                let undo = (!self.editor.can_undo()).then_some("Nothing to undo");
+                if Tool::new("web-undo", Icon::Undo, "Undo", "Undoes the last edit").key(Bound::Shell(Shortcut::Undo)).off(undo).show(ui) {
+                    self.editor.undo();
+                }
+                bar::next(ui);
+                let redo = (!self.editor.can_redo()).then_some("Nothing to redo");
+                if Tool::new("web-redo", Icon::Redo, "Redo", "Repeats the last undone edit").key(Bound::Shell(Shortcut::Redo)).off(redo).show(ui) {
+                    self.editor.redo();
+                }
+            });
+        });
+        (pages.pos, pages.size)
+    }
+
     fn menu_bar(&mut self, ui: &Ui) {
-        menu::viewport_bar(ui, "web-menu", &["&File", "&Edit", "&View", "&Window", "&Tools", "&Help"], |ui, head| {
-            match head {
+        let heads = ["&File", "&Edit", "&View", "&Level", "&Tag", "&Game", "&Animate", "T&ools", "&Window", "&Help"];
+        if !menu::heads_fit(ui, ui.main_viewport().work_size()[0], &heads) {
+            menu::viewport_bar(ui, "web-compact-menu", &["&File", "&Edit", "&More", "&Help"], |ui, head| match head {
                 0 => self.file_menu(ui),
                 1 => self.edit_menu(ui),
-                2 => self.view_menu(ui),
-                3 => self.editor.window_menu(ui),
-                4 => self.tools_menu(ui),
-                5 => self.help_menu(ui),
+                2 => {
+                    for (n, label) in heads.iter().enumerate().take(9).skip(2) {
+                        let label = label.replace('&', "");
+                        menu::sub(ui, &label, &label, "", None, || self.menu_heading(ui, n));
+                    }
+                }
+                3 => self.help_menu(ui),
                 _ => {}
-            }
-        });
+            });
+            return;
+        }
+        menu::viewport_bar(ui, "web-menu", &heads, |ui, head| self.menu_heading(ui, head));
+    }
+
+    fn menu_heading(&mut self, ui: &Ui, head: usize) {
+        match head {
+            0 => self.file_menu(ui),
+            1 => self.edit_menu(ui),
+            2 => self.view_menu(ui),
+            3 => self.level_menu(ui),
+            4 => self.tag_menu(ui),
+            5 => self.game_menu(ui),
+            6 => self.animate_menu(ui),
+            7 => self.tools_menu(ui),
+            8 => self.editor.window_menu(ui),
+            9 => self.help_menu(ui),
+            _ => {}
+        }
     }
 
     fn view_menu(&mut self, ui: &Ui) {
@@ -1117,45 +1212,46 @@ impl WebStudio {
 
     fn file_menu(&mut self, ui: &Ui) {
         let no_map = self.file().is_none().then_some("Open a map first");
-        if MenuRow::new("studio-open", "Open...").icon(Icon::Open).key(Bound::Own("Ctrl+O")).show(ui) {
-            self.editor.open_dialog();
-        }
-        if MenuRow::new("Open game folder...", "Open game folder...").icon(Icon::FolderOpen).key(Bound::Shell(Shortcut::Row("maps"))).show(ui) {
-            self.requests.push(Request::PickFolder);
-        }
-        if MenuRow::new("Open map files...", "Open map files...").icon(Icon::Level).show(ui) {
-            self.requests.push(Request::PickMap);
-        }
-        if MenuRow::new("studio-new", "New...").icon(Icon::New).key(Bound::Own("Ctrl+N")).show(ui) {
+        if MenuRow::new("studio-new", "New...").icon(Icon::New).key(Bound::Shell(Shortcut::Row("new-map"))).show(ui) {
             self.editor.new_map();
         }
-        if menu_item(ui, "New level from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
-            self.requests.push(Request::PickLevelMesh);
+        menu::sub(ui, "file-new", "New document", "Makes a material or a level from a mesh", None, || {
+            if menu_item(ui, "New level from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
+                self.requests.push(Request::PickLevelMesh);
+            }
+            if MenuRow::new("New material", "New material").icon(Icon::Material).show(ui) {
+                self.editor.new_material();
+            }
+            #[cfg(all(feature = "web", any(feature = "native", not(test))))]
+            {
+                use crate::ui::picture_actions::{BROWSER_OFF, NEW, NEW_DOES};
+                MenuRow::new("web-new-picture-references", NEW)
+                    .icon(Icon::Star).does(NEW_DOES).off(Some(BROWSER_OFF)).show(ui);
+            }
+        });
+        if MenuRow::new("studio-open", "Open...").icon(Icon::Open).key(Bound::Shell(Shortcut::OpenSource)).show(ui) {
+            self.editor.open_dialog();
         }
-        if MenuRow::new("New material", "New material").icon(Icon::Material).show(ui) {
-            self.editor.new_material();
-        }
-        if MenuRow::new("Open material...", "Open material...").show(ui) {
-            self.requests.push(Request::PickMaterial);
-        }
-        if MenuRow::new("Open game type script...", "Open game type script...").show(ui) {
-            self.requests.push(Request::PickScript);
-        }
-        if MenuRow::new("New picture", "New picture").icon(Icon::Picture).show(ui) {
-            self.editor.new_picture();
-        }
-        #[cfg(all(feature = "web", any(feature = "native", not(test))))]
-        {
-            use crate::ui::picture_actions::{BROWSER_OFF, NEW, NEW_DOES};
-            MenuRow::new("web-new-picture-references", NEW)
-                .icon(Icon::Star).does(NEW_DOES).off(Some(BROWSER_OFF)).show(ui);
-        }
-        if MenuRow::new("New sound", "New sound").icon(Icon::Sound).show(ui) {
-            self.editor.new_sound();
-        }
-        if MenuRow::new("Open a sound...", "Open a sound...").show(ui) {
-            self.editor.pick_sound();
-        }
+        menu::sub(ui, "file-open", "Open from this device", "Choose the kind of file to open", None, || {
+            if MenuRow::new("Open game folder...", "Open game folder...").icon(Icon::FolderOpen).key(Bound::Shell(Shortcut::Row("maps"))).show(ui) {
+                self.requests.push(Request::PickFolder);
+            }
+            if MenuRow::new("Open map files...", "Open map files...").icon(Icon::Level).show(ui) {
+                self.requests.push(Request::PickMap);
+            }
+            if MenuRow::new("Open a package...", "Open a package...").icon(Icon::Package).show(ui) {
+                self.requests.push(Request::PickPackage);
+            }
+            if MenuRow::new("Open material...", "Open material...").show(ui) {
+                self.requests.push(Request::PickMaterial);
+            }
+            if MenuRow::new("Open game type script...", "Open game type script...").show(ui) {
+                self.requests.push(Request::PickScript);
+            }
+            if MenuRow::new("Open a sound...", "Open a sound...").show(ui) {
+                self.editor.pick_sound();
+            }
+        });
         if let Some(name) = self.editor.start().remembered.clone()
             && menu_item(ui, &format!("Continue with {name}"), None, false, None)
         {
@@ -1169,98 +1265,51 @@ impl WebStudio {
         if MenuRow::new(words, words).off(off).show(ui) {
             self.show_level();
         }
-        // The key saves what is in front.
-        let material = self.editor.material_in_front();
-        let no_material = (!material).then_some("Open one of your own materials first");
-        if menu_item(ui, "Save the material", material.then_some("Ctrl+S"), false, no_material) {
-            self.editor.save_material();
+        let (save, off) = self.save_command();
+        if MenuRow::new("web-save-front", save).icon(Icon::Save).key(Bound::Shell(Shortcut::Save)).off(off).show(ui) {
+            self.save_in_front();
         }
-        let script = self.editor.script_in_front();
-        let no_script = (!script).then_some("Open the game type script first");
-        if menu_item(ui, "Save the script", script.then_some("Ctrl+S"), false, no_script) {
-            self.editor.save_script();
-        }
-        let sound = self.editor.sound_in_front();
-        let no_sound = (!sound).then_some("Open a sound first");
-        if menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
-            self.editor.save_sound();
-        }
-        if menu_item(ui, "Download the sound", None, false, no_sound) {
-            self.editor.download_sound();
-        }
-        let picture = self.editor.picture_in_front();
-        let no_picture = (!picture).then_some("Open a picture that a package adds first");
-        if menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
-            self.editor.save_picture();
-        }
-        let screen = self.editor.screen_in_front();
-        let no_screen = (!screen).then_some("Change a UI screen of ours first");
-        if menu_item(ui, "Keep the UI screens", screen.then_some("Ctrl+S"), false, no_screen) {
-            self.editor.save_screen();
-        }
-        let setup = self.editor.setup_in_front();
-        if let Some(words) = setup
-            && menu_item(ui, words, Some("Ctrl+S"), false, None)
+        if save != SAVE_MAP && self.file().is_some()
+            && MenuRow::new("web-save-level", SAVE_MAP).icon(Icon::Save).off(self.save_map_off()).show(ui)
         {
-            self.editor.save_setup();
-        }
-        let playlists = self.editor.playlists_in_front();
-        if playlists && menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
-            self.editor.save_playlists();
-        }
-        let controls = self.editor.controls_in_front();
-        let unchanged = (!self.editor.controls_dirty()).then_some("No cursor or button sets have changed");
-        if controls && menu_item(ui, "Save cursors and buttons", Some("Ctrl+S"), false, unchanged) {
-            self.editor.save_controls();
-        }
-        if controls && menu_item(ui, "Revert cursors and buttons", None, false, unchanged) {
-            self.editor.discard_controls();
-        }
-        let font = self.editor.font_in_front();
-        if font && menu_item(ui, "Download the font", Some("Ctrl+S"), false, None) {
-            self.editor.save_font();
-        }
-        let pose = self.editor.pose_in_front();
-        if pose && menu_item(ui, "Keep the pose...", Some("Ctrl+S"), false, None) {
-            self.editor.save_pose();
-        }
-        let strings = self.editor.strings_in_front();
-        let strings_off = (!self.editor.strings_can_save()).then_some("The displayed language has no unsaved strings");
-        if strings && menu_item(ui, "Save the strings", Some("Ctrl+S"), false, strings_off) {
-            self.editor.save_strings();
-        }
-        let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !controls && !font && !pose && setup.is_none()).then_some("Ctrl+S");
-        let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
-        if MenuRow::new(&format!("{} Save into the package", icon::SAVE), "Save into the package").icon(Icon::Save).key(map_key.map_or(Bound::None, |_| Bound::Shell(Shortcut::Save))).off(no_edits).show(ui) {
             self.save_map();
         }
-        if menu_item(ui, "Save patched copy", None, false, no_map) && !self.editor.offer_level_copy() {
-            self.save();
-        }
-        let structure_off = no_map.or_else(|| self.editor.structure_export_off())
-            .or_else(|| self.editor.start().reading.as_ref().map(|_| "A read is in progress"));
-        if menu_item(ui, "Export structure as GLB...", None, false, structure_off)
-            && let Some(file) = self.file().map(str::to_owned)
-        {
-            let (lay, from_disc) = self.editor.structure_export(&file);
-            self.requests.push(Request::ExportStructure { file, lay, from_disc });
-        }
-        if menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
-            self.editor.export_xbox();
-        }
+        menu::sub(ui, "file-export", "Export", "Downloads a file", None, || {
+            if self.editor.sound_in_front() && menu_item(ui, "Download the sound", None, false, None) {
+                self.editor.download_sound();
+            }
+            if menu_item(ui, "Save patched copy", None, false, no_map) && !self.editor.offer_level_copy() {
+                self.save();
+            }
+            let structure_off = no_map.or_else(|| self.editor.structure_export_off())
+                .or_else(|| self.editor.start().reading.as_ref().map(|_| "A read is in progress"));
+            if menu_item(ui, "Export structure as GLB...", None, false, structure_off)
+                && let Some(file) = self.file().map(str::to_owned)
+            {
+                let (lay, from_disc) = self.editor.structure_export(&file);
+                self.requests.push(Request::ExportStructure { file, lay, from_disc });
+            }
+            if menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
+                self.editor.export_xbox();
+            }
+        });
+        menu::rule(ui);
         if menu_item(ui, "Close map", None, false, no_map) {
             self.close();
         }
-        if MenuRow::new("Open a package...", "Open a package...").icon(Icon::Package).show(ui) {
-            self.requests.push(Request::PickPackage);
-        }
-        menu::rule(ui);
         if MenuRow::new("Back to h2r", "Back to h2r").show(ui) {
             self.requests.push(Request::Navigate("../".to_owned()));
         }
     }
 
     fn edit_menu(&mut self, ui: &Ui) {
+        if self.editor.controls_in_front() {
+            let unchanged = (!self.editor.controls_dirty()).then_some("No cursor or button sets have changed");
+            if menu_item(ui, "Revert cursors and buttons", None, false, unchanged) {
+                self.editor.discard_controls();
+            }
+            menu::rule(ui);
+        }
         let no_undo = (!self.editor.can_undo()).then_some("Nothing to undo");
         if MenuRow::new(&format!("{} Undo", icon::UNDO), "Undo").icon(Icon::Undo).key(Bound::Shell(Shortcut::Undo)).off(no_undo).show(ui) {
             self.editor.undo();
@@ -1283,14 +1332,9 @@ impl WebStudio {
                 }
             }
         }
-        menu::rule(ui);
-        let allowed = self.editor.unverified_geometry();
-        if menu_item(ui, "Allow unverified geometry writes", None, allowed, None) {
-            self.editor.allow_unverified_geometry(!allowed);
-        }
     }
 
-    fn tools_menu(&mut self, ui: &Ui) {
+    fn game_menu(&mut self, ui: &Ui) {
         if menu_item(ui, "HUD", None, false, self.editor.screens_off()) {
             self.editor.show_hud();
         }
@@ -1309,6 +1353,14 @@ impl WebStudio {
         if MenuRow::new("Playlists", "Playlists").show(ui) {
             self.editor.show_playlists();
         }
+        if menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
+            self.editor.show_screens();
+        }
+        menu::rule(ui);
+        gated_item(ui, "Play", "Play and pair");
+    }
+
+    fn tag_menu(&mut self, ui: &Ui) {
         if MenuRow::new("Strings", "Strings").show(ui) {
             self.editor.show_strings();
         }
@@ -1318,19 +1370,19 @@ impl WebStudio {
         if MenuRow::new("Cursors and buttons", "Cursors and buttons").icon(Icon::Controller).show(ui) {
             self.editor.show_controls();
         }
+        let no_tag = (!self.editor.has_colour_tag()).then_some("Open a tag first");
+        if menu_item(ui, "Change tag colours together...", None, false, no_tag) {
+            self.editor.change_colours(false);
+        }
+    }
+
+    fn level_menu(&mut self, ui: &Ui) {
         if MenuRow::new("Skybox", "Skybox").show(ui) {
             self.editor.show_skybox();
-        }
-        if MenuRow::new("Changes", "Open package").icon(Icon::Package).show(ui) {
-            self.editor.show_changes();
         }
         let no_level = self.scenario().is_none().then_some("Open the level first");
         if menu_item(ui, "Change level colours together...", None, false, no_level) {
             self.editor.change_colours(true);
-        }
-        let no_tag = (!self.editor.has_colour_tag()).then_some("Open a tag first");
-        if menu_item(ui, "Change tag colours together...", None, false, no_tag) {
-            self.editor.change_colours(false);
         }
         if menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
             self.editor.switch_blockout();
@@ -1338,6 +1390,10 @@ impl WebStudio {
         if menu_item(ui, "Scripts", None, false, no_level) {
             self.editor.show_scripts();
         }
+    }
+
+    fn animate_menu(&mut self, ui: &Ui) {
+        let no_level = self.scenario().is_none().then_some("Open the level first");
         if menu_item(ui, "Cinematics", None, false, no_level) {
             self.editor.show_cinematics();
         }
@@ -1347,12 +1403,18 @@ impl WebStudio {
         if menu_item(ui, "Pose a character", None, false, no_level) {
             self.editor.show_pose();
         }
-        if menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
-            self.editor.show_screens();
+    }
+
+    fn tools_menu(&mut self, ui: &Ui) {
+        if MenuRow::new("Changes", "Open package").icon(Icon::Package).show(ui) {
+            self.editor.show_changes();
         }
-        menu::rule(ui);
-        gated_item(ui, "Play", "Play and pair");
         gated_item(ui, "Console", "Console");
+        menu::rule(ui);
+        let allowed = self.editor.unverified_geometry();
+        if menu_item(ui, "Allow unverified geometry writes", None, allowed, None) {
+            self.editor.allow_unverified_geometry(!allowed);
+        }
         menu::rule(ui);
         if MenuRow::new("Settings", "Settings").show(ui) {
             self.editor.show_settings();
@@ -1360,13 +1422,15 @@ impl WebStudio {
     }
 
     fn help_menu(&mut self, ui: &Ui) {
+        if MenuRow::new("web-guide", "Guide").key(Bound::Shell(Shortcut::Row("guide"))).show(ui) {
+            self.editor.show_guide();
+        }
         if MenuRow::new("Keyboard shortcuts", "Keyboard shortcuts").show(ui) {
             self.editor.show_keys();
         }
         if MenuRow::new("What is not in the browser", "What is not in the browser").icon(Icon::Info).show(ui) {
             self.editor.show_missing();
         }
-        menu::group(ui, "Your disc stays on your machine; nothing is uploaded.");
     }
 }
 

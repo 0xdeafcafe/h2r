@@ -219,7 +219,7 @@ packages in the page's storage.
 
 | Part | In the browser |
 |---|---|
-| A new track | **Tools > New camera track** asks for a path and starts as the track in front, or as `globals\default_unit_camera_track` (`App::ask_camera_track` in `crates/apps/studio/src/app/browser/new_tag.rs`) |
+| A new track | **Animate > New camera track** asks for a path and starts as the track in front, or as `globals\default_unit_camera_track` (`App::ask_camera_track` in `crates/apps/studio/src/app/browser/new_tag.rs`) |
 | A track of a package | its row on the Packages page opens it, with or without a level |
 | Where a track is read from | a package that is on, else the open map. There is no tag repository |
 | **Show it in the level** | the same marks, handles and inset, over the page's picture |

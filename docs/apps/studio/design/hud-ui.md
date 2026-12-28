@@ -643,7 +643,7 @@ team: the colours a team gives it are worked out by its material.
 
 ## In the browser
 
-**Tools > Menus and HUD** opens it ([web-editor.md](../../studio-web/web-editor.md#ui-screens)). It is this page, with these differences:
+**Game > Menus and HUD** opens it ([web-editor.md](../../studio-web/web-editor.md#ui-screens)). It is this page, with these differences:
 
 | Part | There |
 |---|---|

@@ -272,8 +272,6 @@ impl Editor {
         false
     }
 
-    pub fn new_picture(&mut self) {}
-
     pub fn picture_in_front(&self) -> bool {
         false
     }
@@ -452,8 +450,6 @@ impl Editor {
         false
     }
 
-    pub fn new_sound(&mut self) {}
-
     pub fn pick_sound(&mut self) {}
 
     pub fn sound_came(&mut self, _name: &str, _bytes: &[u8]) {}
@@ -499,6 +495,8 @@ impl Editor {
     pub fn show_settings(&mut self) {
         self.level_front = false;
     }
+
+    pub fn show_guide(&mut self) {}
 
     pub fn show_keys(&mut self) {
         self.level_front = false;

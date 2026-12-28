@@ -493,7 +493,7 @@ setups over the same code.
 
 | Part | In a browser |
 |---|---|
-| Game content | **Tools > Game types** opens the same page (`Doc::GameContent`). Its rows are read again when the page's own packages change. **Play** is for Siege alone, whose test is Studio's own walk, and no file is shown in a folder |
+| Game content | **Game > Game types** opens the same page (`Doc::GameContent`). Its rows are read again when the page's own packages change. **Play** is for Siege alone, whose test is Studio's own walk, and no file is shown in a folder |
 | Save, in the pane or File > **Save into the package** | the open map's variant, in the package saves go to or in Unsorted, which the page keeps (`App::save_setup` in `crates/apps/studio/src/app/browser/map_setup.rs`) |
 | The map it is for | its SHA-256, which the first Save on a map reads the whole map for, once ([web-editor.md](../studio-web/web-editor.md)) |
 | A preset's Import and Export | the page's picker or a dropped `.h2variant`, and a download |

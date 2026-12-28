@@ -577,6 +577,15 @@ pub(crate) fn viewport_bar(ui: &Ui, id: &str, heads: &[&str], rows: impl FnMut(&
     bar_with_labels(ui, id, heads, None, true, rows);
 }
 
+pub(crate) fn heads_fit(ui: &Ui, width: f32, heads: &[&str]) -> bool {
+    let headings: f32 = heads.iter().map(|head| head_width(ui, &mnemonic(&head.to_uppercase()).0)).sum();
+    headings + 2.0 * space::FIELD <= width
+}
+
+fn head_width(ui: &Ui, words: &str) -> f32 {
+    (ui.calc_text_size(words)[0] + words.chars().count() as f32 * HEAD_TRACKING + 2.0 * space::word()).ceil()
+}
+
 fn bar_with_labels(
     ui: &Ui,
     id: &str,
@@ -599,7 +608,7 @@ fn bar_with_labels(
         if n > 0 {
             ui.same_line_with_spacing(0.0, 0.0);
         }
-        let w = (ui.calc_text_size(&words)[0] + words.chars().count() as f32 * HEAD_TRACKING + 2.0 * space::word()).ceil();
+        let w = head_width(ui, &words);
         let item = if heading_is_id { mnemonic(head).0 } else { label(&words, &format!("{id}-head-{n}")) };
         let on = touch(ui, &item, [w, size::MENU_BAR], &Tip::new(&words, "Opens its menu"));
         if (pressed || moved) && ui.is_mouse_hovering_rect(on.min, on.max) {

@@ -360,7 +360,7 @@ impl Default for Shell {
 const FLAGS: WindowFlags = WindowFlags::NO_SCROLLBAR.union(WindowFlags::NO_SCROLL_WITH_MOUSE);
 
 /// A row of the frame, `r` big, `body` drawn from its top left.
-fn row(ui: &Ui, name: &str, r: Rect, body: impl FnOnce()) {
+pub(crate) fn row(ui: &Ui, name: &str, r: Rect, body: impl FnOnce()) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
     let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
     pinned(ui.window(name), r, FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {

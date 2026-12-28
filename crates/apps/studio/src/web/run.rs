@@ -255,7 +255,7 @@ impl Runner {
                 self.win = Some(win);
             }
             Some(Err(e)) => {
-                page::status(Some(&e));
+                page::start_failed(&e);
                 web_sys::console::error_1(&e.as_str().into());
                 event_loop.exit();
             }
@@ -275,7 +275,7 @@ impl ApplicationHandler for Runner {
             .and_then(|d| d.get_element_by_id(CANVAS_ID))
             .and_then(|el| el.dyn_into::<web_sys::HtmlCanvasElement>().ok());
         let Some(canvas) = canvas else {
-            page::status(Some("The page has no #studio-canvas."));
+            page::start_failed("The page has no #studio-canvas.");
             event_loop.exit();
             return;
         };
@@ -285,12 +285,12 @@ impl ApplicationHandler for Runner {
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
-                page::status(Some(&format!("create window: {e}")));
+                page::start_failed(&format!("create window: {e}"));
                 event_loop.exit();
                 return;
             }
         };
-        page::status(Some("Starting WebGPU..."));
+        page::status(Some("Starting the picture…"));
         let wake = window.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let made = Win::new(window).await;
@@ -349,13 +349,13 @@ pub fn start() {
         page::workspace_crashed();
         let message = format!("{} stopped: {info}", crate::brand::PRODUCT);
         web_sys::console::error_1(&message.as_str().into());
-        page::status(Some(&message));
+        page::start_failed(&message);
     }));
     page::install_clock();
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
         Err(e) => {
-            page::status(Some(&format!("event loop: {e}")));
+            page::start_failed(&format!("event loop: {e}"));
             return;
         }
     };
