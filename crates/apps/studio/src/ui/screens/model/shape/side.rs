@@ -244,7 +244,11 @@ impl Shape {
         let off = op.off(&now.mesh, None);
         let button = Button::new("shape-do-it", op.words(), op.does()).tone(Tone::Primary).off(off);
         let button = op.key().map_or(button, |k| button.key(Bound::Own(k)));
-        if form::action_row(ui, size::LABEL_W + space::tab(), |row| row.show(button)) {
+        let mut run = false;
+        Property { id: "shape-operation-action", tip: Tip::new("", op.does()), fixed: true, ..Property::default() }.show(ui, |width, _| {
+            action_buttons(ui, width, space::FIELD, [button], |_| run = true);
+        });
+        if run {
             self.near = None;
             self.run(cx, now, op);
         }
