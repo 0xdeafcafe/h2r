@@ -221,7 +221,7 @@ native macOS Studio              serves immutable bytes from its own executable
 
 Run a windowed macOS `h2studio` built with Studio’s `rules-web` feature. Open the Rules document, or call `h2studio call rules.open '{}'` in a fresh session. The temporary script pane keeps its Gun Game sample and edits in memory across tab switches.
 
-The window’s **Save**, File > Save and Cmd+S record the target `rules-spike`, page epoch and model version in `rules.view`. **Retry editor** reopens WebKit with its last confirmed text. Its tooltip includes the load error.
+The window’s **Save**, File > Save and Cmd+S record the target `rules-spike`, page epoch and model version in `rules.view`. The kit toolbar above the temporary script shows its state. **Retry editor** reopens WebKit with its last confirmed text. Its tooltip includes the load error.
 
 | Implementation | Location |
 |---|---|
