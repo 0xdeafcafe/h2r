@@ -143,6 +143,10 @@ the conversation says so.
 
 ## Skills
 
+Closing **Add a skill** during a lookup leaves the lookup running.
+**Review skills** in Settings opens its progress or the results. Adding a
+skill requires a separate click on its card.
+
 A skill is a folder with a `SKILL.md`: a page the assistant reads before a
 kind of work. **Tools > Settings**, or **Skills and tools** on the connections
 page, lists them.

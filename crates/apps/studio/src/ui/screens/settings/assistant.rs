@@ -14,7 +14,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::dialog::{Body, Dialog, Foot};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{talk, words};
 use crate::ui::shell::Cx;
 
@@ -178,6 +178,13 @@ impl Assistant {
             }
         }
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
+        if self.link.is_none() && cx.app.assistant.extras.offer.is_some() {
+            inset(ui, |_| {
+                if Button::new("settings-skill-resume", "Review skills", "Returns to the skill lookup").show(ui) {
+                    self.begin_skill();
+                }
+            });
+        }
         inset(ui, |_| {
             if Button::new("settings-skill-folder", "Add from a folder", "Looks for skills in a folder of yours. Nothing is added before you say so").icon(Icon::Folder).off(no_dialogs).show(ui)
                 && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder()
@@ -250,14 +257,22 @@ impl Assistant {
             return;
         }
         let mut want = true;
-        Dialog::new(ADD_SKILL).show(ui, &mut want, |d| {
+        let lead = if cx.app.assistant.extras.offer.is_some() {
+            "Review what the assistant can read and run before adding a skill."
+        } else {
+            "Paste a link to a SKILL.md, a repository or a folder in it."
+        };
+        Dialog::new(ADD_SKILL).lead(lead).show(ui, &mut want, |d| {
             if cx.app.assistant.extras.offer.is_none() {
                 return self.ask_link(cx, d);
             }
             self.offered(cx, d)
         });
         if !want {
-            (self.link, cx.app.assistant.extras.offer) = (None, None);
+            self.link = None;
+            if cx.app.assistant.extras.offer.as_ref().is_some_and(|o| o.found.is_some()) {
+                cx.app.assistant.extras.offer = None;
+            }
             self.wrong.clear();
         }
     }
@@ -266,7 +281,6 @@ impl Assistant {
     fn ask_link(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>) -> bool {
         let link = self.link.get_or_insert_default();
         d.body(|| {
-            words::paragraph(cx.ui, "Paste the link to a SKILL.md, a repository or a folder in it.", t::DIM, d.width());
             let tip = Tip::new("Link", "Where the skill is on the web. ick shows you what is there first");
             d.input("Link", "settings-link", tip, "https://", link, None);
         });
@@ -283,16 +297,19 @@ impl Assistant {
     fn offered(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>) -> bool {
         let ui = cx.ui;
         let Some(offer) = &cx.app.assistant.extras.offer else { return true };
-        let (missed, add) = d.body(|| {
+        if offer.found.is_none() {
+            d.body(|| {
+                words::paragraph(ui, &format!("Looking for skills in {}", offer.from), t::TEXT, d.width());
+                d.progress(None, "Review skills in Settings to see the result.");
+            });
+            crate::perf::keep_drawing("assistant-skill");
+            return d.background(None).is_some();
+        }
+        let (missed, add) = d.body_named("##settings-offered", || {
             let w = d.width();
             words::paragraph(ui, &format!("From {}", offer.from), t::DIM, w);
             let found: Vec<Found> = match &offer.found {
-                None => {
-                    feedback::message(ui, Level::Info, "Looking at it", w);
-                    d.progress(None, "Waiting for a reply. You can carry on working.");
-                    crate::perf::keep_drawing("assistant-skill");
-                    Vec::new()
-                }
+                None => Vec::new(),
                 Some(Err(why)) => {
                     feedback::explain(ui, Level::Error, why, w);
                     Vec::new()
@@ -309,19 +326,11 @@ impl Assistant {
             }
             let mut add = None;
             let had = cx.app.assistant.settings().skills;
-            let mut cards = || {
-                for (n, one) in found.iter().enumerate() {
-                    let again = had.iter().any(|s| s.name == one.name);
-                    if self.card(ui, n, one, again, w - 14.0) {
-                        add = Some(n);
-                    }
-                    ui.dummy([0.0, space::ICON]);
+            for (n, one) in found.iter().enumerate() {
+                let again = had.iter().any(|s| s.name == one.name);
+                if self.card(ui, n, one, again, w) {
+                    add = Some(n);
                 }
-            };
-            match found.len() {
-                0 => {}
-                1 => cards(),
-                _ => scroll(ui, "##settings-offered", [w, 360.0], cards),
             }
             (missed, add.map(|n| (n, found[n].name.clone())))
         });
@@ -370,7 +379,7 @@ impl Assistant {
                 true => ("Replace yours", "Puts it in place of the skill of this name you have"),
                 false => ("Add", "Copies it into ick and turns it on everywhere"),
             };
-            add = Button::new(&format!("settings-offered-{n}"), words, does).tone(Tone::Primary).off(done).show(ui);
+            add = Button::new(&format!("settings-offered-{n}"), words, does).tone(if again { Tone::Danger } else { Tone::Primary }).off(done).show(ui);
         });
         add
     }
@@ -380,16 +389,23 @@ impl Assistant {
         let Some(draft) = &mut self.server else { return };
         let wrong = &mut self.wrong;
         let mut want = true;
-        Dialog::new(ADD_SERVER).show(ui, &mut want, |d| {
+        Dialog::new(ADD_SERVER).lead("Connect the assistant to a tool server.").show(ui, &mut want, |d| {
             let made = d.body(|| {
                 let w = d.width();
                 let tip = Tip::new("Name", "Use small letters, numbers and dashes");
-                d.input("Name", "settings-server-name", tip, "Name", &mut draft.name, None);
+                let name_error = Server::checked_name(&draft.name).err().filter(|_| !draft.name.trim().is_empty());
+                if d.input("Name", "settings-server-name", tip, "Name", &mut draft.name, name_error.as_deref()) {
+                    wrong.clear();
+                }
                 let tip = Tip::new("Command or link", "The command that starts it on this computer, or the link of one on the web");
-                d.input("Command or link", "settings-server-line", tip, "npx -y some-server, or https://", &mut draft.line, None);
+                let line_error = Server::of(&draft.name, &draft.line).err().filter(|_| {
+                    !draft.line.trim().is_empty() && Server::checked_name(&draft.name).is_ok()
+                });
+                if d.input("Command or link", "settings-server-line", tip, "npx -y some-server, or https://", &mut draft.line, line_error.as_deref()) {
+                    wrong.clear();
+                }
                 keys(ui, draft, w);
                 let made = Server::of(&draft.name, &draft.line);
-                let started = !draft.name.trim().is_empty() && !draft.line.trim().is_empty();
                 match &made {
                     Ok(server) => {
                         let says = match &server.runs {
@@ -398,7 +414,6 @@ impl Assistant {
                         };
                         feedback::explain(ui, Level::Warning, &says, w);
                     }
-                    Err(why) if started => feedback::explain(ui, Level::Info, why, w),
                     Err(_) => {}
                 }
                 if !wrong.is_empty() {
