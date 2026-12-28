@@ -130,3 +130,52 @@ fn the_level_and_tag_menus_and_their_keys() {
 fn the_game_animate_and_tools_menus_and_their_keys() {
     commands_of("menu-game-tools", "The Game, Animate and Tools menus", &[Menu::Game, Menu::Animate, Menu::Tools]);
 }
+
+/// Every command the pane lists runs itself, by a press on its row: once, and
+/// by its own id. Would fail if a row ran the one above it.
+#[test]
+fn the_command_pane_runs_the_row_that_is_pressed() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let page = Page { name: "command-pane", title: "The command pane", go: Go::With(WorldTool::Select), ..LEVEL };
+    let mut hand = Hand::on(&page).unwrap();
+    let mut wrong = Vec::new();
+    let mut asked = 0;
+    for d in CATALOGUE.iter().filter(|d| d.listed()) {
+        if !(d.shown)(&hand.app) || catalogue::off(&hand.app, d).is_some() {
+            continue;
+        }
+        // Not to be heard: the test opens the pane, not the hand.
+        heard::stop();
+        hand.app.dialog_set("command-bar", true, &serde_json::json!({"query": format!(">{}", d.label)}), true).ok().unwrap();
+        let row = |hand: &Hand<'_>| {
+            let items = &hand.h.as_ref().expect("a window").scene.items;
+            items.iter().find(|i| i.label.starts_with(&format!("{}###command-pane-", d.label))).map(|i| i.rect)
+        };
+        let started = Instant::now();
+        while row(&hand).is_none() && started.elapsed() < Duration::from_secs(5) {
+            hand.frame().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        hand.frames(2).unwrap();
+        let Some([x0, y0, x1, y1]) = row(&hand) else {
+            wrong.push(format!("{}: the pane does not list {:?}", d.id, d.label));
+            continue;
+        };
+        heard::listen();
+        hand.frames.clear();
+        hand.point_at([(x0 + x1) * 0.5, (y0 + y1) * 0.5]).unwrap();
+        hand.button(MouseButton::Left, true).unwrap();
+        hand.button(MouseButton::Left, false).unwrap();
+        hand.frames(2).unwrap();
+        let sent: Vec<_> = hand.frames.drain(..).flatten().filter(|s| s.by == By::Api).collect();
+        asked += 1;
+        let its_own = format!("\"id\":\"menu:{}\"", d.id);
+        match &sent[..] {
+            [one] if one.name == "command.run" && one.values.contains(&its_own) => {}
+            other => wrong.push(format!("{}: {:?} sent {other:?}", d.id, d.label)),
+        }
+    }
+    heard::stop();
+    assert!(asked > 60, "only {asked} commands were on");
+    assert!(wrong.is_empty(), "{} of {asked}:\n{}", wrong.len(), wrong.join("\n"));
+}

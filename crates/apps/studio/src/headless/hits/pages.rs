@@ -5,6 +5,7 @@ use std::path::Path;
 
 use scenario_edit::{BlockKind, fixture};
 
+use crate::app::dialogs::DialogError;
 use crate::app::shell_tests::level_app;
 use crate::app::tag_tests::weap_id;
 use crate::app::terrain::sheet::Recipe;
@@ -20,6 +21,8 @@ pub(super) enum Go {
     To(&'static str),
     /// The level, with this tool in hand.
     With(WorldTool),
+    /// By its id in `app::dialogs`, over the page in front.
+    Dialog(&'static str),
     Do(fn(&mut App) -> Result<(), String>),
 }
 
@@ -29,6 +32,9 @@ impl Go {
             Go::Here => Ok(()),
             Go::To(key) => app.open_page(key),
             Go::With(tool) => app.take_world_tool(tool),
+            Go::Dialog(id) => app.dialog_set(id, true, &serde_json::Value::Null, true).map(|_| ()).map_err(|why| match why {
+                DialogError::Unknown(why) | DialogError::Refused(why) | DialogError::Invalid(why) => why,
+            }),
             Go::Do(does) => does(app),
         }
     }
@@ -196,4 +202,12 @@ pages! {
     hud: "hud", "HUD", level, Go::To("hud"), SHORTCUTS;
     package: "package", "Package", level, Go::Do(|app| { app.open_working_package(); Ok(()) }), SHORTCUTS;
     library: "library", "Library", level, Go::To("tags"), SHORTCUTS;
+    dialog_new_level: "dialog-new-level", "New level", level, Go::Dialog("new-map"), SELECT;
+    dialog_new_asset: "dialog-new-asset", "New vehicle, weapon or skybox", level, Go::Dialog("asset-new"), SELECT;
+    dialog_new_tag: "dialog-new-tag", "New tag", level, Go::Dialog("new-tag"), SELECT;
+    dialog_export: "dialog-export", "Export level", level, Go::Dialog("export-level"), SELECT;
+    dialog_play_setup: "dialog-play-setup", "Play setup", level, Go::Dialog("play-setup"), SELECT;
+    dialog_open: "dialog-open", "Open", level, Go::Dialog("scenarios"), SELECT;
+    dialog_open_package: "dialog-open-package", "Open package", level, Go::Dialog("open-package"), SELECT;
+    dialog_about: "dialog-about", "About", empty, Go::Dialog("about"), SHORTCUTS;
 }
