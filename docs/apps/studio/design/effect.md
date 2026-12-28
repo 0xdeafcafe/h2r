@@ -89,9 +89,20 @@ curves with the space between them filled.
 | Again | Plays it once more from the start |
 | Behind it | Dark or light. No light of the level is on the particles |
 
-The screen is the same in the browser, its picture drawn by the page's own
-device. **Play it there** is off there, and says that a page can't reach a
-running game.
+**Preview** runs the local clock. **In the game** keeps the timeline and
+properties in place and shows the paired desktop game's picture. A click
+(Enter for the centre) casts from the frame camera against the open
+level's triangles. The point and facing normal ignore moving objects.
+**Use a marker** picks a live copy of **Fired from** and one of its named
+markers. Changing level, effect or game epoch discards the target. Losing
+an object clears its marker. These choices do not edit the tag.
+
+**Dependencies** checks the effect and its direct references against the
+loaded tag set, or the map's own entries before that set arrives. Hover a
+missing name for its path. Bring missing tags into the map before using
+**Play level** for the usual build and reload path. The browser has the
+local preview and checks. It cannot connect to a game. Individual playback,
+replay and stop need simulation support and stay disabled.
 
 ## States
 

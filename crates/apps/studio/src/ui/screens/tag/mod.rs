@@ -22,12 +22,12 @@ pub(in crate::ui) mod reach;
 pub(in crate::ui) mod side;
 pub(in crate::ui) mod steer;
 #[cfg(feature = "native")]
-mod try_it;
+pub(super) mod try_it;
 #[cfg(feature = "native")]
 mod views;
 
 #[cfg(not(feature = "native"))]
-use browser::try_it;
+pub(super) use browser::try_it;
 pub(super) use form::missing;
 
 use map::TagId;

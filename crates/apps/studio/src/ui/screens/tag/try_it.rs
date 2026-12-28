@@ -399,6 +399,55 @@ fn picture(cx: &mut Cx<'_, '_>, room: [f32; 2], live: bool) -> Result<Option<(Te
     Ok(texture.map(|texture| (texture, shape)))
 }
 
+/// Only interpret the picture against the very map its handles belong to.
+pub(in crate::ui::screens) fn targets(app: &App, tag: Option<TagId>) -> Option<(u64, Vec<u32>)> {
+    let sample = app.pairing.shown.as_ref()?;
+    if sample.stale || !app.pairing.matches_sample(app, sample) || app.browsing().is_some() {
+        return None;
+    }
+    let ids = sample.objects.iter().filter(|o| tag.is_some() && o.tag == tag.map(|t| t.0)).map(|o| o.id).collect();
+    Some((sample.epoch, ids))
+}
+
+pub(in crate::ui::screens) fn offer_play(cx: &mut Cx<'_, '_>) {
+    use crate::play::pair::Request;
+    let off = Request::Play.refusal(&cx.studio.play.play.displayed_link(cx.app));
+    let tip = "Use Play to build and reload the level with pending edits when needed";
+    if Button::new("effect-reload", "Play level", tip).off(off).show(cx.ui) {
+        cx.studio.play.play.request(Request::Play);
+    }
+}
+
+/// A ray into the level, never a guess about a moving object's depth.
+pub(in crate::ui::screens) fn level_point(cx: &mut Cx<'_, '_>, room: [f32; 2], pick: bool)
+    -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+    use scenario_edit::geometry::{Ray, add, cross, normalize, scale};
+    let Some((texture, shape)) = picture(cx, room, true).map_err(|_| "The game picture closed. Reconnect the game")? else {
+        return Err("Waiting for a picture from the game");
+    };
+    let ui = cx.ui;
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + (room[0] - shape[0]) * 0.5, y + (room[1] - shape[1]) * 0.5]);
+    let tip = Tip::new("Running game", if pick {
+        "Click the level or press Enter for the centre. Moving objects are ignored"
+    } else { "Choose an object and marker above" });
+    let hit = Stage { id: "effect-game", tip, picture: Some(texture), icon: Icon::Play, words: "", busy: false }
+        .show_as(ui, shape, &[], None);
+    let Some([u, v]) = hit.at.or_else(|| hit.touch.key(ui, Key::Enter).then_some([0.5; 2])).filter(|_| pick) else {
+        return Ok(None);
+    };
+    let camera = cx.app.pairing.picture.as_ref().and_then(|p| p.frame()).and_then(|f| f.camera)
+        .ok_or("This picture has no camera. Choose a marker instead")?;
+    let right = normalize(cross(camera.forward, camera.up));
+    let up = cross(right, camera.forward);
+    let half = (camera.fov * 0.5).tan();
+    let shift = add(scale(right, (2.0 * u - 1.0) * half * shape[0] / shape[1].max(1.0)), scale(up, (1.0 - 2.0 * v) * half));
+    let ray = Ray { origin: camera.position, dir: normalize(add(camera.forward, shift)) };
+    let surface = crate::viewport::placing::surface_hit(cx.app.session.world().0, &ray)
+        .ok_or("No level surface here. Try a wall or the ground")?;
+    Ok(Some([surface.point, surface.normal]))
+}
+
 fn game(cx: &mut Cx<'_, '_>, room: [f32; 2], (texture, shape): (TextureId, [f32; 2]), input: bool) {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();

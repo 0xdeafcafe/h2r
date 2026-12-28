@@ -1358,6 +1358,10 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 lines.push(("Arrows".into(), "Inspect a speed sample. Tab to Freeze, Resume or Clear".into()));
                 lines.push(("Escape".into(), "End the trial and release the controls".into()));
             }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker".into()));
+                lines.push(("Enter".into(), "Pick the centre of the focused game picture on the level".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()

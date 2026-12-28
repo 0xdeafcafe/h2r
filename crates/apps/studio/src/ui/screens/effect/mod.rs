@@ -6,6 +6,7 @@
 mod alone;
 mod curve;
 mod film;
+mod game;
 mod line;
 mod lines;
 mod plain;
@@ -99,6 +100,7 @@ struct Source {
 struct Open {
     tag: TagId,
     doc: EffectTag,
+    needs: Vec<(String, Option<TagId>)>,
     line: Timeline,
     /// The same as the picture reads it.
     read: Effect,
@@ -129,7 +131,11 @@ impl Open {
                 Some(_) => {}
             }
         }
-        Ok(Self { tag, off: tags.refusal(tag), doc, line, read, notes, wrong, sources: RefCell::default() })
+        let needs = doc.needs().map_err(|e| e.to_string())?.iter().map(|k| {
+            let key = format!("{}:{}", tags::defs::fourcc_text(k.group), k.path);
+            (key.clone(), crate::app::tag_api::find_tag(tags, &key))
+        }).collect();
+        Ok(Self { tag, off: tags.refusal(tag), needs, doc, line, read, notes, wrong, sources: RefCell::default() })
     }
 
     fn item(&self, id: ItemId) -> Option<&effect_edit::Item> {
@@ -186,6 +192,7 @@ pub(in crate::ui) struct EffectScreen {
     /// What `shown` was read from.
     of: Option<(TagId, u64, MapKey)>,
     film: Film,
+    trial: game::Trial,
     line: Line,
     side: Side,
     alone: AloneSide,
@@ -221,7 +228,9 @@ impl EffectScreen {
             self.line.pick(&items);
         }
         let length = self.length();
-        self.film.step(cx.ui.io().delta_time(), length);
+        if !self.trial.game {
+            self.film.step(cx.ui.io().delta_time(), length);
+        }
         Some(at)
     }
 
@@ -234,6 +243,7 @@ impl EffectScreen {
         let other = self.of.as_ref().is_none_or(|(was, _, map)| *was != tag || *map != now.2);
         self.of = Some(now);
         if other {
+            self.trial = game::Trial::default();
             self.line.clear();
             self.alone.clear();
         }
@@ -410,8 +420,9 @@ impl Screen for EffectScreen {
             bar::gap(ui);
         }
         let still = matches!(&self.shown, Some(Shown::Alone(a)) if a.kind() == Kind::Flare).then_some("A flare has no time of its own");
-        self.film.transport(ui, "effect", length, nothing.or(still));
-        if roomy {
+        let live = self.trial.game.then_some("Switch to Preview to control the local clock");
+        self.film.transport(ui, "effect", length, live.or(nothing).or(still));
+        if roomy && live.is_none() {
             bar::gap(ui);
             word("Speed");
             self.film.speeds(ui, SPEED_W);
@@ -422,7 +433,7 @@ impl Screen for EffectScreen {
                 word("Fired from");
                 self.film.fired_from(ui, cx.app, FROM_W);
                 bar::next(ui);
-                if Tool::new("effect-again", Icon::Refresh, "Again", "Plays it once more from the start").key(Bound::None).off(nothing).show(ui) {
+                if Tool::new("effect-again", Icon::Refresh, "Again", "Plays it once more from the start").key(Bound::None).off(live.or(nothing)).show(ui) {
                     self.film.again();
                 }
             }
@@ -473,12 +484,16 @@ impl Screen for EffectScreen {
         let length = self.length();
         match self.shown.take() {
             Some(Shown::Effect(open)) => {
-                if open.line.items.is_empty() {
+                let room = cx.room;
+                if self.trial.draw(cx, &open, &mut self.film) {
+                    // The timeline and properties stay mounted below the game.
+                } else if open.line.items.is_empty() {
                     self.empty(cx, open.tag, open.off);
                 } else {
                     let picked = self.line.items();
                     self.film.draw(cx, Of::Effect { open: &open, muted: &self.line.muted, picked: &picked }, length);
                 }
+                cx.room = room;
                 self.drops(cx, corner, &open);
                 self.shown = Some(Shown::Effect(open));
             }
@@ -503,6 +518,7 @@ impl Screen for EffectScreen {
         let mut cells = tag::cells(app, tag);
         let empty = matches!(&self.shown, Some(Shown::Effect(open)) if open.line.items.is_empty());
         let hint = match &self.shown {
+            _ if self.trial.game => "The timeline edits the preview. The running game keeps its own clock.",
             _ if empty => "Drop a particle on the timeline to start it at that moment.",
             Some(Shown::Effect(_)) => "Space plays. Drag the end of a bar to make it last longer.",
             Some(Shown::Alone(alone)) if alone.kind() == Kind::Particles => "Space plays. Press a curve to open it.",
