@@ -265,7 +265,7 @@ impl App {
             Act::Snap { on } => self.film.open()?.snap = *on,
             Act::Pick { id } => self.film.open()?.pick(*id)?,
             Act::Listen { sound } => return self.film_listen(sound),
-            Act::Quiet {} => self.sound_stop(),
+            Act::Quiet {} => drop(self.sound_stop()),
             Act::Record { .. } => return Err("Only a person turns the microphone on: press Record it on the Talk page".to_owned()),
             Act::StopRecord {} => return self.film_stop_record(),
             Act::Say { line } => return self.film_say(*line),

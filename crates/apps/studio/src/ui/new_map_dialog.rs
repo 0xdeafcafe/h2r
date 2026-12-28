@@ -16,7 +16,7 @@ use crate::viewport::Gpu;
 pub(super) const POPUP: &str = "New###new-map";
 const SOURCE: &str = "Start from###new-map-source-list";
 const REPLACES: bool = App::REPLACE_LEVEL;
-pub(super) const ROUTES: [(&str, Icon, &str); 9] = [
+pub(super) const ROUTES: &[(&str, Icon, &str)] = &[
     ("Level", Icon::Level, "Builds a level in its own package and opens it"),
     ("Tag", Icon::Layers, "Creates a tag in a package"),
     ("Picture", Icon::Picture, "Opens the picture editor to choose a source"),
@@ -25,6 +25,8 @@ pub(super) const ROUTES: [(&str, Icon, &str); 9] = [
     ("Game type", Icon::Rules, "Opens a new game type in the rules editor"),
     ("Cinematic", Icon::Film, "Opens the shot editor for this level"),
     ("Package", Icon::Package, "Creates a local package and saves future changes there"),
+    // The browser has no writer of videos.
+    #[cfg(feature = "native")]
     ("Short film", Icon::Film, "Starts a film from where it is, who is in it and what happens"),
 ];
 
@@ -305,6 +307,7 @@ fn start(app: &mut App, form: &NewMapForm, actions: &mut Vec<Action>) {
         }
         6 => app.new_shots(),
         7 => actions.push(Action::ChooseEditTarget(crate::app::EditChoice::New(form.package.clone()))),
+        #[cfg(feature = "native")]
         8 => actions.push(Action::NewShortFilm),
         _ => unreachable!(),
     }
@@ -343,7 +346,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
         let mut reason = None;
         let mut replaces = false;
         d.body_named("##new-map-starters", || {
-            d.categories("new", &ROUTES, form.route, |route| {
+            d.categories("new", ROUTES, form.route, |route| {
                 let _inset = RightRoom::new(ui, size::dialog_inset());
                 form.route = route;
                 if route == 0 {

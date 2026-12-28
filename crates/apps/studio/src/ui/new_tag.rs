@@ -43,7 +43,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         let mut reason = None;
         let mut asked = String::new();
         d.body(|| {
-            d.categories("new", &super::new_map_dialog::ROUTES, 1, |route| {
+            d.categories("new", super::new_map_dialog::ROUTES, 1, |route| {
                 if route != 1 {
                     switch = Some(route);
                     return;

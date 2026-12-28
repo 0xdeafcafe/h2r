@@ -129,7 +129,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 55] = [
+    pub const ALL: [Context; 57] = [
         Context::Global,
         Context::Home,
         Context::Guide,

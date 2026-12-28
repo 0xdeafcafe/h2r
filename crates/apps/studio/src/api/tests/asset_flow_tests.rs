@@ -21,7 +21,7 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp) {
     import_tests::package(&t.path("data/packages/mine"), "mine");
     std::fs::create_dir_all(t.path("out")).unwrap();
     std::fs::write(t.path("out/truck.obj"), BOX).unwrap();
-    let wave = sound_edit::Wave { channels: 1, rate: 22_050, pcm: vec![0; 220] };
+    let wave = ::sound_edit::Wave { channels: 1, rate: 22_050, pcm: vec![0; 220] };
     std::fs::write(t.path("out/hit.wav"), wave.to_wav()).unwrap();
     // Four dark blocks on white: a picture, and a sheet of four views.
     let (w, h) = (400u32, 240u32);

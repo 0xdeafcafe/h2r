@@ -125,7 +125,7 @@ mod tests {
         links!(
             Home, GettingReady, Vr, Session, Rendering, Objects, Profiler, Devices, Guide, Games, Pose, Extract,
             Films, Strings, Fonts, Controls, Make, History, Shortcuts, NewPicture,
-            GenerateLightmaps, Training, Mocap, Settings, Kit,
+            GenerateLightmaps, Training, Mocap, ShortFilm, Settings, Kit,
         );
     }
 

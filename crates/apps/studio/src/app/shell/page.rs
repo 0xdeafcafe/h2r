@@ -267,7 +267,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 25] = [
+    pub const ALL: [LinkPage; 26] = [
         LinkPage::Home,
         LinkPage::GettingReady,
         LinkPage::Guide,

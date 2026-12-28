@@ -145,8 +145,18 @@ impl App {
                     return Some(Err("The recording is not in the film".to_owned()));
                 };
                 let sounds = &mut self.film.sounds;
-                let heard = sounds.own.entry((*id, take.samples.len())).or_insert_with(|| Arc::new(Heard::new(recording_pcm(&take.samples, take.sample_rate, take.channels))));
-                Some(Ok(heard.clone()))
+                let key = (*id, take.samples.len());
+                if let Some(heard) = sounds.own.get(&key) {
+                    return Some(Ok(heard.clone()));
+                }
+                Some(match recording_pcm(&take.samples, take.sample_rate, take.channels) {
+                    Ok(pcm) => {
+                        let heard = Arc::new(Heard::new(pcm));
+                        sounds.own.insert(key, heard.clone());
+                        Ok(heard)
+                    }
+                    Err(why) => Err(why.to_string()),
+                })
             }
             AudioSource::Game { sound, range, permutation } => {
                 let path = self.source().map(|s| s.path().to_path_buf());

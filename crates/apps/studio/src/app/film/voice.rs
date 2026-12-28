@@ -65,9 +65,9 @@ impl App {
             return Err(why);
         }
         let film = self.film.open()?.film();
-        let line = film.lines.iter().find(|l| l.id == id).ok_or("Add a line first")?;
-        let person = film.people.iter().find(|p| p.id == line.person).ok_or("Whoever says it is not in the film")?;
-        let voice = self.film_voice_of(person).ok_or("Pick a voice first")?;
+        let line = film.lines.iter().find(|l| l.id == id).ok_or("Add a line first")?.clone();
+        let person = film.people.iter().find(|p| p.id == line.person).ok_or("Whoever says it is not in the film")?.clone();
+        let voice = self.film_voice_of(&person).ok_or("Pick a voice first")?;
         let ask = Request { text: line.text.trim().to_owned(), voice, model: None, speed: 1.0, reference: None, seed: line.takes.len() as u64 };
         let maker = self.voice_maker(Engine::Clone);
         let stop = Arc::new(Mutex::new(None));

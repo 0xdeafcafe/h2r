@@ -18,11 +18,8 @@ fn open(run: &mut Run) -> Result<Walk<'_>> {
     app.audition.headless = true;
     app.no_window = true;
     let sound = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"snd!").context("no invented sound")?.id;
-    let mut actions = Vec::new();
-    crate::ui::tags::go_to_tag(&app, sound, &mut actions);
-    for action in actions {
-        app.dispatch(action);
-    }
+    let open = app.brings(sound);
+    app.dispatch(open);
     let mut w = Walk { run, h, app: Box::new(app), faults: Vec::new(), last: None };
     w.step("my-face", |w| {
         w.input(Step::Wait(5))?;
