@@ -226,6 +226,10 @@ fn hold(ui: &Ui, clicked: bool) {
     KEYS.with(|k| {
         let mut k = k.borrow_mut();
         k.labels.clear();
+        if crate::paint_probe::pose::options() {
+            (k.held, k.spoiled, k.up) = (None, false, true);
+            return;
+        }
         if !alt {
             (k.held, k.spoiled, k.up) = (None, false, false);
             return;
@@ -299,6 +303,9 @@ pub(super) fn draw(ui: &Ui) {
     let screen = ui.io().display_size();
     let parts: Vec<works::Labelled<'_>> = labels.iter().map(|l| (if l.works { l.chord.as_str() } else { "" }, [l.min, l.max])).collect();
     let card = works::lay(&works, &parts, screen);
+    if card.is_some() || !labels.is_empty() {
+        crate::paint_probe::pose::options_drawn();
+    }
     #[cfg(test)]
     KEYS.with(|k| {
         let card = card.iter().flat_map(|c| c.keys()).map(str::to_owned);

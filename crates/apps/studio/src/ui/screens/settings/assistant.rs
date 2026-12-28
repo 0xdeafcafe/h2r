@@ -2,7 +2,7 @@
 //! (docs/apps/studio/assistant.md, "Skills" and "Servers of tools"). What a
 //! new one can run and where it is from is shown before it is added.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{StyleColor, TableColumnWidth, Ui};
 
 use super::{Part, Sections};
 use crate::assistant::conversation::Choice;
@@ -13,10 +13,12 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Stick};
 use crate::ui::kit::dialog::{Body, Dialog, Foot};
+use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::touch::{line, Touch};
 use crate::ui::kit::{menu, talk, words};
 use crate::ui::shell::Cx;
 
@@ -31,7 +33,7 @@ const NAMED: usize = 12;
 
 pub(super) struct Assistant {
     sample: pictures::Sample,
-    open: [bool; 3],
+    open: [bool; 4],
     /// The link typed for a skill, while its dialog is up.
     link: Option<String>,
     /// The skills added in the dialog that is up.
@@ -42,7 +44,7 @@ pub(super) struct Assistant {
 
 impl Default for Assistant {
     fn default() -> Self {
-        Self { sample: Default::default(), open: [true; 3], link: None, added: Vec::new(), server: None, wrong: String::new() }
+        Self { sample: Default::default(), open: [true; 4], link: None, added: Vec::new(), server: None, wrong: String::new() }
     }
 }
 
@@ -68,17 +70,79 @@ fn some(all: &[String]) -> String {
     if more == 0 { first } else { format!("{first} and {more} more") }
 }
 
-/// `body` with the page's edge at its left, as wide as a row of the form.
-fn inset(ui: &Ui, body: impl FnOnce(f32)) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = (ui.content_region_avail()[0] - form::PAGE_FIELD).clamp(40.0, size::FORM_W);
-    ui.set_cursor_screen_pos([x + form::PAGE_FIELD, y]);
-    ui.group(|| body(w));
-    end_at(ui, [x, ui.item_rect_max()[1]]);
+/// One boxed list with a source column between the name and the controls.
+fn entries(ui: &Ui, id: &str, test: Option<Button<'_>>, draw: impl FnOnce(&Table<'_>)) {
+    layout::column(ui, |column| {
+        column.inset(super::field_inset(column.width()), |list| {
+            list.put(|w| {
+                ui.group(|| {
+                    let _rows = ui.push_style_color(StyleColor::TableRowBg, crate::theme::look_colour(t::WINDOW));
+                    let _other = ui.push_style_color(StyleColor::TableRowBgAlt, crate::theme::look_colour(t::WINDOW));
+                    let _rules = ui.push_style_color(StyleColor::TableBorderLight, crate::theme::look_colour(t::ROW_LINE));
+                    let scope = size::LEVEL_CARD.min(w / 3.0);
+                    let actions = size::FIELD + test.map_or(0.0, |button| button.natural(ui) + space::word());
+                    if let Some(table) = Table::data(ui, id, 3, [w, 0.0]) {
+                        table.column("Name", Some(TableColumnWidth::Fixed((size::DIALOG_CAP - space::word()).min(w / 3.0))));
+                        table.column("Source", Some(TableColumnWidth::Stretch(1.0)));
+                        table.column("Actions", Some(TableColumnWidth::Fixed(scope + space::word() + actions)));
+                        draw(&table);
+                    }
+                });
+                line(&crate::theme::paint(), ui.item_rect_min(), ui.item_rect_max(), t::FIELD_LINE);
+            });
+        });
+    });
+}
+
+fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str) -> Touch {
+    table.row(size::PANE_TOOLS);
+    table.cell(0);
+    let name = field::Shown { ink: t::TEXT, ..field::Shown::new(&format!("{id}-name"), tip, tip.name, ui.content_region_avail()[0].max(1.0)) }.show(ui);
+    table.cell(1);
+    let width = ui.content_region_avail()[0];
+    Area::here(ui, [width, size::field()]).stick(Stick::Left, [width, ui.text_line_height()]).draw(ui, |cell| {
+        words::readout(ui, &words::fit(ui, source, cell.width()), None);
+    });
+    table.cell(2);
+    name
+}
+
+fn entry_tools(
+    ui: &Ui,
+    id: &str,
+    name: Touch,
+    test: Option<Button<'_>>,
+    mut scope: impl FnMut(f32),
+) -> (bool, bool, crate::ui::kit::popup_anchor::Rect) {
+    let mut columns = vec![Len::REST];
+    if let Some(test) = test {
+        columns.push(Len::Is(test.natural(ui)));
+    }
+    columns.push(Len::Is(size::field()));
+    let mut tested = false;
+    let mut opened = name.asks_menu(ui);
+    let mut anchor = crate::ui::kit::popup_anchor::Rect { min: name.min, max: name.max };
+    layout::across(ui, [ui.content_region_avail()[0], size::field()], &columns, space::word(), |i, cell| {
+        match (i, test) {
+            (0, _) => scope(cell.width()),
+            (1, Some(test)) => tested = test.beside_field().width(cell.width()).show(ui),
+            _ => {
+                opened |= Tool::new(&format!("{id}-more"), Icon::More, "More", "Shows the source and ways to change this entry")
+                    .side(cell.width().min(cell.height())).show(ui);
+                let (min, max) = cell.corners();
+                anchor = crate::ui::kit::popup_anchor::Rect { min, max };
+            }
+        }
+    });
+    (tested, opened, anchor)
+}
+
+fn test_button<'a>(id: &'a str, busy: bool, result: &'a str) -> Button<'a> {
+    Button::new(id, "Test", result).off(busy.then_some("It is being asked"))
 }
 
 /// The choices of where a thing is on, and which is in effect.
-fn places(on: &On, package: Option<&str>, name: &str) -> (Vec<(String, Turn)>, usize) {
+fn places(on: &On, package: Option<&str>) -> (Vec<(String, Turn)>, usize) {
     let off = match on.elsewhere(package) {
         0 => "Off".to_owned(),
         1 => "Off here, on with another package".to_owned(),
@@ -86,69 +150,57 @@ fn places(on: &On, package: Option<&str>, name: &str) -> (Vec<(String, Turn)>, u
     };
     let mut all = vec![(off, Turn::Off)];
     if package.is_some() {
-        all.push((format!("On with {name}"), Turn::Here));
+        all.push(("This package".to_owned(), Turn::Here));
     }
-    all.push(("On everywhere".to_owned(), Turn::Everywhere));
+    all.push(("Everywhere".to_owned(), Turn::Everywhere));
     let now = on.state(package);
     let at = all.iter().position(|(_, turn)| *turn == now).unwrap_or(0);
     (all, at)
 }
 
-/// The row of something added: where it is on, and the ways to be rid of it
-/// or to try it.
-fn row(ui: &Ui, id: &str, name: &str, about: &str, from: &str, places: &(Vec<(String, Turn)>, usize), tests: Option<bool>) -> Option<Asked> {
+/// A skill or tool server with its scope, test and source actions.
+fn added(
+    ui: &Ui,
+    table: &Table<'_>,
+    id: &str,
+    tip: Tip<'_>,
+    source: &str,
+    places: &(Vec<(String, Turn)>, usize),
+    test: Option<Button<'_>>,
+) -> Option<Asked> {
     let (all, at) = places;
     let options: Vec<&str> = all.iter().map(|(words, _)| words.as_str()).collect();
     let mut asked = None;
-    let tip = Tip::new(name, about).note(from);
-    let note = match (tests.is_some(), from.contains("://")) {
-        (true, true) => "Web server",
-        (true, false) => "Local server",
-        (false, true) => "Web link",
-        (false, false) => "Local folder",
-    };
-    Property { id, tip, note, ..Property::default() }.form(ui, |w, name_hit| {
-        if let Some(_popup) = menu::context(ui, &format!("{id}-actions"), name_hit) {
-            menu::group(ui, "Where it is on");
-            for (i, (words, token)) in all.iter().enumerate() {
-                if menu::MenuRow::new(&format!("{id}-scope-{i}"), words).radio(i == *at)
-                    .does("Applies to the next message").show(ui)
-                {
-                    asked = Some(Asked::Turn(*token));
-                }
-            }
-            menu::rule(ui);
-            if menu::MenuRow::new(&format!("{id}-source"), "Copy source").does(from).show(ui) {
-                crate::ui::console::copy_text(ui, from);
-            }
-            if menu::MenuRow::new(&format!("{id}-forget"), "Remove").danger().does("Removes it and its keys from ick").show(ui) {
-                asked = Some(Asked::Remove);
-            }
-        }
-        let [x, y] = ui.cursor_screen_pos();
-        let tools = size::FIELD + space::ICON;
-        let room = w - tools * if tests.is_some() { 2.0 } else { 1.0 };
-        let tip = Tip::new("Where it is on", "The conversations that have it. A new choice counts from the next message");
-        let on = format!("{id}-on");
-        if let Some(to) = Combo::new(&on, tip, options[*at], room.max(60.0)).choose(ui, &options, *at) {
+    let name_hit = entry(ui, table, id, tip, source);
+    let on = format!("{id}-on");
+    let where_on = Tip::new("Where it is on", "The conversations that have it. A new choice counts from the next message");
+    let (tested, open, anchor) = entry_tools(ui, id, name_hit, test, |width| {
+        if let Some(to) = Combo::new(&on, where_on, options[*at], width).choose(ui, &options, *at) {
             asked = Some(Asked::Turn(all[to].1));
         }
-        let mut next = x + room.max(60.0) + space::ICON;
-        if let Some(busy) = tests {
-            ui.set_cursor_screen_pos([next, y]);
-            let off = busy.then_some("It is being asked");
-            let test = format!("{id}-test");
-            if Tool::new(&test, Icon::Refresh, "Test", "Starts it, asks which tools it brings, and ends it").side(size::FIELD).off(off).show(ui) {
-                asked = Some(Asked::Test);
+    });
+    if tested {
+        asked = Some(Asked::Test);
+    }
+    if let Some(_popup) = menu::context_at(ui, &format!("{id}-actions"), anchor, open) {
+        menu::group(ui, "Where it is on");
+        for (i, (words, token)) in all.iter().enumerate() {
+            if menu::MenuRow::new(&format!("{id}-scope-{i}"), words).radio(i == *at)
+                .does("Applies to the next message").show(ui)
+            {
+                asked = Some(Asked::Turn(*token));
             }
-            next += tools;
         }
-        ui.set_cursor_screen_pos([next, y]);
-        let remove = format!("{id}-remove");
-        if Tool::new(&remove, Icon::Delete, "Remove", "Takes it out of ick, with its copy and its keys").side(size::FIELD).show(ui) {
+        menu::rule(ui);
+        if menu::MenuRow::new(&format!("{id}-source"), "Copy source").does(tip.note).show(ui) {
+            crate::ui::console::copy_text(ui, tip.note);
+        }
+        if menu::MenuRow::from_label(&format!("Remove##{id}-remove"))
+            .danger().does("Removes it and its keys from ick").show(ui)
+        {
             asked = Some(Asked::Remove);
         }
-    });
+    }
     asked
 }
 
@@ -159,7 +211,7 @@ impl Assistant {
         if std::mem::take(&mut cx.app.upscale.open_settings) {
             sections.go(Part::Pictures);
         }
-        let [mut who, mut skills, mut servers] = self.open;
+        let [mut who, mut skills, mut servers, mut local] = self.open;
         who |= sections.mark(ui, Part::Assistant);
         form::section(ui, "settings-assistant", "Assistant", "", &mut who, || {
             sections.mark(ui, Part::Connections);
@@ -167,12 +219,9 @@ impl Assistant {
         });
         skills |= sections.mark(ui, Part::Skills);
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
-        let add = Button::new("settings-skill-add", "Add a skill", "Choose a folder or a link and review the skill").icon(Icon::Add);
+        let add = Button::new("settings-skill-add", "Add skill…", "Choose a folder or a link and review the skill").icon(Icon::Add);
         let (mut add_folder, mut add_link) = (false, false);
-        let count = match cx.app.assistant.settings().skills.len() {
-            0 => format!("{} built in", OWN.len()),
-            added => format!("{} built in, {added} added", OWN.len()),
-        };
+        let count = (OWN.len() + cx.app.assistant.settings().skills.len()).to_string();
         form::Head {
             id: "settings-skills", words: "Skills", note: &count,
             tools_w: add.natural(ui) + space::icon(),
@@ -197,7 +246,7 @@ impl Assistant {
             cx.app.assistant.extras.offer = None;
         }
         servers |= sections.mark(ui, Part::Tools);
-        let add = Button::new("settings-server-add", "Add a server", "By the command that starts it, or its link").icon(Icon::Add);
+        let add = Button::new("settings-server-add", "Add server…", "By the command that starts it, or its link").icon(Icon::Add);
         let mut add_server = false;
         form::Head {
             id: "settings-servers", words: "Tools from other programs",
@@ -207,9 +256,17 @@ impl Assistant {
         if add_server {
             (self.server, self.wrong) = (Some(Draft::default()), String::new());
         }
-        self.open = [who, skills, servers];
         *pictures |= sections.mark(ui, Part::Pictures);
-        form::section(ui, "settings-pictures", "Pictures", "", pictures, || self.sample.draw(cx, sections));
+        form::section(ui, "settings-pictures", "Pictures", "Larger pictures from this disc", pictures, || self.sample.draw(cx, sections));
+        let show_local = {
+            let job = cx.app.upscale.job();
+            job.busy || job.proposal.as_ref().is_some_and(|job| job.busy) || matches!(job.phase, "done" | "stopped" | "failed")
+        };
+        if show_local {
+            let disc = if cx.app.play_disc().is_some() { "Halo 2" } else { "" };
+            form::section(ui, "settings-picture-local", "On this computer", disc, &mut local, || self.sample.progress(cx));
+        }
+        self.open = [who, skills, servers, local];
         self.skill_dialog(cx);
         self.server_dialog(cx);
     }
@@ -218,36 +275,50 @@ impl Assistant {
         let ui = cx.ui;
         let choice = cx.app.assistant.settings().choice;
         let tip = Tip::new("Who answers", "The program that starts new conversations");
-        let status = cx.app.assistant_standing(choice).words();
+        let standing = cx.app.assistant_standing(choice);
+        let status = standing.words();
         let labels = Choice::ALL.map(Choice::label);
         let at = Choice::ALL.iter().position(|v| *v == choice).unwrap_or_default();
         Property { id: "settings-who", tip, ..Property::default() }.form(ui, |w, _| {
-            let [x, y] = ui.cursor_screen_pos();
-            let link = Button::new("settings-connections", "Connections", "Opens Connections in the Assistant pane");
-            let reserved = link.natural(ui) + space::word();
-            let status_width = ui.calc_text_size(status)[0] + 2.0 * space::word();
-            let full = w - reserved > status_width + 108.0;
-            let room = if full { w - reserved - status_width } else { w };
-            if let Some(next) = Combo::new("settings-provider", tip, choice.label(), room).choose(ui, &labels, at)
-                && let Err(why) = cx.app.pick_default_assistant(Choice::ALL[next])
-            {
-                cx.app.error(why);
-            }
-            if full {
-                ui.set_cursor_screen_pos([x + room + space::word(), y]);
-            }
-            let [left, top] = ui.cursor_screen_pos();
-            field::Shown::new("settings-standing", Tip::new(status, "Reported by the program itself"), status, status_width.min(w)).show(ui);
-            if full || w >= status_width + reserved {
-                ui.set_cursor_screen_pos([left + status_width, top]);
-            }
-            if link.show(ui) {
-                (cx.app.frame.assistant.out, cx.app.frame.assistant.front) = (true, true);
-                cx.app.assistant.connect = true;
+            let link = Button::new("settings-connections", "Connections", "Opens Connections in the Assistant pane").beside_field();
+            let reserved = link.natural(ui);
+            let lead = if standing.ready() { size::ICON + space::icon() } else { 0.0 };
+            let status_width = (ui.calc_text_size(status)[0].ceil() + lead + space::icon()).min(w);
+            let provider = size::LEFT.1[0].min(w);
+            let mut draw = |n, cell: Area| match n {
+                0 => {
+                    if let Some(next) = Combo::new("settings-provider", tip, choice.label(), cell.width()).choose(ui, &labels, at)
+                        && let Err(why) = cx.app.pick_default_assistant(Choice::ALL[next])
+                    {
+                        cx.app.error(why);
+                    }
+                }
+                1 => {
+                    let status = field::Shown {
+                        lead,
+                        ..field::Shown::new("settings-standing", Tip::new(status, "Reported by the program itself"), status, status_width)
+                    };
+                    status.show(ui);
+                    if standing.ready() {
+                        let (at, _) = cell.stick(Stick::Left, [size::ICON; 2]).corners();
+                        crate::ui::kit::icon::draw_at(ui, Level::Done.icon(), at, size::ICON, 1.0);
+                    }
+                }
+                _ => if link.width(cell.width()).show(ui) {
+                    (cx.app.frame.assistant.out, cx.app.frame.assistant.front) = (true, true);
+                    cx.app.assistant.connect = true;
+                },
+            };
+            if provider + status_width + reserved + 2.0 * space::word() <= w {
+                let cells = [Len::Is(provider), Len::REST, Len::Is(reserved)];
+                layout::across(ui, [w, size::field()], &cells, space::word(), draw);
+            } else {
+                let sizes = [provider, status_width, reserved.min(w)].map(|width| [width, size::field()]);
+                layout::flow(ui, w, [space::word(), space::GROUP], &sizes, &mut draw);
             }
         });
         super::in_a_copy(ui, cx.app);
-        let tip = Tip::new("Edit scope", "Where the assistant can make changes");
+        let tip = Tip::new("May touch", "Where the assistant can make changes");
         let scope = if cx.app.agent_edits.open().is_some() {
             "Requested edit only"
         } else if cx.app.loaded_map().is_none() {
@@ -255,10 +326,12 @@ impl Assistant {
         } else if cx.app.assistants.works_in() == crate::app::assistants::WorksIn::Copy {
             "A copy of the level, sent to Review"
         } else {
-            "Open draft. Use Undo to reverse edits."
+            "Only the open draft"
         };
         Property { id: "settings-scope", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
-            field::Shown::new("settings-scope-value", tip, scope, w).show(ui);
+            field::Boxed { tip, width: w, icon: Some(Icon::Lock), ..Default::default() }.show(ui, |room| {
+                field::Shown::new("settings-scope-value", tip, scope, room).show(ui);
+            });
         });
     }
 
@@ -266,44 +339,57 @@ impl Assistant {
         let ui = cx.ui;
         let settings = cx.app.assistant.settings();
         let package = cx.app.assistant_package();
-        let name = package.as_deref().map(|p| cx.app.package_name(p)).unwrap_or_default();
-        for own in OWN {
-            let id = format!("settings-skill-{}", own.id);
-            let tip = Tip::new(own.name, own.about).note("Comes with ick");
-            let mut on = !settings.own_off.contains(own.id);
-            let was = on;
-            Property { id: &id, tip, ..Property::default() }.form(ui, |_, name| {
-                if let Some(_popup) = menu::context(ui, &id, name) {
+        entries(ui, "settings-skill-list", None, |table| {
+            for own in OWN {
+                let id = format!("settings-skill-{}", own.id);
+                let tip = Tip::new(own.name, own.about).note("Comes with ick");
+                let name_hit = entry(ui, table, &id, tip, "Comes with ick");
+                let was = !settings.own_off.contains(own.id);
+                let mut on = was;
+                let choices = ["Off", "Everywhere"];
+                let (_, open, anchor) = entry_tools(ui, &id, name_hit, None, |width| {
+                    let key = format!("{id}-scope");
+                    let choice = Tip::new("Where it is on", "Use this built-in skill in your conversations");
+                    if let Some(i) = Combo::new(&key, choice, choices[usize::from(was)], width).choose(ui, &choices, usize::from(was)) {
+                        on = i == 1;
+                    }
+                });
+                if let Some(_popup) = menu::context_at(ui, &id, anchor, open) {
                     menu::group(ui, "Comes with ick");
+                    let words = Tip { name: "Use this skill", ..tip };
                     if menu::MenuRow::new(&format!("{id}-turn"), "Use this skill").does(own.about).check(on).show(ui) {
                         on = !on;
                     }
+                    crate::ui::kit::button::check(ui, &format!("{id}-on"), &words, &mut on, false, None);
                 }
-                let words = Tip { name: "Use this skill", ..tip };
-                crate::ui::kit::button::check(ui, &format!("{id}-on"), &words, &mut on, false, None);
-            });
-            if on != was {
-                cx.app.assistant_turn_own(own.id, on);
+                if on != was {
+                    cx.app.assistant_turn_own(own.id, on);
+                }
             }
-        }
-        for Skill { name: skill, about, from, on } in &settings.skills {
-            let id = format!("settings-skill-{skill}");
-            match row(ui, &id, skill, about, from, &places(on, package.as_deref(), &name), None) {
-                Some(Asked::Turn(to)) => cx.app.assistant_turn_skill(skill, to),
-                Some(Asked::Remove) => {
-                    if let Err(why) = cx.app.assistant_remove_skill(skill) {
-                        cx.app.error(why);
+            for Skill { name, about, from, on } in &settings.skills {
+                let id = format!("settings-skill-{name}");
+                let source = if from.contains("://") { "Web link" } else { "Local folder" };
+                let tip = Tip::new(name, about).note(from);
+                match added(ui, table, &id, tip, source, &places(on, package.as_deref()), None) {
+                    Some(Asked::Turn(to)) => cx.app.assistant_turn_skill(name, to),
+                    Some(Asked::Remove) => {
+                        if let Err(why) = cx.app.assistant_remove_skill(name) {
+                            cx.app.error(why);
+                        }
                     }
+                    Some(Asked::Test) | None => {}
                 }
-                Some(Asked::Test) | None => {}
             }
-        }
+        });
         if self.link.is_none() && cx.app.assistant.extras.offer.is_some() {
-            inset(ui, |_| {
-                if Button::new("settings-skill-resume", "Review skills", "Returns to the skill lookup").show(ui) {
-                    self.begin_skill();
-                }
+            let resume = layout::column(ui, |column| {
+                column.inset(super::field_inset(column.width()), |body| {
+                    body.put(|_| Button::new("settings-skill-resume", "Review skills", "Returns to the skill lookup").show(ui))
+                })
             });
+            if resume {
+                self.begin_skill();
+            }
         }
     }
 
@@ -315,44 +401,50 @@ impl Assistant {
         let ui = cx.ui;
         let settings = cx.app.assistant.settings();
         if settings.servers.is_empty() {
-            inset(ui, |w| words::paragraph(ui, "Add a server to give the assistant tools from a program or site.", t::DIM, w));
+            layout::column(ui, |column| {
+                column.inset(super::field_inset(column.width()), |body| {
+                    body.put(|w| words::paragraph(ui, "Add a server to give the assistant tools from a program or site.", t::DIM, w));
+                });
+            });
+            return;
         }
         let package = cx.app.assistant_package();
-        let name = package.as_deref().map(|p| cx.app.package_name(p)).unwrap_or_default();
-        for server in &settings.servers {
-            let id = format!("settings-server-{}", server.name);
-            let test = cx.app.assistant.extras.tests.get(&server.name);
-            let busy = matches!(test, Some(Test::Asking(_)));
-            let (level, says) = match test {
-                Some(Test::Asking(_)) => (Level::Info, "Asking it".to_owned()),
-                Some(Test::Went(Err(_))) => (Level::Error, "The test failed. Check this server and try again.".to_owned()),
-                _ if server.tools.is_empty() => (Level::Info, "Not tested yet".to_owned()),
-                _ => {
-                    let names: Vec<String> = server.tools.iter().map(|tool| tool.name.clone()).collect();
-                    (Level::Done, format!("Brings {}: {}", names.len(), some(&names)))
-                }
-            };
-            let line = server.line();
-            let about = if matches!(server.runs, Runs::Link { .. }) { "A server on the web" } else { "A program on this computer" };
-            let detail = match test {
-                Some(Test::Went(Err(why))) => why.as_str(),
-                _ => about,
-            };
-            let asked = row(ui, &id, &server.name, detail, &line, &places(&server.on, package.as_deref(), &name), Some(busy));
-            inset(ui, |w| {
-                feedback::explain(ui, level, &says, w);
-            });
-            match asked {
-                Some(Asked::Turn(to)) => cx.app.assistant_turn_server(&server.name, to),
-                Some(Asked::Remove) => {
-                    if let Err(why) = cx.app.assistant_remove_server(&server.name) {
-                        cx.app.error(why);
+        entries(ui, "settings-server-list", Some(test_button("", false, "")), |table| {
+            for server in &settings.servers {
+                let id = format!("settings-server-{}", server.name);
+                let result = cx.app.assistant.extras.tests.get(&server.name);
+                let busy = matches!(result, Some(Test::Asking(_)));
+                let status = match result {
+                    Some(Test::Asking(_)) => "Asking it".to_owned(),
+                    Some(Test::Went(Err(why))) => format!("The test failed. Check this server and try again.\n{why}"),
+                    _ if server.tools.is_empty() => "Not tested yet".to_owned(),
+                    _ => {
+                        let names: Vec<_> = server.tools.iter().map(|tool| tool.name.clone()).collect();
+                        format!("Brings {}: {}", names.len(), some(&names))
                     }
+                };
+                let line = server.line();
+                let (source, about) = if matches!(server.runs, Runs::Link { .. }) {
+                    ("Web server", "A server on the web")
+                } else {
+                    ("Local server", "A program on this computer")
+                };
+                let tip = Tip::new(&server.name, about).note(&line);
+                let test = format!("{id}-test");
+                let detail = format!("Starts it, asks which tools it brings, and ends it.\n{status}");
+                let asked = added(ui, table, &id, tip, source, &places(&server.on, package.as_deref()), Some(test_button(&test, busy, &detail)));
+                match asked {
+                    Some(Asked::Turn(to)) => cx.app.assistant_turn_server(&server.name, to),
+                    Some(Asked::Remove) => {
+                        if let Err(why) = cx.app.assistant_remove_server(&server.name) {
+                            cx.app.error(why);
+                        }
+                    }
+                    Some(Asked::Test) => cx.app.assistant_test_server(&server.name),
+                    None => {}
                 }
-                Some(Asked::Test) => cx.app.assistant_test_server(&server.name),
-                None => {}
             }
-        }
+        });
     }
 
     fn skill_dialog(&mut self, cx: &mut Cx<'_, '_>) {
@@ -565,14 +657,17 @@ fn keys(ui: &Ui, draft: &mut Draft, d: &Body<'_>) {
             false => Tip::new("Variable", "The variable the program reads the key from"),
         };
         d.form(tip.name, |room| {
-            let [x, y] = ui.cursor_screen_pos();
             let side = size::dialog_control();
-            let width = (room - side - space::icon()).max(1.0);
-            TextField::new(&format!("settings-key-{n}"), tip, if link { "Authorization" } else { "NAME" }, width).off(off).show(ui, name);
-            ui.set_cursor_screen_pos([x + width + space::icon(), y]);
-            if Tool::new(&format!("settings-key-{n}-out"), Icon::Close, "Leave it out", "Takes this key off the list").side(side).show(ui) {
-                gone = Some(n);
-            }
+            layout::across(ui, [room, side], &[Len::REST, Len::Is(side)], space::icon(), |i, cell| {
+                if i == 0 {
+                    TextField::new(&format!("settings-key-{n}"), tip, if link { "Authorization" } else { "NAME" }, cell.width())
+                        .off(off).show(ui, name);
+                } else if Tool::new(&format!("settings-key-{n}-out"), Icon::Close, "Leave it out", "Takes this key off the list")
+                    .side(cell.width().min(cell.height())).show(ui)
+                {
+                    gone = Some(n);
+                }
+            });
         });
         let tip = Tip::new("Key", "It goes in the Keychain and nowhere else");
         let id = format!("settings-key-{n}-value");
@@ -637,11 +732,11 @@ mod tests {
     #[test]
     fn the_places_are_named_for_the_package_that_is_open() {
         let named = |on: &On, package: Option<&str>| {
-            let (all, at) = places(on, package, "Rocks");
+            let (all, at) = places(on, package);
             (all.len(), all[at].0.clone())
         };
-        assert_eq!(named(&On::Everywhere, None), (2, "On everywhere".to_owned()));
-        assert_eq!(named(&On::Packages(["a".to_owned()].into()), Some("a")), (3, "On with Rocks".to_owned()));
+        assert_eq!(named(&On::Everywhere, None), (2, "Everywhere".to_owned()));
+        assert_eq!(named(&On::Packages(["a".to_owned()].into()), Some("a")), (3, "This package".to_owned()));
         assert_eq!(named(&On::Packages(["a".to_owned()].into()), Some("b")), (3, "Off here, on with another package".to_owned()));
         assert_eq!(some(&(0..14).map(|n| n.to_string()).collect::<Vec<_>>()), "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 2 more");
     }
@@ -657,7 +752,15 @@ mod tests {
         let mut h = Headless::new([1280.0, 1300.0], 1.0).unwrap();
         app.open_page("settings").unwrap();
         frames(&mut h, app);
+        let provider = h.scene.find("##settings-provider").unwrap().0;
+        let first = h.scene.find("##settings-skill-h2-studio-agent-name").unwrap().0;
+        let second = h.scene.find("##settings-skill-h2-blockout-name").unwrap().0;
+        let scope = h.scene.find("##settings-skill-h2-studio-agent-scope").unwrap().0;
+        assert_eq!(first[0] - provider[0], space::edge());
+        assert_eq!(second[1] - first[1], size::PANE_TOOLS);
+        assert_eq!(scope[2] - scope[0], size::LEVEL_CARD);
         shot(&mut h, app, "0-assistant");
+        click(&mut h, app, "settings-skill-h2-rules-more");
         click(&mut h, app, "settings-skill-h2-rules-on");
         assert!(app.assistant.settings().own_off.contains("h2-rules"));
         click(&mut h, app, "settings-skill-add");
@@ -679,6 +782,7 @@ mod tests {
         assert!(folder(&app.data_root()).join("rocks/place.sh").is_file());
         click(&mut h, app, "settings-offered-done");
         shot(&mut h, app, "2-skill-added");
+        click(&mut h, app, "settings-skill-rocks-more");
         click(&mut h, app, "settings-skill-rocks-remove");
         assert!(app.assistant.settings().skills.is_empty());
     }

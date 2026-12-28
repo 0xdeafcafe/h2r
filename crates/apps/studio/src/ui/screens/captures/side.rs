@@ -7,28 +7,26 @@ mod tests;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Key as K, StyleVar, Ui};
+use dear_imgui_rs::{Key as K, Ui};
 
 use super::command::{Ask, NOWHERE};
-use super::parts::{Thing, band, fact, leaf, level, team};
+use super::parts::{Thing, band, explain, fact, leaf, level, team};
 use crate::app::films::{self, ClipRow, FilmRow, Key, ShotRow};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
+use crate::ui::kit::layout::{self, Area, Pad};
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self as rows, Row, Table};
 use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words;
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 
-/// How wide a picture at a pane's top is for its height.
-const WIDE: f32 = 9.0 / 16.0;
 
 #[derive(Default)]
 pub(super) struct Side {
@@ -64,8 +62,7 @@ impl Side {
         let picked = cx.app.films.picked().len();
         let lead = cx.app.films.selected().cloned();
         let mut ask = None;
-        scroll(ui, "##captures-side", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, room).scroll(ui, "##captures-side", |column| column.put(|_| {
             let thing = match open {
                 Some(Thing::Film(film)) => lead.as_ref()
                     .and_then(|key| cx.app.films.clip_at(key))
@@ -82,7 +79,7 @@ impl Side {
             };
             ask = self.about(cx, &thing, open.is_none());
             self.last_shot(cx, open, &mut ask);
-        });
+        }));
         ask
     }
 
@@ -92,7 +89,7 @@ impl Side {
             ask = self.head(cx, thing);
         }
         if let Some(why) = thing.wrong() {
-            said(cx.ui, Level::Warning, why);
+            explain(cx.ui, Level::Warning, why);
         }
         match thing {
             Thing::Film(f) => self.film(cx, f, true).or(ask),
@@ -113,24 +110,22 @@ impl Side {
     /// Its picture, and the thing it is mostly picked for.
     fn head(&mut self, cx: &mut Cx<'_, '_>, thing: &Thing) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
         let (name, line) = (thing.name(cx.app), thing.line(cx.app, false));
         let shot = crate::ui::kit::card::Shot { id: "captures-head", tip: Tip::new(&name, "Opens it"), note: &line, picture: thing.picture(cx), icon: thing.icon(), off: None };
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
         let key = cx.app.films.selected().cloned()?;
-        let mut ask = shot.alone(ui, [w, (w * WIDE).round()]).clicked.then(|| Ask::Open(key.clone()));
         let (words, does) = match thing {
             Thing::Film(_) => ("Watch it", "Starts it in the game, on its own level"),
             Thing::Shot(_) => ("Open it", "Shows it large"),
             Thing::Clip(..) => ("Play it", "Plays it in its film, and stops at its end"),
         };
-        ui.set_cursor_screen_pos([x + space::EDGE, ui.item_rect_max()[1] + space::EDGE]);
-        if Button::new("captures-go", words, does).tone(Tone::Primary).width(w).off(thing.wrong()).show(ui) {
-            ask = Some(Ask::Open(key));
-        }
-        end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
-        ask
+        layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |column| {
+            column.gap(space::EDGE);
+            let picture = column.put(|width| shot.alone(ui, crate::play::pane_size::letterbox([width; 2], [16, 9])).clicked);
+            let button = column.put(|width| {
+                Button::new("captures-go", words, does).tone(Tone::Primary).width(width).off(thing.wrong()).show(ui)
+            });
+            (picture || button).then_some(Ask::Open(key))
+        }))
     }
 
     /// The film's facts, scores and saved clips. Its file has actions on the film page.
@@ -247,10 +242,18 @@ impl Side {
         fact(ui, "captures-name", "Name", "What the file is called", &leaf(&path));
         fact(ui, "captures-folder", "Folder", "The folder of the game that made it", &leaf(root));
         fact(ui, "captures-bytes", "Size", "The room it takes on the disk", &films::size_line(bytes));
-        if row(ui, "captures-reveal-file", Icon::FolderOpen, "Show its file", "Shows the file outside Studio", None) {
+        let id = "captures-reveal-file";
+        let show = Row::new(id, host_shell::words::show_in_manager()).icon(Icon::FolderOpen).does("Shows the file outside Studio").show(ui);
+        if show.clicked {
             return Some(Ask::Reveal(path));
         }
-        row(ui, "captures-delete-file", Icon::Delete, "Delete\u{2026}", "The file is gone for good, once you say so", None).then(|| Ask::Remove(BTreeSet::from([Key::from(path)])))
+        if let Some(_menu) = menu::context(ui, id, &show.at)
+            && MenuRow::new("captures-delete-file", "Delete\u{2026}").icon(Icon::Delete)
+                .does("The file is gone for good, once you say so").show(ui)
+        {
+            return Some(Ask::Remove(BTreeSet::from([Key::from(path)])));
+        }
+        None
     }
 
     /// A clip's name and range, which can be changed.
@@ -314,7 +317,7 @@ impl Side {
             return;
         }
         if let Some(note) = cx.app.films.player.note.clone() {
-            said(ui, Level::Warning, &note);
+            explain(ui, Level::Warning, &note);
         }
         let Some(path) = cx.app.films.player.last_shot.clone() else { return };
         if row(ui, "captures-last", Icon::Picture, "The picture just taken", "Opens it", None) {
@@ -328,8 +331,8 @@ fn scores(ui: &Ui, film: &FilmRow) {
 
     let Some(table) = Table::data(ui, "##captures-scores", 3, [0.0; 2]) else { return };
     table.column("Player", Some(Stretch(1.0)));
-    table.column("Team", Some(Fixed(72.0)));
-    table.column("Score", Some(Fixed(48.0)));
+    table.column("Team", Some(Fixed(size::VALUE_ROW_NUMBER)));
+    table.column("Score", Some(Fixed(size::VALUE_ROW_BAR)));
     table.head(&[2]);
 
     let mut players: Vec<_> = film.players.iter().collect();
@@ -349,12 +352,4 @@ fn scores(ui: &Ui, film: &FilmRow) {
 /// Something to do, as a row of the pane.
 fn row(ui: &Ui, id: &str, icon: Icon, words: &str, does: &str, off: Option<&str>) -> bool {
     Row::new(id, words).icon(icon).does(does).off(off).show(ui).clicked
-}
-
-/// Words that stand out, in the pane's edges.
-fn said(ui: &Ui, level: Level, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::explain(ui, level, words, ui.content_region_avail()[0] - space::EDGE);
-    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
 }

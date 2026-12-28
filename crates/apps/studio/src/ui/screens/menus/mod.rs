@@ -53,6 +53,7 @@ const MOVING: &str = "timeline";
 /// The panes of the table of every string.
 const STRING: [&str; 2] = ["string", "unsaved"];
 const DRAWER_H: f32 = size::LEFT.1[0];
+const STRINGS_H: f32 = size::FORM_W;
 const NO_DISC: &str = "The game's own screens are read from its disc";
 
 const VIEWS: [(&str, &str); 3] = [
@@ -393,10 +394,8 @@ impl Screen for Menus {
                 View::Flow => self.flow.draw(cx, &mut self.pictures),
                 View::Screens if self.shows_table() && front.is_some() => {
                     if let Some(front) = front.as_ref() {
-                        let (corner, _) = area.corners();
-                        let space = cx.room;
                         self.shelf.moment(cx, front);
-                        self.strings.sample(cx, front, corner, space);
+                        self.strings.sample(cx, front, area);
                     }
                 }
                 View::Screens => self.shelf.draw(cx, &self.rows, &mut self.pictures),
@@ -434,7 +433,7 @@ impl Screen for Menus {
         }
         if app.menus_view() != View::Flow {
             panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(DRAWER_H));
-            panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(DRAWER_H));
+            panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
         }
         if views {
             for pane in &mut panes {
@@ -446,7 +445,7 @@ impl Screen for Menus {
         if (self.shows_table() || app.menus.strings == Some(true)) && app.menus_view() != View::Flow {
             for pane in &mut panes {
                 if pane.place == Place::Foot {
-                    *pane = pane.size(size::EMPTY_WIDTH);
+                    *pane = pane.size(STRINGS_H);
                 }
             }
             panes.extend(self.strings.panes(app).into_iter().filter(|pane| STRING.contains(&pane.id)));

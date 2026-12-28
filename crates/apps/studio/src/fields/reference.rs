@@ -20,6 +20,7 @@ use crate::theme;
 use crate::ui::kit::drag;
 use crate::ui::kit::field::{TagField, TagHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
@@ -271,7 +272,10 @@ impl Cx<'_, '_> {
         });
         let facts = card_note(kinds.as_deref(), b.pick);
         let off = b.pick.map(|why| why.trim_end_matches('.'));
-        let [x, y] = ui.cursor_screen_pos();
+        let mut row = Dock::new(ui, Area::here(ui, [width, size::field()]));
+        let clear = row.cut(Edge::Right, Len::Is(size::FIELD));
+        row.cut(Edge::Right, Len::Is(size::FIELD));
+        let open = row.cut(Edge::Right, Len::Is(size::FIELD));
         let field = TagField {
             id: "ref",
             tip: Tip::new(&r.label, rows::does(r)).note(&facts),
@@ -285,24 +289,25 @@ impl Cx<'_, '_> {
             off,
         };
         let hit = field.show(ui);
-        for (part, right) in [(1, 3.0), (2, 1.0)] {
-            self.part(r, part, [x + width - right * size::FIELD, y], size::FIELD);
+        for (part, area) in [(1, open), (2, clear)] {
+            if !area.is_empty() {
+                self.part(r, part, area.corners().0, area.width());
+            }
         }
         let hit = hit.or(match self.part_pressed(r) {
             Some(1) if b.open.is_none() => Some(TagHit::Open),
             Some(2) if b.clear.is_none() => Some(TagHit::Clear),
             _ => None,
         });
-        // The page's own hover card goes on the field without its three
-        // tools.
-        ui.set_cursor_screen_pos([x, y]);
-        ui.dummy([(width - 3.0 * size::FIELD).max(1.0), size::FIELD]);
         if let Some(t) = target {
-            // The shared card says which tag this is and shows it.
-            preview::offer(ui, &TagKey::new(t.group, &t.name), &facts);
-            if ui.is_item_clicked_with_button(MouseButton::Middle) {
-                self.actions.push(Action::OpenTagBeside(t.id));
-            }
+            // The card belongs to the path, leaving the tools' own tips in place.
+            row.rest().draw(ui, |path| {
+                ui.dummy(path.size());
+                preview::offer(ui, &TagKey::new(t.group, &t.name), &facts);
+                if ui.is_item_clicked_with_button(MouseButton::Middle) {
+                    self.actions.push(Action::OpenTagBeside(t.id));
+                }
+            });
         }
         match hit {
             Some(TagHit::Pick) if b.pick.is_none() => self.open_picker(r, picker::What::Reference),

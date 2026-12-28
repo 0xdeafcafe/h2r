@@ -8,7 +8,7 @@ use std::sync::Arc;
 use dear_imgui_rs::MouseButton;
 use serde_json::Value;
 
-use super::{AGAIN_KEY, GO_KEY, OPEN_KEY, keep, like::keep_button, open};
+use super::{AGAIN_KEY, GO_KEY, OPEN_KEY, keep, open};
 use crate::app::asset_maker::{check_code_name, made_word, recipe_dir};
 use crate::app::map_pack::Picture;
 use crate::app::new_asset::{Made, keep_words};
@@ -305,8 +305,8 @@ impl Code {
                 let size = [output.width, output.height];
                 let does = format!("What run {id} drew, {} \u{d7} {}. Press it to open the file", size[0], size[1]);
                 let small = Small { id: "maker-drew", tip: Tip::new("What it made", &does), picture, size, on: false };
-                let frame = area.pad(Pad::all(space::edge()));
-                let side = frame.width().min(frame.height()).min(size::DIALOG_WIDTH);
+                let frame = area.pad(Pad::all(2.0 * space::edge()));
+                let side = frame.width().min(frame.height()).min(size::DIALOG_REPORT);
                 frame.stick(Stick::Centre, [side; 2]).draw(ui, |preview| {
                     if small.show_in(ui, preview.size()).clicked {
                         open(&output.path);
@@ -416,7 +416,7 @@ impl Code {
                 keep::words(cx, Level::Warning, &format!("{at}/ has another tag's recipe"));
                 let tip = Tip::new("Replace that recipe", "This one takes the place of the recipe that made the other tag");
                 layout::column(ui, |column| {
-                    column.inset(Pad::sides(space::edge(), space::GROUP), |column| {
+                    column.inset(Pad::sides(space::edge(), space::icon()), |column| {
                         column.put(|_| check(ui, "maker-replace", &tip, &mut cx.app.maker.ui.replace_recipe, false, None));
                     });
                 });
@@ -424,7 +424,7 @@ impl Code {
         }
         keep::kept(cx, last(cx.app).and_then(|r| r.kept.as_ref()));
         let off = Self::keep_off(cx.app);
-        if keep_button(ui, "Puts what the script made in the package, with the script and its values beside it", off.as_deref()) {
+        if keep::button(ui, "Puts what the script made in the package, with the script and its values beside it", off.as_deref()) {
             self.keep(cx.app);
         }
     }

@@ -14,7 +14,7 @@ use crate::app::pending_edits::PendingEdit;
 use crate::ui::kit::feedback;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{Column, Row, RowHit};
+use crate::ui::kit::row::{Column, Row};
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::screens::package::kinds;
@@ -195,7 +195,8 @@ pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mu
     let mut ask = None;
     for (n, (edit, words)) in unsaved.iter().enumerate().filter(|_| open) {
         let id = format!("changes-unsaved-{n}");
-        let hit = unsaved_row(ui, &id, words, edit, "Goes to it");
+        let row = Row::new(&id, words).icon(Icon::Save).changed(true).does("Goes to it");
+        let hit = row.trail_on_hover(Icon::SaveAll, "Save it", edit.saves()).show(ui);
         if hit.trail {
             ask = Some(Ask::Save(edit.clone()));
         } else if hit.clicked || hit.opened {
@@ -203,12 +204,6 @@ pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mu
         }
     }
     ask
-}
-
-/// A pending edit can be opened or saved from either Changes list.
-pub(in crate::ui) fn unsaved_row(ui: &Ui, id: &str, words: &str, edit: &PendingEdit, does: &str) -> RowHit {
-    Row::new(id, words).icon(Icon::Save).changed(true).does(does)
-        .trail_on_hover(Icon::SaveAll, "Save it", edit.saves()).show(ui)
 }
 
 /// Why the list is empty, and what would put something in it.

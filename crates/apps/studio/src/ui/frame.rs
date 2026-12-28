@@ -18,7 +18,7 @@ mod tag_actions;
 pub(in crate::ui) use tag_actions::ask_export;
 mod tag_header;
 mod tag_tabs;
-pub(crate) use rect::{PANE, Rect, next, pane, pinned};
+pub(crate) use rect::{PANE, next, pane, pinned};
 pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
 pub(crate) use tag_tabs::{live_mark, tabs_json};
 
@@ -175,7 +175,7 @@ impl Studio {
         ui: &Ui,
         app: &mut App,
         gpu: &mut Gpu<'_>,
-        top: f32,
+        body: crate::ui::kit::layout::Area,
         actions: &mut Vec<Action>,
     ) {
         self.turn_to_half(ui, app);
@@ -201,9 +201,8 @@ impl Studio {
         let shown = app.page_body(page);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
         // The gaps between the panes are the window's own ground.
-        let vp = ui.main_viewport();
-        let (origin, extent) = (vp.work_pos(), vp.work_size());
-        bar::window_ground(ui, [origin[0], origin[1] + top], [origin[0] + extent[0], origin[1] + extent[1]]);
+        let (origin, end) = body.corners();
+        bar::window_ground(ui, origin, end);
         // The Cinematic looks through a shot with the level's own camera: it
         // goes back before anything else is seen with it. Its voices stop.
         if page != Page::Cinematics {
@@ -214,8 +213,7 @@ impl Studio {
             super::screens::skybox::rest(app, &mut self.viewport.camera);
         }
         app.frame.dock_seen.clear();
-        let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
-        self.page_frame(ui, app, gpu, page, r, actions);
+        self.page_frame(ui, app, gpu, page, body, actions);
         app.frame.body_drawn = Some(shown.id());
         app.check_body(page, shown);
         // A tab picked changes the page in front, so it waits until the

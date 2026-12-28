@@ -4,20 +4,20 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::Key;
 
 use super::bring::{self, For};
-use super::staged::Preview;
+use super::staged::{Preview, ZOOM_FIELD};
 use crate::app::App;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::{bar, words};
+use crate::ui::kit::{bar, feedback, pane, words};
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::screens::parts::{button, says};
 use crate::ui::shell::Cx;
 
 /// Zoom out, percentage, zoom in and fit, with a gap between controls.
-pub(in crate::ui::screens) const ZOOM_WIDTH: f32 = size::COMBO_MIN + 3.0 * (size::TOOL + bar::NEXT);
+pub(in crate::ui::screens) const ZOOM_WIDTH: f32 = ZOOM_FIELD + 3.0 * (size::TOOL + bar::NEXT);
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Import {
@@ -82,19 +82,35 @@ impl Import {
         }
         if band(ui, &mut self.folded, "staged-source", "Source", "") {
             let [w, h] = [file.width, file.height].map(|n| words::thousands(n as usize));
+            fact(ui, "staged-file", "File", "The source file opened for this preview", &file.file);
             fact(ui, "staged-size", "Size", "Width and height in pixels", &format!("{w} by {h}"));
             let alpha = if file.alpha { "Has transparency" } else { "Opaque" };
             fact(ui, "staged-alpha", "Background", "Whether any pixels are transparent", alpha);
         }
         if band(ui, &mut self.folded, "staged-checks", "Before you keep it", "") {
+            let packages = app.local_packages();
+            let package = app.staged_package();
+            let local = packages.iter().find(|(id, _)| *id == package);
+            let name = local.map_or_else(|| crate::app::patch_store::package_label(&package), |(_, name)| name.as_str());
+            let w = ui.content_region_avail()[0];
+            feedback::message(ui, Level::Done, "Picture opened", w);
             match &target {
                 Err(why) => says(ui, Level::Warning, why),
-                Ok(_) => says(ui, Level::Done, "Name available in this package"),
+                Ok(_) => {
+                    feedback::message(ui, Level::Done, &format!("Name available in {name}"), w);
+                    if local.is_some() {
+                        feedback::message(ui, Level::Done, "Local package ready", w);
+                    }
+                }
             }
         }
         let keep = Button::new("staged-keep", "Keep and open", "Save this picture in the package and open it for painting (K)")
-            .icon(Icon::Save).tone(Tone::Primary)
+            .icon(Icon::Save).tone(Tone::Primary).big()
             .off(target.as_ref().err().map(String::as_str));
-        button(ui, keep) && self.keep(app)
+        let asked = button(ui, keep);
+        pane::inset(ui, ui.content_region_avail()[0], |width| {
+            words::paragraph(ui, "Opens the new picture in Picture.", crate::ui::kit::tokens::DIM, width);
+        });
+        asked && self.keep(app)
     }
 }

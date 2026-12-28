@@ -120,7 +120,8 @@ impl Area {
         Self::new(ui.cursor_screen_pos(), size)
     }
 
-    fn new(at: [f32; 2], size: [f32; 2]) -> Self {
+    /// At a place known already: over a picture, a view or a dragged thing.
+    pub(crate) fn new(at: [f32; 2], size: [f32; 2]) -> Self {
         Self { at, size: size.map(|s| s.max(0.0)) }
     }
 

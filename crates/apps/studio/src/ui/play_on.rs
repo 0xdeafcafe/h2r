@@ -7,9 +7,10 @@ use dear_imgui_rs::Ui;
 
 use super::kit::device::Model;
 use super::kit::icon::Icon;
+use super::kit::layout::{Area, Pad, Stick, column};
 use super::kit::menu::{self, MenuRow};
-use super::kit::tokens::{self as t, size};
-use super::kit::touch::{line, mid};
+use super::kit::tokens::{self as t, size, space};
+use super::kit::touch::line;
 use crate::app::App;
 use crate::app::device_hub::told;
 use crate::app::xbox::PlayAs;
@@ -17,7 +18,7 @@ use crate::devices::{Kind, Reach};
 use crate::theme::{self, Fonts};
 
 /// The side of a device's picture in a row and in the toolbar.
-pub(in crate::ui) const PICTURE: f32 = 20.0;
+pub(in crate::ui) const PICTURE: f32 = size::ROW;
 
 /// Where Play goes, in a few words.
 pub(in crate::ui) fn shown(app: &App) -> String {
@@ -30,8 +31,10 @@ pub(in crate::ui) fn shown(app: &App) -> String {
 
 /// The places, for a list that is open. `open` is asked for the Devices page.
 pub(in crate::ui) fn rows(ui: &Ui, app: &mut App, fonts: &Fonts) {
-    menu::group(ui, &format!("On {}", host_shell::words::this_computer()));
-    super::play_as::rows(ui, app);
+    column(ui, |menu| {
+        menu.put(|_| menu::group(ui, &format!("On {}", host_shell::words::this_computer())));
+        menu.put(|_| super::play_as::rows(ui, app));
+    });
     let mut picked = None;
     if !app.devices.board.devices.is_empty() {
         menu::rule(ui);
@@ -42,12 +45,14 @@ pub(in crate::ui) fn rows(ui: &Ui, app: &mut App, fonts: &Fonts) {
         let on = goes == Some(device.id.as_str());
         let note = if app.devices.board.live(&device.id).is_some() { "Running".to_owned() } else { told::reach(device.reach) };
         let does = format!("{}. {}", told::model(device), told::reach_does(device.reach));
+        let picture = Area::here(ui, [PICTURE + space::icon(), size::MENU_ROW])
+            .pad(Pad { left: space::icon(), ..Pad::default() })
+            .stick(Stick::Left, [PICTURE; 2]);
         let row = MenuRow::new(&format!("play-on-{}", device.id), &device.name).does(&does).note(&note).off(device.never.as_deref()).show(ui);
-        let (a, b) = (ui.item_rect_min(), ui.item_rect_max());
-        let at = [a[0] + 4.0, mid(a[1], b[1] - a[1], PICTURE)];
-        Model::new(device.kind, &device.code).plate(ui, fonts, at, [PICTURE; 2], if device.reach.here() { 1.0 } else { 0.6 });
+        let (a, b) = picture.corners();
+        Model::new(device.kind, &device.code).plate(ui, fonts, a, picture.size(), if device.reach.here() { 1.0 } else { 0.6 });
         if on {
-            line(&theme::paint(), at, [at[0] + PICTURE, at[1] + PICTURE], t::LINK);
+            line(&theme::paint(), a, b, t::LINK);
         }
         if row {
             picked = Some((device.id.clone(), device.reach == Reach::Untrusted));

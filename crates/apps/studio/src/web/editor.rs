@@ -28,7 +28,7 @@ use crate::app::sky_list::SkyAction;
 use crate::app::{Action, App};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::Studio;
-use crate::ui::frame::Rect;
+use crate::ui::kit::layout::Area;
 
 pub use crate::viewport::Gpu;
 
@@ -908,7 +908,7 @@ impl Editor {
             // What the picture of a level held goes with it.
             self.studio.picture.close(gpu);
         }
-        self.studio.frame(ui, &mut self.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+        self.studio.frame(ui, &mut self.app, gpu, Area::new(pos, size));
         // Actions run at the end of Studio::frame. Publish their text in
         // this frame, while the browser still accepts the copy or cut.
         if let Some(text) = self.app.take_clipboard_text() {

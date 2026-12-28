@@ -32,30 +32,30 @@ impl Changes {
         let label = format!("Move {} to {target}", counted(keys.len(), "change"));
         let ui = cx.ui;
         dock.top(size::toolbar(), |area| {
-            let width = area.width();
-            bar::ground(ui, width, size::toolbar());
-            bar::tools(ui, "changes-drop", width, size::TOOL, |end, _| match end {
-                bar::End::Left => {
-                    if Button::new("changes-drop-confirm", &label, "Moves these changes and records both packages in History")
-                        .key(Bound::Own("Return")).show(ui) {
-                        self.land(cx.app);
-                    }
-                    bar::next(ui);
-                    if Button::new("changes-drop-other", "Choose another…", "Opens the package picker").key(Bound::Panel(MOVE)).show(ui) {
-                        self.redirect(cx);
-                    }
+            bar::ground(ui, area.width(), area.height());
+            bar::tools(ui, "changes-drop", area.width(), size::TOOL, |end, _| match end {
+            bar::End::Left => {
+                if Button::new("changes-drop-confirm", &label, "Moves these changes and records both packages in History")
+                    .key(Bound::Own("Return")).show(ui) {
+                    self.land(cx.app);
                 }
-                bar::End::Right => {
-                    if Tool::new("changes-drop-cancel", Icon::Close, "Cancel", "Leave the changes where they are").key(Bound::Own("Escape")).show(ui) {
-                        self.drop_to = None;
-                    }
+                bar::next(ui);
+                if Button::new("changes-drop-other", "Choose another…", "Opens the package picker").key(Bound::Panel(MOVE)).show(ui) {
+                    self.redirect(cx);
                 }
+            }
+            bar::End::Right => {
+                if Tool::new("changes-drop-cancel", Icon::Close, "Cancel", "Leave the changes where they are").key(Bound::Own("Escape")).show(ui) {
+                    self.drop_to = None;
+                }
+            }
             });
         });
     }
 
     pub(super) fn subject(&self, cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
         let ui = cx.ui;
+        bar::ground(ui, width, size::toolbar());
         let picked = Picked::of(cx);
         let move_to = Button::new("changes-move-to", "Move to…", "Choose another package for the selected changes")
             .icon(Icon::Package).key(Bound::Panel(MOVE)).off(picked.off());
@@ -69,7 +69,7 @@ impl Changes {
             bar::End::Left => {
                 if let Some(n) = cx.app.changes_front() {
                     let thing = &cx.app.past.holds.things()[n].thing;
-                    bar::said(ui, &thing.name);
+                    bar::said(ui, &crate::ui::kit::words::fit(ui, &thing.name, width - right - 2.0 * space::edge()));
                 }
             }
             bar::End::Right => {

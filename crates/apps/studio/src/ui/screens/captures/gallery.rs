@@ -4,9 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{MouseButton, StyleVar, Ui};
+use dear_imgui_rs::{MouseButton, Ui};
 
-use super::parts::{Thing, band, leaf, level};
+use super::parts::{Thing, band, explain, leaf, level};
 use super::{Ask, FIND, command, pressed};
 use crate::app::App;
 use crate::app::films::{Key, Kind, Sort, now_ms};
@@ -17,25 +17,25 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::menu;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 
 mod nearby;
 
 /// The narrowest a picture stands, and the room between two.
-const LEAST: f32 = 196.0;
-const GAP: f32 = 12.0;
+const LEAST: f32 = size::LEFT.1[0];
+const GAP: f32 = space::LEVEL_CARD_GAP;
 /// How many levels and players are listed before the rest is asked for.
 const FEW: usize = 12;
-const FIND_W: f32 = 180.0;
-const SORT_W: f32 = 104.0;
+const FIND_W: f32 = size::LEVEL_CARD;
+const SORT_W: f32 = size::LABEL_W;
 /// What each kind is, in the order of `Kind::ALL`.
 const KINDS: [&str; 4] = [
     "Films and screenshots",
@@ -141,68 +141,76 @@ impl Gallery {
         }
         let (ui, room) = (cx.ui, cx.room);
         let mut ask = None;
-        scroll(ui, "##captures-grid", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let origin = ui.cursor_screen_pos();
-            let view = selection::window(ui);
-            let sweep = self.sweep.take().map(|mut sweep| {
-                let follow = sweep.follow(ui);
-                (sweep, follow)
-            });
-            let swept = matches!(&sweep, Some((_, Follow::Box { .. } | Follow::Cancelled)));
-            let paint = match &sweep {
-                Some((sweep, Follow::Box { point, done })) => {
-                    if !done {
-                        selection::scroll(ui, *point, view);
-                    }
-                    let start = [origin[0] + sweep.from[0], origin[1] + sweep.from[1]];
-                    Some(selection::bounds(start, selection::clamp(*point, view)))
+        Area::here(ui, room).scroll(ui, "##captures-grid", |column| {
+            ask = column.put(|width| self.grid_groups(cx, width));
+        });
+        ask
+    }
+
+    fn grid_groups(&mut self, cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
+        let ui = cx.ui;
+        let gallery = Area::here(ui, [width, cx.room[1]]);
+        let origin = gallery.corners().0;
+        let view = selection::window(ui);
+        let sweep = self.sweep.take().map(|mut sweep| {
+            let follow = sweep.follow(ui);
+            (sweep, follow)
+        });
+        let swept = matches!(&sweep, Some((_, Follow::Box { .. } | Follow::Cancelled)));
+        let paint = match &sweep {
+            Some((sweep, Follow::Box { point, done })) => {
+                if !done {
+                    selection::scroll(ui, *point, view);
                 }
-                _ => None,
-            };
-            let wide = ui.content_region_avail()[0] - 2.0 * GAP;
-            self.across = (((wide + GAP) / (LEAST + GAP)) as usize).max(1);
-            let one = ((wide - GAP * (self.across - 1) as f32) / self.across as f32).floor().max(1.0);
-            let groups = std::mem::take(&mut self.groups);
-            let mut first = 0;
-            let mut found = Vec::new();
-            for (head, keys) in &groups {
-                if self.head(ui, head, keys.len()) {
-                    let at = ui.cursor_screen_pos();
-                    let grid = [[at[0], at[1]], [at[0] + wide + 2.0 * GAP, at[1] + GAP + keys.len().div_ceil(self.across) as f32 * (Shot::pick_height(one) + GAP)]];
-                    if selection::pressed(ui, grid) {
-                        let point = ui.io().mouse_pos();
-                        let from = [point[0] - origin[0], point[1] - origin[1]];
-                        self.sweep = Some(Drag::new(ui, from, (cx.app.films.selected().cloned(), cx.app.films.picked().clone())));
-                    }
-                    ask = self.grid(cx, keys, first, one, swept, paint.zip(Some(&mut found))).or(ask.take());
-                }
-                first += keys.len();
+                let start = [origin[0] + sweep.from[0], origin[1] + sweep.from[1]];
+                Some(selection::bounds(start, selection::clamp(*point, view)))
             }
-            self.groups = groups;
-            self.go = false;
-            if let Some((sweep, follow)) = sweep {
-                match follow {
-                    Follow::Click => {}
-                    Follow::Waiting => self.sweep = Some(sweep),
-                    Follow::Cancelled => {
-                        cx.app.films.pick_set(sweep.before.1, sweep.before.0);
-                        crate::perf::keep_drawing("capture selection");
-                    }
-                    Follow::Box { done, .. } => {
-                        let picked = sweep.mode.apply(&sweep.before.1, found);
-                        cx.app.films.pick_set(picked, sweep.before.0.clone());
-                        crate::perf::keep_drawing("capture selection");
-                        if !done {
-                            self.sweep = Some(sweep);
-                            if let Some(rect) = paint {
-                                selection::paint(view, rect);
-                            }
+            _ => None,
+        };
+        let wide = gallery.pad(Pad::all(GAP)).width();
+        self.across = (((wide + GAP) / (LEAST + GAP)) as usize).max(1);
+        let groups = std::mem::take(&mut self.groups);
+        let mut first = 0;
+        let mut found = Vec::new();
+        let mut ask = None;
+        let card_height = Shot::pick_height(self.card_width(wide));
+        for (head, keys) in &groups {
+            if self.head(ui, head, keys.len()) {
+                let rows = keys.len().div_ceil(self.across) as f32;
+                let grid = Area::here(ui, [width, GAP + rows * (card_height + GAP)]);
+                let (min, max) = grid.corners();
+                if selection::pressed(ui, [min, max]) {
+                    let point = ui.io().mouse_pos();
+                    let from = [point[0] - origin[0], point[1] - origin[1]];
+                    self.sweep = Some(Drag::new(ui, from, (cx.app.films.selected().cloned(), cx.app.films.picked().clone())));
+                }
+                ask = self.grid(cx, keys, first, grid, swept, paint.zip(Some(&mut found))).or(ask);
+            }
+            first += keys.len();
+        }
+        self.groups = groups;
+        self.go = false;
+        if let Some((sweep, follow)) = sweep {
+            match follow {
+                Follow::Click => {}
+                Follow::Waiting => self.sweep = Some(sweep),
+                Follow::Cancelled => {
+                    cx.app.films.pick_set(sweep.before.1, sweep.before.0);
+                    crate::perf::keep_drawing("capture selection");
+                }
+                Follow::Box { done, .. } => {
+                    let picked = sweep.mode.apply(&sweep.before.1, found);
+                    cx.app.films.pick_set(picked, sweep.before.0.clone());
+                    crate::perf::keep_drawing("capture selection");
+                    if !done {
+                        self.sweep = Some(sweep);
+                        if let Some(rect) = paint {
+                            selection::paint(view, rect);
                         }
                     }
                 }
             }
-        });
+        }
         ask
     }
 
@@ -221,38 +229,63 @@ impl Gallery {
     /// The pictures of a group, the first of them number `first` of the
     /// page. Only the rows in sight are drawn, and one more each way for
     /// the keyboard to go on to.
-    fn grid(&mut self, cx: &mut Cx<'_, '_>, keys: &[Key], first: usize, one: f32, swept: bool, marked: Option<(Bounds, &mut Vec<Key>)>) -> Option<Ask> {
+    fn grid(&mut self, cx: &mut Cx<'_, '_>, keys: &[Key], first: usize, grid: Area, swept: bool, marked: Option<(Bounds, &mut Vec<Key>)>) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let high = Shot::pick_height(one) + GAP;
+        let body = grid.pad(Pad::all(GAP));
+        let across = self.across;
+        let one = self.card_width(body.width());
+        let card_height = Shot::pick_height(one);
+        let high = card_height + GAP;
+        let origin = body.corners().0;
         let top = ui.window_pos()[1];
         let tall = ui.window_size()[1];
-        let across = self.across;
         let rows = keys.len().div_ceil(across);
-        let place = |n: usize| [x + GAP + (n % across) as f32 * (one + GAP), y + GAP + (n / across) as f32 * high];
         if let Some((rect, found)) = marked {
-            let hits = selection::tiles(rect, place(0), [one, Shot::pick_height(one)], GAP, across, keys.len());
+            let hits = selection::tiles(rect, origin, [one, card_height], GAP, across, keys.len());
             found.extend(hits.map(|n| keys[n].clone()));
         }
         if self.go
             && let Some(n) = keys.iter().position(|k| cx.app.films.selected() == Some(k))
         {
-            let (from, to) = (place(n)[1] - top - GAP, place(n)[1] - top + high);
+            let y = origin[1] + (n / across) as f32 * high;
+            let (from, to) = (y - top - GAP, y - top + high);
             if from < 0.0 {
                 ui.set_scroll_y((ui.scroll_y() + from).max(0.0));
             } else if to > tall {
                 ui.set_scroll_y(ui.scroll_y() + to - tall);
             }
         }
-        let from = (((top - y) / high).floor() - 1.0).max(0.0) as usize;
-        let to = (((top + tall - y) / high).ceil() + 1.0).max(0.0) as usize;
-        let mut ask = None;
-        for n in from.min(rows) * across..(to.min(rows) * across).min(keys.len()) {
-            ui.set_cursor_screen_pos(place(n));
-            ask = self.one(cx, &keys[n], first + n, one, swept).or(ask.take());
+        if top + tall + high < origin[1] || top - high > body.corners().1[1] {
+            grid.draw(ui, |_| {});
+            return None;
         }
-        end_at(ui, [x, y + GAP + rows as f32 * high]);
+        let visible = selection::rows(top - origin[1], top + tall - origin[1], high, rows);
+        let from = visible.start.saturating_sub(1);
+        let to = (visible.end + 1).min(rows);
+        let cells = vec![Len::Is(one); across];
+        let mut ask = None;
+        grid.draw(ui, |_| {
+            body.draw(ui, |body| {
+                layout::column_wide(ui, body.width(), |column| {
+                    column.space(from as f32 * high);
+                    column.gap(GAP);
+                    for (line, keys) in keys.chunks(across).enumerate().take(to).skip(from) {
+                        column.put(|width| {
+                            layout::across(ui, [width, card_height], &cells, GAP, |n, cell| {
+                                if let Some(key) = keys.get(n) {
+                                    ask = self.one(cx, key, first + line * across + n, cell.width(), swept).or(ask.take());
+                                }
+                            });
+                        });
+                    }
+                });
+            });
+        });
         ask
+    }
+
+    fn card_width(&self, width: f32) -> f32 {
+        (((width + GAP) / self.across as f32) - GAP).floor().max(1.0)
     }
 
     fn one(&mut self, cx: &mut Cx<'_, '_>, key: &Key, n: usize, wide: f32, swept: bool) -> Option<Ask> {
@@ -369,8 +402,7 @@ impl Gallery {
     pub(super) fn narrow(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
         let mut ask = None;
-        scroll(ui, "##captures-show", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, room).scroll(ui, "##captures-show", |column| column.put(|_| {
             self.problems(cx);
             let facets = cx.app.films.facets();
             let only = cx.app.films.only.clone();
@@ -424,7 +456,7 @@ impl Gallery {
                     }
                 }
             }
-        });
+        }));
         ask
     }
 
@@ -432,11 +464,8 @@ impl Gallery {
     fn problems(&self, cx: &Cx<'_, '_>) {
         let ui = cx.ui;
         for (root, why) in &cx.app.films.clip_problems {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
             let words = format!("The clips in {} can't be read: {why}", leaf(root));
-            feedback::explain(ui, Level::Warning, &words, ui.content_region_avail()[0] - space::EDGE);
-            end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+            explain(ui, Level::Warning, &words);
         }
     }
 

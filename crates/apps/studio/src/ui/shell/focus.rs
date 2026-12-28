@@ -7,7 +7,8 @@ use std::ffi::CStr;
 
 use dear_imgui_rs::{Ui, sys};
 
-use super::{Place, Rect};
+use super::Place;
+use crate::ui::kit::layout::Area;
 
 /// A part of the page the keyboard goes to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,8 +38,9 @@ fn middle(w: &sys::ImGuiWindow) -> [f32; 2] {
     [w.Pos.x + w.Size.x * 0.5, w.Pos.y + w.Size.y * 0.5]
 }
 
-pub(super) fn inside(at: [f32; 2], r: Rect) -> bool {
-    (0..2).all(|i| at[i] >= r.pos[i] && at[i] < r.pos[i] + r.size[i])
+pub(super) fn inside(at: [f32; 2], r: Area) -> bool {
+    let (from, to) = r.corners();
+    (0..2).all(|i| at[i] >= from[i] && at[i] < to[i])
 }
 
 pub(super) fn holder() -> Holder {
@@ -70,13 +72,13 @@ pub(super) fn pointed() -> bool {
 }
 
 /// The part `at` is in: the one drawn last, which lies over the others.
-pub(super) fn part_at(parts: &[(Part, Rect)], at: [f32; 2]) -> Option<Part> {
+pub(super) fn part_at(parts: &[(Part, Area)], at: [f32; 2]) -> Option<Part> {
     parts.iter().rev().find(|(_, r)| inside(at, *r)).map(|(part, _)| *part)
 }
 
 /// Give the keyboard to the biggest window drawn in `r` last frame.
 /// Whether there was one.
-pub(super) fn take(ui: &Ui, r: Rect) -> bool {
+pub(super) fn take(ui: &Ui, r: Area) -> bool {
     let mut best: Option<(f32, String)> = None;
     // SAFETY: as [`holder`]; a window's name lives as long as it does.
     unsafe {
@@ -109,9 +111,9 @@ mod tests {
     #[test]
     fn the_pane_that_slid_out_lies_over_the_document() {
         let parts = [
-            (Part::Pane(Place::Left), Rect::new(0.0, 0.0, 200.0, 600.0)),
-            (Part::Document, Rect::new(204.0, 0.0, 800.0, 600.0)),
-            (Part::Out, Rect::new(204.0, 400.0, 800.0, 200.0)),
+            (Part::Pane(Place::Left), Area::new([0.0, 0.0], [200.0, 600.0])),
+            (Part::Document, Area::new([204.0, 0.0], [800.0, 600.0])),
+            (Part::Out, Area::new([204.0, 400.0], [800.0, 200.0])),
         ];
         assert_eq!(part_at(&parts, [100.0, 100.0]), Some(Part::Pane(Place::Left)));
         assert_eq!(part_at(&parts, [600.0, 300.0]), Some(Part::Document));

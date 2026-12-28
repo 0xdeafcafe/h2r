@@ -6,11 +6,12 @@ use super::first::Pictures;
 use crate::app::guide::{Line, Section, Topic};
 use crate::ui::kit::prose;
 use crate::theme;
-use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len, Pad};
+use crate::ui::kit::layout::{self, Column, Dock, Edge, Len, Pad, column};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::line;
 use crate::ui::kit::waveform::Band;
-use crate::ui::screens::home::Pen;
+use dear_imgui_rs::{StyleVar, Ui};
+use crate::ui::kit::row::Table;
 use crate::ui::shell::Cx;
 
 pub(super) fn topic(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, topic: &Topic) {
@@ -40,25 +41,24 @@ fn waves(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, voice: bool, height: f
 
 /// Keep the editor's names with the numbered parts, even after a rewrite
 /// of the guide text. Collapse the columns as the document narrows.
-pub(super) fn parts(cx: &mut Cx<'_, '_>, pen: &mut Pen, section: &Section) -> bool {
+pub(super) fn parts(ui: &Ui, body: &mut Column<'_>, section: &Section) -> bool {
     if !section.lines.iter().all(|l| matches!(l, Line::Named { .. })) {
         return false;
     }
-    let ui = cx.ui;
-    let across = prose::names_across(pen.w);
-    for (row, group) in section.lines.chunks(across).enumerate() {
-        let cells = pen.put(ui, |width| Area::here(ui, [width, size::ROW]).columns(&vec![Len::REST; across], space::EDGE));
-        let mut bottom = pen.y;
-        for (i, (line, cell)) in group.iter().zip(cells).enumerate() {
-            if let Line::Named { name, about } = line {
-                let [x, y] = cell.corners().0;
-                let mut column = Pen { x, y, w: cell.width() };
-                column.put(ui, |w| prose::step(ui, row * across + i, name, about, w));
-                bottom = bottom.max(column.y);
+    body.put(|width| {
+        let count = prose::names_across(width);
+        let _padding = ui.push_style_var(StyleVar::CellPadding([space::ICON, space::ICON]));
+        let Some(table) = Table::plain(ui, "##guide-numbered-parts", count, [width, 0.0]) else { return };
+        for (row, group) in section.lines.chunks(count).enumerate() {
+            table.row(0.0);
+            for (i, line) in group.iter().enumerate() {
+                if let Line::Named { name, about } = line {
+                    table.cell(i);
+                    column(ui, |cell| cell.put(|w| prose::step(ui, row * count + i, name, about, w)));
+                }
             }
         }
-        pen.y = bottom + space::EDGE;
-    }
+    });
     true
 }
 

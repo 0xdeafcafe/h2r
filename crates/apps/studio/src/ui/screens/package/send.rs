@@ -20,7 +20,7 @@ use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
 pub(super) const LIST: &str = "##package-send-list";
-const LIST_W: f32 = 280.0;
+const LIST_W: f32 = size::DIALOG_PREVIEW;
 const LIST_ROWS: usize = 14;
 
 /// Prefer the current level unless every applicable item names other maps.

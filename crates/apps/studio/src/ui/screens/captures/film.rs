@@ -19,21 +19,21 @@ use crate::play::pane_size;
 use crate::play::picture::State;
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
 use crate::ui::kit::timeline::{self, Clock, Hit, Item, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::{Cell, Cx};
 
 const MENU: &str = "##captures-line-menu";
-const SPEED_W: f32 = 64.0;
-const WHO_W: f32 = 140.0;
+const SPEED_W: f32 = size::VALUE_ROW_INLINE;
+const WHO_W: f32 = size::FACT_LABEL[1];
 /// The numbers of the timeline's two tracks.
 const KILLS: u32 = 1;
 const CLIPS: u32 = 2;
@@ -289,7 +289,6 @@ impl Film {
     /// The picture, over the whole room.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) {
         let (ui, room) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
         let plays = cx.app.films.plays(&f.path);
         let now = Instant::now();
         let mut shown = None;
@@ -304,13 +303,16 @@ impl Film {
         let live = shown.is_some();
         let shown = shown.or_else(|| Thing::Film(f.clone()).picture(cx));
         let shape = shown.map_or(room, |(_, px)| pane_size::letterbox(room, px));
-        let at = [x + ((room[0] - shape[0]) * 0.5).round(), y + ((room[1] - shape[1]) * 0.5).round()];
-        ui.set_cursor_screen_pos(at);
         let words = self.words(cx.app, f, live);
         let busy = plays && (!live || cx.app.films.player.seeking().is_some());
         let does = if live { "Click to play or pause it" } else { "Click to watch it. The game plays it on its own level" };
         let tip = Tip::new("The film", does).key(Bound::Panel("Play the film, or pause it"));
-        let hit = Stage { id: "captures-film", tip, picture: shown.map(|s| s.0), icon: Icon::Film, words: &words, busy }.show(ui, shape);
+        let stage = Stage { id: "captures-film", tip, picture: shown.map(|s| s.0), icon: Icon::Film, words: &words, busy };
+        let area = Area::here(ui, room);
+        let hit = area.draw(ui, |area| {
+            area.stick(Stick::Centre, shape).draw(ui, |picture| stage.show(ui, picture.size()))
+        }).flatten();
+        let Some(hit) = hit else { return };
         if hit.at.is_some() || (hit.touch.clicked && hit.touch.focused) {
             self.toggle(cx, f);
         }
@@ -318,7 +320,6 @@ impl Film {
         if live && free {
             self.steer(cx, hit.turn, hit.touch.hovered || hit.touch.held);
         }
-        end_at(ui, [x, y + room[1]]);
     }
 
     /// The line at the picture's foot: the jump that is made, what it waits
@@ -407,7 +408,7 @@ impl Film {
         if let Some(n) = tabs::segmented_all(ui, &CAMERAS.map(|c| c.1), &CAMERAS.map(|c| c.2), &camera_off, "captures-camera", on) {
             self.camera(cx.app, f, CAMERAS[n].0, None);
         }
-        bar::gap(ui);
+        bar::next(ui);
         let who = watched(cx.app, f);
         let at = names.iter().position(|n| who.as_deref() == Some(*n)).unwrap_or(0);
         let off = if names.is_empty() { Some("The film does not say who played") } else { (!live).then_some(NOT_PLAYING) };
@@ -420,18 +421,19 @@ impl Film {
 
     /// The Timeline pane.
     pub(super) fn timeline(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) -> Option<Ask> {
-        let (ui, room) = (cx.ui, cx.room);
-        let fit = Button::new("captures-fit", "Fit", "Shows the selected clip, or the whole film if no clip is selected")
-            .icon(Icon::Fit)
-            .tone(Tone::Ghost)
+        let ui = cx.ui;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        let fit = Tool::new("captures-fit", Icon::Fit, "Fit", "Shows the selected clip, or the whole film if no clip is selected")
             .key(Bound::Panel("Show the clip picked, or the whole film"));
-        bar::pane_bar(ui, "captures-transport", room[0], fit.natural(ui), |end, _| match end {
-            bar::End::Left => self.transport(cx, f),
-            bar::End::Right => {
-                if bar::centred(ui, size::BUTTON, || fit.show(ui)) {
-                    self.look(cx.app, f);
+        pane.top(size::PANE_TOOLS, |bar| {
+            bar::pane_bar(ui, "captures-transport", bar.width(), size::TOOL, |end, _| match end {
+                bar::End::Left => self.transport(cx, f),
+                bar::End::Right => {
+                    if fit.show(ui) {
+                        self.look(cx.app, f);
+                    }
                 }
-            }
+            });
         });
         let now = Now::of(cx.app, f);
         let clips: Vec<ClipRow> = cx.app.films.clips_of(f).into_iter().cloned().collect();
@@ -491,7 +493,7 @@ impl Film {
             takes: None,
             off: None,
         };
-        let hits = line.show(ui, [room[0], (room[1] - size::PANE_TOOLS).max(1.0)], &mut self.span);
+        let hits = pane.fill(|area| line.show(ui, area.size(), &mut self.span)).unwrap_or_default();
         let mut ask = None;
         for hit in hits {
             ask = self.hit(cx, f, &clips, &kills, hit).or(ask);
@@ -626,11 +628,11 @@ impl Film {
             cx.app.film_op(FilmOp::Speed(SPEEDS[n]));
         }
         bar::gap(ui);
-        for (id, icon, name, does, label, end) in [
-            ("captures-in", Icon::FadeIn, "Start here", "Marks the start of a clip at the playhead", STARTS, 0),
-            ("captures-out", Icon::FadeOut, "End here", "Marks the end of a clip at the playhead", ENDS, 1),
+        for (id, name, does, label, end) in [
+            ("captures-in", "Start here", "Marks the start of a clip at the playhead", STARTS, 0),
+            ("captures-out", "End here", "Marks the end of a clip at the playhead", ENDS, 1),
         ] {
-            if Button::new(id, name, does).icon(icon).key(Bound::Panel(label)).show(ui) {
+            if bar::centred(ui, size::BUTTON, || Button::new(id, name, does).key(Bound::Panel(label)).show(ui)) {
                 self.mark_here(f, end);
             }
             bar::next(ui);
@@ -643,7 +645,8 @@ impl Film {
     pub(super) fn cells(&self, app: &App, f: &FilmRow) -> Vec<Cell> {
         let now = Now::of(app, f);
         let long = films::clock(f.seconds());
-        let words = format!("{} of {long}", films::clock(f64::from(self.span.head)));
+        let at = films::clock(f64::from(self.span.head));
+        let words = if now.live && now.paused { format!("Paused at {at}") } else { format!("{at} of {long}") };
         let mut cells = vec![Cell { id: "time", words, does: "Where the film is. Press to go to its start", acts: true }];
         if !now.live {
             return cells;
@@ -676,7 +679,7 @@ impl Film {
         }
         match self.mark {
             Some([a, b]) => format!("Marked {} to {}. C saves it as a clip", films::clock(f64::from(a)), films::clock(f64::from(b))),
-            None if Now::of(app, f).live => "I marks where a clip starts, O where it ends".into(),
+            None if Now::of(app, f).live => "Space plays. Drag the ends of a clip to trim it. Double-click to play it.".into(),
             None => "Space watches it in the game".into(),
         }
     }

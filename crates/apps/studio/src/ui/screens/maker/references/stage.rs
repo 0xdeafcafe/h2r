@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::app::model_view::Orbit;
-use crate::ui::kit::card;
 use crate::ui::kit::easel::{Easel, View};
 use crate::ui::kit::layout::{Dock, Edge, Len};
 use crate::ui::kit::stage::Stage as Model;
@@ -58,15 +57,13 @@ impl References {
     pub(in crate::ui::screens::maker) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
         self.collect(cx.app);
         let ui = cx.ui;
-        Area::here(ui, room).draw(ui, |area| self.draw_stage(cx, area));
-    }
-
-    fn draw_stage(&mut self, cx: &mut Cx<'_, '_>, room: Area) {
-        let ui = cx.ui;
-        let mut dock = Dock::new(ui, room);
-        let pad = space::edge() + space::word();
-        let strip = self.done().then(|| dock.cut(Edge::Bottom, Len::Is(size::LEVEL_PICTURE + pad + pad)));
-        let stage = dock.rest();
+        let mut layout = Dock::new(ui, Area::here(ui, room));
+        let strip = if self.done() && !self.running() {
+            layout.cut(Edge::Bottom, Len::Part { share: 0.19, least: size::SCREEN_THUMB[0], most: size::SCREEN_THUMB[1] })
+        } else {
+            Area::default()
+        };
+        let stage = layout.rest();
         let front = super::super::has_keys(cx.app);
         let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
         if front { d.ready = false; }
@@ -78,51 +75,41 @@ impl References {
         let part = d.part;
         let target = cx.app.make_picture_model_target();
         let path = self.preview(cx.app).filter(|_| !held);
-        self.previewed = None;
-        stage.draw(ui, |area| {
-            self.preview_picture(cx, area, source, path, target.as_ref().filter(|_| !flat), part, before);
-        });
-        if self.running() && !stage.is_empty() {
-            let stop = Button::new("maker-picture-stop", "Stop", "Stop this job and keep the request")
-                .key(Bound::Panel(STOP));
-            let ([x, y], _) = stage.corners();
-            if feedback::picture_job(ui, [x, y, stage.width(), stage.height()], "Making pictures…", stop) {
-                self.stop(cx.app);
-            }
-        } else if let Some(strip) = strip.filter(|_| self.done()) {
-            let tag = target.as_ref().filter(|_| !self.stage.unavailable).map(|p| p.0.as_str());
-            strip.draw(ui, |area| self.strip(cx, area, tag, original, before));
-        }
-    }
-
-    fn preview_picture(
-        &mut self,
-        cx: &mut Cx<'_, '_>,
-        area: Area,
-        source: Option<Arc<Picture>>,
-        path: Option<PathBuf>,
-        model: Option<&(String, [u32; 2])>,
-        part: Option<usize>,
-        before: bool,
-    ) {
         let selected = match path.as_deref() {
             Some(p) => read(&mut self.stage.images, p),
             None => source,
         };
-        if let Some(pic) = selected {
-            let visible = self.large(cx, pic, area.size(), model, part);
-            if visible && !before && self.preview(cx.app) == path {
-                self.previewed = path;
-            }
-        } else {
-            let (title, hint) = if path.is_some() {
-                ("Preview unavailable", "Make another picture to try again.")
-            } else if self.running() {
-                ("", "")
+        self.previewed = None;
+        stage.draw(ui, |area| {
+            if let Some(pic) = selected {
+                let model = target.as_ref().filter(|_| !flat);
+                let visible = self.large(cx, pic, area.size(), model, part);
+                if visible && !before && self.preview(cx.app) == path {
+                    self.previewed = path;
+                }
             } else {
-                ("Start with words or a picture", "Describe what you want or drop a reference on the right.")
-            };
-            feedback::empty(cx.ui, "maker-picture-empty", Icon::Picture, title, hint, None, area.size());
+                let (title, hint) = if path.is_some() {
+                    ("Preview unavailable", "Make another picture to try again.")
+                } else if self.running() {
+                    ("", "")
+                } else {
+                    ("Start with words or a picture", "Describe what you want or drop a reference on the right.")
+                };
+                feedback::empty(ui, "maker-picture-empty", Icon::Picture, title, hint, None, area.size());
+            }
+            if self.running() {
+                let stop = Button::new("maker-picture-stop", "Stop", "Stop this job and keep the request")
+                    .key(Bound::Panel(STOP));
+                let ([x, y], _) = area.corners();
+                let [w, h] = area.size();
+                if feedback::picture_job(ui, [x, y, w, h], "Making pictures", stop) {
+                    self.stop(cx.app);
+                }
+            }
+        });
+        if !strip.is_empty() {
+            let tag = target.as_ref().filter(|_| !self.stage.unavailable).map(|p| p.0.as_str());
+            strip.draw(ui, |area| self.strip(cx, area, tag, original, before));
         }
     }
 
@@ -185,113 +172,83 @@ impl References {
     fn strip(
         &mut self,
         cx: &mut Cx<'_, '_>,
-        room: Area,
+        area: Area,
         tag: Option<&str>,
         original: Option<Arc<Picture>>,
         before: bool,
     ) {
         let ui = cx.ui;
+        let chosen = self.result["picked"].as_u64().unwrap_or(0) as usize;
         let kept = !self.result["kept"].is_null();
         let count = self.result["alternatives"].as_array().map_or(0, Vec::len);
+        let first = usize::from(original.is_some());
         let more = count > 0 && !kept;
+        let gap = space::edge();
         let keep = Button::new("maker-picture-keep", if kept { "Kept" } else { "Keep" }, "Save this result as an undoable change")
-            .key(Bound::Panel(KEEP_KEY)).tone(Tone::Primary).big();
-        let again = Button::new("maker-picture-more", "More like this", "Add this finish to the references for the next Make")
-            .key(Bound::Panel(MORE)).big();
-        let gap = space::LEVEL_CARD_GAP;
-        let buttons = if more { keep.natural(ui).max(again.natural(ui)) } else { keep.natural(ui) };
-        let mut cells = Vec::new();
+            .key(Bound::Panel(KEEP_KEY)).tone(Tone::Primary).off(self.keep_off(cx.app)).big();
+        let full = cx.app.maker.ui.picture.as_ref().is_some_and(|d| d.references.len() >= MAX_REFERENCES);
+        let off = before.then_some("Choose a result first").or_else(|| full.then_some("Remove a reference first"));
+        let another = Button::new("maker-picture-more", "More like this", "Add this finish to the references for the next Make")
+            .key(Bound::Panel(MORE)).off(off);
+        let controls = if more { keep.natural(ui).max(another.natural(ui)) } else { keep.natural(ui) };
+        let height = size::dialog_button_height() + if more { size::button() + space::word() } else { 0.0 };
+        let inside = area.pad(Pad::all(gap));
+        let mut section = Dock::new(ui, inside);
+        section.gap(gap);
+        let actions = if more {
+            section.cut(Edge::Right, Len::Is(controls)).stick(Stick::Centre, [controls, height])
+        } else {
+            inside.stick(Stick::Centre, [controls, height])
+        };
+        let mut pick = None;
         if more {
-            if original.is_some() {
-                cells.extend([Len::REST, Len::Is(0.0)]);
-            }
-            cells.extend(std::iter::repeat_n(Len::REST, count));
-        }
-        let cards = if more { count + usize::from(original.is_some()) } else { 0 };
-        let card_width = cards as f32 * card::CARD[0] + cells.len().saturating_sub(1) as f32 * gap;
-        let action_gap = if more { gap + gap } else { 0.0 };
-        let content = room.paint(t::PANE).pad(Pad::sides(gap, 0.0))
-            .stick(Stick::Centre, [card_width + action_gap + buttons, size::LEVEL_PICTURE]);
-        let mut dock = Dock::new(ui, content);
-        let actions = dock.gap(action_gap).cut(Edge::Right, Len::Is(buttons));
-        if more {
-            let chosen = self.result["picked"].as_u64().unwrap_or(0) as usize;
-            let mut areas = dock.rest().columns(&cells, gap).into_iter();
-            let mut pick = None;
-            if let Some(pic) = original && let Some(area) = areas.next() {
-                if area.draw(ui, |area| self.result_tile(cx, area, tag, None, Some(pic), before)).unwrap_or(false) {
-                    pick = Some(None);
+            let images = section.rest();
+            let tiles = vec![Len::Part { share: 1.0 / (first + count) as f32, least: 0.0, most: size::LIST_SIDE_MIN }; first + count];
+            for (i, cell) in images.columns(&tiles, gap).into_iter().enumerate() {
+                if cell.is_empty() {
+                    continue;
                 }
-                areas.next(); // The gap between Before and the alternatives.
-            }
-            for (n, area) in areas.enumerate() {
-                let hit = area.draw(ui, |area| {
+                let index = i.checked_sub(first);
+                let (id, name, pic, on) = if let Some(n) = index {
                     let path = self.result["alternatives"][n]["path"].as_str().map(Path::new);
                     let pic = path.and_then(|path| read(&mut self.stage.images, path));
-                    self.result_tile(cx, area, tag, Some(n), pic, !before && n == chosen)
+                    (format!("maker-picture-output-{n}"), format!("Result {}", n + 1), pic, !before && n == chosen)
+                } else {
+                    ("maker-picture-before".into(), "Before".into(), original.clone(), before)
+                };
+                let rows = cell.rows(&[Len::REST, Len::Is(size::row())], 0.0);
+                let picture = rows[0];
+                picture.draw(ui, |area| {
+                    let pic = pic.and_then(|p| {
+                        let Some(tag) = tag else { return Some(p) };
+                        match cx.app.maker_model(tag, p.clone(), pixels(ui, area.size()), Orbit::default(), None) {
+                            Ok(None) => { crate::perf::keep_drawing("maker-strip"); None }
+                            Ok(view) => view,
+                            Err(_) => Some(p),
+                        }
+                    });
+                    let texture = pic.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, &id, p));
+                    let tip = Tip::new(&name, if index.is_none() { "Show the original picture" } else { "Try this finish" });
+                    if (Small { id: &id, tip, picture: texture, size: dimensions(pic.as_deref()), on }).show_in(ui, area.size()).clicked {
+                        pick = Some(index);
+                    }
                 });
-                if hit.unwrap_or(false) {
-                    pick = Some(Some(n));
+                if index.is_none() {
+                    rows[1].stick(Stick::Centre, [ui.calc_text_size("Before")[0].ceil(), size::row()])
+                        .draw(ui, |_| words::muted(ui, "Before"));
                 }
             }
-            if let Some(index) = pick {
-                self.pick(cx.app, index);
-            }
         }
-        let height = size::dialog_button_height();
-        let action_height = if more { height + space::word() + height } else { height };
-        let actions = actions.stick(Stick::Centre, [actions.width(), action_height]);
-        actions.draw(ui, |area| self.result_actions(cx, area, keep, more.then_some(again), before));
-    }
-
-    fn result_tile(
-        &mut self,
-        cx: &mut Cx<'_, '_>,
-        area: Area,
-        tag: Option<&str>,
-        index: Option<usize>,
-        pic: Option<Arc<Picture>>,
-        on: bool,
-    ) -> bool {
-        let ui = cx.ui;
-        let (id, name, does) = if let Some(n) = index {
-            (format!("maker-picture-output-{n}"), format!("Result {}", n + 1), "Try this finish")
-        } else {
-            ("maker-picture-before".into(), "Before".into(), "Show the original picture")
-        };
-        let tile = area.size();
-        let pic = pic.and_then(|p| {
-            let Some(tag) = tag else { return Some(p) };
-            match cx.app.maker_model(tag, p.clone(), pixels(ui, tile), Orbit::default(), None) {
-                Ok(None) => { crate::perf::keep_drawing("maker-strip"); None }
-                Ok(view) => view,
-                Err(_) => Some(p),
-            }
-        });
-        let picture = pic.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, &id, p));
-        let tip = Tip::new(&name, does);
-        let hit = Small { id: &id, tip, picture, size: dimensions(pic.as_deref()), on }.show_in(ui, tile);
-        if index.is_none() {
-            let line = area.pad(Pad::all(space::icon())).stick(Stick::BottomLeft, ui.calc_text_size(&name));
-            line.draw(ui, |line| words::muted(ui, words::fit(ui, &name, line.width())));
+        if let Some(index) = pick {
+            self.pick(cx.app, index);
         }
-        hit.clicked
-    }
-
-    fn result_actions(&mut self, cx: &mut Cx<'_, '_>, area: Area, keep: Button<'_>, more: Option<Button<'_>>, before: bool) {
-        let ui = cx.ui;
-        if area.height() < size::dialog_button_height() {
-            return;
-        }
-        layout::column_wide(ui, area.width(), |column| {
-            column.gap(space::word());
-            if column.put(|w| keep.off(self.keep_off(cx.app)).width(w).show(ui)) {
+        actions.draw(ui, |area| {
+            let mut stack = Dock::new(ui, area);
+            stack.gap(space::word());
+            if stack.top(size::dialog_button_height(), |row| keep.width(row.width()).show(ui)).unwrap_or_default() {
                 self.keep(cx.app);
             }
-            let Some(more) = more.filter(|_| area.height() >= size::dialog_button_height() + space::word() + size::dialog_button_height()) else { return };
-            let full = cx.app.maker.ui.picture.as_ref().is_some_and(|d| d.references.len() >= MAX_REFERENCES);
-            let off = before.then_some("Choose a result first").or_else(|| full.then_some("Remove a reference first"));
-            if column.put(|w| more.off(off).width(w).show(ui)) {
+            if more && stack.fill(|row| another.width(row.width()).show(ui)).unwrap_or_default() {
                 self.more(cx.app);
             }
         });

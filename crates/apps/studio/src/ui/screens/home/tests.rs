@@ -15,7 +15,6 @@ use crate::app::{App, ToolKind};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
 use crate::theme::{self, Theme};
-use super::parts::Grid;
 
 const WIDE: [f32; 2] = [1440.0, 900.0];
 
@@ -325,26 +324,21 @@ fn in_a_narrow_window_what_needs_you_goes_under_the_list() {
 
 #[test]
 fn home_card_grid_fits_1000_1440_and_2000_points() {
-    let count = crate::app::guide::TOPICS.len();
-    for (width, across) in [(1000.0, 2), (1440.0, 5), (2000.0, 5)] {
-        let (middle, _) = super::parts::columns(width - 10.0);
-        let grid = Grid::new(middle);
-        assert_eq!(grid.across, across, "{width} pt");
-        assert_eq!(count % across, 0, "every row is full");
-        assert_eq!(grid.bounds(0)[0], [8.0, 8.0]);
-        assert_eq!(grid.bounds(across - 1)[1][0], middle - 8.0);
-        for n in 0..count {
-            let [a, b] = grid.bounds(n);
-            assert_eq!(b[1] - a[1], 62.0);
-            assert!(((b[0] - a[0]) - ((middle - 12.0) / across as f32 - 4.0)).abs() < 1.0);
-            if n % across != 0 {
-                let [before, end] = grid.bounds(n - 1);
-                assert_eq!([a[1], b[1]], [before[1], end[1]]);
-                assert_eq!(end[0] + 4.0, a[0]);
-            }
-            if n >= across {
-                assert_eq!(grid.bounds(n - across)[1][1] + 4.0, a[1]);
-            }
+    use super::parts::{CARD_H, across_count};
+    use crate::ui::kit::layout::{Area, Len, Pad};
+    use crate::ui::kit::tokens::space;
+    for (width, middle, across) in [(1000., 750., 2), (1440., 886., 5), (2000., 1446., 5)] {
+        let grid = Area::new([0.; 2], [middle, 400.]).pad(Pad::all(space::EDGE));
+        assert_eq!(across_count(grid.width()), across, "{width} pt");
+        assert_eq!(crate::app::guide::TOPICS.len() % across, 0);
+        let rows = grid.rows(&[Len::Is(CARD_H); 2], space::ICON);
+        let cards = rows[0].columns(&vec![Len::REST; across], space::ICON);
+        assert_eq!(cards[0].corners().0, [8., 8.]);
+        assert_eq!(cards[across - 1].corners().1, [middle - 8., 70.]);
+        assert_eq!(rows[1].corners().0[1], 74.);
+        for pair in cards.windows(2) {
+            assert_eq!(pair[0].corners().1[0] + 4., pair[1].corners().0[0]);
+            assert!((pair[0].width() - pair[1].width()).abs() <= 1.);
         }
     }
 }
@@ -393,6 +387,7 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
             assert_eq!([card[0], card[1], card[3]], [x + 8.0, y + 229.0, y + 291.0]);
             if width == WIDE[0] {
                 let [left, top, _, foot] = rect("win:home-ways");
+                assert_eq!([left, top, x, y], [5.0, 108.0, 245.0, 108.0]);
                 assert_eq!(x - left, 240.0);
                 assert_eq!(rect("win:home-side")[0] - x, 887.0);
                 for (id, offset) in [("###home-new-level", 32.0), ("###get-started-open", 288.0), ("###home-guide", 448.0)] {
@@ -400,7 +395,13 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 }
                 assert_eq!(rect("###home-games")[1], foot - 54.0);
                 assert_eq!(rect("###start-shown")[1], foot - 30.0);
-                assert_eq!(card[2] - card[0], 171.0);
+                assert_eq!(card, [253.0, 337.0, 424.0, 399.0]);
+                let cards: Vec<_> = crate::app::guide::TOPICS.iter().map(|t| rect(&format!("###home-topic-{}", t.id))).collect();
+                for row in cards.chunks_exact(5) {
+                    assert_eq!([row[0][0], row[4][2]], [253.0, 1123.0]);
+                    assert!(row.windows(2).all(|pair| pair[0][2] + 4.0 == pair[1][0]));
+                }
+                assert_eq!(cards[5][1], cards[0][3] + 4.0);
             }
 
             let t = Temp::new("home-history");
@@ -411,8 +412,10 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 json!([
                     {"key": "tag:vehi:rover", "kind": "tag", "group": "vehi", "title": "Rover", "at": 20},
                     {"key": "package:practice", "kind": "package", "title": "Practice", "at": 10}
-                ]).to_string(),
-            ).unwrap();
+                ])
+                .to_string(),
+            )
+            .unwrap();
             let mut app = scanned(&t);
             let opened = level(&app, "ascension");
             app.remember_level(opened);
