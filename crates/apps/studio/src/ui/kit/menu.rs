@@ -606,8 +606,9 @@ pub(crate) fn heads_fit(ui: &Ui, width: f32, heads: &[&str]) -> bool {
     headings + 2.0 * space::FIELD <= width
 }
 
+/// Not rounded: ten headings would drift a point each.
 fn head_width(ui: &Ui, words: &str) -> f32 {
-    (ui.calc_text_size(words)[0] + words.chars().count() as f32 * HEAD_TRACKING + 2.0 * space::word()).ceil()
+    ui.calc_text_size(words)[0] + words.chars().count() as f32 * HEAD_TRACKING + 2.0 * space::word()
 }
 
 fn bar_with_labels(

@@ -817,21 +817,11 @@ fn section_with(
     };
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BLOCK], &on);
-<<<<<<< HEAD
+    crate::paint_probe::structure("band", words, [x, y, x + w, y + size::BLOCK], &[]);
     let railed = !on_page() || entry.is_some();
     if railed {
         fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
     }
-    if empty {
-        let _font = super::words::push_bold(ui);
-        text(ui, &dl, x + LEAD, y, size::BLOCK, on.max[0] - x - LEAD, t::TEXT, words);
-    } else {
-        let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::edge();
-        if entry.is_none() {
-            text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
-=======
-    crate::paint_probe::structure("band", words, [x, y, x + w, y + size::BLOCK], &[]);
-    fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
     {
         let _paint = crate::paint_probe::role("band");
         if empty {
@@ -842,7 +832,6 @@ fn section_with(
             if entry.is_none() {
                 text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
             }
->>>>>>> match-drawings
         }
     }
     finish(ui, &dl, [x, y], [x + w, y + size::BLOCK], on.focused || head.here, false);
@@ -885,14 +874,10 @@ fn section_with(
                 s.foot = foot;
             }
         });
-<<<<<<< HEAD
         end_at(ui, [x, foot + if railed { space::icon() } else { PAGE_PAD }]);
+        crate::paint_probe::form_group(words, [x, y, x + w, foot], y + size::BLOCK, ui.cursor_screen_pos()[1]);
     } else if !railed {
         end_at(ui, [x, y + size::BLOCK]);
-=======
-        end_at(ui, [x, foot + space::icon()]);
-        crate::paint_probe::form_group(words, [x, y, x + w, foot], y + size::BLOCK, ui.cursor_screen_pos()[1]);
->>>>>>> match-drawings
     }
 }
 

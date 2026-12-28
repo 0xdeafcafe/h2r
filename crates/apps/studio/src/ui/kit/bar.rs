@@ -213,7 +213,7 @@ pub(crate) fn grip(ui: &Ui) {
     let dl = theme::paint();
     let top = mid(y, size::TOOL, RULE_LENGTH);
     for row in 0..4 {
-        dl.add_circle([x + GRIP_MARGIN + 2.0, top + 2.0 + row as f32 * 4.0], 1.4, theme::ink(GRIP_INK)).build();
+        dl.add_circle([x + GRIP_MARGIN + 2.0, top + 2.0 + row as f32 * 4.0], 1.0, theme::ink(GRIP_INK)).build();
     }
     ui.dummy([GRIP_WIDTH + 2.0 * GRIP_MARGIN, size::TOOL]);
     next(ui);

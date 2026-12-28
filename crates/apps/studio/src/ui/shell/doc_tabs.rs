@@ -81,7 +81,7 @@ fn entries(app: &App) -> Vec<Entry> {
                 return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
             }
             let dirty = doc.is_some_and(|d| app.doc_dirty(d)) || (page == Page::Link(LinkPage::Controls) && app.controls.dirty());
-            Entry { page, id, words, icon, dirty, preview: doc.is_some_and(|d| is_preview(app, d)), tip }
+            Entry { page, id, words, icon, dirty, preview: app.frame.loose_page == Some(page) || doc.is_some_and(|d| is_preview(app, d)), tip }
         })
         .collect()
 }
@@ -182,6 +182,12 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
             widths[f] = widths[f].min(room.max(1.0));
         }
         let mut asked: Option<(usize, Did)> = None;
+        if let Some(loose) = app.frame.loose_page.filter(|loose| *loose != page) {
+            app.frame.loose_page = None;
+            if let Some(i) = entries.iter().position(|e| e.page == loose) {
+                asked = Some((i, Did::Hit(TabHit::Close)));
+            }
+        }
         let mut left = x;
         let shown = visible(&widths, front, room);
         shell.tab_name.take_if(|draft| !shown.iter().any(|&i| {
@@ -243,7 +249,7 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
         {
             asked = Some((i, Did::Move(gap(n))));
         }
-        ui.set_cursor_screen_pos([x + w - size::TOOL, y]);
+        ui.set_cursor_screen_pos([x + w - size::TAB + 1.0, y]);
         let open = Tool::new("document-overflow", Icon::Down, "Open documents", "Lists every tab").side(size::TAB).show(ui);
         button::fly_out(ui, "document-list", open, || {
             for (i, e) in entries.iter().enumerate() {
@@ -264,7 +270,7 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
 }
 
 fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
-    let pinned = matches!(e.page, Page::Doc(_)).then_some(!e.preview);
+    let pinned = close_from_strip(e.page).is_some().then_some(!e.preview);
     DocTab { id: &e.id, words: &e.words, icon: Some(e.icon), on, focused, dirty: e.dirty, pinned, closes: close_from_strip(e.page).is_some(), moves: !e.page.stays_first(), tip: &e.tip }
 }
 
@@ -428,9 +434,12 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
                 }
             }
         }
+        (TabHit::Pin, Page::World | Page::Doc(Doc::Map)) => app.info("The level stays open until you close it"),
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
+        // Unpinned, a page goes when another takes the front (`draw`).
+        (TabHit::Pin, page) => app.frame.loose_page = (!asked.preview).then_some(page),
         (TabHit::Fill, _) => shell.go(Go::Fold),
-        (TabHit::Pin | TabHit::Menu | TabHit::Rename, _) => {}
+        (TabHit::Menu | TabHit::Rename, _) => {}
     }
 }
 
@@ -443,11 +452,11 @@ enum StripClose {
     Level(Page),
 }
 
-/// The close the strip offers on `page`, if any. Home and the level stay:
-/// File > Close level closes the level, its scripts and its cinematics.
+/// The close the strip offers on `page`, if any: Home stays. The level's
+/// closes the level as File > Close level does, asking about its edits.
 fn close_from_strip(page: Page) -> Option<StripClose> {
     match page {
-        Page::World | Page::Doc(Doc::Map) => None,
+        Page::World | Page::Doc(Doc::Map) => Some(StripClose::Doc(Doc::Map)),
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => link.close_off().is_none().then_some(StripClose::Link(link)),
         Page::Scripts | Page::Cinematics | Page::Sky => Some(StripClose::Level(page)),
@@ -529,12 +538,13 @@ fn link_tip(link: LinkPage) -> &'static str {
 mod tests {
     use super::*;
 
-    /// The level is pinned: no middle click, no Close, whichever page of
-    /// it a tab shows (docs/apps/studio/frame.md, "Documents").
+    /// Every tab but Home's closes, the level's as File > Close level does
+    /// (docs/apps/studio/frame.md, "Documents").
     #[test]
-    fn the_strip_never_closes_the_level() {
-        assert_eq!(close_from_strip(Page::World), None);
-        assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
+    fn the_strip_closes_every_tab_but_home() {
+        for level in [Page::World, Page::Doc(Doc::Map)] {
+            assert_eq!(close_from_strip(level), Some(StripClose::Doc(Doc::Map)));
+        }
         assert_eq!(close_from_strip(Page::Tag), None);
         for own in [Page::Scripts, Page::Cinematics, Page::Sky] {
             assert_eq!(close_from_strip(own), Some(StripClose::Level(own)));
