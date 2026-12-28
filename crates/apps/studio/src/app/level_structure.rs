@@ -67,7 +67,7 @@ impl App {
             return Some(parts.clone());
         }
         let rooms = group.clusters.iter().map(|row| Room { target: row.target, name: room_words(row.target.index), faces: row.faces }).collect();
-        let parts = Arc::new(Parts { tag: Some(tag), rooms, openings: self.openings_of(tag), materials: self.materials_of(tag) });
+        let parts = Arc::new(Parts { tag: Some(tag), rooms, openings: self.openings_of(tag), materials: self.structure_materials(tag) });
         self.structure_cache.0 = Some((key, parts.clone()));
         Some(parts)
     }
@@ -77,7 +77,7 @@ impl App {
         self.tags.pair(tag, root + OPENINGS).map(|(count, _)| count as usize)
     }
 
-    fn materials_of(&self, tag: TagId) -> Option<Vec<Material>> {
+    fn structure_materials(&self, tag: TagId) -> Option<Vec<Material>> {
         let (pair, entry) = list_at(&self.tags, tag, "materials").ok()?;
         let (count, first) = self.tags.block(tag, pair, &entry)?;
         (0..count)

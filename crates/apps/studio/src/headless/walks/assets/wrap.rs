@@ -9,7 +9,7 @@ const FIELDS: &str = "pane-model-properties";
 /// Each material the model shows, with its pictures by what they are for.
 type Worn = Vec<(String, Vec<(String, TagId)>)>;
 
-fn worn(w: &mut Walk<'_>, id: TagId) -> Result<Worn> {
+fn worn(w: &Walk<'_>, id: TagId) -> Result<Worn> {
     let piece = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?.piece;
     let made = w.app.model_materials(&piece);
     Ok(made.into_iter().map(|m| (m.shader, m.sheets.into_iter().map(|s| (s.name, s.bitmap)).collect())).collect())
@@ -40,7 +40,7 @@ fn a_picture_dropped_on_a_model_is_worn_instead() -> Result<()> {
             ensure!(w.h.scene.find("###model-lit-from-bar").is_ok(), "what it is lit by is not on the bar");
             Ok(())
         });
-        let before = worn(&mut w, id)?;
+        let before = worn(&w, id)?;
         w.step("drop", |w| {
             w.reveal(FIELDS, "###lay-picture-bumps")?;
             let from = part(rect(w, "###lay-picture-bumps")?, 0.4, 0.5);
