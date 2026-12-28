@@ -107,7 +107,7 @@ impl Volume {
                     view.disarm();
                 }
             }
-            ui.same_line();
+            crate::ui::kit::bar::next(ui);
             let tip = Tip::new("Isolate", "Hide outlines of other trigger volumes");
             check(ui, "volume-isolate", &tip, &mut view.volume_isolate, false, None);
         });
