@@ -8,10 +8,11 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::keys::keyboard::{self, Light};
+use crate::ui::kit::layout::{self, Area, Column, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{bar, feedback, field, find, row, touch};
+use crate::ui::kit::{bar, feedback, field, find, row};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 struct Line {
@@ -47,10 +48,23 @@ fn printed(chord: Chord) -> String {
     host_shell::words::keys(&chord.label())
 }
 
-const PLACE_W: f32 = 148.0;
-const WITHIN_W: f32 = 144.0;
-const FIND_W: f32 = 232.0;
+const PLACE_W: f32 = size::LIST_SIDE_MIN;
+const WITHIN_W: f32 = size::SCREEN_THUMB[1];
+const FIND_W: f32 = size::LEFT.0;
 const MODIFIER_HINT: &str = "Hold Shift, Control, Option or Command to see the other keys.";
+
+const BINDING_COLS: [Len; 4] = [
+    Len::Part { share: 0.28, least: 0.0, most: f32::MAX },
+    Len::Part { share: 0.14, least: 0.0, most: f32::MAX },
+    Len::Part { share: 0.14, least: 0.0, most: f32::MAX },
+    Len::REST,
+];
+
+fn binding_columns(width: f32) -> [row::Column<'static>; 4] {
+    let widths = layout::solve(&BINDING_COLS, width, 0.0);
+    let titles = ["Command", "Keys", "Default", "What it does"];
+    std::array::from_fn(|n| row::Column { title: titles[n], width: widths[n].1, right: false })
+}
 
 impl Line {
     fn command(&self) -> (&str, &str) {
@@ -335,7 +349,7 @@ impl Shortcuts {
         }
     }
 
-    fn edit_row(&mut self, ui: &Ui, n: usize, columns: &[row::Column<'_>; 4], room: f32) {
+    fn edit_row(&mut self, ui: &Ui, n: usize, column: &mut Column<'_>) {
         let [name, current, default, detail] = self.cells(n);
         let recording = self.clash.as_ref().map(|clash| printed(clash.chord));
         let take_it = self.clash.as_ref().and_then(|clash| {
@@ -348,43 +362,61 @@ impl Shortcuts {
             let other = self.lines[clash.others[0]].command().0;
             if clash.others.len() == 1 { format!("Clashes with {other}") } else { format!("Clashes with {} commands", clash.others.len()) }
         });
+        let take_button = take_it.as_deref().map(|label| Button::new("take-key", label, "Leaves the other command without this key"));
+        let cancel_button = Button::new("cancel-key", "Cancel", "Keeps the current keys");
+        let actions = take_button.iter().copied().chain(std::iter::once(cancel_button)).collect::<Vec<_>>();
+        let sizes = actions.iter().map(|b| [b.natural(ui), size::button()]).collect::<Vec<_>>();
+        let action_w = sizes.iter().map(|s| s[0] + space::ICON).sum::<f32>();
+        let width = column.width();
+        let columns = binding_columns(width);
+        let inline = columns[3].width >= action_w + size::ICON;
         let mut take = false;
         let mut cancel = false;
-        bar::action_group_spaced(ui, 0.0, |bar| {
-            let texts = [name, recording.as_deref().unwrap_or(current), default];
-            for (i, value) in texts.into_iter().enumerate() {
-                let width = columns[i].width;
-                bar.item(width, |ui| {
-                    let at = ui.cursor_screen_pos();
-                    let ink = if i == 1 && clash.is_some() { t::ERROR } else if i == 2 { t::DIM } else { t::TEXT };
-                    row::cell(ui, &columns[i], at, width, size::BAND, ink, value);
-                    ui.dummy([width, size::BAND]);
-                });
-            }
-            let width = room - columns.iter().map(|c| c.width).sum::<f32>();
-            bar.item(width.max(1.0), |ui| {
-                let take_button = take_it.as_deref().map(|label| Button::new("take-key", label, "Leaves the other command without this key"));
-                let cancel_button = Button::new("cancel-key", "Cancel", "Keeps the current keys");
-                let actions = take_button.as_ref().map_or(0.0, |b| b.natural(ui) + space::icon()) + cancel_button.natural(ui);
-                bar::action_group_spaced(ui, space::icon(), |bar| {
-                    let message_w = (width - actions - space::icon()).max(0.0);
-                    if message_w >= size::ICON {
-                        bar.item(message_w, |ui| {
+        let mut buttons = |area: Area| {
+            layout::flow(ui, area.width(), [space::ICON; 2], &sizes, |n, cell| {
+                if actions[n].width(cell.width()).show(ui) {
+                    if n + 1 == actions.len() {
+                        cancel = true;
+                    } else {
+                        take = true;
+                    }
+                }
+            });
+        };
+        column.band(size::BIG_BUTTON, |area| {
+            area.paint(t::SELECTED_IDLE);
+            layout::across(ui, area.size(), &BINDING_COLS, 0.0, |i, cell| {
+                let key = recording.as_deref().unwrap_or(current);
+                match i {
+                    0..=2 => {
+                        let ink = match i {
+                            1 if clash.is_some() => t::ERROR,
+                            2 => t::DIM,
+                            _ => t::TEXT,
+                        };
+                        row::cell(ui, &columns[i], cell.corners().0, cell.width(), cell.height(), ink, [name, key, default][i]);
+                    }
+                    _ => {
+                        let parts = cell.columns(&[Len::REST, Len::Is(if inline { action_w } else { 0.0 })], 0.0);
+                        parts[0].stick(Stick::Left, [parts[0].width(), size::ROW]).draw(ui, |message| {
                             if let Some(clash) = &clash {
-                                feedback::message(ui, feedback::Level::Error, clash, message_w);
+                                feedback::message(ui, feedback::Level::Error, clash, message.width());
                             } else {
-                                row::cell(ui, &columns[3], ui.cursor_screen_pos(), message_w, size::BUTTON, t::DIM, detail);
-                                ui.dummy([message_w, size::BUTTON]);
+                                row::cell(ui, &columns[i], message.corners().0, message.width(), message.height(), t::DIM, detail);
                             }
                         });
+                        if inline {
+                            parts[1].stick(Stick::Right, [action_w, size::button()]).draw(ui, &mut buttons);
+                        }
                     }
-                    if let Some(button) = take_button {
-                        take = bar.show(button);
-                    }
-                    cancel = bar.show(cancel_button);
-                });
+                }
             });
         });
+        if !inline {
+            column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+                inner.put(|width| buttons(Area::here(ui, [width, size::button()])));
+            });
+        }
         if take { self.take() }
         if cancel { self.cancel() }
     }
@@ -408,7 +440,7 @@ impl Screen for Shortcuts {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("places", "Where they work", Icon::Filter, Place::Left).size(220.0)]
+        vec![Pane::new("places", "Where they work", Icon::Filter, Place::Left).size(size::SCREEN_STRIP[1])]
     }
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
@@ -538,48 +570,51 @@ impl Screen for Shortcuts {
         } else if cx.focused && interact::page_escape(ui) {
             cx.app.close_tool_page(LinkPage::Shortcuts);
         }
-        let mut height = h - size::BAND;
-        if let Some(message) = self.problem {
-            feedback::message(ui, feedback::Level::Error, message, w);
-            height -= size::row();
+        let body = Area::here(ui, [w, h]);
+        let mut dock = Dock::new(ui, body);
+        let error = if let Some(message) = self.problem {
+            dock.top(size::row(), |area| feedback::message(ui, feedback::Level::Error, message, area.width()));
+            size::row()
+        } else {
+            0.0
+        };
+        let keys = keyboard::height(body.height());
+        if body.height() > keys + error + size::BAND + size::row() * 3.0 && body.width() >= size::FORM_W {
+            dock.top(keys, |area| self.keyboard(ui, area.size()));
         }
-        let keys = keyboard::height(height);
-        if height > keys + size::row() * 3.0 && w >= 420.0 {
-            self.keyboard(ui, [w, keys]);
-            height -= keys;
-        }
-        let columns = [("Command", w * 0.28), ("Keys", w * 0.14), ("Default", w * 0.14), ("What it does", 0.0)]
-            .map(|(title, width)| row::Column { title, width, right: false });
-        if let Some(by) = row::table_head(ui, "shortcuts", &columns, self.sorted) {
+        let columns = binding_columns(body.width());
+        if let Some(Some(by)) = dock.top(size::BAND, |_| row::table_head(ui, "shortcuts", &columns, self.sorted)) {
             row::sort_by(&mut self.sorted, by);
         }
         let found = self.found();
-        let room = [w, height.max(1.0)];
+        let rest = dock.rest();
         if found.is_empty() {
-            if feedback::empty(ui, "no-shortcuts", Icon::Search, "No keys match", "Try the command or its keys",
-                Some(("Show all", "Empties the search and shows every place")), room) {
-                self.find.clear();
-                self.place = None;
-            }
+            rest.draw(ui, |area| {
+                if feedback::empty(ui, "no-shortcuts", Icon::Search, "No keys match", "Try the command or its keys",
+                    Some(("Show all", "Empties the search and shows every place")), area.size()) {
+                    self.find.clear();
+                    self.place = None;
+                }
+            });
             return;
         }
-        touch::scroll(ui, "##shortcut-rows", room, || {
+        rest.scroll(ui, "##shortcut-rows", |column| {
             let mut group = None;
             for n in found {
                 let place = self.lines[n].place;
                 if group != Some(place) {
-                    row::group(ui, if place == Context::Scene { "In the level" } else { place.title() });
+                    column.put(|_| row::group(ui, if place == Context::Scene { "In the level" } else { place.title() }));
                     group = Some(place);
                 }
                 if self.editing == Some(n) {
-                    self.edit_row(ui, n, &columns, ui.content_region_avail()[0]);
+                    self.edit_row(ui, n, column);
                     if self.reveal == Some(n) {
                         ui.set_scroll_here_y(0.5);
                         self.reveal = None;
                     }
                     continue;
                 }
-                let on = row::table_row(ui, &format!("shortcut-{n}"), &columns, &self.cells(n), self.picked == Some(n), cx.focused, None);
+                let on = column.put(|_| row::table_row(ui, &format!("shortcut-{n}"), &columns, &self.cells(n), self.picked == Some(n), cx.focused, None));
                 if self.reveal == Some(n) {
                     ui.set_scroll_here_y(0.5);
                     self.reveal = None;
