@@ -1765,6 +1765,8 @@ impl Play {
             }
             exit::After::Stop => {
                 self.rest_due = None;
+                #[cfg(feature = "native")]
+                app.spark_fault(spark_guide::lines::FAULT_GAME, &exited.why);
                 app.pairing.start_failure = Some(match (&level, self.is_paired()) {
                     (Some(level), false) => format!("The live view closed before it showed {level}. {}", exited.why),
                     _ => exited.why.clone(),

@@ -25,6 +25,7 @@ mod motion;
 mod picture;
 mod placement;
 mod sound;
+mod spark;
 mod world;
 mod workspace;
 

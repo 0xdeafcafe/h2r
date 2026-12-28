@@ -1,0 +1,119 @@
+//! Settings, Guilty Spark: when he speaks, how often, whether he points, who answers
+//! what he is asked, and the hints there are (docs/apps/studio/spark.md).
+
+use dear_imgui_rs::Ui;
+use spark_guide::lines::{self, HINTS};
+use spark_guide::pace::{Often, Speaks};
+
+use super::sections::{Part, Sections};
+use super::switch;
+use crate::app::App;
+use crate::app::spark::Choices;
+use crate::ui::kit::button::Button;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Shown;
+use crate::ui::kit::form::{self, Property};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::space;
+use crate::ui::kit::{bar, prose, tabs, tokens as t};
+
+const SPEAKS: [(Speaks, &str, &str); 3] = [
+    (Speaks::On, "On", "He gives hints, says what went wrong, and answers"),
+    (Speaks::Faults, "Only when something is wrong", "No hints: he speaks up when something failed"),
+    (Speaks::Off, "Off", "He is not on the page. Help > Guilty Spark still brings him"),
+];
+const OFTEN: [(Often, &str); 3] = [(Often::Rarely, "Rarely"), (Often::Sometimes, "Sometimes"), (Often::Often, "Often")];
+
+#[derive(Default)]
+pub(super) struct SparkForm {
+    open: bool,
+    all: bool,
+}
+
+fn choose(app: &mut App, change: impl FnOnce(&mut Choices)) {
+    if let Err(why) = app.spark.choose(change) {
+        app.error(format!("The setting was not kept: {why}"));
+    }
+}
+
+impl SparkForm {
+    pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, sections: &mut Sections) {
+        self.open |= sections.mark(ui, Part::Spark);
+        let mut open = self.open;
+        form::section(ui, "settings-spark", lines::NAME, "Hints from the monitor", &mut open, || self.rows(ui, app));
+        self.open = open;
+    }
+
+    fn rows(&mut self, ui: &Ui, app: &mut App) {
+        let now = app.spark.choices().clone();
+        if let Some(why) = app.spark.model.why() {
+            let said = format!("He is a plain ball here: {why}. Add your Halo 1 in Games and he is himself.");
+            feedback::explain(ui, Level::Info, &said, ui.content_region_avail()[0]);
+        }
+        let tip = Tip::new("He speaks", "When he says something without being asked");
+        Property { id: "spark-speaks", tip, ..Property::default() }.form(ui, |width, _| {
+            let at = SPEAKS.iter().position(|(s, ..)| *s == now.speaks).unwrap_or(0);
+            if let Some(n) = tabs::choice(ui, "He speaks", &SPEAKS.map(|s| s.1), &SPEAKS.map(|s| s.2), "spark-speaks", at, width) {
+                choose(app, |c| c.speaks = SPEAKS[n].0);
+            }
+        });
+        let tip = Tip::new("How often", "The least time between two hints");
+        let off = (now.speaks != Speaks::On).then_some("He gives no hints now");
+        Property { id: "spark-often", tip, note: now.often.note(), off, ..Property::default() }.form(ui, |width, _| {
+            let at = OFTEN.iter().position(|(o, _)| *o == now.often).unwrap_or(0);
+            if let Some(n) = tabs::choice(ui, "How often", &OFTEN.map(|o| o.1), &OFTEN.map(|o| o.0.note()), "spark-often", at, width) {
+                choose(app, |c| c.often = OFTEN[n].0);
+            }
+        });
+        let tip = Tip::new("Pointing", "His light goes to the control he means, and a line goes round it");
+        if let Some(on) = switch(ui, "spark-points", tip, "Shine on what he means", now.points) {
+            choose(app, |c| c.points = on);
+        }
+        let tip = Tip::new("Questions", "Your own assistant answers what he is asked. It gets the names of what is on the page, never a picture or a sound");
+        if let Some(on) = switch(ui, "spark-asks", tip, "Pass questions to my assistant", now.asks) {
+            choose(app, |c| c.asks = on);
+        }
+        let tip = Tip::new("Always quiet", "No setting changes this");
+        Property { id: "spark-quiet", tip, fixed: true, ..Property::default() }.form(ui, |width, _| {
+            Shown::new("spark-quiet-while", tip, "While you type, drag, play or make a video, and over a dialog", width).show(ui);
+        });
+        let tip = Tip::new("Hints", "Each comes once");
+        let seen = now.seen.len();
+        Property { id: "spark-seen", tip, ..Property::default() }.form(ui, |_, _| {
+            bar::action_group(ui, |row| {
+                let words = if self.all { "Hide the hints".to_owned() } else { format!("All {} hints", HINTS.len()) };
+                if row.show(Button::new("spark-all", &words, "Every hint, what page it is about and whether you have had it")) {
+                    self.all = !self.all;
+                }
+                let none = (seen == 0).then_some("You have had none yet");
+                if row.show(Button::new("spark-again", "Start again", "Every hint may come once more").off(none)) {
+                    choose(app, |c| c.seen.clear());
+                }
+            });
+        });
+        let words = match seen {
+            0 => "None had yet.".to_owned(),
+            n if n >= HINTS.len() => lines::SEEN_ALL.to_owned(),
+            n => format!("{n} of {} had.", HINTS.len()),
+        };
+        prose::say(ui, t::DIM, &words, ui.content_region_avail()[0]);
+        if self.all {
+            self.hints(ui, app, &now);
+        }
+    }
+
+    fn hints(&mut self, ui: &Ui, app: &mut App, now: &Choices) {
+        ui.dummy([0.0, space::GROUP]);
+        for hint in &HINTS {
+            let had = now.seen.iter().any(|s| s.id == hint.id);
+            let key = format!("spark-hint-{}", hint.id);
+            let does = format!("{} Comes when {}. A press shows it now", spark_guide::plain(hint.words), hint.when);
+            let name = format!("{}{}", hint.page, if had { ", had" } else { "" });
+            if Row::new(&key, &name).icon(if had { Icon::Done } else { Icon::Light }).does(&does).show(ui).clicked {
+                app.spark_hint(hint);
+            }
+        }
+    }
+}

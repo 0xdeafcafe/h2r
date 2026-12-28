@@ -1524,6 +1524,24 @@ impl Paint {
         // SAFETY: draws on the frame's live draw list.
         unsafe { dear_imgui_rs::sys::ImDrawList_AddTriangleFilled(self.0, v2(a), v2(b), v2(c), u32_colour(colour)) };
     }
+    /// Four corners, each with a colour of its own and the colours eased
+    /// between them. Two corners may be one.
+    pub(crate) fn shaded(&self, points: &[[f32; 2]; 4], inks: &[[f32; 4]; 4]) {
+        use dear_imgui_rs::sys;
+        // SAFETY: room for the six indices and four corners is asked for
+        // before they are written, on the frame's live draw list.
+        unsafe {
+            let white = sys::igGetFontTexUvWhitePixel();
+            sys::ImDrawList_PrimReserve(self.0, 6, 4);
+            let first = (*self.0)._VtxCurrentIdx;
+            for corner in [0, 1, 2, 0, 2, 3] {
+                sys::ImDrawList_PrimWriteIdx(self.0, (first + corner) as sys::ImDrawIdx);
+            }
+            for (point, ink) in points.iter().zip(inks) {
+                sys::ImDrawList_PrimWriteVtx(self.0, v2(*point), white, u32_colour(value_ink(*ink)));
+            }
+        }
+    }
     pub(crate) fn add_circle(&self, centre: [f32; 2], radius: f32, colour: [f32; 4]) -> PaintCircle<'_> {
         PaintCircle { on: self, centre, radius, colour, filled: true, thickness: 1.0 }
     }

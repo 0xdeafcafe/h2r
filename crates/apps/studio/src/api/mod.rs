@@ -100,6 +100,7 @@ mod menus;
 mod image_gen;
 mod asset_maker;
 pub(crate) mod assistant;
+mod spark;
 mod codex;
 mod new_asset;
 mod asset_flow;

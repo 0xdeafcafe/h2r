@@ -588,7 +588,11 @@ impl super::App {
                     if r.grows { ", a table grows" } else { "" }
                 ));
             }
-            Err(e) => self.error(format!("script not compiled: {}", e.line())),
+            Err(e) => {
+                self.error(format!("script not compiled: {}", e.line()));
+                #[cfg(feature = "native")]
+                self.spark_fault(spark_guide::lines::FAULT_SCRIPT, &e.line().to_string());
+            }
         }
         self.scripts.compile = Some(match result {
             Ok(r) => Outcome::Done(r),

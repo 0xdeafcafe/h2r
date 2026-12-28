@@ -77,6 +77,8 @@ pub(crate) mod piece;
 pub(crate) mod plot;
 pub(crate) mod section_view;
 
+#[cfg(feature = "native")]
+pub(crate) mod pointed;
 pub(crate) mod popup_anchor;
 pub(crate) mod prose;
 #[cfg(test)]
@@ -117,6 +119,8 @@ pub(crate) mod view_head;
 pub(crate) mod waveform;
 pub(crate) mod when;
 pub(crate) mod weight;
+#[cfg(feature = "native")]
+pub(crate) mod spark;
 pub(crate) mod words;
 pub(crate) mod works;
 

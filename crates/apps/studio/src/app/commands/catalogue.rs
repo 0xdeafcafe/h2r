@@ -728,6 +728,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("bring-all-to-front", M::Window, "Front", None, "Bring All to Front", "Every ick window in front", R::System(System::BringAllToFront)),
     // Help.
     def("guide", M::Help, "", Some(Icon::Help), "The guide", "The first steps, what can be made, and how each editor works", R::Page("guide")).key(K::Row("guide")),
+    def("ask-spark", M::Help, "", Some(Icon::Light), "Guilty Spark", "Say what you want to do, and he shows you where it is", R::Window(W::AskSpark)).key(K::Row("ask-spark")),
     def("cheat-sheet", M::Help, "", Some(Icon::Key), "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
 ];
 

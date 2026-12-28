@@ -192,6 +192,10 @@ impl Notices {
         self.front = front;
     }
 
+    pub fn is_front(&self) -> bool {
+        self.front
+    }
+
     /// Whether the jobs are to be looked at again at `now`.
     fn due(&mut self, now: Instant) -> bool {
         let due = self.looked.is_none_or(|at| now.saturating_duration_since(at) >= LOOK);

@@ -13070,6 +13070,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "spark-guide"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "spark-motion"
+version = "0.1.0"
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13738,6 +13749,8 @@ dependencies = [
  "skybox",
  "sound-clips",
  "sound-edit",
+ "spark-guide",
+ "spark-motion",
  "starter-map",
  "structure-import",
  "structure-pack",
