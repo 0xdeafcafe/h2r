@@ -87,7 +87,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     let search = (id.is_some() && matches!(view, View::Form | View::Bytes)).then(|| {
         let options = dock.cut(Edge::Right, Len::Is(size::TOOL));
         let width = if narrow { Len::Is(size::VALUE_ROW_INLINE) }
-            else { Len::Part { share: 0.2, least: size::COMBO_MIN, most: size::FORM_INLINE_MIN + size::STRIP } };
+            else { Len::Part { share: 0.25, least: size::COMBO_MIN, most: size::FORM_INLINE_MIN + size::STRIP } };
         (dock.cut(Edge::Right, width), options)
     });
     if let Some(id) = id {

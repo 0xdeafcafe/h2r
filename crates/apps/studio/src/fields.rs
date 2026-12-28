@@ -1141,7 +1141,7 @@ impl Cx<'_, '_> {
                 let current = le(&b, 0, *bytes as usize) as u32;
                 note = self.choice(r, current, values, width, default);
             }
-            Kind::Flags { bytes, bits } => self.flags(at, r, &b, *bytes, bits, width),
+            Kind::Flags { bytes, bits } => ui.group(|| self.flags(at, r, &b, *bytes, bits, width)),
             Kind::StringId => self.string_id(r, &b, width),
             // The id the row draws is the one `tag.reference` answers with.
             Kind::TagRef { groups } | Kind::Datum { groups } => {

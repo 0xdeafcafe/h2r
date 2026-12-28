@@ -272,6 +272,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32
                 let first = app.shown_tags().layout(id).and_then(|l| l.fields.iter().find(|f| f.section == *name)).map(|f| f.name.clone());
                 if let Some(first) = first {
                     go_to(app, id, &first, actions);
+                } else {
+                    form::to_top("tag-form");
                 }
             }
             CrumbKind::Block { path } => go_to(app, id, path, actions),
