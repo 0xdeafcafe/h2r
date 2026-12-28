@@ -74,9 +74,8 @@ impl Game for Halo1 {
     fn answer(&self, capability: Capability) -> Reply {
         match capability {
             Capability::UnitMovement => Reply::own(
-                "h1-sim's biped step runs no live biped: Halo 2's update after a named gap (docs/games/h1/physics.md, \"What's left\")",
-            )
-            .owed(),
+                "h1-sim moves a live biped from its h1mv record (docs/games/h1/physics.md, \"Biped step\")",
+            ),
             Capability::UnitAnimation => Reply::host("antr converted to jmad (h1-assets models/jmad.rs); Halo 2 plays it"),
             Capability::UnitDualWield => Reply::derive(
                 "converted graphs have no dual classes; under a dual-wield weapon set the build retargets the Weapons axis player's by node role (workspace sandbox_source dual_wield)",

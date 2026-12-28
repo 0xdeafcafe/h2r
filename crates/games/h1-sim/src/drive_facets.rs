@@ -157,7 +157,9 @@ pub fn make_entry(
         entry_tag(donor, read)?.ok_or_else(|| format!("donor {} has no movement entry", donor.key))?;
     let donor_entry = entry_of(&donor_key, &tag)?;
     let words = vehicle::Vehicle::read(&donor_entry.words).map_err(|e| format!("{donor_key}: {e}"))?;
-    if words.kind.word() != own.kind.word() {
+    if words.kind.word() != Halo1Maker.tuning(own.kind).word()
+        && !Halo1Maker.alternative(own.kind).is_some_and(|kind| words.kind.word() == kind.word())
+    {
         return Err(format!(
             "donor {} has type word {}, the vehicle {}",
             donor.key,
@@ -203,6 +205,11 @@ pub fn make_entry(
         body: Body::Tree(Tree { region, nodes, raws: Vec::new(), losses: Vec::new(), format: TagFormat::Halo1 }),
     };
 
+    mark(vehicle, key)?;
+    Ok(h1mv)
+}
+
+fn mark(vehicle: &mut LooseTag, key: TagKey) -> Result<(), String> {
     let Body::Tree(tree) = &mut vehicle.body else {
         return Err(format!("{}: an alias, not a vehicle", vehicle.key));
     };
@@ -215,7 +222,7 @@ pub fn make_entry(
     root.fields.retain(|(at, _)| *at as usize != entry::ID_AT);
     root.fields.push((entry::ID_AT as u32, Value::Ref(key)));
     root.fields.sort_by_key(|f| f.0);
-    Ok(h1mv)
+    Ok(())
 }
 
 /// [`vehicle_points`] as a `tags::facets` reader for Halo 1's model.
@@ -237,6 +244,38 @@ pub struct Halo1Maker;
 impl DriveMaker for Halo1Maker {
     fn model(&self) -> &'static str {
         MODEL
+    }
+
+    fn prepare_for_override(&self) -> bool { true }
+
+    fn tuning(&self, kind: DriveKind) -> DriveKind {
+        // The Xbox has 0x38e90 but no boat definition. Use the Ghost's
+        // surface drive, including its antigravity inputs, for this class.
+        if kind == DriveKind::Boat { DriveKind::Hover } else { kind }
+    }
+
+    fn alternative(&self, kind: DriveKind) -> Option<DriveKind> {
+        (kind == DriveKind::Plane).then_some(DriveKind::Flying)
+    }
+
+    fn ready(&self, unit: &LooseTag, read: &mut ReadTag<'_>) -> Result<bool, String> {
+        let Some((key, tag)) = entry_tag(unit, read)? else { return Ok(false) };
+        let entry = entry_of(&key, &tag)?;
+        let data = entry.read().map_err(|why| format!("{key}: {why}"))?;
+        if unit.key.group == FourCC(*b"bipd") {
+            return Ok(data.player.is_some() && crate::biped::Definition::of(&data).is_some());
+        }
+        let Some(vehicle) = data.vehicle else { return Err(format!("{key}: expected a vehicle")) };
+        Ok(vehicle.kind == vehicle::Type::Turret ||
+            (vehicle.kind != vehicle::Type::Boat && data.phys.is_some_and(|p| p.mass > 0.0 && !p.points.is_empty())))
+    }
+
+    fn share(&self, unit: &mut LooseTag, donor: &LooseTag, read: &mut ReadTag<'_>) -> Result<(), String> {
+        if unit.key.group != donor.key.group || !self.ready(donor, read)? {
+            return Err(format!("{} has no usable {} movement record", donor.key, unit.key.group));
+        }
+        let key = donor.tree().and_then(entry_key).ok_or_else(|| format!("{} has no movement mark", donor.key))?;
+        mark(unit, key)
     }
 
     fn make(

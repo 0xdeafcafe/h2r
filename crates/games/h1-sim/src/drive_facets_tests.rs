@@ -231,3 +231,29 @@ fn a_donor_of_another_type_or_with_no_entry_is_an_error() {
     let err = make_entry(&mut vehi, &own, &plain, &mut read).unwrap_err();
     assert!(err.contains("no movement entry"), "{err}");
 }
+
+#[test]
+fn plane_and_boat_tuning_and_a_missing_chassis_stay_on_the_registered_step() {
+    assert!(Halo1Maker.prepare_for_override());
+    for (kind, source) in [
+        (DriveKind::Plane, DriveKind::Plane),
+        (DriveKind::Plane, DriveKind::Flying),
+        (DriveKind::Boat, DriveKind::Hover),
+        (DriveKind::Tread, DriveKind::Tread),
+    ] {
+        let (donor, record) = converted("donor", source.word());
+        let (mut target, mut own) = buggy();
+        own.kind = kind;
+        own.bodies = true;
+        let mut read = reading(vec![record.clone()]);
+        assert!(!Halo1Maker.ready(&target, &mut read).unwrap());
+        let made = make_entry(&mut target, &own, &donor, &mut read).unwrap();
+        let mut made_read = reading(vec![made]);
+        assert!(Halo1Maker.ready(&target, &mut made_read).unwrap());
+        assert_eq!(vehicle_points(&target, &mut made_read).unwrap().unwrap().kind, source);
+        let (mut prop, _) = buggy();
+        Halo1Maker.share(&mut prop, &donor, &mut read).unwrap();
+        assert_eq!(entry_key(prop.tree().unwrap()).unwrap(), record.key);
+        assert!(Halo1Maker.ready(&prop, &mut read).unwrap());
+    }
+}
