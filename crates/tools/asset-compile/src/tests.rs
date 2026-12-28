@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use asset_flow::marks::{Side, Sits};
+use asset_flow::marks::Sits;
 use asset_flow::{Drive, Mark, Seat, Start};
 use map::Map;
 

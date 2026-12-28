@@ -24,7 +24,7 @@ fn blank(group: [u8; 4]) -> Block {
     let def = Defs::builtin()
         .group(FourCC(group))
         .expect("the fixture tag definition");
-    to_built(def, &default_record(def), &mut |_| None).expect("the fixture's defaults");
+    to_built(def, &default_record(def), &mut |_| None).expect("the fixture's defaults")
 }
 
 pub fn vehicle(drive: Drive) -> (TagSet, Shading, Asset, Brought) {
