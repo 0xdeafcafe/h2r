@@ -354,6 +354,7 @@ pub(crate) struct Content {
     tags: u64,
     tree_revision: u64,
     packages: (u64, u64),
+    within: Option<map::TagId>,
     field: Option<map::TagId>,
     unnamed: bool,
 }
@@ -370,13 +371,14 @@ impl Content {
             tags: app.shown_tags().rev(),
             tree_revision: app.graph.revision,
             packages: app.package_sets.command_revision(),
+            within,
             field: within.or_else(|| open_tag(app)),
             unnamed: app.tag_fields.unnamed,
         }
     }
 
     pub(crate) fn current(&self, app: &App) -> bool {
-        *self == Self::read(app, self.field)
+        *self == Self::read(app, self.within)
     }
 
     fn same_library(&self, before: &Self) -> bool {

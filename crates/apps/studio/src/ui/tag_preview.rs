@@ -192,6 +192,18 @@ impl Visual {
         self.current.as_ref().is_none_or(|(old, _)| old != &cache_key)
     }
 
+    /// Use the tag field's image cache and draft handling without reserving
+    /// any space while a bitmap is missing or still being read. Models use
+    /// the Library worker so the command field never waits for a GPU render.
+    pub(in crate::ui) fn hover_bitmap(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str) -> Option<Arc<Picture>> {
+        if key.group.0 != *b"bitm" { return None; }
+        self.prepare(app, key, gpu, pictures, slot, HOVER_SIZE, true);
+        match &self.current {
+            Some((_, Ok(Media::Image(picture)))) => Some(picture.clone()),
+            _ => None,
+        }
+    }
+
     /// Read the picture for `key` (rendered at `size` pixels) unless it is
     /// the one held. A render takes a moment: the frame it runs in stalls.
     fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2], lit: bool) {

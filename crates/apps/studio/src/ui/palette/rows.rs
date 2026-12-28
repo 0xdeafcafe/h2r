@@ -45,14 +45,13 @@ pub(super) fn split(path: &str) -> (&str, &str) {
     }
 }
 
-/// Where a tag is: its folder, after the level when that is not the one
-/// shown.
-fn place(map: &str, path: &str, shown: Option<&str>) -> String {
-    let folder = split(path).0;
-    if map.is_empty() || shown.is_some_and(|s| s.eq_ignore_ascii_case(map)) {
-        return folder.to_owned();
-    }
-    if folder.is_empty() { map.to_owned() } else { format!("{map} \u{b7} {folder}") }
+/// A level stem is a short location, even when the folder is deep.
+fn place(group: FourCC, map: &str, shown: Option<&str>) -> String {
+    let kind = kinds::extension(group).replace('_', " ");
+    let mut name = if map.is_empty() { shown.unwrap_or_default() } else { map }.replace('_', " ");
+    if name.is_empty() { return kind; }
+    if let Some(first) = name.get_mut(..1) { first.make_ascii_uppercase(); }
+    format!("{kind}, {name}")
 }
 
 /// What a row is among the results.
@@ -63,7 +62,7 @@ fn kind(row: &Value) -> Kind {
         "field" => Kind::Field,
         "command" | "panel" => Kind::Command,
         "setting" => Kind::Setting,
-        "help" => Kind::Help,
+        "help" | "guide" => Kind::Help,
         "recent" => Kind::Recent,
         "method" => Kind::Method,
         _ => Kind::File,
@@ -95,7 +94,7 @@ fn icon(row: &Value) -> Icon {
         "object" => Icon::Target,
         "panel" => Icon::Layers,
         "setting" => id.strip_prefix("menu:").and_then(native_menu::picture).unwrap_or(Icon::Settings),
-        "help" => Icon::Help,
+        "help" | "guide" => Icon::Help,
         "command" => id.strip_prefix("menu:").and_then(native_menu::picture).unwrap_or(Icon::Console),
         "method" => Icon::Terminal,
         _ => Icon::Crate,
@@ -115,7 +114,7 @@ fn off(detail: &str) -> (String, String) {
 pub(super) fn found(row: &Value, shown: Option<&str>) -> Found {
     let (kind, icon) = (kind(row), icon(row));
     let one_line = |s: &str| s.lines().next().unwrap_or("").to_owned();
-    if let Some((map, group, path)) = tag_parts(text(row, "id")) {
+    if let Some((map, group, _)) = tag_parts(text(row, "id")) {
         let here = shown_tag(row, shown).is_some();
         let sound = matches!(preview::peek_kind(group), PeekKind::Sound { .. });
         return Found {
@@ -125,35 +124,45 @@ pub(super) fn found(row: &Value, shown: Option<&str>) -> Found {
             used: true,
             copies: true,
             plays: (here && sound).then_some(false),
-            ..Found::new(kind, icon, kinds::file_name(text(row, "label"), group), place(map, path, shown))
+            ..Found::new(kind, icon, text(row, "label"), place(group, map, shown))
         };
     }
     let field = &row["field"];
     if field.is_object() {
-        let crumbs = field["crumbs"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        let words: Vec<&str> = crumbs.chain([text(row, "label")]).collect();
-        return Found {
-            facts: vec![text(field, "type").to_owned(), text(field, "path").to_owned()],
-            copies: true,
-            ..Found::new(kind, icon, words.join(" \u{203a} "), one_line(text(field, "value")))
-        };
+        let mut note = "field".to_owned();
+        if let Some(parent) = field["crumbs"].as_array().and_then(|c| c.last()).and_then(Value::as_str) {
+            note.push_str(&format!(", {parent}"));
+        }
+        let value = one_line(text(field, "value"));
+        if !value.is_empty() { note.push_str(&format!(" · {}", split(&value).1)); }
+        return Found { copies: true, ..Found::new(kind, icon, text(row, "label"), note) };
     }
-    let mut found = Found::new(kind, icon, one_line(text(row, "label")), one_line(text(row, "detail")));
-    found.keys = text(row, "shortcut").to_owned();
+    let what = text(row, "kind");
+    let detail = text(row, "detail");
+    let (place, why) = off(detail);
+    let note = match what {
+        "command" | "setting" if text(row, "id").starts_with("menu:") => {
+            let menu = place.split(" › ").next().unwrap_or("");
+            if menu.is_empty() { what.to_owned() } else { format!("{what}, {menu}") }
+        }
+        "object" if shown.is_some() => format!("object, {}", shown.unwrap_or_default()),
+        "method" => "API method".to_owned(),
+        "help" => "shortcut".to_owned(),
+        "recent" => "recent tab".to_owned(),
+        "guide" if !detail.is_empty() => format!("guide, {detail}"),
+        _ => what.to_owned(),
+    };
+    let mut found = Found::new(kind, icon, one_line(text(row, "label")), note);
+    if what == "command" { found.keys = text(row, "shortcut").to_owned(); }
     if row["enabled"] == false {
-        let (note, why) = off(text(row, "detail"));
-        (found.note, found.off) = (note, Some(why));
+        found.off = Some(if what == "panel" { place } else { why });
     }
-    match text(row, "kind") {
-        "panel" => found.verb = "Go to it",
-        "help" => found.verb = "Show every key",
-        _ => {}
-    }
-    let asks: Vec<&str> = fields(row).iter().map(|f| text(f, "name")).collect();
-    if !asks.is_empty() {
-        found.verb = "Fill in and run";
-        found.facts.push(format!("Asks for {}", asks.join(", ")));
-    }
+    found.verb = match what {
+        "panel" => "Go to it",
+        "help" => "Show every key",
+        _ if !fields(row).is_empty() => "Fill in and run",
+        _ => "",
+    };
     found
 }
 
@@ -177,10 +186,10 @@ mod tests {
     fn a_tag_of_another_level_says_which_and_stays_shut() {
         let row = json!({"id": "tag:lockout:weap:objects\\weapons\\rifle", "kind": "tag", "label": "rifle"});
         let here = found(&row, Some("Lockout"));
-        assert_eq!((here.words.as_str(), here.note.as_str()), ("rifle.weapon", "objects\\weapons"));
+        assert_eq!((here.words.as_str(), here.note.as_str()), ("rifle", "weapon, Lockout"));
         assert!(here.beside && here.inside && here.copies && here.plays.is_none());
         let there = found(&row, Some("zanzibar"));
-        assert_eq!(there.note, "lockout \u{b7} objects\\weapons");
+        assert_eq!(there.note, "weapon, Lockout");
         assert!(!there.beside && !there.inside && there.copies && !there.tree.is_empty());
         // One that names no level is the shown one's.
         let any = json!({"id": "tag::snd!:sound\\boom", "kind": "tag", "label": "boom"});
@@ -192,8 +201,7 @@ mod tests {
         let row = json!({"id": "field:0x1:parts[0].value", "kind": "field", "label": "Value", "detail": "",
             "field": {"tag": "weap: a\\b", "crumbs": ["Parts 0  kit"], "value": "7", "type": "Whole number", "path": "parts[0].value"}});
         let f = found(&row, None);
-        assert_eq!((f.kind, f.words.as_str(), f.note.as_str()), (Kind::Field, "Parts 0  kit \u{203a} Value", "7"));
-        assert_eq!(f.facts, ["Whole number", "parts[0].value"]);
+        assert_eq!((f.kind, f.words.as_str(), f.note.as_str()), (Kind::Field, "Value", "field, Parts 0  kit · 7"));
     }
 
     #[test]
@@ -202,11 +210,11 @@ mod tests {
             "detail": "File \u{203a} Save \u{b7} Nothing is unsaved", "enabled": false});
         let f = found(&row, None);
         assert_eq!((f.kind, f.icon, f.keys.as_str()), (Kind::Command, Icon::Save, "Cmd+S"));
-        assert_eq!((f.note.as_str(), f.off.as_deref()), ("File \u{203a} Save", Some("Nothing is unsaved")));
+        assert_eq!((f.note.as_str(), f.off.as_deref()), ("command, File", Some("Nothing is unsaved")));
         let row = json!({"id": "menu:snap-grid", "kind": "setting", "label": "Snap to grid",
             "detail": "Off \u{b7} View \u{203a} Snapping \u{b7} Open the ick window first", "enabled": false});
         let f = found(&row, None);
-        assert_eq!((f.kind, f.note.as_str(), f.off.as_deref()), (Kind::Setting, "View \u{203a} Snapping", Some("Open the ick window first")));
+        assert_eq!((f.kind, f.note.as_str(), f.off.as_deref()), (Kind::Setting, "setting, View", Some("Open the ick window first")));
     }
 
     #[test]
@@ -215,7 +223,6 @@ mod tests {
             "enabled": true, "fields": [{"name": "tab", "shape": "string", "required": false}]});
         let f = found(&row, None);
         assert_eq!((f.kind, f.verb), (Kind::Method, "Fill in and run"));
-        assert_eq!(f.facts, ["Asks for tab"]);
     }
 
     #[test]

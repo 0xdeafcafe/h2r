@@ -141,6 +141,13 @@ pub(super) fn within<T>(limit: [f32; 2], draw: impl FnOnce() -> T) -> T {
 /// An item of `size` at the cursor. `label` is its Dear ImGui label:
 /// `word###id`, or `##id` for one with no word. `tip` names it.
 pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touch {
+    let on = bare_touch(ui, label, size);
+    if on.id != 0 { tips::offer(ui, tip, on.min, on.max); }
+    on
+}
+
+/// For a row that already shows its complete explanation in the list.
+pub(super) fn bare_touch(ui: &Ui, label: &str, size: [f32; 2]) -> Touch {
     if let Some(out) = left_out(ui, size) {
         return out;
     }
@@ -160,7 +167,6 @@ pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touc
         max: ui.item_rect_max(),
         id,
     };
-    tips::offer(ui, tip, on.min, on.max);
     on
 }
 
