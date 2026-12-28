@@ -815,7 +815,7 @@ fn shader_edits_texture_softness() -> Result<()> {
     /// The preview is the game's own picture, not the one that stands in
     /// for it while that is made.
     fn drawn(w: &mut Walk<'_>) -> Result<()> {
-        const NOT_YET: [&str; 3] = ["Finding what has it", "A first look", "Reading it"];
+        const NOT_YET: [&str; 4] = ["Finding what has it", "A first look", "Reading it", "Reading the changes"];
         w.until("the game's own picture of the material", |w| {
             w.h.scene.find("###material-stage").is_ok() && !NOT_YET.iter().any(|words| crate::probe::says("", words))
         })
@@ -867,6 +867,73 @@ fn shader_edits_texture_softness() -> Result<()> {
                 MATERIAL,
                 "The frag grenade's metal material shows its bumps sharper, from the same texture.",
             )
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn shader_surface_edits_while_a_pulse_is_selected() -> Result<()> {
+    use shader_edit::graph::{Cover, Kind};
+
+    fn reveal(w: &mut Walk<'_>, target: &str) -> Result<()> {
+        let pane = w.h.scene.items.iter().find(|item| item.label.ends_with(target))
+            .context("missing material property")?.window.clone();
+        w.reveal(&pane, target)
+    }
+
+    walk("assets-shader-surface", |run| {
+        let mut w = open_level(run)?;
+        let mut id = 0;
+        w.step("select-the-pulse", |w| {
+            command(w, ">New material")?;
+            let Some(Doc::Material(graph)) = w.app.front_doc() else { return Err(anyhow!("no material tab opened")) };
+            id = graph;
+            w.click("###material-start-0")?;
+            let pulse = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().nodes.iter()
+                .find(|node| matches!(node.kind, Kind::Pulse { .. })).context("the glow strip has no pulse")?.id;
+            w.click(&format!("###material-node-{}", pulse.0))?;
+            reveal(w, "###material-covers-field")
+        });
+        let before = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("surface-cover", |w| {
+            w.click("###material-covers-field")?;
+            w.click("###material-covers-field-1")?;
+            let graph = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph();
+            let mut expected = before.clone();
+            expected.look.cover = Cover::CutOut;
+            ensure!(*graph == expected, "the cover edit changed something outside the surface");
+            Ok(())
+        });
+        let cut_out = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("surface-sides", |w| {
+            reveal(w, "###material-sides-field")?;
+            w.click("###material-sides-field")?;
+            let graph = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph();
+            let mut expected = cut_out.clone();
+            expected.look.two_sided = true;
+            ensure!(*graph == expected, "Draw both did not only change the surface's sides");
+            Ok(())
+        });
+        let saved = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("undo-redo-save", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(*w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph() == cut_out, "Undo did not put the sides back");
+            w.shortcut(Key::Z, true)?;
+            ensure!(*w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph() == saved, "Redo did not recover the surface");
+            w.shortcut(Key::S, false)
+        });
+        let path = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.path.clone().context("the material was not saved")?;
+        drop(w);
+        let mut w = open_level(run)?;
+        w.step("reopened", |w| {
+            // Headless cannot open the native file chooser.
+            let reply = w.h.api.call(&mut w.app, studio_proto::method::SHADER_GRAPH_OPEN, json!({"path": path}))
+                .map_err(|why| anyhow!("{}", why.message))?;
+            let id = reply["graph"].as_u64().context("the file did not reopen")?;
+            ensure!(*w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph() == saved, "reopen lost the surface edit");
+            Ok(())
         });
         Ok(())
     })
