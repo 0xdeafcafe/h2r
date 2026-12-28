@@ -449,6 +449,31 @@ fn a_foot_that_slides_is_found_at_its_furthest() {
     assert!((left.by - 0.3).abs() < 1e-3, "{}", left.by);
 }
 
+#[test]
+fn a_body_with_no_leg_to_follow_has_no_feet_that_slide() {
+    let (mut nodes, rest) = body();
+    let on = Body {
+        rest: &rest,
+        overlay: false,
+    };
+    assert!(!feet_not_followed(&clip(31)));
+    // An Elite's calf has another bone under it, and the foot under that.
+    for n in [2, 5] {
+        nodes[n].name = Some("horselink".into());
+    }
+    let doc = AnimDoc::new("walk".into(), 31, nodes.clone()).unwrap();
+    assert!(slides(&doc, &on, [0.2, 0.0, 0.0]).unwrap().is_empty());
+    assert!(feet_not_followed(&doc));
+    assert!(contacts(&doc, &on, [0.0; 3]).is_err(), "nothing to hold still");
+    // A vehicle has none at all, and nothing is said of them.
+    for n in &mut nodes {
+        n.name = Some("wheel".into());
+    }
+    let doc = AnimDoc::new("roll".into(), 31, nodes).unwrap();
+    assert!(slides(&doc, &on, [0.0; 3]).unwrap().is_empty());
+    assert!(!feet_not_followed(&doc));
+}
+
 fn wave() -> AnimDoc {
     let mut doc = AnimDoc::new("wave".into(), 11, body().0).unwrap();
     for (f, d) in [(0, 10.0), (10, 50.0)] {

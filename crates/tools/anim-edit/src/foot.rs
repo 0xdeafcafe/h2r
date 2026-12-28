@@ -112,12 +112,23 @@ pub struct Slide {
     pub by: f32,
 }
 
+/// Whether the body has feet and none of them is under a calf and a thigh,
+/// as an Elite's is under a third bone: nothing says when one slides.
+pub fn feet_not_followed(doc: &AnimDoc) -> bool {
+    let named = |n: &Node| n.name.as_deref().is_some_and(|n| n.to_ascii_lowercase().contains("foot"));
+    legs(doc).is_empty() && doc.nodes().iter().any(named)
+}
+
 /// A foot down may move this much of the leg's length before it shows.
 const SLIDES: f32 = 0.06;
 
 /// The feet that slide while they are on the ground: one for each time a
-/// foot is down, at its furthest.
+/// foot is down, at its furthest. None for a body with no such leg: a
+/// vehicle, or one whose feet [`feet_not_followed`] says can't be judged.
 pub fn slides(doc: &AnimDoc, body: &Body, travel: [f32; 3]) -> Result<Vec<Slide>, String> {
+    if legs(doc).is_empty() {
+        return Ok(Vec::new());
+    }
     let mut out = Vec::new();
     for leg in walked(doc, body, travel)? {
         for c in down(&leg) {
