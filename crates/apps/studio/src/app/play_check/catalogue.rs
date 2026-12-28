@@ -50,7 +50,7 @@ impl App {
             return;
         }
 
-        let disc = self.play_disc();
+        let disc = self.play_check.fixture.is_none().then(|| self.play_disc()).flatten();
         if self.play_check.catalogue.disc != disc {
             let cat = &mut self.play_check.catalogue;
             cat.disc_levels.clear();
@@ -119,7 +119,7 @@ impl App {
                 entries.entry(key.clone()).or_insert_with(|| Entry {
                     title: self.play_check_level_title(level),
                     level: level.clone(),
-                    source: "Source unavailable",
+                    source: if self.play_check.fixture.is_some() { "Stand-in levels" } else { "Source unavailable" },
                 });
                 saved.insert(key, report);
             }

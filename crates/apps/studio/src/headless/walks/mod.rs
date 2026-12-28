@@ -15,6 +15,7 @@ mod assets;
 mod geometry;
 mod gameplay;
 mod landscape;
+mod level_checks;
 mod mocap;
 mod motion;
 mod picture;

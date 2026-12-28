@@ -1841,6 +1841,7 @@ impl Api {
                 tour_state::geometry::METHOD,
                 tour_state::console::METHOD,
                 tour_state::playlists::METHOD,
+                tour_state::play_checks::METHOD,
                 problems::TOUR_START,
                 sandbox_design::TOUR_HUD_COMPARE,
             ]);
@@ -1926,6 +1927,9 @@ impl Api {
         }
         if method == tour_state::console::METHOD.name && self.isolated_serve() {
             return tour_state::console::set(app, &P(&params));
+        }
+        if method == tour_state::play_checks::METHOD.name && self.isolated_serve() {
+            return tour_state::play_checks::set(app, &P(&params));
         }
         if method == tour_state::playlists::METHOD.name && self.isolated_serve() {
             return tour_state::playlists::set(self, app, &P(&params));

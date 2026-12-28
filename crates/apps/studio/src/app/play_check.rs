@@ -15,6 +15,7 @@ use crate::play::launch;
 use crate::play::pair::{GameStart, Request};
 
 mod catalogue;
+mod fixture;
 mod known;
 mod page;
 pub(crate) use page::View;
@@ -55,6 +56,7 @@ impl Runner {
 
 #[derive(Default)]
 pub(crate) struct PlayCheck {
+    fixture: Option<fixture::Fixture>,
     catalogue: catalogue::Catalogue,
     known: known::Known,
     pub(crate) page: page::PageState,
@@ -105,7 +107,8 @@ impl PlayCheck {
     }
 
     pub(crate) fn running(&self) -> bool {
-        self.runner.is_some()
+        self.runner.is_some() || self.fixture.is_some()
+            && self.report.as_ref().is_some_and(|report| report.state == RunState::Running)
     }
 
     pub(crate) fn stopping(&self) -> bool {
@@ -167,6 +170,7 @@ impl PlayCheck {
     }
 
     fn poll(&mut self) -> bool {
+        if self.fixture.is_some() { return false; }
         let now = Instant::now();
         if self.next_read.is_some_and(|next| now < next) {
             return false;
@@ -197,6 +201,13 @@ impl PlayCheck {
     }
 
     pub(crate) fn stop(&mut self) -> Result<(), String> {
+        if self.fixture.is_some() && self.running()
+            && let Some(report) = &mut self.report
+        {
+            report.state = RunState::Stopped;
+            report.current_level = None;
+            return Ok(());
+        }
         let run = self.runner.as_mut().ok_or("There is no play check to stop.")?;
         if run.stopping {
             return Ok(());
@@ -264,6 +275,10 @@ impl App {
         if self.play_check.running() {
             return Err("A play check is already running.".into());
         }
+        if let Some(fixture) = &self.play_check.fixture {
+            self.play_check.report = Some(fixture.start(&spec)?);
+            return Ok(());
+        }
         let h2 = self.rebuild.run_instead(super::rebuild::Part::Game)
             .filter(|path| path.is_file()).map(Path::to_owned)
             .or_else(|| launch::find_h2(None))
@@ -300,6 +315,7 @@ impl App {
     }
 
     pub(crate) fn play_check_source_is_here(&self, game: Game, name: &str) -> bool {
+        if self.play_check.fixture.is_some() { return false; }
         if game == Game::Halo2 {
             self.maps().iter().any(|stem| stem.eq_ignore_ascii_case(name))
                 || self.play_check.entries().iter().any(|entry| {
@@ -324,7 +340,7 @@ impl App {
     pub(crate) fn play_check_run_off(&self) -> Option<&'static str> {
         if self.play_check.running() {
             Some("A play check is already running")
-        } else if self.play_disc().is_none() {
+        } else if self.play_check.fixture.is_none() && self.play_disc().is_none() {
             Some("Open the Halo 2 disc to run a play check")
         } else {
             None
@@ -354,6 +370,7 @@ impl App {
         play: bool,
     ) -> Result<(), String> {
         self.poll_play_check_report();
+        if self.play_check.fixture.is_some() { return Err("The stand-in report cannot start or open a real level.".into()); }
         self.play_check.has_fault(game, name, id)?;
         self.play_check_frame(game, name, Some(id), play, false)
     }
