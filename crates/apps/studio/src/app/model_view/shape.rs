@@ -59,6 +59,7 @@ pub(super) fn laid(near: usize, mesh: &Mesh) -> SectionEdit {
         uvs: e.corners.iter().map(|c| c.uv).collect(),
         normals: e.corners.iter().map(|c| c.normal).collect(),
         skins: vec![Some(([0; 4], [255, 0, 0, 0])); e.positions.len()],
+        node_map: None,
         positions: e.positions,
         // Its parts are its own, not the near one's.
         groups: vec![u16::MAX; e.triangles.len()],

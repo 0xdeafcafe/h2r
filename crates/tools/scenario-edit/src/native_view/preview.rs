@@ -326,6 +326,9 @@ pub struct SectionEdit {
     pub uvs: Vec<[f32; 2]>,
     pub normals: Vec<[f32; 3]>,
     pub skins: Vec<Option<([u8; 4], [u8; 4])>>,
+    /// The model's bones `skins` names by place, when an edit of the
+    /// weights changed them. `None` is the section's own.
+    pub node_map: Option<Vec<u8>>,
     pub triangles: Vec<[u32; 3]>,
     pub groups: Vec<u16>,
     pub materials: Vec<u16>,
@@ -383,7 +386,6 @@ fn edited_parts(source: &[Part], edit: &SectionEdit) -> Result<(Vec<u16>, Vec<Pa
 /// does not have stays absent.
 fn edited_section(original: &Section, edit: &SectionEdit) -> Result<Section, String> {
     let (indices, parts) = edited_parts(&original.geometry.parts, edit)?;
-    let n = edit.positions.len();
     let mut out = original.clone();
     out.geometry.indices = indices;
     out.geometry.parts = parts;
@@ -395,14 +397,24 @@ fn edited_section(original: &Section, edit: &SectionEdit) -> Result<Section, Str
     v.binormals.clear();
     v.tangents.clear();
     v.lightmap_texcoords.clear();
-    if !had.node_indices.is_empty() {
-        let skin = |i: usize| edit.skins.get(i).copied().flatten();
-        v.node_indices = (0..n).map(|i| skin(i).map_or([0; 4], |s| s.0)).collect();
-        v.node_weights = (0..n)
-            .map(|i| skin(i).map_or([1.0, 0.0, 0.0, 0.0], |s| s.1.map(|w| f32::from(w) / 255.0)))
-            .collect();
+    if let Some((nodes, weights)) = edited_skins(!had.node_indices.is_empty(), edit) {
+        (v.node_indices, v.node_weights) = (nodes, weights);
+    }
+    if let Some(map) = &edit.node_map {
+        out.node_map.clone_from(map);
     }
     Ok(out)
+}
+
+/// The bones and weights of `edit`'s vertices. `None` for a section that
+/// follows one bone whole (`weighed` is false) and was given no weights.
+fn edited_skins(weighed: bool, edit: &SectionEdit) -> Option<(Vec<[u8; 4]>, Vec<[f32; 4]>)> {
+    let skin = |i: usize| edit.skins.get(i).copied().flatten();
+    (weighed || edit.node_map.is_some()).then(|| {
+        (0..edit.positions.len())
+            .map(|i| skin(i).map_or(([0; 4], [1.0, 0.0, 0.0, 0.0]), |(nodes, w)| (nodes, w.map(|w| f32::from(w) / 255.0))))
+            .unzip()
+    })
 }
 
 /// A render model read once so its permutations can be swapped live
@@ -2561,6 +2573,21 @@ mod tests {
         // A new group (9) takes the first drawn part's kind.
         assert_eq!(seen, [(2, 1, 0, 3), (0, 0, 3, 3), (2, 7, 6, 3), (2, 1, 9, 3)]);
         assert!(parts.iter().all(|p| p.is_triangle_list() && p.subpart_count == 0));
+    }
+
+    /// Weights painted on a section that followed one bone whole are drawn,
+    /// and one nobody weighed still follows its bone.
+    #[test]
+    fn painted_weights_show_on_a_section_that_had_none() {
+        let mut edit = SectionEdit { positions: vec![[0.0; 3]; 2], ..SectionEdit::default() };
+        assert_eq!(edited_skins(false, &edit), None);
+        assert_eq!(edited_skins(true, &edit).expect("weighed").0, [[0; 4]; 2]);
+        edit.skins = vec![Some(([0, 1, 0, 0], [51, 204, 0, 0])), None];
+        assert_eq!(edited_skins(false, &edit), None, "a copy laid over it at rest");
+        edit.node_map = Some(vec![7, 9]);
+        let (nodes, weights) = edited_skins(false, &edit).expect("weighed now");
+        assert_eq!(nodes, [[0, 1, 0, 0], [0; 4]]);
+        assert_eq!(weights, [[0.2, 0.8, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]]);
     }
 
     #[test]

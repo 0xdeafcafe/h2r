@@ -149,6 +149,12 @@ impl GeometrySession {
         }))
     }
 
+    /// The model bones `t`'s weights name by place, once an edit of them
+    /// chose its own. `None` while they are the file's.
+    pub fn edited_bones(&self, t: Target) -> Option<&[u8]> {
+        self.state.bones.iter().find(|b| b.0 == t).map(|b| b.1.as_slice())
+    }
+
     /// Why the save could not hold `mesh`'s weights, if it could not.
     pub(super) fn check_bones(&self, t: Target, mesh: &Mesh) -> Result<(), Error> {
         self.check_bones_of(t, mesh, &*self.section_bones(t)?)

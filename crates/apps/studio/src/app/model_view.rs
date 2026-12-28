@@ -48,7 +48,6 @@ use super::anim::{GraphKey, Transport};
 use super::art_reads::is_reading;
 use super::model_damage::hit::{Blow, Hurt};
 use super::model_damage::plan::{Plan, State};
-use super::modeling::section_edit;
 use super::tag_doc::{BlockOp, TagAction, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
@@ -1183,7 +1182,7 @@ impl App {
             return built.piece.clone();
         }
         let near = far.map(|(near, _)| near);
-        let mut edits: Vec<_> = meshes.iter().filter(|(i, _)| near != Some(*i)).filter_map(|(i, m)| section_edit(*i, m)).collect();
+        let mut edits = self.section_edits(source.target.mode, meshes.iter().filter(|(i, _)| near != Some(*i)));
         let unsaved = !edits.is_empty();
         if let Some((near, mesh)) = far.and_then(|(near, far)| Some((near, &meshes.iter().find(|(i, _)| *i == far)?.1))) {
             edits.push(shape::laid(near, mesh));

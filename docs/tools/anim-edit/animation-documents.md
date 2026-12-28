@@ -337,7 +337,8 @@ loose piece with no bone behind it goes by the nearest.
 one bone. The vertex's other bones give and take in their own shares, so
 they still add to one. Where there is no other, the bone's parent takes it.
 A stroke stays on the surface joined to the point under it, so it does not
-reach the next finger.
+reach the next finger. The Model view poses the unsaved weights, with any
+bone the stroke brings to the section (`App::section_edits`).
 
 A vertex names a bone by its place in the section's node map, and its row
 has room for one, two, three or four. An edit that fits both is written in
