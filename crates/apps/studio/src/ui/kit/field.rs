@@ -253,13 +253,18 @@ impl Boxed<'_> {
 /// The text of a [`Boxed`], `width` wide. Whether Return stored it: the
 /// page reads the item for every other way out.
 pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32) -> bool {
+    typed_at_end(ui, id, value, hint, width, &mut false)
+}
+
+/// The boxed text field, with a pending request to move the caret to the end.
+pub(super) fn typed_at_end(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32, end: &mut bool) -> bool {
     let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
     let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(if disabled { t::DISABLED } else { t::TEXT }));
     let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if disabled { t::DISABLED } else { t::DIM }));
     let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
     ui.set_next_item_width(width);
-    ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true)
-        .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build()
+    ui.input_text(id, value).auto_select_all(!*end).hint(hint).enter_returns_true(true)
+        .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build()
 }
 
 fn frame_pad(ui: &Ui, height: f32) -> f32 {

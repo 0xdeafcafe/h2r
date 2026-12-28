@@ -105,13 +105,10 @@ impl<T> Draft<T> {
     ) -> Option<Option<String>> {
         let width = field.width();
         let field = if self.all { field.select_all() } else { field };
-        let mut end = std::mem::take(&mut self.end);
-        let done = self.edit(ui, width, keeps_on_leave, |w, text| {
-            field.with_width(w).show_at_end(ui, text, &mut end);
+        self.edit(ui, width, keeps_on_leave, |w, text, end| {
+            field.with_width(w).show_at_end(ui, text, end);
             false
-        }, check);
-        self.end |= end;
-        done
+        }, check)
     }
 
     /// Keep a Properties row's boxed field, including its type-to-replace
@@ -124,8 +121,8 @@ impl<T> Draft<T> {
         hint: &str,
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
-        self.edit(ui, box_.width, true, |w, text| {
-            Boxed { width: w, ..box_ }.show(ui, |w| field::typed(ui, id, text, hint, w))
+        self.edit(ui, box_.width, true, |w, text, end| {
+            Boxed { width: w, ..box_ }.show(ui, |w| field::typed_at_end(ui, id, text, hint, w, end))
         }, check)
     }
 
@@ -134,7 +131,7 @@ impl<T> Draft<T> {
         ui: &Ui,
         width: f32,
         keeps_on_leave: bool,
-        field: impl FnOnce(f32, &mut String) -> bool,
+        field: impl FnOnce(f32, &mut String, &mut bool) -> bool,
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
         if std::mem::take(&mut self.focus) {
@@ -145,7 +142,7 @@ impl<T> Draft<T> {
             (ui.calc_text_size(why)[0] + space::WORD).min(width * 0.6)
         });
         let before = self.problem.as_ref().map(|_| self.typed.clone());
-        let entered = field(width - gap, &mut self.typed);
+        let entered = field(width - gap, &mut self.typed, &mut self.end);
         let done = finish(ui, keeps_on_leave).or(entered.then_some(true));
         let left = ui.is_item_deactivated();
         if before.is_some_and(|text| text != self.typed) && done != Some(false) {
@@ -236,7 +233,7 @@ mod tests {
         assert_eq!(draft.answer(|name| unique(name, ["taken"])), None);
         assert_eq!(draft.typed, "Taken ");
         assert_eq!(draft.problem.as_deref(), Some("That name is already taken"));
-        assert!(draft.focus);
+        assert!(draft.focus && draft.end && !draft.all);
         draft.typed = "  ".into();
         assert_eq!(draft.answer(|_| Ok(())), None);
         assert_eq!(draft.problem.as_deref(), Some("Enter a name"));
