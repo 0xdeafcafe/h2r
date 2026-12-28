@@ -149,7 +149,7 @@ fn pick_from_pieces_like_it() -> Result<()> {
                 ensure!(scenery(&w.app) == first + n + 1, "press {n} laid no scenery");
                 let next = w.app.world.piece.clone().context("nothing is in hand")?;
                 ensure!(pool.contains(&next), "{next} is not like {asset}");
-                ensure!(w.app.piece_picked() == Some(asset.as_str()), "the piece picked was lost");
+                ensure!(w.app.asset_picked() == Some(asset.as_str()), "the piece picked was lost");
             }
             w.shortcut(Key::Z, false)?;
             ensure!(scenery(&w.app) == first + 1, "Undo took more than one piece");

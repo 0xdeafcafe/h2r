@@ -44,7 +44,7 @@ const DASH: f32 = 5.0;
 /// The pieces a dashed bone is made of.
 const DASHES: usize = 64;
 /// How far a kept part's corner runs along its two edges.
-const CORNER: f32 = 16.0;
+const KEPT_CORNER: f32 = 16.0;
 /// A health tag, and the bar in it.
 const TAG_H: f32 = 20.0;
 const TAG_BAR: [f32; 2] = [40.0, 4.0];
@@ -374,7 +374,7 @@ impl Over {
         let ink = theme::ink(if near { t::STAGE_LINK } else { t::ACCENT });
         dl.add_rect(a, b, ink).thickness(EDGE).build();
         // Each corner is an angle that runs along the two edges it is on.
-        let long = CORNER.min((b[0] - a[0]) * 0.3).min((b[1] - a[1]) * 0.3);
+        let long = KEPT_CORNER.min((b[0] - a[0]) * 0.3).min((b[1] - a[1]) * 0.3);
         let turns = [(a, [1.0, 1.0]), ([b[0], a[1]], [-1.0, 1.0]), (b, [-1.0, -1.0]), ([a[0], b[1]], [1.0, -1.0])];
         for (n, ([x, y], [dx, dy])) in turns.into_iter().enumerate() {
             let ink = theme::ink(if hot == Some(n) { t::STAGE_LINK } else { t::ACCENT });

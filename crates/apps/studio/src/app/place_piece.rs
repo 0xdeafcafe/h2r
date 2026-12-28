@@ -44,7 +44,7 @@ impl App {
 
     /// The piece a person picked: the one in hand, or the one it was given
     /// after.
-    pub(crate) fn piece_picked(&self) -> Option<&str> {
+    pub(crate) fn asset_picked(&self) -> Option<&str> {
         let hand = self.world.piece.as_deref()?;
         let given = self.world.given.as_ref().filter(|(_, given)| given == hand);
         Some(given.map_or(hand, |(picked, _)| picked))
@@ -53,7 +53,7 @@ impl App {
     /// What the next piece can be: the one picked, and with
     /// [`PickFrom::Alike`] those like it this level takes.
     pub(crate) fn pick_pool(&self, from: PickFrom) -> Vec<String> {
-        let Some(picked) = self.piece_picked() else { return Vec::new() };
+        let Some(picked) = self.asset_picked() else { return Vec::new() };
         let mut pool = vec![picked.to_owned()];
         if from == PickFrom::Alike
             && let Some(catalogue) = self.palettes.held()
@@ -66,7 +66,7 @@ impl App {
 
     /// Why the piece in hand is the only one there is to pick from.
     pub(crate) fn pick_alike_off(&self) -> Option<&'static str> {
-        let picked = self.piece_picked()?;
+        let picked = self.asset_picked()?;
         if piece_block(picked).is_some() {
             return Some("A new entry has none like it");
         }
@@ -80,7 +80,7 @@ impl App {
     /// comes back to hand when it is the only one.
     pub(crate) fn pick_from(&mut self, from: PickFrom) {
         if from == PickFrom::One {
-            self.world.piece = self.piece_picked().map(str::to_owned);
+            self.world.piece = self.asset_picked().map(str::to_owned);
             self.world.given = None;
         }
         self.world.pick_from = from;
@@ -263,9 +263,9 @@ mod tests {
         app.world.pick_from = PickFrom::Alike;
         app.world.given = Some((picked.clone(), "tag:weap:like".into()));
         app.world.piece = Some("tag:weap:like".into());
-        assert_eq!(app.piece_picked(), Some(picked.as_str()), "what is like it is still asked of the one picked");
+        assert_eq!(app.asset_picked(), Some(picked.as_str()), "what is like it is still asked of the one picked");
         app.world.piece = Some("tag:weap:another".into());
-        assert_eq!(app.piece_picked(), Some("tag:weap:another"), "another that is picked takes its place");
+        assert_eq!(app.asset_picked(), Some("tag:weap:another"), "another that is picked takes its place");
         app.world.piece = Some("tag:weap:like".into());
         app.pick_from(PickFrom::One);
         assert_eq!((app.world.piece, app.world.given), (Some(picked), None), "This piece only is the one picked");
