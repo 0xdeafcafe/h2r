@@ -49,7 +49,8 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 pub(super) use dials::Dials;
 
@@ -222,23 +223,10 @@ impl Sky {
             form::band(ui, id, words, note, open);
             return *open;
         }
-        let mut more = false;
         let mut settings = self.open[Part::Settings as usize];
-        let open = &mut self.open[part as usize];
-        form::band_with(ui, id, words, note, open, 2.0 * size::TOOL, || {
-            bar::action_group_spaced(ui, 0.0, |row| {
-                let presets = Tool::new("#sky-more-presets", Icon::Down, "More skies", "Shows the rest of the sky presets");
-                more = row.item(size::TOOL, |ui| presets.switch(self.skies.more_open).show(ui));
-                let button = Tool::new("#sky-settings", Icon::Settings, "More sky settings", "Shows keyframes, layers and sky details below");
-                if row.item(size::TOOL, |ui| button.switch(settings).show(ui)) {
-                    settings = !settings;
-                }
-            });
-        });
-        if more {
-            self.skies.more_open = !*open || !self.skies.more_open;
-            *open = true;
-        }
+        let more = Tool::new("#sky-more-presets", Icon::Down, "More skies", "Shows the rest of the sky presets");
+        let details = Tool::new("#sky-settings", Icon::Settings, "More sky settings", "Shows keyframes, layers and sky details below");
+        super::swatch::preset_band(ui, id, words, note, &mut self.open[part as usize], (Some(more), &mut self.skies.more_open), (details, &mut settings));
         self.open[Part::Settings as usize] = settings;
         self.open[part as usize]
     }
@@ -586,10 +574,9 @@ impl Sky {
         };
         heights.extend(heights.first().copied());
         let tip = Tip::new("Day", "How high the sun is at each hour. Drag to set the hour").key(Bound::Own("Left Right"));
-        let mut to = None;
-        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
-            to = DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: &keys, off }.show(ui);
-        });
+        let to = layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |graph| {
+            graph.put(|width| DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: &keys, off }.show(ui))
+        }));
         if let Some(to) = to {
             let done = env::set_hour(cx.app, to).map(drop);
             self.told(done);
@@ -943,7 +930,7 @@ impl Hand for Sky {
             return;
         }
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##sky-pane", room, || self.draw(cx));
+        land::inspector(ui, "##sky-pane", room, || self.draw(cx));
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {

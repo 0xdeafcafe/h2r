@@ -4,8 +4,8 @@ use sky_edit::{Kind, Sky, angles, way};
 
 use super::titled;
 use crate::app::map_pack::Picture;
-use crate::ui::kit::card::{Card, SMALL_PICTURE, picture::preview};
-use crate::ui::kit::{pane, tile};
+use crate::ui::kit::card::Card;
+use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::swatch;
@@ -81,13 +81,7 @@ impl Skies {
                 tile::Thumb::new(id, words, tip)
             }).collect();
             let selected = indices.iter().position(|&i| now == Some(&self.all[i].1));
-            let ui = cx.ui;
-            let mut hit = None;
-            pane::inset(ui, ui.content_region_avail()[0], |_| {
-                hit = tile::thumbnail_grid(ui, &tiles, selected, [88.0, 44.0], |dl, i, a, b| {
-                    preview(ui, dl, a, b, shown[i].2.map(|id| (id, SMALL_PICTURE.map(|n| n as u32))), Icon::Sky);
-                });
-            });
+            let hit = swatch::presets(cx.ui, &tiles, selected, tile::LAYER, Icon::Sky, |i| shown[i].2);
             return hit.map(|n| self.all[indices[n]].0);
         }
         let cards: Vec<Card<'_>> = shown
