@@ -558,6 +558,8 @@ pub struct ViewportView {
     world_marks: world_marks::State,
     /// The frame a level's picture is taken in, while one is up.
     pub(crate) framing: Option<framing::Framing>,
+    /// The clean picture being framed, before editor marks, and the part on screen.
+    pub(crate) crop_source: Option<(dear_imgui_rs::TextureId, [u32; 2], [u32; 2])>,
     /// A screen has the picture alone: no mark and no tool of the World is over
     /// it, and the pointer is the screen's.
     pub(crate) bare: bool,
@@ -635,6 +637,7 @@ impl ViewportView {
             listed: [None; 2],
             world_marks: Default::default(),
             framing: None,
+            crop_source: None,
             bare: false,
             bare_by: None,
         }

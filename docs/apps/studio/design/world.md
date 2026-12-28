@@ -229,7 +229,8 @@ to. Those of its cinematics are a count, and a press on it opens Cinematics.
 
 | To | Do |
 |---|---|
-| Pick one | A press on its row, or on it in the picture |
+| Pick one | Press its row in Level → Cameras or in the Camera pane, or pick it in the picture. All three share the selection |
+| Try a lens | Change **Lens** in the Camera pane. Only the view changes. The value also appears in Perspective |
 | Move it in 3D | Its arrows, or its ring with **Turn** in the options bar |
 | Fly it | **Look through it**, or a double click on its row. The view is the camera then: what moves the one moves the other |
 | Place it | **Put it where I look from**, or its numbers in the pane |

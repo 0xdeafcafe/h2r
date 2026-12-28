@@ -182,6 +182,7 @@ enum Did {
     Take(WorldTool),
     /// Mist in one place by its id, or the one over the whole level.
     Mist(Option<String>),
+    Camera(usize, bool),
     Path(Option<String>, bool),
     RemovePath(String, bool),
     Squad(usize),
@@ -201,6 +202,7 @@ pub(in crate::ui) struct Level {
     anchor: Option<Entry>,
     cursor: Option<Entry>,
     sweep: Option<Drag<Vec<Entry>>>,
+    seen_camera: Option<usize>,
     seen_volume: Option<usize>,
     naming: Option<Draft<Named>>,
     named_world: u64,
@@ -217,9 +219,10 @@ impl Default for Level {
     fn default() -> Self {
         let mut open: BTreeSet<String> = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
         open.insert("path-placed".into());
+        open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
-            sweep: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
+            sweep: None, seen_camera: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
 }
 
@@ -761,6 +764,38 @@ impl Tree<'_> {
         }
     }
 
+    fn cameras(&mut self, app: &App, cameras: &crate::app::world_cameras::LevelCameras) {
+        if cameras.own.is_empty() {
+            return;
+        }
+        let rows: Vec<_> = cameras.own.iter().filter(|c| {
+            !self.finding() || outliner::matches(self.find, "Cameras", &c.name, c.index)
+        }).collect();
+        let group = Group {
+            key: "level-cameras", icon: Icon::Camera, words: "Cameras",
+            does: cameras.unsure.unwrap_or("The level's cameras. Shot cameras are in Cinematics"),
+            count: cameras.own.len(), found: rows.len(), none: "none", held: 0, shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        for camera in rows {
+            let id = format!("level-camera-{}", camera.index);
+            let picked = app.world_tool() == WorldTool::Camera && app.cinematics.point == Some(camera.index);
+            let note = if camera.opens { "Opens here" } else if picked && app.world.through { "In view" } else { "" };
+            let hit = Row::new(&id, &camera.name).tree(2, None).note(note)
+                .icon(Icon::Camera).selected(picked, self.focused)
+                .does("Picks the camera. Double-click to look through it").show(self.ui);
+            self.land(&id);
+            if hit.clicked || hit.opened {
+                self.did.push(Did::Camera(camera.index, hit.opened || picked && app.world.through));
+            }
+            if let Some(_menu) = menu::context(self.ui, &id, &hit.at)
+                && MenuRow::new("level-look-through", "Look through it").does("Flies this camera with the view").show(self.ui)
+            {
+                self.did.push(Did::Camera(camera.index, true));
+            }
+        }
+    }
+
     fn paths(&mut self, app: &App) {
         let t = &app.path_tool;
         let draft = t.unplaced();
@@ -1053,6 +1088,14 @@ impl Level {
             self.seen_structure = structure;
             self.to = structure.map(|id| format!("structure-{id}")).or(self.to.take());
         }
+        let camera = app.cinematics.point.filter(|_| app.world_tool() == WorldTool::Camera);
+        if camera != self.seen_camera {
+            self.seen_camera = camera;
+            if let Some(index) = camera {
+                self.open.insert("level-cameras".into());
+                self.to = Some(format!("level-camera-{index}"));
+            }
+        }
         let volume = app.session.selected_volume();
         if volume != self.seen_volume {
             self.seen_volume = volume;
@@ -1171,6 +1214,7 @@ impl Level {
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
         cx.app.desk_mut().paths_follow();
+        let cameras = cx.app.level_cameras();
         let event_areas = if (self.open.contains("volumes") || !find.is_empty())
             && cx.app.rules.opened
             && cx.app.session.volumes().is_some_and(|volumes| !volumes.triggers.is_empty())
@@ -1222,6 +1266,9 @@ impl Level {
         tree.structures(app, cx.actions);
         #[cfg(feature = "native")]
         tree.textures(app);
+        if app.world_tool() == WorldTool::Camera {
+            tree.cameras(app, &cameras);
+        }
         if app.path_tool.on {
             tree.paths(app);
         }
@@ -1231,6 +1278,9 @@ impl Level {
         }
         if !app.path_tool.on {
             tree.paths(app);
+        }
+        if app.world_tool() != WorldTool::Camera {
+            tree.cameras(app, &cameras);
         }
         tree.volumes(app, cx.actions, &event_areas);
         tree.squads(app);
@@ -1399,6 +1449,11 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Mist(id) => {
             if take(app, WorldTool::Fog) {
                 app.fog.placing.pick(id);
+            }
+        }
+        Did::Camera(index, through) => {
+            if let Err(why) = app.pick_level_camera(index, through) {
+                app.info(why);
             }
         }
         Did::RemovePath(id, keep) => {

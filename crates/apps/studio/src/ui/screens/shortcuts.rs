@@ -31,6 +31,10 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Return on a level camera", "Pick it in Cameras"),
+    ("Space on Look through it", "Fly the camera or return to the outside view"),
+    ("Arrows in the picture frame", "Nudge the crop, with Shift for a larger step"),
+    ("Enter in the picture frame", "Set the level picture without the guides"),
     ("Return on Add bot or Remove", "Change seats in the current round"),
     ("Return on Reload level", "Apply outstanding edits by restarting a supported game"),
     ("Space on Spartan or Free cam", "Choose whose eyes show the running level"),

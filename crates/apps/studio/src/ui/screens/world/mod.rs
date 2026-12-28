@@ -512,6 +512,13 @@ impl Screen for World {
             level_picture::lend(cx, self.framing.take());
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
             level_picture::take_back(cx, &mut self.framing);
+            if self.framing.is_some()
+                && let Some(drawn) = cx.app.frame.world.drawn
+                && let Some((texture, frame)) = cx.studio.play.last_picture(cx.app)
+                && frame == drawn.frame
+            {
+                cx.studio.viewport.crop_source = Some((texture, frame, drawn.shown));
+            }
             self.drawn(cx);
             // The status bar says what the tool in hand does. The picture's own
             // line stands while the game has the keys or a move is typed.
@@ -738,7 +745,11 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
         day,
     };
     let drawn = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size);
-    ui.image(drawn.ok_or("The browser would not make its picture")?, room);
+    let texture = drawn.ok_or("The browser would not make its picture")?;
+    if land.framed {
+        cx.studio.viewport.crop_source = Some((texture, size, size));
+    }
+    ui.image(texture, room);
     Ok(())
 }
 

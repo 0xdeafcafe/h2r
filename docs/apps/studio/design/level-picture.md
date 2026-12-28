@@ -37,6 +37,9 @@ It has the shape of the game's picture, 220 by 207, whatever the shape of the
 view. What is outside it is dark. While it is up the World shows the level
 alone: no names, handles, layers or selection, and none of the marks Studio
 has the running game draw. The light and the time of day stay as they are.
+Thirds divide the crop for composition. The guides are drawn over the
+view, outside the image used for the picture. Starting from a level
+camera keeps the camera controls at hand. Its lens affects only the view.
 
 | Gesture | Does |
 |---|---|
