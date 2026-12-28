@@ -31,6 +31,27 @@ tag_defs_data::install_for_tests!();
 /// The first and only format of the YAML document.
 pub const FORMAT: u32 = 1;
 
+/// Names a saved document may still hold and no layer reads: the dials of
+/// a blend between painted clouds and clouds with depth. A sky has one kind
+/// of cloud, and a layer that stands in for painted clouds takes its shape
+/// from the painting itself, or all of it from its own fields
+/// ([`SkyClouds::own_place`]).
+pub const RETIRED: [&str; 13] = [
+    "keep_painted",
+    "blend_low_deg",
+    "blend_high_deg",
+    "paint_shape",
+    "paint_mean",
+    "paint_spread",
+    "paint_gain",
+    "paint_detail",
+    "paint_height",
+    "paint_slant",
+    "paint_clear_share",
+    "paint_opaque_share",
+    "paint_grain",
+];
+
 /// Every tunable of a map's cloud layer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -73,10 +94,10 @@ pub struct SkyClouds {
     /// whose fine strands the half-size march and its upsample blur (about
     /// four times the march's cost).
     pub full_res: bool,
-    /// Keep the sky's painted cloud layers ([`painted`]) while this layer
-    /// draws: they have the low sky, by the blend band, and this layer the
-    /// rest. Off, they give way to it at every elevation.
-    pub keep_painted: bool,
+    /// Over a sky whose painted clouds the layer stands in for, place its own
+    /// by its cover and its noise rather than where the painting has them.
+    /// The painted ones are left out either way.
+    pub own_place: bool,
     /// The world units one tile of the shape noise, the detail noise and the
     /// weather map spans.
     pub shape_size: f32,
@@ -178,61 +199,14 @@ pub struct SkyClouds {
     pub shadow_tone: [f32; 3],
     pub mid_tone: [f32; 3],
     pub lit_tone: [f32; 3],
-    /// The crossfade with the sky's painted cloud layers ([`painted`]),
-    /// degrees of elevation: below `blend_low_deg` the painted layer alone,
-    /// above `blend_high_deg` the volumetric layer alone, a blend between.
-    /// Read only with [`Self::keep_painted`], for a tag that lists painted
-    /// layers.
-    pub blend_low_deg: f32,
-    pub blend_high_deg: f32,
-    /// The painted mask, 0 to 1: how much the sky's painted cloud layers
-    /// (the ones [`painted`] lists, captured into the clouds' paint cube)
-    /// place the cloud, their cover standing in for the procedural
-    /// weather's broad field, the shape noise the pattern within it. Over
-    /// a sky whose painted layers draw nothing this frame the procedural
-    /// weather stays (docs/engine/native-render/post/clouds.md, "The
-    /// painted mask").
-    pub paint_shape: f32,
-    /// A typical painted cloud's cover, 0.02 to 0.95: the layer's coverage
-    /// where the painted value is the painting's mean over its cloud. Low
-    /// is separate puffs, high a veil with few gaps.
-    pub paint_mean: f32,
-    /// How far the cover spreads from [`Self::paint_mean`], 0 to 1: at 1
-    /// the brightest painted patches are full and the thin edges run to
-    /// nothing; at 0 every painted cloud is the mean.
-    pub paint_spread: f32,
-    /// The painted value's gain before the cover, 0.1 to 4: above 1 more
-    /// of the painting reads full.
-    pub paint_gain: f32,
-    /// How much the painting's own fine texture (its value over its blurred
-    /// value) carves the cover, 0 to 2.
-    pub paint_detail: f32,
-    /// How much the layer's top follows the painted cover, 0 to 1: at 0
-    /// the layer keeps its own top everywhere; at 1 it falls to 0.3 of it
-    /// where the painting is thin. The blurred painting's cover sets it,
-    /// so a painted bank is deepest in its middle.
-    pub paint_height: f32,
-    /// How much the masked density follows the elevation's sine from the
-    /// map's origin, 0 to 1: at 1 a slant ray's longer path through the
-    /// slab is taken out, so the layer is as see-through at every
-    /// elevation; at 0 the slab's own depth, denser towards the horizon.
-    pub paint_slant: f32,
-    /// The share of the painting's cloud, its faintest, that is clear, 0
-    /// to 0.3 (times [`Self::paint_spread`]): gaps inside the painted
-    /// banks, whatever the painting's own histogram.
-    pub paint_clear_share: f32,
-    /// The share of the painting's cloud, its brightest, that is full
-    /// cover, 0 to 0.3 (times [`Self::paint_spread`]).
-    pub paint_opaque_share: f32,
-    /// The painting's full-resolution grain over the half-resolution
-    /// cloud at the composite, 0 to 2: the cloud's opacity times the
-    /// painting's value over its blurred value to this power. 0 is off.
-    pub paint_grain: f32,
     /// Where the weather stands at time 0, world units (x, y): the whole
     /// layer slid across the ground, so a bank sits where the map wants it.
     /// The wind's drift adds to it.
     pub offset: [f32; 2],
 }
+
+/// The base height [`SkyClouds::sheet`]'s lengths are given for, world units.
+pub const SHEET_HEIGHT: f32 = 700.0;
 
 impl Default for SkyClouds {
     fn default() -> Self {
@@ -250,7 +224,7 @@ impl Default for SkyClouds {
             stretch: 1.0,
             curl: 0.0,
             full_res: false,
-            keep_painted: false,
+            own_place: false,
             shape_size: 700.0,
             detail_size: 70.0,
             weather_size: 12000.0,
@@ -285,29 +259,59 @@ impl Default for SkyClouds {
             shadow_tone: [0.6, 0.62, 0.66],
             mid_tone: [0.76, 0.78, 0.8],
             lit_tone: [0.88, 0.9, 0.91],
-            blend_low_deg: 15.0,
-            blend_high_deg: 30.0,
-            paint_shape: 0.0,
-            paint_mean: 0.35,
-            paint_spread: 1.0,
-            paint_gain: 1.0,
-            paint_detail: 0.5,
-            paint_height: 0.6,
-            paint_slant: 1.0,
-            paint_clear_share: 0.1,
-            paint_opaque_share: 0.05,
-            paint_grain: 0.0,
             offset: [0.0, 0.0],
         }
     }
 }
 
 impl SkyClouds {
+    /// The body of a layer that stands in for a sky's painted clouds: one
+    /// deep sheet whose base is `height` world units up, its other lengths in
+    /// proportion. The painting gives the place, the cover and the colour;
+    /// this gives the depth, the lumps and the soft edges
+    /// (docs/engine/native-render/post/clouds.md, "In the painting's place").
+    /// Every layer of `content/sky` has it at [`SHEET_HEIGHT`], with its own
+    /// wind and sun.
+    pub fn sheet(height: f32) -> Self {
+        let k = height / SHEET_HEIGHT;
+        Self {
+            coverage: 1.0,
+            deck: 1.0,
+            altitude: height,
+            thickness: 700.0 * k,
+            density: 0.08 / k,
+            cloud_type: 0.45,
+            shape_size: 650.0 * k,
+            detail_size: 160.0 * k,
+            detail: 0.7,
+            softness: 0.6,
+            edge: 0.4,
+            edge_size: 0.35,
+            streak: 1.5,
+            stretch: 1.3,
+            curl: 0.4,
+            style: 0.15,
+            thin: 0.4,
+            ambient_bottom: 0.6,
+            powder: 0.0,
+            bounce: 0.75,
+            silver: 0.4,
+            sky_strength: 2.0,
+            max_distance: 40000.0 * k,
+            horizon_fade_deg: 1.0,
+            ..Self::default()
+        }
+    }
+
     /// Reads the layer as a YAML document: every field known by name, a
     /// field left out keeps its default, and the values pass
-    /// [`Self::check`].
+    /// [`Self::check`]. A name in [`RETIRED`] is passed over.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let c: Self = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
+        let mut doc: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(fields) = doc.as_mapping_mut() {
+            fields.retain(|name, _| !name.as_str().is_some_and(|n| RETIRED.contains(&n)));
+        }
+        let c: Self = serde_yaml_ng::from_value(doc).map_err(|e| e.to_string())?;
         c.check()?;
         Ok(c)
     }
@@ -348,10 +352,6 @@ impl SkyClouds {
             ("contrast", self.contrast),
             ("paint", self.paint),
             ("side", self.side),
-            ("paint_shape", self.paint_shape),
-            ("paint_spread", self.paint_spread),
-            ("paint_height", self.paint_height),
-            ("paint_slant", self.paint_slant),
         ];
         for (name, v) in unit {
             if !(0.0..=1.0).contains(&v) {
@@ -371,14 +371,6 @@ impl SkyClouds {
             ("sky_strength", self.sky_strength, 0.0, 8.0),
             ("softness", self.softness, 0.1, 1.0),
             ("opacity", self.opacity, 0.0, 0.95),
-            ("blend_low_deg", self.blend_low_deg, 0.0, 90.0),
-            ("blend_high_deg", self.blend_high_deg, 0.0, 90.0),
-            ("paint_mean", self.paint_mean, 0.02, 0.95),
-            ("paint_gain", self.paint_gain, 0.1, 4.0),
-            ("paint_detail", self.paint_detail, 0.0, 2.0),
-            ("paint_clear_share", self.paint_clear_share, 0.0, 0.3),
-            ("paint_opaque_share", self.paint_opaque_share, 0.0, 0.3),
-            ("paint_grain", self.paint_grain, 0.0, 2.0),
         ];
         for (name, v, lo, hi) in ranged {
             if !(lo..=hi).contains(&v) {
@@ -408,12 +400,6 @@ impl SkyClouds {
         if tones.copied().any(|v| !(0.0..=1.0).contains(&v)) {
             return Err("shadow_tone, mid_tone and lit_tone must be in 0..=1".into());
         }
-        if self.blend_low_deg >= self.blend_high_deg {
-            return Err(format!(
-                "blend_low_deg {} must be below blend_high_deg {}",
-                self.blend_low_deg, self.blend_high_deg
-            ));
-        }
         Ok(())
     }
 
@@ -421,7 +407,7 @@ impl SkyClouds {
     fn flag(&mut self, name: &str) -> Option<&mut bool> {
         match name {
             "full_res" => Some(&mut self.full_res),
-            "keep_painted" => Some(&mut self.keep_painted),
+            "own_place" => Some(&mut self.own_place),
             _ => None,
         }
     }
@@ -511,18 +497,6 @@ impl SkyClouds {
             "lit_tone.r" => &mut self.lit_tone[0],
             "lit_tone.g" => &mut self.lit_tone[1],
             "lit_tone.b" => &mut self.lit_tone[2],
-            "blend_low_deg" => &mut self.blend_low_deg,
-            "blend_high_deg" => &mut self.blend_high_deg,
-            "paint_shape" => &mut self.paint_shape,
-            "paint_mean" => &mut self.paint_mean,
-            "paint_spread" => &mut self.paint_spread,
-            "paint_gain" => &mut self.paint_gain,
-            "paint_detail" => &mut self.paint_detail,
-            "paint_height" => &mut self.paint_height,
-            "paint_slant" => &mut self.paint_slant,
-            "paint_clear_share" => &mut self.paint_clear_share,
-            "paint_opaque_share" => &mut self.paint_opaque_share,
-            "paint_grain" => &mut self.paint_grain,
             "offset.x" => &mut self.offset[0],
             "offset.y" => &mut self.offset[1],
             _ => return None,
@@ -560,7 +534,7 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("stretch", "drawn out along the wind, 1 to 16"),
     ("curl", "how far the detail and the shape curl, 0 to 2"),
     ("full_res", "march every pixel: 1 on, 0 off"),
-    ("keep_painted", "keep the sky's painted clouds low in it: 1 on, 0 off"),
+    ("own_place", "in a painting's place, its own cover and noise: 1 on, 0 the painting's"),
     ("shape_size", "world units a tile of the shape noise"),
     ("detail_size", "world units a tile of the detail noise"),
     ("weather_size", "world units a tile of the weather map"),
@@ -605,18 +579,6 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("lit_tone.r", "the painted lit tone, red"),
     ("lit_tone.g", "the painted lit tone, green"),
     ("lit_tone.b", "the painted lit tone, blue"),
-    ("blend_low_deg", "the painted layer alone below this elevation, degrees"),
-    ("blend_high_deg", "the volumetric layer alone above this elevation, degrees"),
-    ("paint_shape", "the shape from the painted cloud layers (1) or the procedural weather (0)"),
-    ("paint_mean", "a typical painted cloud's opacity, 0.02 to 0.95"),
-    ("paint_spread", "the opacity's spread from the mean: opaque cores, clear edges, 0 to 1"),
-    ("paint_gain", "the painted value's gain before the opacity, 0.1 to 4"),
-    ("paint_detail", "the painting's fine texture carving the cloud, 0 to 2"),
-    ("paint_height", "how much a painted column's top follows its opacity, 0 to 1"),
-    ("paint_slant", "how much the painted density follows the elevation's sine (opacity held at every angle), 0 to 1"),
-    ("paint_clear_share", "the faintest share of the painted cloud that is clear, 0 to 0.3"),
-    ("paint_opaque_share", "the brightest share of the painted cloud that is opaque, 0 to 0.3"),
-    ("paint_grain", "the painting's full-resolution grain at the composite, 0 (off) to 2"),
     ("offset.x", "where the weather stands at time 0 along x, world units"),
     ("offset.y", "where the weather stands at time 0 along y, world units"),
 ];
@@ -706,20 +668,16 @@ pub fn lists_painted(painted: &[u32], shader: u32) -> bool {
 /// `clds` tag lists ([`tag::PAINTED_BLOCK`]), installed with the layer.
 static PAINTED: RwLock<Vec<u32>> = RwLock::new(Vec::new());
 
-/// Whether the last frame drew the volumetric layer (the Clouds row On and
-/// a layer in force); the frame graph notes it each frame.
+/// Whether the frame draws the clouds with depth ([`drawn`]).
 static DRAWN: AtomicBool = AtomicBool::new(false);
 
-/// The `clouds.crossfade` toggle: on (the default), the painted cloud
-/// layers give way to the volumetric layer, wholly or over the blend band
-/// ([`SkyClouds::keep_painted`]); off, both draw whole.
-static CROSSFADE: AtomicBool = AtomicBool::new(true);
+/// Whether the frame's sky has painted clouds for them to stand in for
+/// ([`over_painted`]).
+static OVER_PAINTED: AtomicBool = AtomicBool::new(false);
 
-/// Makes `painted` (shader datums) the map's painted cloud layers; none is
-/// faded until the sky next draws ([`note_fading`]).
+/// Makes `painted` (shader datums) the map's painted cloud layers.
 pub fn set_painted(painted: Vec<u32>) {
     *PAINTED.write().unwrap_or_else(|e| e.into_inner()) = painted;
-    note_fading(false);
 }
 
 /// The map's painted cloud layers, as shader datums.
@@ -727,92 +685,26 @@ pub fn painted() -> Vec<u32> {
     PAINTED.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Notes whether this frame draws the volumetric layer.
-pub fn note_drawn(drawn: bool) {
+/// Notes whether this frame draws the clouds with depth, and whether its sky
+/// has painted ones for them to stand in for, before its stages.
+pub fn note_drawn(drawn: bool, over_painted: bool) {
     DRAWN.store(drawn, Ordering::Relaxed);
+    OVER_PAINTED.store(over_painted, Ordering::Relaxed);
 }
 
-/// Whether the last frame drew the volumetric layer.
+/// Whether the last frame's sky had painted clouds that the clouds with depth
+/// stand in for, drawn or not: the painting then says where they are, but
+/// for [`SkyClouds::own_place`].
+pub fn over_painted() -> bool {
+    OVER_PAINTED.load(Ordering::Relaxed)
+}
+
+/// Whether the frame being drawn has the clouds with depth: the frame graph
+/// says so before its first stage, and the sky's stage then leaves the
+/// painted clouds they stand in for ([`painted`]) out of the view, so no
+/// frame has both and none has neither. Between frames, the last one's.
 pub fn drawn() -> bool {
     DRAWN.load(Ordering::Relaxed)
-}
-
-/// Sets the `clouds.crossfade` toggle.
-pub fn set_crossfade(on: bool) {
-    CROSSFADE.store(on, Ordering::Relaxed);
-}
-
-/// The `clouds.crossfade` toggle.
-pub fn crossfade() -> bool {
-    CROSSFADE.load(Ordering::Relaxed)
-}
-
-/// The blend band of `layer` as the sines of its two elevations
-/// ([`SkyClouds::blend_low_deg`], [`SkyClouds::blend_high_deg`]): what the
-/// painted layer's fade and the volumetric layer's cover read.
-pub fn band_sines(layer: &SkyClouds) -> [f32; 2] {
-    [layer.blend_low_deg.to_radians().sin(), layer.blend_high_deg.to_radians().sin()]
-}
-
-/// The share of a painted cloud layer kept at elevation sine `up` under
-/// the band `band` ([`band_sines`]): all of it below the band, none
-/// above, a smoothstep between (`xps_sky_fade` in the sky pass). The
-/// volumetric layer's cover takes the rest (`1 -` this), so the two meet
-/// without a seam.
-pub fn painted_share(band: [f32; 2], up: f32) -> f32 {
-    let t = ((up - band[0]) / (band[1] - band[0]).max(1e-4)).clamp(0.0, 1.0);
-    1.0 - t * t * (3.0 - 2.0 * t)
-}
-
-/// Whether the volumetric layer crossfades with the painted layers: it
-/// draws (`drawn`), the toggle is on and the map's tag lists painted
-/// layers. Otherwise the volumetric layer covers every elevation and the
-/// painted layers draw whole.
-pub fn crossfades(drawn: bool, toggle: bool, painted: &[u32]) -> bool {
-    drawn && toggle && !painted.is_empty()
-}
-
-/// A band under every direction: [`painted_share`] is 0 all over the sky.
-const NOWHERE: [f32; 2] = [-3.0, -2.0];
-
-/// The band a sky part drawn with the shader tag `shader` (its datum)
-/// fades over, or `None` for a part drawn whole. It has one when the layers
-/// crossfade ([`crossfades`]) and the tag lists the shader as a painted cloud
-/// layer: `layer`'s own ([`band_sines`]) when it keeps the painted clouds
-/// low in the sky, else [`NOWHERE`].
-pub fn fade_band(drawn: bool, toggle: bool, painted: &[u32], layer: Option<&SkyClouds>, shader: u32) -> Option<[f32; 2]> {
-    let layer = layer?;
-    (crossfades(drawn, toggle, painted) && lists_painted(painted, shader)).then(|| if layer.keep_painted { band_sines(layer) } else { NOWHERE })
-}
-
-/// Whether the sky drew a painted cloud layer faded this frame: the sky
-/// notes it where it records its parts, before the clouds draw.
-static FADING: AtomicBool = AtomicBool::new(false);
-
-/// Notes whether the sky faded a painted cloud layer this frame (a part of
-/// its model took a [`fade_band_now`]).
-pub fn note_fading(fading: bool) {
-    FADING.store(fading, Ordering::Relaxed);
-}
-
-/// Whether the sky keeps a painted cloud layer low in it this frame: the
-/// volumetric layer's cover then fades in over the band (`1 -`
-/// [`painted_share`]). Otherwise the cover is at every elevation.
-pub fn fading() -> bool {
-    FADING.load(Ordering::Relaxed) && get().is_some_and(|layer| layer.keep_painted)
-}
-
-/// Whether the painted cloud layers gave way wholly this frame: the sky has
-/// one the tag lists, and the layer does not keep it.
-pub fn gave_way() -> bool {
-    FADING.load(Ordering::Relaxed) && !fading()
-}
-
-/// [`fade_band`] for this frame: the last frame's [`drawn`], the toggle,
-/// the map's [`painted`] list and the layer in force ([`get`]).
-pub fn fade_band_now(shader: u32) -> Option<[f32; 2]> {
-    let layer = get();
-    fade_band(drawn(), crossfade(), &PAINTED.read().unwrap_or_else(|e| e.into_inner()), layer.as_ref(), shader)
 }
 
 #[cfg(test)]
@@ -893,41 +785,17 @@ mod tests {
         assert!(SkyClouds::parse("painted_clouds: []\ncoverage: 0.5\n").is_err());
     }
 
-    /// A painted layer gives way only while the volumetric layer draws and
-    /// the toggle is on, matched by its tag index (the datum's low half):
-    /// all over the sky, or over the band where the layer keeps it. The
-    /// painted share runs from whole below the band to none above it.
+    /// A part is listed by its shader's tag index (the datum's low half); a
+    /// null reference lists nothing.
     #[test]
-    fn a_painted_layer_fades_only_under_the_volumetric_layer_with_the_toggle_on() {
-        let painted = vec![0xe1a4_0123];
-        let cover = 0xe1a4_0123;
-        let layer = SkyClouds { keep_painted: true, ..SkyClouds::default() };
-        let band = band_sines(&layer);
-        let gone = fade_band(true, true, &painted, Some(&SkyClouds::default()), cover).expect("it gives way");
-        assert!([-1.0, 0.0, 0.1, 1.0].iter().all(|up| painted_share(gone, *up) == 0.0), "none of it is left");
-        let at = |drawn, toggle, painted: &[u32], shader| fade_band(drawn, toggle, painted, Some(&layer), shader);
-        assert_eq!(at(true, true, &painted, cover), Some(band));
-        assert_eq!(at(true, true, &painted, 0x0000_0123), Some(band), "the tag index decides");
-        assert_eq!(at(false, true, &painted, cover), None, "no volumetric layer: the painted one draws whole");
-        assert_eq!(at(true, false, &painted, cover), None, "toggle off: both draw whole");
-        assert_eq!(at(true, true, &painted, 0xe1a4_0124), None, "another shader");
-        assert_eq!(at(true, true, &painted, u32::MAX), None, "no shader");
-        assert_eq!(at(true, true, &[u32::MAX], 0xffff), None, "a null reference lists nothing");
-        assert_eq!(at(true, true, &[], cover), None);
-        assert_eq!(fade_band(true, true, &painted, None, cover), None, "no layer in force");
-        assert!(!crossfades(true, true, &[]), "an item with no painted layers covers every elevation");
-        // 15 and 30 degrees: the painted layer whole below, gone above.
-        assert_eq!(painted_share(band, 0.0), 1.0);
-        assert_eq!(painted_share(band, band[0]), 1.0);
-        assert_eq!(painted_share(band, band[1]), 0.0);
-        assert_eq!(painted_share(band, 1.0), 0.0);
-        let mid = painted_share(band, 0.5 * (band[0] + band[1]));
-        assert!((mid - 0.5).abs() < 1e-5, "{mid}");
-        assert!(painted_share(band, 0.3) > painted_share(band, 0.4));
+    fn a_painted_layer_is_listed_by_its_tag_index() {
+        let painted = [0xe1a4_0123];
+        assert!(lists_painted(&painted, 0xe1a4_0123) && lists_painted(&painted, 0x0000_0123));
+        assert!(!lists_painted(&painted, 0xe1a4_0124) && !lists_painted(&painted, u32::MAX));
+        assert!(!lists_painted(&[u32::MAX], 0xffff) && !lists_painted(&[], 0xe1a4_0123));
     }
 
-    /// The veil and grade fields' bounds: the tones are display colours,
-    /// the band's low edge below its high one.
+    /// The veil and grade fields' bounds: the tones are display colours.
     #[test]
     fn the_veil_and_grade_fields_are_checked() {
         assert_eq!(SkyClouds::default().check(), Ok(()));
@@ -937,36 +805,18 @@ mod tests {
         assert!(SkyClouds::parse("contrast: -0.1\n").unwrap_err().contains("contrast"));
         assert!(SkyClouds::parse("side: 2\n").unwrap_err().contains("side"));
         assert!(SkyClouds::parse("lit_tone: [1.2, 0.9, 0.9]\n").unwrap_err().contains("lit_tone"));
-        assert!(SkyClouds::parse("blend_low_deg: 40\n").unwrap_err().contains("blend_low_deg"));
-        let c = SkyClouds::parse("softness: 0.9\nopacity: 0.3\npaint: 1\nblend_low_deg: 10\nblend_high_deg: 25\n").unwrap();
-        assert_eq!((c.softness, c.opacity, c.paint, c.blend_low_deg, c.blend_high_deg), (0.9, 0.3, 1.0, 10.0, 25.0));
+        let c = SkyClouds::parse("softness: 0.9\nopacity: 0.3\npaint: 1\n").unwrap();
+        assert_eq!((c.softness, c.opacity, c.paint), (0.9, 0.3, 1.0));
     }
 
-    /// The painted mask's fields: off by default, each refused by name
-    /// out of its range, and read from an item.
+    /// A document that still names the retired dials reads without them; a
+    /// name no layer ever had is refused.
     #[test]
-    fn the_painted_shape_fields_are_checked() {
-        let d = SkyClouds::default();
-        assert_eq!((d.paint_shape, d.paint_mean, d.paint_spread), (0.0, 0.35, 1.0), "off by default; a veil 65% clear");
-        assert_eq!((d.paint_slant, d.paint_clear_share, d.paint_opaque_share, d.paint_grain), (1.0, 0.1, 0.05, 0.0), "opacity held at every angle; grain off");
-        for bad in [
-            "paint_shape: 1.2",
-            "paint_mean: 0.0",
-            "paint_mean: 0.99",
-            "paint_spread: -0.1",
-            "paint_gain: 0.0",
-            "paint_detail: 3",
-            "paint_height: 2",
-            "paint_slant: 1.5",
-            "paint_clear_share: 0.4",
-            "paint_opaque_share: -0.1",
-            "paint_grain: 3",
-        ] {
-            let name = bad.split(':').next().unwrap();
-            assert!(SkyClouds::parse(&format!("{bad}\n")).unwrap_err().contains(name), "{bad}");
-        }
-        let c = SkyClouds::parse("paint_shape: 1\npaint_mean: 0.3\npaint_gain: 1.5\npaint_height: 0.8\n").unwrap();
-        assert_eq!((c.paint_shape, c.paint_gain, c.paint_height), (1.0, 1.5, 0.8));
+    fn a_document_with_the_retired_dials_still_reads() {
+        let c = SkyClouds::parse("coverage: 0.3\nkeep_painted: true\nblend_low_deg: 40\npaint_shape: 1\npaint_grain: 9\n").unwrap();
+        assert_eq!(c, SkyClouds { coverage: 0.3, ..Default::default() });
+        assert!(RETIRED.iter().all(|name| c.field(name).is_none()));
+        assert!(SkyClouds::parse("paint_shap: 1\n").is_err());
     }
 
     #[test]

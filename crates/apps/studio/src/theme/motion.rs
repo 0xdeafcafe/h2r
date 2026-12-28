@@ -162,7 +162,7 @@ pub fn end_frame() -> bool {
 
 /// A fade in on `key` over `rise` seconds (0 snaps) on the current ImGui
 /// context, for a pass with no `Ui` (a popup's fade in,
-/// `theme::fade_floating`). 1 with no context.
+/// `crate::ui::kit::popup_anchor::fade`). 1 with no context.
 pub fn fade_ui_current(key: u32, rise: f32) -> f32 {
     if !sync_current() {
         return 1.0;
@@ -190,7 +190,7 @@ pub fn live(key: u32) -> bool {
 }
 
 /// Snap every transition while `on` (the system's Reduce Motion, read
-/// each frame by the window loop from [`system_reduced`]).
+/// each frame by the window loop from `host_shell::look`).
 pub fn set_reduced(on: bool) {
     TABLE.with(|t| t.borrow_mut().reduced = on);
 }
@@ -291,6 +291,11 @@ pub fn slide(key: u32, target: f32, dur: f32) -> f32 {
 /// black.
 pub fn blend(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     let t = t.clamp(0.0, 1.0);
+    // Keep exact endpoints for the paint boundary. Interior colours have
+    // no token identity, so resolve both ends before interpolation.
+    if t == 0.0 && a[3] != 0.0 { return a; }
+    if t == 1.0 && b[3] != 0.0 { return b; }
+    let [a, b] = [a, b].map(super::look_colour);
     let a = if a[3] == 0.0 { [b[0], b[1], b[2], 0.0] } else { a };
     let b = if b[3] == 0.0 { [a[0], a[1], a[2], 0.0] } else { b };
     [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t)
@@ -300,48 +305,6 @@ pub fn blend(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 /// press, its focus ring, a strip's underline x and width.
 pub fn salted(key: u32, salt: u32) -> u32 {
     key.rotate_left(7) ^ salt.wrapping_mul(0x9E37_79B9)
-}
-
-/// The system's Reduce Motion, read at most once a second.
-#[cfg(target_os = "macos")]
-pub fn system_reduced() -> bool {
-    use std::cell::Cell;
-    use std::time::{Duration, Instant};
-    thread_local! {
-        static READ: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
-    }
-    let now = Instant::now();
-    if let Some((at, on)) = READ.with(Cell::get)
-        && now.duration_since(at) < Duration::from_secs(1)
-    {
-        return on;
-    }
-    let on = read_reduce_motion();
-    READ.with(|c| c.set(Some((now, on))));
-    on
-}
-
-#[cfg(target_os = "macos")]
-fn read_reduce_motion() -> bool {
-    use objc2::msg_send;
-    use objc2::runtime::{AnyClass, AnyObject, Bool};
-    let Some(class) = AnyClass::get(c"NSWorkspace") else { return false };
-    // SAFETY: `sharedWorkspace` and `accessibilityDisplayShouldReduceMotion`
-    // are plain getters on NSWorkspace (macOS 10.12 and later), callable
-    // from any thread.
-    unsafe {
-        let ws: *mut AnyObject = msg_send![class, sharedWorkspace];
-        if ws.is_null() {
-            return false;
-        }
-        let on: Bool = msg_send![ws, accessibilityDisplayShouldReduceMotion];
-        on.as_bool()
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn system_reduced() -> bool {
-    false
 }
 
 #[cfg(test)]

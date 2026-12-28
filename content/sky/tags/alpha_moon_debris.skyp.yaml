@@ -14,6 +14,5 @@ layers:
       bitmap: 'scenarios\skies\solo\alphamoon\bitmaps\ring_shard'
     - shader: 'scenarios\skies\multi\burial_mounds\shaders\moon_clouds'
       bitmap: 'scenarios\skies\solo\alphamoon\bitmaps\moon_layer_tile'
-  cloud: burial_mounds
 atmosphere:
   eye: ground

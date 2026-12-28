@@ -41,8 +41,11 @@ impl Level {
     }
 
     pub(in crate::ui::screens) fn shown(&self, cx: &mut Cx<'_, '_>) -> Option<Shown> {
-        let pic = self.picture.as_ref()?;
-        let texture = cx.studio.map_list.picture(cx.gpu, &format!("home-{}", self.id), pic)?;
+        let pic = self.picture.clone().or_else(|| {
+            let (game, stem) = self.open.identity();
+            (game == Game::Halo2).then(|| cx.app.test_level_picture(&stem)).flatten()
+        })?;
+        let texture = cx.studio.map_list.picture(cx.gpu, &format!("home-{}", self.id), &pic)?;
         Some((texture, [pic.width, pic.height]))
     }
 

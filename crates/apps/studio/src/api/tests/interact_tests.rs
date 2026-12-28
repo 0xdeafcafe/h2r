@@ -592,11 +592,12 @@ fn shortcut_list_is_the_table_without_clashes() {
     let has = |keys: &str, context: &str, run: &str| {
         rows.iter().any(|r| r["keys"] == keys && r["context"] == context && r["run"] == run)
     };
-    assert!(has("Cmd+C", "scene", "shell"));
-    assert!(has("Cmd+C", "data", "shell"));
-    assert!(has("Cmd+/", "global", "shell"));
+    let here = host_shell::words::say;
+    assert!(has(&here("Cmd+C"), "scene", "shell"));
+    assert!(has(&here("Cmd+C"), "data", "shell"));
+    assert!(has(&here("Cmd+/"), "global", "shell"));
     assert!(has("Tab", "form", "panel"));
-    assert!(has("Cmd+B", "mesh-edit", "panel"));
+    assert!(has(&here("Cmd+B"), "mesh-edit", "panel"));
     let contexts = all["contexts"].as_array().unwrap();
     assert!(contexts.iter().any(|c| c["id"] == "viewport" && c["parent"] == "scene"));
 
@@ -779,4 +780,19 @@ fn copied_fields_do_not_paste_onto_a_read_only_tag() {
     );
     assert!(!why.is_empty());
     assert!(!app.is_dirty(), "a refused paste edits nothing");
+}
+
+#[test]
+fn showing_a_conflict_never_changes_a_persons_shortcuts() {
+    let t = Temp::new("shortcut-show");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let before = crate::app::shortcuts::all();
+    let asked = json!({"context":"scene","default":"G","try":"F5"});
+    let preview = call(&mut api, &mut app, m::SHORTCUT_SHOW, asked);
+    assert_eq!(preview["clashes"], json!(["Play"]));
+    assert_eq!(crate::app::shortcuts::all(), before);
+    assert_eq!(app.interact.show_shortcut.unwrap().1.unwrap().key, "F5");
+    let invalid = json!({"context":"scene","default":"G","try":"Escape"});
+    assert_eq!(code_of(api.call(&mut app, m::SHORTCUT_SHOW, invalid)), code::INVALID_PARAMS);
 }

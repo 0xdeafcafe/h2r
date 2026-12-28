@@ -71,11 +71,7 @@ placement 3 of the instanced geometry, explained in its definition's own space.
 | `game:body/<entity>` | the Sim lens, an object's Contacts | Contacts | Live |
 | `game:script/<slot>` | the Sim lens | Thread | the script's source (`script:`) |
 
-One click answers all of it at once: `render.pick` names the structure
-hit and the objects under the point, nearest first. The hop goes to the
-nearest hit's own address (an actor's unit hops to `game:actor/`), and the
-others are rows of the rail, each a chip. Shift-click always hops to the
-pixel.
+`render.pick` names the structure hit and objects under the point, nearest first. Outside the World tool, the address chain opens the nearest hit or the pixel for a Shift-click.
 
 ### The one shape, for an inspection
 
@@ -150,6 +146,29 @@ a past frame marked `picture only`. Nothing can be picked in it.
 
 ## Pick anything
 
+### Available in World
+
+Press **I** to take Inspect. A click in the released game picture keeps the
+nearest hit beside the game. Other hits are links. Shift-click asks for a
+pixel, including dynamic light readings and transparent surfaces. Arrow
+keys over the focused picture move the crosshair one game pixel. Why
+labels the last sample with its frame. Resuming a paused game clears
+that sample. An object's hit is a sphere intersection.
+
+Face compares an edge and its neighbour in a local projection and in
+lightmap UV space. Select a row below the picture to change edges.
+Return opens the neighbour. Vertices shows the three corners. A gap
+suggests where to look for a seam. Check all faces sends geometry
+findings to Problems. Instances still use definition space.
+
+Layers opens [Running game → Rendering](design/running-game.md#rendering)
+for pass groups, overrides and timing. Values
+shows numeric settings from Studio's renderer for copying. It cannot
+infer a writable tag field from a number. The browser has no paired game
+and disables Inspect. The following designs describe the remaining probes
+and the planned displays that use them.
+
+
 ### A pixel
 
 ```text
@@ -208,8 +227,12 @@ A face is explained by Studio from the level it has open, not by the game.
 `triangle` of the drawn structure, and the open level's `sbsp` holds the
 same mesh. So the Face lens has a Draft, works with no game, and the same
 analysis runs over a whole level as a check. The **Draft geometry** heading
-marks the source. The inspector groups vertices and neighbours separately
-and lists findings only when it detects a seam.
+marks the source. In **Pick details**, a pixel's surface row opens the Face lens in the same pane. Other hits open their
+own details and object hits open [Running game](design/running-game.md).
+The pane groups vertices and neighbours separately and lists findings only
+when it detects a seam. A neighbouring edge opens its face. Its tooltip
+includes the angle and the texture and lightmap gaps. The Inspect toolbar
+holds the speed and step controls.
 
 | Studio method | Params | Result |
 |---|---|---|
@@ -291,9 +314,8 @@ so the plates are there at the moment that matters.
 
 ## Layers
 
-One tree, one rule for every row: `On  Off  Solo` as a segmented control,
-drawn by `controls::segmented`. It replaces the Render passes panel's
-buttons and moves the tree from **Level tools** to the game's Layers lens.
+The Rendering page owns pass overrides. Inspect opens that page from its
+Layers choice. The tree below describes the planned per-layer controls.
 
 ```text
 LAYERS                                          frame 5120  tick 9120
@@ -493,7 +515,7 @@ Studio's methods ([agent-api.md](agent-api/agent-api.md)): `inspect.pick {x, y}`
 the Bench shows them), `inspect.face`, `inspect.layers.set`,
 `inspect.value.set`, `inspect.value.bake`, `inspect.mode {projection?, name?}` and
 `inspect.time {pause?, step?, speed?, seek?}`. Each forwards the game's
-method and adds the chips, so Chat and agents get the Bench's answer.
+method and adds the chips, so the assistant and agents get the Bench's answer.
 
 ## Build slices
 

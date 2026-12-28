@@ -203,6 +203,62 @@ impl Canvas {
             self.line(fonts, &font, index, &l.0, x, top + n as i32 * line_h, rgb, alpha);
         }
     }
+    /// Shadowless caption lines, already broken to fit at the shared
+    /// scale. Sample the glyph coverage at pixel centres so small strokes
+    /// retain fractional alpha. Scale the line advances before rounding.
+    #[allow(clippy::too_many_arguments)]
+    pub fn caption(
+        &mut self,
+        fonts: &dyn Typeface,
+        index: i16,
+        scale: f32,
+        text: &str,
+        r: Rect,
+        just: u8,
+        rgb: [u8; 3],
+        alpha: u8,
+    ) {
+        let Some(font) = fonts.font(index) else { return };
+        if !scale.is_finite() || scale <= 0.0 {
+            return;
+        }
+        let (left, top) = self.px(i32::from(r.left), i32::from(r.top));
+        for (row, line) in text.split('\n').enumerate().filter(|(_, l)| !l.is_empty()) {
+            let units: Vec<_> = line.encode_utf16().collect();
+            let opts = font::RenderOptions { color: [rgb[0], rgb[1], rgb[2], alpha], glyph_colors: false };
+            let Ok(run) = font::render(&font, &units, opts) else { continue };
+            let spare = r.width() as f32 - fonts.width(index, line) as f32 * scale;
+            let x = left as f32 + match just {
+                1 => spare,
+                2 => spare * 0.5,
+                _ => 0.0,
+            };
+            let y = top as f32 + row as f32 * font.line_height() as f32 * scale;
+            let coverage = |u: i32, v: i32| {
+                if u < 0 || v < 0 || u >= run.width as i32 || v >= run.height as i32 {
+                    return 0.0;
+                }
+                f32::from(run.rgba[((v as u32 * run.width + u as u32) * 4 + 3) as usize])
+            };
+            let right = (x + run.width as f32 * scale).ceil().min(self.width as f32) as i32;
+            let bottom = (y + run.height as f32 * scale).ceil().min(self.height as f32) as i32;
+            for py in y.floor().max(0.0) as i32..bottom {
+                let v = ((py as f32 + 0.5 - y) / scale - 0.5).clamp(-1.0, run.height as f32);
+                let j = v.floor() as i32;
+                let dy = v - j as f32;
+                for px in x.floor().max(0.0) as i32..right {
+                    let u = ((px as f32 + 0.5 - x) / scale - 0.5).clamp(-1.0, run.width as f32);
+                    let i = u.floor() as i32;
+                    let dx = u - i as f32;
+                    let sample = |j| coverage(i, j) * (1.0 - dx) + coverage(i + 1, j) * dx;
+                    let a = (sample(j) * (1.0 - dy) + sample(j + 1) * dy).round() as u8;
+                    if a > 0 {
+                        self.blend(px, py, [rgb[0], rgb[1], rgb[2], a]);
+                    }
+                }
+            }
+        }
+    }
     /// One line of text with its top-left at pixel `(x, y)`: runs of
     /// plain text, shadowed, and of icons, each drawn on its own.
     #[allow(clippy::too_many_arguments)]

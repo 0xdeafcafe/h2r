@@ -1,7 +1,7 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, and Play runs the lifted game, which has loaded levels in a browser; no full match there is recorded. Our Rust game does not run in the browser: it does not build for wasm32 ("Playing in the browser").
-Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `bootMark.ts`, `bootFlow.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`, `gameLive.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/` (`gameLive.test.ts` for Xbox Live, `bootMark.test.ts` and `bootFlow.test.ts` for a disc that broke), `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
+Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `browserDisc.ts`, `remember.ts`, `folderImage.ts`, `discCopyWorker.ts`, `bootMark.ts`, `bootFlow.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`, `gameLive.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/` (`gameLive.test.ts` for Xbox Live, `bootMark.test.ts` and `bootFlow.test.ts` for a disc that broke), `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
 Switch: the module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
 A route of the Live web app at live.forbes.red/halo2/ ("Building and
@@ -12,9 +12,9 @@ visitor’s machine. The room behind the menu loads its own files from `web/publ
 
 | Screen | File | What it does |
 |---|---|---|
-| Home | `web/src/halo2/Home.tsx` | The room is the menu ([web-room.md](web-room.md)): click the Xbox to open your Halo 2 ISO (or drop one on the page), the case or the TV to continue with the disc the page remembers, the PC for the editor. The page's own buttons say the same, with Open your disc folder ("A disc folder") and Forget it. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
+| Home | `web/src/halo2/Home.tsx` | The room is the menu ([web-room.md](web-room.md)). Open an image or game folder from the footer, or drop it on the room. The Xbox opens an image, the case continues with the available disc, and the PC opens Studio. Disc settings manages the shared source. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
 | Report, over Home | `web/src/halo2/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
-| The lifted game, over the page | `web/src/halo2/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU,; the worker's log goes to the console as `[halo2] …` (failures with `console.error`), a failure to the room's TellUser (`onError`) and, without WebGPU, a notice on the room's hint line (`onNote`: the game runs undrawn); the room's Esc or Back returns ([web-runtime.md](../web-runtime/web-runtime.md), "In the page") |
+| The lifted game, over the page | `web/src/halo2/LiftedGame.tsx`, `liftedGame.css` | Play, from an image or game folder. The visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU. The worker's log goes to the console as `[halo2] …` (failures with `console.error`), a failure to the room's TellUser (`onError`) and, without WebGPU, a notice on the room's hint line (`onNote`: the game runs undrawn); the room's Esc or Back returns ([web-runtime.md](../web-runtime/web-runtime.md), "In the page") |
 
 ## The room
 
@@ -45,25 +45,10 @@ sequenceDiagram
     W-->>P: report
 ```
 
-- `web/src/halo2/files.ts` (`pick`) sorts what was picked: one `.iso`/`.xiso`,
-  or a folder's executable (the shallowest `default.xbe`, else the
-  shallowest `.xbe` of any name), every `.map`, and every file in a folder
-  named `fonts` (Halo 2's `maps/fonts/` files have no extension). The
-  fonts are listed in the report's `fonts`; a disc image's are not.
-- A disc boots to the main menu with a Halo 2 executable, `mainmenu.map`
-  and, for a folder, its fonts (`canBoot` in `web/src/halo2/report.ts`).
-  `shared.map` and `single_player_shared.map` are for the levels; the
-  summary says when they're absent, and their absence doesn't stop a boot.
-- Where the browser has the File System Access API (Chromium), the pickers
-  are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
-  kept in the site's IndexedDB (`web/src/halo2/remember.ts`). The next visit
-  offers "Continue", which asks the browser for read permission again on
-  that click; "Clear Continue" drops the handle. Studio at /editor/ reads
-  and writes the same entry, so a disc opened in either is the one the
-  other continues with. Elsewhere the page uses a plain file input and
-  remembers nothing.
-- The remembered disc's record also keeps how its last boot went ("A disc
-  that broke").
+- The reader lists the maps and fonts from an ISO or a composed game folder.
+  Loose maps and fonts can also be inspected. Play requires a Halo 2
+  executable and `mainmenu.map` (`canBoot` in `web/src/halo2/report.ts`).
+  The disc report also lists missing shared maps, which the levels use.
 - The worker keeps each `File` under a handle. The module's `h2w.read_at`
   import reads through `FileReaderSync`, which only a worker has, so the
   format crates' `Read + Seek` readers work on a 7 GB image a few kilobytes
@@ -74,11 +59,69 @@ sequenceDiagram
 - No wasm-bindgen: plain imports and exports, so the build needs only the
   `wasm32-unknown-unknown` target.
 
-## A disc folder
+## The shared disc
 
-A file pick shows the page that file only, never the folder around it, so
-the other games come in by picking the folder: **Open your disc folder**
-takes a folder like the checkout's `disc/`. `discFolder.ts` (`sortFolder`)
+**Open disc image** and **Open game folder** are beside each other in the
+room. Drop either onto the page. Studio uses the same source
+([web-editor.md](../studio-web/web-editor.md)).
+
+- In Chrome and Edge, a picker or a drop that provides a handle remembers
+  a read-only place in the site's IndexedDB (`h2r`, store `disc`, key
+  `last`). **Disc settings** shows the name and whether it is a file or
+  folder, with **Change** and **Forget**. It offers **Always load the ISO
+  from this file**, **Always load the ISO from this directory** and
+  **Always load the files from this directory**. The browser supplies the
+  place's name. **Forget** clears the handle.
+- The place is read afresh whenever it opens. An ISO directory is checked
+  by title ID; if it holds several Halo 2 images, choose one and the page
+  keeps its relative path. A place that has moved, been renamed or lost
+  its drive stays in the settings with **Try again** and **Choose another
+  place**.
+- `browserDisc.ts` uses an allowed place on disk first, then a completed
+  browser copy, then a disc image lent by an open game or Studio tab of
+  this origin. The tab request ends after 250 ms without an answer. If
+  read permission is needed, **Load <name>** asks on a click. Choose
+  **Allow on every visit** in the browser's permission box when it is
+  offered. The play address starts an available disc unless its boot
+  mark blocks it. The living room offers it through **Continue**.
+- Safari and Firefox use plain file and folder inputs or a drop. **Keep a
+  copy in this browser** is the main way to reuse a disc after closing the
+  tab. In browsers with lasting handles it is a secondary action in
+  **Disc settings**. The button shows the disc's size.
+- Copying starts on the button press. `discCopy.ts` checks the space
+  reported by the browser and requests persistent storage. The origin
+  uses a browser lock to serialise changes by different tabs. The worker
+  (`discCopyWorker.ts`) streams pieces to the origin private file system
+  (OPFS), reports progress and handles **Cancel**. The shared IndexedDB
+  record is written after the worker flushes and closes the file.
+  A partial or interrupted copy cannot open. **Remove it from this
+  browser** shows the space it frees. If a tab is reading the copy,
+  reopen the original to carry on after removing it.
+
+All disc reads, tab hand-overs and copies stay in the browser. The game
+and Studio make no network request with the disc's name or contents.
+
+## A game folder
+
+The folder picker and drop read a fresh list (`gameFolder.ts`),
+skipping dot names and stopping at 10,000 files and folders or 32 levels.
+The shallowest directory with `default.xbe` and `maps/` is the game root.
+It retains the original paths for every file under that root, including
+fonts, movies and media. Names are matched without regard to case.
+
+`folderImage.ts` builds an XDVDFS descriptor and directory tables and
+composes a virtual image from the original File objects and sector
+padding. The game and Studio read it with the same worker and runtime
+interfaces as a disc image. No extra image is written to storage unless
+you ask for a browser copy. If `default.xbe`, `mainmenu.map`,
+`shared.map` or the fonts are missing, the game names what it needs.
+Missing movies are reported but do not prevent play. Studio can still
+open a folder of loose maps for inspection.
+
+## A disc collection
+
+**Open a disc collection** takes a folder like the checkout's `disc/`,
+with Halo 2 and other games beside it. `discFolder.ts` (`sortFolder`)
 sorts it as the native installer sorts `disc/`
 (`crates/apps/ark-install/src/discovery.rs`), by content, never by name:
 
@@ -102,10 +145,10 @@ A remembered disc whose boot broke is never started by itself again
 (`web/src/halo2/bootMark.ts`, kept on the IndexedDB record by
 `remember.ts`'s `mark`; `Home.tsx` drives it).
 
-- Only a boot of the remembered disc (Continue, the game case, a picker
-  pick, the game's address) is marked; a disc dropped or opened with the
-  plain input is not. The mark is for that disc: kind and name, and for a
-  disc image its size and time (`sameDisc`).
+- A boot mark follows the disc identity across the remembered place,
+  private copy and tab hand-over. For an image the identity is the name,
+  size and modification time (`sameDisc`). Studio opens a disc regardless
+  of the game's boot mark.
 - A boot starts as unfinished (`started`). It breaks on the read failing,
   on the worker's error, or on the machine ending other than by a quit
   (`LiftedGame`'s `onError`), before its first picture or after it
@@ -116,13 +159,11 @@ A remembered disc whose boot broke is never started by itself again
 - Back before either leaves no mark of its own; a break from before stands
   (`abandoned`). A reload, a closed tab or a dead tab leaves the boot
   unfinished, which counts as broken ("It didn't finish starting").
-- Picking a disc with the browser's picker writes a fresh record, so a
-  different disc (or the same one picked again) has no mark.
 - With a mark, the game's address lands in the room, awake, and the room's
   line says "The last boot of <name> failed: <reason>. It won't start by
   itself until you try it again." The page's list offers "Try <name>
-  anyway" in place of "Continue with <name>", and Forget it; the game case
-  still starts it on a click. The failure itself says "Halo 2 failed to
+  anyway" in place of "Continue with <name>". The game case starts it
+  on a click. The failure itself says "Halo 2 failed to
   start." (or "Halo 2 failed." after its picture) and "<name> won't start
   by itself next time", and the TV's TellUser ends "It won't start by
   itself next time."
@@ -134,8 +175,7 @@ A remembered disc whose boot broke is never started by itself again
   machine ending, the worker's error) is left the way Escape leaves it:
   OK on the TellUser, B, Escape, Backspace, a click or a tap off the
   page's buttons go Back to the room (`failureLeaves`, `Home.tsx`
-  `answered`, `introPoint`), where the list offers "Try <name> anyway" and
-  Forget it.
+  `answered`, `introPoint`), where the list offers "Try <name> anyway".
 
 ## Interfaces
 
@@ -148,13 +188,15 @@ A remembered disc whose boot broke is never started by itself again
 | `h2w_inspect_map(handle, path)` | `MapReport`: name, kind, scenario, tag count per group |
 | `h2w_menu_music(handle, iso, looping, permutation)` | one original ASF stream, copied from the saved-byte buffer |
 | `h2w_map_tags(handle, path)` | every tag's group and name; `path` empty for a loose map, else the map's path in the image |
+| `h2w_tag_list_key(handle, path)` | what the list below is kept under: the layouts' version, the map's size and the SHA-256 of its header |
+| `h2w_tag_list(handle, path)` | how many named tags the map holds, and the list of them with the tags each names in the binary buffer (`h2_web::tag_lists`; [web-editor.md](../studio-web/web-editor.md), "Every map's tags at once") |
 | `h2w_boot_begin(spec)` | begins the boot load; `spec` is `{"mainmenu", "shared", "single_player_shared", "fonts", "fonts_in"}` (`boot::Spec`): each map `{handle, inside}` as `h2w_map_tags` names one, the shared maps `null` when absent, `fonts` loose font files `{handle, name}`, `fonts_in` a disc image's handle whose `/maps/fonts/` holds them. Answers the stages and what it was given |
 | `h2w_boot_step()` | one unit of the boot load: `{stage, index, done, total, detail, finished}` (`boot::Progress`) |
 | `h2w_boot_summary()` | what the boot load read (`boot::Summary`) |
 | `h2w_boot_end()` | drops the boot load |
 | `h2w_doc_open(handle, path)` | Studio's open: `{name, scenario, tags, held, map}`, and the byte ranges the document's load read in the binary buffer (`h2_web::ranges`; [web-editor.md](../studio-web/web-editor.md), "How files get in") |
 | `h2w_doc_save(handle, path, patches)` | the map with Studio's changes written into it (a level's, `scenario::save_carried`, or the tag document's, `ranges::encode_patches`), in the binary buffer; `{bytes}` |
-| `h2w_saved_ptr`, `h2w_saved_len`, `h2w_saved_free` | the binary buffer (`h2w_menu_music`, `h2w_doc_open`, `h2w_doc_save`), until the page copies it |
+| `h2w_saved_ptr`, `h2w_saved_len`, `h2w_saved_free` | the binary buffer (`h2w_menu_music`, `h2w_tag_list`, `h2w_doc_open`, `h2w_doc_save`), until the page copies it |
 | `h2w_alloc`, `h2w_free` | memory for a string or byte argument |
 
 Imports, module `h2w`: `read_at(handle, offset, ptr, len) -> copied` and
@@ -197,8 +239,7 @@ it: Play runs the lifted game.
 Halo 2's own intro, `/bink/intro_60.bik` on the disc (`movie::INTRO`, the
 `d:\bink\intro_60.bik` the game's player asks for), plays on the room's TV
 once the game's code is done and it boots ([web-intro.md](web-intro.md)).
-A game folder's `bink/intro_60.bik` plays the same way (`introIn` in
-`disc.ts`).
+A game's folder image carries `bink/intro_60.bik` at the same path.
 
 - The decoder is `infinitier_bik_decoder` 0.1.0 (Bink v1 video and audio, a
   pure-Rust port of FFmpeg's), licensed GPL-3.0-or-later, as is its
@@ -228,7 +269,7 @@ route opens; the Live app's first bundle holds none of it.
 | Address | What it shows (`roomOf`) |
 |---|---|
 | `/couch`, `/sofa` | the room |
-| `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload, or the browser's Forward back to it, lands at the TV with the remembered disc on its CD player, asking for the browser's permission again if it needs it, or falls back to the room at the room's address without one, or when its last boot broke ("A disc that broke"; `atGamePath` in `Home.tsx`) |
+| `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload, or the browser's Forward back to it, lands at the TV with a readable disc on its CD player. The room offers **Load <name>** when a click is needed, or **Try <name> anyway** after a failed boot ("A disc that broke"; `atGamePath` in `Home.tsx`) |
 | `/couch/halo2/edit` | Studio, a page of its own (`STUDIO_PAGE`); `/sofa/halo2/edit` goes there |
 | `/halo2`, `/halo2/editor` | old links: the room, or Studio (`movedPlayPath`) |
 
@@ -495,4 +536,4 @@ the tab hides or the game ends; nothing leaves the visitor's browser
 - The intro movie has decoded only on the host (`movie.rs`, its first 30 frames of the retail disc's intro); in a browser its decode rate, whether its first frame beats `INTRO.firstFrame`, and the sound's sync are unchecked.
 - The boot load has run only over built maps (`boot/tests.rs`): its counts on a retail main menu, and how long each step takes, are unmeasured.
 - live.forbes.red/halo2/ has not been deployed: the `_headers` rules (that `/halo2/*` matches `/halo2/` itself, that the headers reach the workers' scripts), the content types of `.wasm` and `.glb`, `crossOriginIsolated` in the page, and which modules fit under 25 MiB are unchecked.
-- Firefox and Safari: `webkitdirectory` folder picking and `FileReaderSync` are expected to work; untested.
+- Chrome, Safari and Firefox: browser memory use for large composed Files, worker and tab reads of those Files, and OPFS copy, cancellation and reopening need a browser run. Bun tests cover the layout and fake storage and permissions.

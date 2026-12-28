@@ -15,6 +15,7 @@ cargo xtask test --all --web        # every package, and the web app
 cargo xtask test --disc             # and the disc tier
 cargo xtask check                   # cli checks, crate rules and table, changed docs
 cargo xtask affected --why          # the affected packages, one per line
+cargo xtask backtest 400 --runs 5  # estimate test counts and audit recorded CI failures
 cargo xtask prune --dry-run [DIR]   # preview the automatic cleanup
 cargo xtask prune --compact --dry-run [DIR]  # include old library feature variants
 cargo xtask crate-graph layers --check   # the crate domain rules
@@ -25,6 +26,7 @@ cargo xtask docs-move --only graphics/ [--apply]   # move pages, repoint citatio
 cargo xtask census-slots [--pruned DIR] [--md PATH]   # hard-coded object and physics counts in the image
 cargo xtask census-slots --limit-sites                # the object pool's limit sites and their status
 cargo xtask features-match            # h2 and h2studio resolve one feature set
+cargo xtask studio-tour --studio target/debug/h2studio  # capture Studio in both themes
 ```
 
 | Option | Meaning |

@@ -26,7 +26,7 @@ use tags::registry::Registry;
 use crate::doc::WebDoc;
 
 const MAGIC: &[u8; 4] = b"H2RR";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const PATCH_MAGIC: &[u8; 4] = b"H2RP";
 
 /// The bytes a load read from a container: where the map sits in it and
@@ -39,6 +39,8 @@ pub struct Ranges {
     /// The container's length, as `SeekFrom::End` answers it.
     pub end: u64,
     pub(crate) runs: BTreeMap<u64, Vec<u8>>,
+    /// For an open document only, the worker's tag references in map order.
+    pub links: Vec<u8>,
 }
 
 impl Ranges {
@@ -97,7 +99,8 @@ impl Ranges {
     }
 
     /// One buffer: `"H2RR"`, version, base, len, end, the run count, then
-    /// each run's offset, length and bytes. Little-endian.
+    /// each run's offset, length and bytes, then the length and bytes
+    /// of the document's reference list. Little-endian.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.encoded_len());
         self.encode_into(&mut out);
@@ -106,7 +109,7 @@ impl Ranges {
 
     /// How long [`Ranges::encode`]'s buffer is.
     pub fn encoded_len(&self) -> usize {
-        36 + self.held() as usize + self.runs.len() * 12
+        40 + self.held() as usize + self.runs.len() * 12 + self.links.len()
     }
 
     /// [`Ranges::encode`] at the end of `out`.
@@ -122,6 +125,8 @@ impl Ranges {
             out.extend_from_slice(&(b.len() as u32).to_le_bytes());
             out.extend_from_slice(b);
         }
+        out.extend_from_slice(&(self.links.len() as u32).to_le_bytes());
+        out.extend_from_slice(&self.links);
     }
 
     /// The ranges [`Ranges::encode`] wrote.
@@ -135,12 +140,14 @@ impl Ranges {
             return Err(format!("ranges version {version}, this build reads {VERSION}"));
         }
         let (base, len, end) = (r.u64()?, r.u64()?, r.u64()?);
-        let mut out = Ranges { base, len, end, runs: BTreeMap::new() };
+        let mut out = Ranges { base, len, end, ..Default::default() };
         for _ in 0..r.u32()? {
             let o = r.u64()?;
             let n = r.u32()? as usize;
             out.keep(o, r.take(n)?);
         }
+        let len = r.u32()? as usize;
+        out.links = r.take(len)?.to_vec();
         if r.at != bytes.len() {
             return Err("bytes after the last range".into());
         }
@@ -180,7 +187,7 @@ impl<R: Read + Seek> Recorder<R> {
     pub fn new(mut inner: R, base: u64, len: u64) -> io::Result<Self> {
         let end = inner.seek(SeekFrom::End(0))?;
         inner.seek(SeekFrom::Start(0))?;
-        let ranges = Rc::new(RefCell::new(Ranges { base, len, end, runs: BTreeMap::new() }));
+        let ranges = Rc::new(RefCell::new(Ranges { base, len, end, ..Default::default() }));
         Ok(Self { inner, pos: 0, ranges })
     }
 
@@ -193,7 +200,12 @@ impl<R: Read + Seek> Recorder<R> {
 impl<R: Read> Read for Recorder<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.ranges.borrow_mut().keep(self.pos, &buf[..n]);
+        // Once the recorded region has been taken, later reads (BSP
+        // references) go straight through without retaining another copy.
+        let mut ranges = self.ranges.borrow_mut();
+        if ranges.len != 0 {
+            ranges.keep(self.pos, &buf[..n]);
+        }
         self.pos += n as u64;
         Ok(n)
     }
@@ -251,9 +263,12 @@ pub fn record<R: Read + Seek>(
     let ranges = rec.ranges();
     let mut map = Map::from_region(rec, base, len).map_err(|e| e.to_string())?;
     let doc = WebDoc::load(&mut map, registry).map_err(|e| e.to_string())?;
-    drop(map);
-    let ranges = Rc::try_unwrap(ranges).map(RefCell::into_inner).unwrap_or_else(|rc| rc.borrow().clone());
-    Ok((doc, ranges))
+    // End the recording before looking at BSPs. Their references cross
+    // to the page, but the structures' payloads stay on the worker.
+    let mut sent = std::mem::take(&mut *ranges.borrow_mut());
+    sent.links = crate::tag_lists::from_metadata(&mut map, registry, &doc.meta, true)
+        .map_err(|e| e.to_string())?.encode();
+    Ok((doc, sent))
 }
 
 /// Patches as one buffer: `"H2RP"`, the count, then each patch's

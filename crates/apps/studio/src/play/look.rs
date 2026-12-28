@@ -153,18 +153,11 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("night.floor", _) => (0.0, 0.2),
         (_, Some(f)) => match f {
             "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
-            | "silver" | "cirrus" | "contrast" | "paint" | "side" | "paint_shape" | "paint_spread" | "paint_height"
-            | "paint_slant" => (0.0, 1.0),
-            "paint_mean" => (0.02, 0.95),
-            "paint_clear_share" | "paint_opaque_share" => (0.0, 0.3),
-            "paint_grain" => (0.0, 2.0),
-            "paint_gain" => (0.1, 4.0),
-            "paint_detail" => (0.0, 2.0),
+            | "silver" | "cirrus" | "contrast" | "paint" | "side" => (0.0, 1.0),
             "shadow_tone.r" | "shadow_tone.g" | "shadow_tone.b" | "mid_tone.r" | "mid_tone.g" | "mid_tone.b" | "lit_tone.r"
             | "lit_tone.g" | "lit_tone.b" => (0.0, 1.0),
             "softness" => (0.1, 1.0),
             "opacity" => (0.0, 0.95),
-            "blend_low_deg" | "blend_high_deg" => (0.0, 60.0),
             "altitude" => (-1000.0, 6000.0),
             "thickness" => (10.0, 3000.0),
             "density" => (0.001, 0.5),
@@ -196,7 +189,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "clouds.full_res" | "clouds.keep_painted" | "moon.on" | "glow.lights" | "emitted.lights" | "flashlight.spot" | "headlights.beam" => return Control::Switch,
+        "clouds.full_res" | "clouds.own_place" | "moon.on" | "glow.lights" | "emitted.lights" | "flashlight.spot" | "headlights.beam" => return Control::Switch,
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
         "shadows.source" => return Control::Choice(SHADOWS_SOURCES),
@@ -767,18 +760,6 @@ mod tests {
             ("shadow_tone.r", 0.0, 1.0),
             ("mid_tone.g", 0.0, 1.0),
             ("lit_tone.b", 0.0, 1.0),
-            ("blend_low_deg", 0.0, 60.0),
-            ("blend_high_deg", 0.0, 60.0),
-            ("paint_shape", 0.0, 1.0),
-            ("paint_mean", 0.02, 0.95),
-            ("paint_spread", 0.0, 1.0),
-            ("paint_gain", 0.1, 4.0),
-            ("paint_detail", 0.0, 2.0),
-            ("paint_height", 0.0, 1.0),
-            ("paint_slant", 0.0, 1.0),
-            ("paint_clear_share", 0.0, 0.3),
-            ("paint_opaque_share", 0.0, 0.3),
-            ("paint_grain", 0.0, 2.0),
         ] {
             let name = format!("{CLOUDS_PREFIX}{field}");
             assert_eq!(control_of(&name, &json!({"name": name}), None), Control::Slider { min: lo, max: hi }, "{field}");

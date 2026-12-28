@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
 
-use super::{Request, Summary, converter_version, disc_and_loose_maps, import_with_progress};
+use super::{Request, Summary, converter_version, disc_and_loose_maps, import_with_until};
 
 /// The Halo 3 disc's name beside the Halo 2 disc.
 pub const AUTO_NAME: &str = "halo3.iso";
@@ -250,7 +250,7 @@ impl Converter for Halo3 {
         // it finished through the store's own receipts (`begin_import`): the
         // next start finds those maps imported already and skips them.
         let batches: Vec<Vec<String>> = vec![todo.iter().map(|u| u.name.clone()).collect()];
-        convert_batches(&batches, &mut one, say, done);
+        convert_batches(&batches, &mut one, say, done, &|| self.told.cancelled());
     }
 }
 
@@ -265,12 +265,15 @@ fn convert_batches(
     one: &mut dyn FnMut(&[String], &mut dyn FnMut(String)) -> Result<Summary>,
     say: &mut dyn FnMut(String),
     done: &mut dyn FnMut(&str, Result<(), String>),
+    cancelled: &dyn Fn() -> bool,
 ) {
     for maps in batches {
         match one(maps, &mut *say) {
             Ok(sum) => {
                 for m in maps {
-                    done(m, unit_result(&sum, m));
+                    if !cancelled() || sum.maps.iter().any(|report| report.stem.eq_ignore_ascii_case(m)) {
+                        done(m, unit_result(&sum, m));
+                    }
                 }
             }
             Err(e) => {
@@ -311,7 +314,7 @@ impl Halo3 {
         crate::safe_out::protect(&self.game_disc);
         let content = crate::repo_root().join("content");
         let loose = self.loose_maps();
-        import_with_progress(
+        import_with_until(
             &Request {
                 iso: &h3_import::DiscRef::Path(h3.to_owned()),
                 loose: &loose,
@@ -325,6 +328,7 @@ impl Halo3 {
             console,
             &mut |s| say(format!("halo3: {s}")),
             &mut |done, total, map| self.told.starts(done, total, map),
+            &|| self.told.cancelled(),
         )
     }
 }

@@ -12,23 +12,35 @@ use crate::app::profiler::Jump;
 use crate::play::engine::live::{Live, ObjectRow, PAGE, Table, Which};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::changes::parts::{Head, Ring, Sight, beside};
+use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-/// The columns, the first two sharing what the others leave.
+/// The object name has what the details leave.
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Object", width: 0.0, right: false },
-    Column { title: "Kind", width: 96.0, right: false },
-    Column { title: "Id", width: 168.0, right: false },
-    Column { title: "Position", width: 176.0, right: true },
-    Column { title: "Team", width: 56.0, right: true },
+    Column { title: "Kind", width: size::FACT_LABEL[1], right: false },
+    Column { title: "ID", width: size::LIST_SIDE_MIN, right: false },
+    Column { title: "Position", width: size::SCREEN_STRIP[1], right: true },
+    Column { title: "Team", width: size::DIALOG_MIN_BUTTON, right: true },
 ];
+
+pub(super) fn icon(kind: &str) -> Icon {
+    match kind {
+        "vehicle" => Icon::Vehicle,
+        "weapon" | "equipment" => Icon::Weapon,
+        "scenery" => Icon::Scenery,
+        "player" | "body" => Icon::Players,
+        "actor" => Icon::Bot,
+        "creature" => Icon::Creature,
+        _ => Icon::Crate,
+    }
+}
 
 /// Whether there are objects before the ones shown, and after them.
 pub(super) fn ends(live: &Live) -> (bool, bool) {
@@ -42,6 +54,9 @@ pub(super) fn shown(live: &Live) -> Option<String> {
     let last = t.offset + t.rows.len() as u64;
     Some(if t.truncated() || t.offset > 0 {
         format!("{} to {last} of {}", (t.offset + 1).min(last), t.total)
+    } else if let [kind] = t.query.kinds.as_slice() {
+        let many = if kind == "body" { "bodies".to_owned() } else { format!("{kind}s") };
+        crate::app::frame::plural(t.rows.len(), kind, &many)
     } else {
         crate::app::frame::plural(t.rows.len(), "object", "objects")
     })
@@ -65,6 +80,11 @@ pub(super) fn turn(app: &mut App, back: bool) {
 
 /// To the picked object in the World, or to the tag it was made from.
 pub(super) fn go(app: &mut App, tag: bool) {
+    if app.pairing.engine_live.objects.selected.as_ref().is_some_and(|p| {
+        matches!(p.value, crate::play::engine::live::Selected::Gone)
+    }) {
+        return app.info("This object has left the level");
+    }
     match app.pairing.engine_live.query.selected.clone() {
         Some(object) => app.profiler.jump = Some(Jump { object, tag }),
         None => app.info("Pick an object first"),
@@ -79,11 +99,11 @@ pub(super) fn copy(cx: &mut Cx<'_, '_>) {
 }
 
 fn team(r: &ObjectRow) -> String {
-    r.team.map_or_else(|| "-".to_owned(), |t| t.to_string())
+    r.team.map_or_else(String::new, |t| t.to_string())
 }
 
 pub(super) fn position(at: Option<[f64; 3]>) -> String {
-    at.map_or_else(|| "-".to_owned(), |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"))
+    at.map_or_else(String::new, |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"))
 }
 
 /// The rows by column `by` of [`COLUMNS`], from the top `down` or from the
@@ -104,7 +124,6 @@ fn order(rows: &mut [ObjectRow], by: Option<(usize, bool)>) {
 
 #[derive(Default)]
 pub(super) struct Objects {
-    head: Head,
     ring: Ring,
     sorted: Option<(usize, bool)>,
     /// The ids listed, in their order, for the arrow keys.
@@ -122,7 +141,7 @@ impl Objects {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area) -> Option<Does> {
         let ui = cx.ui;
         let now = Instant::now();
         let mut said = lacks(cx.app, Which::Objects, now);
@@ -133,7 +152,7 @@ impl Objects {
             said.push((Level::Warning, format!("{words}: the list is as it was then")));
         }
         let mut rows = table.map(|t| t.value.rows.clone()).unwrap_or_default();
-        let ([w, h], mut asked) = over(cx.app, Which::Objects, ui, &said, cx.room);
+        let (body, mut asked) = over(cx.app, Which::Objects, ui, &said, area);
         if rows.is_empty() {
             self.listed.clear();
             let filtered = live.query.filtered();
@@ -148,19 +167,18 @@ impl Objects {
                 ),
                 Some(true) => ("The game's world is empty", "A level that has not loaded holds nothing", None),
             };
-            if feedback::empty(ui, "running-empty", Icon::Crate, words, hint, act, [w, h]) {
+            if body.draw(ui, |body| feedback::empty(ui, "running-empty", Icon::Crate, words, hint, act, body.size())).unwrap_or(false) {
                 cx.app.pairing.engine_live.set_filter("");
             }
             return asked;
         }
         order(&mut rows, self.sorted);
         self.listed = rows.iter().map(|r| r.id.clone()).collect();
-        let [x, y] = ui.cursor_screen_pos();
-        if let Some(by) = self.head.draw(ui, "running-objects", &COLUMNS, self.sorted) {
+        let mut dock = Dock::new(ui, body);
+        if let Some(by) = dock.top(size::BAND, |_| row::table_head(ui, "running-objects", &COLUMNS, self.sorted)).flatten() {
             row::sort_by(&mut self.sorted, by);
         }
-        scroll(ui, "##running-objects", [w, (h - size::BAND).max(1.0)], || {
-            self.head.measure(ui);
+        dock.rest().scroll(ui, "##running-objects", |column| column.put(|_| {
             let sight = Sight::of(ui);
             for r in &rows {
                 let on = cx.app.pairing.engine_live.query.selected.as_deref() == Some(r.id.as_str());
@@ -171,8 +189,7 @@ impl Objects {
                     asked = self.object(cx, r, on).or(asked.take());
                 }
             }
-        });
-        end_at(ui, [x, y + h]);
+        }));
         asked
     }
 
@@ -181,7 +198,7 @@ impl Objects {
         let (at, team) = (position(r.position), team(r));
         let cells = [leaf(&r.definition), &r.kind, &r.id, &at, &team];
         let id = format!("running-object-{}", r.id);
-        let on = row::table_row_with(ui, &id, Some(Icon::Crate), &COLUMNS, &cells, picked, cx.focused, None);
+        let on = row::table_row_with(ui, &id, Some(icon(&r.kind)), &COLUMNS, &cells, picked, cx.focused, None);
         if self.ring.came(&on, &id) || (on.asks_menu(ui) && !picked) {
             cx.app.pairing.engine_live.select(Some(r.id.clone()));
         }

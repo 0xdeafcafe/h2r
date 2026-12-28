@@ -1,5 +1,5 @@
 //! The Director's socket (docs/apps/studio/director.md): its session
-//! calls `director.act` and `director.obs` and nothing else; the Chat is
+//! calls `director.act` and `director.obs` and nothing else; the assistant is
 //! still refused `director.act`; the owner is refused nothing.
 
 use std::time::{Duration, Instant};

@@ -14,6 +14,7 @@ use anyhow::{Context, Result, ensure};
 use cli_help::Help;
 use light_bake::cache;
 use light_bake::mask::{Coverage, Masks};
+use light_bake::pace::PageGroup;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
 use light_bake::{BspInput, GpuShare, LightBake, Memory, PageSpec, SunBake, Tier, World};
@@ -36,6 +37,7 @@ static HELP: Help = Help {
         ("--tier <draft|preview|standard|final>", "page density and ray counts (default: the recipe's tier)"),
         ("--memory <low|balanced|high>", "how much a bake holds at once (default balanced, or the lighting.bake_memory setting)"),
         ("--gpu-share <full|low|menu>", "how much of the GPU the bake takes (default full)"),
+        ("--page-progress", "print each finished page and a small preview per group"),
         ("--pages <N,N,...>", "with --bsp, not preview: bake only these pages; the rest carry from the newest bundle of another state when it matches, else the whole BSP bakes"),
         ("--resume", "also keep a bundle of the same tier, so a stopped run carries on"),
         ("--drop-caches", "after a BSP bakes, remove its transport and receivers caches (the game reads only the bundle; the next bake of it traces again)"),
@@ -101,6 +103,8 @@ pub struct LightmapArgs {
     pub memory: Option<Memory>,
     /// `None`: [`GpuShare::Full`].
     pub gpu_share: Option<GpuShare>,
+    /// Studio's atlas counts and previews.
+    pub page_progress: bool,
     pub census: bool,
     /// Keep a bundle of the same tier of the state too.
     pub resume: bool,
@@ -134,6 +138,7 @@ impl LightmapArgs {
                 "--all" if !o.all => o.all = true,
                 "--census" if !o.census => o.census = true,
                 "--resume" if !o.resume => o.resume = true,
+                "--page-progress" if !o.page_progress => o.page_progress = true,
                 "--drop-caches" if !o.drop_caches => o.drop_caches = true,
                 "--bsp" if o.bsp.is_none() => {
                     o.bsp = Some(value("N")?.parse::<usize>().context("--bsp needs N")?)
@@ -183,8 +188,8 @@ impl LightmapArgs {
         if o.bsp.is_some() && o.maps.len() != 1 {
             return Err(HELP.error("--bsp takes one map"));
         }
-        if o.census && (o.resume || o.summary.is_some()) {
-            return Err(HELP.error("--census bakes nothing: no --resume or --summary"));
+        if o.census && (o.resume || o.summary.is_some() || o.page_progress) {
+            return Err(HELP.error("--census bakes nothing: no --resume, --summary or --page-progress"));
         }
         if o.pages.is_some() && (o.bsp.is_none() || o.census) {
             return Err(HELP.error("--pages takes --bsp N and bakes"));
@@ -302,12 +307,54 @@ impl Summary {
     }
 }
 
+/// A compact preview of the last page in a group. Prefer the largest
+/// finished mip that fits. Wide atlases can reach the bake's short-edge
+/// mip floor first, so sample those down to the same 16 texel bound.
+fn preview_words(page: &level_packs::lightmap_bundle::Page) -> String {
+    use std::fmt::Write as _;
+    let (mut w, mut h) = (page.width as usize, page.height as usize);
+    for (i, mip) in page.mips.iter().enumerate() {
+        if w.max(h) <= 16 || i + 1 == page.mips.len() {
+            if w.min(h) == 0 || w.checked_mul(h) != Some(mip.ambient.len()) {
+                break;
+            }
+            let step = w.max(h).div_ceil(16);
+            let mut words = format!(" {} {} ", w.div_ceil(step), h.div_ceil(step));
+            for row in mip.ambient.chunks_exact(w).step_by(step) {
+                for word in row.iter().step_by(step) {
+                    write!(words, "{word:08x}").unwrap();
+                }
+            }
+            return words;
+        }
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+    }
+    String::new()
+}
+
+fn page_lines(group: PageGroup<'_>, mut emit: impl FnMut(String)) {
+    for (i, page) in group.pages.iter().enumerate() {
+        let mut line = format!(
+            "lightmaps: page {} {} {} {} {}",
+            group.bsp, group.tier.name(), page.index, group.before + i + 1, group.total,
+        );
+        if i + 1 == group.pages.len() {
+            line.push_str(&preview_words(page));
+        }
+        emit(line);
+    }
+}
+
 /// Each named map is served through the native loader's custom-map gate.
 pub fn lightmaps(a: &LightmapArgs, checkout: &Path, serve: Serve<'_>) -> Result<()> {
     let names = &a.maps;
     // The GPU share (light_bake::pace): low paces every submission, with
     // the game's frame times read from $H2_BAKE_PRESSURE.
     light_bake::pace::configure_from_env(a.gpu_share.unwrap_or_default());
+    if a.page_progress {
+        light_bake::pace::on_pages(|group| page_lines(group, |line| println!("{line}")));
+    }
     let root = a.data.clone().unwrap_or_else(content::store::default_data_root);
     let mut summary = Summary::create(a.summary.as_deref())?;
     let several = a.all || names.len() > 1;
@@ -602,8 +649,11 @@ fn bake_one(
     let started = std::time::Instant::now();
     let map_name = map.header().name.clone();
     // The native map's checksum names the bundle, not the image's
-    // (`tags::bake_lights::native_map_checksum`).
-    let map_checksum = tags::bake_lights::native_map_checksum(b.root, &map_name, map.header().checksum);
+    // (`tags::bake_lights::own_map_checksum`).
+    let map_checksum = tags::bake_lights::own_map_checksum(b.root, &map_name, map.header().checksum);
+    // A saved map can be the very bytes of a Play copy: it is lit by this
+    // bake from here on, not by the one before its edits.
+    tags::bake_lights::stand_alone(b.root, map.header().checksum);
     let structure_checksum = bsp.checksum;
     // The recipe over the package stack, and the light state after patches.
     let resolved = recipe::resolve(&recipe::stack(b.checkout, b.root), &map_name);
@@ -1015,6 +1065,39 @@ mod tests {
 
     fn parse(args: &str) -> Result<Option<LightmapArgs>> {
         LightmapArgs::parse(args.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn page_progress_is_opt_in_for_bakes_only() {
+        assert!(!parse("a").unwrap().unwrap().page_progress);
+        assert!(parse("a --all --page-progress").unwrap().unwrap().page_progress);
+        assert!(parse("a --page-progress --page-progress").is_err());
+        assert!(parse("a --page-progress --census").is_err());
+    }
+
+    #[test]
+    fn page_lines_count_partial_bakes_and_preview_only_the_last_page_in_a_group() {
+        use level_packs::lightmap_bundle::{Level, Page};
+        let page = Page {
+            index: 4,
+            width: 18,
+            height: 2,
+            mips: vec![
+                Level { ambient: vec![0; 36], ..Default::default() },
+                Level { ambient: vec![0x1234abcd; 9], ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let mut pages = [page.clone(), Page { index: 9, ..page }];
+        let mut lines = Vec::new();
+        let group = PageGroup { bsp: 2, tier: Tier::Draft, pages: &pages, before: 1, total: 3 };
+        page_lines(group, |line| lines.push(line));
+        assert_eq!(lines, [
+            "lightmaps: page 2 draft 4 2 3".to_owned(),
+            format!("lightmaps: page 2 draft 9 3 3 9 1 {}", "1234abcd".repeat(9)),
+        ]);
+        pages[1].mips.truncate(1);
+        assert_eq!(preview_words(&pages[1]), format!(" 9 1 {}", "00000000".repeat(9)));
     }
 
     #[test]

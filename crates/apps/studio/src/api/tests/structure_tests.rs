@@ -183,7 +183,7 @@ fn the_file_menu_lists_the_three_mesh_items_off_without_a_window() {
     let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
     let file = file["items"].as_array().unwrap();
     for (id, label) in [
-        ("import-mesh", "New scenario from mesh..."),
+        ("import-mesh", "New level from mesh..."),
         ("replace-structure", "Replace structure from mesh..."),
         ("export-structure", "Export structure as GLB..."),
     ] {
@@ -233,6 +233,8 @@ fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
         dir,
         map_id: "yard".into(),
         scenario: r"levels\yard\yard".into(),
+        replaced: None,
+        before: None,
         timings: Vec::new(),
     };
     let not_asked = crate::api::structure::import_bake(&mut app, &w, false);
@@ -281,7 +283,7 @@ fn a_dropped_mesh_is_checked_by_what_is_open() {
     assert_eq!(app.structure_package().as_deref(), Some("yard"));
     let does = app.drop_check(&drop("yard2.glb"), &window).unwrap();
     assert!(does.starts_with("ask: a new map from yard2.glb, or replace the structure of yard."), "{does}");
-    assert!(does.contains("every edit made to it in ick is lost"), "{does}");
+    assert!(does.contains("The level as it is now is kept"), "{does}");
     // Applying it asks; nothing is built.
     app.mesh_drop(t.path("yard2.glb"));
     assert_eq!(app.mesh_ask.as_ref().map(|a| a.new_map), Some(true));

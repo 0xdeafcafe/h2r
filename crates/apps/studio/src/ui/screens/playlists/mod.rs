@@ -3,45 +3,46 @@
 //! ([`entries`]), and at the right its words and sizes ([`about`]) and how
 //! it stands against what Live serves ([`live`]).
 //!
-//! Text, weights and sizes are written as they are typed or dragged, a run
+//! Descriptions, weights and sizes are written as they are typed or dragged, a run
 //! of them one undo step ([`Writing`]). Everything else is a
 //! [`PlaylistEdit`], as the agent API's are.
 
 mod about;
 mod entries;
+#[cfg(feature = "native")]
 mod live;
 mod pick;
+/// What each build has of its own.
+#[cfg_attr(feature = "native", path = "native.rs")]
+#[cfg_attr(not(feature = "native"), path = "web.rs")]
+mod own;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::PathBuf;
 
 use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags};
 use hopper_edit::model::{self, EditHopper};
 use hopper_edit::players;
-use live_proto::hopper::{HOPPERS, MAX_RECORDS};
+use live_proto::hopper::{HOPPERS, HopperType, MAX_RECORDS};
 
-use crate::app::commands::playlist_title;
-use crate::app::live_account::{LiveAction, PLAYLISTS_NOT_ADMIN};
 use crate::app::patch_store::package_label;
-use crate::app::playlist_live::PlaylistLiveAction;
+use crate::app::playlist_edit::playlist_title;
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App, PlaylistEdit, PlaylistPlace};
-use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::{CARD, Card};
+use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, group};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::field::search;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const OPEN: &str = "##playlist-open-list";
 const ADD: &str = "##playlist-add-list";
-const GAP: f32 = space::WORD;
 const FULL: &str = "A playlist holds no more maps";
 const LAST: &str = "A playlist keeps one map";
 
@@ -50,18 +51,8 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
     app.front_page() == Page::Doc(Doc::Playlists) && app.hoppers.is_open()
 }
 
-/// Where a copy of the playlist file goes.
-pub(in crate::ui) fn save_dialog(dialogs: bool, app: &App) -> Option<PathBuf> {
-    if !dialogs {
-        return None;
-    }
-    let name = app.hoppers.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-    FileDialog::new()
-        .set_title("Export the playlists")
-        .add_filter("Playlists", &["dat"])
-        .set_file_name(name.unwrap_or_else(|| "multiplayer_hopper.dat".into()))
-        .save_file()
-}
+#[cfg(feature = "native")]
+pub(in crate::ui) use own::save_dialog;
 
 /// The playlist in front, by number.
 fn at(app: &App) -> usize {
@@ -108,6 +99,38 @@ fn name(h: &EditHopper) -> String {
     if model::is_unused(h) && !h.clear { "Unused".to_owned() } else { playlist_title(h) }
 }
 
+/// Slot numbers belong to the file. Group only the displayed rows, using
+/// the descriptor rather than guessing which slots the server fills with bots.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Section {
+    Ranked,
+    Unranked,
+    Other,
+    Free,
+}
+
+impl Section {
+    fn of(h: &EditHopper) -> Self {
+        if model::is_unused(h) {
+            return Self::Free;
+        }
+        match HopperType::from_raw(h.hopper_type) {
+            Some(kind) if kind.ranked() => Self::Ranked,
+            Some(_) => Self::Unranked,
+            None => Self::Other,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Ranked => "Ranked",
+            Self::Unranked => "Unranked",
+            Self::Other => "Other",
+            Self::Free => "Unused slots",
+        }
+    }
+}
+
 /// Where the open playlists can come from.
 #[derive(Clone, Copy)]
 enum Origin {
@@ -124,27 +147,27 @@ impl Origin {
     fn says(self) -> (&'static str, &'static str, &'static str, &'static str, Icon) {
         match self {
             Origin::Live => ("live", "On Live now", "What everyone plays", "Opens the playlists Live serves", Icon::Download),
-            Origin::Lineup => ("lineup", "The built-in ones", "What Live starts with", "Opens the playlists Live serves until any are published", Icon::Playlist),
+            Origin::Lineup => ("lineup", "Built-in playlists", "Default rotation", "Open the playlists Live uses before the first publication", Icon::Playlist),
             Origin::File => ("file", "A file\u{2026}", "multiplayer_hopper.dat", "Opens the file a console keeps or Live serves", Icon::FolderOpen),
-            Origin::Blank => ("blank", "Blank", "Sixteen unused", "Starts with every playlist unused", Icon::New),
+            Origin::Blank => ("blank", "New playlists", "16 empty slots", "Start with a blank set of playlists", Icon::New),
         }
     }
 
     fn go(self, cx: &mut Cx<'_, '_>) {
-        cx.actions.push(match self {
-            Origin::Live => Action::PlaylistLive(PlaylistLiveAction::Open),
-            Origin::Lineup => Action::NewDefaultHopper,
-            Origin::Blank => Action::NewHopper,
-            Origin::File => {
-                let asked = FileDialog::new().set_title("Open playlists").add_filter("Playlists", &["dat"]);
-                let Some(path) = asked.pick_file() else { return };
-                Action::OpenHopper(path)
-            }
-        });
+        match self {
+            Origin::Live => own::open_live(cx),
+            Origin::Lineup => own::open_built_in(cx),
+            Origin::Blank => own::open_blank(cx),
+            Origin::File => own::open_file(cx),
+        }
     }
 
     fn off(self, dialogs: bool) -> Option<&'static str> {
-        (matches!(self, Origin::File) && !dialogs).then_some("File pickers open in the window only")
+        match self {
+            Origin::Live => own::LIVE_OFF,
+            Origin::File if !dialogs => Some("File pickers open in the window only"),
+            _ => None,
+        }
     }
 }
 
@@ -154,6 +177,9 @@ pub(in crate::ui) struct Playlists {
     about: about::About,
     writing: Writing,
     adding: String,
+    find: String,
+    rotation: String,
+    slot: Option<usize>,
     /// The list of levels to add was asked for by its key.
     add: bool,
     /// Where Save writes, by the package and the file it was read for.
@@ -166,12 +192,16 @@ impl Playlists {
     /// What the page keeps of the frame, read before it is drawn.
     fn turn(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper) {
         self.writing.settle(cx);
+        if self.slot != Some(h.index) {
+            self.rotation.clear();
+            self.slot = Some(h.index);
+        }
         self.entries.fit(h);
         let of = format!("{:?}|{:?}", cx.app.edit_target(), cx.app.hoppers.path());
         if self.place.as_ref().is_none_or(|(k, _)| *k != of) {
             self.place = Some((of, cx.app.playlist_save_place()));
         }
-        self.differ = cx.app.playlist_live.read().then(|| cx.app.playlist_changes().len());
+        self.differ = own::differ(cx.app);
     }
 
     fn keys(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper) {
@@ -208,11 +238,35 @@ impl Playlists {
     /// The 16 of the file.
     fn list(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Some(all) = cx.app.hoppers.hoppers().map(<[_]>::to_vec) else { return };
+        let Some(mut all) = cx.app.hoppers.hoppers().map(<[_]>::to_vec) else { return };
         let errors = cx.app.hoppers.errors();
-        scroll(ui, "##playlist-list", cx.room, || {
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.gap(space::EDGE);
+        dock.top(size::SEARCH, |bar| {
+            search(ui, "playlist-find", Tip::new("Find a playlist", "Searches slot numbers and titles"), "Find a playlist", &mut self.find, bar.width());
+        });
+        let query = self.find.trim().to_lowercase();
+        all.retain(|h| query.is_empty() || format!("{} {}", h.index + 1, name(h)).to_lowercase().contains(&query));
+        if all.is_empty() {
+            let reset = ("Show all playlists", "Clear the slot search");
+            if dock.fill(|room| feedback::empty(ui, "playlist-find-reset", Icon::Search, "No matching playlists",
+                "Try a title or slot number.", Some(reset), room.size())).unwrap_or(false)
+            {
+                self.find.clear();
+            }
+            return;
+        }
+        all.sort_by_key(Section::of);
+        dock.rest().scroll(ui, "##playlist-list", |_| {
+            group(ui, "Slot      Playlist");
+            let mut last = None;
             for h in &all {
                 let n = h.index;
+                let section = Section::of(h);
+                if last != Some(section) {
+                    group(ui, section.title());
+                    last = Some(section);
+                }
                 let unused = model::is_unused(h);
                 let wrong = errors.iter().find(|e| e.starts_with(&format!("Playlist {}:", n + 1)));
                 let does = match (wrong, h.clear, unused) {
@@ -221,19 +275,21 @@ impl Playlists {
                     (_, _, true) => "Nothing is here. Pick it to make a playlist".to_owned(),
                     _ => format!("{}, {}", players::sort(h), players::of(h).map(|p| p.words()).unwrap_or_default()),
                 };
-                let note = match (h.clear, unused) {
-                    (true, _) => "taken off".to_owned(),
-                    (_, true) => String::new(),
-                    _ => h.records.len().to_string(),
-                };
                 let id = format!("playlist-{n}");
-                let name = format!("{}  {}", n + 1, name(h));
-                let icon = if wrong.is_some() { Icon::Warning } else { Icon::Playlist };
-                let row = Row::new(&id, &name).list().icon(icon).dim(unused).note(&note).does(&does);
+                let name = format!("{:02}   {}", n + 1, name(h));
+                let icon = if wrong.is_some() { Icon::Warning } else if unused { Icon::Add } else { Icon::Playlist };
+                let does = if unused { does } else {
+                    let entries = h.records.len();
+                    let entry = if entries == 1 { "entry" } else { "entries" };
+                    format!("{does}. {entries} {entry}")
+                };
+                let row = Row::new(&id, &name).list().icon(icon).note(if h.clear { "Taken off" } else { "" }).does(&does);
                 let hit = row.selected(at(cx.app) == n, cx.focused).show(ui);
                 if hit.clicked || hit.opened {
+                    self.rotation.clear();
                     cx.app.hopper_selected = n;
                 }
+                let mut rename = hit.rename && !h.clear && !unused;
                 if let Some(_menu) = menu::context(ui, &id, &hit.at) {
                     if h.clear {
                         if MenuRow::new("playlist-back", "Bring it back").icon(Icon::Undo).does("The playlist as it was, its maps too").show(ui) {
@@ -241,11 +297,17 @@ impl Playlists {
                         }
                     } else {
                         let off = unused.then_some("There is no playlist here");
+                        rename |= MenuRow::new("playlist-rename", "Rename").icon(Icon::Label).does("Changes its title in Properties").key(Bound::Own("F2")).off(off).show(ui);
                         let row = MenuRow::new("playlist-off", "Take it off").icon(Icon::Remove).does("Takes the playlist off when the file is saved");
                         if row.danger().off(off).show(ui) {
                             edit(cx, PlaylistEdit::Clear { playlist: n });
                         }
                     }
+                }
+                if rename {
+                    cx.app.hopper_selected = n;
+                    self.about.rename(h);
+                    cx.show_pane("about");
                 }
             }
         });
@@ -253,24 +315,16 @@ impl Playlists {
 
     /// The page with nothing open: where playlists can come from.
     fn closed(&mut self, cx: &mut Cx<'_, '_>) {
+        let labels = Origin::ALL.map(|from| format!("playlist-from-{}", from.says().0));
+        let cards: Vec<_> = Origin::ALL.into_iter().zip(&labels).map(|(from, id)| {
+            let (_, words, note, does, icon) = from.says();
+            Card { id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) }
+        }).collect();
+        let head = ("playlist-closed", Icon::Playlist, "Choose a starting point", "Set which levels and game types appear in matchmaking.");
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let wide = Origin::ALL.len() as f32 * (CARD[0] + GAP) - GAP;
-        let top = (cx.room[1] * 0.35).min(200.0);
-        feedback::empty(ui, "playlist-closed", Icon::Playlist, "Open some playlists", "They say what Xbox Live finds matches for", None, [cx.room[0], top]);
-        let across = if wide + 2.0 * GAP <= cx.room[0] { Origin::ALL.len() } else { 2 };
-        let left = x + ((cx.room[0] - across as f32 * (CARD[0] + GAP) + GAP) * 0.5).max(GAP);
-        for (n, from) in Origin::ALL.into_iter().enumerate() {
-            let (id, words, note, does, icon) = from.says();
-            let cell = [(n % across) as f32, (n / across) as f32];
-            ui.set_cursor_screen_pos([left + cell[0] * (CARD[0] + GAP), y + top + cell[1] * (CARD[1] + GAP)]);
-            let id = format!("playlist-from-{id}");
-            let card = Card { id: &id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) };
-            if card.show(ui).clicked {
-                from.go(cx);
-            }
+        if let Some(n) = super::setup::origin_cards(ui, Area::here(ui, cx.room), head, &cards) {
+            Origin::ALL[n].go(cx);
         }
-        end_at(ui, [x, y + cx.room[1]]);
     }
 
     /// The levels to add, while their list is open. It stays open, so that
@@ -280,7 +334,7 @@ impl Playlists {
         let Some(_list) = menu::popup(ui, ADD) else { return };
         let has: Vec<u32> = h.records.iter().map(|r| r.id).collect();
         if h.records.len() >= MAX_RECORDS {
-            feedback::empty(ui, "playlist-full", Icon::Playlist, FULL, "", None, [pick::LIST_W, 80.0]);
+            feedback::empty(ui, "playlist-full", Icon::Playlist, FULL, "", None, [pick::LIST_W, card::SMALL[1]]);
         } else if let Some(map) = pick::levels(cx, "playlist-add", &mut self.adding, &has) {
             edit(cx, PlaylistEdit::Add { playlist: h.index, map: Some(map) });
             self.entries.next(h, h.records.len());
@@ -299,32 +353,30 @@ impl Screen for Playlists {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if !cx.app.live_account.is_admin() {
-            let act = Some(("The Live menu", "Opens the Live menu, where you sign in"));
-            let words = PLAYLISTS_NOT_ADMIN.split(':').next().unwrap_or(PLAYLISTS_NOT_ADMIN);
-            if feedback::empty(ui, "playlist-not-admin", Icon::Lock, words, "Sign in to Live as an admin to change them", act, cx.room) {
-                cx.actions.push(Action::Live(LiveAction::Menu));
-            }
-            return;
+        if !own::may(cx.app) {
+            return own::refused(cx);
         }
+        own::read(cx.app);
         let Some(h) = shown(cx.app) else {
             self.differ = None;
             return self.closed(cx);
         };
         self.turn(cx, &h);
+        self.entries.filter(cx.app, &h, &self.rotation);
         self.keys(cx, &h);
-        let room = cx.room;
-        scroll(ui, "##playlist-entries", room, || self.entries.draw(cx, &h, &mut self.writing));
+        Area::here(ui, cx.room).scroll(ui, "##playlist-entries", |_| {
+            self.entries.draw(cx, &h, &mut self.writing, &mut self.rotation, &mut self.add);
+        });
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        if !app.hoppers.is_open() || !app.live_account.is_admin() {
+        if !app.hoppers.is_open() || !own::may(app) {
             return Vec::new();
         }
         vec![
             Pane::new("list", "Playlists", Icon::Playlist, Place::Left),
-            Pane::new("about", "Playlist", Icon::Info, Place::Right),
-            Pane::new("live", "Live", Icon::Upload, Place::Right),
+            Pane::new("about", "Properties", Icon::Info, Place::Right),
+            Pane::new("live", "Live", Icon::Upload, Place::Foot).size(size::SCREEN_STRIP[0] + size::FOOT_TAB),
         ]
     }
 
@@ -332,6 +384,7 @@ impl Screen for Playlists {
         match place {
             Place::Left => Some("list"),
             Place::Right => Some("about"),
+            Place::Foot => Some("live"),
             _ => None,
         }
     }
@@ -351,25 +404,74 @@ impl Screen for Playlists {
             "about" => {
                 let on = self.entries.on(&h);
                 self.about.draw(cx, &h, on, &mut self.writing);
+                if let Some((slot, key)) = self.about.jump.take() {
+                    self.find.clear();
+                    self.rotation.clear();
+                    cx.app.hopper_selected = slot;
+                    self.entries.jump(key);
+                }
             }
-            "live" => live::draw(cx),
+            "live" => own::live(cx),
             _ => {}
         }
     }
 
     fn bars(&self, app: &App) -> Bars {
-        Bars { tools: app.hoppers.is_open() && app.live_account.is_admin(), strip: false }
+        Bars { tools: app.hoppers.is_open() && own::may(app), strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(h) = shown(cx.app) else { return };
         let ui = cx.ui;
-        let saved = (!cx.app.hoppers.is_dirty() && cx.app.hoppers.path().is_some()).then_some("Everything is saved");
-        if Tool::new("playlist-save", Icon::Save, "Save", "Saves them into the package you are working on. Live is not changed").off(saved).show(ui) {
-            cx.actions.push(Action::SaveHopper);
+        bar::tools(ui, "playlist-tools-more", cx.room[0], (cx.room[0] * 0.32).min(260.0), |end, w| match end {
+            bar::End::Right => {
+                search(ui, "playlist-filter", Tip::new("Find in rotation", "Filter by level or game type. Chances still use the full playlist"),
+                    "Find a level or game type", &mut self.rotation, w);
+            }
+            bar::End::Left => self.actions(cx, &h),
+        });
+    }
+
+    fn status(&self, app: &App) -> Status {
+        self.footer(app)
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == "live" {
+            cx.show_pane("live");
+        }
+    }
+}
+
+impl Playlists {
+    fn actions(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper) {
+        let ui = cx.ui;
+        let unused = model::is_unused(h).then_some("There is no playlist here yet");
+        let full = (h.records.len() >= MAX_RECORDS).then_some(FULL);
+        let add = Tool::new("playlist-add", Icon::Add, "Add level", "Use the last entry's game type for a new level").key(Bound::Panel("Add a map"));
+        let clicked = add.more().off(unused.or(full)).show(ui);
+        if clicked || (std::mem::take(&mut self.add) && unused.or(full).is_none()) {
+            menu::open_below(ui, ADD, false);
+        }
+        self.add_list(cx, h);
+        let none = self.entries.on(h).is_none().then_some("Pick a map of the playlist first");
+        bar::next(ui);
+        if Tool::new("playlist-copy", Icon::Duplicate, "Duplicate", "The same again after it, to give another game type").off(unused.or(none).or(full)).show(ui) {
+            self.entries.copy(cx, h);
         }
         bar::next(ui);
-        if Tool::new("playlist-open", Icon::Open, "Open", "Opens other playlists: Live's, the built-in ones or a file's").more().show(ui) {
+        let last = (h.records.len() <= 1).then_some(LAST);
+        if Tool::new("playlist-out", Icon::Remove, "Take out", "Takes the picked map out of the playlist").off(unused.or(none).or(last)).show(ui) {
+            self.entries.take_out(cx, h);
+        }
+        bar::next(ui);
+        let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
+        let (export, does) = own::EXPORT;
+        if Tool::new("playlist-export", Icon::Download, export, does).off(no_dialogs).show(ui) {
+            own::export(cx);
+        }
+        bar::gap(ui);
+        if Tool::new("playlist-open", Icon::Open, "Source", "Choose Live, the built-in playlists, a file or a blank set").more().show(ui) {
             menu::open_below(ui, OPEN, false);
         }
         if let Some(_list) = menu::popup(ui, OPEN) {
@@ -380,63 +482,36 @@ impl Screen for Playlists {
                 }
             }
         }
-        bar::next(ui);
-        let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
-        if Tool::new("playlist-export", Icon::Download, "Export", "Writes them to a file of their own").off(no_dialogs).show(ui)
-            && let Some(path) = save_dialog(cx.studio.dialogs, cx.app)
-        {
-            cx.actions.push(Action::ExportPlaylist(path));
-        }
-        bar::gap(ui);
-        let unused = model::is_unused(&h).then_some("There is no playlist here yet");
-        let full = (h.records.len() >= MAX_RECORDS).then_some(FULL);
-        let add = Tool::new("playlist-add", Icon::Add, "Add a map", "Adds a map, played as the last one is").key(Bound::Panel("Add a map"));
-        let clicked = add.more().off(unused.or(full)).show(ui);
-        if clicked || (std::mem::take(&mut self.add) && unused.or(full).is_none()) {
-            menu::open_below(ui, ADD, false);
-        }
-        self.add_list(cx, &h);
-        let none = self.entries.on(&h).is_none().then_some("Pick a map of the playlist first");
-        bar::next(ui);
-        if Tool::new("playlist-copy", Icon::Duplicate, "Duplicate", "The same again after it, to give another game type").off(unused.or(none).or(full)).show(ui) {
-            self.entries.copy(cx, &h);
-        }
-        bar::next(ui);
-        let last = (h.records.len() <= 1).then_some(LAST);
-        if Tool::new("playlist-out", Icon::Remove, "Take out", "Takes the picked map out of the playlist").off(unused.or(none).or(last)).show(ui) {
-            self.entries.take_out(cx, &h);
-        }
     }
 
-    fn status(&self, app: &App) -> Status {
-        let Some(h) = shown(app).filter(|_| app.live_account.is_admin()) else { return Status::default() };
+    fn footer(&self, app: &App) -> Status {
+        let Some(h) = shown(app).filter(|_| own::may(app)) else { return Status::default() };
         let mut cells = Vec::new();
+        if !model::is_unused(&h) {
+            let total: u64 = h.records.iter().map(|r| u64::from(r.weight())).sum();
+            cells.push(Cell { id: "weight", words: format!("Total weight {total}"), does: "All entries count, including those hidden by search", acts: false });
+        }
         match &self.differ {
-            Some(0) => cells.push(Cell { id: "live", words: "As Live has them".into(), does: "Live serves these playlists", acts: true }),
-            Some(_) => cells.push(Cell { id: "live", words: "Not as Live has them".into(), does: "Shows what Live would change to", acts: true }),
+            Some(0) => cells.push(Cell { id: "live", words: "Matches Live".into(), does: "Show the comparison with Live", acts: true }),
+            Some(_) => cells.push(Cell { id: "live", words: "Compare with Live".into(), does: "Show the changes that would be published", acts: true }),
             None => {}
         }
         if let Some((_, place)) = &self.place {
             let words = match place {
                 Ok(p) if p.own => format!("{} in {}", p.file, package_label(&p.package)),
                 Ok(p) => format!("Saves to {} in {}", p.file, package_label(&p.package)),
-                Err(why) => why.clone(),
+                Err(_) => "Choose a package to save to".to_owned(),
             };
             cells.push(Cell { id: "place", words, does: "Where Save writes the playlists", acts: false });
         }
         let hint = match self.entries.on(&h) {
-            Some(_) => "L picks another level, G another game type, Delete takes it out",
+            Some(_) => "Drag a bar to change its weight. L changes the level and G changes the game type.",
             None if model::is_unused(&h) => "Pick what kind of playlist to make here",
             None => "Pick a map to change it, or press N to add one",
         };
         Status { hint: hint.to_owned(), cells }
     }
 
-    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == "live" {
-            cx.show_pane("live");
-        }
-    }
 }
 
 #[cfg(test)]

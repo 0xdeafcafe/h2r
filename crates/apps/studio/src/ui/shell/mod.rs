@@ -2,8 +2,8 @@
 //! says what it has through [`Screen`]: its document, the panes round it,
 //! its tools and its line of the status bar. The frame places them, draws
 //! their titles and tabs, and moves the keyboard between them, so a screen
-//! never draws a window, a title or a splitter. A page with no screen yet
-//! draws itself as the document (`Studio::old_page`).
+//! never draws a window, a title or a splitter. The last registered
+//! document screen handles pages without a specialised editor.
 //!
 //! ```text
 //! +-----------------------------------------------------------+
@@ -35,6 +35,7 @@ pub(super) mod chrome;
 pub(super) mod chrome;
 pub(super) mod doc_tabs;
 mod docks;
+mod empty;
 mod focus;
 mod halves;
 #[cfg(feature = "native")]
@@ -45,6 +46,11 @@ pub(super) mod tab_menu;
 mod tab_words;
 #[cfg(feature = "native")]
 mod toolbar;
+#[path = "window_panes/changes.rs"]
+mod changes;
+#[cfg(feature = "native")]
+#[path = "window_panes/review.rs"]
+mod review;
 #[cfg(feature = "native")]
 mod window_panes;
 #[cfg(not(feature = "native"))]
@@ -54,7 +60,8 @@ mod window_panes;
 use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
 use super::Studio;
-use super::frame::{Rect, pinned};
+use super::frame::pinned;
+use crate::ui::kit::layout::Area;
 use super::kit::icon::Icon;
 use super::kit::tips::Bound;
 use super::kit::tokens::size;
@@ -67,8 +74,7 @@ use crate::viewport::Gpu;
 pub(crate) use crate::app::panes::Place;
 pub(super) use docks::Go;
 use focus::Part;
-#[cfg(feature = "native")]
-pub(in crate::ui) use foot::show_work;
+
 
 /// What a screen draws with. `ui`'s cursor is at the top left of the room
 /// it was given.
@@ -315,7 +321,7 @@ pub(crate) struct Shell {
     /// The screen that is drawn.
     now: Option<usize>,
     /// The parts of the page the last frame drew, those over others last.
-    parts: Vec<(Part, Rect)>,
+    parts: Vec<(Part, Area)>,
     /// The part with the keyboard.
     has: Part,
     /// The part it is on its way to, and for how many frames more it is
@@ -344,6 +350,7 @@ pub(crate) struct Shell {
     picked: Option<&'static str>,
     /// What was done to a document's tab, until the frame is drawn.
     tab: Option<doc_tabs::Asked>,
+    tab_name: Option<doc_tabs::Name>,
     /// Two documents at once.
     halves: halves::Halves,
 }
@@ -360,12 +367,12 @@ impl Default for Shell {
 const FLAGS: WindowFlags = WindowFlags::NO_SCROLLBAR.union(WindowFlags::NO_SCROLL_WITH_MOUSE);
 
 /// A row of the frame, `r` big, `body` drawn from its top left.
-fn row(ui: &Ui, name: &str, r: Rect, body: impl FnOnce()) {
+pub(crate) fn row(ui: &Ui, name: &str, r: Area, body: impl FnOnce()) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
     let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
     pinned(ui.window(name), r, FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
         // What opens from the row has its own inset.
-        let _popups = theme::popup_padding(ui);
+        let _popups = crate::ui::kit::popup_anchor::padding(ui);
         body();
     });
 }
@@ -393,6 +400,7 @@ impl Shell {
             page: None,
             picked: None,
             tab: None,
+            tab_name: None,
             halves: Default::default(),
         }
     }
@@ -410,15 +418,20 @@ impl Shell {
 impl Studio {
     /// Draw `page` over `r`, from the toolbar to the window's end: its
     /// document, the panes round it and the foot.
-    pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
+    pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Area, actions: &mut Vec<Action>) {
         self.follow_split(app);
+        // A press on another page must never rebind a button.
+        if page != Page::Link(crate::app::shell::LinkPage::Controls) {
+            app.controls_cancel();
+        }
         let n = self.shell.screen_of(app, page);
         // The frame is off the window while it draws, so a screen can use
         // the rest of it.
         let mut shell = std::mem::take(&mut self.shell);
         let mut asked = Vec::new();
-        let mut cx = Cx { ui, app, gpu, actions, studio: self, page, room: r.size, focused: false, asked: &mut asked };
+        let mut cx = Cx { ui, app, gpu, actions, studio: self, page, room: r.size(), focused: false, asked: &mut asked };
         shell.draw(n, r, &mut cx);
+        cx.actions.extend(crate::ui::interact::take_row_copy());
         self.shell = shell;
     }
 }

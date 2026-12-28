@@ -17,6 +17,7 @@
 //! The pointer and the panel are `viewport::path_tool`; `path.*`
 //! (`api::path`) calls the functions here.
 
+use std::cell::OnceCell;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use super::App;
 use crate::viewport::desk::{Desk, DeskMut, ToolStore};
+use crate::viewport::world_marks::Marks;
 
 /// The recipes' file in a map package's `sources/<map>/`. Beside a map file
 /// it is the map's name with this as its extension.
@@ -42,10 +44,7 @@ pub const FILE: &str = "paths.json";
 /// piece, world units.
 const SAME_PLACE: f32 = 1e-3;
 
-/// The most pieces the preview outlines.
-const PREVIEW_BOXES: usize = 1000;
-
-/// A piece's length when its model has no box, world units.
+/// The default spacing length when the model has no measured length, in world units.
 const PLAIN_LENGTH: f64 = 1.0;
 
 const NO_LEVEL: &str = "Open a level first: a path places pieces on it";
@@ -290,16 +289,15 @@ pub struct Preview {
     rev: u64,
     pub line: Vec<Vec3>,
     pub layout: Result<Layout, String>,
-    /// The pieces' boxes (corner bits: 0 forward, 1 left, 2 up), the first
-    /// [`PREVIEW_BOXES`] of them.
-    pub boxes: Vec<[Vec3; 8]>,
+    pub(crate) puts: Vec<Put>,
+    pub(crate) meshes: OnceCell<PreviewMeshes>,
     pub budget: Vec<Budget>,
 }
 
 impl Preview {
     /// The scenario placements it comes to.
     pub fn puts(&self) -> Vec<Put> {
-        self.layout.as_ref().map_or(Vec::new(), |l| self.doc.puts(l))
+        self.puts.clone()
     }
 
     /// Why it cannot be placed.
@@ -310,6 +308,15 @@ impl Preview {
             Ok(_) => self.budget.iter().find_map(|b| b.off.as_deref()),
         }
     }
+}
+
+/// The picture of the draft, with the pieces that the renderer could draw.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PreviewMeshes {
+    pub(crate) marks: Marks,
+    pub(crate) loading: usize,
+    pub(crate) missing: usize,
+    pub(crate) over_limit: usize,
 }
 
 /// The Path tool's state (`App::path_tool`).
@@ -328,6 +335,10 @@ pub struct PathTool {
     pub dirty: bool,
     /// A new path set aside while a placed one is picked.
     draft: Option<PathDoc>,
+    /// Current unplaced drawing at the end of the last gesture.
+    settled: PathDoc,
+    changed: bool,
+    history: super::step_order::Steps<PathDoc>,
     /// The path the one in hand was before an undo took its pieces.
     was: Option<String>,
     revisions: Vec<Revision>,
@@ -337,6 +348,8 @@ pub struct PathTool {
     /// The placements (`Session::placement_rev`) `placed` was found in.
     placed_at: Option<u64>,
     preview: Option<Preview>,
+    /// Models streamed for the draft by the browser's level reader.
+    pub(crate) preview_models: HashMap<TagId, super::piece_models::Model>,
     /// A recipe file that did not read: a save leaves it alone.
     unread: Option<PathBuf>,
     /// How many recipes the map's file may still hold were forgotten
@@ -346,6 +359,15 @@ pub struct PathTool {
 }
 
 impl PathTool {
+    /// The drawing either in hand or set aside while editing a placed path.
+    pub(crate) fn unplaced(&self) -> Option<&PathDoc> {
+        if self.id.is_none() && !self.doc.recipe.points.is_empty() {
+            Some(&self.doc)
+        } else {
+            self.draft.as_ref()
+        }
+    }
+
     /// The paths whose pieces are in the scenario, oldest first.
     pub fn placed(&self) -> &[Placed] {
         &self.placed
@@ -371,6 +393,16 @@ impl PathTool {
         self.preview.as_ref()
     }
 
+    /// A draft that should draw meshes. A settled path is already present
+    /// as level geometry.
+    pub(crate) fn mesh_preview(&self) -> Option<&Preview> {
+        let moving = self.drag.as_ref().is_some_and(|drag| drag.before != self.doc);
+        self.preview.as_ref().filter(|preview| {
+            self.on && (self.id.is_none() || self.dirty || moving)
+                && preview.doc == self.doc && !preview.puts.is_empty()
+        })
+    }
+
     /// The first `path-<n>` no path has had on this level.
     fn new_id(&self) -> String {
         (1..)
@@ -383,6 +415,7 @@ impl PathTool {
     /// gesture ends ([`DeskMut::path_settle`]).
     pub fn touch(&mut self) {
         self.dirty = self.id.is_some();
+        self.changed = !self.dirty;
         self.was = None;
     }
 
@@ -446,6 +479,69 @@ impl PathTool {
 
 /// What a save, the socket and the panel call.
 impl App {
+    /// Read the picked palette models through the same model reader that
+    /// supplies the Place tool. A draft can use a model with no placements.
+    pub(crate) fn read_path_preview_models(&mut self) {
+        use super::piece_models::Model;
+        use std::collections::BTreeMap;
+        if self.path_tool.on {
+            self.desk_mut().path_preview();
+        }
+        let mut wanted = BTreeMap::new();
+        let desk = self.desk();
+        if let (Some(preview), Some(scenario)) = (desk.path_tool.mesh_preview(), desk.session.scenario()) {
+            for put in &preview.puts {
+                let Some(tag) = desk.path_preview_marker(put).and_then(|marker| marker.object) else { continue };
+                if let Some(info) = scenario.tags.get(&tag)
+                    && let Some(path) = info.name.as_deref()
+                {
+                    wanted.entry(tag).or_insert_with(|| format!("tag:{}:{path}", info.group));
+                }
+            }
+        }
+        let models = &mut self.path_tool.preview_models;
+        let old_len = models.len();
+        models.retain(|tag, _| wanted.contains_key(tag));
+        let mut changed = models.len() != old_len;
+        let mut loading = false;
+        for (tag, id) in wanted {
+            if matches!(self.path_tool.preview_models.get(&tag), Some(Model::Ready(_) | Model::None(_))) {
+                continue;
+            }
+            let model = self.piece_model(&id);
+            let pending = matches!(model, Model::Reading);
+            loading |= pending;
+            changed |= self.path_tool.preview_models.insert(tag, model).is_none() || !pending;
+        }
+        if changed {
+            self.desk_mut().path_preview_models_changed();
+        }
+        if loading {
+            crate::perf::keep_drawing("the path's models");
+        }
+    }
+
+    /// Unplaced edits join the map timeline only while this draft is in hand.
+    pub(super) fn path_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &'static str)> {
+        let t = &self.path_tool;
+        let active = t.on && t.id.is_none() && t.was.is_none() && t.world == Some(self.session.world_rev())
+            && self.front_page() == super::shell::Page::World;
+        let made = self.session.step_serial().max(self.tags.newest_step()).unwrap_or(0);
+        t.history.in_turn(undo, made).filter(move |_| active).map(|s| (s.number, "change the path preview"))
+    }
+
+    pub(super) fn step_path(&mut self, undo: bool) -> bool {
+        let t = &mut self.path_tool;
+        t.cancel_drag();
+        let Some(taken) = t.history.take(undo) else { return false };
+        let other = std::mem::replace(&mut t.doc, taken.step);
+        t.history.took(other, taken.number, undo, &self.session.step_clock());
+        t.settled.clone_from(&t.doc);
+        t.point = t.point.filter(|i| *i < t.doc.recipe.points.len());
+        t.changed = false;
+        true
+    }
+
     /// Forget path `id`'s recipe and leave its pieces as plain placements.
     /// It writes nothing in the scenario, so it is no undo step; the map's
     /// recipe file holds the path until a save, so the map counts as
@@ -603,30 +699,17 @@ impl Desk<'_> {
     /// `doc` as it would be placed in the stead of the entries `old`.
     pub(crate) fn path_preview_of(&self, doc: PathDoc, old: &[(BlockKind, usize)]) -> Preview {
         let layout = doc.layout();
-        let (mut boxes, mut budget) = (Vec::new(), Vec::new());
-        if let Ok(l) = &layout {
-            let puts = doc.puts(l);
-            budget = self.path_budget(&puts, old);
-            let shapes: Vec<Bounds> = doc
-                .pieces
-                .iter()
-                .zip(&doc.recipe.pieces)
-                .map(|(p, spec)| {
-                    let half = spec.length as f32 * 0.5;
-                    let plain = Bounds { min: [p.middle as f32 - half, -0.15, 0.0], max: [p.middle as f32 + half, 0.15, 0.3] };
-                    self.path_bounds(p).unwrap_or(plain)
-                })
-                .collect();
-            for (put, p) in puts.iter().zip(&l.placements).take(PREVIEW_BOXES) {
-                let axes = geometry::rotation(put.ypr);
-                let b = &shapes[p.piece];
-                boxes.push(std::array::from_fn(|corner| {
-                    let c = [0, 1, 2].map(|k| (if corner >> k & 1 == 0 { b.min[k] } else { b.max[k] }) * put.scale);
-                    [0, 1, 2].map(|k| put.at[k] + axes[0][k] * c[0] + axes[1][k] * c[1] + axes[2][k] * c[2])
-                }));
-            }
+        let puts = layout.as_ref().map_or_else(|_| Vec::new(), |l| doc.puts(l));
+        let budget = self.path_budget(&puts, old);
+        Preview {
+            rev: self.session.placement_rev(),
+            line: doc.line(),
+            doc,
+            layout,
+            puts,
+            meshes: OnceCell::new(),
+            budget,
         }
-        Preview { rev: self.session.placement_rev(), line: doc.line(), doc, layout, boxes, budget }
     }
 
     /// The item `palette` of `block` as a piece, and its length: the model's
@@ -658,6 +741,30 @@ impl Desk<'_> {
     /// The tag a piece places.
     pub(crate) fn path_piece_tag(&self, piece: &Piece) -> Option<TagId> {
         self.session.scenario()?.block(piece.block).palette.get(piece.palette).map(|r| r.id)
+    }
+
+    /// A draft piece as the level's marker reader will see it after placement.
+    pub(crate) fn path_preview_marker(&self, put: &Put) -> Option<Marker> {
+        let block = put.piece.block;
+        let def = layout::block(block);
+        let object = self.path_piece_tag(&put.piece)?;
+        if def.object_type.is_none() || object == TagId::NULL || put.at.iter().any(|n| !n.is_finite()) {
+            return None;
+        }
+        let ypr = if def.role(Role::Rotation).is_some() {
+            put.ypr
+        } else if def.role(Role::Facing).is_some() {
+            [put.ypr[0], 0.0, 0.0]
+        } else {
+            [0.0; 3]
+        };
+        let ypr = if ypr.iter().all(|n| n.is_finite()) { ypr } else { [0.0; 3] };
+        let scale = if def.role(Role::Scale).is_some() && put.scale.is_finite() && put.scale > 0.0 {
+            put.scale
+        } else {
+            1.0
+        };
+        Some(Marker { block, index: usize::MAX, position: put.at, axes: geometry::rotation(ypr), scale, object: Some(object) })
     }
 
     /// The model-space box of a piece's model (x is its facing).
@@ -916,6 +1023,13 @@ impl DeskMut<'_> {
                 pieces: t.doc.pieces.clone(),
             }),
         };
+        if id.is_none() && t.id.is_none() && doc != t.doc {
+            // New path clears an unfinished drawing. It too is reversible.
+            t.changed = true;
+        } else if id.is_none() && t.settled != doc {
+            t.history.clear();
+            t.settled.clone_from(&doc);
+        }
         (t.doc, t.id, t.was, t.point) = (doc, id.map(str::to_owned), None, None);
         Ok(())
     }
@@ -923,6 +1037,12 @@ impl DeskMut<'_> {
     /// Write the picked path's changes as one step. One that cannot be
     /// written goes back to what is placed and says why.
     pub(crate) fn path_settle(&mut self) {
+        let t = &mut *self.path_tool;
+        if t.id.is_none() && t.drag.is_none() && std::mem::take(&mut t.changed) && t.settled != t.doc {
+            let number = super::step_order::next_on(&self.session.step_clock());
+            let before = std::mem::replace(&mut t.settled, t.doc.clone());
+            t.history.push(before, number);
+        }
         if !self.path_tool.dirty || self.path_tool.drag.is_some() {
             return;
         }
@@ -962,6 +1082,13 @@ impl DeskMut<'_> {
             self.path_tool.preview = Some(self.read().path_preview_of(t.doc.clone(), &old));
         }
         self.path_tool.preview.as_ref()
+    }
+
+    /// A model streamed for the current draft has changed its drawing.
+    pub(crate) fn path_preview_models_changed(&mut self) {
+        if let Some(preview) = &mut self.path_tool.preview {
+            let _ = preview.meshes.take();
+        }
     }
 
     /// Put `block`'s `palette` item in slot `i` of the path in hand's
@@ -1013,6 +1140,8 @@ impl DeskMut<'_> {
             return Err("this path is placed: its changes are written as you make them".into());
         }
         let id = self.path_add(None, self.path_tool.doc.clone())?;
+        self.path_tool.history.clear();
+        self.path_tool.changed = false;
         (self.path_tool.id, self.path_tool.was) = (Some(id.clone()), None);
         Ok(id)
     }

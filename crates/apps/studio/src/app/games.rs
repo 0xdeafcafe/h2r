@@ -1164,6 +1164,14 @@ impl App {
         self.games_changed();
     }
 
+    /// A cancelled look leaves no unlisted disc in the saved list.
+    pub(super) fn cancel_games_add(&mut self) {
+        if let Some(path) = self.games.adding.take() {
+            self.games_keep(|list| list.places.retain(|p| p.path != path));
+            self.games.rev += 1;
+        }
+    }
+
     /// Something that was added is being looked at.
     pub fn games_adding(&self) -> Option<&Path> {
         self.games.adding.as_deref()
@@ -1172,7 +1180,7 @@ impl App {
     /// Why the row can't be taken off the list, if it can't.
     pub fn games_stays(&self, row: &Row) -> Option<&'static str> {
         match row.state {
-            State::Converting(_) => Some("It is being converted, and that can't stop part way"),
+            State::Converting(_) => Some("Cancel its conversion before taking it off the list"),
             State::Kept => Some("Its levels are all there is of it, and they stay"),
             State::Missing => Some("It was never added"),
             _ if row.id.starts_with("opened:") => Some("It is only open. It goes when something else is opened"),
@@ -1273,6 +1281,19 @@ impl App {
         self.games.queue.push(Waiting { id, what, after });
         self.games.rev += 1;
         self.games_next();
+        Ok(())
+    }
+
+    /// Cancel the current conversion, or remove this source from the queue.
+    pub(crate) fn games_cancel_conversion(&mut self, id: &str) -> Result<(), String> {
+        if let Some(p) = self.content_progress().filter(|p| p.source == id && p.finished.is_none()) {
+            return self.jobs.stop(p.job);
+        }
+        let queued = self.games.queue.len();
+        self.games.queue.retain(|w| w.id != id && w.after.as_deref() != Some(id));
+        if self.games.queue.len() != queued {
+            self.games.rev += 1;
+        }
         Ok(())
     }
 

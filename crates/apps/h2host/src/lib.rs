@@ -6,6 +6,9 @@
 //! The UIKit host creates a full-screen view backed by a `CAMetalLayer`
 //! and calls, all on the main thread:
 //!
+//! * [`h2host_link_begin`] first of all, then [`h2host_link_held`] until it
+//!   has no more to say: a computer the person paired may be sending the game
+//!   ([`link`]; nothing in a build for others);
 //! * [`h2host_start`] once, with the layer, its drawable size and the
 //!   bundle, Caches and (iOS) Documents paths: the shell
 //!   ([`app::embedded::Embedded`]) and the game (`boot::run_hosted_with_live`,
@@ -31,6 +34,7 @@
 #![allow(unsafe_code)]
 
 pub mod layout;
+pub mod link;
 pub mod maps;
 pub mod overlay;
 pub mod text;

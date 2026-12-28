@@ -317,8 +317,12 @@ impl Play {
         };
         let found_after_loss = matches!(link.state, LinkState::Lost { .. })
             && !self.finder.running().is_empty();
-        let store_resume = self.own_game() && self.sandbox_preview && self.map_match(app) == MapMatch::Same;
-        let step = if store_resume {
+        let wants_regular_setup = self.sandbox_changed(app);
+        let store_resume = self.own_game() && self.sandbox_preview && !wants_regular_setup
+            && self.map_match(app) == MapMatch::Same;
+        let step = if wants_regular_setup {
+            Step::Launch
+        } else if store_resume {
             Step::Resume
         } else if super::setup::configured(app) && self.is_paired() && !self.own_game() {
             Step::Refused("Disconnect the attached game to start this map with Play setup".into())

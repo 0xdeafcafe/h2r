@@ -47,9 +47,9 @@ const MOVE: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
-    "The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean"}"#,
-    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]"}"#,
+    "building_view sets outside, inside or cutaway for a building in hand, with optional zero-based floor. textures opens the level picture sheet with before, now or both. Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
+    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
     r#"{"tool":"move"}"#,
 );
 
@@ -103,7 +103,7 @@ const CLOUDS_SET: MethodDef = def(
 
 const CLOUDS_SAVE: MethodDef = def(
     m::CLOUDS_SAVE,
-    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build (a source a `remove` left, `tags/<map>.clds.yaml` with no item, is taken back as it is). `remove: true` plans the opposite: the item that gives the map its tag names it no more (an item of the map alone goes from `package.toml`; its source stays), so the map draws no clouds from its next build; written, the viewport draws no clouds at once: the renderer's layer, every `clouds.*` override over it and the open map's tag until its next build are all out of the picture (taken back by `add`). Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`, or with `remove`), with an item already (with `add`), with an item whose `maps` is a scope (with `remove`), with both `add` and `remove`, with nothing changed, or when the source would not read back as the layer",
+    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build (a source a `remove` left, `tags/<map>.clds.yaml` with no item, is taken back as it is). `remove: true` plans the opposite: the item that gives the map its tag names it no more (an item of the map alone goes from `package.toml`; its source stays), so the map keeps the clouds its sky paints from its next build; written, the viewport shows those at once: the renderer's layer, every `clouds.*` override over it and the open map's tag until its next build are all out of the picture (taken back by `add`). Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`, or with `remove`), with an item already (with `add`), with an item whose `maps` is a scope (with `remove`), with both `add` and `remove`, with nothing changed, or when the source would not read back as the layer",
     r#"{"write?":"boolean","add?":"boolean","remove?":"boolean"}"#,
     r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]","shared_with":"string|null"}"#,
     r#"{"write":true}"#,
@@ -111,7 +111,7 @@ const CLOUDS_SAVE: MethodDef = def(
 
 const CLOUDS_STYLE: MethodDef = def(
     m::CLOUDS_STYLE,
-    "Put a cloud style on the map's `clds` tag, as a card of the Clouds pane does (docs/apps/studio/clouds-editor.md, \"Ready-made\"): `name` one of cumulus, cumulonimbus (the card Nimbus), torn, stratocumulus, altocumulus, cirrus, stratus, overcast, clear. A style sets the layer's shape (cover, base, depth, density, cloud type, billows or wisps, towers or decks, stretch, curl, detail, softness, edges, its noise tiles and the cirrus) and places the clouds itself, so the painted sky no longer does (`paint_shape` 0); it keeps the light, the wind, the offset and the reach. One undo step; a tag edit (live on a paired game through edit.batch) while the open map holds the tag, else kept over the source; `clouds.save` writes it. Without `name`, the styles. REFUSED with no level open and no game paired, or on a map with no `clds` tag; INVALID_PARAMS for another name",
+    "Put a cloud style on the map's `clds` tag, as a card of the Clouds pane does (docs/apps/studio/clouds-editor.md, \"Ready-made\"): `name` one of cumulus, cumulonimbus (the card Nimbus), torn, stratocumulus, altocumulus, cirrus, stratus, overcast, clear. A style sets the layer's shape (cover, base, depth, density, cloud type, billows or wisps, towers or decks, stretch, curl, detail, softness, edges, its noise tiles and the cirrus) and places the clouds itself, so the painted sky no longer does (`own_place`); it keeps the light, the wind, the offset and the reach. One undo step; a tag edit (live on a paired game through edit.batch) while the open map holds the tag, else kept over the source; `clouds.save` writes it. Without `name`, the styles. REFUSED with no level open and no game paired, or on a map with no `clds` tag; INVALID_PARAMS for another name",
     r#"{"name?":"string"}"#,
     r#"{"style":"string|null","wrote":"tag|draft|null","layer":"{field:number}|null","styles":"[{name,label,about}]"}"#,
     r#"{"name":"cumulus"}"#,
@@ -484,6 +484,12 @@ fn save(
 
 /// `world.tool`: the tool in hand, taken as the strip takes it.
 fn tool(app: &mut App, p: &P) -> Reply {
+    let menu = match p.opt_str("menu")? {
+        Some("perspective") => Some(world_tool::WorldViewMenu::Perspective),
+        Some("show") => Some(world_tool::WorldViewMenu::Show),
+        None => None,
+        Some(_) => return Err(err(code::INVALID_PARAMS, "Choose perspective or show")),
+    };
     let tools = crate::ui::world_tools();
     let refused = |why: String| err(code::REFUSED, why);
     let asked = p
@@ -508,18 +514,103 @@ fn tool(app: &mut App, p: &P) -> Reply {
             return Err(err(code::INVALID_PARAMS, format!("piece is tag:<class>:<path> or kind:<block>, not {piece:?}")));
         }
     }
+    let inspect = p.opt_str("inspect")?;
+    if let Some(key) = inspect {
+        if asked.is_some_and(|tool| tool != WorldTool::Place) || piece.is_some() {
+            return Err(err(code::INVALID_PARAMS, "Inspect a structure with Place and no other piece"));
+        }
+        let pack = app.structure_shelf().map_err(refused)?.ok_or_else(|| err(code::NO_DOCUMENT, "Build the structure pack from your disc first"))?;
+        if pack.index.get(key).is_none() {
+            return Err(err(code::INVALID_PARAMS, "Choose a key from structure.pack"));
+        }
+    }
     let structure = p.has("structure").then(|| p.bool("structure")).transpose()?;
-    if let Some(tool) = asked.or(piece.is_some().then_some(WorldTool::Place)) {
+    let camera = p.opt_usize("camera")?;
+    let through = p.has("through").then(|| p.bool("through")).transpose()?;
+    let frame = p.has("frame_picture") && p.bool("frame_picture")?;
+    use crate::ui::kit::colour::many::{self, Shows};
+    if p.has("building_view") || p.has("floor") {
+        use world_tool::BuildingView;
+        if asked.is_some_and(|t| t != WorldTool::Building) || piece.is_some() || inspect.is_some() || structure.is_some()
+            || camera.is_some() || through.is_some() || frame || menu.is_some() || p.has("textures")
+        {
+            return Err(err(code::INVALID_PARAMS, "Choose the building preview on its own"));
+        }
+        let name = p.str("building_view")?;
+        let view = BuildingView::ALL.into_iter().find(|v| v.label().eq_ignore_ascii_case(name))
+            .ok_or_else(|| err(code::INVALID_PARAMS, "Choose outside, inside or cutaway"))?;
+        let floor = p.opt_usize("floor")?;
+        if view == BuildingView::Outside && floor.is_some() {
+            return Err(err(code::INVALID_PARAMS, "A floor needs Inside or Cutaway"));
+        }
+        let hand = app.building.hand().ok_or_else(|| err(code::REFUSED, "Take a building in hand first"))?;
+        if view != BuildingView::Outside && hand.parts.iter().filter(|p| p.kind == building_chunks::Kind::Storey).nth(floor.unwrap_or(0)).is_none() {
+            return Err(err(code::REFUSED, "This building has no such storey"));
+        }
+        app.take_world_tool(WorldTool::Building).map_err(refused)?;
+        app.world.building_view = view;
+        app.world.building_floor = floor.unwrap_or(0);
+    } else if let Some(view) = p.opt_str("textures")? {
+        if asked.is_some() || piece.is_some() || inspect.is_some() || structure.is_some()
+            || camera.is_some() || through.is_some() || frame || menu.is_some()
+        {
+            return Err(err(code::INVALID_PARAMS, "Open Textures on its own"));
+        }
+        let shown = match view {
+            "before" => Shows::Before, "now" => Shows::Now, "both" => Shows::Both,
+            _ => return Err(err(code::INVALID_PARAMS, "Choose before, now or both")),
+        };
+        if !app.level_colours_open() || !many::textures_open() {
+            app.level_textures().map_err(refused)?;
+        }
+        many::show(shown);
+    } else if camera.is_some() || through.is_some() || frame {
+        if asked.is_some_and(|t| t != WorldTool::Camera) || piece.is_some() || inspect.is_some() || frame && through == Some(false) {
+            return Err(err(code::INVALID_PARAMS, "Choose Camera alone. Framing looks through the selected camera."));
+        }
+        let pick = camera.or_else(|| app.level_camera().map(|(i, _)| i))
+            .ok_or_else(|| err(code::REFUSED, "Pick a level camera first"))?;
+        if frame && let Some(why) = app.picture_off() {
+            return Err(err(code::REFUSED, why));
+        }
+        app.pick_level_camera(pick, frame || through.unwrap_or(false)).map_err(refused)?;
+        if frame {
+            app.frame_picture(true).map_err(refused)?;
+        }
+    } else if let Some(tool) = asked.or((piece.is_some() || inspect.is_some()).then_some(WorldTool::Place)) {
         app.take_world_tool(tool).map_err(refused)?;
     }
     if piece.is_some() {
         app.world.piece = piece;
     }
+    if let Some(key) = inspect {
+        app.structure_shelf.picked = Some(key.to_owned());
+    }
     if let Some(on) = structure {
         app.work_on_structure(on).map_err(refused)?;
     }
+    if menu.is_some() {
+        app.world.view_menu = menu;
+    }
     let tools: Vec<Value> = tools.into_iter().map(|t| json!({"id": t.id(), "key": t.key(), "off": app.world_tool_off(t)})).collect();
-    Ok(json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools}))
+    let mut result = json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools});
+    if app.world_tool() == WorldTool::Building && app.building.hand().is_some() {
+        result["building_view"] = json!(app.world.building_view.label().to_ascii_lowercase());
+        if app.world.building_view != world_tool::BuildingView::Outside {
+            result["floor"] = json!(app.world.building_floor);
+        }
+    }
+    if app.level_colours_open() && many::textures_open() {
+        result["textures"] = json!(match many::shows() { Shows::Before => "before", Shows::Now => "now", Shows::Both => "both" });
+    }
+    if app.world_tool() == WorldTool::Camera {
+        let known = app.follow_level_cameras();
+        result["cameras"] = Value::Array(known.own.iter().map(|c| json!({"index": c.index, "name": c.name, "opens": c.opens})).collect());
+        result["camera"] = json!(app.cinematics.point);
+        result["through"] = json!(app.world.through);
+        result["warning"] = json!(known.unsure.or(known.unread.as_deref()));
+    }
+    Ok(result)
 }
 
 /// `world.lighting`: the session's lighting choice, applied by

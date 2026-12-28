@@ -4,6 +4,19 @@ use crate::ui_kit::screens::test_support::*;
 use crate::ui_kit::screens::{NAMES, sample, states};
 use crate::ui_kit::spec::{Finding, ScreenSpec, check_fallback};
 
+/// The disc the drawn checks read: `H2_DISC`, else the checkout's own.
+fn disc_iso() -> Option<std::path::PathBuf> {
+    let iso = std::env::var_os("H2_DISC").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        std::path::PathBuf::from,
+    );
+    if !iso.exists() {
+        eprintln!("no disc at {}; skipped", iso.display());
+        return None;
+    }
+    Some(iso)
+}
+
 /// Every screen, without the disc: ids in families, presses handled.
 /// Widths are the disc test's (`preview_and_check_against_the_disc`).
 #[test]
@@ -19,61 +32,127 @@ fn every_screen_passes_the_fallback_checks_but_the_known_ones() {
 }
 
 /// Without a disc: every screen in every state drawn from the synthetic
-/// source, a PNG and a JSON each, and the sheet.
+/// source, a PNG and a JSON each, and the sheet, in parts by screen that run
+/// side by side.
+mod every_state_draws {
+    use super::*;
+    use crate::ui_kit::{layout, preview};
+
+    /// A test for each part, and the parts there are.
+    macro_rules! parts {
+        ($($test:ident: $part:literal),* $(,)?) => {
+            const PARTS: &[usize] = &[$($part),*];
+            $(
+                #[test]
+                fn $test() {
+                    draws($part);
+                }
+            )*
+        };
+    }
+    parts! {
+        part_0: 0, part_1: 1, part_2: 2, part_3: 3,
+        part_4: 4, part_5: 5, part_6: 6, part_7: 7,
+    }
+
+    /// The screens of part `part`: one in [`PARTS`] of them, so that a
+    /// family of large ones is shared out.
+    fn screens_of(part: usize) -> Vec<&'static str> {
+        NAMES.into_iter().skip(part).step_by(PARTS.len()).collect()
+    }
+
+    /// Every screen is in one part, and has one picture per state, none
+    /// overwritten by another screen built from the same spec (skulls and
+    /// skulls.h1).
+    #[test]
+    fn the_parts_are_every_screen_and_every_states_files_are_its_own() {
+        let mut drawn: Vec<_> = PARTS.iter().flat_map(|p| screens_of(*p)).collect();
+        let mut names = NAMES.to_vec();
+        drawn.sort_unstable();
+        names.sort_unstable();
+        assert_eq!(drawn, names);
+        let mut stems = std::collections::BTreeSet::new();
+        for name in NAMES {
+            for (state, _) in states(name).unwrap() {
+                let stem = format!("{name}-{state}");
+                assert!(stems.insert(stem.clone()), "{stem} is two states' file");
+            }
+        }
+    }
+
+    /// Part `part`'s states: their files, and the layout checks that need no
+    /// art.
+    fn draws(part: usize) {
+        let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{part}-{}", timeline::process_id()));
+        let from = preview::From::Synthetic;
+        let names = screens_of(part);
+        let sheet = preview::write_sheet_of(&from, &dir, &names).unwrap();
+        assert!(sheet.exists());
+        let mut issues = Vec::new();
+        for name in &names {
+            let all = states(name).unwrap();
+            assert!(!all.is_empty(), "{name}");
+            for (state, spec) in all {
+                let stem = format!("{name}-{state}");
+                assert!(dir.join(format!("{stem}.png")).exists(), "{stem}");
+                let json = std::fs::read(dir.join(format!("{stem}.json"))).unwrap();
+                let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+                assert_eq!(json["state"], state.as_str(), "{stem}");
+                if stem == "signin-code-code-wrong" {
+                    assert!(json["widgets"].as_array().unwrap().iter().any(|w| w["id"] == "title"));
+                }
+                let v = from.view(&spec, &state).unwrap();
+                let r = layout::check(&v, from.source(), &layout::Rules::for_spec(&spec));
+                issues.extend(r.issues.iter().filter(|i| !known(name, i)).map(|i| format!("{name}/{state}: {i}")));
+            }
+        }
+        assert!(issues.is_empty(), "{issues:#?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+/// The faults our screens have today, `screen: kind widgets`: a picture at
+/// a size that is not its own (`soft`), one frame picture over another
+/// (`frames_overlap`), a legend that does not say how to leave
+/// (`no_back`). It only gets shorter: a new fault is mended, and one that is
+/// mended comes off.
+const FAULTS: &[&str] = &[];
+
+/// The faults of `kinds` over every state of every screen drawn from
+/// `from`, against [`FAULTS`].
+fn hold_faults(from: &crate::ui_kit::preview::From<'_>, kinds: &[&str]) {
+    let mut found = std::collections::BTreeMap::new();
+    for name in NAMES {
+        for (state, spec) in states(name).unwrap() {
+            let view = from.view(&spec, &state).unwrap();
+            for f in crate::ui_kit::findings::of_state(from, &spec, &view).unwrap().findings {
+                if kinds.contains(&f.kind.as_str()) {
+                    let fault = format!("{name}: {} {}", f.kind, f.ids.join(" "));
+                    found.entry(fault).or_insert_with(|| format!("{state}: {}", f.text));
+                }
+            }
+        }
+    }
+    let new: Vec<_> = found.iter().filter(|(fault, _)| !FAULTS.contains(&fault.as_str())).collect();
+    assert!(new.is_empty(), "mend these (docs/extensions/game/ui-builder.md \"The checks\"): {new:#?}");
+    let listed = |fault: &&&str| kinds.iter().any(|k| fault.contains(&format!(": {k} ")));
+    let mended: Vec<_> = FAULTS.iter().filter(listed).filter(|f| !found.contains_key(**f)).collect();
+    assert!(mended.is_empty(), "these are mended: take them off FAULTS: {mended:#?}");
+}
+
+/// Every screen of ours, on a view or placed by hand, says how to leave it.
 #[test]
-fn every_state_draws_without_a_disc() {
-    let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{}", timeline::process_id()));
-    let from = crate::ui_kit::preview::From::Synthetic;
-    let sheet = crate::ui_kit::preview::write_sheet(&from, &dir).unwrap();
-    assert!(sheet.exists());
-    // One picture per screen and state, none overwritten by another
-    // screen built from the same spec (skulls and skulls.h1).
-    let mut stems = Vec::new();
-    for name in NAMES {
-        for (state, _) in states(name).unwrap() {
-            let stem = format!("{name}-{state}");
-            assert!(dir.join(format!("{stem}.png")).exists(), "{stem}");
-            stems.push(stem);
-        }
-    }
-    let n = stems.len();
-    stems.sort();
-    stems.dedup();
-    assert_eq!(stems.len(), n, "every state's files are its own");
-    let json: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(dir.join("signin-code-code-wrong.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(json["state"], "code-wrong");
-    assert!(
-        json["widgets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|w| w["id"] == "title")
-    );
-    // And every state passes the layout checks that need no art.
-    let mut issues = Vec::new();
-    for name in NAMES {
-        let all = states(name).unwrap();
-        assert!(!all.is_empty(), "{name}");
-        for (state, spec) in all {
-            let (v, _) = from.draw(&spec, &state).unwrap();
-            let r = crate::ui_kit::layout::check(
-                &v,
-                from.source(),
-                &crate::ui_kit::layout::Rules::for_spec(&spec),
-            );
-            issues.extend(
-                r.issues
-                    .iter()
-                    .filter(|i| !known(name, i))
-                    .map(|i| format!("{name}/{state}: {i}")),
-            );
-        }
-    }
-    assert!(issues.is_empty(), "{issues:#?}");
-    std::fs::remove_dir_all(&dir).ok();
+fn every_screen_says_how_to_leave() {
+    hold_faults(&crate::ui_kit::preview::From::Synthetic, &["no_back"]);
+}
+
+/// With the disc: no screen of ours has a picture at the wrong size, or a
+/// frame over another.
+#[test]
+fn every_picture_is_its_own_size_and_clear_of_the_others() {
+    let Some(iso) = disc_iso() else { return };
+    let disc = crate::ui_kit::preview::Disc::open(&iso).unwrap();
+    hold_faults(&crate::ui_kit::preview::From::Disc(&disc), &["soft", "frames_overlap"]);
 }
 
 /// With the disc (`disc/halo2.iso`, or `H2_DISC`): every screen checked
@@ -81,15 +160,7 @@ fn every_state_draws_without_a_disc() {
 /// `H2_UI_PREVIEW_DIR` set, drawn there. Skipped without a disc.
 #[test]
 fn preview_and_check_against_the_disc() {
-    let iso = std::env::var_os("H2_DISC")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso")
-        });
-    if !iso.exists() {
-        eprintln!("no disc at {}; skipped", iso.display());
-        return;
-    }
+    let Some(iso) = disc_iso() else { return };
     let disc = crate::ui_kit::preview::Disc::open(&iso).unwrap();
     // The geometry without a disc is the disc's, layout for layout.
     for name in ["coop", "skulls"] {
@@ -100,6 +171,7 @@ fn preview_and_check_against_the_disc() {
     }
     for base in [
         crate::ui_kit::dialog::DialogBase::Large,
+        crate::ui_kit::dialog::DialogBase::Small,
         crate::ui_kit::dialog::DialogBase::QuickOptions,
         crate::ui_kit::dialog::DialogBase::ValuePicker,
     ] {
@@ -252,17 +324,17 @@ fn preview_and_check_against_the_disc() {
             (l::BODY.colour, l::BODY.animation)
         );
         assert_eq!(body.render_depth_bias, l::TEXT_BIAS);
-        // The table column's first row: a value (right) and a name.
+        // The table column's first row: a value (right) and a name. The
+        // page's facts start level with it and keep its pitch.
         let value = &pane.text_blocks[11];
         let r = value.rect;
-        assert_eq!(
-            [r.top, r.left, r.bottom],
-            [l::row_rect(0)[0], 118, l::row_rect(0)[2]]
-        );
+        let view = l::view();
+        let fact = |k: usize| view.rect(&l::text_id(l::fact_label(k))).unwrap();
+        assert_eq!([r.top, r.left, r.bottom], [fact(0)[0], 118, fact(0)[2]]);
         assert_eq!(value.flags & 3, 2, "right-justified");
         assert_eq!(value.text_color, l::PALE_BLUE);
         let next = &pane.text_blocks[12];
-        assert_eq!(value.rect.top - next.rect.top, l::ROW_STEP);
+        assert_eq!(value.rect.top - next.rect.top, fact(0)[0] - fact(1)[0]);
         for (spec, size) in l::ART.iter().zip(l::ART_SIZES) {
             let b = &pane.bitmaps[spec.bitmap as usize];
             assert_eq!([b.top_left.x, b.top_left.y], spec.at);
@@ -345,3 +417,111 @@ fn preview_and_check_against_the_disc() {
     assert!(report.is_empty(), "{} findings", report.len());
 }
 
+
+/// Every screen on a view, in every state, on the disc's own fonts and
+/// pictures: nothing is cut off, meets, leaves its panel or the safe area,
+/// or goes soft. With words a third longer, as a translation's may be, each
+/// thing wrong is a text's length, which the finding offers to mend. The
+/// menus are one size at every window and are never split.
+#[test]
+fn the_screens_on_a_view_are_clean_and_say_what_longer_words_do() {
+    use crate::ui_kit::findings::{Mend, of_state, of_view};
+    use crate::ui_kit::layout::Rules;
+    use crate::ui_kit::preview::{Disc, From, words};
+    let Some(iso) = disc_iso() else { return };
+    let disc = Disc::open(&iso).unwrap();
+    let from = From::Disc(&disc);
+    let mut wrong = Vec::new();
+    for name in NAMES {
+        if crate::ui_kit::data::screen(name).is_none_or(|d| d.view.is_none()) {
+            continue;
+        }
+        for (state, spec) in states(name).unwrap() {
+            let view = from.view(&spec, &state).unwrap();
+            let r = of_state(&from, &spec, &view).unwrap();
+            assert_eq!(r.skipped, Vec::<&str>::new(), "{name}/{state}");
+            wrong.extend(
+                r.findings
+                    .iter()
+                    .filter(|f| f.kind != "contrast" || !f.ids.iter().all(|id| id.starts_with("row.")))
+                    .map(|f| format!("{name}/{state}: {f}")),
+            );
+            // The state filled to the brim has no room for longer words.
+            if state == crate::ui_kit::views::FULL {
+                continue;
+            }
+            let mut long = view.clone();
+            words::say_over(&mut long, tags::say::Say::Stretched, from.source());
+            let faults = disc.faults(&long, false);
+            let r = of_view(&long, from.source(), Rules::for_spec(&spec), faults);
+            for f in r.findings.iter().filter(|f| f.kind == "cut_off") {
+                assert!(f.at.is_some() && f.past.is_some_and(|p| p.by > 0), "{name}/{state}: {f:?}");
+                assert!(f.mends.iter().any(|m| matches!(m, Mend::Words { .. })), "{name}/{state}: {f:?}");
+            }
+            // A description breaks its lines, and has the lines to.
+            wrong.extend(
+                r.findings
+                    .iter()
+                    .filter(|f| f.kind == "cut_off" && f.ids == ["description"])
+                    .map(|f| format!("{name}/{state}, longer words: {f}")),
+            );
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The catalogue's pictures are on the disc, at the sizes it gives them; the
+/// ones a match alone has are not in the main menu's map, and the glyphs we
+/// draw into the fonts are not in the disc's.
+#[test]
+fn the_catalogues_icons_are_on_the_disc_at_their_sizes() {
+    use crate::ui_kit::icons::{self, Art, Place};
+    let Some(iso) = disc_iso() else { return };
+    let disc = crate::ui_kit::preview::Disc::open(&iso).unwrap();
+    let ours = |tag: &str, image: i16| {
+        crate::ui_art::ALL.iter().any(|set| {
+            let named = tag == set.bitmap || tag.rsplit('\\').next() == Some(set.bitmap);
+            named && set.retail_images.map_or(tag.ends_with("difficulty_options") && image >= 4, |n| image >= n)
+        }) || tag == crate::ui_art::VR_CONTROLS.bitmap
+    };
+    let mut wrong = Vec::new();
+    for icon in icons::all() {
+        let drawn = [(icon.art(), Some(icon.size))].into_iter().chain(icon.small.iter().map(|a| (a, None)));
+        for (art, size) in drawn {
+            let Art::Picture { tag, image } = art else { continue };
+            if ours(tag, *image) {
+                continue;
+            }
+            let got = disc.icon(art).map(|i| [i.width as u16, i.height as u16]);
+            let right = match icon.place {
+                Place::Match => got.is_none(),
+                _ => got.is_some() && size.is_none_or(|s| got == Some(s)),
+            };
+            if !right {
+                wrong.push(format!("{}: {tag} {image} is {got:?}, not {:?}", icon.name, icon.size));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Each picture of the catalogue that a page can have is drawn through a
+/// block of the game's that shows its bitmap, with the image the block has.
+#[test]
+fn an_icon_on_a_page_has_a_block_of_the_games() {
+    use crate::ui_kit::parts::BLOCKS;
+    use crate::ui_kit::preview::Disc;
+    let Some(iso) = disc_iso() else { return };
+    let disc = Disc::open(&iso).unwrap();
+    let mut wrong = Vec::new();
+    for b in BLOCKS {
+        let screen = disc.screen(b.screen);
+        let block = screen.as_ref().and_then(|s| s.panes.get(usize::from(b.pane))?.bitmaps.get(usize::from(b.index)));
+        let art = crate::ui_kit::view::Art::Screen { screen_id: b.screen, pane: b.pane, index: b.index, image: b.image };
+        let tag = disc.art_bitmap(&art).map(|(tag, _)| tag);
+        if tag.as_deref() != Some(b.tag) || block.map(|x| x.image) != Some(b.image) {
+            wrong.push(format!("{b:?}: {tag:?}, image {:?}", block.map(|x| x.image)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

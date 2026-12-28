@@ -1063,8 +1063,8 @@ impl super::Walk<'_, '_> {
                     let pass = stage.pass();
                     let is_sky = pass == Some(Pass::Sky);
                     let take = if sky {
-                        // The paint cube takes only the painted cloud layers.
-                        is_sky && stage.mirrors() && (!crate::clouds::painting() || stage.name() == "objects")
+                        // The paint cube takes the sky's model alone.
+                        is_sky && stage.mirrors() && (!crate::clouds::replay().parts_alone() || stage.name() == "objects")
                     } else if slot.slot != Slot::Opaque || is_sky {
                         false
                     } else if pass == Some(Pass::Objects) {
@@ -1149,7 +1149,12 @@ impl super::Walk<'_, '_> {
             (sky.cube().clone(), sky.colour.clone(), sky.depth.clone())
         };
         let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: SKY_SIZE, world: false, objects: false };
-        self.cube_faces(ops, view, camera.position, camera, &[0, 1, 2, 3, 4, 5], &into, clear, inputs);
+        {
+            // The clouds are lit by the sky they stand in, not by the
+            // painted ones they stand in for.
+            let _replaying = crate::clouds::replay_scope(crate::clouds::Replay::Bare);
+            self.cube_faces(ops, view, camera.position, camera, &[0, 1, 2, 3, 4, 5], &into, clear, inputs);
+        }
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds sky") });
         let passes = self.targets.clouds(device).sky_cube(device).finish(device, &mut self.encoder);
         if let Some(scope) = scope {
@@ -1160,44 +1165,43 @@ impl super::Walk<'_, '_> {
     }
 
     /// The clouds' paint cube ([`crate::clouds::PaintCube`]) for game view
-    /// `view`: the faces due ([`crate::clouds::PaintCube::due`]: all six
-    /// when never drawn or on a `cut`, else one a frame in turn) cleared to
-    /// black and drawn from `camera`'s position with the view's sky stages
-    /// under [`crate::clouds::paint_scope`] (only the painted cloud layers'
-    /// draws, whole; [`Self::cube_faces`]), then their levels and the
-    /// numbers. A frame whose view draws no sky leaves the cube as it is.
+    /// `view`, whose sky gives its painted clouds: the faces due
+    /// ([`crate::clouds::PaintCube::due`]: all six when never drawn or on a
+    /// `cut`, else one a frame in turn), each drawn twice from `camera`'s
+    /// position with the sky's model alone, whole and without the painted
+    /// clouds ([`crate::clouds::replay_scope`], [`Self::cube_faces`]), over
+    /// `clear`, the clouds taken out from between the two, and the levels
+    /// after them.
     pub(super) fn paint_cube(
         &mut self,
         ops: &mut [FrameOp],
         view: u8,
         camera: &RenderCamera,
+        clear: [f32; 4],
         cut: bool,
         inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
     ) {
-        use crate::clouds::PAINT_SIZE;
-        use crate::passes::Pass;
-        let has_sky = ops.iter().any(|op| match op {
-            FrameOp::Stage { slot, stage } => {
-                slot.view == view && slot.slot.in_game_view() && stage.mirrors() && stage.pass() == Some(Pass::Sky)
-            }
-            _ => false,
-        });
-        if !has_sky {
-            return;
-        }
+        use crate::clouds::{PAINT_SIZE, Replay};
         let device = self.gpu.device;
-        let (cube, colour, depth, faces) = {
+        let (cube, whole, bare, depth, faces) = {
             let paint = self.targets.clouds(device).paint_cube(device);
             let faces = paint.due(cut);
-            (paint.cube().clone(), paint.colour.clone(), paint.depth.clone(), faces)
+            (paint.cube().clone(), paint.whole.clone(), paint.bare.clone(), paint.depth.clone(), faces)
         };
-        let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: PAINT_SIZE, world: false, objects: false };
-        {
-            let _painting = crate::clouds::paint_scope();
-            self.cube_faces(ops, view, camera.position, camera, faces, &into, [0.0; 4], inputs);
+        // No cloud covers the clear: the alpha starts at none.
+        let clear = [clear[0], clear[1], clear[2], 0.0];
+        let mut passes = 0;
+        for face in faces {
+            let face = std::slice::from_ref(face);
+            for (replay, colour) in [(Replay::Painted, &whole), (Replay::Clear, &bare)] {
+                let into = CubeFaces { cube: &cube, colour, depth: &depth, size: PAINT_SIZE, world: false, objects: false };
+                let _replaying = crate::clouds::replay_scope(replay);
+                self.cube_faces(ops, view, camera.position, camera, face, &into, clear, inputs);
+            }
+            passes += self.targets.clouds(device).paint_cube(device).split(&mut self.encoder, face[0]);
         }
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds paint") });
-        let passes = self.targets.clouds(device).paint_cube(device).finish(&mut self.encoder, faces);
+        passes += self.targets.clouds(device).paint_cube(device).finish(&mut self.encoder, faces);
         if let Some(scope) = scope {
             scope.close(None);
         }

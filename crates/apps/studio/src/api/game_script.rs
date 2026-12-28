@@ -61,8 +61,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::RULES_SET,
-        "Replace the open script's text (unsaved) and check it",
-        r#"{"source":"string"}"#,
+        "Replace the open script's text (unsaved) and check it. With line (one-based) and was, replace just that line's exact trimmed text, keeping indentation and line ending. Refuses a stale line.",
+        r#"{"source":"string","line?":"integer","was?":"string"}"#,
         STATE,
         r#"{"source":"rules \"Mine\" 1\ntype slayer\nuses slayer\n"}"#,
     ),
@@ -203,7 +203,26 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::RULES_GET => Ok(state(r, p.bool("text")?)),
         m::RULES_SET => {
-            r.set_text(p.str("source")?.to_string());
+            let source = p.str("source")?;
+            if p.has("line") || p.has("was") {
+                let n = p.usize("line")?;
+                let expected = p.str("was")?;
+                if n == 0 || expected.is_empty() || source.contains(['\n', '\r']) {
+                    return Err(err(code::INVALID_PARAMS, "Give a one-based line, its current text and a single replacement line"));
+                }
+                let mut lines = r.text.split_inclusive('\n');
+                let start = lines.by_ref().take(n - 1).map(str::len).sum::<usize>();
+                let line = lines.next().ok_or_else(|| refused("The script has no such line"))?;
+                if line.trim() != expected { return Err(refused("The line has changed. Read the script again")); }
+                let byte = start + line.len() - line.trim_start().len();
+                let mut text = r.text.clone();
+                text.replace_range(byte..byte + expected.len(), source);
+                r.form.seal();
+                r.set_text(text);
+                r.jump(byte);
+            } else {
+                r.set_text(source.to_owned());
+            }
             Ok(state(r, false))
         }
         m::RULES_FORMAT => {

@@ -12,7 +12,8 @@ Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_brow.rs` (the brows),
 `crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
 `crates/apps/studio/src/ui/screens/rig/` (`Rig`, the screen), `crates/apps/studio/src/ui/pose/mod.rs` (the picture, the dialogs and the cards it draws), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
-`crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
+`crates/apps/studio/src/app/pose_stage.rs` and `crates/apps/studio/src/ui/pose/game.rs` (the game's renderer on the stage),
+`crates/apps/studio/src/ui/pose/places.rs` (the Sky and Level rows),
 `crates/apps/studio/src/app/stage_light.rs` (the light rig and its presets),
 `crates/apps/studio/src/app/pose_background.rs` and `crates/apps/studio/src/app/pose_backdrop_gpu.rs` (the background and its pass).
 Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/app/pose_hand_tests.rs`, `ui::screens::rig`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
@@ -21,7 +22,8 @@ Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/app/p
 `crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds and skies behind Chief).
 Switch: none.
 
-The Pose page is the [Rig](design/rig.md) screen. It puts one character on a stage: pick a biped, vehicle or any
+The Pose page is the [Rig](design/rig.md) screen, which the browser's Studio
+has [with less behind him](design/rig.md#in-the-browser). It puts one character on a stage: pick a biped, vehicle or any
 object whose model names an animation graph, turn its bones, open its mouth
 by hand or by a sound's lip-sync curve, and see it drawn. **Animate > Pose**
 opens it as a document (`page:pose`). The pose is a
@@ -50,7 +52,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | Step | Code |
 |---|---|
 | The picker lists every object of every map of the source whose model names a graph, read on a worker map by map (a progress line while it reads), a group per map with the shown map first, each by kind (bipeds, creatures, vehicles, weapons, then the rest) and name; the search matches name and kind. With no character the document is this list, so no map needs opening first | `App::pose_catalog`, `pose_catalog::by_map`, `pose::characters_in` |
-| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn by the native preview on a worker with a graphics device of its own. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
+| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn in Studio light with Auto brightness by the palette thumbnail renderer on a worker. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs-auto` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
 | A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | The first open picks a character by itself: Master Chief, else an Elite, else the shown map's first biped | `ui::pose::first_pick` |
@@ -71,9 +73,9 @@ The screen's parts, their sizes and what is not built are in
 |---|---|---|
 | **Bones** | left | the tree, all of it or the bones that are not at rest, and a search |
 | the picture | the document | the posed character, his bones over him and the handles of the one picked |
-| **Properties** | right | the bone picked: **Place** and, for an arm or a leg, **Hold**; the [face](#face); the character; **As a clip** ([below](#save-as-animation)) |
-| **Light and background** | right | a **Background** card ([Background](#background)) and a **Lighting** card ([Lighting](#lighting)) |
-| **Poses** | below | the poses kept and the clips' first frames ([Presets](#presets)) |
+| **Properties** | right | **Place**, limb **Hold**, hand controls, light and background choices, [face](#face), character and [As a clip](#save-as-animation) |
+| **Light and background** | right | [Background](#background) and [Lighting](#lighting) settings |
+| **Poses** | under the picture | the poses kept and the clips' first frames ([Presets](#presets)) |
 
 The bench **Match** has a table beside the picture for a clip of another
 skeleton's, matched to him ([rig.md](design/rig.md#match)).
@@ -104,7 +106,8 @@ work in the picture.
 | `X` `Y` `Z` | with one of those in hand, begin it along that axis of the bone or, with **Turn about** on **The scene**, of the scene |
 | `V` | Look at |
 | `H` | hide or show the bones |
-| `.` or `F` | frame the bone picked, or the character |
+| `F` | frame the character |
+| `.` or `Shift+F` | frame the bone picked |
 | `1` `2` `3` `4`, `0` | front, side, three-quarter, back; reset the camera |
 | Up Down Left Right | the parent, the first child, the previous and the next sibling |
 | Esc | let go of the bone |
@@ -126,6 +129,28 @@ Limbs are found by name: a bone with `hand` under ones with `forearm` and
 (`anim_edit::ik::limb`); the head is the bone ending in `head`, the neck
 its parent when named so (`ik::head_and_neck`).
 
+### Hands and fingers
+
+The animation graph's `jmad.nodes` block stores names, parent and sibling
+links, model flags, joint flags, a base vector and a range. The tag reader
+in `crates/formats/tags/src/anim.rs` records zero base vectors for the
+retail samples it inspected. Model nodes in `mode` give the rest transform.
+These fields do not establish a safe bend axis and angular limits for each
+finger. In Properties, each hand lists its recognised finger joints in
+chain order with a local three-axis turn per joint. Other named joints
+stay available in Bones. Hold solves the arm through the wrist. Mirror
+hand copies matched turns only. Back to rest resets the hand and digit
+rotations together. See `ui/screens/rig/side/fingers.rs`.
+
+### Save picture
+
+**Save picture** saves the clean stage at its current pixel size. Handles,
+joint names and pins belong to the editor overlay. Desktop opens a PNG
+picker. The browser downloads a PNG once WebGPU has returned the colour
+buffer from the game renderer. Transparent uses the difference between
+black and white clears of the same pose for alpha. See
+`ui/screens/rig/export.rs`, `ui/pose/game.rs` and `ui/browser/pose_picture.rs`.
+
 ## Mirror
 
 Halo models face +x with +y to their left, so the mirror plane is y = 0.
@@ -141,6 +166,12 @@ case: `l`/`r`, `left`/`right`, `lf`/`rt` as a token split at space, `_`,
 | Whole pose | swaps each pair and reflects each centre bone onto itself, one undo step |
 
 ## Presets
+
+The shelf below the stage groups saved poses and clip starts. Its small
+pictures project the skeleton in each pose. Hover previews the character
+in a separate picture without editing the working pose. Click, Return
+or a drop on the stage applies matching bones as one edit. See
+`ui/screens/rig/poses.rs`.
 
 A preset is a named set of bone values, keyed by bone name, saved in
 `<data root>/studio/pose-presets.json` (`pose::PRESETS_FILE`). Saving keeps
@@ -243,7 +274,7 @@ The chip at the picture's top left says what drew it, and
 | Chip | When | `pose.render` |
 |---|---|---|
 | none | the game's renderer drew everything | `quality: "game"`, `gaps: []` |
-| **Not as in the game**, and what is missing in words ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
+| **2 things not drawn** at its top right, which lists them in Problems ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
 | **Shown plainly while the game's picture is made** | the load or the first pipelines are not done | (it waits for them) |
 | **Shown plainly**, and why; **Shown plainly** in the status bar asks for it again | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program, or its picture holds none of the character | `quality: "preview"`, a note with the reason |
 
@@ -297,20 +328,21 @@ object that stands gives it
 
 ## Background
 
-The **Light and background** pane's **Background** card sets what the character stands
+The **Light and background** pane sets what the character stands
 against (`app::pose_background`, `ui::pose::background`). Each kind keeps
 its settings while another is shown.
 
 | Kind | The stage | `pose.render` |
 |---|---|---|
-| **Studio** (default) | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
+| **Grid** (default) | blue world-unit lines and the character's contact shadow | the same, opaque |
+| **Studio** | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
 | **Colour** | one colour: a swatch and five chips (Stage dark, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
 | **Sky** | a map's own sky: the model of the first sky its scenario names, drawn around the character by the game's sky stage | the same, opaque |
 | **Transparent** | a checker | alpha 0 where nothing of the character is; a translucent part (the visor) keeps its share |
 
 | Control | Does |
 |---|---|
-| Kind switch | Studio, Colour, Sky, Level, Transparent (a menu when the column is too narrow for the tabs) |
+| Kind switch | Grid, Studio, Colour, Sky, Level, Transparent (a menu when the column is too narrow for the tabs) |
 | **Floor** | the floor's swatch and the **Show floor** switch: off, the backdrop's colour alone, no floor and no shadow; the swatch and **Shadow** stay, dimmed, so the rows hold their place |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
@@ -322,7 +354,7 @@ its settings while another is shown.
 | **Facing** (Level) | the way the character faces, -180 to 180 degrees, the camera turning with the character; **Spot's** gives it back to the spot |
 | **Light** (Level) | **Lit by the level**: on, the character takes the light of the level's floor under the spot; off, the Lighting card's rig |
 | **Save** (Level) | a name and **Save this spot**: the spot and facing kept for the map in `<data root>/studio/pose-spots.json` |
-| **Reset** (the head) | back to the studio sweep as it comes, the character's own sky and level, and the level's first spot |
+| **Reset** (the head) | back to the shared preview backdrop, the character's own sky and level, and the level's first spot |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
 Colour's colour, the sweep's backdrop, the Stage chip under a sky, a level and the checker).
@@ -473,7 +505,7 @@ shadow, and the same two frames for Transparent.
 
 ## Lighting
 
-The **Light and background** pane's **Lighting** card sets the stage's light rig
+The **Light and background** pane sets the stage's light rig
 (`app::stage_light`, `ui::pose::lighting`). The game's object shaders
 read it as a lighting record, the one an object takes from its level.
 

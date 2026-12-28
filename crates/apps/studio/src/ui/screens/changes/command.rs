@@ -1,22 +1,25 @@
 //! What can be done to what is picked, and doing it.
 
+#[cfg(feature = "native")]
 use std::path::Path;
+
+use dear_imgui_rs::TextureId;
 
 use super::moving::Move;
 use super::Changes;
 use crate::app::changes_rows::RowKey;
 use crate::app::pending_edits::PendingEdit;
 use crate::app::{Action, EditChoice};
+use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
+use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 
 /// What a press asks for.
 #[derive(Clone, Debug)]
 pub(super) enum Ask {
-    /// Show a package.
-    Show(String),
     /// Open a change where it is edited.
     Open(RowKey),
     /// Go to an edit that is not saved.
@@ -26,8 +29,8 @@ pub(super) enum Ask {
     Turn(Vec<RowKey>, bool),
     TakeOut(Vec<RowKey>),
     Move(Vec<RowKey>),
-    /// Undo an entry of the history, by its id.
-    Undo(String),
+    /// Ask where to move the dragged changes, with this destination picked.
+    MoveTo { from: String, keys: Vec<RowKey>, to: String },
     /// Turn a package on or off.
     Switch(String, bool),
     /// Load a package earlier or later.
@@ -76,6 +79,42 @@ impl Picked {
     }
 }
 
+pub(super) const ROW_DRAG: &str = "changes-rows";
+pub(super) const DRAG_TIP: &str = "Drag to a package to pick it in Move to";
+
+/// Carry the picked changes when the drag starts on one of them.
+/// Otherwise carry the row or the whole card under the pointer.
+/// True while a change drag owns the gesture, including its release.
+pub(super) fn carry_rows(cx: &mut Cx<'_, '_>, on: &Touch, rows: &[RowKey], name: &str, icon: Icon, picture: Option<TextureId>) -> bool {
+    let ui = cx.ui;
+    if !rows.is_empty() {
+        drag::carry(ui, on, || {
+            let picked = rows.iter().any(|key| cx.app.changes_page.is_picked(key));
+            let keys = if picked { Picked::of(cx).keys } else { rows.to_vec() };
+            let from = cx.app.changes_package();
+            let words: Vec<String> = keys.iter().map(RowKey::word).collect();
+            Carried {
+                what: Cargo::Entry { of: ROW_DRAG.into(), key: serde_json::json!([from, words]).to_string() },
+                name: name.to_owned(),
+                icon,
+                picture,
+                count: keys.len(),
+            }
+        });
+    }
+    drag::carries(ROW_DRAG)
+}
+
+/// Read the package and row keys captured when the drag took hold.
+pub(super) fn carried_rows(carried: &Carried) -> Option<(String, Vec<RowKey>)> {
+    let Cargo::Entry { of, key } = &carried.what else { return None };
+    if of != ROW_DRAG {
+        return None;
+    }
+    let (from, words): (String, Vec<String>) = serde_json::from_str(key).ok()?;
+    (!words.is_empty()).then(|| (from, words.iter().map(|word| RowKey::parse(word)).collect()))
+}
+
 /// The right-click menu of what is picked.
 pub(super) fn menu(cx: &mut Cx<'_, '_>) -> Option<Ask> {
     let ui = cx.ui;
@@ -111,7 +150,7 @@ pub(super) const TAKE_OUT: &str = "Takes it out of the package. History puts it 
 /// The rows of the shortcuts these are.
 pub(super) const MOVE: &str = "Move the changes picked to another package";
 pub(super) const TURN: &str = "Turn the changes picked on or off";
-pub(super) const OUT: &str = "Take the changes picked out";
+pub(super) const OUT: &str = "Take the changes or the item picked out";
 pub(super) const EARLIER: &str = "Load the package earlier";
 pub(super) const LATER: &str = "Load the package later";
 
@@ -120,7 +159,6 @@ impl Changes {
         let app = &mut *cx.app;
         let pkg = app.changes_package();
         let done = match ask {
-            Ask::Show(id) => app.changes_show(&id),
             Ask::Open(key) => {
                 let opens = app.changes_opens(&key);
                 cx.actions.extend(opens);
@@ -143,15 +181,8 @@ impl Changes {
                 self.moving = Some(Move::rows(app, &pkg, keys));
                 Ok(())
             }
-            Ask::Undo(id) => {
-                match app.change_revert(&pkg, &id) {
-                    Ok(made) => app.changes_enter(&made.id),
-                    // Said on the entry too, whole.
-                    Err(why) => {
-                        self.side.refused = Some((id, why.clone()));
-                        app.error(why);
-                    }
-                }
+            Ask::MoveTo { from, keys, to } => {
+                self.drop_to = Some((from, keys, to));
                 Ok(())
             }
             Ask::Switch(id, on) => app.stack_toggle(&id, on).map(|_| ()),
@@ -185,13 +216,9 @@ impl Changes {
 
 /// Show `path` outside Studio.
 #[cfg(feature = "native")]
-pub(super) fn reveal(cx: &mut Cx<'_, '_>, path: &Path) {
+pub(in crate::ui::screens) fn reveal(cx: &mut Cx<'_, '_>, path: &Path) {
     cx.actions.push(Action::RevealPath(path.display().to_string()));
 }
-
-/// A page has no folders to show.
-#[cfg(not(feature = "native"))]
-pub(super) fn reveal(_cx: &mut Cx<'_, '_>, _path: &Path) {}
 
 /// Write package `id` to its `.h2pkg` file, and show the file.
 #[cfg(feature = "native")]

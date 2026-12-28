@@ -4,64 +4,41 @@
 //! the catalogue's (`app::commands::catalogue`), so a tool, its menu row
 //! and its key are one command and are off for one reason.
 
-use std::path::PathBuf;
-
-use boot::editor_bots::{Difficulty, Request as Bots};
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 
 use super::row;
 use crate::app::commands::catalogue;
-use crate::app::level_catalog::OpenWith;
 use crate::app::step_names::LISTED;
-use crate::app::world::GameAt;
-use crate::app::{Action, App, crumbs, frame as chain, tags_side};
-use crate::play::Play;
-use crate::play::mode::Mode;
+use crate::app::{Action, App, crumbs, frame as chain};
 use crate::play::possession::{self, Op};
 use crate::play::{Apply, pair::Request};
-use crate::theme;
-use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
-use crate::ui::kit::field::{self, Combo};
+use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, across};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{bar, touch};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::bar;
 use crate::ui::native_menu::bound;
-use crate::ui::play::{PAUSE, WalkPick};
-use crate::ui::{Studio, chain_row, package_bar, package_dialogs, rebuild};
-use crate::update::Restart;
-use crate::viewport::Gpu;
+use crate::ui::play::{PAUSE, launch_options::{Picker, setup_words}};
+use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 
-/// The setup's and the package's combos, and the setup's in a narrow window.
-const SETUP: f32 = 132.0;
-const SETUP_NARROW: f32 = 90.0;
-const PACKAGE: f32 = 168.0;
-const PACKAGE_LEAST: f32 = 60.0;
+/// Between "Saves to" and its box.
+const SAVES_GAP: f32 = bar::NEXT + space::GROUP;
+/// Below this width the history and edit tools join the game tools.
+const FOLDED: f32 = size::FORM_W - size::ROW;
 /// The window's width under which the setup's combo is narrow.
-const NARROW: f32 = 900.0;
-/// The setup's game types: how wide they are, and how many show at once.
-/// The rest scroll, so the rows under them are always in reach.
-const TYPES: f32 = 240.0;
-const TYPES_SHOWN: usize = 12;
-
-/// How many levels are held behind Open.
-const RECENT: usize = 10;
+const NARROW: f32 = size::FORM_W * 2.5;
+/// Below this width the game tools open together, leaving room for Saves to.
+const GAME_FLYOUT: f32 = size::FORM_W + size::ROW * 9.0;
+const HISTORY: usize = 15;
 
 /// What the toolbar keeps between frames.
 #[derive(Default)]
 pub(crate) struct State {
     /// The setup's list while it is open.
-    setup: Setup,
-}
-
-#[derive(Default)]
-struct Setup {
-    /// The words typed to find a game type.
-    find: String,
-    /// The variants saved on disk, read when the list opens.
-    saved: Option<Vec<(String, PathBuf)>>,
+    setup: Picker,
 }
 
 /// Something that waits on you, as a button at the toolbar's right.
@@ -75,32 +52,49 @@ struct Notice {
 
 #[derive(Clone, Copy)]
 enum Act {
-    Restart(Restart),
     Reload,
+    GameAudio,
     /// It only says how far something is.
     None,
 }
 
 impl Studio {
-    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, r: Area, actions: &mut Vec<Action>) {
         row(ui, "##studio-bar", r, || {
-            let [x, y] = r.pos;
-            let [w, h] = r.size;
+            let w = r.width();
             bar::top(ui, bar::Top::Tools, w);
             bar::grip(ui);
-            self.history(ui, app, actions);
+            let folded = w < FOLDED;
+            if !folded {
+                self.history(ui, app, actions);
+                bar::gap(ui);
+            }
+            self.files(ui, app, actions);
             bar::gap(ui);
-            self.files(ui, app, gpu, y + h, actions);
+            if !folded {
+                self.steps(ui, app, actions);
+                bar::gap(ui);
+            }
+            if w < GAME_FLYOUT {
+                let tip = if folded { "History, undo, redo and game controls" } else { "Play, game setup and game controls" };
+                let open = Tool::new("bar-tools", Icon::More, "More tools", tip).show(ui);
+                button::fly_out(ui, "bar-tools", open, || {
+                    if folded {
+                        self.history(ui, app, actions);
+                        bar::gap(ui);
+                        self.steps(ui, app, actions);
+                    }
+                    self.game(ui, app, w, actions);
+                });
+                crate::ui::play_setup::popup(ui, app);
+            } else {
+                self.game(ui, app, w, actions);
+            }
             bar::gap(ui);
-            self.step(ui, app, true, actions);
-            bar::next(ui);
-            self.step(ui, app, false, actions);
-            bar::gap(ui);
-            self.game(ui, app, if w < NARROW { SETUP_NARROW } else { SETUP }, actions);
-            bar::gap(ui);
-            let left = ui.cursor_screen_pos()[0];
-            self.right(ui, app, left, x + w - space::EDGE, actions);
-            super::account::popup(ui, app, [x + w - space::EDGE, y + h], actions);
+            let right = Area::here(ui, [ui.content_region_avail()[0], size::TOOL])
+                .pad(Pad { right: space::icon(), ..Pad::default() });
+            self.right(ui, app, right, actions);
+            super::account::show(ui, app, actions);
             package_dialogs::import_dialog(ui, app);
         });
     }
@@ -116,6 +110,12 @@ impl Studio {
         }
     }
 
+    fn steps(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        self.step(ui, app, true, actions);
+        bar::next(ui);
+        self.step(ui, app, false, actions);
+    }
+
     /// Undo (`undo`) or Redo, with the steps it would take behind it.
     fn step(&mut self, ui: &Ui, app: &mut App, undo: bool, actions: &mut Vec<Action>) {
         let (id, icon, list) = if undo { ("undo", Icon::Undo, "bar-undo-steps") } else { ("redo", Icon::Redo, "bar-redo-steps") };
@@ -124,7 +124,7 @@ impl Studio {
         let does = app.edit_menu_text(undo);
         let mut tool = Tool::new(if undo { "bar-undo" } else { "bar-redo" }, icon, d.label, &does).key(bound(d)).off(why.as_deref());
         if why.is_none() {
-            tool = tool.more();
+            tool = tool.behind();
         }
         let hit = tool.answer(ui);
         if hit == Some(ToolHit::Run) {
@@ -137,26 +137,29 @@ impl Studio {
         });
     }
 
-    /// Back, with every place the editor has been behind it, and Forward.
+    /// Back and Forward, with the last places behind them.
     fn history(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let d = catalogue::get("back");
-        let why = catalogue::off(app, d);
-        let mut tool = Tool::new("bar-back", Icon::Back, d.label, d.explain).key(bound(d)).off(why.as_deref());
-        if app.frame.chain.links.len() > 1 {
-            tool = tool.more();
+        for (id, icon, list) in [("back", Icon::Back, "bar-history"), ("forward", Icon::Forward, "bar-forward-history")] {
+            if id == "forward" {
+                bar::next(ui);
+            }
+            let d = catalogue::get(id);
+            let why = catalogue::off(app, d);
+            let tool_id = format!("bar-{id}");
+            let mut tool = Tool::new(&tool_id, icon, d.label, d.explain).key(bound(d)).off(why.as_deref());
+            if app.frame.chain.links.len() > 1 {
+                tool = tool.behind();
+            }
+            let hit = tool.answer(ui);
+            if hit == Some(ToolHit::Run) {
+                self.run_command(ui, app, id, actions);
+            }
+            button::fly_out(ui, list, hit == Some(ToolHit::More), || history_rows(ui, app));
         }
-        let hit = tool.answer(ui);
-        if hit == Some(ToolHit::Run) {
-            self.run_command(ui, app, "back", actions);
-        }
-        button::fly_out(ui, "bar-history", hit == Some(ToolHit::More), || history_rows(ui, app));
-        bar::next(ui);
-        self.command(ui, app, "forward", Icon::Forward, actions);
     }
 
-    /// New (its kinds behind it), Open with the levels under it, Save and
-    /// Save all. `under` is the toolbar's lower edge.
-    fn files(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, under: f32, actions: &mut Vec<Action>) {
+    /// Main buttons open the dialogs. Their arrows share the File menu groups.
+    fn files(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let d = catalogue::get("new-map");
         let hit = Tool::new("bar-new", Icon::New, d.label, d.explain).key(bound(d)).more().answer(ui);
         if hit == Some(ToolHit::Run) {
@@ -164,48 +167,55 @@ impl Studio {
         }
         button::fly_out(ui, "bar-new-kinds", hit == Some(ToolHit::More), || self.new_rows(ui, app, actions));
         bar::next(ui);
-        let at = [ui.cursor_screen_pos()[0], under];
-        let d = catalogue::get("maps");
-        let hit = Tool::new("bar-maps", Icon::Open, "Open a level", d.explain).key(bound(d)).more().answer(ui);
-        button::fly_out(ui, "bar-recent", hit == Some(ToolHit::More), || {
-            if let Some(with) = recent_rows(ui, app) {
-                app.leave_home();
-                app.frame.chain.restore(None);
-                actions.push(with.action());
+        let hit = Tool::new("bar-maps", Icon::Open, "Open", "Choose a level, tag, package or recent level")
+            .key(bound(catalogue::get("open-source"))).behind().answer(ui);
+        if hit == Some(ToolHit::Run) {
+            self.level_picker.ask(0);
+        }
+        button::fly_out(ui, "bar-open-kinds", hit == Some(ToolHit::More), || {
+            self.open_rows(ui, app, actions);
+            menu::rule(ui);
+            if MenuRow::new("open-recent", "Recent levels...").does("Shows recent levels in Open").show(ui) {
+                self.level_picker.ask(3);
             }
         });
-        // The menu's Scenarios row and `shell.dialog` ask for it here too.
-        if app.dialogs.take_want_if("scenarios", true) || hit == Some(ToolHit::Run) {
-            ui.open_popup(chain_row::MAPS_POPUP);
-        }
-        chain_row::maps_popup(ui, app, &mut self.level_picker, &mut self.map_list, gpu, at);
         bar::next(ui);
         self.command(ui, app, "save", Icon::Save, actions);
         bar::next(ui);
         self.command(ui, app, "save-all", Icon::SaveAll, actions);
     }
 
-    /// Play and the other ways to start, what it is played as, then Pause,
-    /// Stop, Restart, who you are in it and the build of the game's own
-    /// source.
-    fn game(&mut self, ui: &Ui, app: &mut App, setup: f32, actions: &mut Vec<Action>) {
+    /// Play and the other ways to start, where it goes and what it is played
+    /// as, then Pause, Stop, Restart, who you are in it and the build of the
+    /// game's own source. Pause and Stop are the device's while Play goes to
+    /// one that runs the game.
+    fn game(&mut self, ui: &Ui, app: &mut App, width: f32, actions: &mut Vec<Action>) {
         let d = catalogue::get("play");
         let why = catalogue::off(app, d);
         let playing = app.pairing.input.captured();
-        let named = app.play_with().map(|with| format!("Play with {}", with.name));
+        let on = app.devices.target_name().map(|name| format!("Play on {name}"));
+        let named = on.or_else(|| app.play_with().map(|with| format!("Play with {}", with.name)));
         let name = if playing { "Playing" } else { named.as_deref().unwrap_or("Play") };
-        let tip = Tip::new(name, d.explain).key(bound(d));
+        let compact = width < NARROW;
+        let short = if playing { "Playing" } else { "Play" };
+        let tip = Tip::new(short, d.explain).key(bound(d)).note(if name == short { "" } else { name });
         let hit = button::split(ui, "bar-play", Icon::Play, &tip, playing, why.as_deref());
         if hit == Some(Split::Main) {
             self.run_command(ui, app, "play", actions);
         }
-        button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || self.play_rows(ui, app));
-        self.silent(ui, app);
+        button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || {
+            self.play_rows(ui, app, actions);
+            menu::rule(ui);
+            self.play_where(ui, app, actions);
+        });
         bar::next(ui);
-        self.setup(ui, app, setup);
+        self.setup(ui, app, if compact { size::DIALOG_MIN_BUTTON + bar::NEXT } else { size::FACT_LABEL[1] + space::WORD });
+        if width >= GAME_FLYOUT {
+            crate::ui::play_setup::popup(ui, app);
+        }
         bar::next(ui);
         let view = self.play.play.displayed_link(app);
-        if view.paused {
+        if app.devices.target_live().map_or(view.paused, |live| live.paused) {
             self.command(ui, app, "resume", Icon::Play, actions);
         } else {
             self.command(ui, app, "pause", Icon::Pause, actions);
@@ -213,66 +223,45 @@ impl Studio {
         bar::next(ui);
         self.command(ui, app, "stop", Icon::Stop, actions);
         bar::next(ui);
-        let off = (!view.can_stop).then_some("No game is running");
-        if Tool::new("bar-restart", Icon::Repeat, "Restart the game", "Stops the game and starts it again on this level").off(off).show(ui) {
+        self.restart(ui, view.can_stop);
+    }
+
+    fn restart(&mut self, ui: &Ui, can_stop: bool) {
+        let off = (!can_stop).then_some("No game is running");
+        if Tool::new("bar-restart", Icon::Refresh, "Restart the game", "Stops the game and starts it again on this level").off(off).show(ui) {
             self.restart_game();
-        }
-        bar::next(ui);
-        self.body(ui, app, actions);
-        // None where the running game is no build of a source here.
-        for offer in rebuild::offers(app) {
-            let builds = offer.id == "rebuild-game";
-            let (icon, key) = if builds { (Icon::Refresh, bound(catalogue::get(offer.id))) } else { (Icon::Split, Bound::None) };
-            bar::next(ui);
-            if Tool::new(offer.id, icon, offer.words, &offer.does).key(key).on(builds && app.rebuild.busy()).off(offer.off).show(ui) {
-                rebuild::press(app, &mut self.rebuild, offer.id);
-            }
         }
     }
 
-    /// Who you are in the running level: the vehicles and the characters
-    /// near you to get into or take over, what one can do, and the way back.
-    fn body(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    /// Under the ways to play: where Play goes, who you are in the running
+    /// level, and the game's own code where it is built here.
+    fn play_where(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        let shown = play_on::shown(app);
+        menu::sub_with_icon(ui, "bar-play-on", &format!("Play on: {shown}"), "Here, or on a device or a headset of yours", None, Some(Icon::Device), || {
+            play_on::rows(ui, app, &self.fonts);
+        });
         let state = &app.pairing.possession;
-        let (seated, name) = (state.seated(), state.label().map(str::to_owned));
-        let words = match &name {
+        let seated = state.seated();
+        let words = match state.label() {
             None => "Get in or take over".to_owned(),
             Some(name) if seated => format!("You are in: {name}"),
             Some(name) => format!("You are: {name}"),
         };
-        let does = "Lists the vehicles and characters near you, to drive one or be one. Escape gives it back";
+        let does = "The vehicles and characters near you, to drive one or be one. Escape gives it back";
         let off = possession::off(app);
-        let hit = Tool::new("bar-possess", if seated { Icon::Vehicle } else { Icon::Players }, &words, does)
-            .switch(name.is_some())
-            .more()
-            .off(off.as_deref())
-            .answer(ui);
-        if hit.is_some() && !app.pairing.possession.busy() {
-            crate::ui::play::possession::send(app, Op::Refresh);
-        }
-        button::fly_out(ui, "bar-possess", hit.is_some(), || crate::ui::play::possession::rows(ui, app, actions));
-    }
-
-    /// Beside Play once a sound was saved: the game is silent, and the way
-    /// out of that.
-    fn silent(&mut self, ui: &Ui, app: &App) {
-        const WORDS: &str = "Game audio is off";
-        if !app.saved_sound_is_silent() {
-            return;
-        }
-        bar::next(ui);
-        let [x, top] = ui.cursor_screen_pos();
-        let words = ui.calc_text_size(WORDS)[0];
-        touch::text(ui, &theme::paint(), x + space::WORD, top, size::TOOL, words, t::DIM, WORDS);
-        let button = Button::new("bar-game-audio", "Turn on", "The game plays its sounds, so you hear the one you saved. A game at rest starts again");
-        let at = x + space::WORD * 2.0 + words;
-        ui.set_cursor_screen_pos([at, touch::mid(top, size::TOOL, size::BUTTON)]);
-        let pressed = button.show(ui);
-        // What follows is beside the tools, not the lower button.
-        ui.set_cursor_screen_pos([at + button.natural(ui), top]);
-        ui.dummy([space::WORD, size::TOOL]);
-        if pressed {
-            self.play.play.request(Request::GameAudio(true));
+        menu::sub_with_icon(ui, "bar-possess", &words, does, off.as_deref(), Some(if seated { Icon::Vehicle } else { Icon::Players }), || {
+            if ui.is_window_appearing() && !app.pairing.possession.busy() {
+                crate::ui::play::possession::send(app, Op::Refresh);
+            }
+            crate::ui::play::possession::rows(ui, app, actions);
+        });
+        // None where the running game is no build of a source here.
+        for offer in rebuild::offers(app) {
+            let builds = offer.id == "rebuild-game";
+            let (icon, key) = if builds { (Icon::Refresh, bound(catalogue::get(offer.id))) } else { (Icon::Split, Bound::None) };
+            if MenuRow::new(offer.id, offer.words).does(&offer.does).icon(icon).key(key).check(builds && app.rebuild.busy()).off(offer.off).show(ui) {
+                rebuild::press(app, &mut self.rebuild, offer.id);
+            }
         }
     }
 
@@ -281,51 +270,8 @@ impl Studio {
         self.play.play.request(Request::StartOwn);
     }
 
-    fn play_rows(&mut self, ui: &Ui, app: &mut App) {
-        if let Some(name) = app.play_package_front().map(|with| with.name.clone()) {
-            let with = app.play_with().is_some();
-            let does = format!("Starts the level without {name}, from its next start on. Pick it again to play with it");
-            if MenuRow::new("without-package", "Without the package").does(&does).check(!with).show(ui)
-                && let Err(why) = app.set_play_with(!with)
-            {
-                app.error(why);
-            }
-            menu::rule(ui);
-        }
-        let view = self.play.play.displayed_link(app);
-        let held = app.pairing.held && view.paired && matches!(app.game_at(), GameAt::Here);
-        let ready = held || view.play_waits;
-        let why = (!ready).then_some(if view.game_never { crate::play::pair::GAME_NEVER } else { "Wait until the live view of the level is ready" });
-        for (id, words, does, pick) in [
-            ("walk-here", "Walk here", "Puts a Spartan where the camera is", WalkPick::Plain),
-            ("walk-superbounce", "Walk here with Superbounce", "The same, with the assist, the readout and the guide on", WalkPick::Superbounce),
-            ("simulate", "Simulate", "Runs the level and leaves you the free camera", WalkPick::Simulate),
-        ] {
-            if MenuRow::new(id, words).does(does).off(why).show(ui) {
-                self.play.walk_pick(app, pick, None);
-            }
-        }
-        menu::rule(ui);
-        let campaign = self.play.campaign(app);
-        let (words, does) = if campaign {
-            ("Launch the mission", "Starts it from its start as a normal game")
-        } else {
-            ("Launch a round", "Starts a normal game in the game type picked beside Play")
-        };
-        let why = (view.game_never || (!view.can_play && !held)).then_some("Wait until the live view of the level is ready");
-        if MenuRow::new("launch", words).does(does).icon(Icon::Play).off(why).show(ui) {
-            self.play.launch_chosen(app);
-        }
-        if !campaign {
-            let words = format!("Launch in {}", crate::play::start::forge_label(app));
-            if MenuRow::new("launch-forge", &words).does("Starts the level in Forge, with the map variant that is open").off(why).show(ui) {
-                self.play.launch_forge(app);
-            }
-        }
-    }
-
     /// What the open level is played as: "Slayer, 4 bots".
-    pub(super) fn played_as(&mut self, app: &App) -> String {
+    pub(in crate::ui) fn played_as(&mut self, app: &App) -> String {
         match app.session.map_name() {
             Some(_) if self.play.campaign(app) => "Mission".to_owned(),
             Some(doc) => setup_words(&app.pairing.modes.launch_mode(doc).label(), self.play.play.bots.map_or(0, |b| b.count)),
@@ -336,82 +282,74 @@ impl Studio {
     /// What the level is played as: its game type, its bots, how well they
     /// play. It counts from the next start.
     fn setup(&mut self, ui: &Ui, app: &mut App, width: f32) {
-        let doc = app.session.map_name().map(str::to_owned);
-        let mission = self.play.campaign(app);
-        let why = match &doc {
-            None => Some("Open a level first"),
-            Some(_) if mission => Some("A mission plays as itself"),
-            Some(_) => None,
-        };
         let shown = self.played_as(app);
-        let tip = Tip::new("Played as", "The game type, the bots and how well they play").note("From the next start");
-        let (play, kept) = (&mut self.play.play, &mut self.chrome.toolbar.setup);
-        let mut open = false;
-        Combo::new("bar-setup", tip, &shown, width).bar().off(why).list(ui, || {
-            open = true;
-            if let Some(doc) = &doc {
-                setup_rows(ui, app, play, kept, doc);
-            }
-        });
-        crate::ui::play_setup::popup(ui, app);
-        if !open {
-            *kept = Setup::default();
-        }
+        let mission = self.play.campaign(app);
+        self.chrome.toolbar.setup.show(ui, app, &mut self.play.play, &shown, width, true, mission);
     }
 
-    /// What waits on you, then the package saves go to, right to left from
-    /// `edge` and never past `left`.
-    fn right(&mut self, ui: &Ui, app: &mut App, left: f32, edge: f32, actions: &mut Vec<Action>) {
+    /// What waits on you, then the package saves go to, at the end of the bar.
+    fn right(&mut self, ui: &Ui, app: &mut App, area: Area, actions: &mut Vec<Action>) {
         const LABEL: &str = "Saves to";
-        let top = ui.cursor_screen_pos()[1];
-        let label = ui.calc_text_size(LABEL)[0] + space::WORD;
-        let worded = edge - left >= PACKAGE + label;
-        let package = (edge - left - if worded { label } else { 0.0 }).min(PACKAGE);
-        let mut end = edge;
-        if package >= PACKAGE_LEAST {
-            end -= package;
-            ui.set_cursor_screen_pos([end, top]);
-            package_bar::saves_to(ui, app, package, actions);
-            if worded {
-                end -= label;
-                touch::text(ui, &theme::paint(), end, top, size::TOOL, label, t::DIM, LABEL);
-            }
-        }
-        end -= space::WORD;
+        let room = area.width();
         let notices = self.notices(app);
-        if notices.is_empty() {
-            return;
-        }
         let buttons: Vec<Button<'_>> = notices.iter().map(|n| Button::new(&n.id, &n.words, &n.does).off(n.off)).collect();
-        let button_y = touch::mid(top, size::TOOL, size::BUTTON);
-        let widths: Vec<f32> = buttons.iter().map(|b| b.natural(ui)).collect();
-        let whole = widths.iter().sum::<f32>() + space::ICON * (widths.len() - 1) as f32;
-        let mut pressed = None;
-        if whole <= end - left {
-            let mut x = end - whole;
-            for ((notice, button), w) in notices.iter().zip(&buttons).zip(&widths) {
-                ui.set_cursor_screen_pos([x, button_y]);
-                if button.show(ui) {
-                    pressed = Some(notice.act);
-                }
-                x += w + space::ICON;
-            }
-        } else if end - left >= size::TOOL {
-            ui.set_cursor_screen_pos([end - size::TOOL, top]);
-            let open = Tool::new("bar-notices", Icon::More, "What waits on you", "Lists what there is no room for here").show(ui);
-            button::fly_out(ui, "bar-notices-list", open, || {
-                for n in &notices {
-                    if MenuRow::new(&n.id, &n.words).does(&n.does).off(n.off).show(ui) {
-                        pressed = Some(n.act);
-                    }
-                }
-            });
+        let widths: Vec<_> = buttons.iter().map(|b| b.natural(ui)).collect();
+        let inline_width = widths.iter().sum::<f32>() + bar::NEXT * widths.len().saturating_sub(1) as f32;
+
+        let reserve = if notices.is_empty() { 0.0 } else { size::TOOL + bar::NEXT };
+        let package_room = (room - reserve).max(0.0);
+        let label_width = ui.calc_text_size(LABEL)[0].ceil();
+        let worded = package_room >= size::LEVEL_CARD + label_width + SAVES_GAP;
+        let label_room = if worded { label_width + SAVES_GAP } else { 0.0 };
+        let package = (package_room - label_room).min(size::LEVEL_CARD);
+        let package_width = if package >= size::VALUE_ROW_INLINE { package + label_room } else { 0.0 };
+
+        let notice_room = if package_width > 0.0 { room - package_width - bar::NEXT } else { room };
+        let inline = inline_width <= notice_room;
+        let notice_width = if inline { inline_width } else if notice_room >= size::TOOL { size::TOOL } else { 0.0 };
+        let mut dock = Dock::new(ui, area);
+        if package_width > 0.0 {
+            dock.gap(bar::NEXT);
         }
+        let package_area = dock.cut(Edge::Right, Len::Is(package_width));
+
+        let mut pressed = None;
+        dock.right(Len::Is(notice_width), |area| {
+            if inline {
+                let cells: Vec<_> = widths.into_iter().map(Len::Is).collect();
+                across(ui, area.size(), &cells, bar::NEXT, |i, _| {
+                    if bar::centred(ui, size::BUTTON, || buttons[i].show(ui)) {
+                        pressed = Some(notices[i].act);
+                    }
+                });
+            } else {
+                let open = Tool::new("bar-notices", Icon::More, "What waits on you", "Lists what there is no room for here").show(ui);
+                button::fly_out(ui, "bar-notices-list", open, || {
+                    for n in &notices {
+                        if MenuRow::new(&n.id, &n.words).does(&n.does).off(n.off).show(ui) {
+                            pressed = Some(n.act);
+                        }
+                    }
+                });
+            }
+        });
+        package_area.draw(ui, |area| {
+            let mut dock = Dock::new(ui, area);
+            if worded {
+                dock.gap(SAVES_GAP).left(Len::Is(label_width), |_| {
+                    bar::said(ui, LABEL);
+                });
+            }
+            dock.fill(|area| {
+                package_bar::saves_to(ui, app, area.width(), actions);
+            });
+        });
         match pressed {
-            Some(Act::Restart(Restart::Studio)) => actions.push(Action::RestartStudio),
-            Some(Act::Restart(Restart::Game)) => self.restart_game(),
             Some(Act::Reload) => {
                 self.play.play.request(Request::Apply(Apply::Reload));
+            }
+            Some(Act::GameAudio) => {
+                self.play.play.request(Request::GameAudio(true));
             }
             Some(Act::None) | None => {}
         }
@@ -429,6 +367,15 @@ impl Studio {
                 act: Act::None,
             });
         }
+        if app.saved_sound_is_silent() {
+            out.push(Notice {
+                id: "bar-game-audio".into(),
+                words: "Turn on game audio".into(),
+                does: "The game plays its sounds, so you hear the one you saved. A game at rest starts again".into(),
+                off: None,
+                act: Act::GameAudio,
+            });
+        }
         let waiting = app.waiting_count();
         if waiting > 0 {
             out.push(Notice {
@@ -439,24 +386,21 @@ impl Studio {
                 act: Act::Reload,
             });
         }
-        out.extend(app.update.bar_items().into_iter().map(|item| Notice {
-            id: format!("update-{:?}", item.kind),
-            words: item.label.into(),
-            does: item.tip,
-            off: None,
-            act: Act::Restart(item.kind),
-        }));
         out
     }
 }
 
-/// Every place the editor has been, the newest first.
+/// The last fifteen places, newest first. Keep the chain indices for jumps.
 fn history_rows(ui: &Ui, app: &mut App) {
     let here = app.loaded_map().map(str::to_owned);
     let mut go = None;
-    for (i, link) in app.frame.chain.links.iter().enumerate().rev() {
+    for (i, link) in app.frame.chain.links.iter().enumerate().rev().take(HISTORY) {
         let name = crumbs::own_name(link, here.as_deref()).map_or_else(|| chain::display_name(&link.address, here.as_deref()), str::to_owned);
-        let row = MenuRow::new(&format!("history-{i}"), &name).does(crumbs::kind_word(&link.address)).radio(app.frame.chain.cursor == Some(i)).show(ui);
+        let row = MenuRow::new(&format!("history-{i}"), &name)
+            .note(crate::ui::tags::history_view(link))
+            .does(crumbs::kind_word(&link.address))
+            .radio(app.frame.chain.cursor == Some(i))
+            .show(ui);
         if row {
             go = Some(i);
         }
@@ -495,104 +439,9 @@ fn step_rows(ui: &Ui, app: &App, undo: bool) -> Option<usize> {
     count
 }
 
-/// The levels opened last, the newest first.
-fn recent_rows(ui: &Ui, app: &mut App) -> Option<OpenWith> {
-    let recent = app.recent_levels();
-    let catalog = app.level_catalog("");
-    let levels = tags_side::resolve(&recent, &catalog);
-    let mut open = None;
-    for level in levels.iter().take(RECENT) {
-        let tip = level.entry.tooltip();
-        let does = if level.entry.current { "This level is open" } else { tip.as_deref().unwrap_or("Opens this level") };
-        let title = shown(&level.entry.title);
-        let row = MenuRow::new(&level.entry.id, &title).does(does).radio(level.entry.current);
-        if row.show(ui) && !level.entry.current {
-            open = Some(level.with.clone());
-        }
-    }
-    if levels.is_empty() {
-        field::note(ui, "No level was opened yet");
-    }
-    open
-}
-
 /// A name as a row's words, which mark a letter with `&`.
 fn shown(name: &str) -> String {
     name.replacen('&', "&&", 1)
-}
-
-/// The setup in the toolbar's words: `Slayer, 4 bots`.
-fn setup_words(mode: &str, bots: u8) -> String {
-    match bots {
-        0 => mode.to_owned(),
-        1 => format!("{mode}, 1 bot"),
-        n => format!("{mode}, {n} bots"),
-    }
-}
-
-fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Setup, doc: &str) {
-    let on = app.pairing.modes.launch_mode(doc);
-    let mut picked = None;
-    let opening = ui.is_window_appearing();
-    let tip = Tip::new("Find a game type", "Shows only the game types with these words");
-    field::search(ui, "bar-setup-find", tip, "Find a game type", &mut kept.find, TYPES);
-    let typed = !kept.find.trim().is_empty();
-    let enter = typed && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
-    let types = crate::ui::play::launch_entries(&kept.find);
-    let tall = types.len().clamp(1, TYPES_SHOWN) as f32 * size::MENU_ROW;
-    touch::scroll(ui, "##bar-setup-types", [TYPES, tall], || {
-        if types.is_empty() {
-            field::note(ui, "None by that name");
-        }
-        for (at, entry) in types.into_iter().enumerate() {
-            let now = entry.mode == on;
-            let hit = MenuRow::new(&entry.mode.id(), &entry.label).does("Plays the level as this").radio(now).show(ui);
-            if opening && now {
-                ui.set_scroll_here_y(0.5);
-            }
-            if hit || (enter && at == 0) {
-                picked = Some(entry.mode);
-            }
-        }
-    });
-    if enter && picked.is_some() {
-        ui.close_current_popup();
-    }
-    menu::rule(ui);
-    let files = kept.saved.get_or_insert_with(|| app.variants_files_typed().into_iter().map(|(name, path, _)| (name, path)).collect());
-    let none = files.is_empty().then_some("No variant is saved yet: save one in Game types");
-    menu::sub(ui, "bar-variants", "Saved variants", "The variants in your game-variants folder", none, || {
-        for (name, path) in files.iter() {
-            let mode = Mode::Variant(path.clone());
-            if MenuRow::new(&path.to_string_lossy(), name).does("Plays the level as this variant").radio(mode == on).show(ui) {
-                picked = Some(mode);
-            }
-        }
-    });
-    if let Some(mode) = picked {
-        app.pairing.modes.set(doc, mode);
-    }
-    let count = play.bots.map_or(0, |b| b.count);
-    let skill = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
-    menu::sub(ui, "bar-bots", "Bots", "How many bots play, hosted on this Mac only", None, || {
-        for n in 0..=15u8 {
-            let words = if n == 0 { "None".to_owned() } else { n.to_string() };
-            if MenuRow::new(&format!("bots-{n}"), &words).does("Bots in the game from its next start").radio(n == count).show(ui) {
-                play.bots = Bots::new(n, skill).ok();
-            }
-        }
-    });
-    menu::sub(ui, "bar-skill", "How well they play", "The bots' skill", (count == 0).then_some("Add a bot first"), || {
-        for d in Difficulty::ALL {
-            if MenuRow::new(d.label(), d.label()).does("Mixed is Normal, Heroic and Easy in turn").radio(d == skill).show(ui) {
-                play.bots = Bots::new(count, d).ok();
-            }
-        }
-    });
-    menu::rule(ui);
-    if MenuRow::new("bar-loadout", "Sandbox and loadout").does("The rules and weapons it plays with, and what each player starts with").show(ui) {
-        let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
-    }
 }
 
 #[cfg(test)]
@@ -600,6 +449,7 @@ mod tests {
     use super::*;
     use crate::app::game_setup::{SetupAction, skulls::SkullsEdit};
     use crate::headless::{Headless, ONE_CONTEXT};
+    use dear_imgui_rs::Key;
     use crate::script::{Button as Press, Step};
 
     /// Held, Undo lists its steps; the second one takes two back. Redo has
@@ -634,6 +484,51 @@ mod tests {
     }
 
     #[test]
+    fn new_and_open_offer_the_file_menu_and_keep_the_document() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 600.0], 1.0) else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 4).unwrap();
+        let front = app.front_page();
+        h.scene.find("###bar-writes").expect("the save destination stays in reach");
+        h.step(&mut app, &Step::Click("##studio-bar>##bar-play-more".into(), Press::Left)).unwrap();
+        h.scene.find("###menu-bar-play-on").expect("where Play goes, in Play's menu");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        let click = |h: &mut Headless, app: &mut App, id: &str, press| {
+            h.step(app, &Step::Click(id.into(), press)).unwrap();
+            h.frames(app, 3).unwrap();
+        };
+        let close = |h: &mut Headless, app: &mut App| {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+            h.frames(app, 3).unwrap();
+            assert_eq!(app.front_page(), front);
+        };
+        let new = "##studio-bar>##bar-new";
+        let open = "##studio-bar>##bar-maps";
+        click(&mut h, &mut app, new, Press::Left);
+        h.scene.find("##new-map-name").expect("New opens the level form directly");
+        close(&mut h, &mut app);
+        click(&mut h, &mut app, new, Press::Right);
+        h.scene.find("###menu-new-map").unwrap();
+        assert!(app.dialogs.new_map.is_none());
+        click(&mut h, &mut app, "###menu-new-asset", Press::Left);
+        assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, 2);
+        h.scene.find("###new-kind-2").expect("Picture in the same dialog");
+        close(&mut h, &mut app);
+        click(&mut h, &mut app, open, Press::Left);
+        h.scene.find("###open-browse").expect("Open goes straight to the picker");
+        close(&mut h, &mut app);
+        click(&mut h, &mut app, open, Press::Right);
+        for id in ["maps", "open-source", "open-folder", "open-package"] {
+            h.scene.find(&format!("###menu-{id}")).unwrap();
+        }
+        click(&mut h, &mut app, "###menu-maps", Press::Left);
+        h.scene.find("###open-browse").expect("File > Open a level uses the same picker");
+        assert!(app.dialog_open("scenarios"));
+        assert_eq!(app.front_page(), front);
+    }
+
+    #[test]
     fn the_setup_reads_as_the_toolbar_says_it() {
         assert_eq!(setup_words("Slayer", 0), "Slayer");
         assert_eq!(setup_words("Slayer", 1), "Slayer, 1 bot");
@@ -644,7 +539,7 @@ mod tests {
     #[test]
     fn a_cleared_history_keeps_the_place_in_front() {
         let mut app = App::new();
-        for page in ["games", "strings", "fonts"] {
+        for page in ["games", "strings", "fonts", "controls"] {
             app.open_page(page).unwrap();
         }
         let front = app.front_page();

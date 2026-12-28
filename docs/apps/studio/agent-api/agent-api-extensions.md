@@ -349,7 +349,37 @@ the window and the API stay one path.
   row a picker (`kind: pick`, which opens the value picker dialog) or
   tidies a screen's spaces, and writes the file; an icon is regenerated
   or opened in Pixels, so its fix is `REFUSED`.
-- **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
+- **How the screens link (design/menu-flow.md).** `api/ui_flow.rs`
+  registers `UiFlow`. `flow.graph {area?}` lists every screen and every
+  link of the game's and ours with how it is known (`code`, `tag`, `rust`,
+  `file`, `guess`), in `fixed` why it can't be set, and in `was` where the
+  game sends a button of its own that a package sends elsewhere. `flow.path {from,
+  to, most?}` answers the ways between two, the shortest first.
+  `flow.check` answers the findings and their counts. `flow.link {from,
+  button, to}` sends a button of ours to another screen of ours in the
+  screen's file, or in `content/ui/links.yaml` for a button on a screen of
+  the game; `coop:guest` is what the button `coop` opens for a guest. Seven
+  buttons of the game's own menus (`game:6 row.2`) are kept in the
+  `links.yaml` of the package edits go to
+  ([ui-game-buttons.md](../../../extensions/game/ui-game-buttons.md)), which
+  `unsaved` calls `game-links`; `to` as the link's `was` takes one out again.
+  `{from, button, new}` sends it to a screen made for it by its title, from
+  the samples and from other made ones. `ui.undo` takes it back and
+  `ui.save` writes it. A link that no file holds, and a screen the game
+  can't open from there, are `REFUSED` with the reason. `flow.open {screen}`
+  opens a screen on the main menu of the paired game with its file as it is
+  edited here (the game's `ui.reload`, then `ui.open`) and answers `asked`;
+  without `screen` it says how the last one went: `open`, or `refused` with
+  `why`.
+- **Menus and HUD.** `api/menus.rs`: the page as a whole
+  ([hud-ui.md](../design/hud-ui.md#calls)). `menus.set` picks a screen and says what
+  everything is drawn at, `menus.render` writes the large picture so, and
+  `menus.checks` finds what is wrong there and in every other size and language.
+  A screen is `menu:<tag>`, `ours:<name>`, `hud:<tag>` or `package:<HUD>`.
+- **[Sandbox and HUD Design](agent-api.md#sandbox-and-hud-design).** The mixer,
+  saved bindings, trial, held picture, shared state and cross-game copies
+  use `api/sandbox_design.rs` and `sandbox_library/api.rs`.
+- **HUDs.** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) on the HUD page and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
   (`bitmap:<i>`, `text:<i>`, or a name), every field by its key in
@@ -359,7 +389,7 @@ the window and the API stay one path.
   state's screen mode; `hud.anchor` holds a widget to another corner and
   leaves it where it is, `hud.revert` puts it back as its map has it and
   `hud.select` picks it on the
-  [HUD and menu screen](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
+  page [Menus and HUD](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
   the checks' findings, `hud.render` with `before` without the edits, and with `shapes` in every shape of
@@ -378,7 +408,7 @@ the window and the API stay one path.
   reads or sets the state the picture draws at, with no map open. String
   IDs are the Tags tool's to edit (`REFUSED`).
 - **The HUD bench's kit elements (benches.md, "1. HUD").** `api/hud_kit.rs`
-  registers `HudKit` over the checkout's `content/<package>/huds/*.hud.yaml`:
+  registers `HudKit`, by `app/hud_kit.rs`, over the checkout's `content/<package>/huds/*.hud.yaml`:
   `hud.kit.list` (name, package, file, elements, a file's reading error),
   `hud.kit.read {hud}` (each element's place, art, `why` and `differs`, the
   fields that depart from the retail widget its art copies: anchor and
@@ -401,7 +431,7 @@ the window and the API stay one path.
   Each element reports the translated offset for the selected mode,
   anchor, rectangle, text and visibility. A HUD over the score plate
   (`firefight`) is drawn with a stand-in of the plate under it, its second
-  score row and time left faint (`hud_kit_core::plate`). The HUD and menu screen
+  score row and time left faint (`hud_kit_core::plate`). The page Menus and HUD
   ([hud-ui.md](../design/hud-ui.md), "A package's HUD") shows the same named states,
   and every one of these writes is a step of its Undo: `doc.undo` takes it back while
   the HUD is in front. Use `base` with
@@ -464,7 +494,7 @@ the window and the API stay one path.
   both live as the `collision` row; the save writes the boxes;
   docs/tools/mesh-edit/modeling.md, "Interfaces".
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,
-  `drop.apply` and `shortcut.list`, with the payload and target forms, in
+  `drop.apply`, `shortcut.list` and `shortcut.show`, with the payload and target forms, in
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
@@ -475,12 +505,31 @@ the window and the API stay one path.
   collision view (`off`, `over`, `alone`); `area.hover {origin, dir}` is
   the hover a ray makes, with its `geometry` and `label`. Each state
   answer has `geometry` and `hover_geometry` (`render`, `collision`,
-  `both`, or null) and `collision_view`. `area.rendered` is the BSP the
-  paired game renders, read back from its status (`rendered`, `loading`,
-  the toolbar `label`, `refusal`, `follow`, `offer`, and each BSP with its
-  `index`, `name` and `bounds`); `area.render {bsp?, follow?}` switches it
-  by index or name through the game's `sim.bsp.switch {bsp, queue: true}`
-  and frames the camera once the game reads it
+  `both`, or null) and `collision_view`. `area.rendered {}` gives Studio's
+  `current` index, `why` (game, cinematic, selected, camera or picked),
+  `follow`, `bsps` in scenario order and the game's own `rendered` and
+  `loading`. Each BSP reports its tag `name`, displayed `label` and the
+  shared state of `picture` (row crop) and `map` (overhead layer).
+  `plan` means the wall cut, `ready` a textured picture and `failed` a
+  draw failure. Read `picture_error` on a failed BSP for its reason and
+  at the top level for the first failure or cache warning. The game's
+  `rendered` flag is independent of these pictures.
+  `area.map {"out":"…/plan.png"}` writes the 720 × 720 picture with the
+  camera arrow and hover to a PNG outside Git and returns `picture_error`
+  with the path and dimensions. Use `shell.capture` for
+  the menu's clickable names and rows. Both structure calls
+  (`area.rendered`, `area.render`) accept `{"at":{"point":[x,y,z]}}` to look up
+  `at` without moving. `area.render {"bsp":1}` frames and holds by
+  index or name. `area.render {"follow":true}` resumes following.
+  A pick takes precedence when both fields are supplied. The Level
+  filter is `only`, set with `area.render {"only":true}`. Open or close
+  the World bar menu on the next frame with `area.render {"menu":true}`
+  or `{"menu":false}`. A request such as `area.render {"bsp":0,"menu":true}`
+  opens the picker even when BSP 0 is current. Successive `shell.capture`
+  calls on World preserve the open picker. A single structure has no
+  menu or filter.
+  `failure` is the reason a switch failed, or null. Only a held game
+  switches in the background
   ([bsp-editing.md](../bsp-editing.md#the-rendered-bsp)).
   docs/tools/mesh-edit/modeling.md, "Picking an area";
   [bsp-editing.md](../bsp-editing.md#visual-or-collision).
@@ -646,7 +695,7 @@ the window and the API stay one path.
   the Picture screen's Make). Apply, accept and discard write through the
   bitmap's own `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
 - **Reviews.** `api/review.rs` registers `ReviewApi`: `review.*` over
-  `App::reviews`, the Review panel's list; a verdict runs the command
+  `App::reviews`, History's list; a verdict runs the command
   `Action::Review` runs ([Reviews](agent-api-media.md#reviews)).
 
 ## AI ground
@@ -758,8 +807,9 @@ nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
-| `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
-| `game_content.open` | `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content; else runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
+| `game_content.list` | `objects?` (boolean), `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
+| `game_content.list` with `objects: true` | `search?` | The displayed map's objects, each with a decimal tag ID string, name, path, group and placements (name, position and facing in degrees). Search matches name, group and path. |
+| `game_content.open` | `objects?` (boolean), `object?` (unique name, path or decimal tag ID), `angle?` (degrees), `placement?` (zero-based), `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content. `objects` selects Objects when true or Game types when false. `object` picks a model with optional yaw `angle` or opens its `placement` in the level preview. With `id` runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
 | `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: every lens on every view, Map setup saying so where `map_mode` is null, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
 | `game_type.lens` | `lens` (`rules`, `presets`, `map-setup`) | shows that lens; answers as `game_type.status` |
 | `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together, to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |
@@ -777,7 +827,7 @@ nothing, even when the call made several.
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `undo_remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `undo_remove` is the page's Undo Remove, the last removed mission back in place with its settings (`REFUSED` with none); `set` merges mission fields and `null` clears one |
 | `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
 | `campaign.save` | `package?`, `replace?` | writes it; `REFUSED` with no mission or a bad manifest; with a different campaign saved under the key, `REFUSED` naming it, unless `replace`: `true` overwrites it, `false` saves a copy under a free key (`tour_2`) |
-| `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game on its settings (`started` and `settings_sent` true) |
+| `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game on its settings (`started` and `settings_sent` true). Where Play goes to a device it is played there, and `on` is that device's name |
 | `firefight.status` | | `places`, `supplies`, `home`, `waves`, `round`, `problems`, `dirty`, `checklist` (label, done, note, blocks), `blocked` (why the open level cannot take Firefight, else null) |
 | `firefight.place` | `label` (`ff_drop`, `ff_base`, `ff_cover`), `position?`, `facing?`, `team?` | adds a labelled flag and answers `{flag}` |
 | `firefight.set` | `home?`, `pool_start?`, `per_round_bonus?`, `endless?`, `scale?`, `set_skulls?`, `round?`, `overlay?`, `playtest?` | sets the team, lives, endless play (off drops the scale and set skulls), the growth a set (0 to 500 thousandths, endless only), set skulls (an endless set's only), table round and overlay; `playtest` then boots the map as a Forge session holding the setup as it is now (Test my waves), answered as the sentence `playtest`; the game's `forge.waves.test` runs the set |
@@ -821,7 +871,7 @@ ground is laid live outside its built faces and null for the others
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New scenario
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is the Level choice in File > New > New...
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -831,16 +881,17 @@ opens the map.
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
 | `template` | `ground` (default: hills of grass under a clear day, [ground.md](../ground.md#in-the-built-map)), `empty` (a floor plate), `courtyard`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
-| `replace` | overwrite a package of that name |
+| `replace` | make it in the place of the map of that name, which is kept aside. The new one has nothing of it ([editor-scenario.md](../editor-scenario.md#in-place-of-another-map)) |
 
-It answers `{custom, name, kind, dir, map_id, scenario, opened}`.
+It answers `{custom, name, kind, dir, map_id, scenario, opened, replaced}`.
+`replaced` is the number of the map it took the place of, else null.
 `custom` is true: the package says Studio made it, so the game lists it
 under Custom Maps. Pass `map_id` to the game's `maps.load`.
 
 | Code | When |
 |---|---|
 | `INVALID_PARAMS` | `kind` is not one of the two |
-| `REFUSED` | no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists without `replace`, the data directory is in a Git checkout |
+| `REFUSED` | no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists without `replace`, the map to be replaced is open with unsaved edits, the data directory is in a Git checkout |
 | `FAILED` | the build failed; the message names the step and the tag |
 
 Boot check for a multiplayer map, on the game's agent API:
@@ -853,9 +904,18 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 The block-out document is saved as `sources/<map>/blockout.yaml`, a ground as
 `terrain.json` and a sky as `sky.json` beside it.
 
-The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
-fields: {name?, kind?, starter?}}` and closes with `open: false`
-([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
+| Method | Answers | What it does |
+|---|---|---|
+| `map.replaced {map?}` | `{maps: [{map, replaced: [{id, title, holds, same_level}]}], kept}` | The replaced maps of one name or of every name, the last one first. `holds` is what each has beside its level; `same_level` is true for the level that is there as it was before its structure was replaced; `kept` how many of a name are kept, of each of the two |
+| `map.bring_back {map?, id?}` | `{map, back, replaced, left, folder}` | Swaps replaced map `id` (default the last) with the map that has the name (default the open one) and opens it. `replaced` is the number of the one that went. `left` is what a package could not take back because something else has its place, still in `folder`. It is an entry in [History](../design/history.md) |
+
+`map.bring_back` is `NO_DOCUMENT` when no map of the name was replaced, and
+`REFUSED` while a map is built, shared or opened, and when the map that would go
+is open with unsaved edits.
+
+The Level form in New opens with `shell.dialog {id: "new-map",
+fields: {name?, kind?, starter?, replace?}}` and closes with `open: false`
+([agent-api.md](agent-api.md#dialogs)); `map.new` builds with the starter's default game types. A map
 built from the dialog opens with the Ground tool in hand when it has ground,
 else in block-out with the Plan tool on, and the status line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
 
@@ -878,6 +938,27 @@ owner's step. `NO_DOCUMENT` with no package open; `REFUSED` for a map
 `map.new` did not make, unsaved edits, ground or structures that are not built
 in yet, no Halo 2 disc at hand or a build that is running; `FAILED` when the
 build fails.
+
+`map.check {target?}` (`api/xbox.rs`) makes the open level's file for the
+original Xbox, unsaved edits too, and answers what that file is, with nothing
+written: `{target, map, fits, of_disc, rows, gauges}`. A row is `{fate, what,
+why, asset, field}` with a `fate` of `stops`, `left_out`, `turned_into` or
+`kept`; a gauge is `{what, used, most, unit, over}`. `NO_DOCUMENT` with no
+level open, `REFUSED` for a level of another Halo.
+
+`map.export {target, path}` writes the open level's map as File > Export
+does, for `this` game or for `xbox`
+([xbox-export.md](../xbox-export.md)), and waits for it. Answers `{target,
+file, bytes, beside, check}`; `beside` is the words written with an Xbox file
+and `check` is `map.check`'s answer. `REFUSED`, with nothing written, when a
+row stops it, or for `this` when the map holds geometry of the maker's own
+disc.
+
+```sh
+h2 studio map.check
+h2 studio map.export '{"target": "xbox", "path": "/tmp/hills_xbox.map"}'
+h2 studio game.preview '{"as": "xbox"}'
+```
 
 `scenery.place {project, from, tag, placements, collision?}`
 (`api/scenery.rs`) adds scenery from an extracted map `from` to a named
@@ -924,7 +1005,7 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 
 | Method | What it does |
 |---|---|
-| `structure.import {file, title?, base_environment?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. For a new map, `base_environment: true` retains the first sky and scenery palette of the base without its placements. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); the structure and the edits made to the level in Studio are overwritten (the window asks first, the call does not); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
+| `structure.import {file, title?, base_environment?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. For a new map, `base_environment: true` retains the first sky and scenery palette of the base without its placements. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) (the level as it was is kept whole as `before`, for `map.bring_back`: the window asks first, the call does not), or the package is built again from its template (`template`) in the place of the old one, which is kept (`replaced`, `map.bring_back`); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, replaced, before, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
 | `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
 | `structure.pack {}` | the structures of the [player's own pack](../structure-pack.md), built by `h2 structures pack`: `{dir, structures: [{key, name, from, part_of, style, kind, tags, state, size, triangles, holes_left, joints, things, missing, picture}]}` |
@@ -978,12 +1059,16 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 |---|---|
 | `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted, in_map}`, `in_map` whether the built map has it as it is), null where the level has no sheet; `plate`, the floor plate a ground can take the place of; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`, `built_stays` (why the running game still draws the ground its map was built with); the tool in hand. `offers` adds what a ground can be made of (`{material, title, kind, from}`, `from` the level it is of) by the names Paint takes |
 | `terrain.at {at, radius?}` | `z`, `normal`, `slope` in degrees, `layer`, and the `shape` within `radius` (6) |
-| `terrain.new {at?, blocks?, z?, replace?, take_plate?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. `replace` throws an old sheet away, which Undo does not bring back. `take_plate` puts it in the floor plate's place |
+| `terrain.new {at?, blocks?, z?, look?, replace?, take_plate?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. It wears `look`, `grass_and_rock` unless given; `none` leaves it plain. `replace` throws an old sheet away, which Undo does not bring back. `take_plate` puts it in the floor plate's place |
 | `terrain.take_plate {}` | takes the floor plate away from under a ground that is there, and stands what was on it on the ground ([ground.md](../ground.md#what-stands-on-it)): `{taken}` |
 | `terrain.build {}` | builds the ground into the open map and opens it again, the scenario as saved. `NO_DOCUMENT` when the map is not one `map.new` made, `REFUSED` with unsaved edits (`doc.save` first: what the ground carried along is an edit) |
-| `terrain.do {ops, name?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame |
+| `terrain.do {ops, name?, things?, swap_teams?, volumes?, squads?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame. With `things`, a `mirror` stands what is on the kept half on the other half as well ([ground.md](../ground.md#mirror)), red and blue changed over unless `swap_teams` is false, and trigger volumes and squads with `volumes` and `squads`. The reply's `things` counts what was `copied`, `taken` off the other half, `left_out` (hills), `flocks_left_out` and `kept` (volumes and squads a script may name), the same of `water`, `buildings` and `brushes`, and `stays` says what does not go along and why. `caves_left_out` names caves with no room on the other half |
 | `terrain.look {look}` | `grass_and_rock`, `island`, `sand`, `desert`, `snow` or `forerunner_floor`, of the ground and cliffs the disc's levels have ([ground.md](../ground.md#what-it-is-made-of)); `missing` is what it would use as well |
-| `terrain.undo {redo?}`, `terrain.stop {}` | takes a step back or does it again; ends weather or new ground there, keeping what is done |
+| `terrain.cave {path?, width?, height?, end?, room?, deeper?, rough?, id?, fill?}` | digs a cave along `path`, from its opening inwards ([ground.md](../ground.md#caves)), ending in a `chamber`, a `wall` or another `opening`; `id` digs that one anew. With `fill` it fills in what is near `path`, or all of `id`. `ground.caves` of the reply: `{id, width, height, room, length, openings, lets_in, roof_gone, in_map}`, `lets_in` for the player and each vehicle, null where that is not known |
+| `terrain.adjust {handle, to}` | drags a handle of the last step to a place ([ground.md](../ground.md#handles)): `start`, `end`, `start_height`, `end_height`, `place`, `turn` or `height`, and of a cave `point_1` and on, `width`, `depth` and `room`. `terrain.state` lists the `handles` there are and where. It stays one step |
+| `terrain.resize {west?, east?, south?, north?, dry_run?}` | adds so many blocks of ground at each side, or below 0 takes them away ([ground.md](../ground.md#larger-and-smaller)): `{at, blocks, size, loses, running}`. `loses` is what goes: `blocks`, `caves` and `openings` by name, and how many `things` would stand over nothing. With `dry_run` it only says so |
+| `terrain.again {}` | what the last step made, from the next seed and in its place: new ground, weather, a cave's rock, a noise or cliff stroke. It stays one step |
+| `terrain.undo {redo?}`, `terrain.stop {keep?}` | takes a step back or does it again; ends weather or new ground there, keeping what is done unless `keep` is false |
 | `terrain.tool {hand?, tool?, size?, strength?, soft?, layer?, things?, picked?}` | what the pointer holds and how it is set, for Ground or Paint. A refusal changes nothing |
 
 No level open is `NO_DOCUMENT`. A change that does not read or that the ground cannot take, and a place off the sheet, are `INVALID_PARAMS`. No sheet, a sheet already there, and something else under way are `REFUSED`.
@@ -995,13 +1080,14 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | Method | Does |
 |---|---|
 | `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `looks` and the `look` the level has. `dials` lists every number and colour by name |
-| `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: sky, clouds with depth and mist as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
+| `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: a sky with its clouds, and mist, as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
 | `level_sky.drop {}` | takes the sky away; its pictures stay |
 | `level_sky.undo {redo?}` | the last change of the sky, the water or the light |
 | `level_water.state {}` | `water`, the ground's `level`, the `bodies` as they lie with their size, depth and notes, `needs_ground` (lakes and rivers with no sheet to lie on), `looks`, `shows` |
 | `level_water.do {ops}` | 1 to 64 changes as one undo step. The height of the level is the ground's: `terrain.do` |
+| `level_water.select {id?}` | Pick a named body in the Water inspector or omit `id` to clear the selection. Returns `selected`. |
 
 No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.
 
@@ -1020,7 +1106,7 @@ The air of the open level and the mist over it ([design/fog.md](../design/fog.md
 | `fog.brush {dabs, size?, name?, thin?, near?}` | paints on the mist `name`, or new mist with none; `thin` paints it away, or with no `name` a place that keeps mist out. 2048 dabs at most |
 
 | `fog.order {name, row}` | puts a mist at `row` of the list, counted from 0 at the top. It changes the list alone: mists that meet add up |
-| `fog.view {view}` | how much of the fog Studio's picture has: `all`, `game` (without what the game leaves out) or `off` (clear air, no mist). The picture goes by it while the Fog tool is in hand (`world.tool {tool: "fog"}`), and `fog.state` answers `view` as it is set and `view_shown` as it is now. `game` is `REFUSED` where the game shows all of it, with the words of `game_view_refused` |
+| `fog.view {view?, way?}` | sets how much fog the picture has (`all`, `game` or `off`) or takes a Fog toolbar action (`air`, `box`, `round`, `draw` or `hollow`). `fog.state` answers `view`, `view_shown` and `way`. `game` is `REFUSED` where the game shows all of it, with the words of `game_view_refused` |
 
 Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky.
 
@@ -1043,8 +1129,8 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.mesh {file}` | puts a `.glb` in the package and answers the `name` a piece calls it by |
 | `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
 | `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
-| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
-| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Skybox screen with the list in view |
+| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds of the level's `clds` tag, on a level whose sky has none of its own, are first and have no `id` |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` those of the level's `clds` tag; `show` brings the Skybox screen with the list in view |
 | `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
 | `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
 | `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |
@@ -1102,7 +1188,7 @@ A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibra
 
 **Calibration.** `scale` is `{from: [column, row], to: [column, row], is}`: two distinct pixel centres inside the picture, row 0 at the top, and the world units between them. The lower-left pixel's centre sits on `origin` (default `[0, 0]`), image Y runs north, then the picture turns `turn` quarter turns anticlockwise about `origin` (`plan_gen::sketch`). A picture that does not decode or is too large, a pixel outside it, one pixel twice, a length that is not positive or a turn past 3 is `INVALID_PARAMS`.
 
-**The read.** A draft the socket has touched is an agent's read (`lineage: agent`): `plan.generate {draft}` is `REFUSED` until the owner approves its digest (sketch, calibration and marks together) through `review.add {kind: "plan_read", target: {draft}}` and the Review panel. Any edit of the draft takes the approval away, a hand edit in the window included; `review.resolve` cannot give it. A draft drawn only in the window is hand-drawn and needs none. The draft, the sheet and the approval write no package file.
+**The read.** A draft the socket has touched is an agent's read (`lineage: agent`): `plan.generate {draft}` is `REFUSED` until the owner approves its digest (sketch, calibration and marks together) through `review.add {kind: "plan_read", target: {draft}}` and History. Any edit of the draft takes the approval away, a hand edit in the window included; `review.resolve` cannot give it. A draft drawn only in the window is hand-drawn and needs none. The draft, the sheet and the approval write no package file.
 
 Accept is `REFUSED` when the proposal was refused, is already accepted or discarded, the block-out has changed since it was generated, or its draft has changed or lost its approval. A write that fails puts every file back; Undo and Redo restore all of them, and a file changed outside Studio since stops the step. A brush its mark made at the last Accept and a person has since changed or removed is never overwritten: the next proposal lists it in `conflicts`. An unknown proposal id is `INVALID_PARAMS`; no block-out document, plan or proposal is `NO_DOCUMENT`.
 
@@ -1138,11 +1224,12 @@ themselves while a game is played on the machine: `state` is then `held` and
 | `train.start` | Starts a run of it, as a job at the lowest priority. `REFUSED` while another trains |
 | `train.pause`, `train.resume`, `train.stop` | Stops the rounds and keeps those that ended; goes on from them; ends the run at its last finished step |
 | `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
-| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` looks at it on the page |
+| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` selects it and brings Numbers and Test match forward on Training |
 | `train.runs`, `train.open {run}` | The runs on this machine, and one opened as it was left. `last` is the newest |
 | `train.watch {step?, round?, play?, at?, speed?, kill?, close?}` | A round in the World: opened, played, held, gone to a second or to the `next` or `last` kill, closed |
 | `train.save {name, step?}`, `train.models` | Keeps a step's clanker under `models/`, and lists those kept |
-| `train.compare {a?, b?, rounds?, stop?}` | Two clankers against each other on the maps of the setup, or how that is going |
+| `train.undo` | Undoes the last Keep or Setup change. A kept bot’s folder moves aside |
+| `train.compare {a?, b?, rounds?, stop?}` | A player can be a skill, a kept bot ID or `step:20` for the bot after step 20. A step uses the open run’s settings. Other pairs use Setup. Each seed plays both sides. With no arguments this returns status and the frozen players, run, setup, seeds and result |
 | `train.play {clanker, count?, team?}` | Seats a kept clanker in the paired game, by its `bots.add` |
 
 `rewards` is `{reward: weight}` from -10 to 10 and changes only those named.

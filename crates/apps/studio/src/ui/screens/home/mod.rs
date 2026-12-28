@@ -4,8 +4,8 @@
 //! steps, and what can be made.
 //!
 //! While there is no disc the page asks for one ([`disc`]) in the place of
-//! the list ([`was`]). In the browser it is [`browser`]: a page keeps no
-//! list of what was open, so it has the levels of the disc in its place.
+//! the list ([`was`]). In the browser ([`browser`]), the open level has a
+//! return link and the disc's levels are listed below Getting started.
 
 #[cfg(not(feature = "native"))]
 mod browser;
@@ -15,6 +15,8 @@ mod disc;
 mod left;
 #[cfg(feature = "native")]
 mod levels;
+#[cfg(not(feature = "native"))]
+mod made;
 #[cfg(feature = "native")]
 mod page;
 mod parts;
@@ -35,4 +37,3 @@ pub(super) use self::page::Home;
 pub(super) use self::page::every_level;
 #[cfg(feature = "native")]
 pub(in crate::ui) use self::page::has_keys;
-pub(super) use self::parts::Pen;

@@ -15,9 +15,10 @@ use crate::ui::kit::easel::{Easel, View, square};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, scroll, text};
+use crate::ui::kit::touch::{across as scroll_across, fill, line, text};
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::Cx;
 
@@ -28,19 +29,18 @@ const SCREEN: [u32; 2] = [640, 480];
 /// What the screen shows behind the line.
 const BEHIND: [u8; 3] = [14, 17, 22];
 const SCALES: [(&str, &str); 3] = [
-    ("1x", "A pixel of the font is one point"),
-    ("2x", "A pixel of the font is two points"),
-    ("3x", "A pixel of the font is three points"),
+    ("1×", "A pixel of the font is one point"),
+    ("2×", "A pixel of the font is two points"),
+    ("3×", "A pixel of the font is three points"),
 ];
-/// The least the field is, and the room for the words after it.
-const FIELD: f32 = 160.0;
-const SAYS: f32 = 190.0;
+/// The largest the preview's text field gets.
+const FIELD_W: f32 = size::DIALOG_WIDTH;
 
 type Drawn = Result<Arc<Picture>, String>;
 
 pub(super) struct Line {
     pub(super) text: String,
-    scale: usize,
+    pub(super) scale: usize,
     view: View,
     /// The line, and the edit and the words it is of.
     drawn: Option<((u64, String), Drawn)>,
@@ -104,38 +104,56 @@ impl Line {
     pub(super) fn pane(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         let Some(open) = &cx.app.font_edit.open else { return };
-        let [x, y] = ui.cursor_screen_pos();
         let switch = tabs::switch_width(ui, &SCALES);
-        let says = if room[0] >= FIELD + SAYS + switch + 4.0 * space::EDGE { SAYS } else { 0.0 };
-        let field = (room[0] - switch - says - 4.0 * space::EDGE).max(1.0);
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON + 2.0]);
-        TextField::new("fonts-text", Tip::new("Your line", "Type anything. It is drawn as the game spaces it"), "Type a line", field).show(ui, &mut self.text);
-        ui.set_cursor_screen_pos([x + field + 2.0 * space::EDGE, y + space::ICON]);
-        if let Some(n) = tabs::switch(ui, "fonts-scale", &SCALES, self.scale) {
-            self.scale = n;
-        }
         let drawn = self.drawn(open);
-        if says > 0.0
-            && let Ok(picture) = &drawn
-        {
-            let (words, past) = width_in_words(if self.text.is_empty() { 0 } else { picture.width });
-            ui.set_cursor_screen_pos([x + room[0] - says - space::EDGE, y + space::ICON + 2.0]);
-            feedback::message(ui, if past { Level::Warning } else { Level::Info }, &words, says);
-        }
-        let head = size::TOOL + 2.0 * space::ICON;
-        ui.set_cursor_screen_pos([x, y + head]);
-        let below = [room[0], (room[1] - head).max(1.0)];
-        match drawn {
-            Ok(picture) => {
-                let id = cx.studio.map_list.picture(cx.gpu, KEY, &picture);
-                let scale = self.scale as f32 + 1.0;
-                scroll(ui, "##fonts-your-line", below, || strip(ui, id, [picture.width, picture.height], scale, below));
+        let width = drawn.as_ref().ok().map(|p| width_in_words(if self.text.is_empty() { 0 } else { p.width }));
+        let says = width.as_ref().map_or(0.0, |(words, past)| {
+            ui.calc_text_size(words)[0].ceil() + if *past { size::ICON + space::icon() } else { 0.0 }
+        });
+        let says = if room[0] - says >= size::LEFT.0 + switch { says } else { 0.0 };
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        dock.top(size::PANE_TOOLS, |area| {
+            let at = area.pad(Pad::sides(space::ICON, 0.0));
+            let (field, scale, note) = match at.columns(&[Len::REST, Len::Is(switch), Len::Is(says)], space::ICON).as_slice() {
+                [field, scale, note] => (*field, *scale, *note),
+                _ => return,
+            };
+            let field = field.stick(Stick::Left, [FIELD_W, size::FIELD]);
+            field.draw(ui, |area| {
+                TextField::new("fonts-text", Tip::new("Your line", "Type anything. It is drawn as the game spaces it"), "Type a line", area.width()).show(ui, &mut self.text);
+            });
+            // Keep the zoom beside the text, even when the field reaches its limit.
+            let cells = at.columns(&[Len::Is(field.width()), Len::Is(scale.width())], space::ICON);
+            cells[1].stick(Stick::Left, [switch, size::TOOL]).draw(ui, |_| {
+                if let Some(n) = tabs::switch(ui, "fonts-scale", &SCALES, self.scale) {
+                    self.scale = n;
+                }
+            });
+            if let Some((words, past)) = width.as_ref() {
+                note.stick(Stick::Right, [says, size::TOOL]).draw(ui, |area| {
+                    if *past {
+                        feedback::message(ui, Level::Warning, words, area.width());
+                    } else {
+                        bar::said(ui, words);
+                    }
+                });
             }
-            Err(why) => {
-                ui.set_cursor_screen_pos([x + space::EDGE, y + head + space::ICON]);
-                feedback::explain(ui, Level::Error, &why, (room[0] - 2.0 * space::EDGE).max(1.0));
+        });
+        let drawn = self.drawn(open);
+        dock.fill(|area| {
+            match drawn {
+                Ok(picture) => {
+                    let id = cx.studio.map_list.picture(cx.gpu, KEY, &picture);
+                    let scale = self.scale as f32 + 1.0;
+                    scroll_across(ui, "##fonts-your-line", area.size(), || {
+                        strip(ui, id, [picture.width, picture.height], scale, area.size());
+                    });
+                }
+                Err(why) => {
+                    area.pad(Pad::all(space::EDGE)).draw(ui, |area| feedback::explain(ui, Level::Error, &why, area.width()));
+                }
             }
-        }
+        });
     }
 
     /// The document as the game's screen, with the line in its middle.
@@ -190,23 +208,23 @@ impl Line {
 
 /// The line at `scale` points a pixel, with a mark where the screen ends.
 fn strip(ui: &Ui, picture: Option<dear_imgui_rs::TextureId>, [wide, high]: [u32; 2], scale: f32, room: [f32; 2]) {
-    let [x, y] = ui.cursor_screen_pos();
-    let at = [x + space::EDGE, y + space::ICON];
     let shown = [wide as f32 * scale, high as f32 * scale];
+    let padding = Pad::sides(space::LEVEL_CARD_INSET, space::GROUP);
+    let extent = [shown[0] + padding.left + padding.right, shown[1] + padding.top + padding.bottom];
+    let area = Area::here(ui, [extent[0].max(room[0]), extent[1].max(room[1])]).paint(t::WELL);
+    let (a, b) = area.corners();
     let dl = theme::paint();
-    let tall = (shown[1] + 2.0 * space::ICON).max(room[1] - 2.0);
-    let across = shown[0] + 2.0 * space::EDGE;
-    fill(&dl, [x, y], [x + across.max(room[0]), y + tall], t::WELL);
+    line(&dl, a, b, t::LINE);
+    let (at, to) = area.pad(padding).stick(Stick::Left, shown).corners();
     if let Some(picture) = picture {
-        square(ui, true, || icon::part(ui, picture, at, [at[0] + shown[0], at[1] + shown[1]], [0.0; 2], [1.0; 2]));
+        square(ui, true, || icon::part(ui, picture, at, to, [0.0; 2], [1.0; 2]));
     }
     let end = at[0] + SCREEN[0] as f32 * scale;
-    if across > end - x {
-        fill(&dl, [end, y], [end + 1.0, y + tall], t::GOLD);
-        text(ui, &dl, end + space::ICON, y, size::ROW, 160.0, t::GOLD, "The screen ends here");
+    if to[0] > end {
+        fill(&dl, [end, a[1]], [end + size::DIALOG_BORDER, b[1]], t::GOLD);
+        text(ui, &dl, end + space::ICON, a[1], size::ROW, size::LIST_SIDE_MIN, t::GOLD, "The screen ends here");
     }
-    ui.set_cursor_screen_pos([x, y]);
-    ui.dummy([across, (shown[1] + 2.0 * space::ICON).max(1.0)]);
+    ui.dummy(extent);
 }
 
 #[cfg(test)]

@@ -207,10 +207,10 @@ pub enum ScriptAction {
     /// and keep the path it takes (`recording.play`).
     #[cfg(feature = "native")]
     PlayRecording { name: String, player: u16 },
-    /// Open the Chat and send its session `message` (the script editor's
+    /// Send the assistant `message` (the script editor's
     /// Ask AI).
     #[cfg(feature = "native")]
-    AskChat { message: String },
+    AskAssistant { message: String },
     /// An Agent request's button: Send, Roll back, One undo step, End
     /// (`app::agent_edit`).
     #[cfg(feature = "native")]
@@ -709,7 +709,11 @@ impl super::App {
                 }
             }
             #[cfg(feature = "native")]
-            ScriptAction::AskChat { message } => self.ask_chat(message),
+            ScriptAction::AskAssistant { message } => {
+                if let Err(why) = self.ask_assistant(message) {
+                    self.error(why);
+                }
+            }
             #[cfg(feature = "native")]
             ScriptAction::Agent(action) => self.agent_action(action),
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),

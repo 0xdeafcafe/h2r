@@ -22,6 +22,7 @@
 //! decoder, the model view's geometry, the bitmap preview's pixels, the
 //! tag document), so what Extract writes is what Studio shows. The window
 //! and `extract.plan` / `extract.run` (`api/extract.rs`) are one path.
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
@@ -96,7 +97,7 @@ impl Kind {
             Kind::Bitmap => "Bitmaps",
             Kind::Structure => "Structures",
             Kind::Strings => "Strings",
-            Kind::Scenario => "Scenarios",
+            Kind::Scenario => "Levels",
         }
     }
 }
@@ -398,7 +399,7 @@ pub struct Job {
     pub results: Vec<Written>,
     pub started: Instant,
     /// The tag a thread is writing, until its row is in.
-    away: Option<mpsc::Receiver<Written>>,
+    away: Option<mpsc::Receiver<Result<Vec<Out>, String>>>,
 }
 
 /// The page's and the run's state.
@@ -417,6 +418,10 @@ pub struct Extract {
     pub job: Option<Job>,
     /// The last run's rows, kept until the next starts.
     pub last: Vec<Written>,
+    /// The output folder for the rows in `last`.
+    last_root: Option<PathBuf>,
+    /// An API run asked to open Written after the tag list changes maps.
+    pub show_written: Option<Vec<TagId>>,
     /// The page's name lists as typed (comma-separated; empty is all):
     /// variants, regions, permutations and clips, parsed into
     /// [`Options`] by [`names`].
@@ -426,6 +431,11 @@ pub struct Extract {
 }
 
 impl Extract {
+    fn remember_run(&mut self, out: PathBuf, rows: Vec<Written>) {
+        self.last_root = Some(out);
+        self.last = rows;
+    }
+
     /// Has the options as the typed name lists say. The clips count only
     /// while animations are written.
     pub fn read_lists(&mut self) {
@@ -482,11 +492,17 @@ pub fn with_suffix(base: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+/// Stage a complete file beside its destination so an interruption cannot
+/// truncate a file from an earlier extraction.
+fn stage_file(path: &Path, bytes: &[u8]) -> Result<tempfile::NamedTempFile, String> {
+    let dir = path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let stage = || -> std::io::Result<_> {
+        std::fs::create_dir_all(dir)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        file.write_all(bytes)?;
+        Ok(file)
+    };
+    stage().map_err(|e| format!("{}: {e}", path.display()))
 }
 
 impl App {
@@ -535,6 +551,11 @@ impl App {
         if typed.is_empty() { self.extract_default_out() } else { PathBuf::from(typed) }
     }
 
+    /// The output folder of the running job or the most recent run.
+    pub fn extract_result_root(&self) -> Option<&Path> {
+        self.extract.job.as_ref().map(|job| job.out.as_path()).or(self.extract.last_root.as_deref())
+    }
+
     /// What `item` would write under `out` with `options`, read from the
     /// tag (its permutations, variants, bitmaps), writing nothing.
     pub fn extract_plan_item(&mut self, item: &Item, out: &Path, options: &Options) -> Planned {
@@ -576,7 +597,7 @@ impl App {
             let got = match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => return None,
                 Err(mpsc::TryRecvError::Disconnected) => failed("the thread writing it stopped"),
-                Ok(row) => Some(row),
+                Ok(made) => Some(write_out(item, made)),
             };
             if let Some(job) = self.extract.job.as_mut() {
                 job.away = None;
@@ -589,10 +610,9 @@ impl App {
         };
         let of_the_disc = self.is_of_the_disc(item);
         let (tx, rx) = mpsc::channel();
-        let row = item.clone();
         let spawned = std::thread::Builder::new().name("studio-extract".into()).spawn(move || {
             let made = work.run().and_then(|files| marked(files, of_the_disc));
-            let _ = tx.send(write_out(&row, made));
+            let _ = tx.send(made);
             crate::api::server::wake();
         });
         if let Err(e) = spawned {
@@ -620,10 +640,20 @@ impl App {
         }
         let n = queue.len();
         self.extract.last.clear();
+        self.extract.last_root = None;
         self.extract.note = None;
         self.extract.job =
             Some(Job { out, options, queue, next: 0, results: Vec::new(), started: Instant::now(), away: None });
         Ok(n)
+    }
+
+    /// Keep tags already written, and drop the queue and any prepared structure.
+    /// The structure worker only produces bytes. It never writes to the destination.
+    pub(crate) fn cancel_extract(&mut self) {
+        if let Some(job) = self.extract.job.take() {
+            self.extract.remember_run(job.out, job.results);
+            self.info("Extraction cancelled. Finished tags are kept");
+        }
     }
 
     /// Write the next tag of the running job, or look whether the
@@ -643,7 +673,7 @@ impl App {
                 job.out.display(),
                 if failed > 0 { format!(", {failed} failed") } else { String::new() }
             ));
-            self.extract.last = job.results;
+            self.extract.remember_run(job.out, job.results);
             return;
         };
         let (out, options) = (job.out.clone(), job.options.clone());
@@ -661,16 +691,21 @@ impl App {
         }
     }
 
-    /// Run `items` into `out` at once (`extract.run`), the rows written.
+    /// Run `items` into `out` at once (`extract.run`). Keep the rows and
+    /// their output folder, and return the rows written.
     pub fn extract_now(&mut self, items: &[Item], out: &Path, options: &Options) -> Vec<Written> {
         let stays = self.extract_stays(items);
-        items
+        let written: Vec<_> = items
             .iter()
             .map(|i| match &stays {
                 Some(why) if i.kind.is_geometry() => write_out(i, Err(why.clone())),
                 _ => self.extract_item(i, out, options),
             })
-            .collect()
+            .collect();
+        if !written.is_empty() {
+            self.extract.remember_run(out.to_path_buf(), written.clone());
+        }
+        written
     }
 
     /// Why the geometry in `items` is not written, when it has any: the map
@@ -713,16 +748,21 @@ fn marked(files: Vec<Out>, of_the_disc: bool) -> Result<Vec<Out>, String> {
 /// Write the files `made` holds: the tag's row, or why it has none.
 fn write_out(item: &Item, made: Result<Vec<Out>, String>) -> Written {
     let made = made.and_then(|files| {
-        let mut paths = Vec::new();
+        let mut staged = Vec::new();
         let mut notes = Vec::new();
         for f in files {
             match f {
                 Out::File(path, bytes) => {
-                    write_file(&path, &bytes)?;
-                    paths.push(path);
+                    let file = stage_file(&path, &bytes)?;
+                    staged.push((path, file));
                 }
                 Out::Note(n) => notes.push(n),
             }
+        }
+        let mut paths = Vec::new();
+        for (path, file) in staged {
+            file.persist(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            paths.push(path);
         }
         Ok((paths, notes))
     });
@@ -735,6 +775,7 @@ fn write_out(item: &Item, made: Result<Vec<Out>, String>) -> Written {
 }
 
 /// A part of what a kind writes: a file and its bytes, or a note.
+#[derive(Debug)]
 pub(crate) enum Out {
     File(PathBuf, Vec<u8>),
     Note(String),

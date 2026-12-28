@@ -112,7 +112,14 @@ pub struct Jobs {
     verify_help: bool,
 }
 
+pub(crate) use log::BakePage;
+
 impl Jobs {
+    pub(crate) fn bake_pages(&self, id: u64) -> impl DoubleEndedIterator<Item = &BakePage> {
+        self.entries.iter().find(|e| e.id == id).into_iter()
+            .flat_map(|e| &e.log.ring.lines).filter_map(|line| line.page.as_ref())
+    }
+
     #[cfg(test)]
     pub fn set_program(&mut self, path: PathBuf) {
         self.program = Some(path);
@@ -139,6 +146,21 @@ impl Jobs {
         crate::play::launch::locate_h2_from(None, std::env::current_exe().ok().as_deref())
             .map(|f| h2::Program { path: f.path, skipped: f.skipped })
             .ok_or_else(|| "cannot find the h2 executable".into())
+    }
+
+    /// What job `id` is, as the catalogue calls it.
+    pub(super) fn key_of(&self, id: u64) -> Option<&'static str> {
+        self.entries.iter().find(|e| e.id == id).map(|e| e.spec.key)
+    }
+
+    /// Whether job `id` ended well. None while it runs, and when it was
+    /// stopped.
+    pub(super) fn went(&self, id: u64) -> Option<bool> {
+        match self.entries.iter().find(|e| e.id == id)?.state {
+            "success" => Some(true),
+            "failed" => Some(false),
+            _ => None,
+        }
     }
 
     /// The path of job `id`'s log file.
@@ -279,6 +301,9 @@ impl App {
         let task: Result<Box<dyn Job>, String> = match spec.action {
             catalog::Action::Child(prefix) => {
                 let mut words = spec.words(prefix, params);
+                if key == BAKE_LIGHTMAPS {
+                    words.push("--page-progress".into());
+                }
                 if key == "build-project" {
                     words.push("--repo".into());
                     words.push(self.tags_root().to_string_lossy().into_owned());
@@ -367,6 +392,7 @@ impl App {
     /// the editor for their operation; child jobs only drain ready output.
     pub fn poll_jobs(&mut self) {
         self.device_build.poll();
+        self.poll_devices();
         self.poll_rebuild();
         self.poll_palettes();
         self.poll_script_names();
@@ -384,16 +410,10 @@ impl App {
         self.jobs = jobs;
     }
 
-    /// Show `path` in the Finder; a failure is the editor's error line.
+    /// Show `path` in the file manager; a failure is the editor's error line.
     pub(crate) fn reveal_path(&mut self, path: &str) {
-        #[cfg(target_os = "macos")]
-        let spawned = std::process::Command::new("open").arg("-R").arg(path).spawn();
-        #[cfg(not(target_os = "macos"))]
-        let spawned = std::process::Command::new("xdg-open")
-            .arg(Path::new(path).parent().unwrap_or(Path::new(path)))
-            .spawn();
-        if let Err(e) = spawned {
-            self.error(format!("Reveal in Finder: {e}"));
+        if let Err(why) = host_shell::files::reveal(Path::new(path)) {
+            self.error(format!("{}: {why}", host_shell::words::show_in_manager()));
         }
     }
 

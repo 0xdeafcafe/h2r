@@ -1,7 +1,7 @@
 //! The Library pane (docs/apps/studio/design/tags.md, "Library"): the tags
 //! of every level or of the open one, and the pieces the World places, of
 //! Halo 2 or of Halo 1 and Halo 3 (docs/apps/studio/other-games.md). In the
-//! browser it lists the open map's tags.
+//! browser it lists the open map's tags, or every map's.
 
 #[cfg(feature = "native")]
 use h1_store::key::Game;
@@ -11,29 +11,26 @@ use super::world;
 use crate::app::App;
 use crate::app::frame::LibraryScope;
 use crate::app::shell::Page;
-#[cfg(feature = "native")]
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::feedback;
-#[cfg(feature = "native")]
 use crate::ui::kit::field;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-#[cfg(feature = "native")]
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-#[cfg(feature = "native")]
-use crate::ui::kit::touch::scroll;
-use crate::ui::kit::touch::{end_at, mid};
+use crate::ui::kit::touch::{scroll, tight};
 #[cfg(feature = "native")]
 use crate::ui::reference;
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 use crate::ui::{interact, library};
 
-#[cfg(feature = "native")]
 const SIDES: [(&str, &str); 3] = [
     ("Pieces", "What the World places: scenery, vehicles, weapons, characters"),
-    ("Tags", "Every tag, by folder"),
-    ("Art", "The art bible: reference cards and articles"),
+    ("Objects", "Weapons, vehicles, characters and their parts"),
+    ("Tags", "Every tag, by folder or class"),
 ];
 
 /// The games whose pieces are listed. The first is Halo 2.
@@ -52,17 +49,16 @@ const SCOPES: [(LibraryScope, &str); 4] = [
     (LibraryScope::Scenario, "This level"),
 ];
 
-/// The browser reads one map's tags, before its level, and marks none.
+/// The browser reads a map's tags before its level, and marks none.
 #[cfg(not(feature = "native"))]
-const SCOPES: [(LibraryScope, &str); 2] = [(LibraryScope::Scenario, "This map"), (LibraryScope::Changed, "Changed")];
+const SCOPES: [(LibraryScope, &str); 3] = [(LibraryScope::Scenario, "This map"), (LibraryScope::Everything, "All levels"), (LibraryScope::Changed, "Changed")];
 
 #[derive(Default)]
 pub(super) struct Library {
+    larger: bool,
     /// Pieces are in front, not the tags.
-    #[cfg(feature = "native")]
     pieces: bool,
     /// The words in the pieces' search.
-    #[cfg(feature = "native")]
     find: String,
     /// The game whose pieces are listed. None for Halo 2.
     #[cfg(feature = "native")]
@@ -91,76 +87,145 @@ impl SharedPane for Library {
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         interact::panel(ui, interact::Panel::Library);
+        cx.studio.library.leave_tags();
         cx.app.frame.library.inside = cx.focused;
         let find = interact::find_asked(interact::Panel::Library);
-        #[cfg(feature = "native")]
-        self.sides(cx, find);
-        // The browser lists no pieces: Place has its new entries, and a tag
-        // here is dragged into the picture.
-        #[cfg(not(feature = "native"))]
-        {
-            cx.app.world.pieces_asked = false;
-            cx.app.frame.library.focus |= find;
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::FIELD)]);
-            scope(cx, cx.room[0] - 2.0 * space::ICON);
-            end_at(ui, [x, y + size::PANE_TOOLS]);
-            library::pane(ui, cx.app, &mut cx.studio.library, cx.actions);
+        let place = std::mem::take(&mut cx.app.world.pieces_asked);
+        let asked = cx.app.frame.library.focus;
+        if find || asked || place {
+            self.larger = false;
         }
+        let [w, h] = cx.room;
+        if self.larger {
+            if crate::ui::kit::button::Button::new("larger-back", "Back to Library", "Return to the list").width(w).show(ui) {
+                self.larger = false;
+            }
+            scroll(ui, "larger-controls", [w, (h - size::BUTTON - space::WORD).max(1.0)], || {
+                crate::upscale::panel(ui, cx.app, (w - 2.0 * space::WORD - size::ICON).max(1.0));
+            });
+            return;
+        }
+        self.pieces = (self.pieces || place) && !asked;
+        #[cfg(feature = "native")]
+        if cx.studio.library.showing_bible() {
+            if !find && (asked || place || !reference::ready(cx.app)) {
+                cx.studio.library.show_bible(false);
+            } else {
+                if crate::ui::kit::button::Button::new("library-back", "Back to Library", "Return to the list").width(w).show(ui) {
+                    cx.studio.library.show_bible(false);
+                }
+                cx.studio.library.art_bible(ui, cx.app, (h - size::BUTTON - space::WORD).max(1.0));
+                return;
+            }
+        }
+
+        let mut on = if self.pieces { 0 } else if cx.app.frame.tags_home.objects { 1 } else { 2 };
+        let narrow = w < tabs::switch_width(ui, &SIDES) + size::TOOL + 2.0 * space::ICON;
+        bar::pane_tools(ui, w, size::TOOL, |end| match end {
+            bar::End::Left => {
+                let picked = if narrow {
+                    let names = SIDES.map(|s| s.0);
+                    let tips = SIDES.map(|s| s.1);
+                    tabs::choice(ui, "Library", &names, &tips, "library-side", on, (w - size::TOOL - 2.0 * space::ICON).max(1.0))
+                } else {
+                    tabs::switch(ui, "library-side", &SIDES, on)
+                };
+                if let Some(n) = picked {
+                    self.pieces = n == 0;
+                    if !self.pieces {
+                        cx.studio.library.choose_objects(cx.app, n == 1);
+                    }
+                    on = n;
+                }
+            }
+            bar::End::Right => {
+                const MORE: &str = "##library-more";
+                let tip = if on == 1 { "Choose objects from this level or all levels" } else { "More Library tools" };
+                if Tool::new("library-more", Icon::Filter, "Library options", tip).show(ui) {
+                    menu::open_below(ui, MORE, false);
+                }
+                if let Some(_menu) = menu::popup(ui, MORE) {
+                    if on == 1 {
+                        for (id, name, scope) in [
+                            ("level", "In this level", LibraryScope::Scenario),
+                            ("all", "All levels", LibraryScope::Everything),
+                        ] {
+                            let off = (scope == LibraryScope::Scenario && !cx.app.session.is_open()).then_some("Open a level first");
+                            if MenuRow::new(&format!("library-objects-{id}"), name).radio(cx.app.library_scope() == scope)
+                                .does("Choose where to look for objects and their parts").off(off).show(ui) {
+                                cx.app.set_library_scope(scope);
+                            }
+                        }
+                        menu::rule(ui);
+                    }
+                    #[cfg(feature = "native")]
+                    if reference::ready(cx.app) && MenuRow::new("library-art", "Art").icon(Icon::Reference)
+                        .does("Browse reference cards and articles").show(ui) {
+                        cx.studio.library.show_bible(true);
+                    }
+                    if MenuRow::new("larger-pictures", "Larger pictures").icon(Icon::Picture)
+                        .does("Make larger textures on this computer").show(ui) {
+                        self.larger = true;
+                    }
+                }
+            }
+        });
+        let mut room = [w, (h - size::PANE_TOOLS).max(1.0)];
+        if on == 0 {
+            #[cfg(feature = "native")]
+            {
+                bar::pane_tools(ui, w, w - 2.0 * space::ICON, |end| {
+                    if end == bar::End::Right { game(cx, &mut self.game, w - 2.0 * space::ICON); }
+                });
+                room[1] = (room[1] - size::PANE_TOOLS).max(1.0);
+                pieces(cx, &mut self.find, &mut self.game, place || find, room);
+            }
+            #[cfg(not(feature = "native"))]
+            browser_pieces(cx, &mut self.find, place || find, room);
+            return;
+        }
+        if on == 2 {
+            let choice = w - 2.0 * space::ICON;
+            bar::pane_tools(ui, w, choice, |end| {
+                if end == bar::End::Right { scope(cx, choice); }
+            });
+        }
+        cx.app.frame.library.focus |= find;
+        library::pane(ui, cx.app, &mut cx.studio.library, cx.actions, cx.gpu, &mut cx.studio.map_list);
     }
 }
 
-#[cfg(feature = "native")]
-impl Library {
-    /// The pieces, the tags, or the art bible where there is one. `find`
-    /// puts the keyboard in the search of the one in front.
-    fn sides(&mut self, cx: &mut Cx<'_, '_>, find: bool) {
-        let ui = cx.ui;
-        // Place asks for the pieces; Cmd+L is the search of the tags.
-        let place = std::mem::take(&mut cx.app.world.pieces_asked);
-        let tags = cx.app.frame.library.focus;
-        let art = reference::ready(cx.app);
-        self.pieces = (self.pieces || place) && !tags;
-        if self.pieces || tags || !art {
-            cx.studio.library.show_bible(false);
-        }
-
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
-        let sides = &SIDES[..if art { 3 } else { 2 }];
-        let on = match (self.pieces, cx.studio.library.showing_bible()) {
-            (true, _) => 0,
-            (_, false) => 1,
-            (_, true) => 2,
-        };
-        ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-        let picked = tabs::switch(ui, "library-side", sides, on);
-        if let Some(n) = picked {
-            self.pieces = n == 0;
-            cx.studio.library.show_bible(n == 2);
-        }
-        let on = picked.unwrap_or(on);
-        let left = x + space::ICON + tabs::switch_width(ui, sides) + space::WORD;
-        ui.set_cursor_screen_pos([left, mid(y, size::PANE_TOOLS, size::FIELD)]);
-        let width = x + w - space::ICON - left;
-        match on {
-            0 => game(cx, &mut self.game, width),
-            1 => scope(cx, width),
-            _ => {}
-        }
-        end_at(ui, [x, y + size::PANE_TOOLS]);
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
-        if on == 0 {
-            pieces(cx, &mut self.find, &mut self.game, place || find, room);
-            return;
-        }
-        cx.app.frame.library.focus |= find;
-        if on == 2 {
-            cx.studio.library.art_bible(ui, cx.app, room[1]);
-        } else {
-            library::pane(ui, cx.app, &mut cx.studio.library, cx.actions);
-        }
+/// The browser can place a new entry of any kind offered by the Place tool.
+/// Its palette of disc tags lives in Objects.
+#[cfg(not(feature = "native"))]
+fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, room: [f32; 2]) {
+    use crate::app::world_tool::{WorldTool, block_piece};
+    use crate::ui::kit::row::Row;
+    let ui = cx.ui;
+    if !cx.app.session.is_open() {
+        feedback::empty(ui, "library-pieces", Icon::Scenery, "Open a level to see its pieces", "", None, room);
+        return;
     }
+    tight(ui, || {
+        if focus { ui.set_keyboard_focus_here(); }
+        field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), "Find a piece", find, room[0]);
+    });
+    let text = find.trim().to_lowercase();
+    scroll(ui, "##library-pieces-list", [room[0], (room[1] - size::SEARCH).max(1.0)], || {
+        for (kind, words) in crate::viewport::tools::PLACEABLE {
+            if !words.to_lowercase().contains(&text) { continue }
+            let piece = block_piece(kind);
+            let take = Row::new(&format!("library-piece-{}", kind.name()), words).list().icon(Icon::Crate)
+                .selected(cx.app.world.piece.as_ref() == Some(&piece), cx.focused)
+                .does("Place one where you click in the level").off(cx.app.session.add_refusal(kind)).show(ui);
+            if take.clicked || take.opened {
+                match cx.app.open_page("world").and_then(|_| cx.app.take_world_tool(WorldTool::Place)) {
+                    Ok(()) => cx.app.world.piece = Some(piece),
+                    Err(why) => cx.app.error(why),
+                }
+            }
+        }
+    });
 }
 
 /// Which tags are listed.
@@ -170,7 +235,7 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
     let now = cx.app.library_scope();
     let on = scopes.iter().position(|(scope, _)| *scope == now).unwrap_or(0);
     let tip = Tip::new("Tags of", "Lists the tags of every level, of the open one, those you changed or those you marked");
-    if let Some(n) = Combo::new("library-scope", tip, words[on], width).choose(cx.ui, &words, on) {
+    if let Some(n) = Combo::new("library-scope", tip, words[on], width).bar().choose(cx.ui, &words, on) {
         cx.app.set_library_scope(scopes[n].0);
     }
 }
@@ -180,7 +245,7 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
 fn game(cx: &mut Cx<'_, '_>, game: &mut Option<Game>, width: f32) {
     let on = game.and_then(|g| OTHERS.iter().position(|o| *o == g)).map_or(0, |n| n + 1);
     let tip = Tip::new("Pieces of", "Lists what Halo 2 has, or what Halo 1 and Halo 3 have on your own discs");
-    if let Some(n) = Combo::new("library-game", tip, GAMES[on], width).choose(cx.ui, &GAMES, on) {
+    if let Some(n) = Combo::new("library-game", tip, GAMES[on], width).bar().choose(cx.ui, &GAMES, on) {
         *game = n.checked_sub(1).and_then(|n| OTHERS.get(n)).copied();
     }
 }
@@ -194,16 +259,14 @@ fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, game: &mut Option<Game>, ask: 
         feedback::empty(ui, "library-pieces", Icon::Scenery, "Open a level to see its pieces", "", None, room);
         return;
     }
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, y]);
-    if ask {
-        ui.set_keyboard_focus_here();
-    }
     let tip = Tip::new("Find a piece", "Lists only the pieces with these words in their name, their tag or what they are");
-    field::search(ui, "library-pieces-find", tip, "Find a piece", find, room[0] - 2.0 * space::ICON);
-    let top = y + size::SEARCH + space::ICON;
-    end_at(ui, [x, top]);
-    scroll(ui, "##library-pieces-list", [room[0], (y + room[1] - top).max(1.0)], || {
+    tight(ui, || {
+        if ask {
+            ui.set_keyboard_focus_here();
+        }
+        field::search(ui, "library-pieces-find", tip, "Find a piece", find, room[0]);
+    });
+    scroll(ui, "##library-pieces-list", [room[0], (room[1] - size::SEARCH).max(1.0)], || {
         match *game {
             None => world::pieces::draw(cx, find),
             Some(other) => world::other_games::draw(cx, find, other),

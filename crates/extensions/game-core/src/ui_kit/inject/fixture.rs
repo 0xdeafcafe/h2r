@@ -3,13 +3,15 @@
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
 
+use crate::ui_kit::dialog::SMALL_SCREEN_ID;
+
 /// List skins and animation collections the invented `wigl` holds (past
 /// every index our layouts and styles use).
 const SKINS: usize = 64;
 const ANIMATIONS: usize = 40;
 
 /// The retail screens' ids the plan takes templates from, in the fixture.
-pub const TEMPLATES: [i16; 4] = [39, 222, 223, 240];
+pub const TEMPLATES: [i16; 5] = [39, SMALL_SCREEN_ID, 222, 223, 240];
 
 fn add(set: &mut TagSet, group: &[u8; 4], name: &str, block: Block) -> TagId {
     set.add_group(FourCC(*group), None, None);

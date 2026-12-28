@@ -158,10 +158,11 @@ impl Ports {
             scroll(ui, "##model-port-said", [room[0], 2.0 * size::ROW], || words_in(ui, words));
         }
         let h = (room[1] - size::PANE_TOOLS - said).max(size::ROW);
-        let half = ((room[0] - space::EDGE) * 0.5).floor();
-        ui.group(|| clip_rows(ui, form, [half, h]));
-        ui.same_line_with_spacing(0.0, space::EDGE);
-        ui.group(|| bone_rows(ui, form, [half, h]));
+        let half = ((room[0] - space::edge()) * 0.5).floor();
+        bar::action_group_spaced(ui, space::edge(), |row| {
+            row.item(half, |ui| ui.group(|| clip_rows(ui, form, [half, h])));
+            row.item(half, |ui| ui.group(|| bone_rows(ui, form, [half, h])));
+        });
     }
 }
 
@@ -184,15 +185,17 @@ fn asks(ui: &Ui, form: &mut Form, from: bool) -> Option<Ask> {
         ("model-port-bring", Icon::Download, "Bring them", "Makes the clips on this model and plays the first", Ask::Bring),
         ("model-port-keep", Icon::Crate, "Bring and keep", "Makes them and puts them in the package you work in", Ask::Keep),
     ];
-    for (id, icon, words, does, what) in all {
-        if bar::centred(ui, size::BUTTON, || Button::new(id, words, does).icon(icon).off(off).show(ui)) {
-            ask = Some(what);
+    bar::action_group_spaced(ui, space::icon(), |row| {
+        for (id, icon, words, does, what) in all {
+            let button = Button::new(id, words, does).icon(icon).off(off);
+            if row.item(button.natural(ui), |ui| bar::centred(ui, size::button(), || button.show(ui))) {
+                ask = Some(what);
+            }
         }
-        ui.same_line_with_spacing(0.0, space::ICON);
-    }
-    if Tool::new("model-port-names", Icon::Refresh, "Match by name again", "Forgets the pairs that were changed by hand").off(form.map.is_empty().then_some("Every pair is by name")).show(ui) {
-        form.map.clear();
-    }
+        if row.item(size::TOOL, |ui| Tool::new("model-port-names", Icon::Refresh, "Match by name again", "Forgets the pairs that were changed by hand").off(form.map.is_empty().then_some("Every pair is by name")).show(ui)) {
+            form.map.clear();
+        }
+    });
     ask
 }
 

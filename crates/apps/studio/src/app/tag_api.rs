@@ -18,7 +18,7 @@ use tags::registry::{Field, Kind, Layout};
 use super::tag_doc::{Access, BlockOp, TagAction, TagDoc, TagWrite};
 
 mod names;
-pub(crate) use names::reference_target;
+pub(crate) use names::{authored_name, reference_target};
 pub use names::{block_name, display_name, element_name, path_leaf, path_name, placement_label, placement_name};
 
 mod chain;
@@ -504,6 +504,30 @@ fn resolve_path(
     Err("empty path".into())
 }
 
+/// The field at `path` of a tag of `group`, by its definition alone: whether
+/// a list is as long as its number says is not known here.
+pub(crate) fn field_of(registry: &tags::registry::Registry, group: map::FourCC, path: &str) -> Option<Field> {
+    let mut layout = registry.group(group)?;
+    let mut qual: Vec<&str> = Vec::new();
+    let mut parts = path.split('.').peekable();
+    while let Some(part) = parts.next() {
+        let (name, index) = step(part).ok()?;
+        let last = parts.peek().is_none();
+        if index.is_none() && !last && is_qualifier(layout, &qual, name) {
+            qual.push(name);
+            continue;
+        }
+        let f = find_in(layout, &qual, name).ok()?;
+        qual.clear();
+        match &f.kind {
+            _ if last && index.is_none() => return Some(f.clone()),
+            Kind::Block(child) if !last && index.is_some() => layout = child,
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// The command that sets the field at `path` to `v` (the JSON
 /// [`read_tag`] gives for it): numbers or arrays of them, enum names or
 /// values, flag-name lists, printable ASCII for fixed text, strings the map has for string IDs,
@@ -568,9 +592,8 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
             .collect()
     };
     let lookup = |text: &str| -> Result<(FourCC, u32), String> {
-        doc.tags()
-            .iter()
-            .find(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name) == text)
+        find_tag(doc, text)
+            .and_then(|id| doc.tag(id))
             .map(|t| (t.group, t.id.0))
             .ok_or_else(|| format!("no tag {text:?} in this scenario"))
     };
@@ -1038,10 +1061,11 @@ pub(crate) fn bitmap_images(doc: &TagDoc, path: &str) -> u16 {
 
 /// A tag by `group:name`.
 pub fn find_tag(doc: &TagDoc, text: &str) -> Option<TagId> {
-    doc.tags()
-        .iter()
-        .find(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name) == text)
-        .map(|t| t.id)
+    let (group, name) = text.split_once(':')?;
+    // A sky is `sky:` as people and `tag.search` write it, and by its code
+    // where the space that ends it counts.
+    let names = |g: FourCC| tags::defs::fourcc_text(g) == group || super::kinds::group_id(g) == group.trim_end();
+    doc.tags().iter().find(|t| t.name == name && names(t.group)).map(|t| t.id)
 }
 
 /// The tag `key` names, its path in either case.

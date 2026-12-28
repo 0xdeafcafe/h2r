@@ -1,474 +1,182 @@
-//! The Scatter and Launcher sections of the World toolbar's Add placement
-//! list (docs/apps/studio/editor-scenario.md, "Scatter" and "Launchers"),
-//! under the placeable kinds, laid out as icon strips, bars and badges
-//! (docs/apps/studio/design-standards.md, "Visual tools"): a number is set
-//! by dragging a bar, or on the level. The state and the writes are
-//! `app::place_tools`; the viewport draws the area, the points and the arc
-//! (`viewport::place_tools`). `place.scatter` and `place.launcher` run
-//! the same functions.
+//! The launcher controls for the Place pane. The viewport owns target
+//! picking and its handles. The pane and `place.launcher` share the solver
+//! and the scenario and physics-tag writes in `app::place_tools`.
 
 use dear_imgui_rs::Ui;
-use scenario_edit::{BlockKind, Role};
 
-use super::controls::{self, Mark, ToolItem};
 use crate::app::App;
-use crate::app::place_tools::{AreaKind, Item};
-use crate::theme::{self, ButtonKind, ValueBar, icon};
-use crate::ui::kit::tips;
+use crate::app::place_tools::LauncherInfo;
+use crate::theme::icon;
+use crate::ui::kit::button::{self, Button, ButtonKind};
+use crate::ui::kit::field::{Number, Shown};
+use crate::ui::kit::form::Property;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{density, space};
+use crate::ui::kit::tools::{self, Mark, ToolItem};
+use crate::ui::kit::{bar, form, tabs, words};
 use crate::viewport::launch::{self, Axis};
-use crate::viewport::scatter::{self, Yaw};
 
-/// The blocks a scatter offers, in the order the list shows them.
-pub const SCATTER_BLOCKS: [BlockKind; 9] = [
-    BlockKind::Scenery,
-    BlockKind::Crates,
-    BlockKind::Weapons,
-    BlockKind::Equipment,
-    BlockKind::Vehicles,
-    BlockKind::Machines,
-    BlockKind::Creatures,
-    BlockKind::StartingLocations,
-    BlockKind::NetgameEquipment,
-];
-
-/// A bar of the small kind: two sit side by side in the pane.
-const BAR: f32 = 120.0;
-/// A bar that is the section's one main amount.
-const WIDE_BAR: f32 = 160.0;
-
-/// Both sections, folded at rest.
-pub(super) fn section(ui: &Ui, app: &mut App) {
+pub(in crate::ui) fn launcher(ui: &Ui, app: &mut App, open: &mut bool) {
     if app.session.scenario().is_none() {
         return;
     }
-    if theme::fold(ui, "Scatter", false) {
-        scatter_section(ui, app);
+    let selected = app.session.selected();
+    // Selecting another row must not leave the old target picker armed.
+    if app.place_tools.launcher.of != selected {
+        app.place_tools.launcher.picking = false;
+        app.place_tools.launcher.dragging = None;
     }
-    if theme::fold(ui, "Launcher", false) {
-        launcher_section(ui, app);
-    }
-}
-
-/// A block's glyph: its type's, as the type table gives it.
-pub(super) fn block_mark(block: BlockKind) -> Mark {
-    Mark::Font(match block {
-        BlockKind::Scenery => icon::MOUNTAIN,
-        BlockKind::Crates => icon::BOX,
-        BlockKind::Weapons => icon::SWORDS,
-        BlockKind::Equipment => icon::SHIELD,
-        BlockKind::Vehicles => icon::CAR,
-        BlockKind::Machines => icon::COG,
-        // The bundled icons have no animal, and the people are the spawns'.
-        BlockKind::Creatures => icon::SPARKLES,
-        BlockKind::StartingLocations => icon::USERS,
-        BlockKind::NetgameEquipment => icon::ZAP,
-        _ => icon::BOX,
-    })
-}
-
-/// An area kind's glyph.
-fn area_mark(kind: AreaKind) -> Mark {
-    Mark::Font(match kind {
-        AreaKind::Box => icon::BOX,
-        AreaKind::Circle => icon::CROSSHAIR,
-        AreaKind::Volume => icon::LAYERS,
-        AreaKind::Flag => icon::FLAG,
-        AreaKind::Brush => icon::PALETTE,
-    })
-}
-
-/// An area kind's tooltip: its name, then how it is made.
-fn area_tip(kind: AreaKind) -> String {
-    let how = match kind {
-        AreaKind::Box => "drag a box on the level",
-        AreaKind::Circle => "drag a circle out from its centre",
-        AreaKind::Volume => "a trigger volume's box",
-        AreaKind::Flag => "a netgame flag's area",
-        AreaKind::Brush => "paint along a drag, each stroke one undo step",
-    };
-    format!("{}: {how}", kind.label())
-}
-
-/// What entry `i` of `block`'s palette is called.
-pub(super) fn palette_name(app: &App, block: BlockKind, i: usize) -> String {
-    let Some(s) = app.session.scenario() else { return format!("{i}") };
-    s.block(block)
-        .palette
-        .get(i)
-        .and_then(|r| s.tag_name(r.id))
-        .map_or_else(|| format!("item {i}"), str::to_owned)
-}
-
-/// How many trigger volumes or netgame flags a scatter area can name.
-fn source_count(app: &App, kind: AreaKind) -> usize {
-    match kind {
-        AreaKind::Volume => app.session.volumes().map_or(0, |v| v.triggers.len()),
-        _ => app.session.scenario().map_or(0, |s| s.block(BlockKind::NetgameFlags).len()),
-    }
-}
-
-/// Continue the line when a control `width` wide still fits, else the next.
-fn flow(ui: &Ui, width: f32) {
-    controls::same_line_with_room(ui, width + ui.clone_style().item_spacing()[0]);
-}
-
-fn scatter_section(ui: &Ui, app: &mut App) {
-    let _density = theme::density(ui, theme::Density::Compact);
-    let mut tool = app.place_tools.scatter.clone();
-
-    // The strip: show, the area's kind, random yaw.
-    controls::icon_toggle(ui, Mark::Font(icon::EYE), "scatter-show", "Show the area and its points on the level", &mut tool.armed);
-    controls::strip_rule(ui);
-    let areas: Vec<ToolItem> = AreaKind::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, k)| ToolItem::new(area_mark(*k), format!("scatter-area-{i}"), area_tip(*k)).on(*k == tool.kind))
-        .collect();
-    if let Some(i) = controls::icon_modes(ui, &areas) {
-        tool.kind = AreaKind::ALL[i];
-        tool.region = None;
-    }
-    controls::strip_rule(ui);
-    let mut random = tool.spec.yaw == Yaw::Random;
-    if controls::icon_toggle(ui, Mark::Font(icon::ROTATE), "scatter-yaw", "Random yaw: each point turns at random", &mut random) {
-        tool.spec.yaw = if random { Yaw::Random } else { Yaw::Fixed(0.0) };
-    }
-
-    // The area: drawn on the level, or one of the map's own.
-    match tool.kind {
-        AreaKind::Box | AreaKind::Circle => {
-            ui.text_disabled(if tool.region.is_some() { "Drag on the level to draw it again" } else { "Drag on the level to draw it" });
-        }
-        AreaKind::Brush => {
-            let bar = ValueBar { label: "Brush", lo: 0.25, hi: 25.0, decimals: 2, unit: "wu" };
-            tips::told(ui, controls::value_bar(ui, "scatter-brush", &mut tool.brush.radius, WIDE_BAR, bar), "How far the brush reaches from its centre");
-            ui.text_disabled("Paint on the level; Esc drops the stroke");
-            // Things given to the brush are laid in place of the item below.
-            let things = tool.brush.pieces.len();
-            if things > 0 {
-                ui.text_disabled(format!("It lays {things} things from the palettes"));
-                ui.same_line();
-                if controls::action(ui, "One thing", "scatter-brush-one") {
-                    tool.brush.pieces.clear();
-                }
-                tips::says(ui, "Lay the item below instead");
-            }
-        }
-        AreaKind::Volume | AreaKind::Flag => {
-            let (noun, none) = if tool.kind == AreaKind::Volume {
-                ("Volume", "This scenario has no trigger volumes")
-            } else {
-                ("Flag", "This scenario has no netgame flags")
-            };
-            let n = source_count(app, tool.kind);
-            if n == 0 {
-                ui.text_disabled(none);
-            } else {
-                let mut i = tool.source.min(n - 1) as u32;
-                if tips::told(ui, controls::count_bar(ui, "scatter-source", noun, &mut i, 0, (n - 1) as u32, BAR), format!("Which {} of the level to fill, by its number", noun.to_lowercase())) {
-                    tool.source = i as usize;
-                }
-                ui.same_line();
-                if tips::told(ui, controls::action(ui, "Use", "scatter-use"), "Takes that one as the area to fill") {
-                    let r = if tool.kind == AreaKind::Volume { app.scatter_volume(tool.source) } else { app.scatter_flag(tool.source) };
-                    match r {
-                        Ok(region) => tool.region = Some(region),
-                        Err(e) => app.error(e),
-                    }
-                }
-            }
-        }
-    }
-
-    // The item: its block as glyphs, its palette entry, or a copy of the selection.
-    let blocks: Vec<ToolItem> = SCATTER_BLOCKS
-        .iter()
-        .enumerate()
-        .map(|(i, b)| ToolItem::new(block_mark(*b), format!("scatter-block-{i}"), scatter_block_label(*b)).on(*b == tool.item.block))
-        .collect();
-    if let Some(i) = controls::icon_modes(ui, &blocks) {
-        tool.item = Item { block: SCATTER_BLOCKS[i], ..Item::default() };
-    }
-    let has_palette = scenario_edit::layout::block(tool.item.block).role(Role::PaletteIndex).is_some();
-    let palette_len = app.session.scenario().map_or(0, |s| s.block(tool.item.block).palette.len());
-    if has_palette && tool.item.like.is_none() {
-        let current = tool.item.palette.unwrap_or(0);
-        if let Some(_c) = tips::told(ui, theme::combo(ui, "##scatter-palette", &palette_name(app, tool.item.block, current), 150.0), "Object: what is placed at each point") {
-            for i in 0..palette_len {
-                if crate::ui::controls::option_row(ui, format!("{}##p{i}", palette_name(app, tool.item.block, i)), i == current) {
-                    (tool.item.palette, tool.item.tag) = (Some(i), None);
-                }
-            }
-        }
-        ui.same_line();
-    }
-    let selected = app.session.selected().filter(|(b, _)| *b == tool.item.block);
-    let mut copy = tool.item.like.is_some();
-    let tip = match tool.item.like {
-        Some(i) => format!("Each point copies entry #{i} of the block"),
-        None => "Copy the selected entry: each point copies it (spawns need one)".to_owned(),
-    };
-    if controls::icon_toggle(ui, Mark::Font(icon::COPY), "scatter-copy", &tip, &mut copy) {
-        tool.item.like = if copy { selected.map(|(_, i)| i) } else { None };
-        tool.item.tag = None;
-    }
-
-    // How many and how far apart. A brush has no count: it is drawn as far
-    // as it is drawn.
-    let brush = tool.kind == AreaKind::Brush;
-    if !brush {
-        if let Some(i) = controls::segmented_tips(ui, &["Count", "Density"], &["Places a number of them you choose", "Places as many as the size of the area asks for"], "scatter-amount", usize::from(tool.by_density)) {
-            tool.by_density = i == 1;
-        }
-        flow(ui, WIDE_BAR);
-    }
-    if tool.by_density || brush {
-        let bar = ValueBar { label: "Per 100 wu\u{b2}", lo: 0.0, hi: 100.0, decimals: 2, unit: "" };
-        tips::told(ui, controls::value_bar(ui, "scatter-density", &mut tool.density, WIDE_BAR, bar), "How many to place on each 100 square world units of ground");
-    } else {
-        let mut n = tool.count.clamp(1, scatter::MAX_POINTS) as u32;
-        if tips::told(ui, controls::count_bar(ui, "scatter-count", "Count", &mut n, 1, scatter::MAX_POINTS as u32, WIDE_BAR), "How many to place in the area") {
-            tool.count = n as usize;
-        }
-    }
-    let spacing = ValueBar { label: "Spacing", lo: 0.0, hi: 25.0, decimals: 2, unit: "wu" };
-    tips::told(ui, controls::value_bar(ui, "scatter-spacing", &mut tool.spec.spacing, BAR, spacing), "The least room left between one and the next");
-    if scenario_edit::layout::block(tool.item.block).role(Role::Scale).is_some() {
-        flow(ui, BAR);
-        let jitter = ValueBar { label: "Scale jitter", lo: 0.0, hi: scatter::MAX_JITTER, decimals: 2, unit: "" };
-        tips::told(ui, controls::value_bar(ui, "scatter-jitter", &mut tool.spec.scale_jitter, BAR, jitter), "How much sizes differ from each other. At 0.2 they are up to a fifth larger or smaller");
-    }
-
-    // How each sits.
-    if let Some(i) = controls::segmented_tips(ui, &["Upright", "Normal"], &["Stands each one straight up", "Leans each one with the slope it is on"], "scatter-align", usize::from(tool.spec.align)) {
-        tool.spec.align = i == 1;
-    }
-    if controls::switch(ui, "Snap to ground", "scatter-ground", tool.spec.ground) {
-        tool.spec.ground = !tool.spec.ground;
-    }
-    tips::says(ui, "Each point rests on the first surface below the area's top; points with none are left out");
-    let mut avoid = tool.spec.avoid > 0.0;
-    flow(ui, controls::switch_width(ui, "Avoid placements"));
-    if controls::switch(ui, "Avoid placements", "scatter-avoid-on", avoid) {
-        avoid = !avoid;
-        tool.spec.avoid = if avoid { tool.spec.spacing.max(0.5) } else { 0.0 };
-    }
-    tips::says(ui, "Keep points this far from every other placement");
-    if avoid {
-        let bar = ValueBar { label: "Keep away", lo: 0.01, hi: 25.0, decimals: 2, unit: "wu" };
-        tips::told(ui, controls::value_bar(ui, "scatter-avoid", &mut tool.spec.avoid, BAR, bar), "How far each stays from what is placed already");
-    }
-
-    app.place_tools.scatter = tool;
-    let item = app.place_tools.scatter.item;
-    let refusal = app.scatter_item_refusal(&item);
-    if brush {
-        if let Some(why) = refusal.filter(|_| app.place_tools.scatter.brush.pieces.is_empty()) {
-            ui.text_disabled(why);
-        }
-        reroll_button(ui, app);
+    form::band(ui, "place-launcher", "Launcher", "", open);
+    if !*open {
         return;
     }
-    let (points, short) = match app.desk_mut().scatter_preview() {
-        Some(s) => (s.points.clone(), s.short()),
-        None => (Vec::new(), None),
-    };
-    match (&refusal, app.place_tools.scatter.region.is_some(), &short) {
-        (Some(why), _, _) => ui.text_disabled(why),
-        (None, false, _) => ui.text_disabled("Draw or pick an area"),
-        (None, true, Some(s)) => ui.text_disabled(s),
-        (None, true, None) => {}
-    }
-    let off = match (&refusal, points.is_empty()) {
-        (Some(why), _) => Some(why.as_str()),
-        (None, true) => Some("no points: draw or pick an area with ground in it"),
-        (None, false) => None,
-    };
-    if tips::told(ui, controls::primary_action_off(ui, &format!("Place {}", points.len()), "scatter-place", off), "Adds these to the map as one edit, which one Undo takes back") {
-        if let Err(e) = app.scatter_commit(&item, &points) {
-            app.error(e);
-        } else {
-            // The next scatter starts from a new seed.
-            let seed = app.place_tools.scatter.spec.seed;
-            app.place_tools.scatter.spec.seed = scatter::reroll(seed) & 0x7fff_ffff_ffff_ffff;
-        }
-    }
-    ui.same_line();
-    reroll_button(ui, app);
-}
-
-/// Draws the next points: another seed.
-fn reroll_button(ui: &Ui, app: &mut App) {
-    if controls::ghost(ui, "Re-roll", "scatter-reroll") {
-        let seed = app.place_tools.scatter.spec.seed;
-        app.place_tools.scatter.spec.seed = scatter::reroll(seed) & 0x7fff_ffff_ffff_ffff;
-    }
-    tips::says(ui, format!("Draw the next points: the same seed makes the same ones (seed {})", app.place_tools.scatter.spec.seed));
-}
-
-fn scatter_block_label(block: BlockKind) -> String {
-    scenario_edit::layout::block(block).label.to_owned()
-}
-
-/// A read-only fact as a badge, after the last one when it fits.
-fn fact(ui: &Ui, first: &mut bool, mark: Mark, text: &str, colour: [f32; 4], tip: &str) {
-    if !*first {
-        let w = 6.0 + 16.0 + 3.0 + theme::caption_width(ui, text) + 7.0;
-        controls::same_line_with_room(ui, w + 4.0);
-    }
-    *first = false;
-    controls::mark_badge(ui, mark, text, colour);
-    if !tip.is_empty() {
-        tips::says(ui, tip);
-    }
-}
-
-fn launcher_section(ui: &Ui, app: &mut App) {
-    let _density = theme::density(ui, theme::Density::Compact);
-    let Some((block, index)) = app.session.selected() else {
-        crate::ui::states::empty(ui, "Select a lift or jump pad to aim it");
+    let Some((block, index)) = selected else {
+        words::muted(ui, "Select a lift or jump pad in the Level pane.");
         return;
     };
     let info = match app.launcher_info(block, index) {
         Ok(info) => info,
-        Err(e) => {
-            ui.text_disabled(e);
+        Err(why) => {
+            words::muted(ui, "Select a placement that can turn.");
+            crate::ui::kit::tips::says(ui, why);
             return;
         }
     };
     let name = app.session.scenario().map_or_else(String::new, |s| s.label(block, index));
-    let name = theme::fit(ui, &name, (ui.content_region_avail()[0] - 40.0).max(60.0));
-    controls::mark_badge(ui, block_mark(block), &name, theme::DIM);
-    tips::says(ui, format!("{} {index}", scatter_block_label(block)));
-
-    // What it pushes with.
-    let mut first = true;
-    match (&info.phmo_name, info.phantom()) {
-        (Some(phmo), Some(p)) => {
-            let tip = format!("{phmo}, phantom type {}; acceleration {:.2}", p.index, p.direction_acceleration.unwrap_or(0.0));
-            let push = format!("{:.1} wu/s", p.direction_max_velocity.unwrap_or(0.0));
-            fact(ui, &mut first, Mark::Font(icon::ZAP), &push, theme::ACCENT, &tip);
-        }
-        _ => {
-            ui.text_disabled(info.speed_refusal().unwrap_or("no physics model"));
-        }
-    }
-    if info.shared > 0 {
-        let tip = format!("{} other placements share its physics model and its speed", info.shared);
-        fact(ui, &mut first, Mark::Font(icon::LAYERS), &format!("Shared \u{d7}{}", info.shared + 1), theme::WARN, &tip);
-    }
+    fact(ui, "launcher-name", Tip::new("Placement", "The selected placement whose launch is being aimed"), &name);
+    push_facts(ui, &info);
 
     let mut tool = app.place_tools.launcher;
-    let mine = tool.of == Some((block, index));
-
-    // The strip: pick the landing, the push axis.
+    let here = tool.of == selected;
     let pick_tip = if tool.picking {
-        "Click the level where it should land"
+        "Cancel picking a landing point"
     } else {
-        "Pick target: click where it should land; drag the landing and apex handles"
+        "Pick target: click where it should land. Drag the landing and apex handles to adjust it"
     };
-    let pick = ToolItem::new(Mark::Font(icon::CROSSHAIR), "launcher-pick", pick_tip).on(tool.picking);
-    if controls::icon_tool(ui, &pick) {
-        tool.picking = !tool.picking;
-        tool.of = Some((block, index));
-        if !mine {
-            tool.target = None;
-            tool.apex = None;
+    let tip = Tip::new("Landing", pick_tip);
+    Property { id: "launcher-target", tip, ..Property::default() }.show(ui, |w, _| {
+        let pick = ToolItem::new(Mark::Font(icon::CROSSHAIR), "launcher-pick", pick_tip).on(tool.picking);
+        if tools::icon_tool(ui, &pick) {
+            tool.picking = !tool.picking;
+            tool.of = selected;
+            if !here {
+                tool.target = None;
+                tool.apex = None;
+            }
         }
-    }
-    controls::strip_rule(ui);
+        let text = if tool.picking {
+            "Click the level"
+        } else if here && tool.target.is_some() {
+            "Target set"
+        } else {
+            "No target yet"
+        };
+        bar::next(ui);
+        let room = w - density::control_h() - space::icon();
+        Shown::new("launcher-target-status", tip, text, room.max(1.0)).show(ui);
+    });
+
     let axes = [Axis::Up, Axis::Forward];
-    let at = axes.iter().position(|a| *a == tool.axis).unwrap_or(0);
-    if let Some(i) = controls::segmented_tips(ui, &["Up", "Forward"], &["Pushes along the launcher's upward axis, as a lift does", "Pushes the way the launcher faces, as a cannon does"], "launcher-axis", at) {
-        tool.axis = axes[i];
-    }
-
-
-    // The apex: the default, or a height over the higher end.
-    let mut auto = tool.apex.is_none();
-    if tips::told(ui, controls::switch(ui, "Auto apex", "launcher-apex-auto", auto), "Lets the tool choose how high the jump goes, enough to clear both ends") {
-        auto = !auto;
-        tool.apex = if auto { None } else { tool.target.map(|_| 2.0) };
-    }
-    if let Some(mut over) = tool.apex {
-        flow(ui, BAR);
-        let bar = ValueBar { label: "Apex", lo: launch::MIN_APEX, hi: 40.0, decimals: 2, unit: "wu over the higher end" };
-        if tips::told(ui, controls::value_bar(ui, "launcher-apex", &mut over, BAR, bar), "How high the jump goes over its higher end") {
-            tool.apex = Some(over.max(launch::MIN_APEX));
+    let at = usize::from(tool.axis == Axis::Forward);
+    let tip = Tip::new("Push axis", "Which of the placement's axes pushes the rider");
+    Property { id: "launcher-axis", tip, ..Property::default() }.show(ui, |_, _| {
+        if let Some(i) = tabs::segmented_tips(
+            ui,
+            &["Up", "Forward"],
+            &["Pushes up, as a lift does", "Pushes the way the launcher faces"],
+            "launcher-axis",
+            at,
+        ) {
+            tool.axis = axes[i];
         }
+    });
+
+    let target = tool.target.filter(|_| tool.of == selected);
+    let mut auto = tool.apex.is_none() || target.is_none();
+    let tip = Tip::new("Apex", "The height above the higher end of the jump");
+    Property { id: "launcher-apex-mode", tip, ..Property::default() }.show(ui, |_, _| {
+        let tip = Tip::new("Auto apex", "Chooses a height for the jump based on the distance to the target");
+        if button::toggle(ui, "launcher-apex-auto", &tip, &mut auto, false, target.is_none().then_some("Pick a target first")) {
+            tool.apex = (!auto).then_some(2.0);
+        }
+    });
+    if let Some(apex) = tool.apex.as_mut().filter(|_| target.is_some()) {
+        let tip = Tip::new("Height", "How far the apex is above the higher end of the jump");
+        Property { id: "launcher-apex", tip, ..Property::default() }.show(ui, |w, _| {
+            Number::new("launcher-apex", tip, w).ends([launch::MIN_APEX, 40.0]).step(0.1, 2).unit("wu").show(ui, apex);
+        });
     }
     app.place_tools.launcher = tool;
 
-    let (Some(target), true) = (tool.target, mine) else {
-        ui.text_disabled("No target yet");
-        return;
-    };
-    let plan = app.desk().launcher_plan(info.position, info.ypr[0], target, tool.apex, tool.axis, launch::GRAVITY);
-    match &plan {
-        Ok(plan) => {
-            let l = &plan.launch;
-            let mut first = true;
-            fact(ui, &mut first, Mark::Font(icon::ZAP), &format!("{:.1} wu/s", l.speed), theme::ACCENT, "Launch speed");
-            fact(ui, &mut first, Mark::Font(icon::ROTATE), &format!("{:.0}\u{b0}", l.elevation), theme::ACCENT, "Launch elevation");
-            fact(ui, &mut first, Mark::Font(icon::PLAY), &format!("{:.1} s", l.flight), theme::ACCENT, "Flight time");
-            fact(ui, &mut first, Mark::Font(icon::MOUNTAIN), &format!("{:.1}", l.apex), theme::ACCENT, "Apex height over the higher end");
-            match plan.clearance.blocked {
-                Some((_, at)) => fact(
-                    ui,
-                    &mut first,
-                    Mark::Font(icon::ALERT),
-                    "Blocked",
-                    theme::ERROR,
-                    &format!("The arc hits the level at {:.1}, {:.1}, {:.1}", at[0], at[1], at[2]),
-                ),
-                None => fact(ui, &mut first, Mark::Font(icon::CHECK), "Clear", theme::OK, "The arc is clear of the level"),
-            }
+    let plan = target.map(|target| app.desk().launcher_plan(info.position, info.ypr[0], target, tool.apex, tool.axis, launch::GRAVITY));
+    if let Some(Ok(plan)) = &plan {
+        let l = &plan.launch;
+        fact(ui, "launcher-speed", Tip::new("Launch speed", "Speed needed to reach the target"), &format!("{:.1} wu/s", l.speed));
+        fact(ui, "launcher-elevation", Tip::new("Elevation", "Angle of the push above the horizontal"), &format!("{:.0}°", l.elevation));
+        fact(ui, "launcher-flight", Tip::new("Flight time", "Time from launch to landing"), &format!("{:.1} s", l.flight));
+        fact(ui, "launcher-height", tip, &format!("{:.1} wu", l.apex));
+        if let Some((_, at)) = plan.clearance.blocked {
+            let at = format!("The arc hits the level at {:.1}, {:.1}, {:.1}", at[0], at[1], at[2]);
+            fact(ui, "launcher-clearance", Tip::new("Arc", "Whether the jump clears the level").note(&at), "Blocked");
+        } else {
+            fact(ui, "launcher-clearance", Tip::new("Arc", "The arc is clear of the level"), "Clear");
         }
-        Err(e) => ui.text_disabled(e),
     }
-    let Ok(plan) = plan else { return };
-    if tips::told(ui, theme::button(ui, "Aim launcher##launcher-apply", ButtonKind::Primary), "Sets the launcher's push so a player lands on the target") {
+    let off = match &plan {
+        None => Some("Pick a target first"),
+        Some(Err(_)) => Some("This target and height do not make a launch"),
+        Some(Ok(_)) => None,
+    };
+    if let Some(Err(why)) = &plan {
+        words::muted(ui, "No arc reaches this target.");
+        crate::ui::kit::tips::says(ui, why);
+    }
+    let aim = Button::from_label("Aim launcher##launcher-apply", ButtonKind::Primary)
+        .does("Turns the placement and sets the push speed when its physics model supports it")
+        .off(off);
+    let mut apply = false;
+    Property { id: "launcher-aim", tip: Tip::new("Apply", "Writes the aim to the level and the speed to the physics tag"), ..Property::default() }
+        .show(ui, |_, _| apply = aim.show(ui));
+    if apply && let Some(Ok(plan)) = plan {
         match app.launcher_write(&info, &plan) {
-            Ok(w) => {
-                let mut said = format!("aimed {} {index}", block.name());
-                if w.speed {
-                    said.push_str(&format!(" at {:.2} wu/s", plan.launch.speed));
+            Ok(written) => {
+                let mut said = format!("Aimed {name}.");
+                if written.speed {
+                    said.push_str(&format!(" Push speed set to {:.2} wu/s.", plan.launch.speed));
                 }
-                if let Some(why) = &w.why {
-                    said.push_str(&format!("; speed not written: {why}"));
+                if let Some(why) = written.why {
+                    said.push_str(&format!(" Speed left as it was: {why}."));
                 }
-                if let Some(warning) = &w.warning {
-                    said.push_str(&format!("; {warning}"));
+                if let Some(warning) = written.warning {
+                    said.push_str(&format!(" {warning}."));
                 }
                 app.info(said);
             }
-            Err(e) => app.error(e),
+            Err(why) => app.error(why),
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_block_has_its_own_glyph() {
-        let marks: Vec<Mark> = SCATTER_BLOCKS.iter().map(|b| block_mark(*b)).collect();
-        for (i, m) in marks.iter().enumerate() {
-            assert!(!marks[..i].contains(m), "{:?} repeats a glyph", SCATTER_BLOCKS[i]);
-        }
+fn push_facts(ui: &Ui, info: &LauncherInfo) {
+    if let Some(phantom) = info.phantom() {
+        let model = info.phmo_name.as_deref().unwrap_or("Physics model");
+        let note = format!("{model}, phantom type {}. Acceleration: {:.2}", phantom.index, phantom.direction_acceleration.unwrap_or(0.0));
+        let speed = phantom.direction_max_velocity.map_or_else(|| "Unknown".to_owned(), |v| format!("{v:.1} wu/s"));
+        fact(ui, "launcher-push", Tip::new("Current push", "The push speed in the physics model").note(&note), &speed);
+    } else if let Some(why) = info.speed_refusal() {
+        fact(ui, "launcher-push", Tip::new("Current push", "Whether the physics model has an editable push").note(why), "Speed stays as it is");
     }
-
-    #[test]
-    fn every_area_has_its_own_glyph_and_a_short_tooltip() {
-        let marks: Vec<Mark> = AreaKind::ALL.iter().map(|k| area_mark(*k)).collect();
-        for (i, m) in marks.iter().enumerate() {
-            assert!(!marks[..i].contains(m), "{:?} repeats a glyph", AreaKind::ALL[i]);
-        }
-        for k in AreaKind::ALL {
-            let tip = area_tip(k);
-            assert!(tip.chars().count() <= 90, "{tip}");
-            assert!(tip.starts_with(k.label()), "{tip}");
-        }
+    if info.shared > 0 {
+        let shared = format!("{} placements", info.shared + 1);
+        fact(ui, "launcher-shared", Tip::new("Shared speed", "A speed change affects every placement that uses this physics model"), &shared);
     }
+}
+
+fn fact(ui: &Ui, id: &str, tip: Tip<'_>, value: &str) {
+    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        let visible = words::fit(ui, value, w);
+        let full = format!("{value}\n{}", tip.note);
+        let tip = if visible == value { tip } else { tip.note(&full) };
+        Shown::new(id, tip, &visible, w).show(ui);
+    });
 }

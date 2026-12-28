@@ -5,38 +5,53 @@ use dear_imgui_rs::{Key, MouseCursor, Ui};
 
 use super::tips::Tip;
 use super::tokens as t;
-use super::touch::{fill, still, touch};
+use super::touch::{fill, finish, still, touch};
 use crate::theme;
 
 const HANDLE: f32 = 24.0;
+const LINE: f32 = 2.0;
 /// How near an edge the line comes, and how far an arrow moves it, in
 /// shares of the picture.
 const EDGE: f32 = 0.02;
 const STEP: f32 = 0.02;
 
-/// The line `line` of the way over the picture at `at`, `size` big. Whether
-/// it moved.
+/// The hit strip ends at the sides of the visible picture.
+fn hit_span(left: f32, right: f32, at: f32) -> [f32; 2] {
+    [(at - HANDLE * 0.5).max(left), (at + HANDLE * 0.5).min(right)]
+}
+
+/// Draw, and let the user move, the line dividing two pictures.
 pub(crate) fn split(ui: &Ui, id: &str, tip: &Tip<'_>, [x, y]: [f32; 2], [w, h]: [f32; 2], line: &mut f32) -> bool {
+    if w < 1.0 || h < 1.0 {
+        return false;
+    }
     let was = *line;
-    let at = (x + w * *line).round();
-    fill(&theme::paint(), [at - 1.0, y], [at + 1.0, y + h], t::TEXT);
-    ui.set_cursor_screen_pos([at - HANDLE * 0.5, (y + (h - HANDLE) * 0.5).round()]);
-    // A window of its own: a press on it is not one on the picture.
-    still(ui, &format!("##{id}-line"), [HANDLE; 2], || {
-        let on = touch(ui, &format!("##{id}"), [HANDLE; 2], tip);
-        let mid = [(on.min[0] + on.max[0]) * 0.5, (on.min[1] + on.max[1]) * 0.5];
+    let at = (x + w * was).round();
+    let dl = theme::paint();
+    {
+        let _clip = dl.clip([x, y], [x + w, y + h]);
+        fill(&dl, [at - LINE * 0.5, y], [at + LINE * 0.5, y + h], t::TEXT);
+    }
+    let [left, right] = hit_span(x, x + w, at);
+    let area = [right - left, h];
+    ui.set_cursor_screen_pos([left, y]);
+    // The full line takes the pointer in its own child, above the picture.
+    still(ui, &format!("##{id}-line"), area, || {
+        let on = touch(ui, &format!("##{id}"), area, tip);
+        let mid = [at, (y + h * 0.5).round()];
         let dl = theme::paint();
-        dl.add_circle(mid, HANDLE * 0.5 - 1.0, theme::ink(on.ease(t::TEXT, t::LINK, t::LINK))).filled(true).build();
+        let ink = on.ease(t::TEXT, t::LINK, t::LINK);
+        dl.add_circle(mid, HANDLE * 0.5 - 1.0, theme::ink(ink)).filled(true).build();
         for side in [-1.0, 1.0] {
             let back = mid[0] + side * 3.0;
             dl.add_poly(&[[mid[0] + side * 7.0, mid[1]], [back, mid[1] - 4.0], [back, mid[1] + 4.0]], theme::ink(t::WINDOW));
         }
-        on.ring(ui, &dl, false);
+        finish(ui, &dl, mid.map(|p| p - HANDLE * 0.5), mid.map(|p| p + HANDLE * 0.5), on.focused, false);
         if on.hovered || on.held {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
         }
-        if on.held && w > 0.0 && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left) {
-            *line = (ui.io().mouse_pos()[0] - x) / w;
+        if on.held && !on.pressed && crate::ui::kit::touch::posed().is_none() {
+            *line += ui.io().mouse_delta()[0] / w;
         }
         if on.key(ui, Key::LeftArrow) {
             *line -= STEP;
@@ -47,4 +62,17 @@ pub(crate) fn split(ui: &Ui, id: &str, tip: &Tip<'_>, [x, y]: [f32; 2], [w, h]: 
         *line = line.clamp(EDGE, 1.0 - EDGE);
     });
     *line != was
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hit_span;
+
+    #[test]
+    fn divider_hit_strip_is_centred_and_clipped_to_the_picture() {
+        assert_eq!(hit_span(40.0, 140.0, 90.0), [78.0, 102.0]);
+        assert_eq!(hit_span(40.0, 140.0, 42.0), [40.0, 54.0]);
+        assert_eq!(hit_span(40.0, 140.0, 138.0), [126.0, 140.0]);
+        assert_eq!(hit_span(40.0, 50.0, 45.0), [40.0, 50.0]);
+    }
 }

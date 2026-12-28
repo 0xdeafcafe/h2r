@@ -1,8 +1,7 @@
 //! The field panel: every field of a tag element, named, with the part of
-//! the kit (`ui::kit`) its type takes, reusable by any tool that edits tags
-//! (the Tags tool; a HUD editor showing one widget's element).
+//! the kit (`ui::kit`) its type takes.
 //!
-//! [`panel`] draws the element at a path from a tag's root and pushes
+//! [`panel_with_marks`] draws the element at a path from a tag's root and pushes
 //! [`Action::Tag`] commands; it never writes itself. It draws the rows of
 //! [`row::rows`] ([`mod@rows`], docs/apps/studio/component-kit.md, "Tag
 //! forms"): the bar of a changed value, the name, the field in the one
@@ -24,10 +23,8 @@
 //! as their value suggests (a float, an integer or hex), with **Show as**
 //! (the dialog) to view them otherwise.
 //!
-//! A list is the kit's block list ([`block_bar`]): a header with its tools,
-//! a row for each entry with its name and two facts, the first six until
-//! **Show all**, and under it the fields of the entry shown, a level further
-//! in. **Show as a table** in its menu sets the entries side by side
+//! A block list ([`block_bar`]) shows one entry's fields, with the
+//! choice of entry in its title or beside the fields. **Show as a table** in its menu sets the entries side by side
 //! ([`table`]). An element's empty lists fold behind **Show empty (n)** once
 //! there are [`EMPTY_FOLD`] of them.
 
@@ -46,6 +43,7 @@ pub mod fx;
 mod level;
 mod marks;
 pub mod model_view;
+pub(crate) mod preview_effect;
 mod paste;
 pub mod picker;
 pub mod reference;
@@ -79,10 +77,12 @@ use crate::app::tag_doc::ListChange;
 use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite};
 use crate::play::issues::IssueIndex;
 use crate::theme;
-use crate::ui::controls::sheet;
+use crate::ui::kit::form::sheet;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::tips;
+use crate::ui::kit::popup_anchor::Rect;
 use tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{field, list, touch};
@@ -429,10 +429,16 @@ pub struct PanelState {
     /// What each list has picked, searched and scrolled to, by the address
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,
+    table_sweep: Option<((TagId, u32), table::Sweep)>,
     /// The elements whose unnamed fields are open, by the first one's
     /// address, and the data fields open as hex.
     unnamed_open: HashSet<(TagId, u32)>,
     data_open: HashSet<(TagId, u32)>,
+    /// The tag in front and its transient flag boxes. Expansion choices
+    /// belong to the field name and follow it between tags.
+    flag_tag: Option<TagId>,
+    flag_boxes: HashMap<u32, crate::ui::kit::flags::State>,
+    open_flags: HashSet<String>,
     /// The values the open level has of its own ([`level`]).
     level: level::Values,
     /// The elements whose empty lists are shown (**Show empty (n)**), by
@@ -510,9 +516,11 @@ impl PanelState {
     pub fn take_view(&mut self) -> PanelView {
         self.clear_field_focus();
         self.text.clear();
+        self.flag_boxes.clear();
         self.math.clear();
         self.problem = None;
         self.cursor.editing = false;
+        self.table_sweep = None;
         self.help_line.clear();
         PanelView {
             cursor: std::mem::take(&mut self.cursor),
@@ -728,18 +736,8 @@ fn shifted_index(k: u32, op: &BlockOp) -> Option<u32> {
 /// The empty lists an element has before the form folds them behind
 /// **Show empty (n)**.
 const EMPTY_FOLD: usize = 3;
-/// The gap between the boxes of a run, and the least a box is.
-const RUN_GAP: f32 = 4.0;
-const RUN_MIN: f32 = 64.0;
-
-/// Keep long arrays within the value column, including fields whose
-/// bytes fail the fixed-text check. Each new line starts at the same x.
-fn run_layout(count: usize, width: f32) -> (usize, f32) {
-    let columns = ((width + RUN_GAP) / (RUN_MIN + RUN_GAP)).floor() as usize;
-    let columns = columns.clamp(1, count.max(1));
-    let each = (width - RUN_GAP * (columns - 1) as f32) / columns as f32;
-    (columns, each.max(1.0))
-}
+/// The gap between the boxes of a number run.
+const RUN_GAP: f32 = space::FIELD;
 
 /// Whether the row is a list with no elements.
 fn empty_list(r: &Row) -> bool {
@@ -750,31 +748,9 @@ const SHOW_AS: &str = "Show as";
 /// Bytes of a data reference shown and editable as hex.
 const DATA_SHOWN: u32 = 4096;
 
-/// Draw the element at `path` (per step, a block field's offset and the
-/// element index) of `tag`'s root: every field, editable where the tag
-/// may be written. The empty path is the root.
-pub fn panel(
-    ui: &Ui,
-    doc: &TagDoc,
-    tag: TagId,
-    path: &[(u32, u32)],
-    st: &mut PanelState,
-    actions: &mut Vec<Action>,
-) {
-    panel_with_marks(
-        ui,
-        doc,
-        tag,
-        path,
-        st,
-        actions,
-        PanelRoot::Element,
-        &mut |_, _| {},
-    );
-}
-
-/// The Tags panel can jump to Scene for the scenario it edits.
-pub fn tag_panel(
+/// Test fixtures without a document shell or game issue marks.
+#[cfg(test)]
+pub(crate) fn tag_panel(
     ui: &Ui,
     doc: &TagDoc,
     tag: TagId,
@@ -789,19 +765,13 @@ pub fn tag_panel(
         &[],
         st,
         actions,
-        PanelRoot::Tags(scene),
+        scene,
         &mut |_, _| {},
     );
 }
 
-pub(crate) enum PanelRoot<'a> {
-    /// The Tags tool: the one-page form ([`form`]).
-    Tags(Option<&'a Scenario>),
-    /// A tool's own panel over one element ([`panel`]).
-    Element,
-}
-
-/// The panel gives its caller each field address just after the widget is drawn.
+/// The tag form, rooted at an entry for Open alone. The panel gives
+/// its caller each field address just after the widget is drawn.
 pub(crate) fn panel_with_marks(
     ui: &Ui,
     doc: &TagDoc,
@@ -809,20 +779,20 @@ pub(crate) fn panel_with_marks(
     path: &[(u32, u32)],
     st: &mut PanelState,
     actions: &mut Vec<Action>,
-    root: PanelRoot<'_>,
+    scene: Option<&Scenario>,
     mark_field: &mut dyn FnMut(TagId, u32),
 ) {
     st.drawn.clear();
     st.drawn_y.clear();
     st.expandable = None;
     st.keep_selection(doc);
+    if st.flag_tag != Some(tag) {
+        st.flag_tag = Some(tag);
+        st.flag_boxes.clear();
+    }
     let Some((at, layout)) = doc.resolve(tag, path) else {
-        ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
+        crate::ui::kit::words::muted(ui, "Nothing to show: the element is not in the map's metadata.");
         return;
-    };
-    let (scene, form) = match root {
-        PanelRoot::Tags(scene) => (scene, true),
-        PanelRoot::Element => (None, false),
     };
     let mut cx = Cx {
         ui,
@@ -833,33 +803,28 @@ pub(crate) fn panel_with_marks(
         scene,
         mark_field,
         prefix: element_prefix(doc, tag, path),
-        body_x: ui.cursor_screen_pos()[0],
+        body_x: Area::here(ui, ui.content_region_avail()).corners().0[0],
         jump_y: None,
         depth: 0,
-        form,
+        form: true,
         row: None,
         math_asked: None,
     };
     let _id = ui.push_id(tag.0 as usize);
-    let density = theme::density(ui, theme::Density::Form);
-    crate::ui::kit::form::framed(ui, if form { "tag-form" } else { "tag-element" }, || {
-        if form {
-            cx.st.begin_rows(ui, tag);
-            cx.form_head(&layout);
-            // The rows have the keys: Tab is theirs, not the ring's.
-            crate::ui::kit::keys::hold_tab();
-            cx.element(at, &layout);
-            cx.st.cursor.finish();
-            if let Some(y) = cx.jump_y {
-                ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
-            }
-        } else {
-            cx.element(at, &layout);
+    let density = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Form);
+    crate::ui::kit::form::framed(ui, "tag-form", || {
+        cx.st.begin_rows(ui, tag);
+        cx.form_head(&layout);
+        // The rows have the keys: Tab is theirs, not the ring's.
+        crate::ui::kit::keys::hold_tab();
+        cx.element(at, &layout);
+        cx.st.cursor.finish();
+        if let Some(y) = cx.jump_y {
+            ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
         }
     });
     drop(density);
     picker::draw(ui, doc, st, actions);
-    curve::draw(ui, doc, st, actions);
     paste::draw(ui, doc, tag, st, actions);
 }
 
@@ -909,15 +874,16 @@ struct Cx<'a, 'm> {
     math_asked: Option<u32>,
 }
 
-/// Where the row being drawn stands: its start in screen points (and in
-/// window points), its grid, where its field went and that line's top.
+/// The row's first line, value and trailing space. Its value may grow
+/// below this line.
 #[derive(Clone, Copy, Debug)]
 struct RowAt {
-    x: f32,
-    wx: f32,
+    line: Area,
+    value: Area,
+    trail: Area,
     grid: sheet::Grid,
     place: sheet::Place,
-    control_y: f32,
+    value_item: Option<Rect>,
 }
 
 fn key(address: u32) -> u64 {
@@ -1020,9 +986,9 @@ impl Cx<'_, '_> {
     }
 
     /// After a widget: seal the edit when it ends (a committed typing, or
-    /// a number box's scrub, `theme::number_settled`).
+    /// a number box's scrub, `crate::ui::kit::number::number_settled`).
     fn after(&mut self) {
-        if self.ui.is_item_deactivated_after_edit() || theme::number_settled() {
+        if self.ui.is_item_deactivated_after_edit() || crate::ui::kit::number::number_settled() {
             self.actions.push(Action::Tag(TagAction::Seal));
         }
     }
@@ -1096,60 +1062,64 @@ impl Cx<'_, '_> {
             Kind::Data => return self.data(at, layout, r, &b),
             _ => {}
         }
-        self.label(at, layout, r);
-        let Some(place) = self.row else { return };
-        let width = place.place.w;
+        self.with_value(at, layout, r, |cx, width| cx.field_value(at, r, &b, width));
+    }
+
+    fn field_value(&mut self, at: u32, r: &Row, b: &[u8], width: f32) {
+        let ui = self.ui;
+        let (a, f) = (r.address, r.field);
+        let w = f.kind.width();
         if let Some(why) = f.storage_refusal() {
-            self.shown_only(r, &hex_start(&b), &format!("{why}  {} bytes", b.len()));
+            self.shown_only(r, &hex_start(b), &format!("{why}  {} bytes", b.len()));
             self.tail(r);
             return;
         }
         self.field_key(r);
         let default = self.numeric_default(f);
         let unit = self.guide(f).and_then(|g| g.unit).and_then(|(u, _)| row::suffix(u));
-        let numbers = theme::sheet_numbers(unit, default);
+        let numbers = crate::ui::kit::number::sheet_numbers(unit, default);
         // A reference's Open works on a read-only tag, and the kit's other
         // parts say why they are off themselves.
         let typed = matches!(
             f.kind,
             Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } | Kind::Text { .. } | Kind::StringId
         );
-        let off = theme::read_only(ui, r.read_only.is_some() && typed && !matches!(f.kind, Kind::StringId));
+        let off = crate::ui::kit::field::state::read_only(ui, r.read_only.is_some() && typed && !matches!(f.kind, Kind::StringId));
         // A line under the field: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
         match &f.kind {
             // A colour field: its swatch, numbers and picker.
-            _ if colour::form(f).is_some() => colour::row(self, r, &b),
-            Kind::Text { len } => note = self.fixed_text(r, &b, *len, width),
-            Kind::Int { bytes, signed, .. } => note = self.integers(r, &b, *bytes, *signed, width),
-            Kind::Float { count, hint } => note = self.float(r, &b, *count, *hint, width),
+            _ if colour::form(f).is_some() => colour::row(self, r, b),
+            Kind::Text { len } => note = self.fixed_text(r, b, *len, width),
+            Kind::Int { bytes, signed, .. } => note = self.integers(r, b, *bytes, *signed, width),
+            Kind::Float { count, hint } => note = self.float(r, b, *count, *hint, width),
             Kind::Enum { bytes, values } => {
-                let current = le(&b, 0, *bytes as usize) as u32;
+                let current = le(b, 0, *bytes as usize) as u32;
                 note = self.choice(r, current, values, width, default);
             }
-            Kind::Flags { bytes, bits } => self.flags(at, r, &b, *bytes, bits, width),
-            Kind::StringId => self.string_id(r, &b, width),
+            Kind::Flags { bytes, bits } => self.flags(at, r, b, *bytes, bits, width),
+            Kind::StringId => self.string_id(r, b, width),
             // The id the row draws is the one `tag.reference` answers with.
             Kind::TagRef { groups } | Kind::Datum { groups } => {
-                let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
+                let id = reference::datum(&f.kind, b).unwrap_or(u32::MAX);
                 // A tag reference's kind word, which a missing tag is named by.
-                let word = matches!(f.kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(le(&b, 0, 4) as u32));
+                let word = matches!(f.kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(le(b, 0, 4) as u32));
                 note = self.reference(r, groups, id, word, width);
             }
             Kind::Word => {
-                let mut v = le(&b, 0, 4);
-                if self.boxed(r, None, width, None, |w| theme::number_hex(ui, "##v", &mut v, w, 4)) { // tip: the box round it has it
+                let mut v = le(b, 0, 4);
+                if self.boxed(r, None, width, None, |w| crate::ui::kit::number::number_hex(ui, "##v", &mut v, w, 4)) { // tip: the box round it has it
                     self.write(a, (v as u32).to_le_bytes().to_vec(), &f.name);
                 }
                 self.after();
             }
             Kind::Raw | Kind::RawSize { .. } | Kind::Bsp => {
-                let words: Vec<String> = (0..w as usize / 4).map(|i| format!("{:#010x}", le(&b, 4 * i, 4))).collect();
+                let words: Vec<String> = (0..w as usize / 4).map(|i| format!("{:#010x}", le(b, 4 * i, 4))).collect();
                 self.shown_only(r, &words.join(" "), "");
             }
-            Kind::Pad { .. } => self.shown_only(r, &hex_start(&b), ""),
-            Kind::Unknown { len } => self.unknown(r, &b, *len, width),
+            Kind::Pad { .. } => self.shown_only(r, &hex_start(b), ""),
+            Kind::Unknown { len } => self.unknown(r, b, *len, width),
             Kind::Block(_) | Kind::Data => unreachable!(),
         }
         drop(numbers);
@@ -1179,8 +1149,9 @@ impl Cx<'_, '_> {
                 cursor.by_pointer = typed;
             }
         }
+        let place = self.row;
         self.tail(r);
-        if let Some((text, ink)) = note {
+        if let (Some(place), Some((text, ink))) = (place, note) {
             self.under_note(place, &text, ink);
         }
     }
@@ -1227,17 +1198,15 @@ impl Cx<'_, '_> {
                 if signed { sign(u, n) } else { u as i64 }
             })
             .collect();
-        let start = ui.cursor_screen_pos();
-        let (columns, each) = run_layout(v.len(), width);
         let mut out = v.clone();
         let (mut changed, mut seal, mut refused) = (false, false, None);
-        for (i, x) in v.iter().enumerate() {
-            ui.set_cursor_screen_pos(run_at(start, i, columns, each));
-            let along = if v.len() == 1 { along(f, *x as f64) } else { None };
-            let got = self.boxed(r, row::axis(f, i), each, along, |w| {
-                sheet::integer(ui, &format!("##v{i}"), *x, w, 0.2, lo, hi, None)
+        number_tiles(ui, width, v.len(), |i, cell| {
+            let x = v[i];
+            let along = if v.len() == 1 { along(f, x as f64) } else { None };
+            let got = self.boxed(r, row::axis(f, i), cell.width(), along, |w| {
+                sheet::integer(ui, &format!("##v{i}"), x, w, 0.2, lo, hi, None)
             });
-            self.part(r, i, run_at(start, i, columns, each), each);
+            self.part(r, i, cell.corners().0, cell.width());
             if let Some(taken) = got.taken {
                 out[i] = taken;
                 changed = true;
@@ -1252,9 +1221,10 @@ impl Cx<'_, '_> {
                 let number = over.to_le_bytes()[..n].to_vec();
                 self.st.keep = Some(Keep { tag: self.tag, address: r.address, from: i * n, number, words: sheet::grouped(over) });
             }
-            refused = refused.or(got.refused);
-            seal |= ui.is_item_deactivated_after_edit() || theme::number_settled();
-        }
+            refused = refused.take().or(got.refused);
+            seal |= ui.is_item_deactivated_after_edit() || crate::ui::kit::number::number_settled();
+            self.remember_value_item();
+        });
         if changed {
             let mut bytes = Vec::with_capacity(b.len());
             for x in out {
@@ -1278,7 +1248,7 @@ impl Cx<'_, '_> {
             }
             return None;
         };
-        let how = if here { format!(" {} can keep it anyway.", theme::key_glyphs("Alt+Enter")) } else { String::new() };
+        let how = if here { format!(" {} can keep it anyway.", host_shell::words::keys("Alt+Enter")) } else { String::new() };
         Some((format!("{why}{how}"), theme::ERROR))
     }
 
@@ -1293,13 +1263,16 @@ impl Cx<'_, '_> {
         let mut text = self.st.text.remove(&key).unwrap_or_else(|| current.clone());
         // The counter shows while it is typed in, and leaves the whole box
         // for the value at rest.
-        let editing = theme::editing_input(ui, "##v");
-        let room = if editing { ui.calc_text_size(format!("{count} / {count}"))[0] + 2.0 * space::FIELD } else { 0.0 };
-        let [x, y] = ui.cursor_screen_pos();
-        let entered = self.boxed(r, None, width, None, |w| field::typed(ui, "##v", &mut text, "None", (w - room).max(1.0)));
+        let editing = crate::ui::kit::field::state::editing_input(ui, "##v");
+        let counter_w = if editing { ui.calc_text_size(format!("{count} / {count}"))[0] + 2.0 * space::FIELD } else { 0.0 };
+        let area = Area::here(ui, [width, size::field()]);
+        let cells = area.columns(&[Len::at_least(1.0), Len::Is(counter_w)], 0.0);
+        let entered = self.boxed(r, None, width, None, |_| field::typed(ui, "##v", &mut text, "None", cells[0].width()));
         if editing {
             let counter = format!("{} / {count}", text.len());
-            touch::text(ui, &theme::paint(), x + width - room + space::FIELD, y, size::FIELD, room, theme::DIM, &counter);
+            let counter_area = cells[1].pad(Pad::sides(space::FIELD, 0.0));
+            let [x, y] = counter_area.corners().0;
+            touch::text(ui, &theme::paint(), x, y, counter_area.height(), counter_area.width(), theme::DIM, &counter);
         }
         let active = ui.is_item_active();
         let edited = !ui.is_key_pressed(dear_imgui_rs::Key::Escape)
@@ -1334,8 +1307,9 @@ impl Cx<'_, '_> {
     fn float(&mut self, r: &Row, b: &[u8], count: u32, hint: Hint, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let (a, f) = (r.address, r.field);
-        let steer = self.steer_room(r, width, count as f32 * (RUN_MIN + RUN_GAP) - RUN_GAP);
-        let (width, from) = (steer.map_or(width, |s| s.width), ui.cursor_screen_pos());
+        let least = count as f32 * (size::VALUE_ROW_INLINE + RUN_GAP) - RUN_GAP;
+        let steer = self.steer_room(r, width, least);
+        let width = steer.map_or(width, |s| s.width);
         let mut v: Vec<f32> = (0..count as usize).map(|i| f32::from_bits(le(b, 4 * i, 4) as u32)).collect();
         let run = view_as::eligible(count as usize);
         let chosen = if run { self.chosen_view(f, count as usize) } else { None };
@@ -1346,6 +1320,7 @@ impl Cx<'_, '_> {
             let facts = self.facts(r);
             let tip = Tip::new(&r.label, "Opens the math tool").note(&facts);
             open_math |= field::Shown { change: self.change(r), ..field::Shown::new("view-summary", tip, &text, width) }.show(ui).clicked;
+            self.view_as_popover(a, f, &v, chosen, open_math);
         } else {
             let degrees = hint == Hint::Angle;
             let precision = if degrees { 2 } else { 4 };
@@ -1354,15 +1329,13 @@ impl Cx<'_, '_> {
             let guide = self.guide(f);
             let speed = guide.map_or(0.01, |g| g.step as f32);
             let over = guide.filter(|g| count == 1 && g.fills()).and_then(|g| g.span);
-            let start = ui.cursor_screen_pos();
-            let (columns, each) = run_layout(v.len(), width);
-            for (i, value) in v.iter_mut().enumerate() {
-                ui.set_cursor_screen_pos(run_at(start, i, columns, each));
-                let mut shown = if degrees { value.to_degrees() } else { *value };
+            number_tiles(ui, width, v.len(), |i, cell| {
+                let value = v[i];
+                let mut shown = if degrees { value.to_degrees() } else { value };
                 let was = shown;
-                let along = over.map(|(lo, hi, _)| theme::bar_fraction(shown, lo as f32, hi as f32));
-                let changed = self.boxed(r, row::axis(f, i), each, along, |w| {
-                    theme::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision) // tip: the box round it has it
+                let along = over.map(|(lo, hi, _)| crate::ui::kit::number::bar_fraction(shown, lo as f32, hi as f32));
+                let changed = self.boxed(r, row::axis(f, i), cell.width(), along, |w| {
+                    crate::ui::kit::number::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision) // tip: the box round it has it
                 })
                     // Degrees typed back as the box shows them are the radians
                     // stored, not their two places.
@@ -1379,22 +1352,23 @@ impl Cx<'_, '_> {
                     None => Ok(()),
                 });
                 if verdict == Some(Ok(())) {
-                    *value = stored;
+                    v[i] = stored;
                     // Keep the untouched components bit-exact.
                     let mut out = b.to_vec();
-                    out[4 * i..4 * i + 4].copy_from_slice(&value.to_le_bytes());
+                    out[4 * i..4 * i + 4].copy_from_slice(&stored.to_le_bytes());
                     self.write(a, out, &f.name);
                 }
-                refused = refused.or(sheet::checked(ui, verdict));
+                refused = refused.take().or(sheet::checked(ui, verdict));
                 self.after();
-                self.part(r, i, run_at(start, i, columns, each), each);
-            }
+                self.part(r, i, cell.corners().0, cell.width());
+                self.remember_value_item();
+                if run && i + 1 == v.len() {
+                    self.view_as_popover(a, f, &v, None, open_math);
+                }
+            });
         }
         if let Some(room) = steer {
-            self.steer_beside(r, from, room);
-        }
-        if run {
-            self.view_as_popover(a, f, &v, chosen, open_math);
+            self.steer_beside(r, room);
         }
         if let Some(note) = self.refused(r, refused) {
             return Some(note);
@@ -1407,47 +1381,57 @@ impl Cx<'_, '_> {
     /// says.
     fn unknown(&mut self, r: &Row, b: &[u8], len: u32, width: f32) {
         let ui = self.ui;
-        let (a, f) = (r.address, r.field);
+        let f = r.field;
         let v = le(b, 0, len as usize) as u32;
         let group = self.doc.tag(self.tag).map_or(FourCC(*b"????"), |t| t.group);
         let key = show_as_key(group, &self.prefix, f.offset);
         let view = shown_as(&self.st.settings, &key, f, v);
         let n = len as usize;
         let show_as = Button::new("show-as", SHOW_AS, "Chooses how the value shows, for this field of every tag of the kind").beside_field();
-        let [x, y] = ui.cursor_screen_pos();
-        let w = (width - show_as.natural(ui) - RUN_GAP).max(RUN_MIN);
+        let button_w = show_as.natural(ui);
+        let cells = [Len::at_least(1.0), Len::Is(button_w)];
+        layout::across(ui, [width, size::field()], &cells, RUN_GAP, |i, cell| {
+            if i == 0 {
+                self.unknown_number(r, view, v, n, cell.width());
+            } else {
+                let pressed = show_as.width(cell.width()).show(ui);
+                self.part(r, i, cell.corners().0, cell.width());
+                if pressed || self.part_pressed(r) == Some(i) {
+                    self.open_picker(r, picker::What::ShowAs);
+                }
+            }
+            self.remember_value_item();
+        });
+    }
+
+    fn unknown_number(&mut self, r: &Row, view: View, v: u32, n: usize, width: f32) {
+        let ui = self.ui;
         let mut out = None;
-        self.boxed(r, None, w, None, |w| match view {
+        self.boxed(r, None, width, None, |w| match view {
             View::Float => {
                 let mut x = f32::from_bits(v);
-                if theme::number_f32(ui, "##v", &mut x, w, 0.01, 4) { // tip: the box round it has it
+                if crate::ui::kit::number::number_f32(ui, "##v", &mut x, w, 0.01, 4) { // tip: the box round it has it
                     out = Some(x.to_le_bytes().to_vec());
                 }
             }
             View::Hex => {
                 let mut x = u64::from(v);
-                if theme::number_hex(ui, "##v", &mut x, w, n) { // tip: the box round it has it
+                if crate::ui::kit::number::number_hex(ui, "##v", &mut x, w, n) { // tip: the box round it has it
                     out = Some(x.to_le_bytes()[..n].to_vec());
                 }
             }
             View::Int => {
                 let mut x = sign(u64::from(v), n);
                 let lim = 1i64 << (8 * n - 1);
-                if theme::number_i64(ui, "##v", &mut x, w, 0.2, -lim, lim - 1) { // tip: the box round it has it
+                if crate::ui::kit::number::number_i64(ui, "##v", &mut x, w, 0.2, -lim, lim - 1) { // tip: the box round it has it
                     out = Some(x.to_le_bytes()[..n].to_vec());
                 }
             }
         });
         if let Some(bytes) = out {
-            self.write(a, bytes, &f.name);
+            self.write(r.address, bytes, &r.field.name);
         }
         self.after();
-        ui.set_cursor_screen_pos([x + w + RUN_GAP, y]);
-        let pressed = show_as.show(ui);
-        self.part(r, 1, [x + w + RUN_GAP, y], show_as.natural(ui));
-        if pressed || self.part_pressed(r) == Some(1) {
-            self.open_picker(r, picker::What::ShowAs);
-        }
     }
 
     /// The fields of element `i`, under its path.
@@ -1465,7 +1449,6 @@ impl Cx<'_, '_> {
     /// A block of data: how long it is and how it starts, which opens it
     /// in Bytes. Open, its bytes are typed as hex.
     fn data(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, b: &[u8]) {
-        let ui = self.ui;
         let f = r.field;
         let (n, a) = (le(b, 0, 4) as u32, le(b, 4, 4) as u32);
         // A function view: the curve row when the data parses as a
@@ -1477,7 +1460,11 @@ impl Cx<'_, '_> {
         {
             return curve::row(self, at, layout, r, fun);
         }
-        self.label(at, layout, r);
+        self.with_value(at, layout, r, |cx, width| cx.data_value(at, layout, r, n, a, width));
+    }
+
+    fn data_value(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, n: u32, a: u32, width: f32) {
+        let ui = self.ui;
         let Some(place) = self.row else { return };
         let key = (self.tag, r.address);
         let mut open = n > 0 && self.st.data_open.contains(&key);
@@ -1497,28 +1484,32 @@ impl Cx<'_, '_> {
         };
         let facts = self.facts(r);
         let tip = Tip::new(&r.label, "Shows the data in the Bytes tab").note(&facts);
-        let [x, y] = ui.cursor_screen_pos();
-        let width = place.place.w - size::FIELD;
-        let ink = rows::ink(n == 0);
-        let shown = field::Shown { ink, change: self.change(r), ..field::Shown::new("data-view", tip, &words, width) };
-        if shown.show(ui).clicked {
-            self.select(at, layout, r);
-            self.st.open_bytes.set(true);
-        }
-        ui.set_cursor_screen_pos([x + width, y]);
-        let fold = Tool::new("data-fold", if open { Icon::Opened } else { Icon::Closed }, "Edit as hex", "Shows the data here, to type over")
-            .side(size::FIELD)
-            .off((n == 0).then_some("There is no data"));
-        if fold.show(ui) {
-            open = !open;
-        }
+        let h = size::field();
+        layout::across(ui, [width, h], &[Len::REST, Len::Is(h)], 0.0, |i, cell| {
+            if i == 0 {
+                let ink = rows::ink(n == 0);
+                let shown = field::Shown { ink, change: self.change(r), ..field::Shown::new("data-view", tip, &words, cell.width()) };
+                if shown.show(ui).clicked {
+                    self.select(at, layout, r);
+                    self.st.open_bytes.set(true);
+                }
+            } else {
+                let fold = Tool::new("data-fold", if open { Icon::Opened } else { Icon::Closed }, "Edit as hex", "Shows the data here, to type over")
+                    .side(cell.width())
+                    .off((n == 0).then_some("There is no data"));
+                if fold.show(ui) {
+                    open = !open;
+                }
+            }
+            self.remember_value_item();
+        });
         if open {
             self.st.data_open.insert(key);
         } else {
             self.st.data_open.remove(&key);
         }
         self.tail(r);
-        if f.view == Some(FieldView::Function) {
+        if r.field.view == Some(FieldView::Function) {
             self.under_note(place, &curve::not_a_function(self.doc, self.tag, n, a), theme::DIM);
         }
         if open {
@@ -1537,14 +1528,17 @@ impl Cx<'_, '_> {
         let current = hex_lines(&bytes);
         let text = self.st.text.entry((self.tag, a)).or_insert_with(|| current.clone());
         let lines = (shown as f32 / 16.0).ceil().clamp(2.0, 16.0);
-        let [_, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([place.x + place.place.x, y]);
-        let size = [place.place.w, lines * ui.text_line_height_with_spacing()];
-        theme::field_input(ui, "##hex", || tips::told(ui, ui.input_text_multiline("##hex", text, size).read_only(!editable).build(), "Bytes: the field's data as hex digits, 16 bytes to a line"));
-        let done = ui.is_item_deactivated_after_edit();
-        let active = ui.is_item_active();
-        let [_, y] = ui.item_rect_max();
-        touch::end_at(ui, [place.x, y + 2.0]);
+        let height = lines * ui.text_line_height_with_spacing();
+        let flags = if editable { dear_imgui_rs::InputTextMultilineFlags::empty() } else { dear_imgui_rs::InputTextMultilineFlags::READ_ONLY };
+        let (done, active) = layout::column_wide(ui, place.line.width(), |row| {
+            row.inset(Pad { left: place.place.x, bottom: size::form_field(), ..Pad::default() }, |body| {
+                body.put(|_| {
+                    let tip = Tip::new("Bytes", "The field's data as hex digits, 16 bytes to a line");
+                    field::area_flags(ui, "hex", tip, text, [place.value.width(), height], flags);
+                    (ui.is_item_deactivated_after_edit(), ui.is_item_active())
+                })
+            })
+        });
         if n > DATA_SHOWN {
             let words = format!("The first {DATA_SHOWN} of {n} bytes; more than that is edited elsewhere");
             self.under_note(place, &words, theme::DIM);
@@ -1576,13 +1570,12 @@ impl Cx<'_, '_> {
 /// gives it.
 fn along(f: &Field, v: f64) -> Option<f32> {
     let range = field_range::of(f)?;
-    Some(theme::bar_fraction(v as f32, range.min? as f32, range.max? as f32))
+    Some(crate::ui::kit::number::bar_fraction(v as f32, range.min? as f32, range.max? as f32))
 }
 
-/// Where box `i` of a run goes, `columns` to a line from `start`.
-fn run_at(start: [f32; 2], i: usize, columns: usize, each: f32) -> [f32; 2] {
-    let (line, column) = (i / columns, i % columns);
-    [start[0] + column as f32 * (each + RUN_GAP), start[1] + line as f32 * size::FORM_ROW]
+/// Equal number wells in the value column, wrapping whole wells.
+fn number_tiles(ui: &Ui, width: f32, count: usize, draw: impl FnMut(usize, Area)) {
+    layout::tiles(ui, width, [size::VALUE_ROW_INLINE, size::field()], RUN_GAP, count, draw);
 }
 
 /// The first bytes of a value nothing edits.
@@ -1750,18 +1743,6 @@ mod tests {
         assert_eq!(shifted_index(0, &BlockOp::Clear), None);
     }
 
-    /// An array of numbers wraps before reaching the action slots.
-    #[test]
-    fn tag_data_number_runs_fit_the_control() {
-        assert_eq!(run_layout(3, sheet::VALUE), (3, (sheet::VALUE - 2.0 * RUN_GAP) / 3.0));
-        assert_eq!(run_layout(2, 2.0 * RUN_MIN + RUN_GAP), (2, RUN_MIN));
-        for width in [RUN_MIN, 96.0, 164.0, 280.0, sheet::VALUE] {
-            let (columns, each) = run_layout(32, width);
-            assert!(columns < 32 && each >= RUN_MIN);
-            assert!(each * columns as f32 + RUN_GAP * (columns - 1) as f32 <= width + 0.01);
-        }
-    }
-
     /// The weapon of `app/tag_tests.rs` on a map whose metadata ends the
     /// file, so its parts list grows.
     fn growing_weapon(dir: &std::path::Path) -> (App, Arc<Layout>) {
@@ -1902,7 +1883,7 @@ mod tests {
                             if indent > 0.0 {
                                 ui.indent_by(indent);
                             }
-                            panel(ui, doc, tag_tests::weap_id(), path, st, &mut actions);
+                            panel_with_marks(ui, doc, tag_tests::weap_id(), path, st, &mut actions, None, &mut |_, _| {});
                             if indent > 0.0 {
                                 ui.unindent_by(indent);
                             }
@@ -1930,6 +1911,30 @@ mod tests {
             }
         }
 
+        #[test]
+        fn tag_data_number_runs_fit_the_control() {
+            let Some((_turn, mut h)) = headless() else { return };
+            h.draw(|ui| {
+                ui.window("Number run").build(|| {
+                    let least = size::VALUE_ROW_INLINE;
+                    let pair = 2.0 * least + RUN_GAP;
+                    for (width, expected) in [(pair, 2), (pair - 1.0, 1), (sheet::VALUE, 6)] {
+                        let line = Area::here(ui, [width, size::field()]);
+                        let ([left, top], [right, _]) = line.corners();
+                        let mut cells = Vec::new();
+                        number_tiles(ui, width, 8, |_, cell| cells.push(cell));
+                        assert_eq!(cells.len(), 8);
+                        assert_eq!(cells.iter().take_while(|cell| cell.corners().0[1] == top).count(), expected);
+                        for cell in &cells {
+                            let ([x, _], [end, _]) = cell.corners();
+                            assert!(x >= left && end <= right && cell.width() >= least);
+                        }
+                        assert_eq!(cells[expected].corners().0[0], left);
+                    }
+                });
+            }).unwrap();
+        }
+
         fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
             let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
             Headless::new([1000.0, 1000.0], 1.0).ok().map(|h| (turn, h))
@@ -1942,6 +1947,52 @@ mod tests {
             dir
         }
 
+        fn frame(h: &mut Headless, app: &mut crate::App, st: &mut PanelState) {
+            let mut actions = Vec::new();
+            h.draw(|ui| {
+                ui.window("Fields###fields-test")
+                    .position([0.0, 0.0], Condition::Always)
+                    .size([800.0, 900.0], Condition::Always)
+                    .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                    .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
+            }).unwrap();
+            for action in actions {
+                app.dispatch(action);
+            }
+        }
+
+        fn click(h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str) {
+            let pos = h.scene.find(label).expect(label).1;
+            for down in [false, true, false, false, false] {
+                h.mouse(pos, down);
+                frame(h, app, st);
+            }
+        }
+
+        #[test]
+        fn reference_pick_waits_for_use_it_and_undo_restores_the_reference() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("pick-reference");
+            let (mut app, ..) = tag_tests::app(&dir);
+            let tag = tag_tests::weap_id();
+            let mut st = PanelState::default();
+            st.settings.form.set_open(tag, "parts", true);
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            let read = |app: &crate::App| app.tags.read(tag, tag_tests::PARTS + 4, 4).unwrap();
+            let before = read(&app);
+            click(&mut h, &mut app, &mut st, "##ref-pick");
+            click(&mut h, &mut app, &mut st, "No tag##pick-none");
+            assert_eq!(read(&app), before);
+            click(&mut h, &mut app, &mut st, "###pick-use");
+            assert_eq!(read(&app), u32::MAX.to_le_bytes());
+            assert!(h.scene.find("###pick-use").is_err());
+            app.dispatch(Action::Undo);
+            assert_eq!(read(&app), before);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         /// A choice opens its list over its field, the one in effect where
         /// the pointer is. Picking a row writes its value as one undo step
         /// and closes the list.
@@ -1951,31 +2002,11 @@ mod tests {
             let dir = temp("combo");
             let (mut app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
             let mut st = PanelState::default();
-            let frame = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState| {
-                let mut actions = Vec::new();
-                h.draw(|ui| {
-                    ui.window("Fields###fields-test")
-                        .position([0.0, 0.0], Condition::Always)
-                        .size([800.0, 900.0], Condition::Always)
-                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
-                        .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
-                }).unwrap();
-                for action in actions {
-                    app.dispatch(action);
-                }
-            };
             for _ in 0..3 {
                 frame(&mut h, &mut app, &mut st);
             }
             let field = rect(&h, "Needler###choice");
             assert!(h.scene.find("Shotgun###menu-choice-1").is_err());
-            let click = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str| {
-                let pos = h.scene.find(label).expect(label).1;
-                for down in [false, true, false, false, false] {
-                    h.mouse(pos, down);
-                    frame(h, app, st);
-                }
-            };
             click(&mut h, &mut app, &mut st, "Needler###choice");
             let on = rect(&h, "Needler###menu-choice-2");
             assert!(on[1] < field[3] && on[3] > field[1], "the choice in effect is over the field: {field:?} {on:?}");
@@ -2088,7 +2119,8 @@ mod tests {
                 draw(&mut h, &app.tags, &[(parts, index)], &mut st, 900.0, 0.0);
                 part(&h, "ref")
             });
-            assert_eq!((filled[0], filled[2]), (empty[0], empty[2]), "filled and empty alike");
+            assert_eq!(filled[0], empty[0], "filled and empty alike");
+            assert!(filled[2] <= empty[2], "its tools stand inside the column: {filled:?} {empty:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
 
@@ -2124,7 +2156,7 @@ mod tests {
         }
 
         /// Fields of an inherited section, of the kind's own and of an open
-        /// list's entry start at one x, whatever the form's width.
+        /// list's entry align within their own column of fields.
         #[test]
         fn the_value_column_keeps_its_place_at_every_depth() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -2160,7 +2192,11 @@ group weap 0x10
                 draw_form(&mut h, &app.tags, &mut st, width);
                 let (speed, mode, item) = (rect(&h, "##v-0"), part(&h, "choice"), part(&h, "ref"));
                 assert!((speed[0] - mode[0]).abs() < 1.0, "{width}: {speed:?} {mode:?}");
-                assert!((item[0] - mode[0]).abs() < 1.0, "{width}: an entry's field: {item:?} {mode:?}");
+                if let Ok((edge, _)) = h.scene.find(&format!("##list-{:x}-{:x}-width", tag.0, root + 8)) {
+                    assert!(item[0] >= edge[2], "{width}: {item:?} crosses {edge:?}");
+                } else {
+                    assert!((item[0] - mode[0]).abs() < 1.0, "{width}: an entry's field: {item:?} {mode:?}");
+                }
                 inside(&h, width);
             }
             let _ = std::fs::remove_dir_all(&dir);
@@ -2184,9 +2220,156 @@ group weap 0x10
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// A list of 300 entries: six rows, or those its frame has room for
-        /// once all are shown; the rows the panel counts stay the entry's
-        /// own.
+        /// Draw exactly one frame so the same control can be driven by
+        /// mouse and keyboard and every entry read can be accounted for.
+        fn list_frame(h: &mut Headless, picked: &mut crate::ui::kit::list::Picked, n: usize, width: f32) -> Vec<usize> {
+            use crate::ui::kit::list::{BlockList, Entry};
+            let reads = std::cell::RefCell::new(Vec::new());
+            let entry = |i: usize| {
+                reads.borrow_mut().push(i);
+                Entry { name: format!("Seat {i}"), facts: "Driver".into() }
+            };
+            h.draw(|ui| {
+                let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                ui.window("Fields###fields-test")
+                    .position([0.0, 0.0], Condition::Always)
+                    .size([width, 800.0], Condition::Always)
+                    .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                    .build(|| {
+                        let list = BlockList::new("seats", "Seats", n, &entry);
+                        list.show(ui, picked, &mut true, || ui.dummy([40.0, 24.0]));
+                    });
+            }).unwrap();
+            reads.into_inner()
+        }
+
+        #[test]
+        fn opening_five_thousand_reads_only_the_visible_entries_and_enter_picks() {
+            use dear_imgui_rs::Key;
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::one(4000);
+            let draw = |h: &mut Headless, picked: &mut crate::ui::kit::list::Picked| {
+                let reads = list_frame(h, picked, 5000, 640.0);
+                assert!(reads.len() <= 15 && reads.iter().all(|i| (3993..=4007).contains(i)), "{reads:?}");
+            };
+            for _ in 0..3 {
+                draw(&mut h, &mut picked);
+            }
+            let [x, y, r, b] = part(&h, "seats-pick");
+            for down in [false, true, false, false, false] {
+                h.mouse([(x + r) / 2.0, (y + b) / 2.0], down);
+                draw(&mut h, &mut picked);
+            }
+            rect(&h, "###seats-4000");
+            for down in [true, false] {
+                h.hold(Key::DownArrow, down);
+                draw(&mut h, &mut picked);
+                assert_eq!(picked.on, 4000, "a preview leaves the fields alone");
+            }
+            h.hold(Key::Enter, true);
+            draw(&mut h, &mut picked);
+            h.hold(Key::Enter, false);
+            draw(&mut h, &mut picked);
+            assert_eq!(picked.on, 4001);
+            assert!(h.scene.find("###seats-4001").is_err());
+        }
+
+        #[test]
+        fn typing_an_entry_number_previews_it_and_escape_keeps_the_pick() {
+            use dear_imgui_rs::Key;
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::one(2);
+            for _ in 0..3 {
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            let [x, y, r, b] = part(&h, "seats-pick");
+            for down in [false, true, false, false, false] {
+                h.mouse([(x + r) / 2.0, (y + b) / 2.0], down);
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            h.type_text("4999");
+            for _ in 0..3 {
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            rect(&h, "###seats-4999");
+            assert!(h.scene.find("###seats-2").is_err());
+            for down in [true, false] {
+                h.hold(Key::Escape, down);
+                list_frame(&mut h, &mut picked, 5000, 640.0);
+            }
+            assert_eq!(picked.on, 2);
+            assert!(h.scene.find("###seats-4999").is_err());
+        }
+
+        #[test]
+        fn down_on_the_side_shows_the_next_entry_and_tab_enters_its_first_field() {
+            use dear_imgui_rs::Key;
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = crate::app::shell_tests::Temp::new("side-keys");
+            let (mut app, ..) = tag_tests::app(&dir.0);
+            let mut st = PanelState::default();
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            click(&mut h, &mut app, &mut st, "Parts###list-");
+            let tag = tag_tests::weap_id();
+            let pair = tag_tests::WEAP + 8;
+            rect(&h, &format!("###list-{:x}-{pair:x}-1", tag.0));
+            let press = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, key| {
+                for down in [true, false] {
+                    h.hold(key, down);
+                    frame(h, app, st);
+                }
+            };
+            press(&mut h, &mut app, &mut st, Key::DownArrow);
+            assert_eq!(st.settings.form.element(tag, "parts"), 1);
+            assert!(st.cursor_on(pair));
+            assert!(st.drawn.iter().any(|d| d.path == "parts[1].item"));
+            press(&mut h, &mut app, &mut st, Key::Tab);
+            assert!(st.cursor_on(tag_tests::PARTS + 0xc));
+        }
+
+        #[test]
+        fn the_side_scrolls_to_the_pick_and_keeps_it_across_a_resize() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::one(0);
+            for _ in 0..3 {
+                list_frame(&mut h, &mut picked, 40, 900.0);
+            }
+            rect(&h, "###seats-0");
+            picked.follow(39, [38, 39]);
+            for width in [900.0, 260.0, 900.0] {
+                for _ in 0..3 {
+                    list_frame(&mut h, &mut picked, 40, width);
+                }
+                assert_eq!(picked.on, 39);
+                assert_eq!(picked.all.iter().copied().collect::<Vec<_>>(), [38, 39]);
+                assert_eq!(h.scene.find("###seats-39").is_ok(), width >= 720.0);
+                assert!(h.scene.find("###seats-0").is_err());
+                assert!(rect(&h, "##seats-more")[2] <= width);
+                assert!(rect(&h, "##seats-tool-0")[2] <= width);
+                rect(&h, "2 picked###seats-pick");
+            }
+        }
+
+        #[test]
+        fn empty_and_single_entry_titles_need_no_picker_arrows() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::default();
+            for n in [0, 1] {
+                for _ in 0..3 {
+                    assert_eq!(list_frame(&mut h, &mut picked, n, 260.0).len(), n);
+                }
+                rect(&h, if n == 0 { "None###seats-pick" } else { "0  Seat 0###seats-pick" });
+                rect(&h, "##seats-tool-0");
+                assert_eq!(h.scene.find("##seats-more").is_ok(), n == 1);
+                for id in ["##seats-prev", "##seats-next", "###seats-0"] {
+                    assert!(h.scene.find(id).is_err());
+                }
+            }
+        }
+
+        /// The title of a large list takes no rows from the entry's fields.
         #[test]
         fn a_large_list_draws_a_bounded_number_of_rows() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -2198,15 +2381,15 @@ group weap 0x10
             let tag = tag_tests::weap_id();
             let (n, _) = app.tags.block(tag, tag_tests::WEAP + 8, &child).unwrap();
             assert_eq!(n, 300);
-            let list = format!("###list-{:x}-", tag_tests::WEAP + 8);
+            let list = format!("###list-{:x}-{:x}-", tag.0, tag_tests::WEAP + 8);
             let entries = |h: &Headless| {
                 items(h).iter().filter(|i| i.label.split_once(&list).is_some_and(|(_, n)| n.parse::<u32>().is_ok())).count()
             };
             let mut st = PanelState::default();
             st.settings.form.set_open(tag, "parts", true);
             draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
-            assert_eq!(entries(&h), 6, "the first six");
-            part(&h, &format!("list-{:x}-all", tag_tests::WEAP + 8));
+            assert_eq!(entries(&h), 0, "picker closed");
+            part(&h, &format!("list-{:x}-{:x}-pick", tag.0, tag_tests::WEAP + 8));
 
             let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[150].value").unwrap();
             st.focus_field(tag, focus);
@@ -2214,9 +2397,19 @@ group weap 0x10
                 draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
                 let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
                 assert_eq!(rows, ["speed", "flags", "mode", "parts", "parts[150].item", "parts[150].value"], "{width}");
-                assert!(entries(&h) <= 24, "{width}: {} rows of 300", entries(&h));
+                assert_eq!(entries(&h), 0, "{width}: picker closed");
                 inside(&h, width);
             }
+            let mut view = st.settings.form.table(tag, "parts");
+            view.table = true;
+            st.settings.form.set_table(tag, "parts", view);
+            crate::probe::want(vec!["##table-filter".into()]);
+            draw(&mut h, &app.tags, &[], &mut st, 900.0, 0.0);
+            crate::probe::want(Vec::new());
+            assert_eq!(entries(&h), 0, "the table replaces the compact entries");
+            assert!(h.scene.find("##table-filter").is_ok());
+            rect(&h, &format!("###entry-{:x}-150", tag_tests::WEAP + 8));
+            assert!(st.drawn.iter().any(|d| d.path == "parts[150].value"));
             let _ = std::fs::remove_dir_all(&dir);
         }
 
@@ -2266,12 +2459,12 @@ group weap 0x10
 
             h.step(&mut app, &Step::Click(format!("{x},{y}"), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
-            assert!(crate::theme::number_typing().is_some(), "one click puts the box in typing");
+            assert!(crate::ui::kit::number::number_typing().is_some(), "one click puts the box in typing");
             h.step(&mut app, &Step::Type("4".into())).unwrap();
-            assert_eq!(crate::theme::number_typing().as_deref(), Some("4"), "the typed text replaces the value");
+            assert_eq!(crate::ui::kit::number::number_typing().as_deref(), Some("4"), "the typed text replaces the value");
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
             h.step(&mut app, &Step::Wait(2)).unwrap();
-            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::theme::number_typing());
+            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::ui::kit::number::number_typing());
 
             assert!(
                 h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4),
@@ -2279,7 +2472,7 @@ group weap 0x10
                 h.studio.tags.panel.cursor_at(),
                 h.studio.tags.panel.editing_row(),
                 h.studio.tags.panel.cursor_by_keys(),
-                crate::theme::number_typing()
+                crate::ui::kit::number::number_typing()
             );
             assert!(h.studio.tags.panel.editing_row());
             let help = &h.studio.tags.panel.help_line;

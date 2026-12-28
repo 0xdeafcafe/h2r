@@ -1,39 +1,27 @@
-//! A Halo 1 level's cloud layer as Halo 2's volumetric clouds
+//! A Halo 1 level's painted clouds with depth
 //! (docs/games/h1/assets/sky.md, "Clouds"; the layer:
-//! docs/engine/native-render/post/clouds.md).
+//! docs/engine/native-render/post/clouds.md, "In the painting's place").
 //!
 //! Halo 1 paints its clouds on the sky model: a `schi` shader of two maps,
 //! a cloud mask drawn once over the dome then a cloud picture tiled over
 //! it ([`Recipe::Clouds`]), the tile scrolled by a slide animation
-//! ([`crate::sky_shaders::slide`]). The import reads that shader of the
-//! level's first sky (the sky every converted cluster draws) and writes a
-//! `sky-clouds` document beside the level's entry
-//! ([`h1_store::CLOUDS_FILE`]); the game draws it when the Graphics row
-//! Clouds is On. A sky with no such shader gives no document, and the level
-//! draws no volumetric clouds.
-//!
-//! The layer is Halo 1's own painted layer with depth (clouds.md, "The Halo
-//! 1 sheet"): one thin, flat, soft veil at the scale of the cloud
-//! picture's mottling, half see-through at its fullest so the sky and its
-//! stars show through, no hard rims or streaks, its colour the sun's and
-//! the sky's light.
+//! ([`crate::sky_shaders::slide`]). The converted sky draws them so. The
+//! import also reads that shader of the level's first sky (the sky every
+//! converted cluster draws) and writes a `sky-clouds` document beside the
+//! level's entry ([`h1_store::CLOUDS_FILE`]): the body the game gives those
+//! painted clouds when the Graphics row Clouds is on, drawn in their place.
+//! The painting keeps giving their place, their cover and their colour, so
+//! the document holds none of the three. A level with no document
+//! ([`has_depth`]) keeps its painted clouds as they are.
 //!
 //! | Field | From | Rule |
 //! |---|---|---|
-//! | `coverage` | the level's look | [`VIBE_COVERAGE`], judged once per level by its look (**Design**, the owner's call); a level not in it takes the mask's mean alpha inside its inscribed circle (the mask is a top-down picture of the dome, horizon at the circle) |
-//! | `ambient` | the tile's colour | alpha-weighted mean RGB times [`AMBIENT_SHARE`] |
+//! | the body | every sky's | [`SkyClouds::sheet`] at the base's height |
+//! | `altitude` | the structure BSPs' bounds | [`CLEARANCE`] over the level's top, or its reach |
 //! | `wind` | the tile's slide | [`wind`]: the dome's arc a second, at the layer's height above the ground |
-//! | `stretch` | the tile's u and v scale | the larger over the smaller |
+//! | `stretch` | the tile's u and v scale | the larger over the smaller, at least the body's own |
 //! | `sun_*` | the sky's first light | yaw and pitch as azimuth and elevation; colour over its largest channel |
-//! | `altitude` | the structure BSPs' bounds | [`CLEARANCE`] over the level's top |
-//! | `thickness` | the base's height over the ground | [`SHEET_DEPTH`] of it: a sheet, not a body |
-//! | `shape_size`, `detail_size` | the base's height | [`SHEET_TILE`] of it (a soft patch about 14 degrees overhead, the cloud picture's broad mottling), the detail a sixth |
-//! | `sun_strength` | the tile's colour | [`sheet_sun`]: a lit rim at the tile's own brightness |
-//! | `weather_size`, `max_distance` | the defaults | scaled by the height over [`REFERENCE_ALTITUDE`] |
-//! | the sheet's look | [`sheet`] | all deck, half see-through at its fullest, a soft shell with no crisp rim, few strands, a glow towards the sun, the horizon lighting it from below, no grade |
-//!
-//! Everything not in the table keeps `SkyClouds::default`.
-use ::sky_clouds::SkyClouds;
+use ::sky_clouds::{SHEET_HEIGHT, SkyClouds};
 use h1_assets::bitmaps::BitmapExt;
 use h1_map::H1Map;
 
@@ -42,71 +30,10 @@ use crate::sky_shaders::{H1SkyShader, Recipe, read_h1, recipe};
 use crate::{Error, Result};
 
 /// The least height of the layer's base over the level's highest point,
-/// world units (**Design**); a level wider than this lifts it to its
-/// reach ([`h1_assets::sky::convert::level_reach`]).
-pub const CLEARANCE: f32 = 250.0;
-/// The share of the tile's colour that lights a cloud's top (**Design**:
-/// Halo 2's multiplayer item's ambient is about 0.6 of white).
-pub const AMBIENT_SHARE: f32 = 0.75;
-/// The base's height the defaults' weather tile and reach are sized for:
-/// those two lengths scale from it.
-pub const REFERENCE_ALTITUDE: f32 = 600.0;
-/// The sheet's depth over its base's height above the ground (**Design**:
-/// Halo 1's layer is a card with no depth; a fifth of the height is still a
-/// sheet, and a slant ray's longer path through it blurs a patch's edge
-/// instead of cutting it).
-pub const SHEET_DEPTH: f32 = 0.2;
-/// The shape noise's tile over the base's height above the ground
-/// (**Design**, the owner's look, 2026-12-15): its first cell, a soft
-/// patch, is about 14 degrees overhead, the broad mottling of the cloud
-/// picture over the dome; at 0.6 the patches read as small crisp puffs.
-pub const SHEET_TILE: f32 = 1.0;
-
-/// The sun's strength that puts a puff's lit rim at the display value
-/// `lit` (the tile's own brightness) under the sun's `tint`: the layer's
-/// exposure is `1 - e^(-1.3 x)`, a thin lit rim scatters about 1.33 of the
-/// sun's light at `multi` 0.55, and the sun gives three quarters of the
-/// rim's light (the sky the rest). Held to 0.2..=1.2.
-pub fn sheet_sun(lit: f32, tint: [f32; 3]) -> f32 {
-    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let light = -(1.0 - lit.clamp(0.0, 0.95)).ln() / 1.3;
-    (0.75 * light / (1.33 * luma(tint)).max(1e-3)).clamp(0.2, 1.2)
-}
-
-/// Halo 1's sheet over the defaults `d`: the look's fields, the same for
-/// every level (module docs). A soft, low-contrast veil (**Design**, the
-/// owner's look, 2026-12-15: at `opacity` 0.9, `softness` 0.6, `style`
-/// 0.3 and `detail` 0.6 it read as crisp bright streaks): a fullest column
-/// half opaque so the sky and its stars show through, its density rising
-/// over the whole patch (`softness` 0.9), thin where little is kept
-/// (`thin` 0.6), the detail's billows and edge noise taking little off the
-/// rim (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2) so there are no
-/// strands, and a stronger forward lobe and shafts so it glows towards
-/// the sun.
-pub fn sheet(d: SkyClouds) -> SkyClouds {
-    SkyClouds {
-        deck: 1.0,
-        opacity: 0.5,
-        detail: 0.3,
-        cloud_type: 0.2,
-        style: 0.0,
-        curl: 0.3,
-        edge: 0.2,
-        softness: 0.9,
-        thin: 0.6,
-        ambient_bottom: 0.6,
-        powder: 0.0,
-        multi: 0.55,
-        bounce: 0.75,
-        silver: 0.65,
-        sky_strength: 2.0,
-        shafts: 0.6,
-        contrast: 1.0,
-        paint: 0.0,
-        side: 0.0,
-        ..d
-    }
-}
+/// world units: the shipped layers' own height ([`SHEET_HEIGHT`], **Design**).
+/// A level wider than this lifts it to its reach
+/// ([`h1_assets::sky::convert::level_reach`]).
+pub const CLEARANCE: f32 = SHEET_HEIGHT;
 
 /// One cloud layer of a Halo 1 sky.
 #[derive(Debug, Clone, PartialEq)]
@@ -122,8 +49,6 @@ pub struct CloudLayer {
     pub scroll: [Option<Slide>; 2],
     /// Mean alpha inside the mask's inscribed circle, 0 to 1.
     pub coverage: f32,
-    /// The tile's alpha-weighted mean colour, 0 to 1.
-    pub colour: [f32; 3],
 }
 
 /// The sky light the clouds take their sun from.
@@ -168,24 +93,6 @@ pub fn disc_coverage(width: u32, height: u32, rgba: &[u8]) -> f32 {
     if n == 0 { 0.0 } else { (sum / n as f64 / 255.0) as f32 }
 }
 
-/// The alpha-weighted mean colour of RGBA8 texels, 0 to 1; white when no
-/// texel has alpha.
-pub fn mean_colour(rgba: &[u8]) -> [f32; 3] {
-    let mut sum = [0f64; 3];
-    let mut weight = 0f64;
-    for t in rgba.chunks_exact(4) {
-        let a = f64::from(t[3]);
-        for c in 0..3 {
-            sum[c] += f64::from(t[c]) * a;
-        }
-        weight += a;
-    }
-    if weight == 0.0 {
-        return [1.0; 3];
-    }
-    sum.map(|s| (s / weight / 255.0) as f32)
-}
-
 /// The layer's wind, world units a second, from the tile's slide: the
 /// slide moves the tile `to - from` of its own width every `period`
 /// seconds, the tile spans `1 / scale` of the mask, and the mask spans the
@@ -205,13 +112,13 @@ pub fn wind(scroll: [Option<Slide>; 2], scale: [f32; 2], height: f32) -> [f32; 2
 
 /// The `sky-clouds` document for a level, or `None` when its sky has no
 /// cloud layer (module docs). Of several layers the one covering most of
-/// the sky gives the shape and the wind.
+/// the sky gives the grain and the wind; the painting it stands in for is
+/// all of them.
 pub fn clouds(inputs: &Inputs) -> Option<SkyClouds> {
     let layer = inputs
         .layers
         .iter()
         .max_by(|a, b| a.coverage.total_cmp(&b.coverage))?;
-    let d = sheet(SkyClouds::default());
     let (ground, top, reach) = match inputs.bounds {
         Some(b) if b.iter().all(|x| x.is_finite()) && b[0] <= b[1] && b[2] <= b[3] && b[4] <= b[5] => {
             let size = [b[1] - b[0], b[3] - b[2], b[5] - b[4]];
@@ -219,24 +126,16 @@ pub fn clouds(inputs: &Inputs) -> Option<SkyClouds> {
         }
         _ => (0.0, 0.0, 0.0),
     };
-    let clearance = CLEARANCE.max(reach);
-    let altitude = top + clearance;
+    let altitude = top + CLEARANCE.max(reach);
     let height = (altitude - ground).max(1.0);
-    let k = height / REFERENCE_ALTITUDE;
+    let body = SkyClouds::sheet(height);
     let [su, sv] = layer.tile_scale.map(f32::abs);
-    let stretch = if su > 0.0 && sv > 0.0 { (su.max(sv) / su.min(sv)).clamp(1.0, 16.0) } else { 1.0 };
+    let grain = if su > 0.0 && sv > 0.0 { su.max(sv) / su.min(sv) } else { 1.0 };
     let mut out = SkyClouds {
-        coverage: layer.coverage.clamp(0.05, 0.95),
         altitude,
-        thickness: SHEET_DEPTH * height,
-        wind: wind(layer.scroll, layer.tile_scale, altitude - ground),
-        stretch,
-        shape_size: SHEET_TILE * height,
-        detail_size: SHEET_TILE * height / 6.0,
-        weather_size: d.weather_size * k,
-        max_distance: d.max_distance * k,
-        ambient: layer.colour.map(|c| (c * AMBIENT_SHARE).clamp(0.0, 1.0)),
-        ..d
+        wind: wind(layer.scroll, layer.tile_scale, height),
+        stretch: grain.clamp(body.stretch, 16.0),
+        ..body
     };
     if let Some(sun) = inputs.sun {
         out.sun_azimuth_deg = sun.direction[0].to_degrees().rem_euclid(360.0);
@@ -246,8 +145,6 @@ pub fn clouds(inputs: &Inputs) -> Option<SkyClouds> {
             out.sun_tint = sun.colour.map(|c| (c / max).clamp(0.0, 1.0));
         }
     }
-    let lit = 0.2126 * layer.colour[0] + 0.7152 * layer.colour[1] + 0.0722 * layer.colour[2];
-    out.sun_strength = sheet_sun(lit, out.sun_tint);
     out.check().ok()?;
     Some(out)
 }
@@ -261,7 +158,7 @@ pub fn to_yaml(c: &SkyClouds, inputs: &Inputs) -> String {
     );
     for l in &inputs.layers {
         text.push_str(&format!(
-            "# layer: {} (mask {}, tile {} at {}x{}), coverage {:.3}\n",
+            "# layer: {} (mask {}, tile {} at {}x{}), covering {:.3} of the sky\n",
             l.shader, l.mask, l.tile, l.tile_scale[0], l.tile_scale[1], l.coverage
         ));
     }
@@ -275,25 +172,19 @@ fn layer(h1: &H1Map, s: &H1SkyShader) -> Result<Option<CloudLayer>> {
     let Some(Recipe::Clouds { mask, tile }) = recipe(s) else {
         return Ok(None);
     };
-    let decode = |k: usize| -> Result<(String, h1_assets::bitmaps::Rgba8Image)> {
-        let tag = h1.tag(s.maps[k].bitmap)?;
-        let b = h1_map::bitmap::Bitmap::read(h1, tag)
-            .map_err(|e| Error::Sky(format!("{}: {}: {e}", s.name, tag.name)))?;
-        let img = b
-            .decode(h1, 0, 0)
-            .map_err(|e| Error::Sky(format!("{}: {}: {e}", s.name, tag.name)))?;
-        Ok((tag.name.clone(), img))
-    };
-    let (mask_name, m) = decode(mask)?;
-    let (tile_name, t) = decode(tile)?;
+    let picture = h1.tag(s.maps[mask].bitmap)?;
+    let unread = |e: &dyn std::fmt::Display| Error::Sky(format!("{}: {}: {e}", s.name, picture.name));
+    let m = h1_map::bitmap::Bitmap::read(h1, picture)
+        .map_err(|e| unread(&e))?
+        .decode(h1, 0, 0)
+        .map_err(|e| unread(&e))?;
     Ok(Some(CloudLayer {
         shader: s.name.clone(),
-        mask: mask_name,
-        tile: tile_name,
+        mask: picture.name.clone(),
+        tile: h1.tag(s.maps[tile].bitmap)?.name.clone(),
         tile_scale: s.maps[tile].scale,
         scroll: s.maps[tile].scroll,
         coverage: disc_coverage(m.width, m.height, &m.rgba),
-        colour: mean_colour(&t.rgba),
     }))
 }
 
@@ -336,71 +227,58 @@ pub fn read(h1: &H1Map) -> Result<Inputs> {
     Ok(out)
 }
 
-/// The level's `sky-clouds` document, or `None` when its sky has no cloud
-/// layer.
-/// Each Halo 1 level's cloud coverage, judged once by the level's look
-/// (**Design**: the owner's call, 2026-12-06; Blood Gulch is a clear
-/// desert day at 5%). `None`: an interior, space or underground level
-/// draws no volumetric clouds even when its sky paints some. A level not
-/// listed takes the mask's coverage ([`disc_coverage`]).
-pub const VIBE_COVERAGE: &[(&str, Option<f32>)] = &[
+/// Whether each Halo 1 level's painted clouds take depth (**Design**, the
+/// owner's call, 2026-12-06): an interior, a space or an underground level
+/// keeps the ones its sky paints, if any, as they are.
+pub const DEPTH: &[(&str, bool)] = &[
     // Multiplayer, Xbox disc.
-    ("beavercreek", Some(0.10)),
-    ("bloodgulch", Some(0.05)),
-    ("boardingaction", None),
-    ("carousel", None),
-    ("chillout", None),
-    ("damnation", Some(0.35)),
-    ("hangemhigh", None),
-    ("longest", None),
-    ("prisoner", Some(0.55)),
-    ("putput", None),
-    ("ratrace", None),
-    ("sidewinder", Some(0.60)),
-    ("wizard", Some(0.15)),
+    ("beavercreek", true),
+    ("bloodgulch", true),
+    ("boardingaction", false),
+    ("carousel", false),
+    ("chillout", false),
+    ("damnation", true),
+    ("hangemhigh", false),
+    ("longest", false),
+    ("prisoner", true),
+    ("putput", false),
+    ("ratrace", false),
+    ("sidewinder", true),
+    ("wizard", true),
     // Multiplayer, Halo PC.
-    ("dangercanyon", Some(0.10)),
-    ("deathisland", Some(0.30)),
-    ("gephyrophobia", Some(0.25)),
-    ("icefields", Some(0.70)),
-    ("infinity", Some(0.20)),
-    ("timberland", Some(0.20)),
+    ("dangercanyon", true),
+    ("deathisland", true),
+    ("gephyrophobia", true),
+    ("icefields", true),
+    ("infinity", true),
+    ("timberland", true),
     // Campaign.
-    ("a10", None),
-    ("a30", Some(0.20)),
-    ("a50", Some(0.30)),
-    ("b30", Some(0.15)),
-    ("b40", Some(0.55)),
-    ("c10", Some(0.85)),
-    ("c20", None),
-    ("c40", Some(0.60)),
-    ("d20", None),
-    ("d40", None),
+    ("a10", false),
+    ("a30", true),
+    ("a50", true),
+    ("b30", true),
+    ("b40", true),
+    ("c10", true),
+    ("c20", false),
+    ("c40", true),
+    ("d20", false),
+    ("d40", false),
 ];
 
-/// [`VIBE_COVERAGE`]'s row for `stem`: `Some(None)` draws no clouds,
-/// `None` keeps the mask's coverage.
-pub fn vibe_coverage(stem: &str) -> Option<Option<f32>> {
-    VIBE_COVERAGE
-        .iter()
-        .find(|(s, _)| s.eq_ignore_ascii_case(stem))
-        .map(|(_, c)| *c)
+/// Whether the clouds the sky of level `stem` paints take depth
+/// ([`DEPTH`]); a level not in the table (a community map) does.
+pub fn has_depth(stem: &str) -> bool {
+    DEPTH.iter().find(|(s, _)| s.eq_ignore_ascii_case(stem)).is_none_or(|(_, depth)| *depth)
 }
 
 /// The `sky-clouds` document for the level `stem` of `h1`, or `None` when
-/// its sky has no cloud layer or its look has none ([`VIBE_COVERAGE`]).
+/// its sky paints no clouds or keeps them flat ([`DEPTH`]).
 pub fn document(h1: &H1Map, stem: &str) -> Result<Option<String>> {
-    let inputs = read(h1)?;
-    Ok(judged(clouds(&inputs), stem).map(|c| to_yaml(&c, &inputs)))
-}
-
-/// `c` with the level's judged coverage ([`VIBE_COVERAGE`]).
-pub fn judged(c: Option<SkyClouds>, stem: &str) -> Option<SkyClouds> {
-    match vibe_coverage(stem) {
-        Some(None) => None,
-        Some(Some(coverage)) => c.map(|c| SkyClouds { coverage, ..c }),
-        None => c,
+    if !has_depth(stem) {
+        return Ok(None);
     }
+    let inputs = read(h1)?;
+    Ok(clouds(&inputs).map(|c| to_yaml(&c, &inputs)))
 }
 
 #[cfg(test)]
@@ -424,7 +302,6 @@ mod tests {
                 tile_scale: [6.0, 6.0],
                 scroll: [slide(30.0, 0.0, 1.0), None],
                 coverage: 0.27,
-                colour: [0.774, 0.791, 0.823],
             }],
             bounds: Some([5.91, 131.9, -190.22, -45.06, -0.35, 26.23]),
             sun: Some(Sun {
@@ -442,7 +319,6 @@ mod tests {
     #[test]
     fn blood_gulchs_clouds_sit_over_the_canyon_and_drift_along_u() {
         let c = clouds(&bloodgulch()).expect("a cloud layer");
-        assert_eq!(c.coverage, 0.27);
         assert_eq!(c.altitude, 26.23 + CLEARANCE);
         // One tile of six every 30 s: half a turn / 180 a second, at the
         // base's height over the ground.
@@ -450,39 +326,30 @@ mod tests {
         let speed = std::f32::consts::PI / 180.0 * height;
         assert!((c.wind[0] + speed).abs() < 1e-3, "{:?}", c.wind);
         assert_eq!(c.wind[1], 0.0);
-        assert_eq!(c.stretch, 1.0);
         assert!((c.sun_azimuth_deg - 10.0).abs() < 1e-4);
         assert!((c.sun_elevation_deg - 40.0).abs() < 1e-4);
         assert_eq!(c.sun_tint[0], 1.0);
-        assert!((c.ambient[2] - 0.823 * AMBIENT_SHARE).abs() < 1e-6);
-        // The weather tile and the reach keep their look from under the layer.
-        let k = height / REFERENCE_ALTITUDE;
-        assert!((c.weather_size - 12000.0 * k).abs() < 1e-2);
         assert!(c.check().is_ok());
     }
 
-    /// The layer is Halo 1's sheet: all deck, a slab a fifth of the base's
-    /// height deep, soft patches at the picture's mottling (a shape tile as
-    /// wide as the height, the detail a sixth of it), half see-through at
-    /// its fullest with a soft shell and few strands, lit by the sun and
-    /// the sky alone with no grade, the sun's strength from the tile's own
-    /// brightness.
+    /// The layer is the shipped layers' body at its own height, with the
+    /// level's wind and sun: it holds no cover and no colour of its own,
+    /// which the painting gives.
     #[test]
-    fn the_layer_is_halo_1s_soft_thin_veil() {
+    fn the_layer_is_the_body_of_the_painted_clouds() {
         let c = clouds(&bloodgulch()).expect("a cloud layer");
-        let height = 26.23 + CLEARANCE + 0.35;
-        assert_eq!(c.deck, 1.0);
-        assert!((c.thickness - SHEET_DEPTH * height).abs() < 1e-3 && c.thickness <= 0.25 * height);
-        assert!((c.shape_size - SHEET_TILE * height).abs() < 1e-3);
-        assert!((c.detail_size - c.shape_size / 6.0).abs() < 1e-3);
-        assert_eq!((c.opacity, c.softness, c.paint, c.contrast, c.paint_shape), (0.5, 0.9, 0.0, 1.0, 0.0));
-        assert!(c.detail <= 0.3 && c.style == 0.0 && c.edge <= 0.2, "no strands");
-        assert!(c.multi <= 0.6 && c.silver >= 0.5 && c.bounce >= 0.6 && c.powder == 0.0);
-        // The tile's luma 0.79 under a tint of luma 0.98: about 0.69.
-        assert!((0.6..=0.9).contains(&c.sun_strength), "{}", c.sun_strength);
-        assert_eq!(sheet_sun(0.0, [1.0; 3]), 0.2, "held from below");
-        assert_eq!(sheet_sun(0.95, [0.1; 3]), 1.2, "and from above");
-        assert!(sheet_sun(0.9, [1.0; 3]) > sheet_sun(0.6, [1.0; 3]));
+        let body = SkyClouds::sheet(26.23 + CLEARANCE + 0.35);
+        let own = SkyClouds {
+            altitude: c.altitude,
+            wind: c.wind,
+            sun_azimuth_deg: c.sun_azimuth_deg,
+            sun_elevation_deg: c.sun_elevation_deg,
+            sun_tint: c.sun_tint,
+            ..body
+        };
+        assert_eq!(c, own);
+        assert_eq!((c.coverage, c.deck, c.opacity, c.paint), (1.0, 1.0, 0.0, 0.0));
+        assert!((c.density * c.thickness - 56.0).abs() < 1e-3, "as solid at any height");
     }
 
     #[test]
@@ -495,17 +362,16 @@ mod tests {
     }
 
     #[test]
-    fn the_layer_covering_most_of_the_sky_is_the_one_drawn() {
+    fn the_layer_covering_most_of_the_sky_gives_the_grain() {
         let mut i = bloodgulch();
         let mut thin = i.layers[0].clone();
         thin.coverage = 0.1;
         thin.tile_scale = [2.0, 8.0];
         i.layers.insert(0, thin);
-        let c = clouds(&i).unwrap();
-        assert_eq!((c.coverage, c.stretch), (0.27, 1.0));
+        let even = SkyClouds::sheet(1.0).stretch;
+        assert_eq!(clouds(&i).unwrap().stretch, even);
         i.layers[1].coverage = 0.01;
-        let c = clouds(&i).unwrap();
-        assert_eq!((c.coverage, c.stretch), (0.1, 4.0));
+        assert_eq!(clouds(&i).unwrap().stretch, 4.0);
     }
 
     #[test]
@@ -523,13 +389,6 @@ mod tests {
         assert_eq!(disc_coverage(4, 4, &rgba), 1.0);
         rgba[(1 * 4 + 1) * 4 + 3] = 0;
         assert!((disc_coverage(4, 4, &rgba) - 11.0 / 12.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn the_colour_is_weighted_by_alpha() {
-        let rgba = [255, 0, 0, 255, 0, 0, 255, 0];
-        assert_eq!(mean_colour(&rgba), [1.0, 0.0, 0.0]);
-        assert_eq!(mean_colour(&[9, 9, 9, 0]), [1.0; 3], "no alpha: white");
     }
 
     #[test]
@@ -551,16 +410,11 @@ mod tests {
         assert_eq!(SkyClouds::parse(&text).unwrap(), c);
     }
 
-    /// Blood Gulch is judged a clear day at 5%; an interior draws none; a
-    /// level not judged keeps the mask's coverage.
+    /// Blood Gulch's clouds take depth and an interior's do not; a level
+    /// not in the table's do.
     #[test]
-    fn a_levels_coverage_is_judged_by_its_look() {
-        let c = SkyClouds { coverage: 0.27, ..SkyClouds::default() };
-        assert_eq!(judged(Some(c), "bloodgulch").unwrap().coverage, 0.05);
-        assert_eq!(judged(Some(c), "BloodGulch").unwrap().coverage, 0.05);
-        assert_eq!(judged(Some(c), "chillout"), None);
-        assert_eq!(judged(Some(c), "some_ce_map").unwrap().coverage, 0.27);
-        assert_eq!(judged(None, "bloodgulch"), None, "no sky layer, no clouds");
-        assert!(VIBE_COVERAGE.iter().all(|(_, c)| c.is_none_or(|c| (0.0..=1.0).contains(&c))));
+    fn an_interiors_painted_clouds_stay_flat() {
+        assert!(has_depth("bloodgulch") && has_depth("BloodGulch") && has_depth("some_ce_map"));
+        assert!(!has_depth("chillout") && !has_depth("a10"));
     }
 }

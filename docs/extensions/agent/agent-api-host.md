@@ -439,7 +439,7 @@ The recorder and `host.memory.gpu` report `native.display_target_bytes`
 for the latest display targets of each live renderer, summed across
 renderers. The `native.display_scene_bytes` and `native.display_game_bytes`
 subsets match the scene and game rows of
-[`render.stats`](agent-api-render.md#renderstats). Private captures, old
+[`render.stats`](agent-api-render.md#renderstats). Private draws, old
 views retained by bindings and driver memory fall outside this total.
 
 `native.display_submits_pending` and `native.private_submits_pending` count
@@ -817,6 +817,10 @@ that opens a screen makes it (`game_core::ui_open`; it needs the
 screen beneath it), and `INVALID_PARAMS` for a name with no class built. It
 answers `{screen, loader, queued}`; read `ui.stack` or `game.preview
 {what: "ui"}` for what opened. Use `ui.reload` first for an edited doc.
+
+`ui.open` takes three of the game's own screens too, by their numbers:
+`game:19` (Settings), `game:193` (Player profiles) and `game:60` (Game
+variants). The others are set up by the press that opens them.
 
 `hud.inputs.set {inputs: {<name or byte>: number|null}, clear?}` holds HUD
 inputs for the HUD's draw only (`render_bridge::hud_held`, read where the

@@ -10,6 +10,7 @@ use std::path::Path;
 use ::workspace::importer::{Options, PngImporter};
 use serde_json::Value;
 
+use super::App;
 use super::assets::CopyRefusal;
 use super::sound_import::import_with;
 
@@ -26,4 +27,12 @@ pub fn import_bitmap(
         class: None,
     };
     import_with(&PngImporter, data_root, file, package, &options)
+}
+
+impl App {
+    /// [`import_bitmap`] of a file that a person or an agent brings in: it
+    /// leaves a save point before it.
+    pub(crate) fn bring_bitmap(&mut self, file: &Path, package: &str, tag: &str) -> Result<Value, CopyRefusal> {
+        self.past_brings(file, |app| import_bitmap(&app.data_root(), file, package, tag))
+    }
 }

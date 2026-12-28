@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
-use scenario_edit::geometry::{BspLighting, Camera, Ortho};
+use scenario_edit::geometry::{BspLighting, Camera, Occluders, Ortho};
 use scenario_edit::layers::{LayerId, Preset};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::Viewport;
@@ -20,6 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::object_light::{Brightness, checked_brightness};
 use crate::app::object_lights::Light as ObjectLight;
 use crate::viewport::StageAction;
 
@@ -68,7 +69,7 @@ fn camera_json(c: &Camera) -> Value {
 /// receipt: a card's captures are stale when it differs
 /// (docs/apps/studio/visual-bible.md, "Rules and limits"). Bump it with any
 /// change to what the viewport draws for a fixed camera.
-pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+go3");
+pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+go4");
 
 /// A scale bar's length in world units: `scale_bar` as a number, or for
 /// `true` the largest 1, 2 or 5 times a power of ten that is at most a
@@ -333,8 +334,11 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     let size = size_param(p, [960, 540])?;
     let mut cam = *app.session.camera();
     cam.ortho = None;
-    if let Some(c) = p.get("camera") {
-        apply_camera(&mut cam, &P(c))?;
+    if let Some(c) = p.get("camera").map(P) {
+        apply_camera(&mut cam, &c)?;
+        if c.bool("clear")? {
+            cam = cam.clear_eye(&Occluders::new(app.session.world().0));
+        }
     }
     let projection = p.opt_str("projection")?.unwrap_or("perspective");
     let ortho = match projection {
@@ -697,19 +701,35 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
 }
 
 /// `view.object_light`: the light the pictures of an object are in
-/// (`app::object_lights`), and every one they can be in. `name` picks one;
-/// null is the level's own first.
+/// (`app::object_lights`) and their brightness. Null restores the backdrop's
+/// default light or Auto brightness.
 pub fn object_light(app: &mut App, p: &P) -> Reply {
     let _ = m::VIEW_OBJECT_LIGHT;
+    let brightness = preview_brightness(p)?;
     app.follow_object_lights();
     if p.0.get("name").is_some() {
         app.pick_object_light(p.opt_str("name")?).map_err(|why| err(code::INVALID_PARAMS, why))?;
     }
+    if let Some(brightness) = brightness {
+        app.preview_light.brightness = brightness;
+    }
     Ok(json!({
         "light": app.object_light().name,
+        "brightness": app.preview_light.brightness.json(),
+        "brightness_used": app.lit().then(|| app.preview_light.brightness.resolve(app.preview_auto_brightness)),
         "lights": app.object_light_choices().iter().map(ObjectLight::json).collect::<Vec<_>>(),
         "waiting": app.object_lights_wait(),
     }))
+}
+
+pub(super) fn preview_brightness(p: &P<'_>) -> Result<Option<Brightness>, agent_proto::RpcError> {
+    p.0.get("brightness").map(|value| {
+        if value.is_null() || value.as_str().is_some_and(|s| s.eq_ignore_ascii_case("auto")) {
+            return Ok(Brightness::Auto);
+        }
+        let value = value.as_f64().ok_or_else(|| err(code::INVALID_PARAMS, "brightness must be auto or a percentage"))?;
+        checked_brightness(value as f32).map(Brightness::Manual).map_err(|why| err(code::INVALID_PARAMS, why))
+    }).transpose()
 }
 
 /// `view.object_time`: the clock of what moves by itself in the pictures of
@@ -733,7 +753,7 @@ pub fn object_time(app: &mut App, p: &P) -> Reply {
 /// `view.pick`: what a plain left click at `uv` (0..1 over the viewport's
 /// picture, x right, y down) would pick (docs/apps/studio/light-lens.md,
 /// "Sky, clouds and sun in the viewport"), in the order the viewport
-/// tests it: the time bar along the foot, the sun's or the moon's handle
+/// tests it: the sun's or the moon's handle
 /// (`app::sky_pick`, as `viewport::daylight` draws them), a live object, a
 /// placement, a trigger volume, a navigation pick or a collision surface
 /// (`viewport::pick_action`), a shown surface with nothing on it, else
@@ -768,20 +788,17 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
     let camera = *app.session.camera();
     let ray = camera.ray(uv[0], uv[1], aspect);
     let lit = crate::viewport::daylight::shown(&app.desk(), size);
-    let bar = lit && uv[1] > crate::viewport::daylight::foot(size[1]);
 
     // The handles take the click first, unless the map's script moves the sun.
     let lights = sky_pick::lights(app, timeline::host_clock::Instant::now());
-    let light = lights.filter(|l| !l.scripted && !bar && lit).and_then(|l| {
-        let h = sky_pick::handles(&camera, aspect, &l, crate::viewport::daylight::foot(size[1]));
+    let light = lights.filter(|l| !l.scripted && lit).and_then(|l| {
+        let h = sky_pick::handles(&camera, aspect, &l, 1.0);
         sky_pick::light_at(&h, uv, size)
     });
 
     let empty = std::collections::BTreeSet::new();
     let mut out = json!({});
-    let kind = if bar {
-        "bar"
-    } else if let Some(light) = light {
+    let kind = if let Some(light) = light {
         match light {
             Light::Sun => "sun",
             Light::Moon => "moon",
@@ -825,7 +842,6 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
 
     if select {
         match kind {
-            "bar" => {}
             "sun" | "moon" => app.pairing.environment.picked = Some(crate::app::environment::SkyPick::Sun),
             "sky" | "clouds" => {
                 app.dispatch(Action::Select(None));

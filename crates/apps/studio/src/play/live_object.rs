@@ -41,7 +41,7 @@ pub(crate) struct LiveObject {
 /// None without a paired game on this map.
 pub(crate) fn selected(app: &App) -> Option<LiveObject> {
     let sample = app.pairing.shown.as_ref()?;
-    let id = match select::selected_object(app) {
+    let id = match select::selected_object(app).or_else(|| crate::api::tour_state::selected_object(app)) {
         Some(id) => id,
         None => match app.session.selection().as_slice() {
             [entry] => select::object_of(app, *entry)?,

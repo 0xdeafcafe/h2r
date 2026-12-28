@@ -1,0 +1,38 @@
+parts:
+  fact:
+    words: "Fact"
+    does: "one label and its value, on a line as wide as the right column"
+    pieces:
+      label:
+        component: text.emphasis
+        text: "Label"
+        at: [0, 0]
+        size: [126, 20]
+      value:
+        component: text.fact
+        text: "Value"
+        at: [130, 0]
+        size: [90, 20]
+  note:
+    words: "Note"
+    does: "a heading and three lines under it, as wide as the right column"
+    pieces:
+      heading:
+        component: text.heading
+        text: "Heading"
+        at: [0, 0]
+        size: [220, 26]
+      words:
+        component: text.label
+        text: "What there is to know, in three lines or fewer."
+        at: [0, -26]
+        size: [220, 60]
+  caption:
+    words: "Caption"
+    does: "one line of text, also available on a settings dialog"
+    pieces:
+      words:
+        component: text.label
+        text: "Caption"
+        at: [0, 0]
+        size: [248, 24]

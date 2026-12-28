@@ -44,6 +44,7 @@ fn text(id: &str, rect: [i16; 4], s: &str) -> Widget {
         kind: Kind::Text {
             text: s.into(),
             font: 1,
+            caption_scale: None,
             justify: Justify::Left,
             colour: [255, 255, 255],
         },
@@ -90,7 +91,7 @@ fn an_invented_layout_is_named_by_code() {
         })
     };
     assert!(has("ui.layout.unsafe", "stray"), "{found:?}");
-    assert!(has("ui.layout.fit", "cramped"), "{found:?}");
+    assert!(has("ui.words.cut_off", "cramped"), "{found:?}");
     assert!(has("ui.layout.text_overlap", "twin.a"), "{found:?}");
     for (f, extra) in &found {
         assert_eq!(f.area, "ui");

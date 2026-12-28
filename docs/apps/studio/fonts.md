@@ -1,7 +1,7 @@
 # Fonts
 
 Status: Built. Not yet seen in a running window or on a disc's fonts; the tests use invented fonts.
-Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`, `search_units`, `count_changes`), `crates/apps/studio/src/ui/screens/fonts/` (`mod.rs`, `list.rs`, `sheet.rs`, `glyph.rs`, `line.rs`, `side.rs`), `crates/apps/studio/src/app/pending_edits.rs` (`Scope::Font`, `PendingEdit::Font`), `crates/apps/studio/src/api/fonts.rs`, `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/ui/screens/fonts/tests.rs`, `crates/apps/studio/src/headless/font_screen_shots.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
+Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`, `search_units`, `count_changes`), `crates/apps/studio/src/ui/screens/fonts/` (`mod.rs`, `list.rs`, `sheet.rs`, `glyph.rs`, `line.rs`, `side.rs`), `crates/apps/studio/src/app/pending_edits.rs` (`Scope::Font`, `PendingEdit::Font`), `crates/apps/studio/src/api/fonts.rs`, `crates/apps/studio/src/app/browser/fonts.rs` (the browser), `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/ui/screens/fonts/tests.rs`, `crates/apps/studio/src/headless/font_screen_shots.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
 Switch: none.
 
 Halo 2 (Xbox) fonts are not tags. They are packed files under `maps/fonts`
@@ -61,10 +61,10 @@ line in `font_table.txt`, or the one of the same name when the source changes.
 |---|---|
 | **Fonts**, on the left | Each font by its file name, the engine font ids that use it, and a line drawn in it. A font with few letters shows its own first characters. A press opens one; Up and Down go to the one beside |
 | **Sheet** | Every character, or those a search finds, at 1 to 8 points a pixel (the wheel with Cmd, a pinch, `+` and `-`). A press picks one; a double press or Return shows it large |
-| **Glyph** | The picked character, large, with a brush, a rubber and the lines it is placed by |
+| **Glyph** | Paint the picked character beside a narrow sheet of the same font. Search and selection carry between the sheets. Each keeps its own zoom. The narrow sheet folds away when space runs out and can also be closed from its title |
 | **On screen** | Your line in the middle of a 640 by 480 screen, fitted or at its own size |
-| **Your line**, under the page | A line typed by hand, drawn as the game lays it out at 1x, 2x or 3x, how many of the screen's 640 pixels it takes, and where the screen ends when it is longer |
-| **Properties**, on the right | The picked character's numbers and its kerning, each a number to drag or type, marked when it is not as the font was read, with a press on the mark putting it back. **The font** has the line's height, the counts and **Saves to** |
+| **Your line**, under the page | A line typed by hand, drawn as the game lays it out at 1×, 2× or 3×, how many of the screen's 640 pixels it takes, and where the screen ends when it is longer |
+| **Properties**, on the right | The picked character's numbers and its kerning, each a number to drag or type, marked when it is not as the font was read, with a press on the mark putting it back. The record index follows the character. **The font** has the name, line height, counts and **Saves to**. Its menu gives the individual metrics, source and game slots |
 | **Import**, on the right | A font file, which characters, their size and slant; **Import** draws them over the ones there, **Slant them** leans the ones the font has |
 
 ### Search
@@ -76,7 +76,9 @@ run (`A-Z`, `0-9`, `U+E000-U+E0FF`), read by `font_edit::search_units`.
 
 In **Glyph** each line is taken by its end, outside the picture, so that a
 press on the picture always paints. The number changes once, when the line is
-let go; Escape gives the drag up.
+let go. Escape gives the drag up. The guide names sit outside the pixels. The Top guide marks the saved glyph’s upper edge. The canvas names the character and shows its current zoom.
+The status bar counts columns and rows from 1 at the top left. It shows the
+pixel under the pointer or the one marked with the arrows and the brush width.
 
 | Line | Dragging it | Sets |
 |---|---|---|
@@ -86,7 +88,7 @@ let go; Escape gives the drag up.
 
 ### Kerning
 
-**Kerning** lists the pairs with the picked character in them; **Every other
+**Kerning** lists the pairs with the picked character in them and gives their count against the font’s capacity; **Every other
 pair** has the rest. **Then** takes the letter that comes after it, and **Add
 the pair** starts it one pixel closer. **Put all kerning back** restores the
 pairs the font was read with.
@@ -105,6 +107,7 @@ pairs the font was read with.
 | `F` `+` `-` | nearer and farther | fit, nearer, farther | the same |
 | `0` | | | its own size |
 | Escape | | back to the sheet | |
+| S | | show or hide the narrow sheet | |
 
 They are rows of the shortcut table (`Context::Fonts`).
 
@@ -135,6 +138,20 @@ them. **Saves to** clears when a different font opens. Studio compares the curre
 with the last successful save, including after undo and redo. The API's
 `edited` field compares the open font with its original source.
 
+## In the browser
+
+**Tag > Fonts** in the browser's Studio is the same page (`crates/apps/studio/src/app/browser/fonts.rs`). What differs:
+
+| Part | In the browser |
+|---|---|
+| The disc's fonts | read while the page shows and a level of the disc is open, one after the other: `font_table.txt`, then the font that is asked for or that the game calls first, then the rest. A press on one that is not here yet opens it once it is |
+| **Open a font file…** | the browser's picker. The file's name needs no ending: what it holds says that it is a font (`App::takes_font`) |
+| A folder of fonts | read with the game folder that has it (**File > Open from this device > Open game folder**) |
+| **Import** | takes a TTF or OTF from the picker or dropped on the page |
+| **Download the font**, Ctrl+S | gives the visitor the edited font under its own name. There is no **Saves to**: a package holds no fonts |
+| Another font over unsaved edits | is refused once, with why. The same press again drops them |
+| Unsaved edits | one row of the page's list, and **Save all** downloads the font |
+
 ## Italic
 
 Halo 1's HUD text draws in Halo 2's `conduit-13`
@@ -150,7 +167,7 @@ takes the same slant.
 | Method | Params | Answers |
 |---|---|---|
 | `font.list` | `disc?`, `path?` | origin, fonts with bytes and table lines, the open font |
-| `font.read` | `font?`, `disc?`, `path?`, `units?`, `text?`, `out?` | header, kerning, glyph rows (512 listed, `more`), a PNG of `text` or the first unit |
+| `font.read` | `font?`, `disc?`, `path?`, `units?`, `text?`, `out?`, `show?`, `scale?` | header, kerning, glyph rows (512 listed, `more`), a PNG of `text` or the first unit. With `"show":"glyph"` the first listed character opens in Glyph beside the sheet. Your line shows `text` at `scale` (1 to 3, default 3) |
 | `font.glyph.set` | `unit`, `pixels?` or `png?`, `advance?`, `x_offset?`, `y_offset?`, `kerning?` | the glyph's row, kerning count, `edited`, `rev` |
 | `font.import` | `ttf?`, `size?`, `range?`, `italic?` | units imported, units left out with why |
 | `font.save` | `out`, `font?` | path, bytes |

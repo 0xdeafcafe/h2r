@@ -237,6 +237,7 @@ fn an_open_is_fresh_and_a_follow_dedupes_and_the_layout_says_who_set_it() {
 
 #[test]
 fn the_layout_selects_the_same_level_tab_as_the_window() {
+    use crate::app::frame::Drawer;
     use crate::app::level_tab::LevelTab;
     let temp = GraphTemp::new("level-tabs");
     for name in ["alpha.map", "beta.map"] {
@@ -282,13 +283,13 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, request)), code::INVALID_PARAMS);
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({})), v);
     }
-    for drawer in ["console", "problems", "jobs", "patches", "review"] {
+    for drawer in Drawer::ALL.map(Drawer::id) {
         app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
         assert!(app.home_front(), "the drawer stays under Home");
     }
     // The conversions are on the Games page (imports.view), not in a drawer tab.
-    for gone in ["library", "map-tags", "generate", "imports"] {
+    for gone in ["library", "map-tags", "generate", "imports", "patches"] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"drawer": gone}))), code::INVALID_PARAMS, "{gone}");
     }
     call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": "", "level_tab": "cinematics"}));
@@ -378,7 +379,7 @@ fn the_layout_sets_the_tags_home_map_filter_and_view_by() {
         (v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()),
         (json!(["alpha", "beta"]), json!("shared_by"), json!("type")),
     );
-    assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true, search_tree: true });
+    assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true, objects: false, search_tree: true, ..Default::default() });
     assert_eq!(v["tags"]["results"], "tree");
     // One field alone leaves the others.
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"group_by": "folders"}}));

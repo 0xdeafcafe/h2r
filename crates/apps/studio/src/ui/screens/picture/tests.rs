@@ -830,6 +830,26 @@ fn beginning(dir: &Temp) -> (App, Headless) {
 }
 
 #[test]
+fn new_picture_starts_between_the_library_and_properties_with_only_brush_settings() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new-layout");
+    let (app, h) = beginning(&dir);
+    assert!(app.library_open());
+    let ([left, _, right, _], _) = h.scene.find("win:###screen-new-picture").unwrap();
+    let ([first, _, last, _], _) = h.scene.find("###new-picture-way-0").unwrap();
+    let ([properties, _, _, _], _) = h.scene.find("win:###pane-new-picture-about").unwrap();
+    assert!(left >= size::LEFT.1[0] && right <= properties);
+    assert!(((first + last) - (left + right)).abs() <= space::ICON);
+    assert_eq!(last - first, size::EMPTY_WIDTH);
+    for id in ["picture-size", "picture-flow", "picture-soft"] {
+        assert!(h.scene.find(&format!("tools-new-picture>##{id}")).is_ok(), "{id}");
+    }
+    for id in ["picture-piece", "picture-mix", "picture-mirror", "picture-repeat"] {
+        assert!(h.scene.find(&format!("tools-new-picture>##{id}")).is_err(), "{id}");
+    }
+}
+
+#[test]
 fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Temp::new("new");
@@ -1155,13 +1175,17 @@ fn a_new_picture_begins_from_the_game_s_size_or_from_a_file() {
     let d = app.pixels.doc.as_ref().unwrap();
     assert_eq!((d.width(), d.height()), (4, 4));
     assert_eq!(shown(&app, [0, 0]), [0; 4], "none of the disc's pixels go into a package");
-    // A file that is dropped on the page is the picture.
+    // A file dropped here stays a preview until Keep.
     app.open_tool_page(LinkPage::NewPicture);
     frames(&mut h, &mut app, 3);
     let file = dir.0.join("Red Rust.png");
     std::fs::write(&file, bitmap_edit::encode_png(2, 1, &PAINT.repeat(2)).unwrap()).unwrap();
     assert!(app.picture_drop(&file));
     frames(&mut h, &mut app, 4);
+    assert_eq!(app.new_asset.staged.as_ref().unwrap().file, "Red Rust.png");
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\floor"));
+    click(&mut h, &mut app, "pane-new-picture-about>##staged-keep");
+    assert!(app.new_asset.staged.is_none());
     assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\red_rust"));
     assert_eq!(shown(&app, [1, 0]), PAINT);
 }
@@ -1176,4 +1200,40 @@ fn one_that_is_to_be_made_opens_on_make_with_its_words() {
     frames(&mut h, &mut app, 3);
     assert!(h.scene.find("picture-make>make-four").is_ok());
     assert!(app.pixels.make_from.is_none(), "Make has taken the words");
+}
+
+#[test]
+fn comparing_without_a_pack_leaves_the_picture_and_its_layers_alone() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("compare-without-pack");
+    let (mut app, mut h) = opened(&dir);
+    app.upscale = crate::upscale::Upscale::at(dir.0.clone());
+    let layers = names(&app);
+    let original = in_map(&app, [0, 0]);
+    click(&mut h, &mut app, "tools-picture>###picture-view-4");
+    assert_eq!(app.upscale_showing(), Some((false, 1.0 / 3.0)));
+    let [base, twice, four] = app.upscale_samples(None).unwrap();
+    assert_eq!(base.unwrap().width, 4);
+    assert!(twice.is_none() && four.is_none());
+    assert!(h.scene.find("screen-picture>###upscale-compare").is_ok());
+    assert!(h.scene.find("pane-picture-upscale-queue").is_ok());
+    click(&mut h, &mut app, "tools-picture>###upscale-skip");
+    assert!(app.upscale.excluded(FLOOR));
+    assert!(crate::upscale::Upscale::at(dir.0.clone()).excluded(FLOOR));
+    click(&mut h, &mut app, "pane-picture-upscale-queue>###upscale-undo");
+    assert!(!app.upscale.excluded(FLOOR));
+    click(&mut h, &mut app, "tools-picture>###upscale-mode-0");
+    assert!(h.scene.find("tools-picture>###upscale-size").is_ok());
+    click(&mut h, &mut app, "tools-picture>###upscale-mode-1");
+    assert!(h.scene.find("tools-picture>###upscale-size").is_err());
+    assert!(h.scene.find(SHEET).is_err());
+    app.upscale_view(Some(true), 0.25);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.upscale_showing(), Some((true, 0.25)));
+    click(&mut h, &mut app, "tools-picture>##picture-upscale-views");
+    click(&mut h, &mut app, "###picture-view-0");
+    assert_eq!(app.upscale_showing(), None);
+    assert!(h.scene.find(SHEET).is_ok());
+    assert_eq!(names(&app), layers);
+    assert_eq!(in_map(&app, [0, 0]), original);
 }

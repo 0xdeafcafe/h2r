@@ -192,7 +192,7 @@ load drops what is queued:
 | `Section` same counts | decodes the section from the overlaid file as the load does (`native_render::load::load_sections`; a definition once per placement), calls `GpuWorld::replace_section` (a `queue.write_buffer` of the section's run of both vertex buffers; the buffers carry `COPY_DST`), and recomputes the draw and world bounds and `Ready::part_bounds` (**Code**, `native_world_glue::refresh_world`) |
 | `Section` with changed counts, or any refusal above | `native_map_work::reload_bsp_swap` (`native_world_glue::reload_for_edit`): the world reloads on its worker from the overlaid file; the world drawn keeps drawing until the new one is complete (`MapState::drawn`), and a reload that fails keeps it, with a log line saying the edit is not applied (`MapState::keep_serving`). The reload is asked for in the same step, so no frame finds the world gone with nothing in flight (**Code**) |
 | `Model { tag }` | decodes the `mode` from the overlaid file as the load does, uploads it into a staging set and moves it into `LitObjects` under the draw set's lock with its new coverage; a model that no longer loads natively leaves the native path and draws from guest memory; covers moved and grown sections alike. `GpuModels::replace_model` does the same for the editor's and Theater's models (**Code**, `native_objects_glue::refresh_models`) |
-| `Image { bitmap, image }` | re-decodes the image at each stage that samples it (`stage_images::decode_stages`), and `queue.write_texture`s every level of every material program texture made from it, each signed variant biased (`GpuWorld::rewrite_image`, `LitObjects::rewrite_image`); a changed size, level count or format is refused with a log line, all or nothing (**Code**) |
+| `Image { bitmap, image }` | re-decodes the image at each stage that samples it (`stage_images::decode_stages`), and `queue.write_texture`s every level of every material program texture made from it, each signed variant biased (`GpuWorld::rewrite_image`, `LitObjects::rewrite_image`). A change of size, level count or format refuses the in-place write as a whole. A size mismatch for a [pack image](design/upscale-render.md) in the world requests a BSP swap so the live edit takes precedence (**Code**) |
 
 ### Geometry
 
@@ -825,7 +825,7 @@ reads the new bytes and writes its own copy at the same boundary.
 | Edit | Live path | Shows | Fallback |
 |---|---|---|---|
 | Move vertices of a cluster, definition or `mode` section | `raw` + bounds `writes` | next frame | none needed |
-| Change a section's topology | append, `writes`, `evict` | a few frames | reload when the section is bucket-lit or a sky |
+| Change a section's topology | append, `writes`, `evict` | a few frames | reload when the section is a bucket-lit definition or a sky |
 | New material, section, cluster, tag | none, or `moves` for a material | | reload |
 | Instance placement, marker, any other field of the loaded BSP or its lightmap | `writes` | next frame; the native world after its rebuild | |
 | A field of another BSP | `raw` with a `{bsp}` owner | at the switch | |

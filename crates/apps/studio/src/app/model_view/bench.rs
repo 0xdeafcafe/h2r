@@ -56,7 +56,8 @@ impl ViewState {
     pub fn show_hands(&mut self, hands: bool) {
         if std::mem::replace(&mut self.hands, hands) != hands {
             // What was looked at is a part of the other.
-            (self.orbit.on, self.far) = (None, None);
+            self.orbit.go_to(None);
+            self.far = None;
         }
     }
 

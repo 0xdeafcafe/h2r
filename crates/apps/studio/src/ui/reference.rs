@@ -10,6 +10,7 @@
 //! under `<data>/reference/<disc digest>/<id>/captures/`, drawn from there
 //! and copied nowhere.
 
+use crate::ui::kit::words;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,26 +20,28 @@ use reference_kit::card::{Evidence, State};
 use reference_kit::encyclopedia::{self, Encyclopedia};
 
 use super::map_list::MapListUi;
-use super::{controls, states};
+use super::states;
 use crate::api::reference::page::{Page, page};
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::reference::{self as bible, Entry, FACTIONS, Notes};
 use crate::app::review::{Kind as ReviewKind, Target};
 use crate::theme::{self, Fonts, icon};
-use crate::ui::kit::tips;
+use crate::ui::kit::layout::{Area, column};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar::action_group_spaced, feedback::badge, tips};
 use crate::viewport::Gpu;
 
 mod article;
+mod reader;
+
+pub(super) use reader::Reader;
 
 pub use article::ArticleUi;
 use article::capital;
 
 /// How old a card page's read may be before the page reads again.
 const FRESH: Duration = Duration::from_secs(2);
-
-/// The tallest an evidence picture is drawn, points.
-const PICTURE_HEIGHT: f32 = 220.0;
 
 /// The glyph and colour of a state's mark: the dot of a card's row.
 pub fn state_mark(s: State) -> (&'static str, [f32; 4]) {
@@ -185,9 +188,13 @@ pub fn ready(app: &mut App) -> bool {
 /// Library's search text. A click on a card opens its page on the
 /// Repository (`repo`); in the drawer a double click or Enter does.
 pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: &str, repo: bool) {
-    let avail = ui.content_region_avail()[0];
     let focus = std::mem::take(&mut app.frame.library.focus);
-    theme::search_focus(ui, &format!("##library-bible-text-{id}"), "Search cards and articles", text, avail, focus);
+    column(ui, |head| {
+        head.put(|width| {
+            crate::ui::kit::field::Search::new(&format!("##library-bible-text-{id}"), "Search cards and articles", width)
+                .input(ui, text, &mut false, focus, dear_imgui_rs::InputTextFlags::empty());
+        });
+    });
     let entries = app.reference.entries().to_vec();
     let notes = app.reference.notes().clone();
     let broken = app.reference.unreadable() + app.reference.articles().unreadable.len();
@@ -212,15 +219,15 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     let mut toggle = None;
     let mut picked: Option<String> = None;
     let mut open = None;
-    theme::panel_list_above(ui, &format!("##library-bible-{id}"), footer, theme::row_h(), || {
+    crate::ui::kit::pane::window::list_above(ui, &format!("##library-bible-{id}"), footer, crate::ui::kit::tokens::density::row_h(), || {
         for line in &rows {
             match line {
                 Line::Group { key, label, count, open: is_open, depth } => {
                     let count = count.to_string();
-                    let hit = theme::tree_row(
+                    let hit = crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-{key}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: *depth,
                             open: Some(*is_open),
                             selected: false,
@@ -238,10 +245,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                     let (glyph, colour) = state_mark(e.state);
                     let selected = st.selected.as_deref() == Some(e.id.as_str());
                     let trailing = if app.reference.plan.contains(&e.id) { "In plan" } else { bible::state_name(e.state) };
-                    let hit = theme::tree_row(
+                    let hit = crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-card-{}", e.id),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 1,
                             open: None,
                             selected,
@@ -260,10 +267,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                 }
                 Line::Article { slug, title, summary } => {
                     let selected = st.selected.as_deref().and_then(|s| s.strip_prefix("article:")) == Some(slug.as_str());
-                    let hit = theme::tree_row(
+                    let hit = crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-article-{slug}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 3,
                             open: None,
                             selected,
@@ -282,10 +289,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                 }
                 Line::Source { title, detail, url } => {
                     let title = plain_title(title);
-                    theme::tree_row(
+                    crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-source-{title}-{url}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 1,
                             open: None,
                             selected: false,
@@ -296,14 +303,14 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                         },
                     );
                     if ui.is_item_hovered() && !url.is_empty() {
-                        tips::says(ui, theme::fit(ui, url, 520.0));
+                        tips::says(ui, crate::ui::kit::words::fit(ui, url, 520.0));
                     }
                 }
                 Line::Retro(note) => {
-                    theme::tree_row(
+                    crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-retro-{note}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 1,
                             open: None,
                             selected: false,
@@ -336,7 +343,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     }
     // The bench beside the list asks for a card while none is open.
     if broken > 0 {
-        ui.text_colored(theme::WARN, format!("{broken} files do not read"));
+        words::warning(ui, format!("{broken} files do not read"));
     }
 }
 
@@ -361,14 +368,6 @@ struct Read {
 pub struct CardUi {
     read: Option<Read>,
     pictures: MapListUi,
-}
-
-/// A tooltip of one line, at most 90 characters, no full stop.
-fn tip(ui: &Ui, text: &str) {
-    debug_assert!(text.chars().count() <= 90 && !text.ends_with('.'), "{text}");
-    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        tips::says(ui, text);
-    }
 }
 
 /// The words after a card's name: faction, kind and the tips it is for.
@@ -425,47 +424,68 @@ impl CardUi {
                 return;
             }
         };
-        let card = &p.card;
-        let name = if card.title.is_empty() { card.id.as_str() } else { card.title.as_str() };
-        theme::title(ui, fonts, name);
-        let entry = Entry::of("", card);
-        theme::caption(ui, fonts, &subtitle(&entry), None);
-        let (_, colour) = state_mark(card.state);
-        theme::badge(ui, colour, bible::state_name(card.state));
-        if p.stale {
-            ui.same_line();
-            theme::badge(ui, theme::WARN, "Captured on another disc");
-        }
-        ui.spacing();
-        if let Some(verb) = actions(ui, app, p, &read.pics) {
-            match verb {
-                Verb::Plan => {
-                    if !app.reference.plan.remove(id) {
-                        app.reference.plan.insert(id.to_owned());
-                    }
-                }
-                Verb::Asset => {
-                    if !app.reference.asset.remove(id) {
-                        app.reference.asset.insert(id.to_owned());
-                    }
-                }
-                Verb::Capture => {
-                    app.reference.capture_ask = Some(id.to_owned());
-                    app.reference.captured = Some("Capturing".to_owned());
-                }
-                Verb::Review => review(app, p),
-            }
-        }
-        if let Some(line) = &app.reference.captured {
-            ui.text_disabled(line);
-        }
+        column(ui, |document| {
+            document.gap(space::icon());
+            document.put(|_| card_head(ui, fonts, p));
+            document.space(space::edge());
+            document.put(|_| card_tools(ui, app, p));
+            document.put(|width| evidence(ui, gpu, &mut self.pictures, p, &read.pics, id, width));
+            document.put(|_| rules(ui, p));
+        });
+    }
+
+    fn details(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, id: &str) {
+        self.load(app, gpu, id);
         let Some(read) = &self.read else { return };
         let Ok(p) = &read.page else { return };
-        evidence(ui, gpu, &mut self.pictures, p, &read.pics, id);
-        measured(ui, p);
-        rules(ui, p);
-        sources(ui, p);
-        applications(ui, app, p);
+        column(ui, |details| {
+            details.gap(space::icon());
+            details.put(|_| measured(ui, p));
+            details.put(|_| sources(ui, p));
+            details.put(|_| applications(ui, app, p));
+        });
+    }
+}
+
+fn card_head(ui: &Ui, fonts: &Fonts, page: &Page) {
+    let card = &page.card;
+    let name = if card.title.is_empty() { &card.id } else { &card.title };
+    let entry = Entry::of("", card);
+    words::title(ui, fonts, name);
+    words::caption(ui, fonts, &subtitle(&entry), None);
+    let (_, colour) = state_mark(card.state);
+    action_group_spaced(ui, space::icon(), |row| {
+        let state = bible::state_name(card.state);
+        row.item(badge::width(ui, state), |ui| badge::badge(ui, colour, state));
+        if page.stale {
+            let stale = "Captured on another disc";
+            row.item(badge::width(ui, stale), |ui| badge::badge(ui, theme::WARN, stale));
+        }
+    });
+}
+
+fn card_tools(ui: &Ui, app: &mut App, page: &Page) {
+    let id = &page.card.id;
+    match actions(ui, app, page) {
+        Some(Verb::Plan) => {
+            if !app.reference.plan.remove(id) {
+                app.reference.plan.insert(id.clone());
+            }
+        }
+        Some(Verb::Asset) => {
+            if !app.reference.asset.remove(id) {
+                app.reference.asset.insert(id.clone());
+            }
+        }
+        Some(Verb::Capture) => {
+            app.reference.capture_ask = Some(id.clone());
+            app.reference.captured = Some("Capturing".to_owned());
+        }
+        Some(Verb::Review) => review(app, page),
+        None => {}
+    }
+    if let Some(line) = &app.reference.captured {
+        words::muted(ui, line);
     }
 }
 
@@ -478,7 +498,7 @@ enum Verb {
 }
 
 /// The four verbs of a card, in a row that wraps. The one pressed.
-fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Picture>>>) -> Option<Verb> {
+fn actions(ui: &Ui, app: &App, p: &Page) -> Option<Verb> {
     let card = &p.card;
     let id = card.id.as_str();
     let usable = !matches!(card.state, State::Retired | State::Stale);
@@ -490,22 +510,22 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
         .iter()
         .any(|i| i.target == Some(Target::Card(id.to_owned())) && !i.state.closed());
     let no_source = app.source().is_none();
-    let plan_label = if in_plan { "Left out of plan" } else { "Use in plan" };
-    let asset_label = if for_asset { "Left out of asset" } else { "Use for asset" };
+    let plan_label = if in_plan { "Remove from plan" } else { "Use in plan" };
+    let asset_label = if for_asset { "Remove from asset" } else { "Use for asset" };
     let rows: [(Verb, &str, &str, Option<&str>, &str); 4] = [
         (
             Verb::Plan,
             plan_label,
             "card-plan",
             (!usable).then_some("A retired or stale card is not used"),
-            "Add the card to the block-out plan's references",
+            if in_plan { "Remove the card from the plan's references" } else { "Add the card to the plan's references" },
         ),
         (
             Verb::Asset,
             asset_label,
             "card-asset",
             (!usable).then_some("A retired or stale card is not used"),
-            "Steer the next generated asset with this card",
+            if for_asset { "Stop using this card for the next asset" } else { "Steer the next generated asset with this card" },
         ),
         (
             Verb::Capture,
@@ -528,30 +548,17 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
             "Leave the card for the owner's verdict",
         ),
     ];
-    let style = ui.clone_style();
-    let pad = 2.0 * style.frame_padding()[0];
-    let gap = style.item_spacing()[0];
     let mut hit = None;
-    let mut used = 0.0;
-    let room = ui.content_region_avail()[0];
-    for (i, (verb, label, id, off, why)) in rows.into_iter().enumerate() {
-        let w = ui.calc_text_size(label)[0] + pad;
-        if i > 0 {
-            if used + gap + w <= room {
-                ui.same_line();
-                used += gap;
-            } else {
-                used = 0.0;
+    action_group_spaced(ui, space::icon(), |row| {
+        for (verb, label, id, off, why) in rows {
+            if row.action_off(label, id, off) {
+                hit = Some(verb);
+            }
+            if off.is_none() {
+                tips::says(ui, why);
             }
         }
-        used += w;
-        if controls::action_off(ui, label, id, off) { // tip: given below, where it is not off
-            hit = Some(verb);
-        }
-        if off.is_none() {
-            tip(ui, why);
-        }
-    }
+    });
     hit
 }
 
@@ -575,32 +582,36 @@ fn review(app: &mut App, p: &Page) {
 }
 
 /// **Evidence**: the card's local captures, shown only here.
-fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics: &HashMap<String, Option<Arc<Picture>>>, id: &str) {
-    if !theme::fold_count(ui, "Evidence##card-evidence", p.captures.len(), true) {
+fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics: &HashMap<String, Option<Arc<Picture>>>, id: &str, width: f32) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Evidence##card-evidence", p.captures.len(), true) {
         return;
     }
-    ui.text_disabled("Local captures stay on this machine");
+    words::muted(ui, "Local captures stay on this machine");
     for e in &p.card.evidence {
         if let Evidence::Local { map, bsp, tags } = e {
-            theme::kv(ui, "Seen in", &format!("{map}, BSP {bsp}"));
+            crate::ui::kit::row::facts::kv(ui, "Seen in", &format!("{map}, BSP {bsp}"));
             if !tags.is_empty() {
-                theme::kv(ui, "Tags", &tags.join(", "));
+                crate::ui::kit::row::facts::kv(ui, "Tags", &tags.join(", "));
             }
         }
     }
     if p.captures.is_empty() {
-        ui.text_disabled("The card lists no captures");
+        words::muted(ui, "The card lists no captures");
         return;
     }
     for c in &p.captures {
         let Some(Some(pic)) = pics.get(&c.id) else {
-            theme::kv(ui, &c.id, if c.png.is_some() { "does not read" } else { "not captured on this disc" });
+            crate::ui::kit::row::facts::kv(ui, &c.id, if c.png.is_some() { "does not read" } else { "not captured on this disc" });
             continue;
         };
-        theme::caption_label(ui, &c.id);
+        crate::ui::kit::words::caption_label(ui, &c.id);
         if let Some(tex) = pictures.picture(gpu, &format!("reference/{id}/{}", c.id), pic) {
-            let scale = (ui.content_region_avail()[0].max(1.0) / pic.width as f32).min(PICTURE_HEIGHT / pic.height as f32).min(1.0);
-            controls::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+            let pixels = [pic.width.max(1) as f32, pic.height.max(1) as f32];
+            let height = size::DIALOG_WIDTH;
+            let scale = (width / pixels[0]).min(height / pixels[1]).min(1.0);
+            let room = [(pixels[0] * scale).min(width), (pixels[1] * scale).min(height)];
+            Area::here(ui, room).draw(ui, |area| crate::ui::kit::tile::media_image(ui, tex, area.size()));
+
         }
     }
 }
@@ -608,36 +619,36 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
 /// **Measured values**: each with its number, and whether it was measured,
 /// estimated (`~`) or authored.
 fn measured(ui: &Ui, p: &Page) {
-    if !theme::fold_count(ui, "Measured values##card-values", p.values.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Measured values##card-values", p.values.len(), true) {
         return;
     }
     if p.values.is_empty() {
-        ui.text_disabled("The card holds no values");
+        words::muted(ui, "The card holds no values");
         return;
     }
     for v in &p.values {
         let note = if v.absent { "not measured on this machine".to_owned() } else { v.source.to_owned() };
-        theme::kv(ui, &v.name, &format!("{}  ({note})", v.shown));
+        crate::ui::kit::row::facts::kv(ui, &v.name, &format!("{}  ({note})", v.shown));
     }
 }
 
 /// **Rules**: what to do (the card's rules with their numbers in), then
 /// what to avoid.
 fn rules(ui: &Ui, p: &Page) {
-    if !theme::fold_count(ui, "Rules##card-rules", p.resolved.rules.len() + p.card.avoid.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Rules##card-rules", p.resolved.rules.len() + p.card.avoid.len(), true) {
         return;
     }
     if !p.card.feels.is_empty() {
-        ui.text_disabled(&p.card.feels);
+        words::muted(ui, &p.card.feels);
     }
-    theme::caption_label(ui, "Do");
+    crate::ui::kit::words::caption_label(ui, "Do");
     for rule in &p.resolved.rules {
-        ui.bullet_text(rule);
+        words::wrapped(ui, format!("• {rule}"));
     }
     if !p.card.avoid.is_empty() {
-        theme::caption_label(ui, "Avoid");
+        crate::ui::kit::words::caption_label(ui, "Avoid");
         for a in &p.card.avoid {
-            ui.bullet_text(a);
+            words::wrapped(ui, format!("• {a}"));
         }
     }
 }
@@ -653,20 +664,20 @@ fn sources(ui: &Ui, p: &Page) {
             Evidence::Local { .. } => None,
         })
         .collect();
-    if !theme::fold_count(ui, "Sources##card-sources", published.len(), false) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Sources##card-sources", published.len(), false) {
         return;
     }
     if published.is_empty() {
-        ui.text_disabled("The card cites no published source");
+        words::muted(ui, "The card cites no published source");
     }
     for (title, author, url, section, observation) in published {
         let by = [author.as_str(), section.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
-        theme::kv(ui, title, &by);
+        crate::ui::kit::row::facts::kv(ui, title, &by);
         if ui.is_item_hovered() && !url.is_empty() {
-            tips::says(ui, theme::fit(ui, url, 520.0));
+            tips::says(ui, crate::ui::kit::words::fit(ui, url, 520.0));
         }
         if !observation.is_empty() {
-            ui.text_disabled(observation);
+            words::muted(ui, observation);
         }
     }
 }
@@ -675,16 +686,16 @@ fn sources(ui: &Ui, p: &Page) {
 fn applications(ui: &Ui, app: &mut App, p: &Page) {
     let card = &p.card;
     let count = usize::from(card.review.application.is_some());
-    if !theme::fold_count(ui, "Applications##card-applications", count, false) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Applications##card-applications", count, false) {
         return;
     }
     match &card.review.application {
         Some(a) => {
-            if theme::kv_link(ui, "card-application", "Application", a) {
-                app.reference_open(a);
+            if crate::ui::kit::row::facts::kv_link(ui, "card-application", "Application", a) {
+                reader::follow(app, "reference", a.to_owned());
             }
         }
-        None => ui.text_disabled("No application yet: it is tried before the owner approves"),
+        None => words::muted(ui, "No application yet: it is tried before the owner approves"),
     }
 }
 

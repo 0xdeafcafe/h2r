@@ -73,6 +73,7 @@ hand_aim:
   zoom_cutoff_scale: 0.4
   zoom_release_tau: 0.4
   walk_deadband_deg: 5.0
+  walk_by: head # or hand: forward is where the gun points
   fore_grip_in_m: 0.08
   fore_grip_out_m: 0.16
 
@@ -252,9 +253,10 @@ middle_finger:
 
 # The menu panel (panel: false puts the main menu back in the tracked eyes): a menu stands this far ahead of the head (distance_m), this
 # wide (width_m), drop_m below eye height; the laser comes from the right
-# controller, or the left with dominant_left, drawn ray_width_m thick with a
-# dot_m dot; the trigger clicks at trigger_press and lets go at
-# trigger_release. A panel (or a cutscene's screen) that stays outside
+# controller, or the left with dominant_left. The cursor steadies at rest
+# and follows a sweep at fast_dps directly. A partial squeeze holds the
+# last displayed point for press_hold_ms. The stick keeps focus until the
+# hand moves resume_deg. A panel (or a cutscene's screen) that stays outside
 # follow_view_deg of where the head faces for follow_delay_s glides back in
 # front over follow_glide_s. A cutscene plays on a screen cinema_distance_m
 # ahead at eye height, cinema_width_m wide.
@@ -265,7 +267,13 @@ menu:
   drop_m: 0.0
   dominant_left: false
   ray_width_m: 0.004
-  dot_m: 0.025
+  dot_m: 0.025  # disc for clients without the cursor header
+  cursor_deg: 0.8
+  smooth_ms: 40.0
+  fast_dps: 60.0
+  press_hold_ms: 90.0
+  resume_deg: 0.65
+  stick_threshold: 0.35
   trigger_press: 0.6
   trigger_release: 0.4
   follow_delay_s: 1.5
@@ -309,3 +317,28 @@ pacing:
   max_mbps: 0
   stale_frames: 3
   key_gap_ms: 100.0
+# The eye's height: a head at the recentre height is at the unit's own camera,
+# lift_m over it; it goes no more than below_m under that camera and above_m
+# over it, metres.
+eye_height:
+  below_m: 0.67
+  above_m: 0.5
+  lift_m: 0.0
+# Which Touch input does what (vr_tuning::controls): a, b, x, y, left_grip,
+# right_grip, left_trigger, right_trigger, left_stick, right_stick, or nothing.
+# vehicle and dual (a weapon in each hand) name only what they have elsewhere
+# than foot. Menu, and left grip with Menu, are the headset app's own.
+controls:
+  foot:
+    jump: a
+    reload: b
+    fire: right_grip
+    melee: right_trigger
+    zoom: right_stick
+    grenade: left_grip
+    switch_weapon: left_trigger
+    flashlight: x
+    switch_grenades: y
+    crouch: left_stick
+  vehicle: {}
+  dual: {}

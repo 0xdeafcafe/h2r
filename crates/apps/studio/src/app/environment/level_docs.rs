@@ -37,7 +37,7 @@ use water_edit::Waters;
 use super::super::environment_undo::MERGE;
 use super::super::package_doc;
 use super::{level_clouds, level_look, level_sky, level_water};
-use crate::app::{App, clouds, light_sets, sky_scene};
+use crate::app::{App, light_sets, sky_scene};
 use crate::viewport::worn::Worn;
 
 /// How long a document is left alone before it is drawn finely and the game
@@ -226,6 +226,8 @@ pub struct Own {
     /// The clouds the game has in the level itself, which are shown in place
     /// of those.
     pub(super) clouds_given: Option<SkyClouds>,
+    /// They stand in for clouds its sky has painted.
+    pub(super) clouds_in_the_painting: bool,
     /// The files the sky names.
     pub(super) loaded: Arc<starter_map::sky::Loaded>,
     /// The sky tags of a level of the disc, by path, the one it opens under
@@ -245,6 +247,9 @@ pub struct Own {
     /// Goes up with every other ground.
     grounds: u64,
     dressing: Worn,
+    /// The revisions of the last failed autosave. A later edit or an
+    /// explicit save can try again.
+    failed_write: Option<[u64; 4]>,
     /// The game's own copy of the water is older than what is drawn.
     to_game: bool,
     /// Why the last write went wrong.
@@ -310,6 +315,14 @@ impl Own {
     /// A change of one of the documents is in no file yet.
     fn unwritten(&self) -> bool {
         self.sky.unwritten || self.water.unwritten || self.mist.unwritten || self.clouds.unwritten
+    }
+
+    fn write_revisions(&self) -> [u64; 4] {
+        [self.sky.rev, self.water.rev, self.mist.rev, self.clouds.rev]
+    }
+
+    pub(super) fn autosave_pending(&self) -> bool {
+        self.unwritten() && self.failed_write != Some(self.write_revisions())
     }
 
     /// Something of the documents is still being drawn.
@@ -382,6 +395,7 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
         app.pairing.environment.own.mist.unread = Some(why);
     }
     #[cfg(not(feature = "native"))]
+    // A map made here has its clouds in its sky.
     if let Home::Edits(package) = &key.home {
         level_clouds::opened(app, package, &key.map);
     }
@@ -402,6 +416,23 @@ fn open_key(app: &App) -> Option<Key> {
     Some(Key { map, home })
 }
 
+/// The package that has the sky or the clouds with depth of the open level, one
+/// of the disc, and the level's name: its build puts them in the level. `None`
+/// when the level has neither, or it is a map made here.
+#[cfg(not(feature = "native"))]
+pub(in crate::app) fn sky_home(app: &App) -> Option<(&str, &str)> {
+    let own = &app.pairing.environment.own;
+    let Some(Key { map, home: Home::Edits(package) }) = &own.key else { return None };
+    let sky = own.sky.doc.is_some() && !own.sky_tags.is_empty() && (own.given || own.sky.waits());
+    (sky || own.clouds.doc.is_some()).then_some((package.as_str(), map.as_str()))
+}
+
+/// Whether a change of the documents is in no file yet.
+#[cfg(not(feature = "native"))]
+pub(in crate::app) fn waits(app: &App) -> bool {
+    app.pairing.environment.own.unwritten()
+}
+
 /// Where the map made here that is open keeps its documents; `None` for any
 /// other level.
 pub(in crate::app) fn made_sources(app: &App) -> Option<PathBuf> {
@@ -417,14 +448,21 @@ pub(in crate::app) fn mist_opened(app: &mut App) {
     app.pairing.environment.own.mist = Kept { doc, ..Kept::default() };
 }
 
-/// Lays the fog the page keeps for the level just opened over it. One it has
-/// already stays: the files of the last visit came after it was laid.
+/// Lays the fog the page keeps for the level just opened over it: a map made
+/// here has it among its sources, as its build read it. Mist it has already stays: the files of the last visit came after it was laid.
 #[cfg(not(feature = "native"))]
 fn lay_kept_mist(app: &mut App, key: &Key) -> Result<(), String> {
-    let Home::Edits(package) = &key.home else { return Ok(()) };
     if app.session.fog().is_none_or(|fog| !fog.is_empty()) {
         return Ok(());
     }
+    let package = match &key.home {
+        Home::Edits(package) => package,
+        Home::Map(_) => {
+            let Some(sources) = made_sources(app) else { return Ok(()) };
+            let Some(doc) = FogDoc::made_here(&sources)? else { return Ok(()) };
+            return app.session.open_fog(&doc).map_err(|e| e.to_string());
+        }
+    };
     let Some(doc) = kept_mist(&app.data_root(), package, &key.map)? else { return Ok(()) };
     app.session.open_fog(&doc).map_err(|e| e.to_string())?;
     let home = app.package_name(package);
@@ -469,21 +507,6 @@ fn note_mist(app: &mut App) {
     }
 }
 
-/// A build lays the clouds with depth of a map made here from its sky and not
-/// from the map before, so what was changed of them in the open map goes there.
-fn note_clouds(app: &mut App) {
-    let own = &app.pairing.environment.own;
-    if !own.made_here() || own.sky.doc.is_none() || own.key != open_key(app) {
-        return;
-    }
-    let Some(text) = clouds::edited_in_the_map(app).map(|layer| clouds::fields_text(&layer)) else { return };
-    let own = &mut app.pairing.environment.own;
-    if let Some(sky) = own.sky.doc.as_mut().filter(|sky| sky.depth != text) {
-        sky.depth = text;
-        own.sky.touch();
-    }
-}
-
 /// The package that has the level's sky, clouds, water and fog, where any of
 /// them is there and a copy of the map has none of it.
 #[cfg(not(feature = "native"))]
@@ -511,34 +534,42 @@ pub(crate) fn read_again(app: &mut App) {
 
 /// Writes what is not written yet: before a build, a save, and another level.
 pub(crate) fn flush(app: &mut App) {
-    note_mist(app);
-    note_clouds(app);
-    if let Err(why) = write(app) {
+    if let Err(why) = flush_for_build(app) {
         app.error(format!("The level's sky, clouds, water and mist: {why}"));
-        app.pairing.environment.own.problem = Some(why);
     }
+}
+
+/// A build needs the current documents on disk before it reads them.
+pub(crate) fn flush_for_build(app: &mut App) -> Result<(), String> {
+    note_mist(app);
+    write(app).inspect_err(|why| {
+        let own = &mut app.pairing.environment.own;
+        own.problem = Some(why.clone());
+        own.failed_write = Some(own.write_revisions());
+    })
 }
 
 fn write(app: &mut App) -> Result<(), String> {
     let data = app.data_root();
     let still_open = app.pairing.environment.own.key == open_key(app);
     let own = &mut app.pairing.environment.own;
-    let (sky, water) = (std::mem::take(&mut own.sky.unwritten), std::mem::take(&mut own.water.unwritten));
-    let (mist, clouds) = (std::mem::take(&mut own.mist.unwritten), std::mem::take(&mut own.clouds.unwritten));
-    if !sky && !water && !mist && !clouds {
+    if !own.unwritten() {
         return Ok(());
     }
-    own.problem = None;
     let key = own.key.as_ref().ok_or(NO_LEVEL)?;
     let sources = key.sources_made(&data)?;
-    if water {
+    if own.water.unwritten {
         write_doc(&sources.join(level_water::FILE), own.water.doc.as_ref())?;
+        own.water.unwritten = false;
     }
-    if clouds && let Home::Edits(package) = &key.home {
-        level_clouds::keep(&data, package, &key.map, own.clouds.doc.as_ref())?;
-        app.package_sets.changed();
+    if own.clouds.unwritten {
+        if let Home::Edits(package) = &key.home {
+            level_clouds::keep(&data, package, &key.map, own.clouds.doc.as_ref())?;
+            app.package_sets.changed();
+        }
+        own.clouds.unwritten = false;
     }
-    if mist {
+    if own.mist.unwritten {
         match &key.home {
             Home::Map(_) => starter_map::fog::write(&sources, own.mist.doc.as_ref()).map_err(|e| e.to_string())?,
             Home::Edits(package) => {
@@ -546,11 +577,12 @@ fn write(app: &mut App) -> Result<(), String> {
                 app.package_sets.changed();
             }
         }
+        own.mist.unwritten = false;
         if still_open {
             app.session.mark_fog_saved();
         }
     }
-    if sky {
+    if own.sky.unwritten {
         let Key { map, home } = key.clone();
         let at = sources.join(starter_map::sky::FILE);
         let given = match home {
@@ -561,9 +593,13 @@ fn write(app: &mut App) -> Result<(), String> {
             }
             _ => write_doc(&at, own.sky.doc.as_ref()),
         };
-        level_sky::keep_light(app, &map)?;
         given?;
+        level_sky::keep_light(app, &map)?;
+        app.pairing.environment.own.sky.unwritten = false;
     }
+    let own = &mut app.pairing.environment.own;
+    own.problem = None;
+    own.failed_write = None;
     Ok(())
 }
 
@@ -592,7 +628,9 @@ fn give_level(data: &Path, package: &str, map: &str, sources: &Path, own: &mut O
         return Err(why);
     }
     write_doc(&at, Some(sky))?;
-    let named = |f: &PathBuf| f.strip_prefix(sources).ok().map(|f| format!("{folder}/{}", f.display()));
+    let named = |f: &PathBuf| {
+        f.strip_prefix(sources).ok().map(|f| format!("{folder}/{}", hostfs::slash_path(f)))
+    };
     // A level with one sky needs no name for it.
     let tag = own.sky_tags.first().filter(|_| own.sky_tags.len() > 1).map(|path| format!("sky :{path}"));
     item(Some(Item {
@@ -634,11 +672,11 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     note_mist(app);
     let own = &app.pairing.environment.own;
     let rests = own.sky.rests(now, MERGE) && own.water.rests(now, MERGE) && own.mist.rests(now, MERGE) && own.clouds.rests(now, MERGE);
-    if own.unwritten() && rests {
+    if own.autosave_pending() && rests {
         flush(app);
     }
     follow_ground(app);
-    // The page has no map a build put under a sky of its own: its picture
+    // A level that no build puts under a sky of its own: the page's picture
     // takes the fog where one looks.
     #[cfg(not(feature = "native"))]
     let seen = Some(app.session.camera().target);
@@ -687,7 +725,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     if new {
         own.dressing = dress(own.look_drawn().or(own.sky_drawn.made.as_ref()), own.water_drawn.made.as_ref());
     }
-    if busy || !sky_rests || !water_rests || own.unwritten() {
+    if busy || !sky_rests || !water_rests || own.autosave_pending() {
         crate::perf::keep_drawing("the level's sky, water and mist");
     } else if own.to_game && own.water_drawn.failed.is_none() {
         app.pairing.environment.own.to_game = false;
@@ -695,6 +733,30 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
             app.error(format!("The level's water did not reach the game: {why}"));
             app.pairing.environment.own.problem = Some(why);
         }
+    }
+    shores(app);
+}
+
+/// The ground paints its shores round the level's lakes, rivers and pools
+/// once they rest, as it does round its own water level.
+fn shores(app: &mut App) {
+    let own = &app.pairing.environment.own;
+    let drawn = &own.water_drawn;
+    if own.ground.is_none() || own.water.unread.is_some() || drawn.out.is_some() || drawn.failed.is_some() {
+        return;
+    }
+    let now = Of { rev: [own.water.rev, own.grounds], fine: true };
+    if drawn.of.map_or(drawn.made.is_some(), |of| of != now) {
+        return;
+    }
+    let stands = drawn.made.as_ref().map_or(&[][..], level_water::Drawn::stands);
+    if app.terrain.sheet().is_none_or(|s| s.recipe().pools == stands) {
+        return;
+    }
+    let stands = stands.to_vec();
+    if let Err(why) = app.desk_mut().terrain_pools(stands) {
+        app.error(format!("The ground has no shores round the level's water: {why}"));
+        app.pairing.environment.own.water_drawn.failed = Some(why);
     }
 }
 
@@ -705,7 +767,7 @@ fn follow_ground(app: &mut App) {
     }
     let own = &mut app.pairing.environment.own;
     let sheet = app.terrain.sheet();
-    let lay = sheet.map(|s| (s.rev(), s.recipe().at, s.recipe().z.to_bits(), s.ground().blocks()));
+    let lay = sheet.map(|s| (s.rev(), s.ground().at(), s.recipe().z.to_bits(), s.ground().blocks()));
     if lay == own.ground.as_ref().map(|(lay, _)| *lay) {
         return;
     }

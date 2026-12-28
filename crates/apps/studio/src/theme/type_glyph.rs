@@ -1,14 +1,46 @@
 //! Tag and placement glyphs share the marker palette. The shape and adjacent
 //! type name carry the same information when the colour cannot be seen.
 use super::{DIM, icon};
-use dear_imgui_rs::Ui;
 use map::FourCC;
 use scenario_edit::{BlockKind, gameplay_view::family_of_block, marker_view::game_markers::look};
 
 pub type Glyph = (&'static str, [f32; 4]);
 
 fn opaque((shape, [r, g, b]): (&'static str, [f32; 3])) -> Glyph {
-    (shape, [r, g, b, 1.0])
+    (shape, super::palette::type_ink([r, g, b, 1.0]))
+}
+
+/// Ick art key for a tag class, shared by the tree, tab and references.
+pub(crate) fn tag_design(group: FourCC) -> &'static str {
+    let mut code = group.0;
+    code.make_ascii_lowercase();
+    match &code {
+        b"weap" | b"proj" => "Weapon",
+        b"vehi" | b"vehc" => "Vehicle",
+        b"bipd" | b"char" | b"crea" => "Players",
+        b"scen" => "Scenery",
+        b"hlmt" | b"bloc" | b"garb" | b"itmc" | b"eqip" | b"item" => "Crate",
+        b"mode" | b"mod2" => "Mesh",
+        b"coll" => "Collide",
+        b"phmo" | b"phys" | b"pmov" | b"pphy" => "Settings",
+        b"jmad" | b"antr" | b"magy" => "Graph",
+        b"ant!" => "Film",
+        b"trak" => "Camera",
+        b"mach" | b"ctrl" | b"devi" => "Device",
+        b"sky " | b"weat" => "Sky",
+        b"fog " | b"fpch" => "Fog",
+        b"snd!" | b"ssce" | b"lsnd" | b"snde" | b"snmx" | b"sncl" | b"sfx+" | b"spk!" | b"ugh!"
+        | b"adlg" | b"mdlg" | b"udlg" => "Sound",
+        b"bitm" => "Picture",
+        b"colo" => "Colour",
+        b"shad" | b"stem" | b"spas" | b"vrtx" | b"pixl" => "Paint",
+        b"scnr" | b"sbsp" => "Level",
+        b"ltmp" | b"gldf" | b"ligh" | b"lens" => "Light",
+        b"deca" | b"decr" => "Decal",
+        b"unic" | b"hmt " => "Text",
+        b"matg" | b"mulg" => "Settings",
+        _ => "Label",
+    }
 }
 
 /// One small Lucide shape per family, case-insensitively (`BIPD` and
@@ -134,10 +166,13 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("devices", _) => icon::MONITOR_SMARTPHONE,
         ("imports", _) => icon::DRIVE,
         ("games", _) => icon::DISC,
+        ("tool", "controls") => icon::POINTER,
         ("tool", "make") => icon::SPARKLES,
-        ("tool", "history") => icon::DIFF,
+        ("tool", "history") => icon::BOOKMARK,
+        ("tool", "git") => icon::DIFF,
         ("tool", "shortcuts") => icon::COMMAND,
         ("tool", "training") => icon::SWORDS,
+        ("tool", "settings") => icon::COG,
         ("tool", "kit") => icon::TREE,
         ("tool", "new-asset") => icon::PALETTE,
         ("tool", "generate-lightmaps") => icon::SLIDERS,
@@ -151,11 +186,6 @@ fn destination(kind: &str, rest: &str) -> &'static str {
     }
 }
 
-/// A leading glyph for a text heading or path.
-pub fn lead(ui: &Ui, (shape, colour): Glyph) {
-    ui.text_colored(colour, shape);
-    ui.same_line_with_spacing(0.0, 4.0);
-}
 
 #[cfg(all(test, feature = "native"))]
 mod tests {
@@ -181,7 +211,7 @@ mod tests {
     fn every_destination_has_its_own_silhouette() {
         use crate::app::level_tab::LevelTab;
         use crate::app::shell::LinkPage;
-        let mut shapes: Vec<&str> = LinkPage::ALL.iter().map(|l| address(&l.address("scratch")).0).collect();
+        let mut shapes: Vec<&str> = LinkPage::ALL.iter().map(|l| address(&l.address()).0).collect();
         shapes.extend([LevelTab::Outliner, LevelTab::Scripts, LevelTab::Cinematics].map(|t| level_tab(t).0));
         shapes.push(tags_home().0);
         let distinct: HashSet<_> = shapes.iter().collect();

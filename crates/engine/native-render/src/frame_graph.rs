@@ -328,6 +328,15 @@ pub(crate) fn cloud_anchors(ops: &[FrameOp]) -> Vec<(usize, u8)> {
         .collect()
 }
 
+/// Whether the sky of game view `view` holds painted clouds the clouds with
+/// depth stand in for ([`crate::stage::Stage::gives_clouds`]).
+fn gives_clouds(ops: &[FrameOp], view: u8) -> bool {
+    ops.iter().any(|op| match op {
+        FrameOp::Stage { slot, stage } => slot.view == view && slot.slot.in_game_view() && stage.gives_clouds(),
+        _ => false,
+    })
+}
+
 /// `stages` as those of the sky's own (`name` is [`sky_stage::NAME`] or
 /// [`sky_stage::REPLAY_NAME`]) and the rest, each in the order they came.
 fn sky_first<T>(stages: Vec<T>, name: impl Fn(&T) -> &'static str) -> (Vec<T>, Vec<T>) {
@@ -691,7 +700,9 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// lobe), and is noted for `render.clouds` with the frame's noted sun
     /// ([`crate::clouds::note_sun`]). `slot` is the slot of the op they
     /// follow, which `render.frame` lists them under ([`Self::note_clouds`]).
-    fn clouds(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, look: &sky_clouds::SkyClouds) {
+    /// `standing_in`: they are the sky's painted clouds with depth
+    /// ([`crate::clouds::Clouds::standing_in`]), its paint cube drawn.
+    fn clouds(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, look: &sky_clouds::SkyClouds, standing_in: bool) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
             return;
@@ -739,7 +750,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             queue: self.gpu.queue,
             encoder: &mut self.encoder,
         };
-        let passes = self.targets.clouds(self.gpu.device).fast(fast).under(painted.as_ref()).apply(
+        let passes = self.targets.clouds(self.gpu.device).fast(fast).under(painted.as_ref()).standing_in(standing_in).apply(
             &mut uploads,
             &scene.view,
             scene.size,
@@ -2095,11 +2106,13 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // Clouds draw over each game view after its last op, before Edge and
         // Glamour take them in, on a map with a cloud layer (its `clds` tag),
         // and never under Retail.
-        let clouds = crate::clouds::drawn_with(&options).then(sky_clouds::get).flatten();
-        // The sky's painted cloud layers crossfade with this layer while it
-        // draws (`sky_clouds::fade_band_now`, read where the next frame's
-        // sky records its parts).
-        sky_clouds::note_drawn(clouds.is_some());
+        // A sky has one kind of cloud: a layer that lists painted clouds
+        // draws only in a sky that has them to give, and that sky then leaves
+        // them out as it is recorded (`sky_clouds::drawn`).
+        let listed = !sky_clouds::painted().is_empty();
+        let gives = last_stages(ops, Slot::in_game_view).iter().any(|&(_, view)| gives_clouds(ops, view));
+        let clouds = crate::clouds::drawn_with(&options).then(sky_clouds::get).flatten().filter(|_| gives || !listed);
+        sky_clouds::note_drawn(clouds.is_some(), gives);
         // A level's mist draws over them, at the same place.
         let mist = crate::mist::drawn_with(&options, scene.id);
         let cloud_views = if clouds.is_some() || mist.is_some() { cloud_anchors(ops) } else { Vec::new() };
@@ -2178,16 +2191,23 @@ impl<'a, 'g> Stepped<'a, 'g> {
             _ => Slot::AfterLights.name(),
         };
         if let Some(look) = &self.clouds {
+            let listed = !sky_clouds::painted().is_empty();
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
+                // A sky with none of the listed painted clouds has its own.
+                let gives = gives_clouds(ops, game_view);
+                if listed && !gives {
+                    continue;
+                }
+                // The painted clouds this view's sky left out say where these
+                // are, unless they place themselves.
+                let standing_in = gives && !look.own_place;
                 if let Some(camera) = cameras.get(game_view) {
                     // The map's painted sky, which the clouds sit in.
                     self.walk.sky_cube(ops, game_view, &camera, self.lake_clear, self.cut, view);
-                    // Its painted cloud layers alone, which the painted
-                    // shape takes the clouds' shape from.
-                    if look.paint_shape > 0.0 {
-                        self.walk.paint_cube(ops, game_view, &camera, self.cut, view);
+                    if standing_in {
+                        self.walk.paint_cube(ops, game_view, &camera, self.lake_clear, self.cut, view);
                     }
-                    self.walk.clouds(game_view, slot, &camera, look);
+                    self.walk.clouds(game_view, slot, &camera, look, standing_in);
                 }
             }
         }

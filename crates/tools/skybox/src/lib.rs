@@ -5,7 +5,8 @@
 //!   bits it falls into.
 //! - [`model`]: [`Model`], a sky model of the game's as the parts it draws.
 //! - [`look`]: [`Look`], what a part's shader draws it with.
-//! - [`picture`]: a picture read from the game, dyed and resized.
+//! - [`picture`]: a picture read from the game, dyed and resized, and
+//!   [`Paint`], what of a sky is painted.
 //! - [`cut`]: [`Cutter`], which finds what a [`sky_edit::Cut`] names.
 //! - [`library`]: the pieces of a map's skies, with what each one is.
 //! - [`open`](mod@open): a sky of the game's as a document.
@@ -56,7 +57,7 @@ pub use light::LevelLight;
 pub use look::Look;
 pub use model::Model;
 pub use open::Opened;
-pub use picture::Picture;
+pub use picture::{Paint, Picture};
 pub use scene::{Placed, Scene};
 pub use shape::{Point, Shape};
 pub use take::Bring;

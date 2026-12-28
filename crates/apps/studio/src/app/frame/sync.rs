@@ -29,18 +29,6 @@ pub fn off_chain(doc: Doc) -> bool {
     !matches!(doc, Doc::Map | Doc::Tag(_))
 }
 
-/// The tool document `doc` is the one the bench of `link` opened: the HUD
-/// page for a package's HUD (`hud:`), whose tag's own tab has every other,
-/// UI Screens' for a screen (`wgit`, `screen:`, ...). It coming to the front
-/// keeps the chain.
-pub fn brought_by(link: &Link, doc: Doc) -> bool {
-    match doc {
-        Doc::Hud => matches!(&link.address, Address::Other { kind, .. } if kind == "hud"),
-        Doc::Ui => super::NodeType::of(&link.address) == super::NodeType::SCREEN,
-        _ => false,
-    }
-}
-
 impl App {
     /// The open level's scenario tag.
     pub fn scenario_key(&mut self) -> Option<TagKey> {
@@ -102,7 +90,18 @@ impl App {
             }
         }
         self.frame.level_framed = true;
-        self.session.frame_play(aspect);
+        if has_world {
+            // The loader validated this eye. Only an explicit Frame all
+            // gets another fit on resize. Never rank placements on the UI.
+            if fresh {
+                self.frame.level_fit = None;
+            } else {
+                self.frame_level_camera();
+            }
+            return;
+        }
+        let bounds = self.session.opening_bounds();
+        *self.session.camera_mut() = scenario_edit::geometry::Camera::frame_play(&bounds, aspect);
         self.frame.level_fit = Some((*self.session.camera(), aspect, has_world));
     }
 
@@ -151,16 +150,8 @@ impl App {
     /// A level newly open: the chain starts at its scenario and the World
     /// shows the level's opening camera.
     fn open_level(&mut self) {
-        // The World frames the level the moment it is open, whether or not
-        // its scenario is known yet (`Session::frame_play`: the box its
-        // spawns, flags and netgame equipment mark, else the trimmed
-        // structure's bounds, seen from open air).
         let level = self.see_level();
-        // Framed on the first frame the level has anything to frame: the
-        // placements load after the level is open, and framing on an empty
-        // level leaves the camera at its default, far off. It fits again
-        // when the structure arrives or the picture changes shape, until
-        // the camera is moved by hand.
+        // Keep the worker's eye. Placement-only levels can still fit the pane.
         if level.is_some() {
             self.fit_level_camera();
         }
@@ -278,20 +269,6 @@ impl App {
         }
     }
 
-    /// A screen's link in front gives way to the page of all of them,
-    /// unless it is `but`'s: what is picked there is what the link shows.
-    pub(crate) fn leave_screen(&mut self, but: Option<&Pick>) {
-        let Some(link) = self.frame.chain.current().filter(|link| brought_by(link, Doc::Ui)) else { return };
-        let same = match (&link.address, but) {
-            (Address::Tag { key, .. }, Some(Pick::Retail { tag, .. })) => key.path == *tag,
-            (Address::Other { rest, .. }, Some(Pick::Native { screen, .. })) => rest.rsplit('/').next() == Some(screen.as_str()),
-            _ => false,
-        };
-        if !same {
-            self.frame.chain.restore(None);
-        }
-    }
-
     /// Run once a frame before the frame draws. A tag list's preview ask
     /// lasts until the open it asked for has run.
     pub fn sync_bench(&mut self) {
@@ -308,7 +285,7 @@ impl App {
             self.frame.front_seen = front;
             let brought = front
                 .zip(self.frame.chain.current())
-                .is_some_and(|(doc, link)| brought_by(link, doc));
+                .is_some_and(|(doc, link)| super::brought_by(link, doc));
             if front.is_some_and(off_chain) && !brought {
                 self.frame.chain.restore(None);
             }

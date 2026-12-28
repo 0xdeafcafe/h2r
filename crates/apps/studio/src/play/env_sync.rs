@@ -102,8 +102,8 @@ pub struct Sync {
 const SETTINGS_SET: &str = "settings.set";
 
 /// The `settings.set` params that put the game's Clouds row
-/// (`graphics.clouds`) on or off. A game's row starts Off and the cloud pass
-/// draws only with it On, so a layer sent with the row Off shows nothing.
+/// (`graphics.clouds`) on or off. The player's own setting may hold it Off,
+/// where a layer sent shows nothing.
 pub fn clouds_row_params(on: bool) -> Value {
     json!({"key": "graphics.clouds", "value": if on { "on" } else { "off" }})
 }
@@ -138,8 +138,8 @@ impl Sync {
     }
 
     /// Once a frame, with the pairing the game is on: puts the game's Clouds
-    /// row at `on` when it is not there (a new game's row is Off). `true`
-    /// when it sent.
+    /// row at `on` when it is not what this game was last told; a new game is
+    /// told the first time a layer is wanted. `true` when it sent.
     pub fn step_clouds_row(&mut self, game: &mut dyn Link, pairing: u64, on: bool) -> Result<bool, String> {
         let before = match self.row {
             Some((p, v)) if p == pairing => v,
@@ -198,7 +198,9 @@ impl Play {
         // What the pane names is what is sent, whether or not the World's
         // picture has drawn since the map opened.
         crate::app::clouds::sync(app);
-        let layer = sky_clouds::get();
+        // Studio paints the clouds of a sky of the level's own, and the game
+        // gives them their depth all the same.
+        let layer = sky_clouds::get().or_else(|| crate::app::clouds::of_the_level(app));
         let in_the_map = crate::app::clouds::in_the_map(app);
         let sent = app.pairing.env.clouds_sent();
         let e = &app.pairing.environment;

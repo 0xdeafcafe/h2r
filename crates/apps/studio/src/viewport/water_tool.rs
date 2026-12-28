@@ -14,7 +14,6 @@ use super::desk::{Desk, DeskMut};
 use super::{Pointer, Press};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::{self as w, Drag, snap};
-use crate::ui::controls;
 
 const ACCENT: [f32; 4] = crate::theme::ACCENT;
 const OUTLINE: [f32; 4] = [0.45, 0.80, 1.0, 0.95];
@@ -199,7 +198,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
             for c in w::corners(surface) {
                 if let Some(p) = s.at(c) {
                     list.add_rect([p[0] - 4.0, p[1] - 4.0], [p[0] + 4.0, p[1] + 4.0], ACCENT).filled(true).build();
-                    controls::record_overlay_block("water corner", [p[0] - 4.0, p[1] - 4.0], [8.0, 8.0]);
+                    crate::ui::kit::overlay::record_overlay_block("water corner", [p[0] - 4.0, p[1] - 4.0], [8.0, 8.0]);
                 }
             }
             // The height handle: a stem down to the ground under the
@@ -211,7 +210,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
                 }
                 list.add_circle(p, 7.0, ACCENT).thickness(2.0).build();
                 list.add_circle(p, 2.5, ACCENT).filled(true).build();
-                controls::record_overlay_block("water height handle", [p[0] - 7.0, p[1] - 7.0], [14.0, 14.0]);
+                crate::ui::kit::overlay::record_overlay_block("water height handle", [p[0] - 7.0, p[1] - 7.0], [14.0, 14.0]);
             }
         }
     }
@@ -219,6 +218,6 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         && let Some(p) = s.at(b.centre)
     {
         list.add_circle(p, 7.0, ACCENT).thickness(2.0).build();
-        controls::record_overlay_block("built-in water", [p[0] - 7.0, p[1] - 7.0], [14.0, 14.0]);
+        crate::ui::kit::overlay::record_overlay_block("built-in water", [p[0] - 7.0, p[1] - 7.0], [14.0, 14.0]);
     }
 }

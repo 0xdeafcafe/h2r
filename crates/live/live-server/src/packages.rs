@@ -11,6 +11,11 @@
 //!   `PackageId` is the stream's, no `kit` item, a `model` or `animation`
 //!   item only from an account with `model_uploads`, and every locked
 //!   hash off the retail list, not taken down and stored.
+//! - **Words**: the publisher's `PUT /v1/packages/{id}/words`, a
+//!   `PackageWordsSet` event signed by their own key: the name, the
+//!   description and the picture, over those published. The rest of the
+//!   document is the one published ([`PackageDocument::with_words`]), and
+//!   the upload check runs over the two together.
 //! - **Credit**: an admin's `PUT /v1/packages/{id}/credit` (a server-signed
 //!   `PackageCredited`), then the publisher's signed credit, then the
 //!   manifest's `[credit]`.
@@ -34,8 +39,8 @@ use axum::routing::{get, put};
 use live_proto::maps::{Credit, Sha256, Standing};
 use live_proto::packages::{
     self as wire, Credited, FileState, Holdings, MODEL_UPLOADS_SET, ModelUploadsSet,
-    PACKAGE_CREDITED, PACKAGE_PUBLISHED, PackageAnswer, PackageDocument, PackageId, PackageList,
-    PackageSummary,
+    PACKAGE_CREDITED, PACKAGE_PUBLISHED, PACKAGE_WORDS_SET, PackageAnswer, PackageDocument,
+    PackageId, PackageList, PackageSummary, Words,
 };
 use live_proto::sign::{MAX_EVENT_SKEW_S, SignedEvent, parse_time};
 use live_proto::{Author, Gamertag, Xuid, streams};
@@ -57,10 +62,19 @@ pub const MAX_BODY: usize = 1024 * 1024;
 
 // ---------- the projection ----------
 
+/// The words set since a package was published.
+#[derive(Debug, Clone)]
+pub struct WordsSet {
+    pub jws: Arc<str>,
+    pub at: String,
+}
+
 /// A published package.
 #[derive(Debug, Clone)]
 pub struct Kept {
+    /// As published, with the words of `words` in it.
     pub doc: PackageDocument,
+    pub words: Option<WordsSet>,
     pub publisher: Xuid,
     /// The event's `author` (the account id whose key signed it).
     pub author: String,
@@ -99,12 +113,28 @@ impl PackagesState {
                 let Ok(id) = doc.id() else { return };
                 self.by_id.entry(id).or_insert(Kept {
                     doc,
+                    words: None,
                     publisher: xuid,
                     author: b.author.clone(),
                     jws: e.jws.clone(),
                     published_at: b.at.clone(),
                     position: e.position,
                 });
+            }
+            PACKAGE_WORDS_SET => {
+                let Ok(words) = serde_json::from_value::<Words>(b.data.clone()) else {
+                    return;
+                };
+                let id = b.stream.strip_prefix(wire::STREAM_PREFIX).and_then(|s| s.parse().ok());
+                let Some(k) = id.and_then(|id: PackageId| self.by_id.get_mut(&id)) else {
+                    return;
+                };
+                if b.author == k.author
+                    && let Ok(doc) = k.doc.with_words(&words)
+                {
+                    k.doc = doc;
+                    k.words = Some(WordsSet { jws: e.jws.clone(), at: b.at.clone() });
+                }
             }
             PACKAGE_CREDITED => {
                 if let Ok(d) = serde_json::from_value::<Credited>(b.data.clone()) {
@@ -232,6 +262,7 @@ impl Live {
                 .map(|h| catalog.blobs.get(h).map_or(0, |b| b.size))
                 .sum(),
             published_at: k.published_at.clone(),
+            words_at: k.words.as_ref().map(|w| w.at.clone()),
             position: k.position,
         }
     }
@@ -248,9 +279,53 @@ impl Live {
             manifest: k.doc.manifest.clone(),
             lock: k.doc.lock.clone(),
             jws: k.jws.to_string(),
+            words_jws: k.words.as_ref().map(|w| w.jws.to_string()),
             author: k.author.clone(),
             position: self.position(),
         }
+    }
+
+    /// The `kind` event in `jws`, signed by `author` just now, and when.
+    fn signed_by(&self, author: &Author, jws: &str, kind: &str) -> ApiResult<(SignedEvent, i64)> {
+        let event = SignedEvent::open(jws).map_err(sign_error)?;
+        let body = &event.body;
+        if body.author != author.to_string() {
+            return Err(forbidden("the document's author is not the token's issuer"));
+        }
+        let key = self
+            .key_for(author, &body.kid)
+            .ok_or_else(|| crate::app::unauthorized("the document's key is unknown or revoked"))?;
+        event.verify(&key).map_err(sign_error)?;
+        if body.kind != kind {
+            return Err(invalid(format!("this takes a {kind} event")));
+        }
+        let at = parse_time(&body.at)
+            .ok_or_else(|| invalid("at is not an RFC 3339 time"))?
+            .unix_timestamp();
+        if (at - now()).abs() > MAX_EVENT_SKEW_S {
+            return Err(invalid("at is more than 5 minutes from the server's clock"));
+        }
+        Ok((event, at))
+    }
+
+    /// Records `event`, whose compact form is `jws`, once.
+    async fn record_signed(&self, event: &SignedEvent, jws: &str, at: i64) -> ApiResult<()> {
+        let body = &event.body;
+        if !self.model.nonces.insert_new(
+            nonce_key(&body.author, &body.nonce),
+            at + MAX_EVENT_SKEW_S,
+            now(),
+        ) {
+            return Err(conflict("nonce already used"));
+        }
+        let new = NewEvent {
+            jws: jws.into(),
+            jws_index: None,
+            body: body.clone(),
+        };
+        let recorded = self.store.append(vec![new], &[]).await?;
+        self.wait_applied(recorded[0].position).await?;
+        Ok(())
     }
 
     /// `PUT /v1/packages`: a `PackagePublished` event signed by the
@@ -261,25 +336,8 @@ impl Live {
         jws: &str,
     ) -> ApiResult<(StatusCode, PackageAnswer)> {
         let (author, xuid) = self.uploader(bearer)?;
-        let event = SignedEvent::open(jws).map_err(sign_error)?;
+        let (event, at) = self.signed_by(&author, jws, PACKAGE_PUBLISHED)?;
         let body = &event.body;
-        if body.author != author.to_string() {
-            return Err(forbidden("the document's author is not the token's issuer"));
-        }
-        let key = self
-            .key_for(&author, &body.kid)
-            .ok_or_else(|| crate::app::unauthorized("the document's key is unknown or revoked"))?;
-        event.verify(&key).map_err(sign_error)?;
-        if body.kind != PACKAGE_PUBLISHED {
-            return Err(invalid(format!("a package is a {PACKAGE_PUBLISHED} event")));
-        }
-        let clock = now();
-        let at = parse_time(&body.at)
-            .ok_or_else(|| invalid("at is not an RFC 3339 time"))?
-            .unix_timestamp();
-        if (at - clock).abs() > MAX_EVENT_SKEW_S {
-            return Err(invalid("at is more than 5 minutes from the server's clock"));
-        }
         let doc: PackageDocument = serde_json::from_value(body.data.clone())
             .map_err(|e| invalid(format!("the document: {e}")))?;
         let retail = self.retail();
@@ -306,20 +364,7 @@ impl Live {
             }
             id
         };
-        if !self.model.nonces.insert_new(
-            nonce_key(&body.author, &body.nonce),
-            at + MAX_EVENT_SKEW_S,
-            clock,
-        ) {
-            return Err(conflict("nonce already used"));
-        }
-        let new = NewEvent {
-            jws: jws.into(),
-            jws_index: None,
-            body: event.body.clone(),
-        };
-        let recorded = self.store.append(vec![new], &[]).await?;
-        self.wait_applied(recorded[0].position).await?;
+        self.record_signed(&event, jws, at).await?;
         let catalog = self.catalog.read();
         let s = self.packages.read();
         let k = s
@@ -327,6 +372,58 @@ impl Live {
             .get(&id)
             .ok_or_else(|| ApiError::new(live_proto::ErrorCode::Unavailable, "not applied"))?;
         Ok((StatusCode::CREATED, self.package_answer(&catalog, &s, &id, k)))
+    }
+
+    /// `PUT /v1/packages/{id}/words`: a `PackageWordsSet` event signed by
+    /// the package's publisher. The words and picture it has already are
+    /// answered without an event.
+    pub async fn set_package_words(
+        &self,
+        bearer: Option<&str>,
+        id: &str,
+        jws: &str,
+    ) -> ApiResult<PackageAnswer> {
+        let (author, xuid) = self.uploader(bearer)?;
+        let id: PackageId = id
+            .parse()
+            .map_err(|_| invalid("a PackageId is 64 hex digits"))?;
+        let (event, at) = self.signed_by(&author, jws, PACKAGE_WORDS_SET)?;
+        let words: Words = serde_json::from_value(event.body.data.clone())
+            .map_err(|e| invalid(format!("the words: {e}")))?;
+        let retail = self.retail();
+        let _guard = self.content_writes.lock().await;
+        {
+            let catalog = self.catalog.read();
+            let s = self.packages.read();
+            let k = s.by_id.get(&id).ok_or_else(|| not_found("no such package"))?;
+            if k.publisher != xuid {
+                return Err(forbidden("only its publisher changes a package's words"));
+            }
+            // A new picture is no way around one an admin took down.
+            if let Some(why) = withheld(&catalog, k) {
+                return Err(gone(why));
+            }
+            let here = Here {
+                catalog: &catalog,
+                packages: &s,
+                retail: &retail,
+                uploads_on: !catalog.uploads_off.contains(&xuid),
+            };
+            let doc = k
+                .doc
+                .with_words(&words)
+                .map_err(|r| ApiError::new(r.code(), r.to_string()))?;
+            let checked = wire::check(&doc, &event.body.stream, xuid, &here)
+                .map_err(|r| ApiError::new(r.code(), r.to_string()))?;
+            if checked != id {
+                return Err(invalid("the words are another package's"));
+            }
+            if doc == k.doc {
+                return Ok(self.package_answer(&catalog, &s, &id, k));
+            }
+        }
+        self.record_signed(&event, jws, at).await?;
+        self.package(&id.to_string())
     }
 
     /// `GET /v1/packages/{id}`.
@@ -461,6 +558,20 @@ async fn put_package(
     Ok(crate::http::json(status, &answer))
 }
 
+async fn put_words(
+    State(live): Shared,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<Response> {
+    let bytes = body_text(body)?;
+    let jws = std::str::from_utf8(&bytes)
+        .map_err(|_| invalid("the body must be a compact JWS"))?
+        .trim();
+    let answer = live.set_package_words(bearer(&headers), &id, jws).await?;
+    Ok(crate::http::json(StatusCode::OK, &answer))
+}
+
 async fn list(State(live): Shared, headers: HeaderMap) -> ApiResult<Response> {
     live.authorize_read(bearer(&headers))?;
     Ok(crate::http::json(StatusCode::OK, &live.package_list()))
@@ -522,6 +633,7 @@ pub(crate) fn routes() -> Router<Arc<Live>> {
     Router::new()
         .route("/v1/packages", get(list).put(put_package))
         .route("/v1/packages/{id}", get(get_package))
+        .route("/v1/packages/{id}/words", put(put_words))
         .route("/v1/packages/{id}/credit", put(put_credit))
         .route("/v1/admin/model-uploads/{gamertag}", put(put_model_uploads))
         .layer(DefaultBodyLimit::max(MAX_BODY))

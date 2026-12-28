@@ -17,7 +17,7 @@ use crate::app::App;
 use crate::app::assets::AssetId;
 use crate::app::graph::Address;
 use crate::app::map_pack::Picture;
-use crate::app::thing_pictures::{Stands, seen_by_its_model};
+use crate::app::object_pictures::{Stands, seen_by_its_model};
 use crate::app::{kinds, tag_api};
 use crate::fields::fx::FxUi;
 use crate::ui::kit::icon;
@@ -213,9 +213,9 @@ impl Wells {
         };
         let Some(picture) = picture else { return false };
         if self.visual.is_cold(app, &picture) && cold(&mut self.loading) {
-            Visual::loading(ui, h);
+            crate::ui::kit::card::picture::loading(ui, h);
         } else {
-            self.visual.draw_in_well(ui, app, &picture, gpu, pictures, "command-pane", h);
+            self.visual.draw_in_well(ui, app, &picture, gpu, pictures, "command-pane", h, true);
         }
         true
     }
@@ -279,7 +279,7 @@ fn tag_facts(app: &mut App, row: &Value) -> Vec<String> {
         out.extend(match index.users(&key) {
             0 => None,
             1 => Some("Used by 1 tag".to_owned()),
-            n => Some(format!("Used by {} tags", crate::theme::thousands(n))),
+            n => Some(format!("Used by {} tags", crate::ui::kit::words::thousands(n))),
         });
     }
     out

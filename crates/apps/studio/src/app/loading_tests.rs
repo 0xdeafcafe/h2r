@@ -44,12 +44,39 @@ fn folder_app_with(t: &Temp, maps: &[&str]) -> App {
     app.set_data_root(t.0.join("data"));
     app.loads.background = true;
     app.dispatch(Action::OpenSource(t.0.clone()));
+    app.wait_loads();
     assert_eq!(app.maps(), maps);
     app
 }
 
 fn logged(app: &App) -> Vec<String> {
     app.log().iter().map(|l| l.status.text().to_owned()).collect()
+}
+
+#[test]
+fn the_shape_lands_first_and_a_new_level_cancels_the_details() {
+    let t = Temp::new("details");
+    let mut app = folder_app(&t);
+    app.loads.background = false;
+    app.loads.stream_details = true;
+    app.dispatch(Action::SelectMap("alpha".into()));
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    assert!(!app.loads.busy());
+    assert!(app.session.collision().is_none() && app.session.scene().is_none());
+    let cancelled = app.loads.details.as_ref().unwrap().cancel.clone();
+
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert!(cancelled.load(Ordering::Relaxed));
+    assert_eq!(app.loaded_map(), Some("beta"));
+    assert!(app.session.collision().is_none());
+    let rev = app.session.world_rev();
+    app.session.camera_mut().target[1] += 3.;
+    let view = *app.session.camera();
+    app.wait_loads();
+    assert!(app.session.collision().is_some() && app.session.scene().is_some());
+    assert_eq!(app.session.world_rev(), rev);
+    assert_eq!(*app.session.camera(), view);
+    assert!(!app.is_dirty());
 }
 
 #[test]
@@ -158,6 +185,90 @@ fn a_loose_map_opens_on_the_worker_from_its_source() {
     app.wait_loads();
     assert_eq!(app.loaded_map(), Some("example"));
     assert!(app.session.is_open());
+}
+
+#[test]
+fn cancelling_a_source_read_keeps_the_open_source_and_level() {
+    let first = Temp::new("source-kept");
+    let next = Temp::new("source-cancelled");
+    next.map("gamma");
+    let mut app = folder_app(&first);
+    app.loads.background = false;
+    app.loads.stream_details = true;
+    app.dispatch(Action::SelectMap("alpha".into()));
+    assert!(app.loads.details.is_some());
+    app.loads.background = true;
+
+    app.dispatch(Action::OpenSource(next.0.clone()));
+    assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    let task = app.activity().into_iter().find(|task| task.key == "source-open").unwrap();
+    assert!(task.cancel.is_some());
+    app.cancel_work(&task);
+    app.wait_loads();
+    assert!(app.opening_source().is_none());
+    assert!(app.session.collision().is_some() && app.session.scene().is_some());
+    assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    assert!(matches!(app.take_source_outcome(), Some(Err(why)) if why.contains("cancelled")));
+}
+
+#[test]
+fn a_failed_source_read_reports_why_and_keeps_the_open_source() {
+    let first = Temp::new("source-before-failure");
+    let next = Temp::new("source-failed");
+    let mut app = folder_app(&first);
+    let missing = next.0.join("missing.iso");
+    app.dispatch(Action::OpenSource(missing.clone()));
+    assert!(app.opening_source().is_some());
+    app.wait_loads();
+
+    assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
+    assert!(matches!(app.take_source_outcome(), Some(Err(why)) if why.contains("missing.iso")));
+    let generation = app.loads.generation();
+    assert!(app.replay_loads(|app| app.perform(Action::OpenSource(missing), true)).is_err());
+    assert_eq!(app.loads.generation(), generation);
+}
+
+#[test]
+fn a_replayed_source_open_keeps_its_superseded_outcome_after_another_lands() {
+    let first = Temp::new("source-superseded");
+    let second = Temp::new("source-superseding");
+    first.map("alpha");
+    second.map("beta");
+    let mut app = App::new();
+    app.set_data_root(second.0.join("data"));
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(first.0.clone()));
+    app.dispatch(Action::OpenSource(second.0.clone()));
+    app.wait_loads();
+
+    let generation = app.loads.generation();
+    assert!(app.replay_loads(|app| app.perform(Action::OpenSource(first.0.clone()), true)).is_err());
+    assert_eq!(app.loads.generation(), generation);
+    assert_eq!(app.source().map(|source| source.path()), Some(second.0.as_path()));
+}
+
+#[test]
+fn a_source_lands_before_the_requested_level_and_replays_without_reading_again() {
+    let t = Temp::new("source-then-level");
+    t.map("gamma");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    assert!(app.source().is_none());
+    assert!(app.opening_source().is_some());
+    app.dispatch(Action::SelectMap("gamma".into()));
+    app.wait_loads();
+
+    assert_eq!(app.maps(), &["gamma"]);
+    assert_eq!(app.loaded_map(), Some("gamma"));
+    let generation = app.loads.generation();
+    let replayed = app.replay_loads(|app| app.perform(Action::OpenSource(t.0.clone()), true));
+    assert!(replayed.is_ok(), "{replayed:?}");
+    assert_eq!(app.loads.generation(), generation);
+    assert_eq!(app.loaded_map(), Some("gamma"));
 }
 
 #[test]

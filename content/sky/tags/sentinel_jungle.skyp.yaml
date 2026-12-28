@@ -28,7 +28,6 @@ layers:
       bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_gradient_jungle'
     - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloudjungle'
       bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_layer_maskjungle'
-  cloud: delta
 atmosphere:
   eye: ground
   rayleigh: 1.2

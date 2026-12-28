@@ -20,6 +20,11 @@ pub enum Area {
     Outline {
         points: Vec<[f32; 2]>,
     },
+    /// Everything past a box, by its south-west and north-east corners.
+    Outside {
+        from: [f32; 2],
+        to: [f32; 2],
+    },
     All,
 }
 
@@ -27,6 +32,7 @@ pub enum Area {
 pub(crate) enum Shape {
     Circle { at: [f64; 2], radius: f64 },
     Outline(Outline),
+    Outside([f64; 2], [f64; 2]),
     All,
 }
 
@@ -41,6 +47,12 @@ impl Area {
             }
             Area::Outline { points } => {
                 Ok(Shape::Outline(Outline::new("area", points.iter().map(|p| p.map(f64::from)).collect())?))
+            }
+            Area::Outside { from, to } => {
+                if !from.iter().chain(to).all(|v| v.abs() <= 200_000.0) || (0..2).any(|a| from[a] >= to[a]) {
+                    return Err(bad("area", "its box has no inside on any map"));
+                }
+                Ok(Shape::Outside(from.map(f64::from), to.map(f64::from)))
             }
             Area::All => Ok(Shape::All),
         }
@@ -69,6 +81,11 @@ impl Shape {
                 radius - (d[0] * d[0] + d[1] * d[1]).sqrt()
             }
             Shape::Outline(o) => o.depth(p),
+            Shape::Outside(lo, hi) => {
+                let past = [0, 1].map(|a| (lo[a] - p[a]).max(p[a] - hi[a]));
+                let out = past.map(|v| v.max(0.0));
+                if out == [0.0; 2] { past[0].max(past[1]) } else { (out[0] * out[0] + out[1] * out[1]).sqrt() }
+            }
             Shape::All => f64::INFINITY,
         }
     }
@@ -90,7 +107,7 @@ impl Shape {
         match self {
             Shape::Circle { at, radius } => (at.map(|v| v - radius), at.map(|v| v + radius)),
             Shape::Outline(o) => o.bounds(),
-            Shape::All => (ground.origin(), ground.place(ground.columns() - 1, ground.rows() - 1)),
+            Shape::Outside(..) | Shape::All => (ground.origin(), ground.place(ground.columns() - 1, ground.rows() - 1)),
         }
     }
 }

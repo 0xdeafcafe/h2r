@@ -1,7 +1,7 @@
 # Click to edit: one editor for placements, tags and Halo 1 tags
 
-Status: C1 to C5 are implemented. The remaining slices are design.
-Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/screens/world/properties.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), the tag's **Used by** pane and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). C4 lives in `app/map_undo.rs` (the timeline) and `crates/tools/scenario-core/src/edit.rs` (`History::share_steps`). C5 lives in `play/select.rs` (the pick), `play/live_object.rs` and `ui/screens/world/properties/placed.rs` (`live_rows`, **In the game**). The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/screens/world/properties`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
+Status: C1 to C6 are implemented. The remaining slices are design.
+Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/screens/world/properties.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), the tag's **Used by** pane and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). C4 lives in `app/map_undo.rs` (the timeline) and `crates/tools/scenario-core/src/edit.rs` (`History::share_steps`). C5 lives in `play/select.rs` (the pick), `play/live_object.rs` and `ui/screens/world/properties/placed.rs` (`live_rows`, **In the game**). C6 lives in `app/own_tags.rs`, `ui/screens/tag/reach.rs`, `api/own_tags.rs` and `app/tag_doc/copies.rs`. The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/screens/world/properties`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
 Switch: none.
 
 The Scenario and Tags tools become one Map tool. Clicking anything in the
@@ -25,16 +25,16 @@ no Halo 2 counterpart is shown as that and never mapped quietly.
 | A tag's references, and following one | Built | `tag.refs`, `tag.follow` ([agent-api.md](agent-api/agent-api.md)) |
 | Other maps and shared caches browsed and edited, saved over them as patches | Built | `app/tag_browse.rs` |
 | Tag bundles: export, and import over tags the map has | Built; import does not add a tag | `editor_core::tag_bundle`, `app/tag_bundle.rs` |
-| Adding a tag to a map | Built in the map builder, not in the editor's save: `TagSet::from_map` then `add_tag`; the Halo 1 converter uses it | `crates/formats/map/src/build.rs`, [map-builder.md](../../formats/map/map-builder.md), "Adding tags to a pinned map" |
+| Adding a tag to a map | Built in the map builder (`TagSet::from_map` then `add_tag`), which the Halo 1 converter uses and which finishes the editor's save of a map with tags of its own | `crates/formats/map/src/build.rs`, [map-builder.md](../../formats/map/map-builder.md), "Adding tags to a pinned map" |
 | Converted Halo 1 maps opened and edited as Halo 2 maps | Built: a derived package with an `origin` table (`game`, `map`, `sandbox`, `source_sha256`) | `editor_core::packages::halo1_origins`, `Session::open_derived` |
 | Halo 1 disc maps opened read-only: structure, lightmaps, multiplayer placements | Built | `h1_view::view` (`H1View`), `h1_view::art` |
 | Reading Halo 1 tags | Built for the header, index, scenario placements, BSPs, bitmaps and the object groups the converter carries; no writer | `crates/games/h1-map`, `h1_objects::h1` |
 | Which built fields came from a Halo 2 role | Built, for the role audit | `h1_objects::provenance` |
 
 New here: the unified selection and inspector, the tag chain, navigation,
-"where is this used", one undo timeline, the paired object's state,
-unique copies, the layout migration, provenance for converted tags, Halo 1 overrides, a Halo 1
-field registry and a Halo 1 writer.
+"where is this used", one undo timeline, the paired object's state, tags of
+the map's own, the layout migration, provenance for converted tags, Halo 1
+overrides, a Halo 1 field registry and a Halo 1 writer.
 
 ## One selection, one inspector
 
@@ -105,41 +105,92 @@ The panel lists them and the viewport outlines them. Each tag node's
 header shows the count ("shared by 14 placements, 3 tags"), because that
 is what an edit to it changes.
 
-### Editing a shared tag
+### Only here, everywhere on this map, in every map
 
-A tag belongs to every object that uses it. An edit in the inspector
-changes all of them, so the first edit to a tag in a session says so
-beside the field ("changes 14 placements: show") and offers **Make a
-unique copy**.
+A tag belongs to everything that uses it, on every map. **Edits apply to**
+says whose the next edits are, in the same words and the same place on a
+tag's form, its bytes, and a material's, a model's and an effect's page:
 
-A unique copy (`tag_api::unique(doc, placement, tag)`) gives this one
-placement its own tags: a copy of every tag on the chain from the
-placement's object tag down to the edited tag, each under a new name
-beside the original, each parent's reference pointed at its child's
-copy, a new palette entry for the copied object tag, and the placement
-pointed at that entry. Tags off that path stay shared. It is one undo
-step.
+```text
+ Edits apply to [Everywhere on this map v]      (invented values)
+   Only here                                             ⌥⌘E
+ * Everywhere on this map
+   In every map
+ ------------------------------------------------------------
+   Back to shared                a tag of the map's own only
+   Open the shared tag
+ ------------------------------------------------------------
+ 3 things use it on coagulation
+   [Find]                        when there are over 8
+   [x] Weapons 3 battle_rifle              Show in the World
+   [ ] Weapons 7 battle_rifle
+   [ ] Weapons 9 battle_rifle
+   A copy takes 12 KB of tag memory, with 1.2 MB left,
+   300 KB on the original Xbox
+```
 
-`MapEditor`, which the editor saves with, patches and appends metadata
-and cannot add a tag (editor.md, "Tag bundles"). A map with unique copies
-is therefore saved through the map builder: `TagSet::from_map` of the
-source, `add_tag` for each copy, the document's patches applied to the
-set, then `map::build`, written as a derived package
-(`[base] derived = true`) or a whole `.map`. The palette entry is a block
-growth and follows the rule for growing full blocks
-([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) section 6). **Make a unique
-copy** is disabled, with the reason, for a map at the tag-memory bound
-and for a browsed map. The same path lets a tag bundle import add tags a
-map lacks, which import refuses today.
+| Scope | What an edit is | Where it is kept |
+|---|---|---|
+| **Only here** | Of a copy, that the ticked uses alone have | `new` with `like` lines in the map's package, or the map's file |
+| **Everywhere on this map** | Of the tag, for this map | A `set` line with `maps: [the map]` ([editor-tags.md](editor-tags.md#everywhere-or-one-level)) |
+| **In every map** | Of the tag, for every map that has it | A `set` line for all maps |
 
-It stands on three things that do not exist:
+The ticked uses are what is selected on the level, until others are ticked.
+A use is one of these (`app/own_tags.rs`, `Use`):
 
-- the tag document (`TagDoc`) holding tags the source has not, at
-  addresses outside it, made and removed by undo;
-- a save that rebuilds the whole map and carries the scenario's own
-  growth and patches over to it, where every save patches the source;
-- one undo step over both the palette and placement (the session's) and
-  the tags (the document's). The two share a counter, one step each.
+| Use | Is | Can have its own |
+|---|---|---|
+| A placement | A row the level places: a weapon, a vehicle, scenery, a sound, a decal | Yes |
+| A structure's | All faces of one structure with one shader, or an entry of another of its lists | Yes |
+| The level's | What the level itself names, such as its sky or a squad's character | No, by name |
+
+**Only here** (`App::make_own`) copies the tag and the tags between the use
+and it, since each of those has to name the copy below it. Everything else
+the chain names stays shared. A copy is named after the map,
+`objects\weapons\rifle\battle_rifle\battle_rifle__coagulation`, with `_2` and
+on for the next. A copy that the use has already is not made again, and with
+one use only there is nothing to copy: the edits are the map's. It is one
+undo step.
+
+**Back to shared** (`App::share_again`) gives the uses the shared tag, and
+drops the copies that nothing has any more, in one step. A tag above it that
+was edited too stays the map's own. In a map file that was built with the
+copies they are tags like any other, known by their names. Those stay in the
+file unused.
+
+A placement and a picked wall have both in Properties. They are in the Tag
+menu, ⌥⌘E opens **Edits apply to**, and an agent has `tag.own.*`
+([agent-api-methods-tags.md](agent-api/agent-api-methods-tags.md)).
+
+**What it is saved as.** A map writer cannot add a tag, so a map with copies
+is built:
+
+| Save | The copies |
+|---|---|
+| Into the map's package | `new` tags with `like`, so the package holds none of the game, and `set` lines for what was changed. Given back, they come out of it |
+| Save as, Export, the map package | The level is written without them and a build over its bytes adds them (`scenario_edit::save_job`). Only a whole map is written |
+| Play | The same build on the play copy |
+| Export for the original Xbox | The same document, with its copies and structure lines, goes to the export (`brought_into`), which checks it at its own limit |
+
+On open, `app/level_file.rs` makes the package copies' full paths available
+to the saved level, so its placements resolve to the copied tags.
+
+A structure stays where it is in the file: a save changes which tag one of
+its lists names, and nothing else of it
+([tag-workspace.md](../../tools/workspace/tag-workspace.md#a-structures-references)).
+
+**Limits.** Each is refused by name before anything changes:
+
+| Limit | Is |
+|---|---|
+| Tag memory | What the map has left, by its kind (`CacheTarget::metadata_limit`). The refusal says the bytes a copy takes, what is left and the limit. The original Xbox's room is said beside it and refused at its export |
+| A palette | One entry for each copied object, by the rule for full lists ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) section 6) |
+| A tag from a file | One file is one tag: it is brought in again for another |
+| A reference in bytes no field names, or deep in a structure's lists | It can't name a copy |
+
+A copied `snd!` shares its rows of the level's sound table with the tag it is
+of. For one wall of a structure alone, drop the copied material on it with the
+Geometry tool.
 
 ### Undo, save and live apply
 
@@ -168,7 +219,7 @@ Scenario tool's commands, and save as those do.
   session numbers its steps on the same counter.
 - **Live apply.** With a paired game in Edit, each edit goes to the game
   by its effect (live-mirror.md, "How an edit applies"): the same
-  chips, the same pending list, the same session rules. A unique copy
+  chips, the same pending list, the same session rules. **Only here**
   takes effect after a reload: it adds tags.
 
 The scenario tag keeps one owner. Its placement blocks are the Scenario
@@ -300,14 +351,14 @@ New methods on the editor's socket, through providers
 | `scenario.select` | gains `{object}` (a live handle) and `{tag}` | the selection: placement, object, tag |
 | `tag.chain` | `{block, index}`, `{object}` or `{tag}`; `depth?` | the tree: each node's `tag`, `group`, `name`, `via` (the field path that names it), `where` (`here`, `shared`), `uses` |
 | `tag.uses` | `{tag}` | `{tags, placements, objects}`; `highlight?: true` outlines them in the viewport |
-| `tag.unique` | `{block, index, tag}` | the copies made (`from`, `to`), the new palette entry; `REFUSED` with the reason |
+| `tag.own.read`, `tag.own.list`, `tag.own.make`, `tag.own.share` | [agent-api-methods-tags.md](agent-api/agent-api-methods-tags.md) | who uses the tag and what a copy takes; the copies made; `REFUSED` with the reason |
 | `nav.status`, `nav.back`, `nav.forward`, `nav.go` | `nav.go {tag, path?}` | the shown tag, the breadcrumbs, whether back and forward can step |
 | `tag.origin` | `{tag, path?}` | a converted tag's Halo 1 sources and each field's origin; `REFUSED` on a map with no provenance |
 | `h1.list`, `h1.read`, `h1.refs`, `h1.set` | as `tag.list`, `tag.read`, `tag.refs`, `tag.set`, on the open Halo 1 map | the same shapes; `h1.set` is one undo step on `doc: "h1"` |
 | `override.list`, `override.drop`, `override.retarget` | `{map?}`, `{id}`, `{id, tag, path}` | the override file's entries, each with `kind`, `tag`, `path`, `value`, `was`, `state` (`applied`, `changed`, `unresolved`) |
 
 `tag.set` on a converted map also writes the override entry and returns
-its id. `doc.save` of a map with unique copies takes the builder path.
+its id. `doc.save` of a map with tags of its own takes the builder path.
 
 ## Slices
 
@@ -322,7 +373,7 @@ the coordinator runs them.
 | **C3** Where is this used | the reverse index, `tag.uses`, the outline, the shared count on each node | fixture with two placements on one tag: both listed and outlined; the index rebuilds after a block edit |
 | **C4** One tool (built) | the timeline (`app/map_undo.rs`); the Map workspace ([editor.md](editor.md)) | undo crosses a placement move and a tag edit in order; a saved layout from before loads; every `tag.*`, `scenario.*`, `doc.*` example still passes (`every_method_in_methods_has_a_test`) |
 | **C5** Click a live object (built) | the pick (`play/select.rs`), the In the game section, tag edits sent live ([realtime-edits.md](realtime-edits.md)) | picking a live object selects its placement; a loose one selects its tag; the section reads the shown sample (`play::live_object::tests`, `viewport::live_click_tests`) |
-| **C6** Unique copy | `tag_api::unique`; the builder save path; bundle import adding tags | fixture: the placement's chain is new tags, the other placement's is untouched; the saved map reads back with both; undo restores one chain; refused at the tag-memory bound |
+| **C6** Only here (built) | `app/own_tags.rs`, `ui/screens/tag/reach.rs`, `api/own_tags.rs`; the build that finishes a save (`scenario_edit::save_job`); structure references (`workspace/src/structure_edit.rs`) | fixture: the placement's chain is new tags, the other placement's is untouched; the saved map reads back with both; undo restores one chain; refused at the tag-memory bound (`app/own_tags_tests.rs`, `api/tests/own_tags_tests.rs`, `structure_edit_tests.rs`) |
 | **H1** Converted tags show their source | `provenance.json` with tag sources; `provenance::note_source` on the first builders (weapons, projectiles); `tag.origin`; the source tag beside the built one | invented Halo 1 map converted: each built tag lists its sources; an unnoted field answers "origin not recorded" |
 | **H2** Halo 1 tags in the inspector | `h1_map::registry`; the Halo 1 reference walk; the chain on a Halo 1 map; `h1.list`, `h1.read`, `h1.refs` | the registry tiles every byte of every tag of an invented map; opt-in, of the user's Halo 1 disc |
 | **H3** Edit Halo 1 tags | `H1Map::with_patches`; the override file; `h1.set`; the converter reading overrides; rebuild, diff, poke | an `h1.set` changes the converted map's field and nothing else; undo removes the entry; the disc file's hash is unchanged |
@@ -336,7 +387,7 @@ their tests.
 
 - An edit to a shared tag says how many objects it changes before the
   first write.
-- A unique copy never changes another placement's tags.
+- **Only here** never changes another placement's tags.
 - A map on a disc is never written; saves go to a new file, a package or
   an override, none inside a Git checkout.
 - An edit to a converted map is in an override the converter applies
@@ -352,7 +403,7 @@ their tests.
 ## Evidence
 
 - **Code**: the built parts are as "What exists" cites them.
-- **Code**: `MapEditor` does not add tags, and the builder does
+- **Code**: `MapEditor` does not add tags, and the builder does, so a save with tags to add is built
   (editor.md, "Tag bundles"; map-builder.md, "Adding tags to a pinned
   map"). The converter's maps, which add tags this way, load and play
   ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)).
@@ -372,8 +423,9 @@ their tests.
 
 ## Not verified
 
-- A retail map saved through the builder with a unique copy, loaded by
-  the game.
+- A retail map saved with a tag of its own, loaded by the game.
+- A mix saved in the Sound screen over a copied `snd!`. A sound's own form
+  edits the copy.
 - The time of a rebuild after a Halo 1 source edit.
 - How many built fields the builders can note an origin for.
 

@@ -1,10 +1,11 @@
 //! A local destination for one draft. Choosing a package here must never
 //! apply the edits waiting for the workspace's edit-target picker.
 use crate::app::{App, edit_target::slug_of, new_asset::PackageDraft, package_doc};
-use crate::theme;
-use crate::ui::controls;
-use crate::ui::kit::tips;
-use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
+use crate::app::patch_store::{SCRATCH, SCRATCH_LABEL};
+use crate::ui::kit::{dialog::{Body, Choice, Dialog}, field::TextField, icon::Icon, layout, tips::Tip};
+use dear_imgui_rs::Ui;
+
+use super::package_dialogs::package_name_issue;
 
 type Local = (String, String);
 
@@ -12,8 +13,6 @@ impl PackageDraft {
     pub(in crate::ui) fn blocked(&self, selected: &str) -> Option<&'static str> {
         if self.creating && !selected.is_empty() {
             Some("Create the package or go back to the current one")
-        } else if self.choosing {
-            Some("Finish choosing a package")
         } else if selected.is_empty() {
             Some("Choose or create a local package")
         } else {
@@ -49,159 +48,85 @@ impl PackageDraft {
         }
     }
 
-    pub(in crate::ui) fn draw(&mut self, ui: &Ui, app: &App, width: f32, selected: &mut String) {
-        let locals = app.local_packages();
-        self.sync(selected, &locals, app.edit_target().as_deref());
-        theme::section(ui, "Destination");
-        let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
-        let flags = ChildFlags::BORDERS
-            | ChildFlags::AUTO_RESIZE_Y
-            | ChildFlags::ALWAYS_AUTO_RESIZE
-            | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-        theme::placed_pane(
-            ui,
-            "##asset-destination",
-            ui.cursor_screen_pos(),
-            [width, 0.0],
-            WindowFlags::empty(),
-            flags,
-            || {
-                if let Some(id) = &self.missing {
-                    controls::note(
-                        ui,
-                        &format!("Package “{id}” is unavailable."),
-                        Some(theme::WARN),
-                    );
-                }
-                if locals.is_empty() || self.creating {
-                    self.new_package(ui, app, selected, &locals);
-                } else if self.choosing || selected.is_empty() {
-                    self.choose(ui, selected, &locals);
-                } else if let Some((id, name)) =
-                    locals.iter().find(|(id, _)| id == selected.as_str())
-                {
-                    controls::note(ui, &label(id, name), Some(theme::TEXT));
-                    controls::action_group(ui, |row| {
-                        if locals.len() > 1
-                            && tips::told(row.ui(), row.action_off("Change package", "package-change", None), "Chooses another package on this Mac to save into")
-                        {
-                            self.choosing = true;
-                            self.query.clear();
-                        }
-                        if tips::told(row.ui(), row.ghost("New package", "package-new"), "Makes an empty package to save into") {
-                            self.creating = true;
-                        }
-                    });
-                }
-            },
-        );
+    /// Tag files need an existing local package. Level edits and Bring
+    /// also offer Unsorted, which is created only on the first write.
+    pub(in crate::ui) fn draw(&mut self, ui: &Ui, app: &App, d: &Body<'_>, selected: &mut String) -> bool {
+        self.field(ui, app, d, selected, false)
     }
 
-    fn choose(&mut self, ui: &Ui, selected: &mut String, locals: &[Local]) {
-        let width = ui.content_region_avail()[0].max(1.0);
-        if locals.len() > 5 || !self.query.is_empty() {
-            theme::search(
-                ui,
-                "destination-search",
-                "Search local packages",
-                &mut self.query,
-                width,
-            );
-        } else {
-            controls::readout(ui, "Choose a local package", None);
-        }
-        let query = self.query.trim().to_lowercase();
-        let rows: Vec<_> = locals
-            .iter()
-            .filter(|(id, name)| id.contains(&query) || name.to_lowercase().contains(&query))
-            .collect();
-        if rows.is_empty() {
-            controls::note(ui, "No matching packages", None);
-        } else {
-            theme::bounded_list(
-                ui,
-                "##destinations",
-                width,
-                theme::row_h(),
-                rows.len(),
-                5,
-                || {
-                    for (id, name) in rows {
-                        let text = label(id, name);
-                        let fit = controls::fit_text(ui, &text, ui.content_region_avail()[0]);
-                        if controls::ListRow::new(
-                            &format!("{fit}###package-{id}"),
-                            id == selected.as_str(),
-                        )
-                        .keep_open()
-                        .draw(ui)
-                        {
-                            selected.clone_from(id);
-                            *self = Self::default();
-                        }
-                        if fit != text {
-                            tips::says(ui, &text);
-                        }
-                    }
-                },
-            );
-        }
-        controls::action_group(ui, |row| {
-            if tips::told(row.ui(), row.action_off("New package", "package-new", None), "Makes an empty package to save into") {
-                self.creating = true;
-            }
-            if !selected.is_empty() && tips::told(row.ui(), row.ghost("Back", "package-back"), "Goes back to the package chosen before") {
-                self.choosing = false;
-            }
-        });
+    pub(in crate::ui) fn draw_for_edits(&mut self, ui: &Ui, app: &App, d: &Body<'_>, selected: &mut String) -> bool {
+        self.field(ui, app, d, selected, true)
     }
 
-    fn new_package(&mut self, ui: &Ui, app: &App, selected: &mut String, locals: &[Local]) {
-        controls::readout(ui, "New local package", None);
-        ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-        if tips::told(ui, ui.input_text("##destination-name", &mut self.name).hint("Package name").build(), "Package: its name, and the name of its folder in the repository")
-        {
-            self.error = None;
-            self.creating = true;
+    fn field(&mut self, ui: &Ui, app: &App, d: &Body<'_>, selected: &mut String, edits: bool) -> bool {
+        let before = selected.clone();
+        let mut locals = app.local_packages();
+        if edits && !locals.iter().any(|(id, _)| id == SCRATCH) {
+            locals.push((SCRATCH.into(), SCRATCH_LABEL.into()));
         }
-        let id = slug_of(&self.name);
-        let off = if self.name.trim().is_empty() {
-            Some("Enter a package name")
-        } else if locals.iter().any(|(key, _)| key == &id) {
-            controls::note(
-                ui,
-                &format!("“{id}” already exists. Choose it or change the name."),
-                Some(theme::WARN),
-            );
-            Some("This package already exists")
-        } else {
-            controls::note(ui, &format!("packages/{id}"), None);
-            None
+        let target = app.edit_target();
+        self.sync(selected, &locals, Some(target.as_deref().unwrap_or(SCRATCH)));
+        let current = locals.iter().position(|(id, _)| id == selected)
+            .map_or(usize::MAX, |index| index + 1);
+        let mut options = vec![("", "New package…")];
+        options.extend(locals.iter().map(|(id, name)| {
+            ("Local packages", if name.is_empty() { id.as_str() } else { name.as_str() })
+        }));
+        let choice = Choice {
+            id: "destination-package", label: "Saves to", icon: Icon::Package,
+            tip: if edits { "The package for edits to this level" } else { "The package that will hold this tag" },
         };
-        if let Some(error) = &self.error {
-            controls::note(ui, error, Some(theme::ERROR));
-        }
-        controls::action_group(ui, |row| {
-            if tips::told(row.ui(), row.action_off("Create package", "package-create", off), "Makes the package and saves into it from here on") {
-                self.create(app, selected);
+        match choice.show(d, &options, current, &mut self.query) {
+            Some(0) => {
+                self.creating = true;
+                self.name = super::package_dialogs::suggested_name(&app.known_packages());
+                self.error = None;
             }
-            if !locals.is_empty() && tips::told(row.ui(), row.ghost("Back", "package-back"), "Goes back to the packages without making one") {
+            Some(index) => {
+                selected.clone_from(&locals[index - 1].0);
+                *self = Self::default();
+            }
+            None => {}
+        }
+        if let Some(id) = &self.missing {
+            d.note(format!("Package {id} is unavailable"));
+        }
+        if self.creating {
+            let mut shown = true;
+            Dialog::new("New package###destination-create").show(ui, &mut shown, |nested| {
+                let known = app.known_packages();
+                nested.body(|| layout::column(ui, |column| {
+                    if column.put(|width| {
+                        let why = package_name_issue(&self.name, &known);
+                        let tip = Tip::new("Name", "The name of the new local package");
+                        let field = TextField::new("destination-name", tip, "Package name", width).select_all();
+                        nested.input_field("Name", field, &mut self.name, why.as_deref())
+                    }) {
+                        self.error = None;
+                    }
+                    if let Some(why) = &self.error {
+                        column.put(|_| nested.form("", |_| nested.error(why)));
+                    }
+                }));
+                let off = package_name_issue(&self.name, &known);
+                match nested.action("package-create", "Make", false, off.as_deref()) {
+                    Some(true) => {
+                        self.create(app, selected);
+                        !self.creating
+                    }
+                    hit => hit.is_some(),
+                }
+            });
+            if !shown {
                 self.creating = false;
                 self.error = None;
             }
-        });
+        }
+        before != *selected
     }
 }
 
-fn label(id: &str, name: &str) -> String {
-    if name.is_empty() || name == id {
-        id.to_owned()
-    } else {
-        format!("{name} · {id}")
-    }
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::app::assets::{CreateAsset, NewTagScope};
@@ -229,8 +154,7 @@ mod tests {
         }
         draft.sync(&mut selected, &locals, Some("other"));
         assert_eq!(selected, "mine");
-        draft.choosing = true;
-        assert!(draft.blocked(&selected).is_some());
+        assert!(draft.blocked(&selected).is_none());
     }
 
     #[test]

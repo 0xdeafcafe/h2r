@@ -211,6 +211,24 @@ fn a_swap_times_the_piece_by_its_file_and_saves_as_a_raw_patch_and_sidecar() {
     // A second save replaces the first's patch.
     let again = call(&mut api, &mut app, m::LSND_SAVE, json!({"tag": LSND}));
     assert_eq!(again["patches"].as_array().unwrap().len(), 1);
+    assert_eq!(again["patches"], saved["patches"], "it is the same patch");
+
+    // Another piece in its place is an entry, and the first comes back.
+    let package = saved["package"].as_str().unwrap();
+    let first = std::fs::read(dir.join(files[0])).unwrap();
+    wav(&file, 1000);
+    call(
+        &mut api,
+        &mut app,
+        m::LSND_SET,
+        json!({"tag": LSND, "swap": {"track": 0, "piece": "loop", "file": file.display().to_string()}}),
+    );
+    call(&mut api, &mut app, m::LSND_SAVE, json!({"tag": LSND}));
+    assert_ne!(std::fs::read(dir.join(files[0])).unwrap(), first);
+    let last = app.change_list(package).unwrap().pop().unwrap();
+    app.change_revert(package, &last.id).unwrap();
+    assert_eq!(std::fs::read(dir.join(files[0])).unwrap(), first);
+
     // Unswapped, the loop is the map's sound again.
     let r = call(&mut api, &mut app, m::LSND_SET, json!({"tag": LSND, "unswap": {"track": 0, "piece": "loop"}}));
     assert_eq!(r["tracks"][0]["pieces"][1]["source"], "decoded");

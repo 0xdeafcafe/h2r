@@ -86,10 +86,10 @@ fn a_flicker_is_the_games_wave_over_the_brightness() {
 fn a_light_faces_the_point_it_is_aimed_at() {
     let from = [1.0, 2.0, 3.0];
     for to in [[5.0, 2.0, 3.0], [1.0, -4.0, 3.0], [1.0, 2.0, 0.0], [1.0, 2.0, 9.0], [-3.0, 7.0, 1.5]] {
-        let forward = geometry::rotation(facing(from, to).unwrap())[0];
+        let shines = geometry::rotation(facing(from, to).unwrap())[2];
         let want = geometry::normalize(std::array::from_fn(|i| to[i] - from[i]));
         for i in 0..3 {
-            assert!((forward[i] - want[i]).abs() < 1e-5, "{to:?}: {forward:?} is not {want:?}");
+            assert!((shines[i] - want[i]).abs() < 1e-5, "{to:?}: {shines:?} is not {want:?}");
         }
     }
     assert_eq!(facing(from, from), None);

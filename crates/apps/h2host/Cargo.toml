@@ -19,6 +19,7 @@ anyhow.workspace = true
 boot.workspace = true
 content.workspace = true
 content-hash.workspace = true
+device-link = { path = "../device-link", optional = true }
 device-pack = { path = "../device-pack" }
 vfs.workspace = true
 # The packages' builders have the game's list of directions from here.
@@ -43,6 +44,9 @@ input = { path = "../../platform/input", default-features = false, features = ["
 # The in-process sampling profiler (boot's perf; the agent API's
 # profile.sample.*). The Xbox app turns it on (crates/apps/uwp-host).
 perf = ["boot/perf"]
+# The person's own computer beside the app (src/link.rs). Only h2-device turns
+# it on, for the person's own device: no package given to others may.
+link = ["dep:device-link"]
 
 [lints]
 workspace = true

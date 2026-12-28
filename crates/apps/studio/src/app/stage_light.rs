@@ -15,11 +15,12 @@
 //!        x 2^exposure, the record clamps each colour to 0..1
 //! ```
 
-use game_render::native_objects_glue::host::ObjectLight;
+use level_objects::host::ObjectLight;
 use scenario_edit::geometry::Camera;
 use serde::{Deserialize, Serialize};
 
 use super::App;
+use super::pose_background::Background;
 
 /// Where saved rigs are kept, under the data root.
 pub const LIGHTS_FILE: &str = "studio/pose-lights.json";
@@ -40,7 +41,7 @@ pub const LAMP_SCALE: f32 = 0.25;
 pub const AMBIENT_SCALE: f32 = 0.5;
 
 /// One light of the rig: toward it (`yaw` round, `pitch` up, degrees, as
-/// `controls::direction_ball` sets them: yaw 0 from the right, 90 from
+/// `crate::ui::kit::adjust::direction_ball` sets them: yaw 0 from the right, 90 from
 /// behind the character, 180 from the left, 270 from the camera), its
 /// colour and strength.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -383,11 +384,18 @@ impl StageLight {
 }
 
 impl App {
+    /// `rig` and `background` as a posed character's picture takes them: not
+    /// lit, the flat rig, with the level's light under the spot left off.
+    pub fn stage_lit(&self, rig: Rig, background: Background) -> (Rig, Background) {
+        if self.lit() { (rig, background) } else { (Rig::flat(), Background { level_light: false, ..background }) }
+    }
+
     /// The saved rigs' file under the data root. A test that set no data
     /// root gets one of its own under the temp folder, so no test reads or
     /// writes the user's rigs.
     fn lights_path(&self) -> std::path::PathBuf {
-        if cfg!(test) && self.data_root.is_none() {
+        #[cfg(all(test, feature = "native"))]
+        if self.data_root.is_none() {
             let root = std::env::temp_dir().join(format!("h2studio-test-data-{}", std::process::id()));
             return root.join(LIGHTS_FILE);
         }
@@ -398,7 +406,7 @@ impl App {
     pub fn pose_lights_saved(&mut self) -> Result<&[SavedRig], String> {
         if self.pose.light.saved.is_none() {
             let path = self.lights_path();
-            let read = match std::fs::read(&path) {
+            let read = match hostfs::read(&path) {
                 Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display())),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
                 Err(e) => Err(format!("{}: {e}", path.display())),
@@ -428,10 +436,10 @@ impl App {
         saved.sort_by_key(|r| r.name.to_lowercase());
         let path = self.lights_path();
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            hostfs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let text = serde_json::to_vec_pretty(&saved).map_err(|e| e.to_string())?;
-        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        hostfs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         self.pose.light.saved = Some(Ok(saved));
         self.pose.light.from = Source::Saved(name.to_owned());
         Ok(path)
@@ -569,7 +577,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod file_tests {
     use super::*;
 

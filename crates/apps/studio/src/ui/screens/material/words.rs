@@ -251,10 +251,9 @@ fn wrong_beside(graph: &Graph, pictures: &BTreeSet<&str>) -> Vec<Wrong> {
             out.push(Wrong { node: Some(n.id), why: format!("{title} has a picture that is not in this level, {path}"), short, error, fix: Some(fix) });
         }
     }
-    let count = pictures_of(graph);
-    if count > MAX_TEXTURES {
-        let why = format!("A material holds {MAX_TEXTURES} pictures, and this one has {count}");
-        out.push(Wrong { node: None, short: why.clone(), why, error: true, fix: None });
+    let cost = cost(graph);
+    if let Some((node, why)) = cost.excess {
+        out.insert(0, Wrong { node: Some(node), short: why.clone(), why, error: true, fix: None });
     }
     if out.iter().all(|w| !w.error)
         && let Err(e) = graph.compile()
@@ -271,7 +270,7 @@ fn wrong_beside(graph: &Graph, pictures: &BTreeSet<&str>) -> Vec<Wrong> {
 }
 
 /// The nodes the surface reads, by any way, and the surface.
-fn read(graph: &Graph) -> BTreeSet<NodeId> {
+pub(super) fn read(graph: &Graph) -> BTreeSet<NodeId> {
     let mut seen = BTreeSet::new();
     let mut open: Vec<NodeId> = graph.surface().map(|s| s.id).into_iter().collect();
     while let Some(at) = open.pop() {
@@ -282,18 +281,51 @@ fn read(graph: &Graph) -> BTreeSet<NodeId> {
     seen
 }
 
-/// How many pictures a graph holds, one that two nodes share counting once.
-pub(super) fn pictures_of(graph: &Graph) -> usize {
-    let mut paths = BTreeSet::new();
-    graph.nodes.iter().filter_map(|n| n.kind.picture()).filter(|p| p.is_empty() || paths.insert(*p)).count()
+pub(super) struct Cost {
+    pub pictures: usize,
+    pub functions: usize,
+    pub slots: usize,
+    pub excess: Option<(NodeId, String)>,
+}
+
+/// Mirror the compiler's input order even on a graph too large to compile.
+/// Slots are reserved by every input with a default, including wired ones.
+pub(super) fn cost(g: &Graph) -> Cost {
+    fn visit(g: &Graph, id: NodeId, seen: &mut BTreeSet<NodeId>, order: &mut Vec<NodeId>) {
+        if !seen.insert(id) { return; }
+        let mut sources: Vec<_> = g.wires.iter().filter(|w| w.to.node == id).map(|w| (&w.to.port, w.from.node)).collect();
+        sources.sort_unstable();
+        for (_, child) in sources { visit(g, child, seen, order); }
+        order.push(id);
+    }
+    let slots = g.slots();
+    let mut excess = g.nodes.get(MAX_NODES).map(|n| (n.id, format!("More than {MAX_NODES} nodes")))
+        .or_else(|| slots.get(graph::MAX_VALUES).map(|s| (s.node, format!("More than {} value slots", graph::MAX_VALUES))));
+    let mut order = Vec::new();
+    if let Some(n) = g.surface() { visit(g, n.id, &mut BTreeSet::new(), &mut order); }
+    let (mut pictures, mut functions) = (BTreeSet::new(), BTreeSet::new());
+    for id in order {
+        let Some(n) = g.node(id).filter(|n| !n.off) else { continue };
+        if let Some(path) = n.kind.picture().filter(|p| !p.is_empty()) {
+            let repeat = !matches!(&n.kind, Kind::Texture { repeat: false, .. } | Kind::Normal { repeat: false, .. });
+            if pictures.insert((path, repeat)) && pictures.len() > MAX_TEXTURES {
+                excess.get_or_insert((id, format!("More than {MAX_TEXTURES} picture bindings")));
+            }
+        }
+        if let Kind::Object { function } = &n.kind
+            && !function.is_empty() && functions.insert(function) && functions.len() > graph::MAX_FUNCTIONS {
+            excess.get_or_insert((id, format!("More than {} object functions", graph::MAX_FUNCTIONS)));
+        }
+    }
+    Cost { slots: slots.len(), pictures: pictures.len(), functions: functions.len(), excess }
 }
 
 /// Why a node of `kind` cannot be added, when it cannot.
-pub(super) fn full(graph: &Graph, kind: &Kind) -> Option<&'static str> {
+pub(super) fn full(graph: &Graph, _kind: &Kind) -> Option<&'static str> {
     if graph.nodes.len() >= MAX_NODES {
         return Some("A material holds 256 nodes");
     }
-    (kind.picture().is_some() && pictures_of(graph) >= MAX_TEXTURES).then_some("A material holds 8 pictures")
+    None
 }
 
 /// A graph nobody has done anything with yet: its surface alone.
@@ -328,6 +360,19 @@ mod tests {
             doc.apply(&Op::Connect { from: End::new(id, "colour"), to: End::new(surface, "colour") }).unwrap();
         }
         doc
+    }
+
+    #[test]
+    fn costs_follow_the_compiler_and_include_wired_defaults() {
+        for template in graph::Template::ALL {
+            let g = template.graph();
+            let c = cost(&g);
+            let actual = g.compile().unwrap();
+            assert_eq!(c.pictures, actual.pictures.len());
+            assert_eq!(c.functions, actual.functions.len());
+            assert_eq!(c.slots, g.slots().len());
+            assert!(c.excess.is_none());
+        }
     }
 
     #[test]

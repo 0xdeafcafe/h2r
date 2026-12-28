@@ -159,6 +159,23 @@ fn quad_decodes_every_table() {
     assert_eq!(c.validate(), Vec::<String>::new());
 }
 #[test]
+fn opening_leaves_match_the_decoded_tree_and_reject_missing_clusters() {
+    let bsp = decode(&quad_coll()).bsps().next().unwrap().clone();
+    let mut tag = Payload::new(0x40);
+    let at = tag.addr(tag.buf.len());
+    tag.block(crate::pathfinding::SBSP_COLLISION_FIELD, 1, &bsp.encode_blocks(at));
+    let cluster = tag.block(0x2c, 1, &[0; 8]);
+    let tree = StructureLeaves::read(&tag.buf, BASE).unwrap();
+    assert!(tree.has_clusters());
+    for z in [-1., 0., 1.] {
+        let p = [0., 0., z];
+        assert_eq!(tree.contains(p), bsp.leaf_at(p).is_some());
+    }
+    tag.buf[cluster..cluster + 2].copy_from_slice(&(-1i16).to_le_bytes());
+    assert!(!StructureLeaves::read(&tag.buf, BASE).unwrap().contains([0., 0., -1.]));
+}
+
+#[test]
 fn a_bsp_encodes_as_bare_blocks_and_decodes_back() {
     let bsp = decode(&quad_coll()).bsps().next().unwrap().clone();
     let bytes = bsp.encode_blocks(BASE);

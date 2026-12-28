@@ -913,7 +913,9 @@ impl crate::Session {
             return Some(mesh.bounds);
         }
         #[cfg(feature = "native-preview")]
-        if let Some(object) = marker.object
+        // A missing model must not synchronously read the native worlds,
+        // lightmaps and every palette model on the first overlay frame.
+        if self.native_loaded() && let Some(object) = marker.object
             && let Some(model) = self.native_models().and_then(|n| n.of(object))
             && let Some(b) = model.model.bounds
         {

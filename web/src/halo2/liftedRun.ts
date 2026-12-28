@@ -180,9 +180,9 @@ export function ticksText(ticks: number): string {
   return `${(ticks / 1e7).toFixed(2)} s`;
 }
 
-/** The disc image the game boots from: the runtime reads `default.xbe` and D: from it. A folder can't boot this way yet. */
+/** The disc image the game boots from: the runtime reads `default.xbe` and D: from it. A playable game folder is composed as an image before opening. */
 export function discImage(o: Pick<Opened, "report" | "where" | "file">): File | string {
-  if (o.report.source !== "iso") return "Booting the lifted game needs a disc image (.iso), not a game folder.";
+  if (o.report.source !== "iso") return "Open a Halo 2 disc image or the complete game folder to play.";
   const map = o.report.maps[0];
   const f = map ? o.file(o.where(map).handle) : undefined;
   return f ?? "The disc image isn't held by the page any more; open it again.";

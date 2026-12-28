@@ -707,6 +707,8 @@ fn install_methods(agent: &agent::Agent) {
     #[cfg(feature = "gpu")]
     crate::vr_grip::install(agent);
     #[cfg(feature = "gpu")]
+    crate::vr_fit::install(agent);
+    #[cfg(feature = "gpu")]
     crate::vr_tuning::install(agent);
     agent.add_game_method(agent_proto_render::method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())

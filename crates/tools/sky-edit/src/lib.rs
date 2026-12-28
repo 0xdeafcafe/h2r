@@ -63,7 +63,7 @@ pub use gradient::{Gradient, Stop};
 pub use light::{Lamp, Light};
 pub use mist::{Plane, Sheets, Veil, Veils};
 pub use now::Now;
-pub use panorama::{Found, Panorama, Patch, Stroke};
+pub use panorama::{Found, Overlay, Panorama, Patch, Stroke};
 pub use piece::{Cut, GameCut, Held, Piece, Stands};
 
 /// A number that may change over the day, keyed by the hour.

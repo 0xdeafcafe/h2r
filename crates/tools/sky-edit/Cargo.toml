@@ -20,11 +20,13 @@ key-curves = { path = "../../formats/key-curves" }
 serde.workspace = true
 # Copied layers are text.
 serde_json.workspace = true
+# The clouds with depth a build gives a sky, and the names the game's own dials
+# have, which `game` writes to.
+sky-clouds = { path = "../../platform/sky-clouds" }
 thiserror.workspace = true
 
 [dev-dependencies]
-# The names the game's own dials have, which `game` writes to.
-sky-clouds = { path = "../../platform/sky-clouds" }
+# The names of the game's own light dials.
 sky-light = { path = "../../platform/sky-light" }
 
 [lints]

@@ -8,20 +8,22 @@ use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TableOptions
 
 use super::art::Art;
 use super::bar::{self, Status};
-use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
+use super::button::{self, Button, Tone, Tool, ToolHit};
 use super::card::{Card, SMALL};
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
-use super::field::{self, Change, Combo, Number, Shown, Slider, TagField, TextField, Vector};
+use super::field::{self, Change, Combo, Limit, Number, Shown, Slider, TagField, TextField, Vector};
+use super::device::Model;
 use super::find::{self, CommandPane, Found, Kind};
 use super::findings::{self, Finding};
+use super::flags::{self, Flag};
 use super::form::{self, Property};
 use super::icon::{self, Icon};
 use super::lines;
 use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
-use super::portrait::{self, Portrait};
+
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
@@ -31,22 +33,43 @@ use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
 use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
-use crate::theme::{self, Fonts, Pose};
-use crate::ui::controls::popup_anchor;
+use crate::{theme::{self, Fonts}, ui::kit::touch::Pose};
+use crate::ui::kit::popup_anchor;
 
 mod boards;
+#[cfg(feature = "native")]
+pub(crate) mod catalogue;
 mod bytes;
 pub(super) mod cells;
 mod choices;
 mod colours;
+mod dialog;
+mod form_layout;
 mod live;
+#[cfg(all(feature = "native", debug_assertions))]
+mod live_values;
+mod past;
+mod pane_cards;
+mod speech;
 mod start;
+mod thumbnail;
+mod visual;
+mod rich_menu;
 mod steer;
 
+#[cfg(test)]
+pub(crate) mod sheet;
+#[cfg(test)]
+mod sheet_boards;
+#[cfg(test)]
+mod sheet_panes;
+#[cfg(test)]
+mod sheet_states;
+
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 12] = [
+pub(crate) const PARTS: [&str; 14] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
-    "Home and splash", "Colour", "Steer in 3D",
+    "Home and splash", "Colour", "Steer in 3D", "Conversation", "History",
 ];
 
 /// A state a specimen is held in.
@@ -106,13 +129,27 @@ impl State {
 /// What the parts that can be tried hold.
 struct Sample {
     part: usize,
+    #[cfg(all(feature = "native", debug_assertions))]
+    look_part: usize,
+    #[cfg(all(feature = "native", debug_assertions))]
+    live_values: live_values::Editor,
     ticked: bool,
     switched: bool,
     choice: usize,
     text: String,
+    area: String,
+    dialogs: dialog::Samples,
+    form_entry: String,
+    form_whole: i64,
+    thumb_picked: bool,
+    section_card_open: bool,
+    section_card_exposure: f32,
+    visual: visual::Visual,
     search: String,
     number: f32,
     angle: f32,
+    preview_light: usize,
+    brightness: f32,
     vector: [f32; 3],
     colour: [f32; 3],
     colours: colours::Colours,
@@ -131,6 +168,8 @@ struct Sample {
     split: f32,
     boards: boards::Boards,
     steer: steer::Steer,
+    speech: speech::Speech,
+    past: past::Past,
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
@@ -143,13 +182,27 @@ impl Default for Sample {
     fn default() -> Self {
         Self {
             part: 0,
+            #[cfg(all(feature = "native", debug_assertions))]
+            look_part: 0,
+            #[cfg(all(feature = "native", debug_assertions))]
+            live_values: Default::default(),
             ticked: true,
             switched: true,
             choice: 0,
             text: "warthog_d".into(),
+            area: "A line of text.\nA second line.".into(),
+            dialogs: Default::default(),
+            form_entry: "pelican".into(),
+            form_whole: 4,
+            thumb_picked: false,
+            section_card_open: true,
+            section_card_exposure: 0.5,
+            visual: visual::Visual::default(),
             search: String::new(),
             number: 2.4,
             angle: 90.0,
+            preview_light: 0,
+            brightness: 100.0,
             vector: [0.0, -1.8, 0.9],
             colour: [0.0, 0.48, 0.8],
             colours: colours::Colours::default(),
@@ -168,6 +221,8 @@ impl Default for Sample {
             split: 200.0,
             boards: boards::Boards::default(),
             steer: steer::Steer::default(),
+            speech: speech::Speech::default(),
+            past: past::Past::default(),
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
@@ -207,25 +262,52 @@ pub(super) fn sample_bytes<T>(on: impl FnOnce(&bytes::Bytes) -> T) -> T {
 
 /// The page's body.
 pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
+    #[cfg(test)]
+    crate::ui::kit::touch::roll::page();
     SAMPLE.with(|s| {
         let mut s = s.borrow_mut();
         if let Some(n) = tabs::word_tabs(ui, "kit-parts", &PARTS, s.part) {
             s.part = n;
         }
-        ui.dummy([1.0, space::EDGE]);
+        ui.dummy([1.0, space::edge()]);
         match s.part {
-            0 => look(ui, fonts),
+            0 => {
+                #[cfg(all(feature = "native", debug_assertions))]
+                {
+                    if let Some(n) = tabs::word_tabs(ui, "kit-look", &["Swatches", "Live values"], s.look_part) {
+                        s.look_part = n;
+                    }
+                    if s.look_part == 1 {
+                        s.live_values.draw(ui);
+                        return;
+                    }
+                }
+                look(ui, fonts);
+            }
             1 => buttons(ui, &mut s),
-            2 => fields(ui, &mut s),
-            3 => tag_form(ui, &mut s),
-            4 => rows(ui, &mut s),
+            2 => {
+                fields(ui, &mut s);
+                visual::draw(ui, &mut s.visual);
+            }
+            3 => {
+                tag_form(ui, &mut s);
+                let Sample { form_entry, form_whole, .. } = &mut *s;
+                form_layout::draw(ui, form_entry, form_whole);
+            }
+            4 => rows(ui, fonts, &mut s),
             5 => panes(ui, &mut s),
-            6 => floats(ui),
+            6 => {
+                floats(ui);
+                rich_menu::draw(ui);
+                dialog::draw(ui, &mut s.dialogs);
+            }
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
             9 => start::draw(ui, fonts),
             10 => colours::draw(ui, &mut s.colours),
-            _ => steer::draw(ui, &mut s.steer),
+            11 => steer::draw(ui, &mut s.steer),
+            12 => speech::draw(ui, &mut s.speech),
+            _ => past::draw(ui, &mut s.past),
         }
     });
 }
@@ -245,18 +327,18 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
     ui.table_next_column();
     for state in State::ALL {
         ui.table_next_column();
-        ui.text_colored(t::DIM, state.title());
+        crate::ui::kit::words::coloured(ui, t::DIM, state.title());
     }
     rows(&|name, draw| {
         ui.table_next_column();
-        ui.text_colored(t::LABEL, name);
+        crate::ui::kit::words::coloured(ui, t::LABEL, name);
         for (n, state) in State::ALL.into_iter().enumerate() {
             ui.table_next_column();
             let _id = ui.push_id(&format!("{name}-{n}"));
             // Only the first can be tried: the rest are not on Tab's way.
             let held = state != State::Live;
             let _still = held.then(|| passed_by(ui));
-            let _pose = theme::pose(state.pose());
+            let _pose = crate::ui::kit::touch::pose(state.pose());
             let _busy = busy(ui, (state == State::Busy).then_some("Reading the tag"));
             draw(state);
         }
@@ -264,9 +346,9 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
 }
 
 fn heading(ui: &Ui, words: &str) {
-    ui.dummy([1.0, space::EDGE]);
-    let _bold = theme::push_bold(ui);
-    ui.text_colored(t::TEXT, words);
+    ui.dummy([1.0, space::edge()]);
+    let _bold = crate::ui::kit::words::push_bold(ui);
+    crate::ui::kit::words::coloured(ui, t::TEXT, words);
 }
 
 /// Colours, text and icons.
@@ -304,9 +386,9 @@ fn look(ui: &Ui, fonts: &Fonts) {
         let at = [x + (n % 8) as f32 * 150.0, y + (n / 8) as f32 * 44.0];
         fill(&dl, at, [at[0] + 142.0, at[1] + 22.0], *colour);
         line(&dl, at, [at[0] + 142.0, at[1] + 22.0], t::BUTTON_LINE);
-        text(ui, &dl, at[0], at[1] + 22.0, size::ROW, 142.0, t::DIM, name);
+        text(ui, &dl, at[0], at[1] + 22.0, size::row(), 142.0, t::DIM, name);
     }
-    end_at(ui, [x, y + 3.0 * 44.0 + space::EDGE]);
+    end_at(ui, [x, y + 3.0 * 44.0 + space::edge()]);
     heading(ui, "Text");
     for style in Words::ALL {
         style.show(ui, fonts, &format!("{style:?}: The warthog seats three"));
@@ -317,9 +399,9 @@ fn look(ui: &Ui, fonts: &Fonts) {
     for (n, icon) in Icon::ALL.iter().enumerate() {
         let at = [x + (n % 12) as f32 * 104.0, y + (n / 12) as f32 * 24.0];
         icon::draw(ui, *icon, [at[0], at[1] + 1.0]);
-        text(ui, &dl, at[0] + 20.0, at[1], size::ROW, 80.0, t::DIM, &format!("{icon:?}"));
+        text(ui, &dl, at[0] + 20.0, at[1], size::row(), 80.0, t::DIM, &format!("{icon:?}"));
         ui.set_cursor_screen_pos(at);
-        ui.dummy([100.0, size::ROW]);
+        ui.dummy([100.0, size::row()]);
         if ui.is_item_hovered() {
             ui.set_item_tooltip(icon.says());
         }
@@ -329,11 +411,14 @@ fn look(ui: &Ui, fonts: &Fonts) {
 
 fn buttons(ui: &Ui, s: &mut Sample) {
     states(ui, "##kit-buttons", |row| {
-        for (name, tone) in [("Button", Tone::Plain), ("Primary", Tone::Primary), ("Danger", Tone::Danger), ("Link", Tone::Link)] {
+        for (name, tone) in [("Button", Tone::Plain), ("Primary", Tone::Primary), ("Danger", Tone::Danger), ("Ghost", Tone::Ghost), ("Link", Tone::Link)] {
             row(name, &mut |state| {
                 Button::new("press", "Build level", "Builds the level and says what is wrong with it").tone(tone).off(state.off()).show(ui);
             });
         }
+        row("A page's own", &mut |state| {
+            Button::new("big", "Play", "Starts the game there").icon(Icon::Play).tone(Tone::Primary).big().off(state.off()).show(ui);
+        });
         row("With an icon", &mut |state| {
             Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::OpenSource)).off(state.off()).show(ui);
         });
@@ -368,6 +453,9 @@ fn buttons(ui: &Ui, s: &mut Sample) {
                 s.ticked = on;
             }
         });
+        row("What it has", &mut |state| {
+            button::has(ui, "has", &Tip::new("Slayer", "The level has player starts"), state != State::Off, COLUMN - 8.0);
+        });
         row("Radio", &mut |state| {
             let live = state == State::Live;
             if button::radio(ui, "radio", &Tip::new("Retail", "Lights the level as it shipped"), if live { s.choice == 0 } else { state.on() }, state == State::Changed, state.off()) && live {
@@ -400,6 +488,12 @@ fn fields(ui: &Ui, s: &mut Sample) {
             let mut other = "warthog_d".to_owned();
             let value = if state == State::Live { &mut s.text } else { &mut other };
             TextField::new("text", Tip::new("Label", "The seat's name"), "Unnamed", W).change(state.change()).off(state.off()).show(ui, value);
+        });
+        row("Multiline text", &mut |state| {
+            let mut other = "A line of text.\nA second line.".to_owned();
+            let value = if state == State::Live { &mut s.area } else { &mut other };
+            let _off = crate::ui::kit::touch::disabled::off(ui, state.off());
+            field::area(ui, "multiline", Tip::new("Notes", "Type or copy several lines of text"), value, [W, size::field() * 3.0]);
         });
         row("Search", &mut |state| {
             let mut other = if state.on() { "hog".to_owned() } else { String::new() };
@@ -447,8 +541,16 @@ fn fields(ui: &Ui, s: &mut Sample) {
             }
         });
         row("Shown value", &mut |state| {
+            let tip = Tip::new("Size", "A value that nothing changes: words, with no box");
+            Shown { off: state.off(), ..Shown::new("shown", tip, "20 bytes", W) }.show(ui);
+        });
+        row("Limit", &mut |state| {
+            let now = if state == State::Changed { 94 } else if state == State::Off { 100 } else { 61 };
+            Limit { id: "limit", tip: Tip::new("Weapons, vehicles", "As many as the original game holds"), now, most: 100, width: W }.show(ui);
+        });
+        row("Value that opens", &mut |state| {
             let tip = Tip::new("Function", "A value that opens what holds it");
-            Shown { change: state.change(), off: state.off(), ..Shown::new("shown", tip, "20 bytes", W) }.show(ui);
+            Shown { change: state.change(), off: state.off(), ..Shown::opens("shown-opens", tip, "20 bytes", W) }.show(ui);
         });
         row("Tag reference", &mut |state| {
             TagField {
@@ -563,7 +665,7 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
     ];
     let tip = Tip::new("Flags", "What the vehicle does of its own accord");
     Property { id: "flags", tip, ..Property::default() }.form(ui, |w, _| {
-        button::flags(ui, "kit-flags", &mut s.flags, Some(0b10_0101), &flags, w, None, None);
+        flags::flags(ui, "kit-flags", &mut s.flags, Some(0b10_0101), &flags, w, None, None);
     });
     let tip = Tip::new("Maximum forward speed", "How fast it goes");
     Property { id: "speed", tip, change: Change::Level, was: "7.0", value: "7.5", ..Property::default() }.form(ui, |w, _| {
@@ -576,43 +678,48 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
         ui.same_line_with_spacing(0.0, 4.0);
         Number::new("turn-high", tip, each).unit("\u{b0} a second").ends([0.0, 360.0]).step(1.0, 0).show(ui, &mut 140.0);
     });
-    let [seats_open, seat_open, sounds_open, ..] = folds else { return };
+    let [seats_open, _, sounds_open, ..] = folds else { return };
     let on = s.seats.on;
     let mut picked = std::mem::take(&mut s.seats);
     let seats = |n: usize| Entry { name: SEATS[n].0.into(), facts: SEATS[n].1.into() };
-    let list = BlockList { paste_off: Some("Nothing is copied"), ..BlockList::new("kit-seats", "Seats", SEATS.len(), &seats) };
+    let off = Some("The example has a fixed set of entries");
+    let list = BlockList { off, ..BlockList::new("kit-seats", "Seats", SEATS.len(), &seats) };
     list.show(ui, &mut picked, seats_open, || {
-        let name = SEATS.get(on).map_or("Seat", |s| s.0);
-        form::section(ui, "kit-seat", name, "", seat_open, || {
-            let tip = Tip::new("Camera", "Where the camera looks from");
-            let camera = Vector { id: "seat-camera", tip, width: 0.0, speed: 0.01, decimals: 2, unit: "", steers: true, change: Change::None, off: None };
-            Property { id: "camera", tip, note: "x, y, z", value: "0.0, -1.8, 0.9", ..Property::default() }.form(ui, |w, name| {
-                let camera = Vector { width: w, ..camera };
-                camera.show(ui, &mut s.vector);
-                camera.drag_all(ui, name, &mut s.vector);
-            });
-            let tip = Tip::new("Entry marker", "Where on the model a player gets in");
-            let mut hit = None;
-            Property { id: "marker", tip, value: "driver", ..Property::default() }.form(ui, |w, _| {
-                let field = StringField { id: "marker", tip, value: &s.string, used: Some(41), stamp: 0, width: w, change: Change::None, off: None };
-                hit = field.show(ui, &mut s.typing, strings);
-            });
-            if let Some(StringHit::Set(new) | StringHit::New(new)) = hit {
-                s.string = new;
-            }
+        let tip = Tip::new("Label", "The name of this seat");
+        let name = SEATS[on].0;
+        Property { id: "label", tip, value: name, ..Property::default() }.form(ui, |_, _| field::note(ui, name));
+        let tip = Tip::new("Camera", "Where the camera looks from");
+        let camera = Vector { id: "seat-camera", tip, width: 0.0, speed: 0.01, decimals: 2, unit: "", steers: true, change: Change::None, off: None };
+        Property { id: "camera", tip, note: "x, y, z", value: "0.0, -1.8, 0.9", ..Property::default() }.form(ui, |w, name| {
+            let camera = Vector { width: w, ..camera };
+            camera.show(ui, &mut s.vector);
+            camera.drag_all(ui, name, &mut s.vector);
         });
+        let tip = Tip::new("Entry marker", "Where on the model a player gets in");
+        let mut hit = None;
+        Property { id: "marker", tip, value: "driver", ..Property::default() }.form(ui, |w, _| {
+            let field = StringField { id: "marker", tip, value: &s.string, used: Some(41), stamp: 0, width: w, change: Change::None, off: None };
+            hit = field.show(ui, &mut s.typing, strings);
+        });
+        if let Some(StringHit::Set(new) | StringHit::New(new)) = hit {
+            s.string = new;
+        }
     });
     s.seats = picked;
     let sounds = |n: usize| Entry {
         name: format!("{}_{n}", ["engine_idle", "engine_low", "engine_high", "tyre_dirt", "tyre_grass", "horn"][n % 6]),
         facts: ["Looping", "Once"][usize::from(n % 6 == 5)].into(),
     };
-    let list = BlockList::new("kit-sounds", "Sounds", 128, &sounds);
-    list.show(ui, &mut s.sounds, sounds_open, || ());
+    let list = BlockList { off, ..BlockList::new("kit-sounds", "Sounds", 5000, &sounds) };
+    let sound = sounds(s.sounds.on);
+    list.show(ui, &mut s.sounds, sounds_open, || {
+        let tip = Tip::new("Name", "The sound that plays");
+        Property { id: "sound-name", tip, value: &sound.name, ..Property::default() }.form(ui, |_, _| field::note(ui, &sound.name));
+    });
 }
 
-/// A seat, and the two facts that tell it from its neighbours.
-const SEATS: [(&str, &str); 3] = [("warthog_d", "Driver, left door"), ("warthog_g", "Gunner, back"), ("warthog_p", "Passenger, right door")];
+/// A seat and the role of its occupant.
+const SEATS: [(&str, &str); 3] = [("warthog_d", "Driver"), ("warthog_g", "Gunner"), ("warthog_p", "Passenger")];
 
 fn inspector(ui: &Ui, s: &mut Sample) {
     form::band(ui, "kit-transform", "Transform", "", &mut s.folds[5]);
@@ -644,8 +751,9 @@ fn inspector(ui: &Ui, s: &mut Sample) {
 
 const DOCS: [(&str, Icon, bool); 3] = [("coagulation", Icon::Level, true), ("warthog.vehicle", Icon::Vehicle, true), ("battle_rifle.weapon", Icon::Weapon, false)];
 
-fn rows(ui: &Ui, s: &mut Sample) {
+fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     states(ui, "##kit-rows", |row| {
+        row("Thumbnail row", &mut |state| thumbnail::draw(ui, state, &mut s.thumb_picked));
         row("Tree row", &mut |state| {
             let live = state == State::Live;
             let hit = Row::new("tree", "vehicles")
@@ -695,7 +803,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
             Strip { id: "strip", tip, note: "font 1", picture: None, nothing: "Being drawn", selected: [state.on(), true] }.show(ui);
         });
         row("Picture tile", &mut |state| {
-            let tip = Tip::new("account", "Shows it at the right. A double press opens it");
+            let tip = Tip::new("skulls", "Shows it at the right. A double press opens it");
             Plate { id: "plate", tip, picture: None, nothing: "Being drawn", mark: Some((Icon::Warning, "2")), selected: state.on() }.show(ui, 120.0);
         });
         row("Card row", &mut |state| {
@@ -709,7 +817,13 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Card of hardware", &mut |state| {
             let tip = Tip::new("Quest", "The game in the headset, with no Mac");
             let card = Card { id: "hardware", tip, note: "Built 2 h ago", picture: None, icon: Icon::Headset, selected: state.on(), off: state.off() };
-            card.drawn(ui, COLUMN - 8.0, 48.0, |at, room| portrait::draw(ui, Portrait::Headset, at, room, state.on()));
+            let model = Model::new(crate::devices::Kind::Quest, "Quest 3");
+            card.drawn(ui, COLUMN - 8.0, 48.0, |at, [w, h]| model.plate(ui, fonts, [at[0] - w * 0.5, at[1] - h * 0.5], [w, h], if state.off().is_some() { 0.5 } else { 1.0 }));
+        });
+        row("A model with no picture", &mut |_| {
+            let at = ui.cursor_screen_pos();
+            Model::new(crate::devices::Kind::Xbox, "Xbox Series S").plate(ui, fonts, at, [48.0, 42.0], 1.0);
+            end_at(ui, [at[0], at[1] + 42.0]);
         });
         row("Card in a set", &mut |state| {
             let tip = Tip::new("Low gravity", "Everything falls slowly");
@@ -736,19 +850,19 @@ fn rows(ui: &Ui, s: &mut Sample) {
     }
     end_at(ui, [x, y + size::TAB]);
     tabs::doc_line(ui, 700.0, true);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     heading(ui, "Tabs");
     tabs::switch(ui, "kit-switch", &[("Level", "The open level"), ("Tags", "Every tag"), ("Script", "Scripts"), ("Animate", "Films")], 1);
     ui.same_line_with_spacing(0.0, 40.0);
     tabs::strip_tabs(ui, "kit-strip", &[("Drive", "Drives it"), ("Look", "Turns it round"), ("Damage", "Breaks it"), ("Materials", "Its shaders")], 0);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     tabs::scope_tabs(ui, "kit-scope", &[("All tags", None), ("coagulation", None), ("Changed 2", None)], 1, Some(1), 284.0);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     tabs::foot_tabs(ui, "kit-foot", &["Library", "Level", "Package"], 0, 284.0);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "What a search found");
-    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::ROW], || {
+    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::row()], || {
         row::found(ui, "kit-found-close", "2 fields with", "spread");
         row::group(ui, "Barrels");
         Row::new("kit-found-0", "Minimum error").of("primary").note("0\u{b0}").list().does("Goes to the field").show(ui);
@@ -762,7 +876,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
         Column { title: "What is wrong", width: 0.0, right: false },
         Column { title: "Line", width: 60.0, right: true },
     ];
-    scroll(ui, "##kit-table", [700.0, size::BAND + 3.0 * size::ROW + 2.0], || {
+    scroll(ui, "##kit-table", [700.0, size::BAND + 3.0 * size::row() + 2.0], || {
         row::table_head(ui, "kit-table-head", &columns, Some((0, true)));
         for (n, cells) in [["spawns", "Two spawns are inside a wall", "4"], ["warthog", "It hangs over the ground", "12"], ["flag", "It has no base", "31"]].iter().enumerate() {
             row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
@@ -770,7 +884,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     });
     heading(ui, "What is wrong");
     findings::levels(ui, "kit-levels", &[(Level::Error, 1, true), (Level::Warning, 2, true), (Level::Info, 14, false)]);
-    scroll(ui, "##kit-findings", [700.0, size::BAND + 3.0 * size::ROW + 2.0], || {
+    scroll(ui, "##kit-findings", [700.0, size::BAND + 3.0 * size::row() + 2.0], || {
         findings::head(ui, "kit-findings-head", None);
         Finding::new("kit-finding-0", Level::Error, "Player start 14 is inside a wall", "coagulation, red_base").fix("Move it out", "Moves it to the nearest clear ground").selected(true, true).show(ui);
         Finding::new("kit-finding-1", Level::Warning, "warthog is changed and not in a package", "2 places").fold(true).show(ui);
@@ -784,11 +898,11 @@ fn rows(ui: &Ui, s: &mut Sample) {
     });
     heading(ui, "What the running game has");
     s.game.draw(ui);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     choices::draw(ui);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     cells::draw(ui, &mut s.cells);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     bytes::draw(ui, &mut s.bytes);
 }
 
@@ -796,7 +910,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     let [x, y] = ui.cursor_screen_pos();
     heading(ui, "Toolbar");
     let from = ui.cursor_screen_pos();
-    bar::ground(ui, 900.0, size::TOOLBAR);
+    bar::ground(ui, 900.0, size::toolbar());
     bar::grip(ui);
     for (icon, name, does, key) in [
         (Icon::Undo, "Undo", "Takes back the last change", Bound::Shell(Command::Undo)),
@@ -815,11 +929,11 @@ fn panes(ui: &Ui, s: &mut Sample) {
     if let Some(n) = Combo::new("kit-light", Tip::new("Lighting", "Lights the level as it shipped, or with Evolve"), lights[on], 110.0).bar().icon(Icon::Light).choose(ui, &lights, on) {
         s.choice = n;
     }
-    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    end_at(ui, [from[0], from[1] + size::toolbar() + space::edge()]);
     heading(ui, "Options of the tool in hand");
     let from = ui.cursor_screen_pos();
     // Too narrow for the last of them: the arrow has it.
-    bar::ground(ui, 200.0, size::TOOLBAR);
+    bar::ground(ui, 200.0, size::toolbar());
     bar::tools(ui, "kit-more", 200.0, size::TOOL, |end, _| match end {
         bar::End::Left => {
             bar::word(ui, "Axes");
@@ -831,7 +945,13 @@ fn panes(ui: &Ui, s: &mut Sample) {
             Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);
         }
     });
-    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    end_at(ui, [from[0], from[1] + size::toolbar() + space::edge()]);
+    heading(ui, "What a bar says and nothing changes");
+    let from = ui.cursor_screen_pos();
+    bar::ground(ui, 200.0, size::toolbar());
+    bar::word(ui, "Holding");
+    bar::stated(ui, "kit-holding", &Tip::new("Holding", "The weapon in his hand"), "Nothing");
+    end_at(ui, [from[0], from[1] + size::toolbar() + space::edge()]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();
     for (n, focused) in [true, false].into_iter().enumerate() {
@@ -845,7 +965,10 @@ fn panes(ui: &Ui, s: &mut Sample) {
     }
     ui.set_cursor_screen_pos([px + s.split, py]);
     Splitter { id: "kit-splitter", upright: true, length: 100.0 + size::PANE_TITLE, after: false, usual: &[200.0, 260.0], ends: [120.0, 400.0] }.show(ui, &mut s.split);
-    end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::EDGE]);
+    end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::edge()]);
+    pane_cards::draw(ui, &mut s.section_card_open, &mut s.section_card_exposure);
+    heading(ui, "Preview settings");
+    preview_settings(ui, &mut s.preview_light, &mut s.brightness);
     heading(ui, "Over the 3D view");
     let [gx, gy] = ui.cursor_screen_pos();
     theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW[0], t::SAMPLE_VIEW[1]);
@@ -867,11 +990,11 @@ fn panes(ui: &Ui, s: &mut Sample) {
         s.lit = n;
     }
     bar::facts(ui, [gx + 400.0, gy + 108.0], 280.0, "warthog", "4.6 × 2.9 × 2.4 units");
-    end_at(ui, [gx, gy + 120.0 + space::EDGE]);
+    end_at(ui, [gx, gy + 120.0 + space::edge()]);
     heading(ui, "Status bar");
     for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {
         bar::status(ui, mode, 900.0, hint, &[Status { id: "kit-game", words: "60 fps", ..Status::default() }]);
-        ui.dummy([1.0, space::ICON]);
+        ui.dummy([1.0, space::icon()]);
     }
     bar::status(
         ui,
@@ -892,6 +1015,29 @@ fn panes(ui: &Ui, s: &mut Sample) {
         for (n, (icon, name)) in [(Icon::Select, "Select"), (Icon::Move, "Move"), (Icon::Rotate, "Rotate"), (Icon::Scale, "Scale"), (Icon::Add, "Add"), (Icon::Path, "Path"), (Icon::Ground, "Ground")].into_iter().enumerate() {
             Tool::new(&format!("kit-strip-{n}"), icon, name, "Takes the tool in hand").on(n == 1).more().show(ui);
         }
+    });
+}
+
+/// One narrow preview pane's settings, also shown on the component sheet.
+fn preview_settings(ui: &Ui, light: &mut usize, brightness: &mut f32) {
+    let names = ["Lit from", "Brightness"];
+    let size = [240.0, form::Settings::height(names.len())];
+    pane::ground(ui, size, false);
+    let pad = theme::Around::default().pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
+    super::touch::still(ui, "kit-preview-settings", size, || {
+        drop(pad);
+        let rows = form::Settings::new(ui, &names);
+        rows.show(ui, "Lit from", |width| {
+            let lights = ["Studio", "Daylight"];
+            let tip = Tip::new("Lit from", "Chooses the light for the picture");
+            if let Some(n) = Combo::new("kit-preview-light", tip, lights[*light], width).choose(ui, &lights, *light) {
+                *light = n;
+            }
+        });
+        rows.show(ui, "Brightness", |width| {
+            let tip = Tip::new("Brightness", "Sets how much light reaches the object");
+            Number::new("kit-preview-brightness", tip, width).step(1.0, 0).unit("%").ends([25.0, 400.0]).show(ui, brightness);
+        });
     });
 }
 
@@ -936,14 +1082,14 @@ fn floats(ui: &Ui) {
             }
         });
     });
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     {
         let _still = passed_by(ui);
         menu::popup_face(ui, || {
             let row = |pose, row: MenuRow<'_>| {
-                let _pose = theme::pose(Some(pose));
+                let _pose = crate::ui::kit::touch::pose(Some(pose));
                 row.show(ui);
             };
             menu::group(ui, "Vehicle");
@@ -964,7 +1110,7 @@ fn floats(ui: &Ui) {
     heading(ui, "Dragging");
     let card = Carried { what: Cargo::Tag { path: String::new(), class: String::new() }, name: "warthog".into(), icon: Icon::Vehicle, picture: None, count: 3 };
     drag::specimen(ui, &card, &Ok("Place here".into()), true);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     drag::specimen(ui, &Carried { count: 1, ..card }, &Err("A light takes no tag".into()), false);
 
     ui.set_cursor_screen_pos([x + 330.0, y]);
@@ -979,7 +1125,7 @@ fn floats(ui: &Ui) {
         feedback::state(ui, "kit-state-bad", Some(Level::Warning), &Tip::new("Not sent", "The game holds another value."));
         heading(ui, "Progress");
         feedback::progress(ui, 260.0, Some(0.62));
-        ui.dummy([1.0, space::EDGE]);
+        ui.dummy([1.0, space::edge()]);
         feedback::progress(ui, 260.0, None);
         heading(ui, "Toast");
         feedback::toast(ui, "kit-toast", Level::Done, "Saved to My package", "Show", "Shows the file");
@@ -988,11 +1134,6 @@ fn floats(ui: &Ui) {
         pane::ground(ui, [280.0, 130.0], false);
         ui.set_cursor_screen_pos(from);
         feedback::empty(ui, "kit-empty", Icon::Package, "No changes yet", "What you change shows here", Some(("Open a level", "Opens a level to change")), [280.0, 130.0]);
-        heading(ui, "Dialog foot");
-        scroll(ui, "##kit-dialog", [280.0, 30.0], || {
-            let _still = theme::pose(Some(Pose::Rest));
-            menu::dialog_foot(ui, "kit-dialog", "Delete", true, None);
-        });
     });
 }
 
@@ -1051,6 +1192,8 @@ mod tests {
             home_and_splash: "Home and splash",
             colour: "Colour",
             steer_in_3d: "Steer in 3D",
+            conversation: "Conversation",
+            history: "History",
         }
 
         #[test]
@@ -1064,8 +1207,10 @@ mod tests {
         let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
-        show_part(PARTS.iter().position(|p| *p == part).expect("a part of the page"));
+        let part_index = PARTS.iter().position(|p| *p == part).expect("a part of the page");
+        show_part(part_index);
         h.step(&mut app, &Step::Wait(3)).unwrap();
+        h.step(&mut app, &Step::Click(format!("###kit-parts-{part_index}"), Button::Left)).unwrap();
         tips::nameless();
         roll::start();
         h.step(&mut app, &Step::Wait(1)).unwrap();

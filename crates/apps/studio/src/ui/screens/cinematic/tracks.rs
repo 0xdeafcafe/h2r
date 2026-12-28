@@ -268,7 +268,7 @@ impl Tracks {
             self.sight = sight;
             cx.actions.push(act(CinematicAction::View(script::View { sight, ..cx.app.cinematics.view })));
         }
-        if let Some(_menu) = menu::here(ui, MENU) {
+        if let Some(_menu) = menu::popup(ui, MENU) {
             let (item, at) = self.menu;
             menus::on_timeline(cx, &sheet, item, at);
         }
@@ -424,9 +424,9 @@ impl Tracks {
             Hit::High { track, high } => {
                 self.highs.insert(track, high);
             }
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 self.menu = (on, ticks(at));
-                menu::open_here(cx.ui, MENU);
+                menu::open_at(cx.ui, MENU, anchor);
             }
             Hit::Muted(row) => mute(cx, row),
             Hit::Open(item) => {

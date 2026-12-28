@@ -20,7 +20,7 @@ use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
 pub(super) const LIST: &str = "##package-send-list";
-const LIST_W: f32 = 280.0;
+const LIST_W: f32 = size::DIALOG_PREVIEW;
 const LIST_ROWS: usize = 14;
 
 /// Prefer the current level unless every applicable item names other maps.
@@ -116,9 +116,9 @@ impl Send {
             .partition(|(_, map)| of(map));
         let mut to = None;
         let rows = (own.len() + rest.len() + 2).clamp(3, LIST_ROWS);
-        scroll(ui, "##package-send-rows", [LIST_W, rows as f32 * size::MENU_ROW], || {
+        scroll(ui, "##package-send-rows", [LIST_W, rows as f32 * size::dialog_row()], || {
             if own.is_empty() && rest.is_empty() {
-                feedback::empty(ui, "package-send-none", Icon::Search, "No level by that name", "", None, [LIST_W, 2.0 * size::MENU_ROW]);
+                feedback::empty(ui, "package-send-none", Icon::Search, "No level by that name", "", None, [LIST_W, 2.0 * size::dialog_row()]);
             }
             for (group, maps) in [("It is for these", &own), ("Every other level", &rest)] {
                 if maps.is_empty() {

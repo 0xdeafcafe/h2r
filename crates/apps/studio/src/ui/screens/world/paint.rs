@@ -8,7 +8,7 @@ mod things;
 use std::sync::Arc;
 
 use dear_imgui_rs::{TextureId, Ui};
-use ground_edit::{By, Look, Paint as Coat, Rule, When};
+use ground_edit::{By, Look, Op, Paint as Coat, Repaint, Rule, When};
 
 use super::hand::Hand;
 use super::land::{self, Draft};
@@ -16,31 +16,32 @@ use super::materials::Materials;
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::terrain::coat::{LAYERS, material_words, rule_of};
-use crate::app::terrain::{CoatTool, Under};
+use crate::app::terrain::{CoatTool, Tally, Under};
 use crate::app::world_tool::WorldTool;
-use crate::ui::kit::button::{Button, Tool};
-use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::button::{self, Button, Tool};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::{Combo, Shown};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tile::Layer;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
-use crate::ui::kit::{bar, form, tabs};
+use crate::ui::kit::{bar, form};
 use crate::ui::shell::{Cx, Pane, Place, Status};
 
 const PANE: &str = "paint";
-const SIDES: [(&str, &str); 2] = [("Ground", "What the ground is made of, in layers"), ("Things", "Rocks, plants, animals and the rest of the palettes")];
 /// What the pictures' textures are kept under.
 const PICTURES: &str = "paint:";
 
 pub(super) struct Paint {
-    /// Which of the pane's parts are open: the layers, the picked one, what
-    /// lays it.
-    open: [bool; 3],
+    /// Layers, the picked layer, its automatic rules and the plant brush.
+    open: [bool; 4],
+    show_strength: bool,
     rule: Draft<Option<Rule>>,
     materials: Materials,
-    /// The store the pictures on the GPU are of (`ThingPictures::turn`).
+    plants: Option<fn(&mut Paint)>,
+    /// The store the pictures on the GPU are of (`ObjectPictures::turn`).
     #[cfg(feature = "native")]
     turn: u32,
     #[cfg(feature = "native")]
@@ -50,9 +51,11 @@ pub(super) struct Paint {
 impl Default for Paint {
     fn default() -> Self {
         Self {
-            open: [true; 3],
+            open: [true; 4],
+            show_strength: false,
             rule: Draft::default(),
             materials: Materials::default(),
+            plants: None,
             #[cfg(feature = "native")]
             turn: 0,
             #[cfg(feature = "native")]
@@ -79,6 +82,23 @@ const fn coat_tool(tool: CoatTool) -> (Icon, &'static str, &'static str) {
         CoatTool::Fill => (Icon::Fill, "Fill", "Lays the picked layer over the whole ground"),
         CoatTool::Pick => (Icon::Eyedrop, "Pick", "Picks the layer under the pointer"),
     }
+}
+
+fn switch_brush(cx: &mut Cx<'_, '_>, things: bool) {
+    let (icon, name, does) = if things {
+        (Icon::Ground, "Paint ground", "Opens the material layers")
+    } else {
+        (Icon::Scenery, "Paint things", "Opens the palettes of things to place with a brush")
+    };
+    if Tool::new("paint-other-brush", icon, name, does).show(cx.ui)
+        && let Err(why) = cx.app.paint_hold(Some(!things))
+    {
+        cx.app.info(why);
+    }
+}
+
+fn layer_share(tally: &Tally, at: usize) -> String {
+    tally.paint.get(at).filter(|_| tally.whole).map_or_else(String::new, |&part| land::percent(part))
 }
 
 /// What a test of a rule says: `slopes over 38°`.
@@ -146,17 +166,14 @@ fn span(ui: &Ui, id: &str, tip: Tip<'_>, start: [f32; 2], ends: Option<[f32; 2]>
     let was = value.iter().any(Option::is_some).then_some("any");
     let mut changed = false;
     let put_back = land::property(ui, id, tip, was, |w| {
-        let half = ((w - space::ICON) * 0.5).floor();
-        for (n, side) in ["from", "to"].into_iter().enumerate() {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, space::ICON);
-            }
+        layout::across(ui, [w, size::field()], &[Len::REST; 2], space::icon(), |n, cell| {
+            let side = ["from", "to"][n];
             let tip = Tip::new(if n == 0 { "From" } else { "To" }, tip.does);
-            changed |= land::maybe(ui, &format!("{id}-{side}"), tip, half, "Any", start[n], &mut value[n], |field| match ends {
+            changed |= land::maybe(ui, &format!("{id}-{side}"), tip, cell.width(), "Any", start[n], &mut value[n], |field| match ends {
                 Some(ends) => field.ends(ends).step(0.2, 0).unit(unit),
                 None => field.step(0.05, 1).unit(unit),
             });
-        }
+        });
     });
     if put_back {
         *value = [None; 2];
@@ -165,37 +182,46 @@ fn span(ui: &Ui, id: &str, tip: Tip<'_>, start: [f32; 2], ends: Option<[f32; 2]>
 }
 
 /// The rule of the picked layer. Whether it changed.
-fn own(ui: &Ui, rule: &mut Option<Rule>) -> bool {
+fn own(ui: &Ui, rule: &mut Option<Rule>, show_strength: bool) -> bool {
     let mut changed = false;
     let parts = [
         (By::Slope, "Slope", "How steep the ground is where the layer lies", [0.0, 22.0], Some([0.0, 90.0]), "\u{b0}", 4.0, [0.0, 45.0]),
         (By::Height, "Height", "How high the ground is where the layer lies", [0.0, 8.0], None, "", 0.6, [0.0, 16.0]),
     ];
-    for (by, name, does, start, ends, unit, soft, softest) in parts {
-        let (mut value, mut edge) = limits(rule, by).unwrap_or(([None; 2], soft));
+    for (by, name, does, start, ends, unit, soft, _) in parts {
+        let (mut value, edge) = limits(rule, by).unwrap_or(([None; 2], soft));
         let id = format!("paint-{}", name.to_lowercase());
-        let mut touched = span(ui, &id, Tip::new(name, does), start, ends, unit, &mut value);
-        if value.iter().any(Option::is_some) {
-            let tip = Tip::new("Edge", "How far the layer takes to fade out there");
-            let unit = if unit.is_empty() { "units" } else { unit };
-            touched |= land::number(ui, &format!("{id}-edge"), tip, soft, &mut edge, |n| n.ends(softest).unit(unit));
+        if span(ui, &id, Tip::new(name, does), start, ends, unit, &mut value) {
+            limit(rule, by, value, edge);
+            changed = true;
         }
-        if touched {
+    }
+    let both = limits(rule, By::Slope).is_some() && limits(rule, By::Height).is_some();
+    for (by, name, _, _, _, unit, soft, softest) in parts {
+        let Some((value, mut edge)) = limits(rule, by) else { continue };
+        let label = match (both, by) {
+            (true, By::Slope) => "Slope edge",
+            (true, _) => "Height edge",
+            _ => "Edge",
+        };
+        let tip = Tip::new(label, "How far the layer fades out past this limit");
+        let unit = if unit.is_empty() { "units" } else { unit };
+        let id = format!("paint-{}-edge", name.to_lowercase());
+        if land::number(ui, &id, tip, soft, &mut edge, |n| n.ends(softest).unit(unit)) {
             limit(rule, by, value, edge);
             changed = true;
         }
     }
     let Some(have) = rule else {
-        land::say(ui, Level::Info, "Only where you paint it. Set a limit to lay it by itself");
         return changed;
     };
-    for other in have.when.iter().filter(|w| !matches!(w.by, By::Slope | By::Height)) {
-        land::say(ui, Level::Info, &format!("And only {}", test_words(other)));
-    }
     let mut ragged = have.ragged * 100.0;
     if land::number(ui, "paint-ragged", Tip::new("Broken up", "How uneven its edges are"), 0.0, &mut ragged, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%")) {
         have.ragged = ragged / 100.0;
         changed = true;
+    }
+    if !show_strength {
+        return changed;
     }
     let mut strength = have.strength * 100.0;
     if land::number(ui, "paint-strength", Tip::new("Covers", "How much of what is under it shows no more"), 100.0, &mut strength, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%")) {
@@ -211,130 +237,190 @@ pub(super) fn texture(cx: &mut Cx<'_, '_>, id: &str, picture: Option<Arc<Picture
 }
 
 impl Paint {
-    /// The switch between the ground's layers and the things.
-    fn sides(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-        let on = usize::from(cx.app.paints_things());
-        if let Some(n) = tabs::switch(ui, "paint-side", &SIDES, on)
-            && let Err(why) = cx.app.paint_hold(Some(n == 1))
-        {
-            cx.app.info(why);
-        }
-        end_at(ui, [x, y + size::PANE_TOOLS]);
-    }
-
     fn layers(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        if cx.app.terrain.sheet().is_none() {
+            self.rule = Draft::default();
+            if cx.app.terrain.problem().is_none() && cx.app.terrain.opening().is_none() {
+                let context = super::ground::structure_facts(cx.app);
+                let hint = context.as_deref().unwrap_or("Lay a ground sheet to paint layers");
+                let action = Some(("Open Ground", "Opens Ground, where you can lay a sheet"));
+                let room = [ui.content_region_avail()[0], 7.0 * size::ROW];
+                if feedback::empty(ui, "paint-no-sheet", Icon::Paint, "No ground sheet", hint, action, room)
+                    && let Err(why) = cx.app.take_world_tool(WorldTool::Ground)
+                {
+                    cx.app.info(why);
+                }
+                return;
+            }
+        }
         if !land::ready(cx) {
             return;
         }
         let Some(coat) = cx.app.coat().cloned() else { return };
-        let shares = cx.app.terrain.tally().paint;
-        let picked = cx.app.terrain.layer.min(coat.materials.len() - 1);
+        let shares = cx.app.terrain.tally();
+        let picked = cx.app.terrain.layer.min(coat.materials.len().saturating_sub(1));
         cx.app.terrain.layer = picked;
-        let mut asked = Ok(());
-        let count = format!("{} of {LAYERS}", coat.materials.len());
-        form::band(ui, "paint-layers", "Layers", &count, &mut self.open[0]);
+        let mut asked = self.layer_controls(cx, &coat, picked, shares.whole);
+        let Some(current) = cx.app.coat().cloned() else { return };
+        let shares = if current != coat { cx.app.terrain.tally() } else { shares };
+        let coat = current;
+        let picked = cx.app.terrain.layer.min(coat.materials.len().saturating_sub(1));
         if self.open[0] {
             // The last lies over the rest, so it is first in the list.
             for (at, material) in coat.materials.iter().enumerate().rev() {
                 let (name, note) = (material_words(&material.name), lays(&coat, at));
                 let picture = cx.app.material_picture(&material.name);
                 let picture = texture(cx, &material.name, picture);
+                let share = layer_share(&shares, at);
+                let detail = format!("{note}. {}", material.name);
+                let hint = if at == 0 { "The base layer fills all unpainted ground" } else { "Keeps its strokes and automatic rules" };
                 let hit = Layer {
                     id: &format!("paint-layer-{at}"),
-                    tip: Tip::new(&name, "A stroke paints the picked layer").note(&material.name),
+                    tip: Tip::new(&name, &detail).note(hint),
                     note: &note,
-                    share: &land::percent(shares.get(at).copied().unwrap_or(0.0)),
+                    share: &share,
                     picture,
                     icon: Icon::Material,
                     selected: at == picked,
                     focused: cx.focused,
                     shown: (at > 0).then_some(material.shown),
-                }
-                .show(ui);
-                if hit.eye {
-                    asked = cx.app.coat_show(at, !material.shown);
+                }.show(ui);
+                if hit.eye && material.shown && ui.io().key_alt() {
+                    // The eye's Option action is one edit. The base still fills gaps.
+                    let mut paint = coat.clone();
+                    for (n, layer) in paint.materials.iter_mut().enumerate().skip(1) {
+                        layer.shown = n == at;
+                    }
+                    if paint != coat {
+                        let op = Op::Paint(Repaint { paint, swap: Vec::new() });
+                        asked = asked.and(cx.app.desk_mut().terrain_do("Hide other layers", vec![op]));
+                    }
+                } else if hit.eye {
+                    asked = asked.and(cx.app.coat_show(at, !material.shown));
                 } else if hit.clicked {
                     cx.app.terrain.layer = at;
                     self.rule = Draft::default();
                 }
             }
-            let done = self.change_layers(cx, &coat, picked);
-            asked = asked.and(done);
         }
-        // What was asked above may have changed the layers.
-        let Some(coat) = cx.app.coat().cloned() else { return };
-        let picked = cx.app.terrain.layer.min(coat.materials.len() - 1);
-        let name = material_words(&coat.materials[picked].name);
+        let picked = cx.app.terrain.layer.min(coat.materials.len().saturating_sub(1));
+        let Some(material) = coat.materials.get(picked) else {
+            land::say(ui, Level::Info, "Add a material to start painting");
+            if let Err(why) = asked {
+                cx.app.error(why);
+            }
+            return;
+        };
+        let name = material_words(&material.name);
         form::band(ui, "paint-layer", &name, "", &mut self.open[1]);
         if self.open[1] {
-            let offers = cx.app.coat_offers();
+            let offers: Vec<_> = cx.app.coat_offers().iter().filter(|name| coat.find(name).is_none_or(|at| at == picked)).cloned().collect();
             let tip = Tip::new("Material", "What the layer is made of: the ground and cliffs of the disc's levels");
-            let off = offers.is_empty().then_some("This level has no materials of its own to paint with");
+            let off = offers.is_empty().then_some("No other material is available for this layer");
             let mut to = None;
             land::property(ui, "paint-material", tip, None, |w| {
                 let field = Combo::new("paint-material", tip, &name, w).icon(Icon::Material).off(off);
-                to = self.materials.pick(cx, "paint-material", &field, offers, Some(&coat.materials[picked].name));
+                to = self.materials.pick(cx, "paint-material", &field, &offers, Some(&material.name));
             });
             if let Some(n) = to {
+                self.rule = Draft::default();
                 asked = asked.and(cx.app.coat_material(picked, &offers[n]));
             }
+            let repeat = level_objects::ground::units_per_repeat(coat.materials.iter().map(|m| &m.name));
+            let tip = Tip::new("Texture size", "The distance at which all layers repeat");
+            land::property(ui, "paint-repeat", tip, None, |w| {
+                Shown::new("paint-repeat-value", tip, &format!("{repeat} units"), w).show(ui);
+            });
         }
-        form::band(ui, "paint-own", "Lies on its own", "", &mut self.open[2]);
-        if self.open[2] {
-            if picked == 0 {
-                land::say(ui, Level::Info, "It is under the rest: it lies wherever no other does");
-            } else {
+        if picked > 0 {
+            let mut more_pressed = false;
+            form::band_with(ui, "paint-own", "Lies on its own", "", &mut self.open[2], size::TOOL, || {
+                let more = Tool::new("paint-more-rules", Icon::More, "More rules", "Shows how much the rule covers when it has a limit");
+                more_pressed = more.switch(self.show_strength).show(ui);
+            });
+            if more_pressed {
+                self.show_strength = !self.open[2] || !self.show_strength;
+                self.open[2] = true;
+            }
+            if self.open[2] {
                 let now = rule_of(&coat, picked).cloned();
-                if let Some(rule) = self.rule.show(ui, &now, |rule| own(ui, rule)) {
+                if let Some(rule) = self.rule.show(ui, &now, |rule| own(ui, rule, self.show_strength)) {
                     asked = asked.and(cx.app.coat_rule(picked, rule));
                 }
             }
         }
+        form::band(ui, "paint-plants", "Plants", "", &mut self.open[3]);
+        if self.open[3] {
+            let plants = self.plants;
+            let off = plants.is_none().then_some("Plant palettes need the desktop editor and the disc maps");
+            let mut paint_plants = false;
+            land::acts(ui, |w| {
+                paint_plants = Button::new("paint-plant-brush", "Paint plants", "Opens the Plants palette and keeps the brush mixture")
+                    .off(off).width(w).show(ui);
+            });
+            if paint_plants && let Some(open) = plants {
+                match cx.app.paint_hold(Some(true)) {
+                    Ok(()) => open(self),
+                    Err(why) => asked = Err(why),
+                }
+            }
+        }
         if let Err(why) = asked {
-            cx.app.info(why);
+            cx.app.log_only(format!("Paint: {why}"));
+            land::say(ui, Level::Error, "The layer could not be changed");
+            crate::ui::kit::tips::says(ui, why);
         }
     }
 
-    /// Under the layers: a new one, one less, and a look over all of them.
-    fn change_layers(&mut self, cx: &mut Cx<'_, '_>, coat: &Coat, picked: usize) -> Result<(), String> {
+    /// Actions in the Layers heading, with the layer list free for picking.
+    fn layer_controls(&mut self, cx: &mut Cx<'_, '_>, coat: &Coat, picked: usize, counted: bool) -> Result<(), String> {
         let ui = cx.ui;
         let mut asked = Ok(());
         let offers: Vec<String> = cx.app.coat_offers().iter().filter(|n| coat.find(n).is_none()).cloned().collect();
         let full = format!("The ground has {LAYERS} layers, the most the game draws");
         let off = match (coat.materials.len() >= LAYERS, offers.is_empty()) {
             (true, _) => Some(full.as_str()),
-            (_, true) => Some("This level has no other materials to paint with"),
+            (_, true) => Some("All available materials are already layers"),
             _ => None,
         };
-        let last = (coat.materials.len() == 1).then_some("The ground is made of something: change its material");
-        land::acts(ui, |room| {
-            let half = ((room - space::WORD) * 0.5).floor();
-            let tip = Tip::new("New layer", "Lays another material over the ones there are");
-            let field = Combo::new("paint-add", tip, "New layer", half).icon(Icon::Add).off(off);
-            if let Some(n) = self.materials.pick(cx, "paint-add", &field, &offers, None) {
-                asked = cx.app.coat_add(&offers[n]);
-            }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            let remove = Button::new("paint-remove", "Take off", "Takes the picked layer off the ground, and what was painted in it");
-            if remove.width(half).beside_field().off(last).show(ui) {
-                asked = cx.app.coat_remove(picked);
-                self.rule = Draft::default();
-            }
+        let last = (coat.materials.len() <= 1).then_some("The ground needs one layer");
+        let count = format!("{} of {LAYERS}{}", coat.materials.len(), if counted { "" } else { " · Counting" });
+        let picker_w = 2.0 * size::TOOL;
+        let side = size::TOOL;
+        let mut add = None;
+        let mut remove = false;
+        let mut start = None;
+        form::band_with(ui, "paint-layers", "Layers", &count, &mut self.open[0], picker_w + 2.0 * side + 3.0 * space::ICON, || {
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                let tip = Tip::new("Add layer", "Lays another material over the ones there are");
+                let field = Combo::new("paint-add", tip, "", picker_w).bar().icon(Icon::Add).off(off);
+                add = row.item(picker_w, |_| self.materials.pick(cx, "paint-add", &field, &offers, None));
+                remove = row.item(side, |ui| {
+                    Tool::new("paint-remove", Icon::Delete, "Remove layer", "Removes the picked layer and its strokes").off(last).show(ui)
+                });
+                row.item(side, |ui| {
+                    let more = Tool::new("paint-look", Icon::Down, "Start from a look", "Sets up layers for a kind of land").show(ui);
+                    button::fly_out(ui, "paint-look", more, || {
+                        for preset in Look::ALL {
+                            if MenuRow::new(look(preset), look(preset)).does("Sets up layers and keeps the strokes").show(ui) {
+                                start = Some(preset);
+                            }
+                        }
+                    });
+                });
+            });
         });
-        let looks = Look::ALL.map(look);
-        let tip = Tip::new("Start from", "Lays layers for a kind of land. Strokes stay");
-        let mut to = None;
-        land::property(ui, "paint-look", tip, None, |w| {
-            to = Combo::new("paint-look", tip, "Pick a look", w).off(offers.is_empty().then_some("This level has no other materials to paint with")).choose(ui, &looks, looks.len());
-        });
-        if let Some(n) = to {
+        if let Some(n) = add {
             self.rule = Draft::default();
-            match cx.app.coat_look(Look::ALL[n]) {
-                Ok(missing) if !missing.is_empty() => cx.app.info(format!("{}: there is no {}", looks[n], missing.join(" or "))),
+            asked = cx.app.coat_add(&offers[n]);
+        } else if remove {
+            self.rule = Draft::default();
+            asked = cx.app.coat_remove(picked);
+        } else if let Some(preset) = start {
+            self.rule = Draft::default();
+            match cx.app.coat_look(preset) {
+                Ok(missing) if !missing.is_empty() => cx.app.info(format!("{}: there is no {}", look(preset), missing.join(" or "))),
                 Ok(_) => {}
                 Err(why) => asked = Err(why),
             }
@@ -373,10 +459,15 @@ impl Hand for Paint {
         let ui = cx.ui;
         if cx.app.paints_things() {
             #[cfg(feature = "native")]
-            things::options(cx);
+            {
+                things::options(cx);
+                bar::gap(ui);
+            }
+            switch_brush(cx, true);
             return;
         }
-        if cx.app.terrain.sheet().is_none() {
+        if cx.app.coat().is_none_or(|coat| coat.materials.is_empty()) {
+            switch_brush(cx, false);
             return;
         }
         let tool = &mut cx.app.terrain;
@@ -393,6 +484,8 @@ impl Hand for Paint {
             bar::gap(ui);
             land::bristles(cx, Some("Flow"), true);
         }
+        bar::gap(ui);
+        switch_brush(cx, false);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -403,23 +496,31 @@ impl Hand for Paint {
         let (ui, room) = (cx.ui, cx.room);
         #[cfg(feature = "native")]
         {
-            let turn = cx.app.thing_pictures.turn();
+            self.plants = Some(|paint| paint.things.plants());
+            let turn = cx.app.object_thumbnails.turn();
             if std::mem::replace(&mut self.turn, turn) != turn {
                 cx.studio.map_list.forget(cx.gpu, PICTURES);
             }
         }
-        self.sides(cx);
-        scroll(ui, "##paint-pane", [room[0], (room[1] - size::PANE_TOOLS).max(1.0)], || {
+        land::inspector(ui, "##paint-pane", room, || {
             if !cx.app.paints_things() {
                 return self.layers(cx);
             }
             #[cfg(feature = "native")]
             self.things.draw(cx);
             #[cfg(not(feature = "native"))]
-            land::say(ui, Level::Info, "Not in the browser: the palettes are read from every map of the disc. Place puts down what is in this level");
+            {
+                let area = [ui.content_region_avail()[0], 7.0 * size::ROW];
+                let action = Some(("Open Place", "Place objects from the open level"));
+                if feedback::empty(ui, "paint-no-palettes", Icon::Scenery, "Disc palettes need desktop Studio", "", action, area)
+                    && let Err(why) = cx.app.take_world_tool(WorldTool::Place)
+                {
+                    cx.app.info(why);
+                }
+            }
         });
         #[cfg(feature = "native")]
-        if cx.app.thing_pictures.waiting() {
+        if cx.app.object_thumbnails.waiting() {
             crate::perf::keep_drawing("paint pictures");
         }
     }
@@ -437,15 +538,17 @@ impl Hand for Paint {
             #[cfg(feature = "native")]
             let hint = things::hint(app);
             #[cfg(not(feature = "native"))]
-            let hint = "Painting with things is not in the browser.".to_owned();
+            let hint = String::new();
             hint
         } else {
             land::not_ready(app).unwrap_or_else(|| {
-                let layer = app.coat().and_then(|c| c.materials.get(app.terrain.layer)).map_or_else(String::new, |m| material_words(&m.name));
+                let layer = app.coat().and_then(|coat| coat.materials.get(app.terrain.layer)).map(|m| material_words(&m.name));
                 match app.terrain.coat {
-                    CoatTool::Brush => format!("Drag paints {layer}. Hold Ctrl to take it off, Option click picks the layer under the pointer."),
-                    CoatTool::Eraser => "Drag takes paint off. What lies there on its own comes back.".into(),
-                    CoatTool::Fill => format!("Press lays {layer} over the whole ground."),
+                    CoatTool::Brush => layer.map_or_else(String::new, |layer| {
+                        format!("Drag or Return paints {layer}. Hold Ctrl to erase, or Option click to pick a layer.")
+                    }),
+                    CoatTool::Eraser => "Drag or Return takes paint off. What lies there on its own comes back.".into(),
+                    CoatTool::Fill => layer.map_or_else(String::new, |layer| format!("Click to fill the whole ground with {layer}.")),
                     CoatTool::Pick => "Press picks the layer under the pointer.".into(),
                 }
             })
@@ -460,6 +563,16 @@ mod tests {
 
     fn over(by: By, from: f32) -> When {
         When { by, from: Some(from), to: None, soft: 1.0 }
+    }
+
+    #[test]
+    fn coverage_waits_for_the_whole_sheet() {
+        let mut tally = Tally { paint: [0.82, 0.18, 0.0, 0.0], ..Tally::default() };
+        assert_eq!(layer_share(&tally, 1), "");
+        tally.whole = true;
+        assert_eq!(layer_share(&tally, 1), "18%");
+        assert_eq!(layer_share(&tally, 2), "0%");
+        assert_eq!(layer_share(&tally, 4), "");
     }
 
     #[test]

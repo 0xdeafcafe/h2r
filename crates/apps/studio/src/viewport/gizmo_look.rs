@@ -436,7 +436,7 @@ pub fn chip(
     }
     list.add_text([x, y], theme::TEXT, text);
     recorded.push_str(text);
-    crate::ui::controls::record_overlay(&recorded, at, size);
+    crate::ui::kit::overlay::record_overlay(&recorded, at, size);
 }
 
 /// The size of a [`chip`] holding `text` after `glyph`.

@@ -4,7 +4,6 @@
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 
-#[cfg(feature = "native")]
 use super::steer;
 use super::{View, copy_to, find, front, jump, show};
 use crate::app::disc::DiscAction;
@@ -38,7 +37,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = cx.room;
-    let _dense = theme::density(ui, theme::Density::Compact);
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     interact::panel(ui, interact::Panel::TagData);
     if let Access::None(why) = &t.access {
         return elsewhere(cx, t, why);
@@ -55,6 +54,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     if !cx.app.rests() {
         steer::draw(cx, t);
     }
+    #[cfg(not(feature = "native"))]
+    steer::draw(cx, t);
     #[cfg(feature = "native")]
     let dialogs = cx.studio.dialogs;
     #[cfg(not(feature = "native"))]
@@ -101,7 +102,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         if alone {
             across = w;
         }
-        theme::placed_pane(ui, "##tag-found", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
+        crate::ui::kit::pane::window::placed(ui, "##tag-found", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
             find::draw(ui, app, st, t.id, actions);
         });
         drawn.found = Some([x, top, x + across, top + tall]);
@@ -147,7 +148,7 @@ fn fields_in(
 ) {
     // The rows own Tab, Return and the arrows (`fields::cursor`): the
     // window takes no navigation of its own.
-    theme::placed_pane(ui, "##tag-form", at, room, WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, || {
+    crate::ui::kit::pane::window::placed(ui, "##tag-form", at, room, WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, || {
         if restore {
             ui.set_scroll_y(app.tag_views.live.scroll.form);
         }
@@ -172,6 +173,7 @@ fn pressed(ui: &Ui, app: &mut App, st: &mut TagsUi) {
     match key {
         "bytes" => show(app, View::Bytes.id()),
         "help" => app.open_tool_page(LinkPage::Shortcuts),
+        "scope" => st.reach.ask(),
         // A jump from the keyboard lands on a row: it wears the outline.
         "jump" => {
             st.jump.open = true;

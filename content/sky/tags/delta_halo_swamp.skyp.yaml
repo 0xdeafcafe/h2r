@@ -23,7 +23,6 @@ layers:
     - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_sunset'
       bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_sunset_grad'
     - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloud3'
-  cloud: delta
 atmosphere:
   eye: ground
   rayleigh: 1.2

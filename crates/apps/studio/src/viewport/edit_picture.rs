@@ -15,7 +15,9 @@
 //! ([`super::edited_surface`]). At an hour of its own the art is drawn in
 //! its plain colours, and the light of the hour is laid over it
 //! (`Viewport::set_based_surface`). The ground's sheet
-//! lies over either ([`super::ground_picture`]), then the sky and the water the
+//! lies over either ([`super::ground_picture`]), but for a map made here on the
+//! ground it was built with: that is among its art, and goes from it as the
+//! sheet is changed. Then the sky and the water the
 //! level has of its own, the water placed on it ([`super::water_picture`]) and
 //! its own air, the clouds with depth ([`level_picture::clouds`]), its mists,
 //! then every mark.
@@ -31,11 +33,13 @@ use level_picture::air::AirLayer;
 use level_picture::clouds::CloudLayer;
 use level_picture::dress::{DressStage, Dressing};
 use level_frame::SharedScene;
+use level_objects::ground::draws_built;
 use level_picture::mist::MistLayer;
 use level_picture::{Attached, Level, LevelLook, LevelPicture};
 use level_view::scene::Lit;
 use map::TagId;
 use native_render::world::Owner;
+use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{Camera, Tri};
 use scenario_edit::layers::{LayerId, Layers};
 use native_render::clouds::Sun;
@@ -50,7 +54,7 @@ use crate::app::level_scenery::Scenery;
 use super::desk::Desk;
 use super::edited_surface::EditedSurface;
 use super::worn::Worn;
-use super::{Gpu, ground_picture, nav, upload_collision, water_picture};
+use super::{Gpu, ground_picture, nav, path_mesh, upload_collision, water_picture};
 use crate::app::level_fog::Haze;
 
 /// Mist and clouds drift from here, whichever level is on show.
@@ -70,8 +74,9 @@ pub(crate) type Surface = Vec<((TagId, Owner), Vec<Tri>)>;
 
 /// The level's art, to be drawn in place of what there was of it.
 pub(crate) enum Art {
-    /// All of it, by its base maps.
-    Level { loads: Vec<NativeLoad>, surface: Arc<Surface> },
+    /// All of it, by its base maps, and its surface: that of the ground a map
+    /// made here was built with is apart.
+    Level { loads: Vec<NativeLoad>, surface: Arc<[Surface; 2]> },
     /// What of one structure is still by its base maps, and more of it by its
     /// materials.
     Dressed(Box<[NativeLoad; 2]>),
@@ -79,6 +84,8 @@ pub(crate) enum Art {
 
 /// What of the level's own documents lies over it, and how it is shown.
 pub(crate) struct Land<'a> {
+    /// A frame for the level's listing omits editor glyphs.
+    pub(crate) framed: bool,
     /// The level's art, when more of it is read.
     pub(crate) art: Option<Art>,
     /// The objects that stand in it, as far as they are read.
@@ -111,15 +118,19 @@ struct Open {
     picture: LevelPicture,
     shown: Option<Shown>,
     /// What of the level its art draws; `None` until there is some.
-    surface: Option<Arc<Surface>>,
+    surface: Option<Arc<[Surface; 2]>>,
     /// The parts of it that are drawn as they are edited instead.
     gone: HashSet<(TagId, Owner)>,
     /// The rest is uploaded for the light of the hour.
     lit_surface: bool,
     /// The areas of the level that have edits.
     edited: EditedSurface,
+    /// The built map's own ground is left out: the sheet has it otherwise.
+    laid: bool,
     /// How many cells a square of the ground is across, once it is uploaded.
     ground: Option<usize>,
+    /// The sheet's count of its changes when its caves were uploaded.
+    rock: Option<u64>,
     /// The level's own sky and water.
     own: DressStage,
     /// Its own air, over all of it.
@@ -132,6 +143,8 @@ struct Open {
     /// The water that is placed, and what it is drawn from.
     placed: (Vec<Placed>, Arc<Dressing>),
     ponds: DressStage,
+    /// When drawing structure groups, water belongs in their depth passes.
+    grouped: Option<(Worn, Arc<Dressing>)>,
 }
 
 /// The picture of the level that is open, and its texture.
@@ -171,6 +184,12 @@ impl EditPicture {
         open.follow_ground(gpu, desk, land.dug);
         let day = land.day.filter(|_| land.lit);
         open.vp.set_day(day);
+        open.vp.set_overlays(!land.framed);
+        if let Some(preview) = path_mesh::preview(desk) {
+            open.vp.set_gameplay(gpu.device, gpu.queue, preview.marks.batches());
+        } else {
+            open.vp.set_gameplay(gpu.device, gpu.queue, &Batches::default());
+        }
         if day.is_some() {
             open.lay_light(gpu);
         }
@@ -191,6 +210,11 @@ impl EditPicture {
                 None
             }
         }
+    }
+
+    /// The same colour target the World shows, before ImGui adds the frame.
+    pub(crate) fn level_picture_texture(&self) -> Option<&wgpu::Texture> {
+        self.open.as_ref()?.vp.color_texture()
     }
 
     /// No level is open: its memory goes.
@@ -227,13 +251,16 @@ impl Open {
             gone: HashSet::new(),
             lit_surface: false,
             edited: EditedSurface::default(),
+            laid: false,
             ground: None,
+            rock: None,
             own: DressStage::default(),
             air: AirLayer::default(),
             clouds: CloudLayer::default(),
             mists: Default::default(),
             mist: MistLayer::default(),
             placed: Default::default(),
+            grouped: None,
             ponds: DressStage::default(),
         }
     }
@@ -279,7 +306,8 @@ impl Open {
     /// Uploads what the light of the hour falls on, once.
     fn lay_light(&mut self, gpu: &Gpu<'_>) {
         let Some(surface) = self.surface.as_ref().filter(|_| !self.lit_surface) else { return };
-        let there = surface.iter().filter(|(part, _)| !self.gone.contains(part));
+        let parts = surface.iter().take(if self.laid { 1 } else { 2 }).flatten();
+        let there = parts.filter(|(part, _)| !self.gone.contains(part));
         let tris: Vec<Tri> = there.flat_map(|(_, tris)| tris.iter().copied()).collect();
         self.vp.set_based_surface(gpu.device, &tris);
         self.lit_surface = true;
@@ -311,13 +339,24 @@ impl Open {
     /// Uploads the blocks of the ground's sheet that changed, and all of it
     /// when none of it is there.
     fn follow_ground(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>, dug: &BTreeSet<BlockId>) {
-        let Some(sheet) = desk.terrain.sheet() else {
+        let sheet = desk.terrain.sheet().filter(|_| !desk.terrain.as_built());
+        let laid = sheet.is_some();
+        self.lit_surface &= laid == self.laid;
+        self.laid = laid;
+        self.vp.leave_native_out(gpu.queue, &draws_built, laid);
+        let Some(sheet) = sheet else {
             if self.ground.take().is_some() {
                 self.vp.keep_ground(&BTreeSet::new());
+                self.rock = None;
             }
             return;
         };
         let ground = sheet.ground();
+        // The strips at the mouths move with the ground round them.
+        if self.rock != Some(sheet.rev()) && (self.rock.is_some() || !ground.caves().is_empty()) {
+            self.vp.set_ground(gpu.device, ground_picture::ROCK, &ground_picture::rock(ground));
+            self.rock = (!ground.caves().is_empty()).then(|| sheet.rev());
+        }
         let step = if ground.block_ids().count() <= ground_picture::FINE { 1 } else { 2 };
         let whole = self.ground.replace(step) != Some(step);
         if !whole && dug.is_empty() {
@@ -329,7 +368,8 @@ impl Open {
             }
         }
         let at = ground.at();
-        self.vp.keep_ground(&ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect());
+        let cells = ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]);
+        self.vp.keep_ground(&cells.chain([ground_picture::ROCK]).collect());
     }
 
     /// Whether the target was made again, so its texture is another.
@@ -347,12 +387,12 @@ impl Open {
         }
         let mists = land.air.mist.as_ref().filter(|_| fog).map(|m| self.mists.shown(m)).unwrap_or_default();
         if fog && land.air.moves() {
-            crate::perf::keep_drawing("mist that drifts");
+            crate::perf::keep_animating("mist that drifts");
         }
         // A view with no perspective has no sky.
         let clouds = land.clouds.as_ref().filter(|_| camera.ortho.is_none() && desk.layers.visible(LayerId::Sky));
         if clouds.is_some_and(|(layer, _)| self.clouds.moves(layer)) {
-            crate::perf::keep_drawing("clouds that drift");
+            crate::perf::keep_animating("clouds that drift");
         }
         // The light of the hour, and the sky's as the renderer has it.
         let light = land.day.map_or_else(Light::noted, |d| match (land.sky_lights_mist, Light::noted()) {
@@ -363,7 +403,20 @@ impl Open {
         if self.placed.0 != placed {
             let ponds = Dressing { water: water_picture::pools(&placed), ..Dressing::default() };
             self.placed = (placed, Arc::new(ponds));
+            self.grouped = None;
         }
+        let bsps = desk.areas.rendered.bsp_look();
+        let grouped = bsps.is_some() && self.vp.has_native() && gpu.ctx.is_some() && camera.ortho.is_none();
+        let dressing = if grouped && !self.placed.0.is_empty() {
+            if self.grouped.as_ref().is_none_or(|(last, _)| last != &land.worn) {
+                let mut combined = own.map(|d| (**d).clone()).unwrap_or_default();
+                combined.water.extend(self.placed.1.water.iter().cloned());
+                self.grouped = Some((land.worn.clone(), Arc::new(combined)));
+            }
+            self.grouped.as_ref().map(|(_, d)| Arc::clone(d))
+        } else {
+            own.filter(|_| grouped).cloned()
+        };
         self.ponds.wear(&self.placed.1, false);
         // A view with no perspective has no sky, and what is worn is drawn by
         // the eye alone.
@@ -382,10 +435,10 @@ impl Open {
                 size: (width, height),
                 lighting: native_render::Lighting::Dynamic,
             };
-            if own.is_some() {
+            if !grouped && own.is_some() {
                 stage.lay(&on, encoder, &eye);
             }
-            ponds.lay(&on, encoder, &eye);
+            if !grouped { ponds.lay(&on, encoder, &eye); }
             if air.is_some() {
                 veils.lay(&on, encoder, &eye);
             }
@@ -403,6 +456,7 @@ impl Open {
         // laid over its plain colours.
         let baked = land.lit && land.day.is_none();
         let look = LevelLook {
+            bsps,
             view: if baked { Lighting::Game } else { Lighting::Flat },
             dynamic: false,
             world: desk.layers.visible(LayerId::Structure),
@@ -434,12 +488,19 @@ impl Open {
             collision: desk.session.collision(),
             fog: there.view_fog,
             camera: level_picture::camera(camera, size),
-            dressing: None,
+            dressing,
             air: None,
             mist: None,
             scene,
         };
-        let drawn = self.picture.draw(ctx, level, &look, size);
+        let drawn = self.picture.draw_parts(ctx, level, &look, size, |indices| {
+            if let Some(lit) = objects {
+                lock(lit).show_bsps(indices, desk.session.collision());
+            }
+            if let Some(decals) = decals {
+                lock(decals).show_bsps(indices);
+            }
+        });
         *gaps = drawn.gaps;
         gaps.extend(there.missing.iter().cloned());
         gaps.extend(decals.map(|decals| lock(decals).gaps()).unwrap_or_default());

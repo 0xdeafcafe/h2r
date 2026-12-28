@@ -42,6 +42,7 @@ struct Piece {
 
 /// The words of `said`, each in its face.
 fn pieces(said: &str) -> Vec<Piece> {
+    let said = &*host_shell::words::say(said);
     let mut out: Vec<Piece> = Vec::new();
     let (mut face, mut words, mut apart) = (Face::Plain, String::new(), false);
     let mut take = |face: Face, words: &mut String, apart: &mut bool| {
@@ -68,7 +69,7 @@ fn pieces(said: &str) -> Vec<Piece> {
     }
     take(face, &mut words, &mut apart);
     for piece in out.iter_mut().filter(|p| p.face == Face::Key) {
-        piece.words = theme::key_glyphs(&piece.words);
+        piece.words = host_shell::words::keys(&piece.words);
     }
     out
 }
@@ -77,7 +78,7 @@ fn piece_width(ui: &Ui, piece: &Piece) -> f32 {
     match piece.face {
         Face::Plain => ui.calc_text_size(&piece.words)[0],
         Face::Bold => {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             ui.calc_text_size(&piece.words)[0]
         }
         Face::Key => cap_width(ui, &piece.words),
@@ -85,7 +86,7 @@ fn piece_width(ui: &Ui, piece: &Piece) -> f32 {
 }
 
 fn cap_width(ui: &Ui, chord: &str) -> f32 {
-    let _small = theme::push_caption(ui);
+    let _small = crate::ui::kit::words::push_caption(ui);
     (ui.calc_text_size(chord)[0] + 2.0 * CAP_PAD).ceil().max(CAP + 2.0)
 }
 
@@ -119,7 +120,7 @@ fn cap(ui: &Ui, dl: &Paint, x: f32, y: f32, tall: f32, chord: &str) -> f32 {
     let top = mid(y, tall, CAP);
     fill(dl, [x, top], [x + w, top + CAP], t::WELL);
     line(dl, [x, top], [x + w, top + CAP], t::BUTTON_LINE);
-    let _small = theme::push_caption(ui);
+    let _small = crate::ui::kit::words::push_caption(ui);
     let words_w = ui.calc_text_size(chord)[0];
     text(ui, dl, x + ((w - words_w) * 0.5).floor(), top, CAP, words_w + 1.0, t::TEXT, chord);
     w
@@ -142,13 +143,31 @@ fn put(ui: &Ui, dl: Option<&Paint>, at: [f32; 2], width: f32, ink: [f32; 4], sai
         match piece.face {
             Face::Plain => text(ui, dl, x, y, LINE, room, ink, &piece.words),
             Face::Bold => {
-                let _bold = theme::push_bold(ui);
+                let _bold = crate::ui::kit::words::push_bold(ui);
                 text(ui, dl, x, y, LINE, room, t::TEXT, &piece.words)
             }
             Face::Key => cap(ui, dl, x, y, LINE, &piece.words),
         };
     }
     tall
+}
+
+/// The names on a dialog's lead line use the semibold body face.
+pub(super) fn lead(ui: &Ui, said: &str, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    let h = size::dialog_line_h();
+    let pieces = pieces(said);
+    let widths = pieces.iter().map(|p| {
+        let _bold = (p.face == Face::Bold).then(|| super::words::push_bold(ui));
+        (ui.calc_text_size(&p.words)[0], p.apart)
+    }).collect::<Vec<_>>();
+    let positions = places(&widths, width, ui.calc_text_size(" ")[0]);
+    for (piece, &(at, row)) in pieces.iter().zip(&positions) {
+        let _bold = (piece.face == Face::Bold).then(|| super::words::push_bold(ui));
+        let ink = if piece.face == Face::Bold { t::TEXT } else { t::DIALOG_LABEL };
+        text(ui, &theme::paint(), x + at, y + row as f32 * h, h, width - at, ink, &piece.words);
+    }
+    end_at(ui, [x, y + positions.last().map_or(0, |p| p.1 + 1) as f32 * h]);
 }
 
 /// A paragraph.
@@ -161,9 +180,9 @@ pub(crate) fn say(ui: &Ui, ink: [f32; 4], said: &str, width: f32) {
 /// A heading of a page.
 pub(crate) fn head(ui: &Ui, words: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     // A key in a heading is written out, as `What Cmd+S keeps`.
-    let words: Vec<String> = words.split(' ').map(|w| if w.contains("Cmd+") { theme::key_glyphs(w) } else { w.to_owned() }).collect();
+    let words: Vec<String> = words.split(' ').map(|w| if w.contains("Cmd+") { host_shell::words::keys(w) } else { w.to_owned() }).collect();
     text(ui, &theme::paint(), x, y, size::TITLE, width, t::TEXT, &words.join(" "));
     end_at(ui, [x, y + size::TITLE]);
 }
@@ -177,7 +196,7 @@ pub(crate) fn step(ui: &Ui, n: usize, name: &str, said: &str, width: f32) {
     start::mark(ui, &dl, [x, y], n, Stage::Later);
     let mut foot = y;
     if !name.is_empty() {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, x + LEFT, y, LINE, width - LEFT, t::TEXT, name);
         foot += LINE;
     }
@@ -301,7 +320,7 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
     let room = w - 2.0 * CARD_PAD;
     let said = cards.iter().map(|c| put(ui, None, [0.0; 2], room, t::LABEL, c.said)).fold(0.0, f32::max);
     let head = STEP_PICTURE + space::WORD + start::MARK + space::ICON;
-    let act = size::DIALOG_BUTTON[1];
+    let act = size::dialog_button_height();
     let tall = head + said + space::WORD + act + CARD_PAD;
     let mut hit = None;
     for (n, card) in cards.iter().enumerate() {
@@ -315,7 +334,7 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
         let top = at[1] + STEP_PICTURE + space::WORD;
         start::mark(ui, &dl, [left, top], n, stage);
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &dl, left + start::MARK + space::WORD, top, start::MARK, room - start::MARK - space::WORD, t::TEXT, card.name);
         }
         put(ui, Some(&dl), [left, at[1] + head], room, t::LABEL, card.said);
@@ -323,7 +342,7 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
         let next = stage == Stage::Next;
         let foot = at[1] + tall - CARD_PAD;
         ui.set_cursor_screen_pos([left, foot - if next { act } else { mid(0.0, act, size::BUTTON) + size::BUTTON }]);
-        if if next { button.tone(Tone::Primary).dialog(ui).show(ui) } else { button.tone(Tone::Link).show(ui) } {
+        if if next { button.tone(Tone::Primary).wide(ui).show(ui) } else { button.tone(Tone::Link).show(ui) } {
             hit = Some(n);
         }
     }

@@ -3,13 +3,37 @@
 //! painted with. The page is not sent the materials' textures.
 
 use ground_edit::materials::source;
-use ground_edit::{Kind, Patch};
+use ground_edit::{Ground, Kind, Patch};
 use ground_edit::sheet::{CELLS, SAMPLES, SIZE, Z_UNITS};
 use scenario_edit::render::Vertex;
 
 /// The most blocks drawn cell by cell. A larger sheet is drawn at every
 /// second sample, for the page's memory.
 pub(super) const FINE: usize = 16;
+
+/// Where the caves' rock is kept among the blocks: no lattice cell.
+pub(super) const ROCK: [i32; 2] = [i32::MAX; 2];
+
+/// The rock of the caves, and the ground between their mouths and the blocks.
+pub(super) fn rock(ground: &Ground) -> Vec<Vertex> {
+    let materials = &ground.paint().materials;
+    let shade = |n: usize| materials.get(n).map_or([0.5; 3], |m| colour(&m.name));
+    let corner = |position: [f32; 3], normal: [f32; 3], color: [f32; 3]| Vertex { position, normal, color, alpha: 1.0, center: position };
+    let own = shade(ground.rock());
+    let mut out: Vec<Vertex> = Vec::new();
+    for dug in ground.caves() {
+        out.extend(dug.lining.faces.iter().flatten().map(|(p, n, _)| corner(*p, *n, own)));
+    }
+    // One that cannot be drawn is a gap in the picture, not in the ground.
+    for strip in ground.strips().unwrap_or_default().iter().filter(|s| ground_edit::cave::is_mouth(&s.id)) {
+        for i in strip.triangles.iter().flatten().map(|i| usize::from(*i)) {
+            let p = strip.positions[i];
+            let lies = ground.material_at([p[0], p[1]]).unwrap_or(0);
+            out.push(corner(p, strip.normals[i], shade(lies)));
+        }
+    }
+    out
+}
 
 /// The middle colour of the material `name`; grey for one that is not known.
 pub(super) fn colour(name: &str) -> [f32; 3] {

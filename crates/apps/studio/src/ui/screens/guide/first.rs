@@ -61,8 +61,8 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
     let disc = levels > 0 || file.is_some();
     let read = match file {
         _ if !disc => "An .iso or .xiso of Halo 2, or its folder. ick reads it where it is and never changes it.".to_owned(),
-        Some(file) => format!("ick reads {file} where it is, and never changes it. {}.", plural(levels, "level", "levels")),
-        None => format!("ick reads it where it is, and never changes it. {}.", plural(levels, "level", "levels")),
+        Some(file) => format!("ick reads {file} where it is. {}.", plural(levels, "level", "levels")),
+        None => format!("ick reads it where it is. {}.", plural(levels, "level", "levels")),
     };
     let no_level = (!app.session.is_open()).then(|| NO_LEVEL.to_owned());
     let play = app.loaded_map().map_or_else(|| "Play".to_owned(), |map| format!("Play {}", app.name_of_map(map)));

@@ -1096,11 +1096,13 @@ row: it was never read back. `eye_frames_skipped` counts those.
 ### Measuring without a headset
 
 `vr.stream.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?,
-turn_deg?, eye?, stop?}` runs the whole stream into a stand-in for the headset
+turn_deg?, still?, eye?, stop?}` runs the whole stream into a stand-in for the headset
 (`game_vr::stand_in`, params in `crates/extensions/agent-proto-vr/src/measure.rs`).
 The stand-in posts a head that turns `turn_deg` to each side every four seconds,
 takes `/eyes/wire` over the loopback in the app's own messages, and reports on
-each frame. It opens the headset service when none is open and closes it after.
+each frame. With `still` it posts no head, so a recording (`vr.replay`) moves
+it, the same for each run. It opens the headset service when none is open and
+closes it after.
 It refuses while anything takes the stream.
 
 | What | How true it is |
@@ -1168,6 +1170,7 @@ persistent connection (`ship/platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
  "origin":{"yaw":<rad>,"p":[x,y,z]},
  "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]},
            "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
+ "cursor":<panel generation or 0>, "press_id":<original press pose id or 0>,
  "pointers":[{"pos":[u,v],"down":false,"pressed":false},
              {"pos":null,"down":false,"pressed":false}],
  "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,
@@ -1228,11 +1231,12 @@ grip is released; Menu pressed first is a plain Menu. The app
 controllers each frame after `xrSyncActions`; with no focus the sample
 is not sent and the Mac sees silence.
 
-On the menu panel the dominant controller's aim ray is the pointer and its
-trigger the click; the host does the hit test against the panel it placed
-(`menu_panel::drive`, [vr-menu-panel.md](vr-menu-panel.md)), only on an
-accepted pose while a menu owns the pad. B goes back. Leaving the panel or
-disconnecting clears the ray. The post's `pointers` field is not read.
+On a menu panel the Quest draws and posts the same dominant-hand hit.
+The Mac accepts the point and trigger edge for the active panel generation
+on an admitted pose. Clients that omit `cursor` use the Mac's hand ray.
+B goes back. Leaving the panel or disconnecting clears the ray.
+See [VR menu panel](vr-menu-panel.md#from-aim-to-selection) for filtering,
+press positions and the `x-h2-cursor` answer.
 
 The answer to each post may carry `x-h2-rumble: <left u16>,<right u16>`;
 the app applies it to the controllers' motors every frame it lasts
@@ -1275,7 +1279,7 @@ dead connection cannot freeze the head.
 | Store (drawing) | `input_hands::hands::set_at`; `input_hands::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
 | Admit (sim) | `input_hands::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input_hands::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
-| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
+| Answer | the 204 (200 when sending cursor pictures) carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` with `x-h2-cursor` for an interactive menu ([vr-menu-panel.md](vr-menu-panel.md)) |
 
 `pad.b` and `pad.edge` use one mask per Touch control (`input_hands::headset::bit`, matching `pose.h` on the headset); the masks and what each control does are the table under [the pad](#hands-and-pad) above and `headset::BINDINGS`.
 
@@ -1317,14 +1321,13 @@ tick row (after touch_glue and the head-look overtake):
 | Body facing | the sim does not clamp the control's yaw, but the unit's aim is: retail's aim clamp (`cba50`, `unit_update::clamp`, limits record flag bit 5) turns the aim into the body's frame and limits its yaw, and the facing update (`e01d0`) turns the body toward the control's facing at its own rate. A head or hand 90 degrees or more from the rig would show as a lagging body or a clamped shot. After writing the facing, the row sets the unit body's forward to that yaw at once (`hand_aim_glue::face_body`, level, perpendicular to the body's up), so the aim stays inside the body's frame and the arms and the third-person model face the shot. Test: `the_yaw_and_body_follow_a_head_at_any_offset_from_the_rig` (0, 90, 170 and -170 degrees) |
 | Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level (with no rig, at the retail camera's own heading, still level: the unit's aim pitch never reaches the base); the head supplies pitch and roll, so an eye's world pitch is the head's and nothing else, and `immersive::eye_camera` holds it to ±89° (`EYE_PITCH_LIMIT`) so the view never flips. Tests: `head_pitch_over_a_pitched_unit_never_passes_vertical`, `a_composed_pitch_is_held_to_89_degrees`. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
 | Right stick | turns the rig at a rate, x only (`hand_aim::StickTurn`); the game reads a centred right stick (`headset::adjusted`). Dead zone 0.15, the rest rescaled; 2.1 rad/s (120 degrees a second) at full deflection; stick right turns right. The rate is the deflection now: no momentum, no spring-back. While the deflection falls (a pull back toward centre) the rate is cut at once by the deflection over the deflection where the fall began; held steady, or pushed out again, it is the stick's own rate. A push the other way turns nothing until `hand_aim.turn_grace` (125 ms) has passed since the stick last pushed the first way, whether it crossed past centre or rested at it first, so a release flick never turns back; a push the same way again is never held. Time is the tick's `dt` (the game tick, never the host frame), so the same stick path turns the same angle at any tick rate, within a tick. Tests: `hand_aim.rs` `a_steady_push_*`, `a_falling_deflection_*`, `past_centre_*`, `a_release_flick_*`, `the_stick_turn_does_not_depend_on_the_tick_rate`. The stick drives yaw only; pitch is the hand's |
-| Left stick | walks where the head looks: rotated by (walk heading minus aim heading) before the game reads it. The walk heading trails the head with a 5 degree dead band (`hand_aim.walk_deadband_deg`, `walk_heading`), so small head motions never swing it. The body does not turn after the hand |
+| Left stick | walks where the head looks: rotated by (walk heading minus aim heading) before the game reads it. The walk heading trails the head with a 5 degree dead band (`hand_aim.walk_deadband_deg`, `walk_heading`), so small head motions never swing it. The body does not turn after the hand. `hand_aim.walk_by: hand` leaves the stick along the hand that aims |
 | Head | never turns the rig: the view moves only by the player's own head and the right stick (`StickTurn`), so the world does not rotate under a player who looks to the side and holds. The head sets the move direction instead: the left stick is rotated by the walk heading minus the aim heading (`Output::rotate`, the row above), so the player walks where the head points while the rig stays fixed. Tests: `hand_aim.rs` `a_head_held_ninety_left_never_turns_the_rig_and_the_walk_follows_it`, `the_output_rotation_is_head_minus_aim` |
 | Off | no hands or an unusable right hand, no headset pose, a vehicle seat, a chase camera, a cinematic, or look locked: the rig and the pad adjustment are released and today's behaviour returns; turning on again reseeds |
 | Gun | drawn at the right hand ([The gun at the hand](#the-gun-at-the-hand)); the arms are rigid with it |
 | Determinism | the game's input is the pad (centred right stick) and the yaw/pitch write, both ahead of the action, from the admitted inputs ([Admitted inputs](#admitted-inputs)); the hand ray's cast is read-only (its own `CollisionWorld`); with no hands posted nothing is written. A snapshot is refused while hand aim is live (the admission state is outside the pad record) |
 
-Not built here (later stages of the design): a VR aim-assist level and
-move-by-hand settings.
+Not built here (a later stage of the design): a VR aim-assist level.
 
 #### Aiming from the gun
 
@@ -1909,6 +1912,17 @@ the game runs, with no rebuild, restart or map change. The table lives in
 Studio drags the contact through the one game session
 ([the grip edit](../../apps/studio/game-view.md#the-grip-edit)).
 
+`vr.fit {on: true}` gives the edit to the player's left hand (`game_vr::vr_fit`,
+driven by the hand-aim tick). The left trigger, held, moves the gun: its contact
+goes the other way by as much as that hand goes in the drawn gun's frame
+(`input_hands::gun_aim::in_root`), pinned under the same lease. X tells the
+client where the left hand is on the gun, and Y that the last step is to go
+back.
+
+While it is on, the left hand neither steadies the gun nor makes a
+gesture, and those three buttons do nothing else outside a menu
+(`Headset::hold_fitting`). It lapses three seconds after the last call.
+
 ### Tuning is content
 
 The numbers that shape how VR feels are data, not constants: the `vr-tuning`
@@ -1921,7 +1935,7 @@ runs unchanged.
 |---|---|---|
 | `hud` | the HUD plane's distance and size, the reticle's stand-in distance, and the headset's HUD layer quad (`layer_fov_deg`, `layer_distance_m`) | `native_render::immersive`; the layer's pair rides in the render record (below) |
 | `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
-| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input_hands::hand_aim`, `input_hands::gun_aim` |
+| `hand_aim` | convergence, the right stick's dead zone, rate, step, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input_hands::hand_aim`, `input_hands::gun_aim` |
 | `rest` | hands at rest: the dwell, the still, leave and raise thresholds, the waist line | `input_hands::hand_rest` |
 | `middle_finger` | [the middle finger](#the-middle-finger): the hold, the finger thresholds, the blend times, the reaction's range and view | `game_vr::middle_finger`, `native_render::hand_pose` |
 | `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input_hands::hand_snap` |
@@ -1929,13 +1943,14 @@ runs unchanged.
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
 | `bench` | the desktop test headset's eye separation and field of view | `game_vr::head_pose_server` |
 | `chase_look` | a chase camera's deadzone and swing | `game_vr::head_pose_server` |
-| `eye_height` | how far the eye may go under and over the unit's camera, metres (`below_m`, `above_m`) | `game_vr::head_pose_server::eye_lift_for` |
+| `eye_height` | how far the eye may go under and over the unit's camera, metres (`below_m`, `above_m`), and how much higher than it a head at the recentre height is (`lift_m`, 0) | `game_vr::head_pose_server::eye_lift_for` |
 | `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 | `arm_ik` | the arms' IK: the shoulders, the body heading's dead zone, rate, lag and lean, the elbow pole, its hand-place terms, bias and smoothing, reach and stretch, the shoulder's reach shift, the forearm twist, the upper arm's fade, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
 | `own_body` | the own body: on or off, the neck under and behind the eye, how much height it follows, the near-eye radius and a node's reach ([The own body](#the-own-body)) | `native_render::hand_pose::body` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
 | `stream` | `foveation`: `inset` (default) or `warp` ("Inset foveation"); `overscan_deg`: the margin drawn past the headset's fov (20; `warp` is sized for 12); for `warp`, `render_scale` (the eye's drawn size over its encoded size, "Frame budget") and `eye_cap` (the largest encoded eye at VR Resolution 100, 2064x2304); for `inset`, `inset_deg` (40), `inset_ppd` (18), `periphery_ppd` (8), `periphery_scale` (1.8) and `inset_feather` (0.15); `ten_bit`: the stream is HEVC Main10 (true, "Ten-bit stream") | `game_vr::head_pose_server::draw_sample` |
+| `controls` | the Touch input each action is on, on foot, in a vehicle and with a weapon in each hand ([input.md](../../platform/input/input.md#headset-controllers-cratesplatforminput-hands-headsetrs-handsrs)) | `input_hands::headset::state_with` |
 | `pacing` | the eye stream's sender: `window` (2 frames on their way), `link_limit_ms` (20.833), `decode_limit_ms` (25), `over_frames` (18), `step_down_percent` (85), `step_up_percent` (105), `calm_s` (1), `min_mbps` (20), `max_mbps` (0: by VR Resolution), `stale_frames` (3), `key_gap_ms` (100) ([The eye wire](#the-eye-wire)) | `game_vr::head_pose_server::eye_wire_serve`, `game_vr::head_eyes::default_mbps` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
@@ -1988,6 +2003,7 @@ smaller. Retail's scale 1 can read as close and cramped in a headset.
 | Control | Rule |
 |---|---|
 | `vr.scale`, `vr.scale.set {scale}` | read and set it live, clamped ([agent-api-input.md](../agent/agent-api-input.md)) |
+| `vr.fit` | the left hand moves the hold with the headset on ([Editing the grip live](#editing-the-grip-live)) |
 | `vr.grip`, `vr.grip.set`, `vr.grip.reset` | read the grip table, pin or drop the right weapon's grip contact live ([Editing the grip live](#editing-the-grip-live)) |
 | `vr.world_scale` setting | percent, 50 to 200, default 100, no menu row; the setting store applies it at launch and on each change (`render_glue::render_options`), `settings.set` works while playing |
 

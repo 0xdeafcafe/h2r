@@ -434,7 +434,7 @@ fn make_dir(v: &mut vfs::Vfs, path: &str) {
 fn fast() -> WorkerConfig {
     WorkerConfig {
         tick: Duration::from_millis(10),
-        quiet: Duration::from_millis(200),
+        quiet: Duration::from_millis(800),
         max_delay: Duration::from_secs(5),
         retry: Duration::from_secs(60),
         retry_max: Duration::from_secs(60),

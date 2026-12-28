@@ -21,13 +21,15 @@ use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Combo, TextField};
-use crate::ui::kit::form::band;
+use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
+use crate::ui::picture_actions;
 use crate::ui::shell::Cx;
 
 /// Pictures of versions in a row.
@@ -67,7 +69,11 @@ pub(super) struct Side {
     made_of: Option<((u64, String, String), Vec<(usize, String)>)>,
     seats: Option<((u64, map::TagId), Vec<String>)>,
     /// A look's name as it is typed.
-    name: Option<String>,
+    name: Option<Draft<(map::TagId, usize, String)>>,
+}
+
+fn free_rename(ui: &Ui) -> bool {
+    !crate::ui::interact::text_active(ui) && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
 }
 
 /// One of `options` in a field. The one picked. `now` is shown when it is
@@ -144,21 +150,40 @@ impl Side {
     fn look(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
         let Some(look) = f.look() else {
+            self.name = None;
             return words_in(ui, f.off().unwrap_or("It has no look yet. New from this makes one of what the picture shows."));
         };
+        let request = cx.focused && f.off().is_none() && free_rename(ui) && rename::pressed(ui);
+        if request {
+            self.open.insert("side-look", true);
+        }
         if !self.band(ui, "side-look", "Look", &look.name, true) {
+            self.name = None;
             return;
         }
-        let tip = Tip::new("Name", "What the look is called where it is picked");
-        // What is typed is stored once the field is left.
+        let tip = Tip::new("Name", "What the look is called where it is picked").key(Bound::Own("F2"));
         property(ui, "look-name", tip, "", f.off(), |w| {
-            let mut name = self.name.clone().unwrap_or_else(|| look.name.clone());
-            if TextField::new("look-name-field", tip, "Name", w).off(f.off()).show(ui, &mut name) {
-                self.name = Some(name);
-            } else if !ui.is_any_item_active()
-                && let Some(name) = self.name.take()
-            {
-                desk.edit(cx.app, f, SetupEdit::Rename { index: look.index, name });
+            let field = TextField::new("look-name-field", tip, "Name", w).off(f.off());
+            if f.off().is_some() {
+                self.name = None;
+                let mut name = look.name.clone();
+                field.show(ui, &mut name);
+                return;
+            }
+            let target = (f.tag, look.index, look.name.clone());
+            if self.name.as_ref().is_some_and(|draft| draft.of != target) {
+                self.name = None;
+            }
+            let draft = self.name.get_or_insert_with(|| Draft::new(target, &look.name).unfocused());
+            if request {
+                draft.focus();
+            }
+            let finished = draft.show_checked(ui, field, |name| desk.rename_look(cx.app, f, look.index, name));
+            if finished.is_some() {
+                self.name = None;
+            } else if !request && rename::focused(ui) && free_rename(ui) {
+                draft.focus();
+                crate::perf::keep_drawing("look rename");
             }
         });
         let usual = f.setup.target.default_variant.unwrap_or(0) == look.index;
@@ -296,7 +321,23 @@ impl Side {
         for (n, (at, shader)) in list.iter().enumerate() {
             let words = if list.len() == 1 { "Material".to_owned() } else { format!("Material {}", n + 1) };
             let tip = Tip::new(&words, "What this much of the part is drawn with. Other parts with the same one change too");
-            let to = names_tag(cx, desk, &format!("made-of-{at}"), tip, &SHADERS, Some(shader), off);
+            let id = format!("made-of-{at}");
+            let target = picture_actions::material(shader.clone());
+            let mut to = None;
+            let mut picked = false;
+            Property { id: &id, tip, off, ..Property::default() }.show(ui, |w, name| {
+                let names = Names { id: &id, tip, now: shader, takes: &SHADERS, off };
+                let show_maker = !shader.is_empty();
+                let room = if show_maker { (w - size::FIELD - space::FIELD).max(1.0) } else { w };
+                let [x, y] = ui.cursor_screen_pos();
+                to = desk.picking.field(cx, names, room);
+                if show_maker {
+                    ui.set_cursor_screen_pos([x + room + space::FIELD, y]);
+                    picked = picture_actions::tool(ui, &format!("{id}-maker"), size::FIELD, &target, cx.actions)
+                        || name.clicked || name.focused;
+                }
+            });
+            picture_actions::remember(cx.app, target, picked);
             if let Some(Some(shader)) = to
                 && let Err(why) = cx.app.model_part_shader(f.setup.target.mode, *at, &shader)
             {
@@ -749,5 +790,59 @@ mod tests {
         assert_eq!(listed(&[]), "nothing");
         assert_eq!(listed(&["Walking"]), "Walking");
         assert_eq!(listed(&["Walking", "Hitting", "Shooting"]), "Walking, Hitting and Shooting");
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod rename_tests {
+    use dear_imgui_rs::Key;
+
+    use super::*;
+    use crate::app::shell::Doc;
+    use crate::app::{Action, App, shell_tests::Temp, tag_tests};
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::Step;
+
+    #[test]
+    fn f2_in_properties_keeps_a_rejected_look_name_for_correction() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else { return };
+        let dir = Temp::new("model-look-name");
+        let bytes = crate::api::anim::tests::anim_map_with(true, true);
+        let (mut app, ..) = tag_tests::app_with_registry(&dir.0, bytes, tags::registry::Registry::builtin());
+        let tag = tag_api::find_tag(app.shown_tags(), r"bipd:invented\stickman").unwrap();
+        app.session.set_allow_growth(true);
+        app.tags.allow_growth = true;
+        app.model_setup_edit(tag, SetupEdit::New { name: "taken".into() }).unwrap();
+        app.model_setup_edit(tag, SetupEdit::Select(Some(0))).unwrap();
+        app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
+        app.show_tag_tab(tag, "biped", None).unwrap();
+        app.model_view.state_for(tag).set_bench(Bench::Looks);
+        h.frames(&mut app, 4).unwrap();
+        h.studio.shell.focus_pane(&mut app, "properties");
+        h.frames(&mut app, 3).unwrap();
+        let there: Vec<_> = h.scene.items.iter().map(|i| i.label.clone()).collect();
+        assert!(h.scene.find("##look-name-field").is_ok(), "{there:?}");
+
+        let key = |h: &mut Headless, app: &mut App, key| h.step(app, &Step::Key(key, 1)).unwrap();
+        let name = |app: &mut App| app.model_setup(tag).unwrap().variants[0].name.clone();
+        key(&mut h, &mut app, Key::F2);
+        key(&mut h, &mut app, Key::Home);
+        h.hold(Key::ModShift, true);
+        key(&mut h, &mut app, Key::End);
+        h.hold(Key::ModShift, false);
+        key(&mut h, &mut app, Key::Backspace);
+        key(&mut h, &mut app, Key::Enter);
+        assert_eq!(name(&mut app), "default", "blank leaves the saved name");
+
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type("taken".into())).unwrap();
+        key(&mut h, &mut app, Key::Enter);
+        assert_eq!(name(&mut app), "default", "a taken name leaves the saved name");
+
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type("_revised".into())).unwrap();
+        key(&mut h, &mut app, Key::Enter);
+        assert_eq!(name(&mut app), "taken_revised", "the field kept the rejected input");
     }
 }

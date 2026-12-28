@@ -6,7 +6,7 @@
 //! counters as `render.stats`' `display_frame`.
 
 use agent_proto_render::compare::Rgba;
-use crate::render_agent::private_graph::{DisplayEpoch, GraphRecording};
+use crate::render_agent::graph_recording::{DisplayEpoch, GraphRecording};
 use crate::render_agent::DrawInfo;
 use agent_proto_render::{CaptureLighting, CaptureOptions};
 use agent_proto_render::frame_graph::{
@@ -240,6 +240,7 @@ mod tests {
 
     #[test]
     fn a_walk_publishes_the_displayed_counters_and_an_armed_walk_records() {
+        let _guard = crate::render_agent::graph_recording::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let id = SceneId { map_epoch: 2, frame: 30, tick: 7 };
         let options = RenderOptions::default();
         let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2 };
@@ -247,7 +248,7 @@ mod tests {
         let walk = observe(41)(id, options);
         assert!(!walk.recording());
         walk.complete(&report, 9);
-        let shown = crate::render_agent::private_graph::display_stats().unwrap();
+        let shown = crate::render_agent::graph_recording::display_stats().unwrap();
         assert_eq!((shown.present, shown.tick, shown.backend_draws, shown.submits), (41, 7, 5, 2));
         assert_eq!(shown.lighting, CaptureLighting::Retail);
         // The report names every row the frame was drawn with.
@@ -255,8 +256,8 @@ mod tests {
         assert_eq!(shown.options.shadows.as_deref(), Some("retail"));
     }
 
-    /// The names the proto checks capture options against are the
-    /// renderer's own.
+    /// The names the proto lists for the Graphics rows are the renderer's
+    /// own.
     #[test]
     fn the_proto_names_are_the_renderers() {
         for (field, values) in CaptureOptions::VALUES {

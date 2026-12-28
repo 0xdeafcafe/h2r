@@ -537,8 +537,53 @@ pub(crate) fn draw<R: Read + Seek>(
         }
     }
     let body = pickable.piece(map, files, object, &picks)?;
-    let markers = preview::markers(ctx, mode)?;
+    with_children(map, ctx, files, body, objects, (at, depth), notes)
+}
+
+/// An object in its chosen variant, including the children placed at that
+/// variant's markers. The body's ordinary preview keeps its own region picks.
+pub(crate) fn object_at_rest<R: Read + Seek>(
+    map: &mut Map<R>,
+    ctx: &Context,
+    files: &mut assets::ResourceFiles,
+    object: TagId,
+    variant: Option<&str>,
+    notes: &mut Vec<String>,
+) -> Result<Vec<(Piece, Matrix)>, String> {
+    let body = preview::object(map, ctx, files, object, variant)?;
+    let (_, model) = scenario_edit::object_collision::resolve(ctx, object)?;
+    let model = model.ok_or("the object names no model")?;
+    let model = match variant {
+        Some(name) => {
+            let id = preview::string_id(ctx, name).ok_or_else(|| format!("the model has no variant {name:?}"))?;
+            ctx.resolve_model(model.id, id).map_err(|why| why.to_string())?
+        }
+        None => model,
+    };
+    let children: Vec<_> = model.objects.into_iter().map(|o| Attached {
+        marker: o.parent_marker,
+        child_marker: o.child_marker,
+        object: o.object,
+        name: ctx.catalog.get(o.object).and_then(|tag| tag.name.clone()).unwrap_or_else(|| tag_id(o.object)),
+    }).collect();
+    with_children(map, ctx, files, body, &children, (Matrix::IDENTITY, 0), notes)
+}
+
+fn with_children<'a, R: Read + Seek>(
+    map: &mut Map<R>,
+    ctx: &Context,
+    files: &mut assets::ResourceFiles,
+    body: Piece,
+    objects: impl IntoIterator<Item = &'a Attached>,
+    (at, depth): (Matrix, usize),
+    notes: &mut Vec<String>,
+) -> Result<Vec<(Piece, Matrix)>, String> {
+    let mut objects = objects.into_iter().peekable();
     let mut out = vec![(body, at)];
+    if objects.peek().is_none() {
+        return Ok(out);
+    }
+    let markers = preview::markers(ctx, out[0].0.mode)?;
     for o in objects {
         match child(map, ctx, files, o, &out[0].0, &markers, (at, depth), notes) {
             Ok(pieces) => out.extend(pieces),

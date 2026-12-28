@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use h1_convert::clusters::{self, Portal, Visibility};
 use h1_convert::shad::{
-    self, Bound, Fixed, Library, ONE_ALPHA_ENV, Role, TEX_BUMP, TEX_BUMP_ALPHA_TEST, TEX_BUMP_DETAIL_BLEND_DETAIL,
+    self, Bound, Fixed, Library, Role, SKY_PICTURE, TEX_BUMP, TEX_BUMP_ALPHA_TEST, TEX_BUMP_DETAIL_BLEND_DETAIL,
 };
 use h1_convert::structure::{
     self, COLLISION_MATERIAL, Mesh as Part, Sound, Structure, Templates, Vertex,
@@ -32,6 +32,7 @@ use map::build::{TagPayload, TagSet};
 use map::{FourCC, TagId};
 use tags::repo::{LooseTag, TagKey, TagSource, Tree, Value};
 
+use crate::stage::bitmaps::{self, Use};
 use crate::stage::brushed::{Brushed, Lighting, Material as BrushMaterial, Zones};
 use crate::stage::layout::{Layout, Player};
 use crate::stage::light::{self, Baked};
@@ -76,7 +77,7 @@ const BITMAP_IMAGES: u32 = 0x44;
 
 /// The default bitmaps a shader binds where it gives none: [`TEX_BUMP`]'s
 /// flat bump, base colour, detail and fade ramp, and what the sky's
-/// [`ONE_ALPHA_ENV`] takes beside its picture.
+/// [`SKY_PICTURE`] takes beside its picture.
 pub const FIXED: [Fixed; 7] = [
     Fixed::DefaultVector,
     Fixed::ColorWhite,
@@ -299,7 +300,7 @@ impl Facts {
         if src.read(&stem)?.is_none() {
             return Err(Error::Base(format!("the base has no {stem}")));
         }
-        let sky_stem = TagKey::new(STEM, ONE_ALPHA_ENV.stem);
+        let sky_stem = TagKey::new(STEM, SKY_PICTURE.stem);
         if src.read(&sky_stem)?.is_none() {
             return Err(Error::Base(format!("the base has no {sky_stem}")));
         }
@@ -414,14 +415,9 @@ fn fail(what: &str, e: impl std::fmt::Display) -> Error {
     Error::Build(format!("{what}: {e}"))
 }
 
-/// A picture of ours as a DXT5 `bitm` (`crate::texture::bitmap`).
+/// A picture of ours as a DXT5 `bitm`, all of it opaque.
 fn colour_bitmap(img: &Picture) -> Result<h1_assets::models::Converted> {
-    crate::texture::bitmap(&crate::texture::Rgba {
-        width: img.width,
-        height: img.height,
-        pixels: img.pixels.clone(),
-    })
-    .map_err(|e| fail("a stage texture", e))
+    bitmaps::bitmap(img, Use::Colour)
 }
 
 /// A picture of ours with holes: it with its alpha, and the bump that cuts
@@ -803,7 +799,7 @@ pub(super) fn install_with_surfaces(
         ));
     }
     let sky_stem = find(set, &facts.sky_stem)?;
-    let mut stems = vec![(TEX_BUMP.stem, stem), (ONE_ALPHA_ENV.stem, sky_stem)];
+    let mut stems = vec![(TEX_BUMP.stem, stem), (SKY_PICTURE.stem, sky_stem)];
     if let Some(blend) = &facts.blend {
         stems.push((TEX_BUMP_DETAIL_BLEND_DETAIL.stem, find(set, blend)?));
     }
@@ -886,19 +882,23 @@ pub(super) fn install_with_surfaces(
             let stem = TEX_BUMP_DETAIL_BLEND_DETAIL.stem;
             return Err(Error::Base(format!("the base has no {stem}, which open ground is drawn with")));
         }
-        let bitmap = |rows: &mut Vec<Timing>, set: &mut TagSet, name: &str, image: &Picture| -> Result<(TagId, f32)> {
-            let id = timing::timed(rows, "bitmaps", || colour_bitmap(image))?
+        let bitmap = |rows: &mut Vec<Timing>, set: &mut TagSet, name: &str, image: &Picture, what| -> Result<(TagId, f32)> {
+            let id = timing::timed(rows, "bitmaps", || bitmaps::bitmap(image, what))?
                 .install(set, &Brushed::bitmap_key(name, keys).path)
                 .map_err(|e| fail(name, e))?;
             Ok((id, shad::lod_offset(image.width as u16, image.height as u16)))
         };
-        let (over, lod_offset) = bitmap(&mut rows, set, &b.name, &b.over)?;
+        // Its alpha says which picture shows: without it a whole face shows one.
+        let (over, lod_offset) = bitmap(&mut rows, set, &b.name, &b.over, Use::Alpha)?;
         let mut maps = HashMap::from([(Role::Base, Bound { id: over, scale: [1.0, 1.0], lod_offset })]);
-        for (role, (p, times)) in [Role::Detail, Role::OpaqueDetail].into_iter().zip(b.pictures.iter().zip(b.times)) {
+        let details = [Role::Detail, Role::OpaqueDetail].into_iter().zip(b.pictures.iter().zip(b.times));
+        let details = details.map(|(role, (p, times))| (role, p, times, Use::Colour));
+        let relief = b.relief.iter().map(|r| (Role::Bump, &r.picture, r.times, Use::Bump));
+        for (role, p, times, what) in details.chain(relief) {
             let (id, lod_offset) = match repeating.get(p.name.as_str()) {
                 Some(known) => *known,
                 None => {
-                    let made = bitmap(&mut rows, set, &p.name, &p.image)?;
+                    let made = bitmap(&mut rows, set, &p.name, &p.image, what)?;
                     repeating.insert(&p.name, made);
                     made
                 }
@@ -933,7 +933,7 @@ pub(super) fn install_with_surfaces(
                 .map_err(|e| fail("the sky's picture", e))?;
             let lod_offset = shad::lod_offset(picture.width as u16, picture.height as u16);
             let maps = HashMap::from([(Role::Base, Bound { id: bitmap, scale: [1.0, 1.0], lod_offset })]);
-            let tree = library.build(&ONE_ALPHA_ENV, &maps).map_err(|e| fail("the sky's shader", e))?;
+            let tree = library.build(&SKY_PICTURE, &maps).map_err(|e| fail("the sky's shader", e))?;
             let shader = set
                 .add_tag(SHAD, &keys.sky_shader.path, TagPayload::Built(tree))
                 .map_err(|e| fail("the sky's shader", e))?;

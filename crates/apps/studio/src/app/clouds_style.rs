@@ -6,7 +6,7 @@
 //! or wisps, towers or decks, stretch, edges and its noise tiles, every one
 //! of [`SHAPE`] in every style, so a style replaces the last one whole. It
 //! places the clouds itself, so the painted sky no longer does
-//! (`paint_shape` 0). It keeps the layer's light (the sun's tint and
+//! (`own_place`). It keeps the layer's light (the sun's tint and
 //! strength, the sky's light, the painted tones), its wind, its offset
 //! and its reach: those are the map's, not the cloud's. A style made for one
 //! light ([`Style::light`]) brings that, and the next one puts daylight back.
@@ -42,11 +42,8 @@ pub const SHAPE: [&str; 24] = [
     "cirrus_altitude",
     "cirrus_size",
     "cirrus_stretch",
-    PAINTED,
+    "own_place",
 ];
-
-/// Whether the painted sky places the clouds.
-const PAINTED: &str = "paint_shape";
 
 /// One style: its `clouds.style` name, the card's words, and the values
 /// of [`SHAPE`] (`None` for Clear: only the cover and the cirrus).
@@ -64,7 +61,7 @@ pub struct Style {
 }
 
 /// The styles, in the cards' order: three across.
-pub const STYLES: [Style; 10] = [
+pub const STYLES: [Style; 9] = [
     Style {
         name: "cumulus",
         label: "Cumulus",
@@ -78,8 +75,8 @@ pub const STYLES: [Style; 10] = [
             1.1, 0.6, 0.7, 0.45, 1800.0, 300.0, 12000.0,
             // edge, its size, streak, thin
             0.5, 0.35, 1.5, 0.4,
-            // cirrus, its height, size and stretch; painted
-            0.0, 6000.0, 14000.0, 6.0, 0.0,
+            // cirrus, its height, size and stretch; places itself
+            0.0, 6000.0, 14000.0, 6.0, 1.0,
         ]),
         light: None,
     },
@@ -93,7 +90,7 @@ pub const STYLES: [Style; 10] = [
             0.5, 600.0, 3600.0, 0.06, 0.0, 1.0, 0.05, 0.0,
             1.0, 0.3, 0.9, 0.3, 4000.0, 500.0, 20000.0,
             0.4, 0.35, 1.5, 0.4,
-            0.2, 6000.0, 14000.0, 4.0, 0.0,
+            0.2, 6000.0, 14000.0, 4.0, 1.0,
         ]),
         light: None,
     },
@@ -107,7 +104,7 @@ pub const STYLES: [Style; 10] = [
             0.5, 1200.0, 450.0, 0.018, 0.0, 0.3, 0.9, 0.4,
             2.5, 1.5, 0.95, 0.7, 1700.0, 320.0, 20000.0,
             0.7, 0.35, 3.0, 0.4,
-            0.35, 6000.0, 14000.0, 6.0, 0.0,
+            0.35, 6000.0, 14000.0, 6.0, 1.0,
         ]),
         light: None,
     },
@@ -121,7 +118,7 @@ pub const STYLES: [Style; 10] = [
             0.65, 800.0, 900.0, 0.035, 0.0, 0.3, 0.2, 0.7,
             1.8, 0.4, 0.7, 0.5, 4000.0, 600.0, 20000.0,
             0.4, 0.35, 1.5, 0.4,
-            0.0, 6000.0, 14000.0, 6.0, 0.0,
+            0.0, 6000.0, 14000.0, 6.0, 1.0,
         ]),
         light: None,
     },
@@ -135,7 +132,7 @@ pub const STYLES: [Style; 10] = [
             0.72, 2600.0, 450.0, 0.03, 0.0, 0.4, 0.15, 0.4,
             1.4, 0.4, 0.7, 0.5, 1000.0, 200.0, 16000.0,
             0.4, 0.35, 1.5, 0.4,
-            0.0, 6000.0, 14000.0, 6.0, 0.0,
+            0.0, 6000.0, 14000.0, 6.0, 1.0,
         ]),
         light: None,
     },
@@ -149,7 +146,7 @@ pub const STYLES: [Style; 10] = [
             0.6, 3000.0, 500.0, 0.01, 0.0, 0.2, 1.0, 0.5,
             4.0, 2.0, 0.9, 1.0, 2400.0, 500.0, 20000.0,
             1.0, 0.35, 5.0, 0.4,
-            0.7, 6500.0, 24000.0, 3.0, 0.0,
+            0.7, 6500.0, 24000.0, 3.0, 1.0,
         ]),
         light: None,
     },
@@ -163,7 +160,7 @@ pub const STYLES: [Style; 10] = [
             0.9, 500.0, 500.0, 0.03, 0.0, 0.0, 0.3, 1.0,
             3.0, 0.2, 0.4, 0.8, 6000.0, 800.0, 20000.0,
             0.4, 0.35, 1.5, 0.4,
-            0.0, 6000.0, 14000.0, 6.0, 0.0,
+            0.0, 6000.0, 14000.0, 6.0, 1.0,
         ]),
         light: None,
     },
@@ -177,23 +174,9 @@ pub const STYLES: [Style; 10] = [
             1.0, 700.0, 1500.0, 0.03, 0.0, 0.45, 0.2, 1.0,
             1.5, 0.5, 0.8, 0.6, 3200.0, 550.0, 20000.0,
             0.4, 0.35, 1.5, 0.4,
-            0.0, 6000.0, 14000.0, 6.0, 0.0,
+            0.0, 6000.0, 14000.0, 6.0, 1.0,
         ]),
         light: None,
-    },
-    Style {
-        name: "moonlit",
-        label: "Moonlit",
-        looks: "Before a low moon",
-        about: "Torn banks a low orange moon shines through. Made for the sky Harvest moon and the fog Graveyard",
-        #[rustfmt::skip]
-        values: Some([
-            0.6, 1200.0, 700.0, 0.03, 0.0, 0.35, 0.9, 0.4,
-            2.2, 2.0, 0.85, 0.8, 2000.0, 360.0, 14000.0,
-            0.7, 0.35, 3.0, 0.4,
-            0.35, 6000.0, 14000.0, 6.0, 0.0,
-        ]),
-        light: Some(([1.0, 0.5, 0.27], 0.3)),
     },
     Style { name: "clear", label: "Clear", looks: "No cloud", about: "No cloud at all. The rest of their numbers are kept", values: None, light: None },
 ];
@@ -208,18 +191,18 @@ pub fn names() -> Vec<&'static str> {
     STYLES.iter().map(|s| s.name).collect()
 }
 
-/// Whether `layer` has the light a style brought.
-fn lent(layer: &SkyClouds) -> bool {
-    STYLES.iter().filter_map(|s| s.light).any(|light| (layer.sun_tint, layer.sun_strength) == light)
-}
-
 /// `base` in style `s`: its [`SHAPE`] fields set, the rest kept. The light is
 /// the style's when it has one, and daylight where another style's was.
 pub fn styled(base: &SkyClouds, s: &Style) -> SkyClouds {
+    styled_among(base, s, &STYLES)
+}
+
+fn styled_among(base: &SkyClouds, s: &Style, styles: &[Style]) -> SkyClouds {
     let mut out = *base;
+    let lent = || styles.iter().filter_map(|s| s.light).any(|light| (base.sun_tint, base.sun_strength) == light);
     if let Some(light) = s.light {
         (out.sun_tint, out.sun_strength) = light;
-    } else if s.values.is_some() && lent(base) {
+    } else if s.values.is_some() && lent() {
         let day = SkyClouds::default();
         (out.sun_tint, out.sun_strength) = (day.sun_tint, day.sun_strength);
     }
@@ -233,7 +216,7 @@ pub fn styled(base: &SkyClouds, s: &Style) -> SkyClouds {
             out.coverage = 0.0;
             out.cirrus = 0.0;
             // The painted sky would place them whatever the cover.
-            out.paint_shape = 0.0;
+            out.own_place = true;
         }
     }
     out
@@ -258,11 +241,11 @@ mod tests {
     use super::*;
 
     /// Every style is a layer the march runs on, over the defaults and
-    /// over a shipped map's layer, and reads back as itself.
+    /// over the shipped maps' layer, and reads back as itself.
     #[test]
     fn every_style_checks_and_is_recognised() {
-        let delta = sky_clouds::tag::read_source(include_str!("../../../../../content/sky/tags/delta.clds.yaml")).unwrap().0;
-        for base in [SkyClouds::default(), delta] {
+        let shipped = SkyClouds::sheet(sky_clouds::SHEET_HEIGHT);
+        for base in [SkyClouds::default(), shipped] {
             for s in &STYLES {
                 let c = styled(&base, s);
                 assert_eq!(c.check(), Ok(()), "{}", s.name);
@@ -271,9 +254,8 @@ mod tests {
                 }
             }
         }
-        let painted = SkyClouds { paint_shape: 1.0, ..SkyClouds::default() };
         for s in &STYLES {
-            assert_eq!(styled(&painted, s).paint_shape, 0.0, "{} places its own clouds, and Clear has none", s.name);
+            assert!(styled(&shipped, s).own_place, "{} places its own clouds, and Clear has none", s.name);
         }
         assert!(style("nimbus").is_none(), "the card reads Nimbus; the name is cumulonimbus");
         assert!(style("cumulonimbus").is_some());
@@ -289,17 +271,21 @@ mod tests {
         assert_eq!((c.cloud_type, c.thickness), (1.0, 3600.0));
         let clear = styled(&base, style("clear").unwrap());
         assert_eq!((clear.coverage, clear.cirrus), (0.0, 0.0));
-        assert_eq!(SkyClouds { coverage: base.coverage, cirrus: base.cirrus, ..clear }, base);
+        assert_eq!(SkyClouds { coverage: base.coverage, cirrus: base.cirrus, own_place: false, ..clear }, base);
     }
 
-    /// The one made for a moon brings its light, and leaves none behind.
+    /// A style with its own light lends it until another shape is chosen.
     #[test]
-    fn a_style_made_for_a_moon_brings_its_light_and_the_next_puts_day_back() {
-        let (moonlit, cumulus) = (style("moonlit").unwrap(), style("cumulus").unwrap());
-        let night = styled(&SkyClouds::default(), moonlit);
-        assert!(night.sun_tint[0] > 1.5 * night.sun_tint[1] && night.sun_strength < 0.5, "dim and warm");
-        assert_eq!(styled(&night, cumulus), styled(&SkyClouds::default(), cumulus));
-        let clear = styled(&night, style("clear").unwrap());
+    fn a_style_with_its_own_light_brings_it_and_the_next_puts_day_back() {
+        let light = ([0.2, 0.4, 0.8], 0.25);
+        let lit = Style { light: Some(light), ..*style("torn").unwrap() };
+        let styles = [lit];
+        let base = SkyClouds::default();
+        let cumulus = style("cumulus").unwrap();
+        let night = styled_among(&base, &lit, &styles);
+        assert_eq!((night.sun_tint, night.sun_strength), light);
+        assert_eq!(styled_among(&night, cumulus, &styles), styled(&base, cumulus));
+        let clear = styled_among(&night, style("clear").unwrap(), &styles);
         assert_eq!((clear.sun_tint, clear.sun_strength), (night.sun_tint, night.sun_strength), "Clear keeps the rest");
     }
 

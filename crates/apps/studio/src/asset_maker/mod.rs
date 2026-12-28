@@ -17,7 +17,10 @@ use serde_json::{Map, Value, json};
 
 use crate::app::new_asset::{Made, TargetCheck};
 
+#[cfg(windows)]
+mod app_container;
 pub mod code;
+pub mod references;
 pub mod traits;
 
 pub use traits::Traits;
@@ -265,10 +268,23 @@ pub enum View {
     Code,
 }
 
+/// Keep the selected start separate from the last generator's fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Route {
+    #[default]
+    File,
+    References,
+    Like,
+    Code,
+    Other,
+}
+
 /// The Make page's fields.
 #[derive(Default)]
 pub struct MakeUi {
+    pub picture: Option<references::Draft>,
     pub open: bool,
+    pub route: Route,
     pub view: View,
     /// The picture that was picked to make others like, and which of its
     /// images. None for the one that was last worked on
@@ -298,6 +314,11 @@ pub struct MakeUi {
 /// The makers' state, on the app.
 #[derive(Default)]
 pub struct Maker {
+    /// Also covers indirect API routes such as opening a menu command.
+    pub(crate) from_api: bool,
+    pub(crate) picture_uses: Option<(references::UseStamp, Result<usize, String>)>,
+    pub(crate) pictures: Vec<references::Run>,
+    pub(crate) next_reference: u64,
     pub ui: MakeUi,
     pub sets: Vec<LikeSet>,
     pub runs: Vec<CodeRun>,
@@ -320,7 +341,7 @@ impl Maker {
     }
 }
 
-/// The message "Make with code" gives the Chat: the brief for a script, the
+/// The message "Make with code" gives the assistant: the brief for a script, the
 /// script contract, and where the script goes.
 pub fn code_request(
     name: &str,

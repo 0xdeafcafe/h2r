@@ -88,6 +88,14 @@ fn widget(out: &mut String, id: &str, w: &WidgetDoc) {
     }
 }
 
+/// Widget `id` as its lines under `widgets:`, which a part's pieces are
+/// written as too.
+pub(crate) fn widget_lines(id: &str, w: &WidgetDoc) -> String {
+    let mut out = String::new();
+    widget(&mut out, id, w);
+    out
+}
+
 fn row(out: &mut String, id: &str, r: &RowDoc) {
     let _ = writeln!(out, "  {}:", key(id));
     if !r.kind.is_empty() {
@@ -173,11 +181,29 @@ fn settings(out: &mut String, st: &SettingsDoc) {
     }
 }
 
-/// `doc` as its file.
+/// `doc` as its file: on a view, without what the view gives.
 pub fn to_yaml(doc: &ScreenDoc) -> String {
+    let bare;
+    let doc = if doc.placed.is_some() {
+        bare = doc.bare();
+        &bare
+    } else {
+        doc
+    };
     let mut out = String::new();
     let _ = writeln!(out, "screen: {}", doc.screen);
-    let _ = writeln!(out, "kind: {}", doc.kind);
+    if let Some(v) = &doc.view {
+        let _ = writeln!(out, "view: {v}");
+    }
+    if !doc.options.is_empty() {
+        out.push_str("options:\n");
+        for (name, value) in &doc.options {
+            let _ = writeln!(out, "  {name}: {value}");
+        }
+    }
+    if !doc.kind.is_empty() {
+        let _ = writeln!(out, "kind: {}", doc.kind);
+    }
     for (key, value) in [
         ("layout", &doc.layout),
         ("backing", &doc.backing),
@@ -204,11 +230,15 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
             if let Some(p) = s.point {
                 let _ = writeln!(out, "    point: {}", pair(p));
             }
+            if let Some(t) = s.tab {
+                let _ = writeln!(out, "    tab: {t}");
+            }
         }
     }
     if let Some(st) = &doc.settings {
         settings(&mut out, st);
     }
+    super::links::block(&mut out, &doc.links);
     if !doc.widgets.is_empty() {
         out.push_str("widgets:\n");
         for (id, w) in &doc.widgets {
@@ -221,6 +251,31 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
             row(&mut out, id, r);
         }
     }
+    if !doc.blank.is_empty() {
+        out.push_str("blank:\n");
+        for (name, b) in &doc.blank {
+            let _ = writeln!(out, "  {name}:");
+            let _ = writeln!(out, "    text: {}", quoted(&b.text));
+            if let Some(h) = &b.help {
+                let _ = writeln!(out, "    help: {}", quoted(h));
+            }
+        }
+    }
+    if !doc.parts.is_empty() {
+        out.push_str("parts:\n");
+        for (id, u) in &doc.parts {
+            let mut fields = Vec::new();
+            for (name, value) in [("part", &u.part), ("icon", &u.icon)] {
+                fields.extend(value.as_ref().map(|v| format!("{name}: {}", key(v))));
+            }
+            fields.push(format!("at: {}", pair(u.at)));
+            if !u.texts.is_empty() {
+                let texts: Vec<String> = u.texts.iter().map(|(p, t)| format!("{}: {}", key(p), quoted(t))).collect();
+                fields.push(format!("texts: {{ {} }}", texts.join(", ")));
+            }
+            let _ = writeln!(out, "  {}: {{ {} }}", key(id), fields.join(", "));
+        }
+    }
     if !doc.props.is_empty() {
         out.push_str("props:\n");
         for (id, p) in &doc.props {
@@ -229,7 +284,9 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
     }
     if let Some(c) = &doc.cards {
         out.push_str("cards:\n");
-        let _ = writeln!(out, "  layout: {}", key(&c.layout));
+        if !c.layout.is_empty() {
+            let _ = writeln!(out, "  layout: {}", key(&c.layout));
+        }
         if let Some(b) = &c.bind {
             let _ = writeln!(out, "  bind: {}", key(b));
         }

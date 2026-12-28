@@ -6,19 +6,21 @@
 use dear_imgui_rs::{Key, Ui};
 use scenario_edit::encounters::{self as enc, AreaSet, Encounters, EncounterState, Field, Finding, Severity, Target};
 
-use super::names::{self, Names, concerns, member, severity_icon};
+use super::names::{self, Names, concerns, member_parts, severity_icon};
 use super::sheet::{Sheet, Typed};
 use crate::app::EncounterAction as Do;
 use crate::app::encounters::{Fill, FillSource, Placing, fresh_name, removal_off};
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::words;
 use crate::ui::screens::world::parts::lines;
 use crate::viewport::encounters::area_of;
 
@@ -26,11 +28,14 @@ use crate::viewport::encounters::area_of;
 pub(super) struct Form {
     folded: Vec<&'static str>,
     typed: Typed,
+    name_field: Option<Draft<Target>>,
+    row_name: Option<Draft<Target>>,
+    parent: Option<Target>,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { folded: vec!["squad-more"], typed: None }
+        Self { folded: vec!["squad-more", "squad-match"], typed: None, name_field: None, row_name: None, parent: None }
     }
 }
 
@@ -38,6 +43,8 @@ impl Default for Form {
 pub(super) struct About<'a> {
     pub ui: &'a Ui,
     pub state: &'a EncounterState,
+    pub events: &'a crate::app::events::EventsNow,
+    pub follow: &'a mut Option<(usize, usize)>,
     pub names: &'a Names,
     pub findings: &'a [Finding],
     pub placing: Option<Placing>,
@@ -59,6 +66,11 @@ struct Part {
 }
 
 impl Form {
+    pub(super) fn reset_names(&mut self) {
+        self.name_field = None;
+        self.row_name = None;
+    }
+
     /// Its rows. The caller has said why there are none.
     pub(super) fn show(&mut self, about: &mut About<'_>, target: Target, room: [f32; 2]) {
         let ui = about.ui;
@@ -72,24 +84,54 @@ impl Form {
                 },
                 _ => (target, None),
             };
+            if self.parent != Some(whole) {
+                self.reset_names();
+                self.parent = Some(whole);
+            }
             self.fields(about, whole, |f| f.name == "name");
             match whole {
-                Target::Squad(s) => self.squad(about, s, part),
+                Target::Squad(s) => {
+                    self.squad(about, s, part);
+                    self.arrivals(about, s);
+                }
                 Target::Area(z, a) => self.area(about, z, a, part),
                 Target::Zone(z) => self.zone(about, z),
                 Target::Order(o) => self.order(about, o),
                 Target::Group(g) => self.group(about, g),
                 Target::Start(..) | Target::Position(..) => self.fields(about, whole, main),
             }
-            if enc::fields(target).iter().any(|f| f.folded) && self.band(ui, "squad-more", "More", "") {
-                self.fields(about, target, |f| f.folded);
+            if enc::fields(target).iter().any(|f| more(target, f)) && self.band(ui, "squad-more", "More", "") {
+                self.fields(about, target, |f| more(target, f));
             }
             self.problems(about, target);
         });
     }
 
+    fn arrivals(&mut self, about: &mut About<'_>, s: usize) {
+        let Some(q) = about.state.now.squads.get(s) else { return };
+        let calls = super::callers(about.events);
+        let Some(rows) = calls.get(&q.name().to_ascii_lowercase()) else { return };
+        if !self.band(about.ui, "squad-arrivals", "When they come", &rows.len().to_string()) {
+            return;
+        }
+        for &(i, row) in rows {
+            let e = &about.events.list.events[i];
+            let detail = crate::app::events::words::action(&e.actions[row]);
+            if super::super::events::link(about.ui, &format!("squad-event-{i}-{row}"), e, &detail) {
+                *about.follow = Some((i, row));
+            }
+        }
+    }
+
     fn fields(&mut self, about: &mut About<'_>, target: Target, which: impl Fn(&Field) -> bool) {
-        let mut sheet = Sheet { ui: about.ui, state: about.state, names: about.names, typed: &mut self.typed, acts: &mut *about.acts };
+        let mut sheet = Sheet {
+            ui: about.ui,
+            state: about.state,
+            names: about.names,
+            typed: &mut self.typed,
+            naming: &mut self.name_field,
+            acts: &mut *about.acts,
+        };
         sheet.fields(target, which);
     }
 
@@ -115,36 +157,92 @@ impl Form {
     fn squad(&mut self, about: &mut About<'_>, s: usize, picked: Option<Target>) {
         let ui = about.ui;
         let whole = Target::Squad(s);
-        const WHAT: [&str; 3] = ["squad_group", "initial_zone", "initial_order"];
         if self.band(ui, "squad-who", "Who", "") {
-            self.fields(about, whole, |f| main(f) && !WHAT.contains(&f.name));
-        }
-        if self.band(ui, "squad-does", "Does", "") {
-            self.fields(about, whole, |f| WHAT.contains(&f.name));
+            self.named_fields(about, whole, WHO);
         }
         let Some(squad) = about.state.now.squads.get(s) else { return };
+        let order = squad.order();
         let parts: Vec<Part> = (0..squad.starts.len())
-            .map(|i| Part {
-                target: Target::Start(s, i),
-                words: member(about.state, about.names, s, i),
-                note: about.state.start_name(&squad.starts[i]).unwrap_or_default().to_owned(),
-                does: "One of the squad, and where it stands when it comes out",
+            .map(|i| {
+                let (character, weapon) = member_parts(about.state, about.names, s, i);
+                Part {
+                    target: Target::Start(s, i),
+                    words: format!("{}  {character}", i + 1),
+                    note: weapon.unwrap_or_default().to_owned(),
+                    does: "Edit this member’s starting point",
+                }
             })
             .collect();
         let add = ("squad-add-member", "Add a member", "Then press on the ground where it stands", Placing::Start);
-        if self.parts(about, "squad-members", "Members", &parts, whole, picked, add) && parts.is_empty() {
-            lines(ui, Icon::Info, t::LABEL, "Nobody is in it yet. Press on the ground to put someone there.");
-        }
+        self.parts(about, "squad-members", "Starts", &parts, picked, add);
         if let Some(target @ Target::Start(_, i)) = picked
             && self.band(ui, "squad-member", &format!("Member {}", i + 1), "")
         {
-            self.fields(about, target, main);
+            self.named_fields(about, target, MEMBER);
+        }
+        if self.band(ui, "squad-does", "Orders", "") {
+            self.named_fields(about, whole, ORDERS);
+            self.squad_order(about, order);
+        }
+    }
+
+    fn named_fields(&mut self, about: &mut About<'_>, target: Target, fields: &[&str]) {
+        for &name in fields {
+            self.fields(about, target, |field| field.name == name);
+        }
+    }
+
+    fn squad_order(&mut self, about: &mut About<'_>, index: i16) {
+        let ui = about.ui;
+        let Ok(o) = usize::try_from(index) else { return };
+        let Some(order) = about.state.now.orders.get(o) else { return };
+        order_sharing(ui, &about.state.now, o);
+        let edit = Button::new("squad-edit-order", "Edit order", "Opens the order editor with both area lists")
+            .tone(Tone::Link)
+            .icon(Icon::Link)
+            .key(Bound::Focused("Return"));
+        if wide(ui, &edit) {
+            about.acts.push(Do::Select(Some(Target::Order(o))));
+        }
+        for (id, label, set) in [
+            ("squad-order-primary", "Hold", AreaSet::Primary),
+            ("squad-order-secondary", "Fall back to", AreaSet::Secondary),
+        ] {
+            let refs = order.set(set);
+            if !self.band(ui, id, label, &refs.len().to_string()) {
+                continue;
+            }
+            if refs.is_empty() {
+                words::note(ui, "No areas assigned.", None);
+            }
+            for (n, r) in refs.iter().enumerate() {
+                let area = names::area(about.state, r.zone, r.area);
+                let label = match area.as_deref() {
+                    Some("") => "Unnamed area",
+                    Some(name) => name,
+                    None => "Missing area",
+                };
+                let row_id = format!("{id}-{n}");
+                let zone_name = about.names.zone(r.zone);
+                let hit = Row::new(&row_id, label)
+                    .list()
+                    .icon(Icon::Link)
+                    .note(&zone_name)
+                    .does("Opens the area and its firing points")
+                    .off(area.is_none().then_some("This area is missing from the level"))
+                    .show(ui);
+                if area.is_some()
+                    && (hit.clicked || hit.opened)
+                    && let (Ok(zone), Ok(area)) = (usize::try_from(r.zone), usize::try_from(r.area))
+                {
+                    about.acts.push(Do::Select(Some(Target::Area(zone, area))));
+                }
+            }
         }
     }
 
     fn area(&mut self, about: &mut About<'_>, z: usize, a: usize, picked: Option<Target>) {
         let ui = about.ui;
-        let whole = Target::Area(z, a);
         let Some(zone) = about.state.now.zones.get(z) else { return };
         let points = zone.area_positions(a);
         let parts: Vec<Part> = points
@@ -161,7 +259,7 @@ impl Form {
             })
             .collect();
         let add = ("squad-add-point", "Add a firing point", "Then press on the ground where someone can stand", Placing::Position);
-        if self.parts(about, "squad-points", "Firing points", &parts, whole, picked, add) && parts.is_empty() {
+        if self.parts(about, "squad-points", "Firing points", &parts, picked, add) && parts.is_empty() {
             lines(ui, Icon::Info, t::LABEL, "Nobody can stand here yet. Press on the ground for a point, or fill the area.");
         }
         if let Some(target) = picked
@@ -194,7 +292,7 @@ impl Form {
                     does: "An area of the zone, which orders send squads to",
                 })
                 .collect();
-            rows(about, &parts, None, None);
+            rows(about, &parts, None, &mut self.row_name);
         }
         let does = "Gives each firing point of the zone the piece of walkable ground it stands on";
         if wide(ui, &Button::new("squad-bind", "Bind to the walkable ground", does).icon(Icon::Link)) {
@@ -216,7 +314,7 @@ impl Form {
             })
             .collect();
         if self.band(about.ui, "squad-in-group", "Squads", &parts.len().to_string()) {
-            rows(about, &parts, None, None);
+            rows(about, &parts, None, &mut self.row_name);
         }
     }
 
@@ -228,6 +326,7 @@ impl Form {
         ];
         let e = &about.state.now;
         let Some(order) = e.orders.get(o) else { return };
+        order_sharing(ui, e, o);
         for (id, words, set, does) in sets {
             let refs = order.set(set);
             let (add, list) = (format!("{id}-add"), format!("##{id}-list"));
@@ -273,7 +372,6 @@ impl Form {
         id: &'static str,
         words: &str,
         parts: &[Part],
-        whole: Target,
         picked: Option<Target>,
         (add, name, does, placing): (&str, &str, &str, Placing),
     ) -> bool {
@@ -286,7 +384,7 @@ impl Form {
             about.acts.push(Do::Arm((!on).then_some(placing)));
         }
         if open {
-            rows(about, parts, Some(whole), picked);
+            rows(about, parts, picked, &mut self.row_name);
         }
         open
     }
@@ -296,10 +394,17 @@ impl Form {
         let ui = about.ui;
         let mine: Vec<&Finding> = about.findings.iter().filter(|f| f.target.is_some_and(|of| concerns(about.state, target, of))).collect();
         let squad = matches!(target, Target::Squad(_) | Target::Start(..));
-        if mine.is_empty() && !(about.idle && squad) {
+        if mine.is_empty() && !squad {
             return;
         }
-        if !self.band(ui, "squad-match", "In a match", "") {
+        let note = if about.idle && squad {
+            "Campaign and Firefight".into()
+        } else if mine.is_empty() {
+            "No problems".into()
+        } else {
+            names::count(mine.len(), "finding")
+        };
+        if !self.band(ui, "squad-match", "In a match", &note) {
             return;
         }
         for f in mine.iter().take(MOST) {
@@ -315,23 +420,45 @@ impl Form {
     }
 }
 
+fn order_sharing(ui: &Ui, encounters: &Encounters, order: usize) {
+    let squads = encounters.squads.iter().filter(|squad| usize::try_from(squad.order()).ok() == Some(order)).count();
+    if squads > 1 {
+        words::note(ui, &format!("Shared by {squads} squads. Area edits affect all of them."), Some(t::WARN));
+    }
+}
+
 /// The findings the pane says in full.
 const MOST: usize = 4;
+
+const WHO: &[&str] = &["character", "initial_weapon", "team", "squad_group"];
+const ORDERS: &[&str] = &["initial_zone", "initial_order"];
+const MEMBER: &[&str] = &["initial_weapon", "position", "facing"];
+
+fn more(target: Target, f: &Field) -> bool {
+    f.folded
+        || main(f) && match target {
+            Target::Squad(_) => !WHO.contains(&f.name) && !ORDERS.contains(&f.name),
+            Target::Start(..) => !MEMBER.contains(&f.name),
+            _ => false,
+        }
+}
 
 /// The fields that matter most, but the name, which is over them all.
 fn main(f: &Field) -> bool {
     !f.folded && f.name != "name"
 }
 
-/// Rows of things. One pressed is picked, and one picked, pressed again,
-/// gives `whole` back.
-fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Option<Target>) {
+/// Repeat picks bring the current BSP back to this start or point.
+fn rows(about: &mut About<'_>, parts: &[Part], picked: Option<Target>, naming: &mut Option<Draft<Target>>) {
     let ui = about.ui;
     for (n, part) in parts.iter().enumerate() {
         let on = picked == Some(part.target);
         let wrong = names::wrong(about.findings).any(|f| f.target.is_some_and(|of| concerns(about.state, part.target, of)));
         let icon = if wrong { Icon::Warning } else { names::icon(part.target) };
         let id = format!("squad-{}-{n}", part.target.kind());
+        if names::rename_row(ui, about.state, part.target, &id, naming, about.acts) {
+            continue;
+        }
         let off = removal_off(about.state, part.target);
         let mut row = Row::new(&id, &part.words).list().icon(icon).note(&part.note).does(part.does).selected(on, about.focused);
         if off.is_none() {
@@ -343,10 +470,18 @@ fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Op
         } else if hit.opened {
             about.acts.extend([Do::Select(Some(part.target)), Do::Frame(part.target)]);
         } else if hit.clicked {
-            about.acts.push(Do::Select(if on { whole } else { Some(part.target) }));
+            about.acts.push(Do::Select(Some(part.target)));
         }
+        let can_rename = names::can_rename(part.target);
+        let mut rename = can_rename && hit.rename;
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+            if can_rename {
+                rename |= names::rename_menu(ui);
+            }
             thing_menu(ui, part.target, off, about.acts);
+        }
+        if rename {
+            *naming = names::draft(about.state, part.target);
         }
     }
 }

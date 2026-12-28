@@ -50,6 +50,7 @@ use runtime::guest::Permissions;
 use crate::coop_probe::{self, Arm, Want};
 use crate::list_class::{Action, ListClass, Rows};
 use crate::ui::Chosen;
+use crate::ui_kit::links::Link;
 
 pub const GUEST_CALLS: &[u32] = &[
     points::LOBBY_START_STATE.base,
@@ -65,6 +66,11 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const SCREEN: &str = "coop";
 pub const FRIENDS: &str = "coop.friends";
 pub const JOIN: &str = "coop.join";
+/// The Live menu's Co-op Campaign: another screen for a [`GUEST`].
+pub const COOP_LINK: Link = Link::new("game:186", "coop").when(&[GUEST]);
+/// In someone else's co-op party.
+pub const GUEST: &str = "guest";
+pub const INVITE_LINK: Link = Link::new(SCREEN, "invite");
 /// The feature id of the screens and texts (`H2_FEATURES=-coop-screens`).
 pub const FEATURE: &str = "coop-screens";
 
@@ -611,7 +617,7 @@ impl Checks {
             return Some("no lobby yet".into());
         }
         if self.max == 1 {
-            return Some("the campaign makes this level single player".into());
+            return Some("this level is for one player".into());
         }
         if self.peers < 2 {
             return Some("waiting for a second console".into());
@@ -623,7 +629,7 @@ impl Checks {
             format!("co-op takes up to {max}")
         };
         if self.peers > max {
-            return Some(format!("{} consoles in the lobby; {takes}", self.peers));
+            return Some(format!("{} consoles; {takes}", self.peers));
         }
         if self.players > max {
             return Some(format!("{} players; {takes}", self.players));
@@ -803,6 +809,37 @@ impl Lobby {
             named: Mutex::default(),
         }
     }
+    /// A host's lobby with every line at its longest, for the preview's
+    /// `full` state: the longest level name, a 15-letter gamertag in it and
+    /// a slow ping.
+    pub fn full_sample() -> Arc<Lobby> {
+        let level = Level {
+            stem: "b30".into(),
+            campaign: 2,
+            map: 3,
+            name: Some("Assault on the Control Room".into()),
+            campaign_key: Some("halo1".into()),
+            setup: Default::default(),
+            settings: None,
+        };
+        let lobby = Arc::new(Lobby::new(vec![level], None, None, Box::new(|_| Vec::new())));
+        lobby.open_from_menu();
+        {
+            let mut i = lobby.lock();
+            i.difficulty = DIFFICULTIES.len() as u8 - 1;
+            i.invited.push("MasterChief1170".into());
+            i.ping = Some(1000);
+        }
+        lobby.observe(Some(coop_probe::Session {
+            state: 5,
+            peers: 2,
+            players: 2,
+            max_peers: 2,
+            max_players: 2,
+            ..Default::default()
+        }));
+        lobby
+    }
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -947,7 +984,7 @@ impl Lobby {
         {
             let mut i = self.lock();
             if matches!(i.role, Role::Guest(_)) {
-                return JOIN;
+                return COOP_LINK.to_when(Some(GUEST));
             }
             if i.role != Role::Host {
                 i.role = Role::Host;
@@ -955,7 +992,7 @@ impl Lobby {
             }
         }
         self.publish();
-        SCREEN
+        COOP_LINK.to()
     }
     /// Another Live menu row: no longer hosting a co-op campaign.
     pub fn leave(&self) {
@@ -1044,14 +1081,14 @@ impl Lobby {
             },
         }
     }
-    /// The host's status line.
+    /// The host's status line. It has the list's value column, 244 units,
+    /// with the longest gamertag in it.
     pub fn status(&self) -> String {
         let c = self.checks();
         let invited = self.lock().invited.last().cloned();
         if c.peers >= 2 {
             let who = invited.unwrap_or_else(|| "A friend".into());
             return match c.blocker() {
-                None if c.holds => format!("{who} is in; the lobby holds the level"),
                 None => format!("{who} is in; ready"),
                 Some(b) => b,
             };
@@ -1761,7 +1798,7 @@ impl Rows for HostRows {
         match row {
             ROW_LEVEL => Chosen::Stepped(l.step_level()),
             ROW_DIFFICULTY => Chosen::Stepped(l.step_difficulty()),
-            ROW_INVITE => Chosen::Open(FRIENDS),
+            ROW_INVITE => Chosen::Open(INVITE_LINK.to()),
             ROW_START => match l.checks().blocker() {
                 None => Chosen::Act,
                 Some(b) => Chosen::Stepped(format!("coop-live: not ready: {b}")),
@@ -2461,6 +2498,7 @@ pub fn classes(lobby: &Arc<Lobby>) -> [ListClass; 3] {
     };
     [
         ListClass::with_rows("coop-screen", SCREEN, Arc::new(HostRows(Arc::clone(lobby))))
+            .layout(crate::ui_kit::views::of(SCREEN).list())
             .action(host)
             .footer(footer_id(&lobby.texts, SCREEN)),
         ListClass::with_rows(

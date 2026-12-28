@@ -13,7 +13,6 @@ layers:
       flat: true
     - shader: 'scenarios\skies\multi\triplicate\triplicate\shaders\triplicate_lightning_b'
       flat: true
-  cloud: multiplayer
 atmosphere:
   eye: ground
   mie: 2.0

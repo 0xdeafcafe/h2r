@@ -1,18 +1,8 @@
 name: Linux toolchain
-description: The pinned Rust, sccache, the desktop host's system libraries, LLVM 22 and swap.
-inputs:
-  components:
-    description: Rust components to add (clippy).
-    default: ""
+description: The desktop host's system libraries, LLVM 22 and swap.
 runs:
   using: composite
   steps:
-    - name: Install Rust
-      shell: bash
-      run: scripts/ci/install-rust.sh ${{ inputs.components }}
-    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      with:
-        version: v0.20.1
     # ALSA (cpal) and udev (gilrs) link through pkg-config; Wayland and
     # xkbcommon cover winit and rfd. LLVM 22 is the clang, ld.lld and
     # llvm-ar the generated C is built with, as on Windows.

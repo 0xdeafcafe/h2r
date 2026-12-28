@@ -18,7 +18,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::touch::{Touch, fill, line, over, touch};
+use crate::ui::kit::touch::{Touch, fill_value as fill, line, over, touch};
 use crate::ui::screens::parts::{Run, open_tag, opens, words_in};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;

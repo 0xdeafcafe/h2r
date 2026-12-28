@@ -146,7 +146,7 @@ camera and tool take no input (`forge_screens::ui_up`, published to
 | Controls | a row of the Forge menu | a list page made from the bindings table | U4 |
 | Coordinates | Edit in Object actions or the Coordinates row of Properties | a list page on the same host; A opens the keyboard | P1 |
 | Placed objects | the row of the Forge menu's Objects tab | `kit.picker.game` over the objects placed, each flying the monitor to it | built |
-| Map limits | the Forge menu's Limits tab | the rows of `forge.map-limits`, read-only | built (P4) |
+| Map limits | the Forge menu's Limits tab | a count a row, read-only | built (P4) |
 | Waves, Round, Wave, Squad | **Waves...** on the Forge menu's Waves tab | list pages on the Controller Settings host, value rows opening `kit.picker.game` ("The Waves screens") | built (FA5) |
 | Rounds, Squads, Problems | a row of Waves or Wave | the large dialog, a row an item, each opening its page | built (FA5) |
 | Drop | X on a drop zone in the AI tool | a list page on the same host, on the Wave screen (`waves::Page::Drop`), with the squads that land there on the Squads list (`Page::DropSquads`) | built (FA7) |

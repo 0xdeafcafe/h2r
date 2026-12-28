@@ -11,18 +11,19 @@ use std::collections::{HashMap, HashSet};
 use dear_imgui_rs::{ListClipper, Ui};
 
 use crate::api::checks::Severity;
+use crate::app::problems::level::Target;
 use crate::app::panel_state::Panel;
 use crate::app::problems::{Problem, SOURCES, source_label};
-use crate::app::{Action, App, flag_rules, rebuild};
+use crate::app::{Action, App, bsp_problems, flag_rules, rebuild, xbox};
 use crate::ui::kit::bar::{self, End};
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Tool, ToolHit, fly_out};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::{scroll, tight};
 use crate::ui::shell::Cx;
 use crate::ui::{interact, states};
@@ -37,8 +38,7 @@ const MENU: &str = "##problem-menu";
 pub struct ProblemsUi {
     /// The source the list is narrowed to.
     pub source: Option<&'static str>,
-    /// Which of [`LEVELS`] are listed. Notes start left out: most say that
-    /// packages lie over one another, which they are for.
+    /// Which of [`LEVELS`] are listed.
     levels: [bool; 3],
     find: String,
     sorted: Option<(usize, bool)>,
@@ -55,7 +55,7 @@ impl Default for ProblemsUi {
     fn default() -> Self {
         Self {
             source: None,
-            levels: [true, true, false],
+            levels: [true; 3],
             find: String::new(),
             sorted: None,
             selected: None,
@@ -63,6 +63,22 @@ impl Default for ProblemsUi {
             shown: Vec::new(),
             open: HashSet::new(),
         }
+    }
+}
+
+impl ProblemsUi {
+    /// Lists what `source` found with `words` in it, notes too.
+    pub(crate) fn only(&mut self, source: &'static str, words: &str) {
+        (self.source, self.levels) = (Some(source), [true; 3]);
+        words.clone_into(&mut self.find);
+        self.selected = None;
+    }
+
+    pub(super) fn status_hint(&self, app: &App) -> Option<&'static str> {
+        let selected = self.selected.filter(|i| self.shown.contains(i))?;
+        let problem = app.problems.rows.get(selected)?;
+        matches!(Target::of(problem), Some(Target::Start(_)))
+            .then_some("Return goes to the selected player start.")
     }
 }
 
@@ -81,7 +97,8 @@ fn grouped(rows: &[Problem], keep: impl Fn(&Problem) -> bool) -> Vec<Vec<usize>>
     let mut keys = HashMap::new();
     let mut groups = Vec::<Vec<usize>>::new();
     for (i, p) in rows.iter().enumerate().filter(|(_, p)| keep(p)) {
-        let key = (p.source, &p.area, &p.code, p.severity.name(), &p.message);
+        let single = (p.area == bsp_problems::AREA).then_some(i);
+        let key = (p.source, &p.area, &p.code, p.severity.name(), &p.message, single);
         let pos = *keys.entry(key).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
@@ -100,6 +117,16 @@ fn place(p: &Problem) -> &str {
 /// names nothing to go to.
 fn fix(p: &Problem) -> (String, &'static str) {
     let goes = |words: &str, does| (words.to_owned(), does);
+    if p.area == bsp_problems::AREA {
+        return goes("Fix", "Correct this structure assignment in one undo step");
+    }
+    match Target::of(p) {
+        Some(Target::Start(_)) => return goes("Move it out", "Looks for nearby clear floor, moves the start in one undo step and checks it again"),
+        Some(Target::Pair(..)) => return goes("Show both", "Selects both pieces of scenery in the level"),
+        Some(Target::Lighting) => return goes("Bake level", "Opens Lightmaps for the current level"),
+        Some(Target::Gap(_)) => return goes("Show the gap", "Frames the disconnected part of the walkable floor"),
+        None => {}
+    }
     if p.area == flag_rules::AREA {
         return goes("Fix all flags", "Gives each netgame flag the game leaves out the settings its type needs, in one undo step");
     }
@@ -111,6 +138,13 @@ fn fix(p: &Problem) -> (String, &'static str) {
     }
     if let Some((line, _)) = p.at {
         return (format!("Go to line {line}"), "Opens the script with the cursor there");
+    }
+    if p.area == xbox::AREA && p.asset.is_none() {
+        return match p.field.as_deref() {
+            Some("placements") => goes("Show the placements", "Opens the level with the list of what is placed in it"),
+            Some(_) => goes("Open the scripts", "Opens the level's scripts"),
+            None => goes("", ""),
+        };
     }
     match p.asset.as_deref().and_then(|a| a.split_once(':')).map(|(kind, _)| kind) {
         Some("tag") if p.field.is_some() => return goes("Show the field", "Opens the tag at the field"),
@@ -157,14 +191,46 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
 fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     let ui = cx.ui;
     let problems = &cx.app.problems;
-    let mut check = false;
-    let search_w = if w > 620.0 { SEARCH_W } else { 0.0 };
-    bar::pane_tools(ui, w, search_w, |end| {
+    let (mut check, mut watch) = (false, None);
+    let search_w = (w - SOURCE_W - SEARCH_W).clamp(0.0, SEARCH_W);
+    let search = search_w >= size::SEARCH * 3.0;
+    let right = size::TOOL + if search { search_w } else { 0.0 };
+    bar::pane_tools(ui, w, right, |end| {
         if end == End::Right {
-            if search_w > 0.0 {
+            if search {
                 let tip = Tip::new("Search problems", "Finds a problem by its words, where it is or its code");
-                field::search(ui, "problems-find", tip, "Search problems", &mut st.find, search_w);
+                bar::centred(ui, size::SEARCH, || field::search(ui, "problems-find", tip, "Search problems", &mut st.find, search_w));
+                bar::next(ui);
             }
+            let id = "problems-check";
+            let hit = Tool::new(id, Icon::Refresh, "Check again", "Runs every check of the source picked, or all of them")
+                .more().answer(ui);
+            check = hit == Some(ToolHit::Run);
+            fly_out(ui, id, hit == Some(ToolHit::More), || {
+                let on = cx.app.xbox_watched();
+                let does = "Checks the level for the original Xbox (2004) as you make it: what it has room for, and what of the level it does not get";
+                if MenuRow::from_label(&format!("{}##problems-xbox", xbox::NAME)).icon(Icon::Disc).does(does).check(on).show(ui) {
+                    watch = Some(!on);
+                }
+                if problems.of(st.source).any(|p| p.area == bsp_problems::AREA)
+                    && MenuRow::new("repair-structures", "Fix all").does("Correct all structure assignments in one undo step").show(ui)
+                {
+                    cx.actions.push(Action::FixBsps(None));
+                }
+                let skipped: Vec<String> = problems.skipped.iter().filter(|v| st.source.is_none_or(|s| v["source"] == s))
+                    .map(|v| format!("{}: {}", v["check"].as_str().or(v["source"].as_str()).unwrap_or("Check"), v["why"].as_str().unwrap_or_default()))
+                    .collect();
+                if !skipped.is_empty() {
+                    let words = format!("{} did not run", crate::app::frame::plural(skipped.len(), "check", "checks"));
+                    check |= MenuRow::new("problems-skipped", &words).does(&skipped.join("\n")).show(ui);
+                }
+                let of = |severity| problems.of(st.source).any(|p| p.severity == severity);
+                if problems.checked && !of(Severity::Error) && of(Severity::Warning) {
+                    menu::sub(ui, "problems-report-photo", "Error report", "Shows the Error Report photograph", None, || {
+                        super::about::ass_error(ui, 160.0);
+                    });
+                }
+            });
             return;
         }
         let count = |s: Severity| problems.of(st.source).filter(|p| p.severity == s).count();
@@ -173,7 +239,7 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
             st.levels[n] = !st.levels[n];
         }
         bar::gap(ui);
-        let sources: Vec<String> = std::iter::once(("Everything", None))
+        let sources: Vec<String> = std::iter::once(("Everything open", None))
             .chain(SOURCES.iter().map(|s| (source_label(s), Some(*s))))
             .map(|(words, source)| match problems.of(source).count() {
                 0 => words.to_owned(),
@@ -183,26 +249,22 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
         let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
         let on = SOURCES.iter().position(|s| Some(*s) == st.source).map_or(0, |i| i + 1);
         let tip = Tip::new("Found by", "Lists what one check found, or everything");
-        if let Some(i) = Combo::new("problems-source", tip, sources[on], SOURCE_W).bar().choose(ui, &sources, on) {
+        let current = st.source.map_or("Everything open", source_label);
+        if let Some(i) = Combo::new("problems-source", tip, current, SOURCE_W).bar().choose(ui, &sources, on) {
             st.selected = None;
             st.source = i.checked_sub(1).map(|i| SOURCES[i]);
         }
-        bar::next(ui);
-        check |= Tool::new("problems-check", Icon::Refresh, "Check again", "Runs every check of the source picked, or all of them").show(ui);
-        let skipped: Vec<String> = problems
-            .skipped
-            .iter()
-            .filter(|v| st.source.is_none_or(|s| v["source"] == s))
-            .map(|v| format!("{}: {}", v["check"].as_str().or(v["source"].as_str()).unwrap_or("Check"), v["why"].as_str().unwrap_or_default()))
-            .collect();
-        if !skipped.is_empty() {
-            bar::next(ui);
-            let words = format!("{} did not run", crate::app::frame::plural(skipped.len(), "check", "checks"));
-            check |= bar::centred(ui, size::BUTTON, || Button::new("problems-skipped", &words, &skipped.join("\n")).tone(Tone::Link).show(ui));
-        }
     });
     if check {
+        if cx.app.xbox_watched() && st.source.is_none_or(|s| s == xbox::AREA) {
+            cx.app.check_xbox();
+        }
         cx.actions.push(Action::RefreshProblems(st.source.map(str::to_owned)));
+    }
+    if let Some(on) = watch {
+        cx.app.watch_xbox(on);
+        st.selected = None;
+        st.source = on.then_some(xbox::AREA);
     }
 }
 
@@ -211,7 +273,10 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
     let problems = &cx.app.problems;
     let typed = st.find.trim().to_lowercase();
     let finds = |p: &Problem| typed.split_whitespace().all(|word| [&p.message, &p.target, &p.code].iter().any(|s| s.to_lowercase().contains(word)));
-    let listed = |p: &Problem| LEVELS.iter().zip(st.levels).any(|(s, on)| on && *s == p.severity);
+    // The room the original Xbox has is all notes: whoever looks at that
+    // check alone sees them.
+    let alone = st.source == Some(xbox::AREA);
+    let listed = |p: &Problem| alone || LEVELS.iter().zip(st.levels).any(|(s, on)| on && *s == p.severity);
     let mut groups = grouped(&problems.rows, |p| listed(p) && st.source.is_none_or(|s| p.source == s) && finds(p));
     if let Some((by, down)) = st.sorted {
         let key = |g: &Vec<usize>| {
@@ -240,13 +305,7 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
         }
         return;
     }
-    // With warnings and no errors the photo H2EK's Error Report showed
-    // stands beside the list (`ui::about`).
-    let of = |s: Severity| problems.of(st.source).any(|p| p.severity == s);
-    let photo = (problems.checked && !of(Severity::Error) && of(Severity::Warning) && w > 760.0).then(|| (h - 2.0 * space::WORD).clamp(60.0, 160.0));
-    let list_w = photo.map_or(w, |tall| w - super::about::card(tall).0 - 2.0 * space::WORD);
-    let [x, y] = ui.cursor_screen_pos();
-    scroll(ui, "##problems", [list_w, h], || {
+    scroll(ui, "##problems", [w, h], || {
         if let Some(by) = findings::head(ui, "problems-head", st.sorted) {
             // A third press gives the worst first again.
             st.sorted = match st.sorted {
@@ -258,10 +317,6 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
         let [head_w, head_h] = [ui.content_region_avail()[0], (h - size::BAND).max(1.0)];
         scroll(ui, "##problem-rows", [head_w, head_h], || rows(ui, cx.app, cx.actions, cx.focused, st, &groups));
     });
-    if let Some(tall) = photo {
-        ui.set_cursor_screen_pos([x + list_w + space::WORD, y + space::WORD]);
-        super::about::ass_error(ui, tall);
-    }
 }
 
 fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut ProblemsUi, groups: &[Vec<usize>]) {
@@ -292,7 +347,7 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
                         if to { st.open.insert(key.clone()) } else { st.open.remove(key) };
                     }
                 }
-                Line::One(i, inside) => one(ui, &problems[*i], *i, *inside, st, actions, focused),
+                Line::One(i, inside) => one(ui, app, &problems[*i], *i, *inside, st, actions, focused),
             }
         }
     });
@@ -304,21 +359,30 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
     }
 }
 
-fn one(ui: &Ui, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, actions: &mut Vec<Action>, focused: bool) {
+#[allow(clippy::too_many_arguments)]
+fn one(ui: &Ui, app: &App, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, actions: &mut Vec<Action>, focused: bool) {
     let (words, does) = fix(p);
     let more: Vec<String> = [Some(p.code.clone()), p.asset.clone(), p.field.as_ref().map(|f| format!("field {f}")), p.path.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
     let (id, more) = (format!("problem-{i}"), more.join("\n"));
     let row = Finding::new(&id, level(p.severity), &p.message, place(p)).does(&more).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
     let (hit, on) = row.show(ui);
+    if on.hovered && let Some(index) = app.problem_bsp(p) {
+        super::areas::bsp_tip(app, &on, index, &p.message);
+    }
     match hit {
-        Some(FindingHit::Pick) => st.selected = Some(i),
+        Some(FindingHit::Pick) => {
+            st.selected = Some(i);
+            if matches!(Target::of(p), Some(Target::Start(_))) {
+                actions.push(Action::OpenProblem(i));
+            }
+        }
         Some(FindingHit::Open) => {
             st.selected = Some(i);
             actions.push(Action::OpenProblem(i));
         }
         Some(FindingHit::Fix) => {
             st.selected = Some(i);
-            actions.push(if p.area == flag_rules::AREA { Action::FixLeftOutFlags } else { Action::OpenProblem(i) });
+            actions.push(repair(p, i));
         }
         Some(FindingHit::Fold(_)) | None => {}
     }
@@ -328,14 +392,23 @@ fn one(ui: &Ui, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, action
     }
 }
 
+fn repair(p: &Problem, i: usize) -> Action {
+    match Target::of(p) {
+        Some(Target::Start(_)) => Action::MoveBlockedStart(p.clone()),
+        _ if p.area == bsp_problems::AREA => Action::FixBsps(p.field.clone()),
+        _ if p.area == flag_rules::AREA => Action::FixLeftOutFlags,
+        _ => Action::OpenProblem(i),
+    }
+}
+
 fn menu_rows(ui: &Ui, p: &Problem, i: usize, actions: &mut Vec<Action>) {
     let (words, does) = fix(p);
     let why = words.is_empty().then_some("It names no tag, file or page to open");
     if MenuRow::new("problem-open", "Go to it").does("Opens what it is about").off(why).show(ui) {
         actions.push(Action::OpenProblem(i));
     }
-    if p.area == flag_rules::AREA && MenuRow::new("problem-fix", &words).does(does).show(ui) {
-        actions.push(Action::FixLeftOutFlags);
+    if (matches!(p.area.as_str(), bsp_problems::AREA | flag_rules::AREA) || matches!(Target::of(p), Some(Target::Start(_)))) && MenuRow::new("problem-fix", &words).does(does).show(ui) {
+        actions.push(repair(p, i));
     }
     menu::rule(ui);
     if MenuRow::new("problem-copy", "Copy").does("Copies its words").icon(Icon::Copy).show(ui) {
@@ -345,7 +418,7 @@ fn menu_rows(ui: &Ui, p: &Problem, i: usize, actions: &mut Vec<Action>) {
         if MenuRow::new("problem-path", "Copy path").does("Copies the path of its file").show(ui) {
             interact::set_system_text(ui, path);
         }
-        if MenuRow::new("problem-reveal", "Reveal in Finder").does("Shows its file in the Finder").show(ui) {
+        if MenuRow::new("problem-reveal", host_shell::words::show_in_manager()).does("Shows its file in the Finder").show(ui) {
             actions.push(Action::RevealPath(path.clone()));
         }
     }

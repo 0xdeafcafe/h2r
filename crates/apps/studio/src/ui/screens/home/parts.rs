@@ -1,82 +1,47 @@
-//! What both Homes put down: a pen that goes down a column, and the cards
-//! of what can be made.
-
+//! Home's shared panes, lead picture and topic cards.
 use dear_imgui_rs::Ui;
 
 use crate::app::guide::{TOPICS, Topic};
+use crate::theme;
 use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::Shown;
+use crate::ui::kit::card::{self, Shown};
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, across, solve, tiles};
 use crate::ui::kit::start::{self, INSET};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::tight;
+use crate::ui::kit::touch::{Touch, label, line, text, touch};
 use crate::ui::kit::words;
 
-/// How wide the ways in are at the left, and what is said at the right.
-/// Under [`WIDE`] the right column goes under the middle one.
-pub(super) const LEFT: f32 = size::LEFT.0;
-pub(super) const RIGHT: f32 = size::RIGHT.0;
-pub(super) const WIDE: f32 = 1000.0;
-
-/// Where the next thing of a column goes. Everything on the page is put
-/// down with it, one under another.
-#[derive(Clone, Copy, Debug)]
-pub(in crate::ui::screens) struct Pen {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
+/// The sides and bottom have a rule. The document tabs supply the top.
+pub(super) fn frame(ui: &Ui, room: [f32; 2]) -> [Area; 3] {
+    let page = Area::here(ui, room).paint(t::LINE).pad(Pad { top: 0.0, ..Pad::all(BORDER) });
+    let mut dock = Dock::new(ui, page);
+    let ways = dock.cut(Edge::Left, Len::Is(size::LEFT.0)).pad(Pad { right: BORDER, ..Pad::default() }).paint(t::PANE);
+    let side = if page.width() >= size::ROW * 50.0 {
+        dock.cut(Edge::Right, Len::Is(size::RIGHT.0)).pad(Pad { left: BORDER, ..Pad::default() }).paint(t::PANE)
+    } else {
+        Area::default()
+    };
+    [ways, dock.rest().paint(t::DOCUMENT), side]
 }
 
-impl Pen {
-    /// At the cursor, as wide as what is left.
-    pub(in crate::ui::screens) fn here(ui: &Ui) -> Self {
-        let [x, y] = ui.cursor_screen_pos();
-        Self { x, y, w: ui.content_region_avail()[0].max(1.0) }
+pub(super) fn write(ui: &Ui, area: Area, colour: [f32; 4], body: &str) {
+    if !area.is_empty() {
+        let [x, y] = area.corners().0;
+        text(ui, &theme::paint(), x, y, area.height(), area.width(), colour, body);
     }
+}
 
-    /// The same, kept clear of the two edges.
-    pub(in crate::ui::screens) fn inside(self, edge: f32) -> Self {
-        Self { x: self.x + edge, w: (self.w - 2.0 * edge).max(1.0), ..self }
+pub(super) fn lines(ui: &Ui, col: &mut Column<'_>, colour: [f32; 4], body: &str) {
+    for line in words::wrap_lines(ui, body, col.width()) {
+        col.band(LINE, |a| write(ui, a, colour, &line));
     }
+}
 
-    /// Draw something here; the next goes under it.
-    pub(in crate::ui::screens) fn put<T>(&mut self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
-        ui.set_cursor_screen_pos([self.x, self.y]);
-        let out = tight(ui, || draw(self.w));
-        self.y = ui.cursor_screen_pos()[1];
-        out
-    }
-
-    /// Words that go over as many lines as they need.
-    pub(in crate::ui::screens) fn tell(&mut self, ui: &Ui, colour: [f32; 4], text: &str) {
-        self.put(ui, |w| words::paragraph(ui, text, colour, w));
-    }
-
-    /// Buttons side by side, over as many rows as they need. The one
-    /// pressed.
-    pub(in crate::ui::screens) fn buttons(&mut self, ui: &Ui, all: &[Button<'_>]) -> Option<usize> {
-        let mut at = [self.x, self.y];
-        let [least, tall] = size::DIALOG_BUTTON;
-        let mut hit = None;
-        for (n, button) in all.iter().enumerate() {
-            let w = button.natural(ui).max(least);
-            if at[0] > self.x && at[0] + w > self.x + self.w {
-                at = [self.x, at[1] + tall + space::WORD];
-            }
-            ui.set_cursor_screen_pos(at);
-            if tight(ui, || button.dialog(ui).show(ui)) {
-                hit = Some(n);
-            }
-            at[0] += w + space::WORD;
-        }
-        self.y = at[1] + tall;
-        hit
-    }
-
-    pub(in crate::ui::screens) fn gap(&mut self, tall: f32) {
-        self.y += tall;
-    }
+pub(super) fn actions(ui: &Ui, col: &mut Column<'_>, all: &[Button<'_>]) -> Option<usize> {
+    crate::ui::screens::parts::button_flow(ui, col, all, 0.0, size::button())
 }
 
 /// The link of a section that opens Getting started.
@@ -93,55 +58,214 @@ pub(super) enum Pressed {
 /// Getting started in one bar: the steps with how far each is, or where
 /// they do not fit how many are done.
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
-pub(super) fn steps_bar(ui: &Ui, pen: &mut Pen, done: [bool; 4]) -> Option<Pressed> {
+pub(super) fn steps_bar(ui: &Ui, col: &mut Column<'_>, done: [bool; 4]) -> Option<Pressed> {
     let steps = guide::STEPS.map(|s| (s.name, s.does));
     let link = Button::new(OPEN_STEPS.0, OPEN_STEPS.1, OPEN_STEPS.2).tone(Tone::Link);
     let link_w = link.natural(ui);
     let title = "Getting started";
-    let steps_w = start::steps_width(ui, &steps) + 2.0 * INSET;
-    let fits = start::title_width(ui, title) + steps_w + link_w + 3.0 * INSET <= pen.w;
-    pen.put(ui, |w| {
+    let steps_w = start::steps_width(ui, &steps) + INSET + 2.0 * space::WORD;
+    let fits = start::title_width(ui, title) + steps_w + link_w + 3.0 * INSET <= col.width();
+    col.put(|w| {
         if !fits {
             let far = format!("{title}: {} of {} done", done.iter().filter(|d| **d).count(), done.len());
             return start::section_link(ui, &far, &link, w).then_some(Pressed::All);
         }
         start::section(ui, title, w, [steps_w + link_w, size::BUTTON], || {
-            let [x, y] = ui.cursor_screen_pos();
-            let step = start::steps(ui, "home-step", &steps, &done).map(Pressed::Step);
-            ui.set_cursor_screen_pos([x + steps_w, y]);
-            let all = link.show(ui);
-            all.then_some(Pressed::All).or(step)
+            let mut hit = None;
+            across(ui, [steps_w + link_w, size::BUTTON], &[Len::REST, Len::Is(link_w)], 0.0, |i, _| {
+                if i == 0 {
+                    hit = start::steps(ui, "home-step", &steps, &done).map(Pressed::Step)
+                } else if link.show(ui) {
+                    hit = Some(Pressed::All)
+                }
+            });
+            hit
         })
     })
 }
 
-/// The cards of what can be made. `picture` is a level's, from the disc
-/// there is. The one pressed.
-pub(super) fn topics(ui: &Ui, pen: &mut Pen, mut picture: impl FnMut(&str) -> Option<Shown>) -> Option<&'static Topic> {
-    let ids = TOPICS.map(|topic| format!("home-topic-{}", topic.id));
-    let cards: Vec<start::Topic<'_>> = TOPICS
-        .iter()
-        .zip(&ids)
-        .map(|(topic, id)| start::Topic {
-            id,
-            tip: Tip::new(topic.name, topic.line),
-            about: topic.about,
-            picture: if topic.picture().is_empty() { None } else { picture(topic.picture()) },
-            icon: guide::icon(topic.page),
-            selected: false,
-        })
-        .collect();
-    pen.put(ui, |w| start::topics(ui, &cards, w)).map(|n| &TOPICS[n])
+/// The body line and the short space between adjacent lines of a group.
+pub(super) const LINE: f32 = size::ICON;
+pub(super) const GAP: f32 = space::ICON / 2.0;
+pub(super) const BORDER: f32 = size::DIALOG_BORDER;
+
+/// A missing render has the same frame and a single kit icon. A Shot's
+/// default fallback would put a drawing in place of the missing pixels.
+pub(super) fn preview(ui: &Ui, area: Area, picture: Option<Shown>, icon: Icon) {
+    if area.is_empty() {
+        return;
+    }
+    let (at, end) = area.corners();
+    if let Some(picture) = picture {
+        card::cover(ui, picture, at, end, [0.5; 2]);
+    } else {
+        area.paint(t::DOCUMENT);
+        icon::draw(ui, icon, area.stick(Stick::Centre, [size::ICON; 2]).corners().0);
+    }
+    line(&theme::paint(), at, end, t::LINE);
 }
 
-/// The things worth knowing before there is a disc.
-pub(super) fn good_to_know(ui: &Ui, pen: &mut Pen, facts: &[&str]) {
-    pen.put(ui, |w| start::section_note(ui, "Good to know", "", w));
-    let mut inner = pen.inside(INSET);
-    inner.gap(space::EDGE);
-    for fact in facts {
-        inner.tell(ui, t::TEXT, fact);
-        inner.gap(space::WORD);
+/// The hero and the three starter levels have the same focus and fallback.
+pub(super) fn shot(ui: &Ui, shot: &card::Shot<'_>, area: Area, caption: bool) -> Touch {
+    let on = touch(ui, &label(shot.tip.name, shot.id), area.size(), &shot.tip);
+    crate::ui::kit::focus::row(ui);
+    let mut parts = Dock::new(ui, area);
+    if caption {
+        let ink = on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
+        parts.gap(space::ICON);
+        write(ui, parts.cut(Edge::Bottom, Len::Is(LINE)), ink, shot.tip.name);
     }
-    pen.y = inner.y;
+    preview(ui, parts.rest(), shot.picture, shot.icon);
+    on.ring(ui, &theme::paint(), false);
+    on
+}
+
+const LEAD: [f32; 2] = [space::WORD * 31.0, size::ROW * 7.0];
+
+#[cfg(not(feature = "native"))]
+pub(super) fn lead<T>(
+    ui: &Ui,
+    col: &mut Column<'_>,
+    photo: &card::Shot<'_>,
+    title: &str,
+    about: &str,
+    buttons: impl FnOnce(&mut Column<'_>) -> T,
+) -> (Touch, T) {
+    lead_with(ui, col, photo, title, about, &[], &[], buttons)
+}
+
+/// Keep the actions at the picture's foot even for a single line of copy.
+/// A narrow pane stacks the picture and the copy. Long warnings grow the row.
+pub(super) fn lead_with<T>(
+    ui: &Ui,
+    col: &mut Column<'_>,
+    photo: &card::Shot<'_>,
+    title: &str,
+    about: &str,
+    changes: &[(Icon, &str)],
+    warnings: &[String],
+    buttons: impl FnOnce(&mut Column<'_>) -> T,
+) -> (Touch, T) {
+    let out = col.inset(Pad::all(INSET), |inner| {
+        let wide = solve(&[Len::Is(size::LEFT.1[0]), Len::Is(LEAD[0])], inner.width(), LINE)[1].1;
+        let beside = wide >= LEAD[0] / 2.0;
+        let width = if beside { wide } else { inner.width().min(LEAD[0]) };
+        let height = (width * LEAD[1] / LEAD[0]).round();
+        let picture = inner.put(|_| Area::here(ui, [width, height]));
+        let on = picture.draw(ui, |a| shot(ui, photo, a, false)).unwrap_or_default();
+        let pad = if beside { Pad { left: width + LINE, ..Pad::default() } } else { Pad { top: height + INSET, ..Pad::default() } };
+        let hit = inner.inset(pad, |copy| {
+            let body = words::wrap_lines(ui, about, copy.width());
+            let warnings: Vec<_> = warnings.iter().map(|warn| words::wrap_lines(ui, warn, copy.width())).collect();
+            let tall = size::ROW
+                + GAP
+                + LINE * body.len() as f32
+                + space::WORD
+                + (size::ROW + GAP) * changes.len() as f32
+                + warnings.iter().map(|lines| LINE * lines.len() as f32 + space::ICON).sum::<f32>();
+            copy.band(size::ROW, |a| {
+                let _title = words::push_title_at(ui, LINE);
+                write(ui, a, t::TEXT, title);
+            });
+            copy.space(GAP);
+            for line in body {
+                copy.band(LINE, |a| write(ui, a, t::DIM, &line));
+            }
+            copy.space(space::WORD);
+            for &(icon, line) in changes {
+                copy.space(GAP);
+                copy.band(size::ROW, |area| {
+                    let side = size::ICON - GAP;
+                    let cells = area.columns(&[Len::Is(side), Len::REST], space::WORD);
+                    icon::draw_at(ui, icon, cells[0].stick(Stick::Left, [side; 2]).corners().0, side, 1.0);
+                    write(ui, cells[1], t::TEXT, line);
+                });
+            }
+            for warning in warnings {
+                for line in warning {
+                    copy.band(LINE, |a| write(ui, a, t::WARN, &line));
+                }
+                copy.space(space::ICON);
+            }
+            copy.space(if beside { (height - tall - size::BUTTON).max(GAP) } else { GAP });
+            buttons(copy)
+        });
+        (on, hit)
+    });
+    col.space(BORDER);
+    col.put(|w| start::rule(ui, w));
+    out
+}
+
+pub(super) const CARD_H: f32 = LINE * 2.0 + CAPTION * 2.0 + space::ICON;
+const CAPTION: f32 = size::CHECK - BORDER;
+const PHOTO: [f32; 2] = [space::WORD * 7.0, CARD_H - space::EDGE * 2.0];
+
+pub(super) fn across_count(width: f32) -> usize {
+    [5, 2].into_iter().find(|&n| (width + space::ICON) / n as f32 >= size::LEVEL_CARD).unwrap_or(1)
+}
+
+pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str) -> Option<Shown>) -> Option<&'static Topic> {
+    let mut hit = None;
+    col.inset(Pad::all(space::EDGE), |inner| {
+        inner.gap(space::ICON);
+        for row in TOPICS.chunks(across_count(inner.width())) {
+            inner.put(|w| {
+                tiles(ui, w, [0.0, CARD_H], space::ICON, row.len(), |i, a| {
+                    let topic = &row[i];
+                    let level = if topic.id == "game-type" { "midship" } else { topic.picture() };
+                    let photo = (!level.is_empty()).then(|| picture(level)).flatten();
+                    if topic_card(ui, a, topic, photo) {
+                        hit = Some(topic)
+                    }
+                })
+            });
+        }
+    });
+    hit
+}
+
+fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo: Option<Shown>) -> bool {
+    let id = format!("home-topic-{}", topic.id);
+    let about = if topic.id == "level" { "Ground, bases, starts" } else { topic.about };
+    let tip = Tip::new(topic.name, topic.line).note(about).key(Bound::Focused("Return"));
+    let on = touch(ui, &label(topic.name, &id), area.size(), &tip);
+    crate::ui::kit::focus::row(ui);
+    area.paint(on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS));
+    line(&theme::paint(), on.min, on.max, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
+    let inside = area.pad(Pad { left: BORDER + space::ICON, right: BORDER + space::EDGE, ..Pad::default() });
+    let cells = inside.columns(&[Len::Is(PHOTO[0]), Len::REST], space::WORD);
+    preview(ui, cells[0].stick(Stick::Centre, PHOTO), photo, guide::icon(topic.page));
+    let room = cells[1].width();
+    let name = words::wrap_lines(ui, topic.name, room);
+    if let Some(first) = name.first() {
+        crate::ui::kit::touch::cut_to(topic.name, first);
+    }
+    let detail = {
+        let _small = words::push_caption(ui);
+        words::wrap_lines(ui, about, room)
+    };
+    let tall = LINE * name.len().min(2) as f32 + CAPTION * detail.len().min(2) as f32;
+    let mut copy = Dock::new(ui, cells[1].stick(Stick::Left, [room, tall]));
+    for line in name.iter().take(2) {
+        write(ui, copy.cut(Edge::Top, Len::Is(LINE)), t::TEXT, line);
+    }
+    let _small = words::push_caption(ui);
+    for line in detail.iter().take(2) {
+        write(ui, copy.cut(Edge::Top, Len::Is(CAPTION)), t::DIM, line);
+    }
+    on.ring(ui, &theme::paint(), false);
+    on.clicked
+}
+
+pub(super) fn good_to_know(ui: &Ui, col: &mut Column<'_>, facts: &[&str]) {
+    col.put(|w| start::section_note(ui, "Good to know", "", w));
+    col.inset(Pad::sides(INSET, space::EDGE), |inner| {
+        for (i, fact) in facts.iter().enumerate() {
+            if i > 0 {
+                inner.space(space::WORD)
+            }
+            lines(ui, inner, t::LABEL, fact);
+        }
+    });
 }

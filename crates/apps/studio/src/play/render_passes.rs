@@ -1,4 +1,4 @@
-//! The Render Passes panel's link to the game (docs/apps/studio/game-view.md,
+//! Running game's link to the renderer (docs/apps/studio/game-view.md,
 //! "Render passes"): `render.passes` read about once a second while the panel
 //! is drawn, and `render.pass.set` / `render.pass.reset` for its Off, Solo
 //! and Reset buttons.
@@ -40,7 +40,8 @@ pub struct Row {
     pub label: String,
     /// `on`, `off` or `solo`: what was asked.
     pub requested: String,
-    /// `drawn` or `skipped`; empty for a heading.
+    /// `drawn` or `skipped`. A group can also be partly drawn or just
+    /// scheduled when the game does not report its members' results.
     pub effective: String,
     pub mandatory: bool,
     /// Why the op did not draw, or why a group is not scheduled.
@@ -94,6 +95,51 @@ fn heading(depth: u8, id: String, label: String) -> Row {
     }
 }
 
+fn group_name(id: &str) -> String {
+    match id {
+        "pass.post" => "Screen effects".into(),
+        "pass.particles.distortion" => "Particle distortion".into(),
+        "pass.speaking_overlay" => "Speaking characters".into(),
+        other => {
+            let mut name = other.strip_prefix("pass.").unwrap_or(other).replace(['_', '.'], " ");
+            if let Some(first) = name.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            name
+        }
+    }
+}
+
+/// Scheduling only puts a group in the frame graph. Its operations may
+/// still be skipped, including in just one eye or view.
+fn group_result(tree: &Value, id: &str) -> (&'static str, Option<String>) {
+    let views = tree["views"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|v| v["slots"].as_array().into_iter().flatten())
+        .flat_map(|s| s["ops"].as_array().into_iter().flatten());
+    let mut drawn = false;
+    let mut skipped = false;
+    let mut why = None;
+    for op in views.chain(tree["frame_ops"].as_array().into_iter().flatten()).filter(|o| o["pass"] == id) {
+        match op["effective"].as_str() {
+            Some("drawn") => drawn = true,
+            Some("skipped") => {
+                skipped = true;
+                why = why.or_else(|| op["bypass_reason"].as_str().map(str::to_owned));
+            }
+            _ => {}
+        }
+    }
+    match (drawn, skipped) {
+        (true, true) => ("partial", Some("Some stages were skipped".into())),
+        (false, true) => ("skipped", why),
+        (true, false) => ("drawn", None),
+        _ => ("scheduled", None),
+    }
+}
+
 /// The panel's rows for an answer of `render.passes`: the pass groups, then
 /// each view with its slots and ops in the frame's order, then the graph's
 /// own commands. Empty without a tree.
@@ -104,16 +150,21 @@ pub fn rows(answer: &Value) -> Vec<Row> {
     }
     let mut out = vec![heading(0, "passes".into(), "Passes".into())];
     for g in answer["passes"].as_array().into_iter().flatten() {
-        let scheduled = g["scheduled"].as_bool().unwrap_or(false);
+        let id = text(&g["id"]);
+        let (effective, reason) = if g["scheduled"].as_bool().unwrap_or(false) {
+            group_result(tree, &id)
+        } else {
+            ("", Some("Not scheduled in the last frame".to_owned()))
+        };
         out.push(Row {
             kind: RowKind::Group,
             depth: 1,
-            id: text(&g["id"]),
-            label: text(&g["id"]),
+            label: group_name(&id),
+            id,
             requested: text(&g["requested"]),
-            effective: if scheduled { "drawn".into() } else { String::new() },
+            effective: effective.into(),
             mandatory: false,
-            reason: (!scheduled).then(|| "not scheduled in the last frame".to_owned()),
+            reason,
             eye: None,
         });
     }
@@ -135,8 +186,11 @@ pub fn rows(answer: &Value) -> Vec<Row> {
 /// What the panel holds of the game's passes.
 #[derive(Default)]
 pub struct State {
+    session: Option<u64>,
     /// The last answer with a tree.
     pub answer: Option<Value>,
+    /// Only a new frame tree renews the age, never a failed read or edit.
+    pub received: Option<Instant>,
     /// The game's note when it has no tree yet, or the call's failure.
     pub note: Option<String>,
     /// The words of the last refusal of a switch.
@@ -146,6 +200,18 @@ pub struct State {
 }
 
 impl State {
+    /// An accepted edit invalidates the frame even while readings are held.
+    pub(crate) fn needs_read(&self) -> bool {
+        self.last.is_none()
+    }
+
+    /// One process's frame and in-flight read do not belong to another.
+    pub(crate) fn for_session(&mut self, session: Option<u64>) {
+        if self.session != session {
+            *self = Self { session, ..Self::default() };
+        }
+    }
+
     /// The overrides the game holds, as `id: mode`.
     pub fn overrides(&self) -> Vec<String> {
         self.answer
@@ -200,9 +266,11 @@ impl Play {
             (method::RENDER_PASSES, Ok(v)) => {
                 s.in_flight = false;
                 if v["tree"].is_null() {
+                    s.received = None;
                     s.note = v["note"].as_str().map(str::to_owned);
                     s.answer = None;
                 } else {
+                    s.received = Some(Instant::now());
                     s.note = None;
                     s.answer = Some(v);
                 }
@@ -213,7 +281,10 @@ impl Play {
             }
             // A switch changed the tree: read it again at the next frame.
             (_, Ok(_)) => s.last = None,
-            (_, Err(e)) => s.refusal = Some(e.message),
+            (_, Err(e)) => {
+                s.last = None;
+                s.refusal = Some(e.message);
+            }
         }
     }
 }
@@ -262,6 +333,18 @@ mod tests {
     }
 
     #[test]
+    fn a_scheduled_pass_can_be_skipped_or_only_partly_drawn() {
+        let mut v = answer();
+        let ops = &mut v["tree"]["views"][0]["slots"][0]["ops"];
+        ops[1]["pass"] = json!("pass.post");
+        let group = &rows(&v)[1];
+        assert_eq!((&*group.requested, &*group.effective), ("on", "skipped"));
+        assert!(group.reason.as_deref().unwrap().contains("is off"));
+        v["tree"]["views"][0]["slots"][0]["ops"][0]["pass"] = json!("pass.post");
+        assert_eq!(rows(&v)[1].effective, "partial");
+    }
+
+    #[test]
     fn render_pass_rows_are_empty_without_a_tree() {
         assert!(rows(&json!({"tree": null, "note": "ask again"})).is_empty());
     }
@@ -281,6 +364,25 @@ mod tests {
         assert_eq!(play.render_passes.refusal.as_deref(), Some(why));
         play.render_passes_answer(&mut app, method::RENDER_PASS_RESET, Ok(json!({"overrides": []})));
         assert!(play.render_passes.last.is_none(), "a switch makes the next frame read again");
+    }
+
+    #[test]
+    fn a_failed_read_preserves_the_last_age_and_repairing_discards_it() {
+        let mut app = App::new();
+        let mut play = Play::new();
+        play.render_passes.for_session(Some(1));
+        play.render_passes_answer(&mut app, method::RENDER_PASSES, Ok(answer()));
+        let received = play.render_passes.received.unwrap();
+        let error = RpcError::new(agent_proto::code::INVALID_PARAMS, "No frame");
+        play.render_passes_answer(&mut app, method::RENDER_PASSES, Err(error));
+        assert_eq!(play.render_passes.received, Some(received));
+        assert!(play.render_passes.answer.is_some());
+        assert_eq!(play.render_passes.note.as_deref(), Some("No frame"));
+        play.render_passes.for_session(Some(2));
+        assert!(play.render_passes.answer.is_none());
+        assert!(play.render_passes.received.is_none());
+        assert!(play.render_passes.note.is_none());
+        assert!(play.render_passes.needs_read());
     }
 
     #[test]

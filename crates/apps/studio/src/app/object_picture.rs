@@ -9,8 +9,8 @@
 //! way on a device of its own ([`offscreen`]).
 //!
 //! ```text
-//!  app::object_lights: a floor's texels ─> HostObjects::light_over
-//!                                          (the map's own light rules)
+//!  Studio: camera-relative fill, key and rim
+//!  Daylight and level spots: floor texels through the map's light rules
 //!  Stood: the object, its look, its pose ─> stage_sorted ─┐
 //!  ShadowGround::flat, at its foot ──────> its shadow ────┴─> the picture
 //! ```
@@ -26,9 +26,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use assets::ResourceFiles;
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
-use game_render::native_objects_glue::host::FloorTexels;
 use map::TagId;
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use scenario_edit::GeometryChanges;
@@ -38,8 +38,13 @@ use scenario_edit::render::lock;
 use super::App;
 use super::anim::BACKGROUND;
 use super::art_reads::MapKey;
+use super::edited_map::AnyMap;
 use super::model_view::{Posed, Shading, UNSAVED};
+use super::object_light::{DEFAULT_BRIGHTNESS, LightKey};
 use super::picture_lacks::{self, Lack};
+use super::pose_background::Backdrop;
+use super::pose_level::{PoseLevel, preview_level};
+use crate::viewport::level::Loading;
 use crate::viewport::Gpu;
 
 mod offscreen;
@@ -49,6 +54,7 @@ mod stood;
 mod told;
 
 pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
+pub(crate) use shared::Of;
 use shared::{Missed, Read, Taken, Whole};
 pub(crate) use stood::{Floor, Picks, Shot, Stood, Worn};
 #[cfg(test)]
@@ -66,6 +72,7 @@ pub(crate) struct Pictures {
     offscreen: offscreen::Offscreen,
     shapes: Shapes,
     told: told::Told,
+    level: Option<(u64, wgpu::Device, Loading<PoseLevel>)>,
 }
 
 #[cfg(test)]
@@ -86,6 +93,18 @@ struct Shapes {
     refused: Option<String>,
 }
 
+/// The open level as its objects are drawn from it by whoever reads them
+/// itself ([`App::drawn_map`]).
+pub(crate) struct DrawnMap {
+    /// What is unsaved in it, but for its paint: another when that changes.
+    pub of: Of,
+    /// None while it is as it is on the disc.
+    pub opened: Option<(AnyMap, ResourceFiles)>,
+    /// Why its models have the shapes that were saved, while others can't be
+    /// written.
+    pub saved_shapes: Option<String>,
+}
+
 /// Where the objects asked for are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stands<'a> {
@@ -98,8 +117,7 @@ pub(crate) enum Stands<'a> {
     Refused(&'a str),
 }
 
-/// Everything a picture is of: the read, the shot, the objects and the floor
-/// their light is from.
+/// Everything a picture is of: the read, the shot, the objects and their light.
 #[derive(Clone, Debug, PartialEq)]
 struct Shows {
     number: u32,
@@ -107,7 +125,8 @@ struct Shows {
     painted: u64,
     shot: Shot,
     stood: Vec<Stood>,
-    floor: FloorTexels,
+    light: LightKey,
+    lighting: native_render::Lighting,
 }
 
 struct Target {
@@ -138,6 +157,7 @@ pub(crate) struct ObjectPicture {
     swing: Option<f64>,
     /// Why it cannot be shown as it is now, though the object itself can.
     unshown: Option<String>,
+    level_issue: Option<String>,
     /// It was asked for the last time a screen drew.
     asked: bool,
     /// What was read is of the map as it is now.
@@ -248,13 +268,13 @@ impl ObjectPicture {
             return None;
         }
         let wears = Worn { picks, far: app.model_view_far() };
-        self.posed(app, gpu, (tag, wears), posed, camera, size, (Floor::At(posed.bounds.0[2]), None))
+        self.posed(app, gpu, (tag, wears), posed, camera, size, (Floor::Fitted(posed.visible_bounds()), None, false))
     }
 
     /// The model of `tag` as `posed` has it, with what it carries, on a floor
     /// and at a time ([`Shot`]).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn posed(
+    fn posed(
         &mut self,
         app: &mut App,
         gpu: &mut Gpu<'_>,
@@ -262,7 +282,7 @@ impl ObjectPicture {
         posed: &Posed,
         camera: Camera,
         size: [u32; 2],
-        (floor, seconds): (Floor, Option<f64>),
+        (floor, seconds, thumbnail): (Floor, Option<f64>, bool),
     ) -> Option<TextureId> {
         let stood = stood_as(tag, wears, posed);
         let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
@@ -276,8 +296,12 @@ impl ObjectPicture {
         if self.whole.as_ref().is_some_and(|(read, _)| read.of.shapes() != shapes.as_ref()) {
             return None;
         }
-        let shot = Shot { camera, size, seconds, flat: !app.lit(), background: BACKGROUND, floor };
-        self.draw(app, gpu, shot, &stood)
+        let shot = Shot { camera, size, seconds, flat: !app.lit(), background: BACKGROUND, floor, backdrop: Some(app.model_view.backdrop) };
+        if thumbnail {
+            self.draw_thumbnail(app, gpu, shot, &stood)
+        } else {
+            self.draw(app, gpu, shot, &stood)
+        }
     }
 
     /// `stood` as `shot` has them, read again as their map is edited. None
@@ -292,23 +316,32 @@ impl ObjectPicture {
     /// is now. It does not run: it is one of a row of small ones.
     pub(crate) fn part(&mut self, app: &mut App, gpu: &mut Gpu<'_>, posed: &Posed, camera: Camera, size: [u32; 2]) -> Option<TextureId> {
         let Stood { object, wears, .. } = Stood::of(&posed.piece);
-        let at = (Floor::None, Some(app.object_clock.held()));
+        let at = (Floor::None, Some(0.0), true);
         let picture = self.posed(app, gpu, (object, wears.unwrap_or_default()), posed, camera, size, at);
         picture.filter(|_| self.now)
     }
 
-    /// What a screen says under its picture: why it shows a plainer one in
-    /// place of this, which [`Self::draw`] has not `drawn`, or what the
-    /// picture leaves out.
+    /// What a screen says of its picture: why it shows a plainer one in place
+    /// of this, which [`Self::draw`] has not `drawn`.
     pub(crate) fn said(&self, drawn: bool) -> Option<String> {
         if !self.asked {
             return None;
         }
+        if let Some(why) = &self.level_issue {
+            return Some(why.clone());
+        }
         match (self.unshown.as_ref().or(self.refused.as_ref().map(|(_, why)| why)), drawn) {
             (Some(why), _) => Some(picture_lacks::plainly(why)),
-            (None, true) => picture_lacks::said(&self.lacks),
+            (None, true) => None,
             (None, false) => Some("Shown plainly while the game's picture is made".to_owned()),
         }
+    }
+
+    /// What the picture that is `drawn` leaves out, each in words. A plainer
+    /// one in its place leaves out nothing of this.
+    pub(crate) fn left_out(&self, drawn: bool) -> &[String] {
+        let own = drawn && self.asked && self.unshown.is_none() && self.refused.is_none();
+        if own { &self.lacks } else { &[] }
     }
 
     /// The size of the picture as it is.
@@ -320,23 +353,59 @@ impl ObjectPicture {
     /// them. None before they have drawn once, or when the object stage
     /// refuses them, which the next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let metered = self.metered(stood);
+        app.preview_auto_brightness = metered;
+        let light = app.preview_light_key(shot.backdrop.unwrap_or(app.model_view.backdrop), shot.flat, metered);
+        self.draw_lit(app, gpu, shot, stood, light)
+    }
+
+    /// Small pictures always stand in Studio light on a plain background.
+    pub(crate) fn draw_thumbnail(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let shot = Shot { backdrop: Some(Backdrop::Plain), flat: false, ..shot };
+        let light = LightKey::studio(self.metered(stood));
+        self.draw_lit(app, gpu, shot, stood, light)
+    }
+
+    fn metered(&self, stood: &[Stood]) -> f32 {
+        self.whole.as_ref().zip(stood.first()).map_or(DEFAULT_BRIGHTNESS, |((_, whole), root)| {
+            lock(whole).auto_brightness(root.object)
+        })
+    }
+
+    fn draw_lit(&mut self, app: &mut App, gpu: &mut Gpu<'_>, mut shot: Shot, stood: &[Stood], light: LightKey) -> Option<TextureId> {
         let (Some((_, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else { return None };
+        self.level_issue = None;
+        let level = if shot.backdrop == Some(Backdrop::Level) {
+            match app.preview_level(ctx) {
+                Some(Ok(level)) => Some(level),
+                Some(Err(why)) => {
+                    self.level_issue = Some(format!("Level backdrop unavailable: {why}"));
+                    shot.backdrop = Some(Backdrop::Plain);
+                    None
+                }
+                None => {
+                    self.level_issue = Some("Loading the level backdrop".to_owned());
+                    crate::perf::keep_drawing("preview level backdrop");
+                    return self.id.filter(|_| self.shows.is_some()).map(|id| id.texture_id());
+                }
+            }
+        } else { None };
         app.paint_objects(whole, &ctx.queue, false);
-        let floor = app.object_light().floor;
+        let lighting = app.preview_lighting();
         let (number, painted, swing) = {
             let whole = lock(whole);
             (whole.number, whole.painted.times, whole.swing(stood))
         };
         self.swing = swing;
         if swing.is_some() && shot.seconds.is_none() && app.object_clock.runs() {
-            crate::perf::keep_drawing("a material moves");
+            crate::perf::keep_animating("a material moves");
         }
         // One in which nothing moves is the same at any time.
         let seconds = swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
         let shot = Shot { seconds: Some(seconds), ..shot };
-        let same = |s: &Shows| (s.number, s.painted) == (number, painted) && s.shot == shot && s.floor == floor && s.stood == stood;
+        let same = |s: &Shows| (s.number, s.painted) == (number, painted) && s.shot == shot && s.light == light && s.stood == stood && s.lighting == lighting;
         if !self.shows.as_ref().is_some_and(same) {
-            match app.object_pictures.shared.take(ctx, whole, stood, &shot, &floor) {
+            match app.object_pictures.shared.take(ctx, whole, stood, &shot, light, level.as_ref(), lighting) {
                 Ok(taken) if taken.warming => {
                     // Half an object is no picture of it: the last one stays.
                     crate::perf::keep_drawing("object pipelines");
@@ -351,7 +420,7 @@ impl ObjectPicture {
                         self.told = Some(lacks);
                     }
                     self.keep(gpu, &taken, shot.size.map(|v| v.max(1)));
-                    self.shows = Some(Shows { number, painted, shot, stood: stood.to_vec(), floor });
+                    self.shows = Some(Shows { number, painted, shot, stood: stood.to_vec(), light, lighting });
                 }
                 Err(Missed::Look(why)) => {
                     app.log_refused(&why);
@@ -415,9 +484,32 @@ fn picture_texture(device: &wgpu::Device, size: [u32; 2], usage: wgpu::TextureUs
 }
 
 impl App {
+    pub(super) fn preview_lighting(&self) -> native_render::Lighting {
+        match self.pairing.engine.lighting_shown() {
+            crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
+            crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
+        }
+    }
+
+    fn preview_level(&mut self, ctx: &gfx::GfxContext) -> Option<Result<Arc<Mutex<PoseLevel>>, String>> {
+        let rev = self.session.world_rev();
+        if self.object_pictures.level.as_ref().is_none_or(|(was, device, _)| *was != rev || device != &ctx.device) {
+            let load = match preview_level(self, ctx) {
+                Ok(load) => Loading::start(load),
+                Err(why) => Loading::Done(Err(why)),
+            };
+            self.object_pictures.level = Some((rev, ctx.device.clone(), load));
+        }
+        self.object_pictures.level.as_mut()?.2.poll().cloned()
+    }
+
     /// The unsaved shapes of the shown map's models, as a save would write
     /// them: what the objects are read with.
     fn unsaved_shapes(&mut self) -> Option<Arc<GeometryChanges>> {
+        // Another map is shown, which has none.
+        if self.browsing().is_some() {
+            return None;
+        }
         let now = (self.session.world_rev(), self.modeling.session.rev());
         if self.object_pictures.shapes.at != Some(now) {
             let (changes, refused) = match self.model_shape_changes() {
@@ -432,7 +524,28 @@ impl App {
                 shapes.changes = changes.map(Arc::new);
             }
         }
-        self.object_pictures.shapes.changes.clone().filter(|_| self.browsing().is_none())
+        self.object_pictures.shapes.changes.clone()
+    }
+
+    /// The open level with everything in it that is not saved, opened: its
+    /// tags, its paint and the shapes of its models.
+    pub(crate) fn drawn_map(&mut self) -> Result<DrawnMap, String> {
+        let of = self.shown_objects();
+        let shapes = of.shapes().cloned();
+        let mut saved_shapes = self.object_pictures.shapes.refused.clone();
+        let map = self.painted_shown_map()?;
+        if shapes.is_none() && map.is_bare() {
+            return Ok(DrawnMap { of, opened: None, saved_shapes });
+        }
+        let shaped = shapes.is_some();
+        let opened = match map.with_shapes(shapes).open() {
+            Err(why) if shaped => {
+                saved_shapes = Some(why);
+                self.painted_shown_map()?.open()?
+            }
+            opened => opened?,
+        };
+        Ok(DrawnMap { of, opened: Some(opened), saved_shapes })
     }
 
     /// The Model screen's picture of `posed`, read back, with what moves in
@@ -451,8 +564,8 @@ impl App {
         }
         let Stood { object, wears, .. } = Stood::of(&posed.piece);
         let wears = Worn { far: self.model_view_far(), ..wears.unwrap_or_default() };
-        let floor = Floor::At(posed.bounds.0[2]);
-        let shot = Shot { camera, size, seconds: Some(seconds), flat, background: BACKGROUND, floor };
+        let floor = Floor::Fitted(posed.visible_bounds());
+        let shot = Shot { camera, size, seconds: Some(seconds), flat, background: BACKGROUND, floor, backdrop: Some(self.model_view.backdrop) };
         self.object_still(None, &stood_as(object, wears, posed), &shot)
     }
 
@@ -475,11 +588,12 @@ mod tests {
     /// A shape takes the very light an object does.
     #[test]
     fn a_shape_is_lit_as_an_object_is() {
-        let light = LightRules::default().over(&App::new().object_light().floor, 1);
+        let camera = Camera::default();
+        let light = LightKey::default().resolve(&camera, |floor| LightRules::default().over(floor, 1));
         let shape = shape_light(&light.light);
         assert_eq!(shape.ambient, light.light.ambient);
         assert_eq!(shape.lamps[0].colour, light.light.primary);
-        assert!(shape.lamps[0].toward[2] > 0.5, "{shape:?} is lit from above");
+        assert!(scenario_edit::geometry::dot(shape.lamps[0].toward, camera.basis()[2]) > 0.4, "{shape:?} is lit from above");
     }
 
     #[test]
@@ -507,11 +621,32 @@ mod tests {
         let lacks = app.tell_lacks(TagId(0xe000_0001), &lacks);
         let drawn = ObjectPicture { asked: true, lacks, ..ObjectPicture::default() };
         let unshown = ObjectPicture { asked: true, unshown: Some(raw.to_owned()), ..ObjectPicture::default() };
-        let said = [drawn.said(true), drawn.said(false), unshown.said(false)].map(Option::unwrap);
-        assert_eq!(said[0], "Not as in the game: 2 moving layers of a material are not drawn");
-        for line in said {
+        assert_eq!(drawn.left_out(true), ["2 moving layers of a material are not drawn"]);
+        assert!(drawn.said(true).is_none() && drawn.left_out(false).is_empty() && unshown.left_out(true).is_empty());
+        for line in [drawn.said(false), unshown.said(false)].map(Option::unwrap) {
             assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
         }
+    }
+
+    /// A shape that can't be saved is not drawn from a map, and that is
+    /// said; a map with nothing unsaved in it is read as it is.
+    #[test]
+    fn a_shape_that_cannot_be_saved_is_said_with_the_map() {
+        let dir = std::env::temp_dir().join(format!("h2s-drawn-map-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("objects.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture_with_object_collision()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(dir.join("data"));
+        app.session.build_scenes = false;
+        app.inline(|app| app.dispatch(crate::app::Action::OpenSource(path)));
+        let bare = app.drawn_map().unwrap();
+        assert!(bare.opened.is_none() && bare.saved_shapes.is_none());
+
+        let at = Some((app.session.world_rev(), app.modeling.session.rev()));
+        app.object_pictures.shapes = Shapes { at, changes: None, refused: Some("it has too many faces".into()) };
+        assert_eq!(app.drawn_map().unwrap().saved_shapes.as_deref(), Some("it has too many faces"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A region the look hides is hidden by name, not left to draw its first
@@ -534,12 +669,13 @@ mod tests {
             flat: false,
             background: BACKGROUND,
             floor: Floor::Under,
+            backdrop: None,
         };
         let why = App::new().object_still(None, &[Stood::alone(TagId(0xe000_0001))], &shot).unwrap_err();
         assert!(why.contains("the game's own tables did not read"), "{why}");
         let said = told(Some(&Err(why.clone())));
         let none = json!(null);
-        let want = [("light", none.clone()), ("plain", json!(why)), ("left_out", json!([])), ("seconds", none.clone()), ("swing", none)];
+        let want = [("light", none.clone()), ("plain", json!(why)), ("left_out", json!([])), ("seconds", none.clone()), ("swing", none.clone()), ("brightness", none.clone()), ("brightness_used", none)];
         assert_eq!(said, want);
         assert_eq!(told(None)[1].1, json!(null), "no picture is not a plain one");
     }

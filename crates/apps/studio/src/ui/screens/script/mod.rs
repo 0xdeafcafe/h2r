@@ -7,6 +7,8 @@
 #[cfg(feature = "native")]
 mod ask;
 mod builtins;
+mod calls;
+mod running;
 mod foot;
 mod list;
 mod new;
@@ -26,6 +28,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
@@ -47,14 +50,12 @@ const OPENS_IN: &str = if cfg!(feature = "native") {
     "Every script as a file for an editor of your own, and back"
 };
 #[cfg(not(feature = "native"))]
-const NO_CHAT: &str = "Not in the browser: the Chat is a program on the computer";
+const NO_ASSISTANT: &str = "Not in the browser: the assistant is a program on the computer";
 const SAVES: &str = if cfg!(feature = "native") {
     "Compiles it into the level as one step to undo. Saving the level writes it to its file"
 } else {
     "Compiles it into the level as one step to undo. File > Save into the package keeps the level with it"
 };
-/// The room under a page that did not read, for why.
-const WHY_H: f32 = 72.0;
 
 /// Something wrong with the text shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,6 +177,8 @@ pub(super) struct Scripts {
     list: list::List,
     text: text::Text,
     about: side::About,
+    calls: calls::Calls,
+    running: running::Running,
     builtins: builtins::Builtins,
     game: foot::Game,
     recordings: recordings::Recordings,
@@ -235,16 +238,20 @@ impl Scripts {
                 true
             }
             Err(why) => {
-                let [x, y] = ui.cursor_screen_pos();
                 let hint = why.split_inclusive(". ").next().unwrap_or(&why).trim_end();
-                let h = (room[1] - WHY_H).max(1.0);
+                let mut dock = Dock::new(ui, Area::here(ui, room));
+                let details = (hint.len() < why.trim_end().len()).then(|| {
+                    use crate::ui::kit::layout::{Edge, Len};
+                    dock.cut(Edge::Bottom, Len::Is(3.0 * size::BAND))
+                });
                 let act = ("Look again", "Reads the level's scripts again");
-                if feedback::empty(ui, "scripts-unread", Icon::Warning, "The level's scripts could not be read", hint, Some(act), [room[0], h]) {
+                if dock.fill(|area| feedback::empty(ui, "scripts-unread", Icon::Warning, "The level's scripts could not be read", hint, Some(act), area.size())).unwrap_or(false) {
                     cx.actions.push(Action::Script(ScriptAction::Reread));
                 }
-                if hint.len() < why.trim_end().len() {
-                    ui.set_cursor_screen_pos([x + space::EDGE, y + h]);
-                    feedback::explain(ui, Level::Info, why[hint.len()..].trim_start(), room[0] - 2.0 * space::EDGE);
+                if let Some(details) = details {
+                    details.pad(Pad::sides(space::EDGE, 0.0)).scroll(ui, "##script-read-detail", |col| {
+                        col.put(|w| feedback::explain(ui, Level::Info, why[hint.len()..].trim_start(), w));
+                    });
                 }
                 true
             }
@@ -265,7 +272,7 @@ impl Scripts {
         let ui = cx.ui;
         let any = has_any(cx.app);
         let unread = any.is_err().then_some("The level's scripts could not be read");
-        if Tool::new("script-new", Icon::New, "New", "Starts a script, or a value scripts share").off(unread).show(ui) {
+        if Tool::new("script-new", Icon::Add, "Add script", "Starts a script, or a value scripts share").off(unread).show(ui) {
             self.new.open();
         }
         bar::gap(ui);
@@ -291,14 +298,14 @@ impl Scripts {
         let pressed = Tool::new("script-insert", Icon::Insert, "Insert", "Finds a function, a script or a name and puts it in at the cursor").more().off(none).show(ui);
         self.text.insert(ui, cx.app, pressed);
         bar::next(ui);
-        let ask = Tool::new("script-ai", Icon::Chat, "Ask AI", "Asks the Chat to change it. It runs on your Rush account").more();
+        let ask = Tool::new("script-ai", Icon::Chat, "Ask AI", "Asks the assistant to change it, on your own Claude or Codex account").more();
         #[cfg(feature = "native")]
         {
             let pressed = ask.off(none).show(ui);
             self.ask.show(ui, cx.app, cx.actions, pressed);
         }
         #[cfg(not(feature = "native"))]
-        ask.off(Some(NO_CHAT)).show(ui);
+        ask.off(Some(NO_ASSISTANT)).show(ui);
         bar::gap(ui);
         if Tool::new("script-open-in", Icon::Open, "Open in", OPENS_IN).more().off(unread).show(ui) {
             menu::open_below(ui, OPEN_IN, false);
@@ -320,7 +327,7 @@ impl Scripts {
         bar::next(ui);
         let off = cx.app.can_apply_script_to_test().err();
         let off = if cfg!(feature = "native") { none.or(off) } else { off };
-        let pressed = Tool::new("script-test", Icon::Play, "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off).show(ui);
+        let pressed = Tool::new("script-test", Icon::Play, "Put in test", "Saves it to the level and loads the level again in the running test").off(off).show(ui);
         #[cfg(feature = "native")]
         if pressed {
             send(cx.app, cx.actions, Send::Test);
@@ -331,7 +338,7 @@ impl Scripts {
 }
 
 fn save(off: Option<&str>) -> Button<'_> {
-    Button::new("script-save", "Save to the level", SAVES)
+    Button::new("script-save", "Compile into level", SAVES)
         .tone(Tone::Primary)
         .beside_field()
         .off(off)
@@ -353,13 +360,17 @@ impl Screen for Scripts {
         }
         let (ui, room, fonts) = (cx.ui, cx.room, cx.studio.fonts());
         interact::panel(ui, interact::Panel::Scripts);
+        interact::offer_keys(ui, crate::app::shortcuts::Context::LevelScripts, |_, run| matches!(run, crate::app::shortcuts::Run::Panel));
         if let Ok(l) = cx.app.scripts_loaded() {
             self.keep(cx.app, l);
         }
         let app = &*cx.app;
         let said = shown(app, |l, e, d| {
-            let band = text::conflict_band(ui, room[0], e, d);
-            self.text.draw(ui, app, &fonts, (l, e), d, (room[1] - band).max(1.0))
+            let mut dock = Dock::new(ui, Area::here(ui, room));
+            if d.conflict {
+                dock.top(size::PANE_TOOLS, |area| text::conflict_band(ui, area, e, d));
+            }
+            dock.fill(|area| self.text.draw(ui, app, &fonts, (l, e), d, area.height())).unwrap_or_default()
         });
         let Some(said) = said else {
             feedback::empty(ui, "scripts-unpicked", Icon::Script, "No script is shown", "Pick one in the list", None, room);
@@ -390,16 +401,18 @@ impl Screen for Scripts {
         let mut all = Vec::new();
         if any == Ok(true) {
             all.push(Pane::new("scripts", "Scripts", Icon::Script, Place::Left));
+            all.push(Pane::new("running", "In the game", Icon::Play, Place::Right));
             all.push(Pane::new("about", "Properties", Icon::Info, Place::Right));
         }
         if any.is_ok() {
             all.push(Pane::new("builtins", "Functions", Icon::Reference, Place::Right));
         }
         if any == Ok(true) {
+            all.push(Pane::new("calls", "Calls", Icon::Link, Place::Foot).size(size::SCREEN_STRIP[1]));
             all.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot));
         }
         if any.is_ok() {
-            all.push(Pane::new("game", "In the game", Icon::Console, Place::Foot));
+            all.push(Pane::new("game", "Expression", Icon::Console, Place::Foot));
         }
         if app.recordings_loaded().is_ok_and(|rows| !rows.is_empty()) {
             all.push(Pane::new("recordings", "Recordings", Icon::Record, Place::Foot));
@@ -414,8 +427,8 @@ impl Screen for Scripts {
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
             Place::Left => Some("scripts"),
-            Place::Right => Some("about"),
-            Place::Foot => Some("problems"),
+            Place::Right => Some("running"),
+            Place::Foot => Some("calls"),
             _ => None,
         }
     }
@@ -436,6 +449,8 @@ impl Screen for Scripts {
         cx.app.sync_scripts();
         match id {
             "scripts" => self.list.draw(cx),
+            "running" => self.running.draw(cx),
+            "calls" => self.calls.draw(cx),
             "about" => self.about.draw(cx),
             "builtins" => self.builtins.draw(cx),
             "problems" => foot::problems(cx, &self.wrong),

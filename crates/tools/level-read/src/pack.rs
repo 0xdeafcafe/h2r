@@ -20,7 +20,7 @@ use content_hash::Sha256;
 use editor_core::MapSource;
 use structure_pack::pack::{Drawn, FOLDER, INDEX, Row, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
-use structure_pack::{Index, Level, Packed, Placements, Proposal, Recipes, Words, placed, take};
+use structure_pack::{Index, Level, Packed, Placements, Proposal, Recipes, Taken, Words, placed};
 
 use crate::looks::{Looks, Rgb, TEXTURES, keep};
 use crate::{side_by_side, structures};
@@ -75,15 +75,14 @@ pub fn cut(
         if here.is_empty() {
             continue;
         }
-        let library = Library::read(
+        let library = Library::read_pieces(
             &Style::of_level(&row.name),
             std::slice::from_ref(&level.structure),
             &building_kit::Settings::default(),
         )?;
         let cut = side_by_side(AT_ONCE, here.len(), |i| {
-            let recipe = here[i].1;
-            let taken = take(level, recipe, &words);
-            let mut p = Proposal::new(recipe.clone(), taken);
+            // Closing it takes it out of the level as well.
+            let mut p = Proposal::new(here[i].1.clone(), Taken::default());
             p.close(level, &words, &library);
             p
         });

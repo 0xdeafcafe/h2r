@@ -63,7 +63,7 @@ impl<'a> Gradient<'a> {
     /// Draws it in the colours `look` gives at each place, for a value that
     /// goes on past its ends in a way of its own, as a day does.
     pub(crate) fn show_as<V: Value>(&self, ui: &Ui, value: &mut Keyed<V>, look: impl Fn(&Keyed<V>, f64) -> V) -> Hit {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let mut next = stops::out_of(value);
         let past = Past::of(&next, &self.along, |at| raw(&look(value, at)));
         let changed = self.draw(ui, V::PARTS > 3, &mut next, past);
@@ -80,7 +80,7 @@ impl<'a> Gradient<'a> {
             n => format!("{n} stops from {} to {}. Press it to change them", self.along.say(self.along.ends[0]), self.along.say(self.along.ends[1])),
         };
         let tip = if self.tip.note.is_empty() { self.tip.note(&says) } else { self.tip };
-        let on = touch(ui, &format!("##{}", self.id), [self.width.max(1.0), size::FIELD], &tip.key(Bound::Own("Cmd+C, Cmd+V")));
+        let on = touch(ui, &format!("##{}", self.id), [self.width.max(1.0), size::field()], &tip.key(Bound::Own("Cmd+C, Cmd+V")));
         let laid = Laid { along: self.along, kept: self.kept, most: self.most, sheer, fixed: self.fixed };
         let of = Of { id: on.id, name: self.tip.name, kept: self.kept, most: self.most, sheer, off: self.off };
 
@@ -101,12 +101,21 @@ impl<'a> Gradient<'a> {
         let next = picker::passes(ui, on.id);
         let mut changed = picker::follow_stops(ui, &of, laid, k, past.clone());
         let list = format!("##{}-picker", self.id);
-        let live = self.off.is_none() && theme::posed().is_none();
-        if live && (on.clicked || next) {
+        let live = self.off.is_none() && crate::ui::kit::touch::posed().is_none();
+        let posed = crate::paint_probe::pose::colour(self.id, self.tip.name)
+            .filter(|_| !picker::is_on(of.id));
+        if live && (on.clicked || next || posed.is_some()) {
             // The stop under the pointer is the one in hand.
             let x = if on.clicked && !on.focused { ui.io().mouse_pos()[0] } else { on.min[0] };
             let near = self.along.at(f64::from((x - on.min[0]) / (on.max[0] - on.min[0]).max(1.0)));
-            picker::open_stops(ui, &list, &of, &on, Strip::new(laid, k, past, stops::nearest(k, near)));
+            let stop = match posed {
+                Some((pinned, stop, at)) => {
+                    picker::place_capture(pinned, at);
+                    stop.unwrap_or_else(|| stops::nearest(k, near))
+                }
+                None => stops::nearest(k, near),
+            };
+            picker::open_stops(ui, &list, &of, &on, Strip::new(laid, k, past, stop));
         }
         changed |= picker::popup_stops(ui, &list, &of, &on, k);
         if !live {
@@ -154,7 +163,7 @@ pub(super) fn paint(dl: &Paint, a: [f32; 2], b: [f32; 2], along: &Along<'_>, kep
     let ink = |place: f64| {
         let c = kept.read(at(place));
         let [r, g, bl, _] = c.ink();
-        theme::ink([r, g, bl, c.alpha])
+        theme::value_ink([r, g, bl, c.alpha])
     };
     let mut cuts: Vec<f32> = vec![0.0, 1.0];
     cuts.extend((0..stops::count(k)).filter_map(|n| stops::place(k, n)).map(|p| along.share(p)));

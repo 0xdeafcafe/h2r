@@ -7,6 +7,22 @@ case "$1" in ios|iphone|ipad|tvos) . ship/platform/apple/setup.sh ;; esac
 target=$1
 action=$2
 shift 2
+if [ "$target" = quest ] && [ "$(uname -s)" != Darwin ]; then
+  # Elsewhere than on a Mac the Quest's recipes are `cargo xtask device`,
+  # which needs no Homebrew (docs/apps/device-play/device-play.md).
+  headset=quest
+  rest=()
+  for arg in "$@"; do
+    case "$arg" in device=*) headset=${arg#device=} ;; *) rest+=("$arg") ;; esac
+  done
+  case "$action" in
+    setup) exec cargo xtask device setup quest tools ;;
+    build) exec cargo xtask device build quest "${rest[@]}" ;;
+    install|run) exec cargo xtask device play "$headset" "${rest[@]}" stay=0 ;;
+    debug) exec cargo xtask device play "$headset" "${rest[@]}" ;;
+    *) h2_die "quest $action needs a Mac" ;;
+  esac
+fi
 device=
 selector=device
 ip=${H2_XBOX:-}

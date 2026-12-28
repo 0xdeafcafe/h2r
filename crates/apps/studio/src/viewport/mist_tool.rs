@@ -29,7 +29,6 @@ use crate::app::pools::words;
 use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::snap;
 use crate::theme::{ACCENT, faded};
-use crate::ui::controls;
 
 const OTHERS: [f32; 4] = [0.80, 0.86, 0.90, 0.55];
 const KEEPS_OUT: [f32; 4] = [0.95, 0.55, 0.45, 0.8];
@@ -472,11 +471,11 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
         let at = [at[0] + 14.0, at[1] - h - 10.0];
         list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], BEHIND).filled(true).rounding(3.0).build();
         list.add_text(at, WORDS, words);
-        controls::record_overlay(words, at, [w, h]);
+        crate::ui::kit::overlay::record_overlay(words, at, [w, h]);
     };
     let square = |[x, y]: [f32; 2], half: f32, name: &str| {
         list.add_rect([x - half, y - half], [x + half, y + half], ACCENT).filled(true).build();
-        controls::record_overlay_block(name, [x - half, y - half], [2.0 * half; 2]);
+        crate::ui::kit::overlay::record_overlay_block(name, [x - half, y - half], [2.0 * half; 2]);
     };
     for place in mists.mists().iter().filter(|p| !p.hidden && tool.picked.as_ref() != Some(&p.id)) {
         let colour = if place.keeps_out { KEEPS_OUT } else { OTHERS };
@@ -522,7 +521,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             }
             if let Some([x, y]) = at.knob {
                 list.add_circle([x, y], 5.0, ACCENT).filled(true).build();
-                controls::record_overlay_block("mist turn", [x - 5.0, y - 5.0], [10.0; 2]);
+                crate::ui::kit::overlay::record_overlay_block("mist turn", [x - 5.0, y - 5.0], [10.0; 2]);
             }
             let held = match &tool.hold {
                 Some(Hold { grip: Grip::Height { floor, .. }, .. }) => Some(*floor),
@@ -534,7 +533,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
                 let Some([x, y]) = tip else { continue };
                 list.add_line([x, y - way * long], [x, y - way * 6.0], RISES).thickness(2.0).build();
                 list.add_triangle([x, y + way * 6.0], [x + 6.0, y - way * 6.0], [x - 6.0, y - way * 6.0], RISES).filled(true).build();
-                controls::record_overlay_block(id, [x - 7.0, y - 7.0], [14.0; 2]);
+                crate::ui::kit::overlay::record_overlay_block(id, [x - 7.0, y - 7.0], [14.0; 2]);
                 // The ceiling says what it is all the time, and the floor
                 // while it is held.
                 if held == Some(name == "Floor") || held.is_none() && name == "Ceiling" {

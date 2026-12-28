@@ -165,7 +165,7 @@ The run allows two checkpoint retries. The encounter descriptions stay
 in the route data. This driving run has no combat.
 
 `director.expedition {action?}` calls `director/expedition` through
-`api/director.rs`. Only the owner can start and stop. Chat can inspect
+`api/director.rs`. Only the owner can start and stop. The assistant can inspect
 the route and its progress. The Director's own socket excludes this method.
 
 | Action | Result |
@@ -222,7 +222,7 @@ rush session start --cwd <data>/studio/director/session --agent <claude|codex>
 | Part | Value | Note |
 |---|---|---|
 | `--cwd` | an empty folder Studio makes | Not the checkout: no project instructions, skills or memory load, so the agent's own preamble stays small |
-| `--name`, `--meta` | `Director`; `studio=director`, `studioRun=<run id>` | The Chat's history lists `--meta studio=chat` only, so a director session never shows there |
+| `--name`, `--meta` | `Director`; `studio=director`, `studioRun=<run id>` | Tells its session from the owner's others |
 | `--model`, `--effort` | Codex `gpt-6-luna`, `low`; Claude `haiku`, `low` | `director.start` may name others |
 | `--permission-mode` | Codex `full-access`; Claude unset | Rush surfaces no permission request for Codex in any mode, and `read-only` blocks the socket. Nothing is asked of Studio, so no approver exists; the fences below hold instead |
 
@@ -279,7 +279,7 @@ reports and the account check without calling the game from the draw.
 | Part | Shows |
 |---|---|
 | Header | State (Idle, Watching, Running, Stopping), source (Watch, Policy, Director, Scripted), plan, run clock (`m:ss`); the game paired or not |
-| Account row | By `account.state`: `checking`; `no_rush` with why, **Install Rush** and `brew install 0xdeafcafe/tap/rush`; `old_rush` with the version found and `brew upgrade rush`; `signed_out` with a **Sign in** button (opens the Chat, where Rush's sign-in is); `ready` with the agents signed in, and in a run the agent, model and short session id |
+| Account row | By `account.state`: `checking`; `no_rush` with why, **Install Rush** and `brew install 0xdeafcafe/tap/rush`; `old_rush` with the version found and `brew upgrade rush`; `signed_out` with a **Sign in** button (opens the assistant's connections, where the sign-ins are); `ready` with the agents signed in, and in a run the agent, model and short session id |
 | Buttons | **Watch**, **Policy**, **Director**, **Stop**; a Codex or Claude menu over them when both are signed in. A start is off with its reason while a run is on or no game is paired; Director is also off unless the account is `ready` |
 | Pace | Now against the plan's target over the last 120 s: the accent line is now, the dim line is the target |
 | Players and zones | The first player's zone, distance, vehicle, shield and hp; one row a zone with distance in world units, seconds to reach, actors and whether it was looked at or visited. A heading sorts |
@@ -598,4 +598,4 @@ h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
 
 ## Related
 
-[Console](studio-console.md), [Chat](studio-chat.md), [agent API](agent-api/agent-api.md).
+[Console](studio-console.md), [assistant](assistant.md), [agent API](agent-api/agent-api.md).

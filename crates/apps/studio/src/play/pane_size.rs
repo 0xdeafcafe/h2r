@@ -67,7 +67,7 @@ impl Fit {
         if self.unpadded {
             return None;
         }
-        cfg!(target_os = "macos").then_some(margin::MIN)
+        super::picture::wants_surface().then_some(margin::MIN)
     }
 
     pub(super) fn launch_size(&self, size: [u32; 2]) -> [u32; 2] {

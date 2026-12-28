@@ -11,10 +11,10 @@ use sky_edit::{Backdrop, Cut, Kind, Layer, Op, Piece, Sky};
 use tags::defs::{Defs, Record, StructDef, Target, Val, default_record, encode};
 use tags::repo::{Body, LooseTag, Node, Origin, RawRes, Region, TagKey, TagSource, Tree, Value, sha256};
 
-use crate::build::{Drawn, Shader, dome, model, needs, prepare, runs, sections};
+use crate::build::{CLOUDS, Drawn, Shader, dome, model, needs, prepare, runs, sections};
 use crate::edit::{at_home, own, seen_at, split};
 use crate::record::key;
-use crate::{Cutter, Error, Look, Mesh, Model, Picture, Point, Prepared, Result, Shape, Sources, library, open};
+use crate::{Cutter, Error, Look, Mesh, Model, Paint, Picture, Point, Prepared, Result, Shape, Sources, library, open};
 
 tag_defs_data::install_for_tests!();
 
@@ -295,6 +295,21 @@ fn ready(sky: &Sky, disc: &mut Disc, cutter: &mut Cutter) -> Prepared {
     prepare(sky, 12.0, None, FOLDER, cutter, disc).unwrap()
 }
 
+/// The tags the shader of a part made here names, in `set`.
+fn made_on(set: &TagSet, called: &str) -> Vec<TagKey> {
+    World::of(set).tags[&key(b"shad", &format!(r"{FOLDER}\shaders\{called}"))].references()
+}
+
+/// A map with these templates of the game and the bitmaps they take.
+fn with_templates(stems: &[&str]) -> TagSet {
+    let mut set = blank();
+    let fixed = needs().into_iter().filter(|key| key.group == FourCC(*b"bitm"));
+    for key in stems.iter().map(|path| key(b"stem", path)).chain(fixed) {
+        set.add_tag(key.group, &key.path, TagPayload::Empty).unwrap();
+    }
+    set
+}
+
 fn drawn_in(set: &TagSet) -> (World, Model) {
     let mut world = World::of(set);
     let model = Model::read(&mut world, &format!(r"{FOLDER}\sky")).unwrap();
@@ -422,7 +437,7 @@ fn paint_is_a_ball_behind_every_piece() {
     let (mut disc, mut cutter) = (harbour(), Cutter::default());
     let sky = opened(&mut disc, &mut cutter);
     let paint = Picture::plain([10, 20, 30, 255]);
-    let prepared = prepare(&sky, 12.0, Some(paint), FOLDER, &mut cutter, &mut disc).unwrap();
+    let prepared = prepare(&sky, 12.0, Some(paint.into()), FOLDER, &mut cutter, &mut disc).unwrap();
     assert_eq!(prepared.clear, None, "nothing shows behind it");
     let mut set = blank();
     for key in needs() {
@@ -435,6 +450,36 @@ fn paint_is_a_ball_behind_every_piece() {
     assert!(built.parts[0].shape.nearest().unwrap() > furthest);
 }
 
+/// On the surfaces' template a sky is darkened by the whole of a level's fog,
+/// over black: with a fog of 0.8 it is a fifth as bright as it was painted.
+#[test]
+fn what_is_painted_is_on_the_skies_template_which_takes_no_fog() {
+    const SURFACES: &str = r"shaders\shader_templates\transparent\one_alpha_env";
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let sky = Sky { layers: Vec::new(), ..Sky::default() };
+    let paint = Some(Picture::plain([100, 150, 200, 255]).into());
+    let mut prepared = prepare(&sky, 12.0, paint, FOLDER, &mut cutter, &mut disc).unwrap();
+    let on = |set: &TagSet, stem: &str| made_on(set, r"painted\dome").contains(&key(b"stem", stem));
+
+    // Every map has the surfaces', and most have both.
+    let mut both = with_templates(&[SURFACES, STEM]);
+    assert!(!prepared.lacks_template(&both));
+    prepared.install(&mut both, 0.0).unwrap();
+    assert!(on(&both, STEM) && !on(&both, SURFACES));
+
+    // One without the skies' draws it dimmed rather than not at all, and has
+    // it whole once the template is brought.
+    let mut without = with_templates(&[SURFACES]);
+    assert!(prepared.lacks_template(&without));
+    prepared.install(&mut without, 0.0).unwrap();
+    assert!(on(&without, SURFACES));
+    let mut brought = with_templates(&[SURFACES]);
+    prepared.bring_template(&mut disc.harbour).unwrap();
+    assert!(!prepared.lacks_template(&brought));
+    prepared.install(&mut brought, 0.0).unwrap();
+    assert!(on(&brought, STEM) && !on(&brought, SURFACES));
+}
+
 #[test]
 fn the_painted_ball_has_the_panorama_the_way_it_was_painted() {
     let paint = sky_edit::Panorama::new(128, 64, vec![[0.0; 3]; 128 * 64]).unwrap();
@@ -444,7 +489,40 @@ fn the_painted_ball_has_the_panorama_the_way_it_was_painted() {
         let (_, uv) = ball.triangles.iter().find_map(|&t| crate::shape::hit(ball.corners(t), way)).unwrap();
         let want = [(column as f32 + 0.5) / 128.0, (row as f32 + 0.5) / 64.0];
         assert!((0..2).all(|i| (uv[i] - want[i]).abs() < 0.004), "{uv:?} and not {want:?}");
+        // The clouds are laid over the top half of it.
+        let half = crate::build::overhead(1.0);
+        let over = half.triangles.iter().find_map(|&t| crate::shape::hit(half.corners(t), way)).map(|(_, uv)| uv);
+        assert_eq!(over.is_some(), row < 32, "the horizon is its edge");
+        assert!(over.is_none_or(|uv| (uv[0] - want[0]).abs() < 0.004 && (uv[1] - 2.0 * want[1]).abs() < 0.008), "{over:?}");
     }
+}
+
+/// The clouds of a sky are a part of their own over its paint and behind every
+/// piece, which a game that gives them depth can leave out.
+#[test]
+fn painted_clouds_are_a_part_of_their_own() {
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let sky = opened(&mut disc, &mut cutter);
+    let over = Picture { width: 128, height: 32, rgba: [240, 240, 240, 90].repeat(128 * 32) };
+    let paint = Paint { sky: Picture::plain([10, 20, 30, 255]), clouds: Some(over) };
+    let prepared = prepare(&sky, 12.0, Some(paint), FOLDER, &mut cutter, &mut disc).unwrap();
+    let shader = format!(r"{FOLDER}\shaders\{CLOUDS}");
+    assert_eq!(prepared.clouds, [shader.clone()]);
+    let mut set = blank();
+    for key in needs() {
+        set.add_tag(key.group, &key.path, TagPayload::Empty).unwrap();
+    }
+    prepared.install(&mut set, 4_000.0).unwrap();
+    let (mut world, built) = drawn_in(&set);
+    let order: Vec<&str> = built.parts.iter().filter_map(|p| p.shader.path.rsplit('\\').next()).collect();
+    assert_eq!(order, ["dome", "clouds", "moon", "hills"]);
+    assert_eq!(built.parts[1].shader.path, shader);
+    let points = &built.parts[1].shape.points;
+    assert!(points.iter().all(|p| p.at[2] > -1.0) && points.iter().any(|p| p.at[2] > 1_000.0), "over the horizon");
+    let bitmap = key(b"bitm", &format!(r"{FOLDER}\bitmaps\{CLOUDS}"));
+    let [.., hides] = Picture::read(&mut world, &bitmap).unwrap().sample([0.5, 0.5]);
+    assert!((hides - 90.0 / 255.0).abs() < 0.02, "{hides}");
+    assert!(ready(&sky, &mut disc, &mut cutter).clouds.is_empty(), "and one with none has no such part");
 }
 
 #[test]
@@ -708,7 +786,7 @@ fn a_sky_is_taken_whole_or_in_part_in_place_of_a_levels_own() {
     assert_eq!(hills.layers, opened.sky.layers[1..]);
     assert!(hills.light.keeps_level && hills.fog.is_empty());
 
-    let now = sky_edit::presets::named("harvest moon").unwrap();
+    let now = sky_edit::presets::named("golden evening").unwrap();
     let over = in_place(&opened, &some, Some(&now)).unwrap();
     assert_eq!((&over.day, &over.sun, &over.light, &over.fog), (&now.day, &now.sun, &now.light, &now.fog));
     assert!(over.layers == opened.sky.layers[1..] && over.backdrop == opened.sky.backdrop);
@@ -720,7 +798,7 @@ fn a_sky_is_taken_over_the_one_there_is_and_each_piece_is_seen_where_it_was() {
     use crate::take::{Bring, on_top};
     let (mut disc, mut cutter) = (foggy_harbour(), Cutter::default());
     let opened = open::open(&mut cutter, &mut disc, "harbour", SKY).unwrap();
-    let mut now = sky_edit::presets::named("harvest moon").unwrap();
+    let mut now = sky_edit::presets::named("golden evening").unwrap();
     now.turn = 50.0;
     now.day = sky_edit::Day { clock: sky_edit::Clock::Still { hour: 21.0 }, ..now.day };
     let (ops, notes) = on_top(&opened, &Bring::ALL, &now).unwrap();

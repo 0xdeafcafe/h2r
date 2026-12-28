@@ -14,6 +14,7 @@ use scenario_edit::{BlockKind, Command, Value as FieldValue};
 use serde_json::{Value, json};
 
 use super::testing::Temp;
+pub(super) use super::testing::editor;
 use super::testing::fake::{Game, PLAYER_AT, SCNR, UNIT, VEHICLE, until};
 use super::*;
 use crate::app::{Action, App};
@@ -70,15 +71,6 @@ fn a_map_studio_writes_is_rescanned_by_the_paired_game() {
         custom_maps_line(&json!({"categories": [{"category": "mods", "maps": [{"name": "Snow"}]}]})),
         "the game's map list: no Custom Maps"
     );
-}
-
-/// The editor with the invented map open as `example`.
-pub(super) fn editor(t: &Temp) -> App {
-    let mut app = App::new();
-    app.set_data_root(t.0.join("data"));
-    app.dispatch(Action::OpenSource(t.map("example")));
-    assert_eq!(app.loaded_map(), Some("example"));
-    app
 }
 
 pub(super) fn paired(tag: &str, map: &str, kind: SessionKind) -> (Temp, Game, App, Play) {

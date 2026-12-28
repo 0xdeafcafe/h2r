@@ -72,6 +72,8 @@ fn a_folder_lists_and_reads() {
     assert_eq!(r["glyphs"][0]["char"], "A");
     assert_eq!(r["glyphs"][0]["width"], 3);
     assert_eq!(r["glyphs"][1]["y_offset"], 2);
+    call(&mut api, &mut app, m::FONT_READ, json!({"units":"B","show":"glyph","text":"ABBA","scale":3}));
+    assert_eq!(app.font_edit.show_glyph, Some((66, Some("ABBA".into()), 3)));
     // The text as the game draws it, and one glyph.
     let png = call(&mut api, &mut app, m::FONT_READ, json!({"text": "AB", "out": t.s("out/ab.png")}));
     assert_eq!(png["png"]["height"], 11);

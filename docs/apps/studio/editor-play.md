@@ -19,6 +19,7 @@ h2 studio launch --no-disc
 h2 studio extract MAP --kind sound   # tags as files, no window (extract.md)
 cargo h2 studio
 cargo h2-all --release
+cargo build --locked --release -p texture-upscale-run
 ```
 
 Use `h2 studio launch` to pass any editor flags, including a leading
@@ -29,13 +30,13 @@ without an explicit disc skips game preparation. The standalone
 | Started as | Editor it runs |
 |---|---|
 | installed `h2 studio` | the `h2studio` beside `h2` (or beside the file `h2` links to) |
-| `cargo h2 studio` | `cargo build -p cli -p studio --bin h2studio` in h2's profile, then the `h2studio` it puts beside h2 (`tools::studio::editor_build`) |
-| `cargo h2-all --release` | builds both, nothing runs; copy `h2` and `h2studio` into one directory to install them |
+| `cargo h2 studio` | builds `h2studio` and `level-view` in h2's profile, then builds `texture-upscale-run` separately and launches Studio (`tools::studio::editor_build`) |
+| `cargo h2-all --release` | builds release versions of `h2`, `h2studio` and `level-view`; build `texture-upscale-run` separately and install all four in one directory |
 
-Cargo unifies features over the packages one invocation selects, so `cli`
-and `studio` built apart give their shared crates different feature sets
-and compile them twice. Selecting both packages gives one set: the
-checkout launcher and the `h2-all` alias (`.cargo/config.toml`) do that.
+Cargo unifies features over the packages one invocation selects. The
+checkout launcher and the `h2-all` alias (`.cargo/config.toml`) select the
+same shared feature set as `cli` alone. The local texture model runner
+builds with its own feature set.
 
 ## Play and pair
 
@@ -58,10 +59,11 @@ a foreign game. F5 leaves the Edit switch as set. A game someone else started as
 maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
-Opening a map starts its game at rest, unless **Start the game** says
-otherwise. The World shows the editor camera through the renderer's own
-process, then through that game ([level-view.md](level-view.md)). Play
-mounts the simulation in place ([game-view.md](game-view.md#the-game-at-rest)).
+Opening a map starts the renderer's own process, which draws the World.
+The game starts at rest when something needs it, unless **Start the game**
+says otherwise, and the World shows the editor camera through it from then
+on ([level-view.md](level-view.md#what-needs-the-game)). Play mounts the
+simulation in place ([game-view.md](game-view.md#the-game-at-rest)).
 
 The link gives a due status poll a turn between queued calls. Even when
 the poll is slow, a queued command gets a turn before the next poll.
@@ -164,7 +166,7 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2studio-play
 ```
 
 - `h2` is the path in Game > Advanced, else `$H2_BIN`, else the `h2` beside the
-  editor's executable (a checkout's `target/<profile>/h2`), first beside the
+  editor's executable (`h2.exe` beside `h2studio.exe` on Windows), first beside the
   file a symlinked editor points to (`~/.cargo/bin/h2studio` into
   `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy
@@ -242,7 +244,8 @@ holds one, [game-view.md](game-view.md), "The one session"). A batch
 playtest worker is never listed. The game is taken to hold the map as the editor shows it at that moment.
 
 `Play::link_view` supplies the session state in the global bar’s menu and the Game panel, and
-the `link` in `game.status`.
+the `link` in `game.status`. The status bar has shorter words for it
+([shell.md](design/shell.md#status-bar)).
 
 | Session state | Meaning |
 |---|---|
@@ -254,6 +257,7 @@ the `link` in `game.status`.
 | Reconnecting… | The editor retries the discovered or explicitly named socket for up to 30 seconds. Click for **Cancel**. A matching epoch and checksum preserve acknowledged edits. An interrupted write requires a fresh journal check. |
 | `Viewing <map> · <phase>` | The editor reads the running game in View mode. |
 | `Editing <map> live` | The Edit switch is on and tag and placement edits can reach the game. The viewport frame and the inspector’s Live label indicate the edit state. |
+| Starting the game | The Edit switch is on and the link has not finished asking the game what it takes (`in_short::passes`). |
 | Edits stay here | The Edit switch is on and the game is blocking writes. Hover for the reason. The viewport frame is amber. |
 | `Game on <map>` | The game is on another map. Click for `Open <map>`. |
 | Game lost | Hover for the reason or click for **Connect again**. |
@@ -281,7 +285,9 @@ status, and a second connection for the binary live mirror.
   plate show the largest issue count. Clicking the bar's count opens
   **Pending**. On a conflicted field, choose **Take the game's value**
   to put the game's value in the document or **Overwrite** to send the
-  document's value. The field badge shows when the game reads it.
+  document's value. In a narrow column the first link reads **Use game**.
+  Rest the pointer on **Changed in game** or **Refused** for the game's reason.
+  The field badge shows when the game reads it.
   Moving or turning a placement also moves its linked live object. Deleting
   a placement deletes that object. **Respawn now** applies creation-time
   edits using the loaded placement. Pending shows when a changed block or
@@ -338,13 +344,14 @@ pause. See `play/step.rs` and [Stepping a game at rest](../../extensions/agent/a
 
 [Play setup](playtest.md#play-setup) selects the sandbox and, on multiplayer
 maps, the starting loadout for this level. **Map native** is the default.
-Applying changes ends this level's editor game. Live World prepares the
-new game in the background. Another person's game stays connected and
+Applying changes ends this level's editor game. The next one starts with
+them. Another person's game stays connected and
 cannot take these choices.
 
 | Selection | Map and edits |
 |---|---|
-| Map native or the map’s own sandbox | Studio opens the matching native store file directly when eligible. A play copy includes document edits. |
+| Map native | The normal editable launch includes document edits. |
+| Explicit map's own sandbox | A clean original with a store image uses the fitted HUD. A modified map keeps its play copy. |
 | Another game’s sandbox on a clean original level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
 | Another sandbox with changes the store cannot see | Studio explains which changes would be missing. Use Map native to keep editing. |
 | No matching store or level | Studio reports the missing import. Map native needs no sandbox conversion. |
@@ -392,6 +399,14 @@ off` and **Turn on** stand beside Play (`App::saved_sound_is_silent`).
 `game.play` and `game.start` do the same, and take `package: false` for a
 start without it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+## As the original Xbox has it
+
+**Preview as** in the World's bar and the box beside Play pick between
+this game and the original Xbox. In a narrow bar, **Preview as** is under
+**View**. The second choice plays the file File > Export writes for the
+console, with everything that is ours off
+([xbox-export.md](xbox-export.md#play-it-as-the-original-has-it)).
+
 ## Get in or take over
 
 In Studio's own game, while the level plays, the player can drive any vehicle
@@ -421,6 +436,9 @@ and be any character that is alive in it (`play/possession.rs`).
   take over** takes what is picked in the World, else what the player looks
   at. A squad's **Take over** takes the first of it that is alive; under
   **In the game** it takes that one.
+- **With no game yet.** **Get in** in the level's list starts the game, puts
+  you beside the vehicle and then at its wheel. It waits 20 seconds for the
+  vehicle to be there.
 - **The keys come with it.** Taking one from the window or a controller puts
   the player's view in the World and gives the game the keyboard, the mouse
   and the controller. The camera is what it was once they are let go. A take
@@ -483,12 +501,15 @@ with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); i
 
 ## Start mode
 
-**Start mode.** The Game panel's **Start** has a mode button beside it
-(`ui/play.rs`, `start_bar`). It opens a select dialog on top of the panel
-that lists the map's default and one alphabetical list of rules including
-Siege and Firefight. For Firefight, `game.start` accepts `script: "firefight"`
-or `mode: "firefight"`. For custom rules, a `.h2variant` or `.rules` file
-is typed into the dialog's box.
+**Played as** in the toolbar and the Game pane's **Next start** open the
+same searchable game-type picker (`ui/play/launch_options.rs`). Choose a
+built-in game type, a saved variant, Siege or Firefight. **Use a file…**
+takes the path of a `.h2variant` or `.rules` file. For Firefight,
+`game.start` accepts `script: "firefight"` or `mode: "firefight"`.
+
+The Game pane holds the live session, bots, player and advanced controls.
+**Changes during play** is a foot pane in World. **Pending edits** opens the
+edit queue on Running game.
 
 The choice is kept per open map
 (`play::mode::Modes`) and is what **Start**, F5 and a `game.start` with no

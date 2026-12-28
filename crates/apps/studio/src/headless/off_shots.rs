@@ -29,7 +29,7 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
     h.step(&mut app, &Step::Click("##menu-row>###menus-head-3".into(), Button::Left)).unwrap();
     for (id, name) in [("forge", "off-level-forge"), ("lightmaps", "off-level-lightmaps")] {
         let why = crate::app::commands::catalogue::off(&app, crate::app::commands::catalogue::find(id).unwrap());
-        assert_eq!(why.as_deref(), Some("Open a scenario first"), "{id}");
+        assert_eq!(why.as_deref(), Some("Open a level first"), "{id}");
         h.step(&mut app, &Step::Hover(format!("###menu-{id}"))).unwrap();
         h.screenshot(&mut app, 4, &dir.join(format!("{name}.png"))).unwrap();
         assert!(tooltips(&h) > 0, "{name}: the off row shows no tooltip");
@@ -103,11 +103,20 @@ fn the_menus_draw_the_shared_rows_beside_their_item() {
 /// `<temp>/studio-frame-shots/` (docs/apps/studio/frame.md, "Menus").
 #[test]
 fn the_menus_open_over_a_level() {
+    menu_captures(&[[1440.0, 900.0], [1100.0, 760.0]], 1.0, "");
+}
+
+#[test]
+fn studio_menus_2x() {
+    menu_captures(&[[1440.0, 900.0]], 2.0, "-2x");
+}
+
+fn menu_captures(sizes: &[[f32; 2]], scale: f32, suffix: &str) {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = out_dir();
     let _ = std::fs::create_dir_all(&dir);
-    for size in [[1440.0, 900.0], [1100.0, 760.0]] {
-        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+    for &size in sizes {
+        let Some(mut h) = super::gate::renderer(size, scale) else {
             return;
         };
         let t = crate::play::testing::Temp::new("menu-row-shots");
@@ -125,7 +134,7 @@ fn the_menus_open_over_a_level() {
                 "file" => "save",
                 "edit" => "undo",
                 "view" => "back",
-                "level" => "maps",
+                "level" => "scripts",
                 "tag" => "tags",
                 "game" => "game-audio",
                 "animate" => "films",
@@ -138,7 +147,7 @@ fn the_menus_open_over_a_level() {
             h.frames(&mut app, 2).unwrap();
             assert!(shown(&h, row), "{menu}: not open");
             assert_eq!(shown(&h, "save"), menu == "file", "{menu}: File stayed open");
-            h.screenshot(&mut app, 4, &dir.join(format!("menus-{menu}-{}x{}.png", size[0], size[1]))).unwrap();
+            h.screenshot(&mut app, 4, &dir.join(format!("menus-{menu}-{}x{}{suffix}.png", size[0], size[1]))).unwrap();
         }
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
         h.frames(&mut app, 2).unwrap();

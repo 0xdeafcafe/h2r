@@ -1,8 +1,10 @@
 //! What needs an answer, each with the one thing to do about it, what is
 //! under way, and what is new.
 
+use std::collections::BTreeMap;
+
 use super::disc::Disc;
-use super::parts::{Pen, good_to_know};
+use super::parts::{BORDER, GAP, LINE, good_to_know};
 use crate::api::checks::Severity;
 use crate::app::activity::Task;
 use crate::app::content_sources::source_id;
@@ -13,15 +15,20 @@ use crate::app::patch_store::package_label;
 use crate::app::review::State;
 use crate::app::tags_side::{now, opened_ago, opened_on};
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::guide::{self, NEWS, Seen};
 use crate::ui::kit::button::{Button, Tone, open_web};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad};
 use crate::ui::kit::start::{self, Answer, INSET, Running, RunningHit, Want};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{label, text, touch};
+use crate::ui::kit::{feedback, words};
 use crate::ui::screens::games;
-use crate::ui::shell::{Cx, show_work};
+use crate::ui::shell::Cx;
 use crate::update::Restart;
 
 /// How many findings are listed on their own, and how many rows before the
@@ -78,6 +85,30 @@ struct Row {
 impl Row {
     fn new(id: impl Into<String>, weight: Weight, icon: Icon, words: impl Into<String>, act: (&'static str, impl Into<String>), does: Do) -> Self {
         Self { id: id.into(), weight, icon, words: words.into(), note: String::new(), why: "", act: (act.0, act.1.into()), other: None, off: None, does }
+    }
+
+    /// One line for the problem and one for the place. Keep the complete
+    /// wording in the tooltip even for a long list of editions.
+    fn show(&self, ui: &dear_imgui_rs::Ui, width: f32) -> Option<Answer> {
+        let act = Button::new(&self.id, self.act.0, &self.act.1).tone(Tone::Link);
+        let taken = if self.other.is_none() { act.natural(ui) + space::WORD } else { 0.0 };
+        let room = Area::here(ui, [width, LINE]).pad(Pad {
+            left: INSET + size::ICON + space::WORD,
+            right: INSET + taken,
+            ..Pad::default()
+        }).width();
+        let fit = |s: &str| words::fit(ui, s.lines().next().unwrap_or_default(), room);
+        let words = fit(&self.words);
+        let note = fit(&self.note);
+        let why = if words != self.words || note != self.note {
+            format!("{}\n{}\n{}", self.words, self.note, self.why)
+        } else {
+            self.why.to_owned()
+        };
+        Want {
+            id: &self.id, icon: self.icon, words: &words, note: &note, why: &why,
+            act: (self.act.0, &self.act.1), other: self.other, off: self.off,
+        }.show(ui, width)
     }
 
     fn note(mut self, note: impl Into<String>) -> Self {
@@ -149,9 +180,10 @@ impl Waits {
         convert(app, &mut rows);
         let review = app.reviews.count(State::Pending);
         if review > 0 {
-            let act = ("Review", "Opens the Review pane");
+            let act = ("Review", "Opens History on what waits for you");
             rows.push(
                 Row::new("start-review", Weight::Rest, Icon::Show, format!("{} to look over", plural(review, "thing", "things")), act, Do::Review)
+                    .note("From the agent")
                     .why("They wait for your yes or no before they are used"),
             );
         }
@@ -161,23 +193,23 @@ impl Waits {
     }
 
     /// The column. `all` is every row of the first section.
-    pub(super) fn draw(self, cx: &mut Cx<'_, '_>, pen: &mut Pen, disc: &mut Disc, all: &mut bool) {
+    pub(super) fn draw(self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, disc: &mut Disc, all: &mut bool) {
         let ui = cx.ui;
         let Self { rows, running, first } = self;
         if !rows.is_empty() {
-            pen.put(ui, |w| start::section_note(ui, "Needs you", &rows.len().to_string(), w));
+            let count = if first && rows.len() == 1 { String::new() } else { rows.len().to_string() };
+            column.put(|w| start::section_note(ui, "Needs you", &count, w));
             let shown = if *all { rows.len() } else { rows.len().min(ROWS) };
             let mut hit = None;
             for (n, r) in rows.iter().take(shown).enumerate() {
-                let want = Want { id: &r.id, icon: r.icon, words: &r.words, note: &r.note, why: r.why, act: (r.act.0, &r.act.1), other: r.other, off: r.off };
-                if let Some(answer) = pen.put(ui, |w| want.show(ui, w)) {
+                if let Some(answer) = column.put(|w| r.show(ui, w)) {
                     hit = Some((n, answer));
                 }
             }
             if rows.len() > ROWS {
                 let words = if *all { "Fewer".to_owned() } else { format!("{} more", rows.len() - shown) };
                 let does = if *all { "Shows only the first of them" } else { "Shows all that needs you" };
-                *all ^= more(cx, pen, "home-needs-more", &words, does);
+                *all ^= more(cx, column, "home-needs-more", &words, does);
             }
             if let Some((n, answer)) = hit
                 && let Some(row) = rows.into_iter().nth(n)
@@ -186,50 +218,85 @@ impl Waits {
             }
         }
         if !running.is_empty() {
-            pen.put(ui, |w| start::section_note(ui, "Running now", &running.len().to_string(), w));
+            column.put(|w| start::section_note(ui, "Running now", &running.len().to_string(), w));
             for task in &running {
-                // Only a level on its way can be stopped from here.
-                let stops = (task.key == "open").then_some("Stops opening it. What is open stays");
-                let id = if stops.is_some() { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
+                let stops = task.cancel;
+                let id = if task.key == "open" { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
                 let part = Running { id: &id, words: &task.name, step: &task.step, amount: &task.amount.text(), done: task.amount.share(), stops };
-                match pen.put(ui, |w| part.show(ui, w)) {
-                    Some(RunningHit::Show) => show_work(cx.app, task),
-                    Some(RunningHit::Stop) => cx.app.cancel_load(),
+                match running_row(ui, column, &part) {
+                    Some(RunningHit::Show) => cx.app.show_work(task),
+                    Some(RunningHit::Stop) => cx.app.cancel_work(task),
                     None => {}
                 }
             }
         }
         if first {
-            good_to_know(ui, pen, &FACTS);
+            good_to_know(ui, column, &FACTS);
         }
-        news(cx, pen);
+        news(cx, column, first);
     }
 }
 
-fn more(cx: &Cx<'_, '_>, pen: &mut Pen, id: &str, words: &str, does: &str) -> bool {
+/// A single status line has six points clear above its progress bar.
+fn running_row(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, part: &Running<'_>) -> Option<RunningHit> {
+    if part.stops.is_some() || !part.step.is_empty() {
+        return column.put(|w| part.show(ui, w));
+    }
+    let status = space::EDGE + LINE + space::ICON + GAP;
+    column.band(status + space::ICON + space::EDGE, |area| {
+        let mut row = Dock::new(ui, area);
+        let hit = row.top(status, |area| running_status(ui, area, part)).unwrap_or(false);
+        let bar = row.cut(Edge::Top, Len::Is(space::ICON)).pad(Pad::sides(INSET, 0.0));
+        let (min, max) = bar.corners();
+        feedback::progress_at(ui, min, max, part.done, t::ACCENT);
+        hit.then_some(RunningHit::Show)
+    }).flatten()
+}
+
+fn running_status(ui: &dear_imgui_rs::Ui, area: Area, part: &Running<'_>) -> bool {
+    let tip = Tip::new(part.words, "Opens Output at what it has said").note(part.amount);
+    let on = touch(ui, &label(part.words, part.id), area.size(), &tip);
+    let mut row = Dock::new(ui, area.pad(Pad { top: space::EDGE, ..Pad::sides(INSET, 0.0) }));
+    let line = row.cut(Edge::Top, Len::Is(LINE));
+    let mut line = Dock::new(ui, line);
+    line.gap(space::WORD);
+    let amount = line.cut(Edge::Right, Len::Is(ui.calc_text_size(part.amount)[0].ceil()));
+    let words = line.rest();
+
+    let dl = theme::paint();
+    let ink = on.ease(t::TEXT, t::LINK, t::ACCENT_PRESS);
+    let ([x, y], _) = words.corners();
+    text(ui, &dl, x, y, words.height(), words.width(), ink, part.words);
+    let ([x, y], _) = amount.corners();
+    text(ui, &dl, x, y, amount.height(), amount.width(), t::DIM, part.amount);
+    on.ring(ui, &dl, false);
+    on.clicked
+}
+
+fn more(cx: &Cx<'_, '_>, column: &mut Column<'_>, id: &str, words: &str, does: &str) -> bool {
     let ui = cx.ui;
-    let mut at = pen.inside(INSET);
-    at.gap(space::ICON);
-    let hit = at.put(ui, |_| Button::new(id, words, does).tone(Tone::Link).show(ui));
-    pen.y = at.y + space::ICON;
-    hit
+    column.inset(Pad::sides(INSET, space::ICON), |inner| {
+        inner.put(|_| Button::new(id, words, does).tone(Tone::Link).show(ui))
+    })
 }
 
 /// What this version has that the last had not.
-fn news(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
+fn news(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, first: bool) {
     let ui = cx.ui;
     let every = Button::new("home-news-all", "All of it", "Opens every change made to ick, in your browser");
-    if pen.put(ui, |w| start::section_link(ui, "What's new", &every, w)) {
+    if column.put(|w| start::section_link(ui, "What's new", &every, w)) {
         open_web(ui, guide::CHANGES);
     }
-    for new in &NEWS {
+    let count = NEWS.len().min(if first { 4 } else { 5 });
+    for new in &NEWS[..count] {
         let id = format!("home-news-{}", new.id);
         let act = match new.at {
             Seen::Shown(_) => ("Show me", "Opens it here"),
             Seen::Read(_) => ("Read", "Opens its page of the guide"),
         };
-        let fresh = !cx.app.news_seen(new.id);
-        if pen.put(ui, |w| start::news(ui, &id, new.name, new.about, act, fresh, w)) {
+        let hit = column.put(|w| start::news(ui, &id, new.name, new.about, act, false, w));
+        column.space(BORDER);
+        if hit {
             cx.app.see_news(new.id);
             match new.at {
                 Seen::Shown(id) => cx.studio.run_command(ui, cx.app, id, cx.actions),
@@ -321,21 +388,64 @@ fn repairs(app: &mut App, dialogs: bool, rows: &mut Vec<Row>) {
             Repair::Package(_) => ("Opens the package at what is wrong", "The package does not play as it should until it is put right"),
             Repair::Script(_) => ("Opens the script at the line", "The game type does not start until it is put right"),
         };
-        rows.push(Row::new(format!("home-attention-{n}"), weight, icon, row.message, (row.action.label(), does), Do::Repair(row.action)).why(why).off(off));
+        let (note, words) = row.message.split_once(": ").unwrap_or(("", &row.message));
+        let words = words.chars().next().map_or_else(String::new, |c| format!("{}{}", c.to_uppercase(), &words[c.len_utf8()..]));
+        rows.push(Row::new(format!("home-attention-{n}"), weight, icon, words, (row.action.label(), does), Do::Repair(row.action)).note(note).why(why).off(off));
     }
 }
 
 /// Games found in the disc folder that are not converted.
 fn convert(app: &App, rows: &mut Vec<Row>) {
-    let names: Vec<String> = app.conversion_sources().map(|s| app.source_display_name(s)).collect();
-    if names.is_empty() {
+    let (total, names) = games_to_import(app.conversion_sources().map(|source| source.kind));
+    if total == 0 {
         return;
     }
-    let words = format!("{} can be brought in", plural(names.len(), "game", "games"));
+    let words = format!("{} can be brought in", plural(total, "game", "games"));
     let act = ("Show", "Opens Games on them");
     rows.push(
-        Row::new("home-conversions", Weight::Rest, Icon::Disc, words, act, Do::Convert).note(names.join(", ")).why("Their levels open and play once they are converted"),
+        Row::new("home-conversions", Weight::Rest, Icon::Disc, words, act, Do::Convert).note(names).why("Their levels open and play once they are converted"),
     );
+}
+
+fn games_to_import(kinds: impl IntoIterator<Item = cmd_import::Kind>) -> (usize, String) {
+    use cmd_import::Kind::*;
+
+    let mut names = BTreeMap::new();
+    let mut total = 0;
+    for kind in kinds {
+        let name = match kind {
+            Halo1Xbox => "Halo for Xbox",
+            Halo1Pc => "Halo for Windows",
+            Halo1Ce => "Halo Custom Edition",
+            Halo2Xbox => "Halo 2 for Xbox",
+            MapPack => "Halo 2 Map Pack",
+            Halo2XboxDlc => "Halo 2 DLC",
+            Halo2Vista => "Halo 2 for Windows",
+            Halo3Xbox => "Halo 3 for Xbox 360",
+            Halo3XboxDlc => "Halo 3 DLC",
+        };
+        *names.entry(name).or_insert(0) += 1;
+        total += 1;
+    }
+    let names = names
+        .into_iter()
+        .map(|(name, copies)| if copies == 1 { name.to_owned() } else { format!("{name} ({copies} copies)") })
+        .collect::<Vec<_>>()
+        .join(", ");
+    (total, names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cmd_import::Kind::{Halo1Ce, Halo1Pc, Halo2Xbox, MapPack};
+
+    #[test]
+    fn games_to_import_use_plain_edition_names_and_count_copies() {
+        let (total, names) = games_to_import([Halo1Ce, Halo1Pc, Halo1Ce, Halo2Xbox, MapPack]);
+        assert_eq!(total, 5);
+        assert_eq!(names, "Halo 2 Map Pack, Halo 2 for Xbox, Halo Custom Edition (2 copies), Halo for Windows");
+    }
 }
 
 fn restarts(app: &App, rows: &mut Vec<Row>) {
@@ -345,7 +455,7 @@ fn restarts(app: &App, rows: &mut Vec<Row>) {
             Restart::Studio => ("start-update", "A setting waits for a restart", "Restart", "It is used from the next start on"),
             Restart::Game => ("start-update-game", "The game was built again since it started", "Restart it", "The one that runs is still the old one"),
         };
-        rows.push(Row::new(id, Weight::Rest, Icon::Refresh, words, (act, item.tip), Do::Restart(item.kind)).why(why));
+        rows.push(Row::new(id, Weight::Rest, Level::Info.icon(), words, (act, item.tip), Do::Restart(item.kind)).note("Restarts when you say").why(why));
     }
 }
 
@@ -400,7 +510,8 @@ fn run(cx: &mut Cx<'_, '_>, disc: &mut Disc, does: Do, answer: Answer) {
             Ok(())
         }
         Do::Review => {
-            cx.show_pane("review");
+            cx.app.open_review_history();
+            cx.app.past.page.filter.review = Some(State::Pending);
             Ok(())
         }
         // Nothing starts over from a press on its words.

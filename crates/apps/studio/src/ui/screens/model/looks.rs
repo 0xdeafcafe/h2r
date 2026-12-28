@@ -3,6 +3,10 @@
 //! the look wears there; one that is the same as in the look compared with
 //! is dim. What is done is done to every cell picked, as one step of Undo.
 
+use crate::app::interact::{LookCell as Held, ModelClip, ModelTable, PasteTo};
+use crate::app::shortcuts::Command;
+use crate::ui::interact;
+
 use std::cell::Cell as Slot;
 use std::rc::Rc;
 
@@ -25,9 +29,6 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::row::Row;
 
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::words::paragraph;
-use crate::ui::controls;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 use crate::app::{Action, App, Doc};
@@ -49,19 +50,11 @@ enum Line {
     Point(String),
 }
 
-/// What was copied from a cell.
-#[derive(Clone, Debug, PartialEq)]
-enum Held {
-    Nothing,
-    Version(Option<String>),
-    Thing(Option<String>),
-    Share(f32),
-}
-
 /// What the right-click menu asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
     Copy,
+    Cut,
     Paste,
     Everywhere,
     Always,
@@ -79,7 +72,6 @@ pub(super) struct Table {
     /// How wide each look's column was dragged, by its name.
     wide: std::collections::BTreeMap<String, f32>,
     differs: bool,
-    held: Vec<Vec<Held>>,
     things: Option<(u64, Rc<Vec<String>>)>,
     going: Option<Going>,
 }
@@ -91,13 +83,9 @@ struct Going {
     /// What starts with it starts with this one instead.
     next: Option<String>,
     uses: Vec<LookUse>,
-    /// The question is to open.
-    ask: bool,
 }
 
 const DELETE: &str = "Delete the look###model-look-delete";
-/// The most rows of what uses it before they scroll.
-const USES: usize = 8;
 
 /// A share or points typed in a Health cell: `12.5%`, `31`. A number alone
 /// is a share, unless the table shows `points`.
@@ -193,6 +181,13 @@ impl Table {
         let lines = self.lines(f);
         self.follow(f, desk, &lines);
         let mut asked = self.tools(cx, f, desk);
+        let edit = interact::model_command(ui, cx.focused, ModelTable::Looks);
+        asked = asked.or(match edit {
+            Some(Command::Copy) => Some(Ask::Copy),
+            Some(Command::Cut) => Some(Ask::Cut),
+            Some(Command::Paste) => Some(Ask::Paste),
+            _ => None,
+        });
         let h = room[1] - size::PANE_TOOLS;
         if lines.is_empty() {
             let (words, hint) = if self.differs { ("Every look is the same", "Turn off Only what differs to see its parts") } else { ("It has no parts", "The render model has no regions") };
@@ -235,7 +230,14 @@ impl Table {
         match hit {
             Some(GridHit::Moved) => self.moved(cx, f, desk, &lines),
             Some(GridHit::Head(col)) if col >= HELD => desk.edit(cx.app, f, SetupEdit::Select(Some(col - HELD))),
-            Some(GridHit::Renamed(col, name)) if col >= HELD => desk.edit(cx.app, f, SetupEdit::Rename { index: col - HELD, name }),
+            Some(GridHit::Renamed(col, name)) if col >= HELD => {
+                let index = col - HELD;
+                if let Some(look) = f.setup.variants.get(index)
+                    && let Err(why) = desk.rename_look(cx.app, f, index, &name)
+                {
+                    self.cells.reject_name(col, &look.name, &name, why);
+                }
+            }
             Some(GridHit::Width(col, wide)) => {
                 if let Some(v) = col.checked_sub(HELD).and_then(|n| f.setup.variants.get(n)) {
                     self.wide.insert(v.name.clone(), wide);
@@ -284,36 +286,24 @@ impl Table {
     fn deleting(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
         let Some(going) = &mut self.going else { return };
-        if std::mem::take(&mut going.ask) {
-            ui.open_popup(DELETE);
-        }
         let mut answer = None;
-        if let Some(_dialog) = controls::auto_dialog(ui, DELETE, None) {
-            let w = controls::dialog_width(ui, size::FORM_W);
-            let gap = |ui: &Ui| {
-                let [x, y] = ui.cursor_screen_pos();
-                end_at(ui, [x, y + space::WORD]);
-            };
-            paragraph(ui, &going.asks(), t::TEXT, w);
-            gap(ui);
-            scroll(ui, "##model-look-uses", [w, going.uses.len().min(USES) as f32 * size::ROW], || {
-                for (n, of) in going.uses.iter().enumerate() {
-                    let note = if of.times > 1 { format!("{}, {} times", of.how.words(), of.times) } else { of.how.words().to_owned() };
-                    let id = format!("model-look-use-{n}");
-                    if Row::new(&id, short(&of.name)).list().note(&note).does("Leaves the look and opens this").show(ui).clicked {
-                        cx.actions.push(Action::OpenDoc(Doc::Tag(of.tag)));
-                        answer = Some(false);
+        crate::ui::kit::dialog::Dialog::new(DELETE).show(ui, &mut true, |d| {
+            d.body(|| {
+                d.ask(&going.asks(), "");
+                d.well("##model-look-uses", going.uses.len() as f32 * size::row(), || {
+                    for (n, of) in going.uses.iter().enumerate() {
+                        let note = if of.times > 1 { format!("{}, {} times", of.how.words(), of.times) } else { of.how.words().to_owned() };
+                        let id = format!("model-look-use-{n}");
+                        if Row::new(&id, short(&of.name)).list().note(&note).does("Leaves the look and opens this").show(ui).clicked {
+                            cx.actions.push(Action::OpenDoc(Doc::Tag(of.tag)));
+                            answer = Some(false);
+                        }
                     }
-                }
+                });
             });
-            gap(ui);
-            answer = menu::dialog_foot(ui, "model-look-delete", "Delete", true, None).or(answer);
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        } else {
-            answer = Some(false);
-        }
+            answer = d.action("model-look-delete", "Delete", true, None).or(answer);
+            answer.is_some()
+        });
         if let Some(yes) = answer
             && let Some(going) = self.going.take()
         {
@@ -415,7 +405,10 @@ impl Table {
                 ask = Some(Ask::Copy);
             }
             bar::next(ui);
-            let empty = f.off().or(self.held.is_empty().then_some("Copy some cells first"));
+            let to = PasteTo::Model(ModelTable::Looks);
+            let system = interact::system_text(ui);
+            let why = cx.app.editor_paste_refusal(&to, system.as_deref());
+            let empty = f.off().or(why.as_deref());
             if Tool::new("looks-paste", Icon::Paste, "Paste", "Puts what was copied on the picked cells").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
                 ask = Some(Ask::Paste);
             }
@@ -443,13 +436,16 @@ impl Table {
     fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lines: &[Line], ask: Ask) {
         let looks = &f.setup.variants;
         match ask {
-            Ask::Copy => {
-                let cols = self.cells.cols();
-                self.held = self.cells.rows().map(|row| cols.clone().map(|col| holds(f, lines, Spot { row, col })).collect()).collect();
+            Ask::Copy | Ask::Cut => {
+                let read = |spot| holds(f, lines, spot);
+                cx.actions.push(interact::copy_model(&self.cells, read, ModelClip::Looks, ask == Ask::Cut));
             }
             Ask::Paste => {
-                let picked: Vec<Spot> = self.cells.picked().collect();
-                put(cx, f, desk, lines, laid(&self.held, &picked));
+                if let Some(ModelClip::Looks(held)) = interact::paste_model(cx.ui, cx.app, ModelTable::Looks, f.off()) {
+                    let spots: Vec<_> = self.cells.picked().collect();
+                    let cells = laid(&held, &spots).into_iter().filter_map(|(spot, data)| data.map(|data| (spot, data))).collect();
+                    put(cx, f, desk, lines, cells);
+                }
             }
             Ask::Everywhere => {
                 // Every picked cell gives its row's version to every look.
@@ -486,7 +482,7 @@ impl Table {
                     return desk.edit(cx.app, f, SetupEdit::Delete { index });
                 }
                 let next = looks.iter().find(|v| v.index != index).map(|v| v.name.clone());
-                self.going = Some(Going { index, name: look.name.clone(), next, uses, ask: true });
+                self.going = Some(Going { index, name: look.name.clone(), next, uses });
             }
         }
     }
@@ -749,7 +745,7 @@ mod tests {
     #[test]
     fn a_look_in_use_says_what_becomes_of_its_users() {
         let of = |how| LookUse { how, tag: map::TagId(1), name: "vehi:cart".into(), times: 1 };
-        let going = |uses| Going { index: 1, name: "wreck".into(), next: Some("new".into()), uses, ask: false };
+        let going = |uses| Going { index: 1, name: "wreck".into(), next: Some("new".into()), uses };
         assert_eq!(going(vec![of(How::Starts)]).asks(), "Delete wreck? One thing uses it. What starts with it starts with new instead.");
         let both = going(vec![of(How::Starts), of(How::Squad)]).asks();
         assert!(both.starts_with("Delete wreck? 2 things use it.") && both.contains("by name"), "{both}");

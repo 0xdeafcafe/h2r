@@ -84,7 +84,7 @@ pub struct Entry {
     pub own: bool,
     /// The body kinds it holds (`ring`, `planet`, `moon`).
     pub bodies: Vec<&'static str>,
-    /// The layers it holds (`backdrop`, `stars`, `horizon`, `clouds`).
+    /// The layers it holds (`backdrop`, `stars`, `horizon`).
     pub layers: Vec<&'static str>,
     /// Why a pick would be refused (a far source that cannot be found).
     pub refused: Option<String>,
@@ -189,13 +189,13 @@ mod tests {
             items: vec![
                 listed(
                     "delta_halo",
-                    "format: 1\nlabel: Delta Halo\nabout: The ring and Substance\nseed: 'scenarios\\skies\\multi\\halo\\coagulation'\nbodies: [{kind: ring}, {kind: planet}, {kind: moon}]\nlayers: {cloud: multiplayer}\n",
+                    "format: 1\nlabel: Delta Halo\nabout: The ring and Substance\nseed: 'scenarios\\skies\\multi\\halo\\coagulation'\nbodies: [{kind: ring}, {kind: planet}, {kind: moon}]\nlayers: {stars: {shader: s}}\n",
                     &["coagulation"],
                 ),
                 listed("alpha_halo", "format: 1\nlabel: Alpha Halo\nbodies: [{kind: ring}, {kind: planet}]\n", &["bloodgulch"]),
                 listed(
                     "earth_coast",
-                    "format: 1\nlabel: Earth coast\nseed: 'scenarios\\skies\\multi\\zanzibar'\nbodies: [{kind: moon}]\nlayers: {cloud: zanzibar}\n",
+                    "format: 1\nlabel: Earth coast\nseed: 'scenarios\\skies\\multi\\zanzibar'\nbodies: [{kind: moon}]\nlayers: {stars: {shader: s}}\n",
                     &["zanzibar"],
                 ),
             ],
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(rows.len(), 3);
         let delta = &rows[0];
         assert!(delta.own && !rows[1].own && !rows[2].own);
-        assert_eq!((delta.family, delta.bodies.clone(), delta.layers.clone()), (Family::Halo2, vec!["ring", "planet", "moon"], vec!["clouds"]));
+        assert_eq!((delta.family, delta.bodies.clone(), delta.layers.clone()), (Family::Halo2, vec!["ring", "planet", "moon"], vec!["stars"]));
     }
 
     #[test]
@@ -221,7 +221,7 @@ mod tests {
         assert_eq!(families("ZANZIBAR"), [Family::Earth], "by the seed sky, any case");
         assert_eq!(families("ring planet"), [Family::Halo1, Family::Halo2], "every word must match");
         assert_eq!(families("halo 1"), [Family::Halo1], "each word on its own, the family's name among the text");
-        assert_eq!(families("clouds"), [Family::Halo2, Family::Earth], "by layer");
+        assert_eq!(families("stars"), [Family::Halo2, Family::Earth], "by layer");
         assert_eq!(families("own"), [Family::Halo2], "the level's own");
         assert!(grouped(&rows, "nothing like it").is_empty());
         let all = grouped(&rows, "");

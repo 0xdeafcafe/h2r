@@ -13,7 +13,8 @@ use map::TagId;
 
 use super::found::{self, Found, Place};
 use super::pictures::{Kind, Stage, Worn};
-use super::{RUNS, Whose};
+use super::{RUNS, Whose, sheet};
+use super::sheet::of_a_team;
 use crate::app::edit_target::TagsOf;
 use crate::app::tag_doc::ManyWrites;
 use crate::app::{App, TagAction, tag_api};
@@ -63,11 +64,6 @@ pub(crate) fn shift_of(how: &Recolour) -> Shift {
     let toward = how.tint.map_or_else(Toward::default, |t| Toward { colour: t.colour, how_far: t.how_far, keep_brightness: t.keep_brightness });
     let ramp = how.gradient.as_ref().map_or_else(many::Ramp::default, |g| many::Ramp { stops: g.stops.clone(), how_far: g.how_far });
     Shift { hue: how.hue, saturation: how.richness, brightness: how.light, toward, ramp, ..Shift::default() }
-}
-
-/// Whether a name tells a team apart: `mp_sphere_red`.
-fn of_a_team(name: &str) -> bool {
-    name.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w.eq_ignore_ascii_case("red") || w.eq_ignore_ascii_case("blue"))
 }
 
 /// A picture's key on the sheet: the colours have numbers.
@@ -134,6 +130,10 @@ impl App {
         }
     }
 
+    pub(crate) fn level_texture_count(&self) -> Result<usize, &'static str> {
+        Ok(self.colours.pictures.all().len())
+    }
+
     /// Opens the level's with its pictures ticked: what a level's Textures
     /// row does.
     pub(crate) fn level_textures(&mut self) -> Result<(), String> {
@@ -185,18 +185,7 @@ impl App {
         if many::is_open() && many::changed() {
             return Err("Keep the colours you are changing, or put them back, first".into());
         }
-        let notes = self.colour_notes(of, &items);
-        let shown = items.iter().zip(notes).enumerate().map(|(n, (f, note))| Item {
-            key: n.to_string(),
-            name: f.name.clone(),
-            group: f.group.clone(),
-            team: of_a_team(&f.name),
-            note,
-            colour: f.colour,
-            most: f.most,
-            ..Item::default()
-        });
-        let shown = shown.collect();
+        let shown = sheet::items(self, of, &items);
         // Those put back are no step of Undo.
         self.colours_many_back()?;
         many::open(title, shown);
@@ -206,29 +195,6 @@ impl App {
         }
         self.colours.compare = Default::default();
         Ok(())
-    }
-
-    /// Which tag each is in, and how many things in the level have it.
-    fn colour_notes(&self, of: TagsOf, items: &[Found]) -> Vec<String> {
-        let mut stands: BTreeMap<u32, usize> = BTreeMap::new();
-        if of == TagsOf::Open {
-            for object in self.session.markers().iter().filter_map(|m| m.object) {
-                *stands.entry(object.0).or_default() += 1;
-            }
-        }
-        let doc = self.tags_of(of);
-        let note = |f: &Found| match &f.place {
-            Place::Field { tag, .. } | Place::Stop { tag, .. } => {
-                let name = doc.tag(*tag).map(|t| t.name.clone()).unwrap_or_default();
-                match stands.get(&tag.0) {
-                    Some(1) => format!("{name}, once in the level"),
-                    Some(n) => format!("{name}, {n} times in the level"),
-                    None => name,
-                }
-            }
-            _ => "The level's own".into(),
-        };
-        items.iter().map(note).collect()
     }
 
     /// The colours there are to change together, and whose document the
@@ -368,9 +334,7 @@ impl App {
             self.colours.many = Some(m);
             return Ok(());
         }
-        let item = |key: &str| key.parse::<usize>().ok().and_then(|n| m.items.get(n));
-        let mut all: Vec<(&Found, Colour)> = now.0.iter().filter_map(|(key, c)| Some((item(key)?, *c))).collect();
-        all.extend(now.1.iter().filter_map(|key| item(key).map(|f| (f, f.colour))));
+        let all = sheet::colours(&m.items, &now.0, &now.1);
         let before = self.map_newest();
         let done = self.colours_write(&m, &all);
         let after = self.map_newest();

@@ -16,10 +16,7 @@ fn device_signing_reports_the_debug_key_and_checks_what_an_ask_names() {
     );
     assert_eq!(key["op"], "status");
     assert!(
-        key["path"]
-            .as_str()
-            .unwrap()
-            .ends_with(".android/debug.keystore"),
+        Path::new(key["path"].as_str().unwrap()).ends_with(".android/debug.keystore"),
         "{key}"
     );
     match key["state"].as_str().unwrap() {
@@ -105,7 +102,7 @@ fn device_signing_asks_the_owner_before_the_debug_key_moves() {
         (item["kind"].as_str(), item["target"]["device_key"].as_str()),
         (Some("device_key"), Some("import"))
     );
-    assert_eq!(item["target"]["path"], b.display().to_string());
+    assert_eq!(Path::new(item["target"]["path"].as_str().unwrap()), b);
     assert!(!key.exists());
     // No call gives it a verdict, and no review.add puts one up by hand.
     for verdict in ["accepted", "changes_asked", "discarded"] {
@@ -117,7 +114,7 @@ fn device_signing_asks_the_owner_before_the_debug_key_moves() {
             )
             .unwrap_err();
         assert_eq!(e.code, code::REFUSED, "{verdict}");
-        assert!(e.to_string().contains("Review panel"), "{e}");
+        assert!(e.to_string().contains("History"), "{e}");
     }
     let by_hand = json!({
         "kind": "device_key",
@@ -138,7 +135,7 @@ fn device_signing_asks_the_owner_before_the_debug_key_moves() {
     let mut api = Api::new();
     assert_eq!(get(&mut api, &mut app, id)["state"], "pending");
     let line = app.review_resolve(id, State::Accepted, None).unwrap();
-    assert!(line.contains("is this Mac's"), "{line}");
+    assert!(line.contains(&format!("is {}'s", host_shell::words::this_computer())), "{line}");
     assert_eq!(std::fs::read(&key).unwrap(), std::fs::read(&b).unwrap());
     let status = call(
         &mut api,
@@ -146,7 +143,7 @@ fn device_signing_asks_the_owner_before_the_debug_key_moves() {
         m::DEVICE_SIGNING,
         json!({"op": "status"}),
     );
-    assert_eq!(status["path"], key.display().to_string());
+    assert_eq!(Path::new(status["path"].as_str().unwrap()), key);
     assert_eq!(
         status["fingerprint"],
         android_key::read(&b).unwrap().fingerprint
@@ -742,7 +739,8 @@ fn device_build_resolves_destinations_and_carries_imports_from_the_last_lookup()
           "connectionProperties":{"pairingState":"paired","tunnelState":"unavailable"}}]}}"#,
     )
     .unwrap();
-    let carry = Carry { game: CarryGame::Halo3, iso: "/discs/halo3.iso".into(), levels: 3 };
+    let halo3 = temp.path("disc images/halo3.iso");
+    let carry = Carry { game: CarryGame::Halo3, iso: halo3.clone(), levels: 3 };
     app.device_build.scan.set_for_test(Found {
         devices,
         content: vec![Content {
@@ -771,7 +769,8 @@ fn device_build_resolves_destinations_and_carries_imports_from_the_last_lookup()
     }
     // Build takes no destination and is not checked.
     let reply = preview(&mut api, &mut app, json!({"action":"build","carry":true})).unwrap();
-    assert_eq!(reply["command"], "just ios halo3=/discs/halo3.iso");
+    let halo3 = halo3.to_str().unwrap().replace('\'', "'\\''");
+    assert_eq!(reply["command"], format!("just ios 'halo3={halo3}'"));
     // A Separate ISO build cannot carry levels.
     assert_eq!(
         code_of(preview(&mut api, &mut app, json!({"action":"build","external":true,"carry":true}))),
@@ -786,7 +785,7 @@ fn device_build_sends_custom_maps_the_last_lookup_found_and_refuses_stale_or_mis
     let temp = Temp::new("device-custom");
     app.device_build.program = Some(temp.path("no-program"));
     let mut api = Api::new();
-    let data = temp.path("data");
+    let data = temp.path("custom data");
     for (name, map, recorded) in [
         ("courtyard", "a whole map", "a whole map"),
         ("stale", "edited since", "the map as saved"),
@@ -815,10 +814,12 @@ fn device_build_sends_custom_maps_the_last_lookup_found_and_refuses_stale_or_mis
     });
     let alone = preview(&mut api, &mut app, json!({"custom":["courtyard"]})).unwrap();
     let alone = alone["command"].as_str().unwrap();
-    assert!(alone.starts_with("just xbox custom=courtyard "), "{alone}");
-    assert!(alone.contains(&format!("customdata={}", data.display())), "{alone}");
-    let mixed = preview(&mut api, &mut app, json!({"custom":["courtyard"],"halo1":"/discs/halo1.iso"})).unwrap();
-    assert!(mixed["command"].as_str().unwrap().starts_with("just xbox halo1=/discs/halo1.iso custom=courtyard "));
+    let data = data.to_str().unwrap().replace('\'', "'\\''");
+    assert_eq!(alone, format!("just xbox custom=courtyard 'customdata={data}'"));
+    let halo1 = temp.path("disc images/halo1.iso");
+    let mixed = preview(&mut api, &mut app, json!({"custom":["courtyard"],"halo1":halo1})).unwrap();
+    let halo1 = halo1.to_str().unwrap().replace('\'', "'\\''");
+    assert_eq!(mixed["command"], format!("just xbox 'halo1={halo1}' custom=courtyard 'customdata={data}'"));
     // Missing from the look, or stale since its manifest: refused with why.
     for name in ["gone", "stale"] {
         assert_eq!(code_of(preview(&mut api, &mut app, json!({"custom":[name]}))), code::REFUSED, "{name}");

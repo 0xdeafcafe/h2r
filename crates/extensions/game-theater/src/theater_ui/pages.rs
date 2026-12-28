@@ -14,9 +14,13 @@ use crate::mods_screen::page_layout as lobby;
 use crate::ui::Chosen;
 use crate::ui_kit::input::{Glyph, Input, Prompt, footer_legend};
 use crate::ui_kit::level_art;
+use crate::ui_kit::links::Link;
 use crate::ui_kit::spec::{ListPlace, PaneText, Press, RowSpec, ScreenSpec, ValueStyle};
 use crate::ui_kit::text_fit;
 use crate::ui_kit::view::{Art, PaneArt};
+
+/// A film of the list.
+pub const FILM_LINK: Link = Link::new(FILMS, "film");
 
 pub const TEXTS: crate::ui_kit::ids::Family = crate::ui_kit::ids::family("theater");
 const CAPACITY: u32 = 512;
@@ -133,7 +137,7 @@ impl Theater {
             return Chosen::Nothing;
         };
         state.select(entry);
-        Chosen::Push(DETAIL)
+        Chosen::Push(FILM_LINK.to())
     }
 
     pub fn step_detail(&self, row: i16) -> bool {
@@ -312,7 +316,7 @@ fn films_model(state: &super::State, entries: &[Entry]) -> Vec<RowSpec> {
             details.insert_str(0, &format!("{when}\n"));
         }
         let mut row = RowSpec::action(&entry.row_title())
-            .press(Press::Open(DETAIL.into()))
+            .press(Press::Open(FILM_LINK.to().into()))
             .describe(&details);
         row.prompts = Some(library_prompts("Details"));
         row.art = level_picture(entry, LIST_PICTURE);

@@ -27,7 +27,8 @@ pub(super) enum Place {
 /// the shell's chords (Save, Undo, Find) leave the outline as it is.
 const ROW_KEYS: &[&str] = &[
     "up", "down", "left", "right", "next", "previous", "section_up", "section_down", "escape", "edit",
-    "menu", "play", "revert", "revert_disc", "add", "remove", "duplicate", "move_up", "move_down",
+    "menu", "play", "flags_return", "flags_escape", "revert", "revert_disc", "add", "remove", "duplicate", "move_up", "move_down",
+    "list_tab", "list_open", "list_table", "list_sort", "list_clear", "list_copy", "list_paste", "list_over", "list_alone", "list_bytes",
 ];
 
 #[derive(Clone, Default, Debug)]
@@ -38,7 +39,6 @@ pub(super) struct Cursor {
     pub editing: bool,
     pub key: Option<&'static str>,
     pub moved: bool,
-    pub bit: Option<u32>,
     /// The part of the row the keys are on, 0 the first.
     pub part: usize,
     /// How many parts of the row are typed in, and how many it has, as it
@@ -65,6 +65,8 @@ pub(super) struct Cursor {
     /// value back without overwriting an edit made elsewhere.
     stepped: Option<(u32, Vec<u8>, Vec<u8>)>,
     release: Option<u32>,
+    /// Tab on a folded list must visit a field absent from last frame.
+    first_in_list: bool,
 }
 
 impl Cursor {
@@ -73,6 +75,7 @@ impl Cursor {
             *self = Self { tag: Some(tag), ..Self::default() };
         }
         self.moved = false;
+        self.first_in_list = false;
         if !self.editing {
             self.stepped = None;
             self.column = None;
@@ -126,7 +129,6 @@ impl Cursor {
                     self.column = None;
                     self.here = Some(place.clone());
                     self.moved = true;
-                    self.bit = None;
                     // Tab back goes to the last number of the row above.
                     self.part = if k == "previous" { usize::MAX } else { 0 };
                     if tab {
@@ -163,16 +165,26 @@ impl Cursor {
     }
 
     pub fn visit(&mut self, place: Place) -> bool {
+        if self.first_in_list && matches!(place, Place::Field(_) | Place::Element(_)) {
+            self.first_in_list = false;
+            self.choose(place.clone());
+            self.key = Some("tab_edit");
+            self.moved = true;
+        }
         let here = self.here.as_ref() == Some(&place);
         self.order.push(place);
         here
+    }
+
+    pub(super) fn tab_into_list(&mut self) {
+        self.first_in_list = true;
     }
 
     /// The cursor goes to `place` (a click, a jump, a focus): that row is
     /// current. A click's row shows no outline until a key moves.
     pub fn choose(&mut self, place: Place) {
         if self.here.as_ref() != Some(&place) {
-            (self.bit, self.part) = (None, 0);
+            self.part = 0;
         }
         self.here = Some(place);
         self.column = None;
@@ -276,6 +288,37 @@ impl super::PanelState {
         let mut key = if blocked { None } else { keys::pressed(ui) }.filter(|k| {
             !typing || matches!(*k, "next" | "previous" | "edit" | "escape" | "up" | "down")
         });
+        // A list title and its visible rows are one stop. Preserve the
+        // cursor until the list has handled the key in this frame.
+        if let Some(Place::Field(pair)) = self.cursor.here
+            && let Some(picked) = self.picked.get(&(tag, pair))
+            && !picked.all.is_empty()
+        {
+            key = match key {
+                Some("up" | "down") => {
+                    self.cursor.by_keys = true;
+                    None
+                }
+                Some("next") => {
+                    self.cursor.by_keys = true;
+                    Some("list_tab")
+                }
+                other => other,
+            };
+        }
+        // The flag box takes Return and Escape before the row can end the
+        // edit. Its active search input handles these keys directly.
+        if let Some(Place::Field(address)) = self.cursor.here
+            && self.flag_tag == Some(tag)
+            && let Some(flags) = self.flag_boxes.get(&address)
+        {
+            key = match key {
+                Some("edit" | "escape" | "up" | "down") if flags.search_active() => None,
+                Some("escape") if !typing && flags.is_open() => Some("flags_escape"),
+                Some("edit") if flags.handles_return(self.cursor.editing) => Some("flags_return"),
+                key => key,
+            };
+        }
         // A click takes the outline off the cursor's row, which stays the
         // cursor's, and ends the current row until the click names one.
         if [MouseButton::Left, MouseButton::Right].into_iter().any(|b| ui.is_mouse_clicked(b)) {
@@ -400,7 +443,7 @@ impl Cx<'_, '_> {
                 let number = part.checked_sub(1).and_then(|n| self.colour_numbers(r).get(n).copied());
                 if let Some(id) = number.filter(|_| r.read_only.is_none()) {
                     self.st.cursor.edit_by_keys();
-                    theme::focus_number(self.ui, id);
+                    crate::ui::kit::number::focus_number(self.ui, id);
                 }
             }
             Some("cancel") => {
@@ -422,6 +465,9 @@ impl Cx<'_, '_> {
                     self.st.play_reference = Some(t.id);
                 }
             }
+            Some("edit" | "tab_edit") if matches!(r.field.kind, Kind::Flags { .. }) => {
+                self.st.cursor.edit_by_keys();
+            }
             Some("edit" | "tab_edit") if r.read_only.is_none() => {
                 match &r.field.kind {
                     Kind::Block(_) | Kind::Data => {}
@@ -433,7 +479,6 @@ impl Cx<'_, '_> {
                             self.open_picker(r, picker::What::Reference);
                         }
                     }
-                    Kind::Flags { .. } => self.st.cursor.edit_by_keys(),
                     // Its combo opens itself; one with no names, its number.
                     Kind::Enum { values, .. } => {
                         if !values.iter().any(|v| super::row::is_name(v)) && self.st.cursor.key == Some("edit") {
@@ -455,7 +500,7 @@ impl Cx<'_, '_> {
                             Kind::Float { .. } => format!("##v-{part}"),
                             _ => "##v".to_owned(),
                         };
-                        theme::focus_number(self.ui, &id);
+                        crate::ui::kit::number::focus_number(self.ui, &id);
                     }
                     _ => {}
                 }

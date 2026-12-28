@@ -643,6 +643,7 @@ fn editor_with_own_things() -> Editor {
             vec3([2., 0., 0.]),
             vec3([0.; 3]),
             Value::Float(float(0.)),
+            Value::Int(-1),
         ],
     );
     let start = row(
@@ -650,6 +651,7 @@ fn editor_with_own_things() -> Editor {
         vec![
             vec3([0., 3., 0.]),
             Value::Float(float(0.)),
+            Value::Int(0),
             Value::Int(0),
             Value::Int(-1),
         ],
@@ -790,6 +792,8 @@ fn property_session() -> Session {
             vec3([0.0, 3.0, 0.0]),
             forge_doc::Value::Float(float(0.0)),
             forge_doc::Value::Int(0),
+            // The structure it stands in: any.
+            forge_doc::Value::Int(-1),
             forge_doc::Value::Int(-1),
         ],
     );
@@ -1698,6 +1702,7 @@ fn opened_with_own_spawn() -> Opened {
     let fields = vec![
         Value::Vec3([0., -4., 0.].map(|c| F32::new(c).unwrap())),
         Value::Float(F32::new(1.5).unwrap()),
+        Value::Int(0),
         Value::Int(0),
         Value::Int(-1),
     ];

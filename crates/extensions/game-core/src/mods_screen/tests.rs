@@ -448,14 +448,14 @@ fn a_maps_page_lists_its_info_and_ticks_what_it_changes() {
     assert_eq!(
         checklist(&e),
         [
-            "[x] Vehicles",
-            "[ ] Weapons",
-            "[ ] Objects",
-            "[ ] Textures",
-            "[ ] Shaders",
-            "[x] Scripts",
-            "[ ] Geometry",
-            "[ ] AI",
+            "\u{2611} Vehicles",
+            "\u{2610} Weapons",
+            "\u{2610} Objects",
+            "\u{2610} Textures",
+            "\u{2610} Shaders",
+            "\u{2611} Scripts",
+            "\u{2610} Geometry",
+            "\u{2610} AI",
         ]
     );
     let (_, repo) = listed(vec![e], None);
@@ -471,9 +471,9 @@ fn a_maps_page_lists_its_info_and_ticks_what_it_changes() {
     assert_eq!(t[page_layout::fact_label(8)], "Joiners");
     assert_eq!(t[page_layout::fact_label(9)], "", "no tenth fact");
     assert_eq!(t[page_layout::CHECK_HEADING], "Changes");
-    assert_eq!(t[page_layout::check_cell(0, 0)], "[x] Vehicles");
-    assert_eq!(t[page_layout::check_cell(0, 1)], "[ ] Weapons");
-    assert_eq!(t[page_layout::check_cell(3, 1)], "[ ] AI");
+    assert_eq!(t[page_layout::check_cell(0, 0)], "\u{2611} Vehicles");
+    assert_eq!(t[page_layout::check_cell(0, 1)], "\u{2610} Weapons");
+    assert_eq!(t[page_layout::check_cell(3, 1)], "\u{2610} AI");
     for (i, text) in t.iter().enumerate() {
         assert_eq!(
             repo.texts.get(PANEL_TEXTS + i as u32).as_deref(),
@@ -493,7 +493,7 @@ fn a_maps_page_lists_its_info_and_ticks_what_it_changes() {
     bare.gametypes = vec!["koth".into(), "juggernaut".into(), "slayer".into()];
     for (label, value) in facts(&bare).iter().chain(facts(&full()).iter()) {
         assert!(
-            text_fit::width(value) <= i32::from(page_layout::TABLE_RIGHT - page_layout::VALUE_LEFT),
+            text_fit::width(value) <= page_layout::value_width(),
             "{label} {value}"
         );
     }

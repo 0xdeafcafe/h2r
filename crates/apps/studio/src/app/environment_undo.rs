@@ -505,7 +505,7 @@ impl App {
         Ok(())
     }
 
-    /// Gives the level a sky, its fog and, with `clouds`, clouds with depth as
+    /// Gives the level a sky, its fog and, with `clouds`, another layer of them as
     /// one step of Undo. All of it is done, or none.
     pub(super) fn level_look_change(&mut self, sky: Sky, fog: LevelFog, clouds: Option<clouds::Layer>) -> Result<(), String> {
         let sky_was = env::level_sky::wear_unlisted(self, sky)?;

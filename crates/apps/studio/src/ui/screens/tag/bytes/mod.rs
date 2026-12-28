@@ -422,7 +422,7 @@ impl Bytes {
         let (fields, cols) = share(w, needs, self.tree_w.unwrap_or(TREE_W));
         let mut left = x;
         if let Some(mut across) = fields {
-            theme::placed_pane(ui, "##tag-bytes-tree", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
+            crate::ui::kit::pane::window::placed(ui, "##tag-bytes-tree", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
                 tree::draw(ui, app, self, t, actions);
             });
             ui.set_cursor_screen_pos([x + across, top]);

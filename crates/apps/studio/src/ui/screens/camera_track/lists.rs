@@ -55,7 +55,7 @@ impl CameraTrack {
                     pick(Some(i));
                 }
                 if asks {
-                    menu::open_here(ui, MENU);
+                    menu::open_at(ui, MENU, Some(crate::ui::kit::popup_anchor::Rect { min: hit.min, max: hit.max }));
                 }
                 if hit.key(ui, Key::Delete) {
                     pick(Some(i));

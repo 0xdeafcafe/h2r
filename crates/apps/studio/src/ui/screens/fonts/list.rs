@@ -4,23 +4,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, StyleVar};
+use dear_imgui_rs::Key;
 
 use super::{bare, is_open};
 use crate::app::Action;
-use crate::app::font_edit::{self, Listed, Origin};
+use crate::app::font_edit::{self, FontEdit, Listed, Origin};
 use crate::app::map_pack::Picture;
 use crate::ui::kit::feedback::Level;
+use crate::ui::kit::layout::{self, Area};
 use crate::ui::kit::tile::Strip;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::parts::{fact, says, words_in};
 use crate::ui::shell::Cx;
 
 const KEY: &str = "fonts/line-in-";
 /// What each font is shown by, where it has the letters.
-const WORDS: &str = "The quick brown fox 0123456789";
+const WORDS: &str = "The quick brown fox 01234";
 /// With fewer of its letters than this a font is of signs, and shows the
 /// first of its own.
 const LETTERS: usize = 8;
@@ -39,12 +38,6 @@ pub(super) struct List {
     seen: Option<String>,
 }
 
-/// The font the page starts on: the one the game calls first.
-pub(super) fn front(list: &[Listed]) -> Option<&str> {
-    let named = list.iter().filter_map(|f| f.slots.first().map(|slot| (slot, f))).min_by_key(|(slot, _)| **slot);
-    named.map(|(_, f)| f).or(list.first()).map(|f| f.name.as_str())
-}
-
 /// The line a font of the characters `own` is shown by.
 fn shown_by(own: &[u16]) -> String {
     let has = |c: &char| u16::try_from(u32::from(*c)).is_ok_and(|u| own.binary_search(&u).is_ok());
@@ -60,8 +53,8 @@ fn draw_in(font: &font::Font<'_>) -> Drawn {
     font_edit::line_in(font, &shown_by(&own)).map(Arc::new)
 }
 
-fn read_and_draw(origin: &Origin, name: &str) -> Drawn {
-    let bytes = font_edit::read(origin, name)?;
+fn read_and_draw(fe: &FontEdit, name: &str) -> Drawn {
+    let bytes = fe.bytes(name)?;
     let font = font::Font::parse(&bytes).map_err(|e| e.to_string())?;
     draw_in(&font)
 }
@@ -70,8 +63,8 @@ fn read_and_draw(origin: &Origin, name: &str) -> Drawn {
 fn called(slots: &[usize]) -> String {
     match slots {
         [] => String::new(),
-        [one] => format!("font {one}"),
-        all => format!("fonts {}", all.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")),
+        [one] => format!("Font {one}"),
+        all => format!("Font {}", all.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")),
     }
 }
 
@@ -93,24 +86,23 @@ impl List {
             words_in(ui, "No disc or level is open");
             return;
         };
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        let top = ui.cursor_screen_pos()[1];
+        layout::column_wide(ui, room[0], |column| {
         let path = origin.path();
         let short = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-        fact(ui, "fonts-from", "From", &path.display().to_string(), &short);
+        column.put(|_| fact(ui, "fonts-from", "From", &path.display().to_string(), &short));
         let list = match &fe.list {
             Ok(list) => list,
-            Err(why) => return says(ui, Level::Error, why),
+            Err(why) => return column.put(|_| says(ui, Level::Error, why)),
         };
         let open = fe.open.as_ref();
         if let Some(open) = open
             && open.origin != *origin
         {
-            says(ui, Level::Info, &format!("{} is open from {}", open.name, open.origin.path().display()));
+            column.put(|_| says(ui, Level::Info, &format!("{} is open from {}", open.name, open.origin.path().display())));
         }
         // The next line that is not drawn yet, and the open font's as it is.
-        if let Some(f) = list.iter().find(|f| !self.drawn.contains_key(&f.name)) {
-            self.drawn.insert(f.name.clone(), read_and_draw(origin, &f.name));
+        if let Some(f) = list.iter().find(|f| !self.drawn.contains_key(&f.name) && fe.has(&f.name)) {
+            self.drawn.insert(f.name.clone(), read_and_draw(fe, &f.name));
             crate::perf::keep_drawing("fonts' lines");
         }
         if let Some(open) = open {
@@ -128,8 +120,10 @@ impl List {
                 }
             }
         }
-        let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(size::ROW);
-        scroll(ui, "##fonts-list", [room[0], left], || {
+        column.put(|width| {
+            let area = Area::here(ui, [width, ui.content_region_avail()[1].min(room[1])]);
+            let left = area.height();
+            area.scroll(ui, "##fonts-list", |body| body.put(|_| {
             for (n, f) in list.iter().enumerate() {
                 let on = at == Some(n);
                 let drawn = match &self.open {
@@ -139,7 +133,7 @@ impl List {
                 let picture = drawn.and_then(|d| d.as_ref().ok()).and_then(|p| Some((cx.studio.map_list.picture(cx.gpu, &format!("{KEY}{}", f.name), p)?, [p.width, p.height])));
                 let nothing = match drawn {
                     None => "Reading\u{2026}",
-                    Some(Err(why)) => why.as_str(),
+                    Some(Err(_)) => "This font could not draw a sample",
                     Some(Ok(_)) => "It draws nothing",
                 };
                 let (id, note, does) = (format!("font-row-{}", f.name), called(&f.slots), does(f));
@@ -156,14 +150,17 @@ impl List {
                     }
                 }
             }
+            }));
         });
         cx.actions.extend(to.map(|n| Action::OpenFont(list[n].name.clone())));
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::font_edit::front;
 
     fn listed(name: &str, slots: &[usize]) -> Listed {
         Listed { name: name.into(), bytes: 2_000, slots: slots.to_vec() }
@@ -189,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_font_says_which_the_game_knows_it_by() {
-        assert_eq!([called(&[]), called(&[2]), called(&[2, 5])], ["", "font 2", "fonts 2, 5"]);
+        assert_eq!([called(&[]), called(&[2]), called(&[2, 5])], ["", "Font 2", "Font 2, 5"]);
         assert!(does(&listed("x", &[])).contains("no line") && does(&listed("x", &[1])).contains("2 KB"));
     }
 }

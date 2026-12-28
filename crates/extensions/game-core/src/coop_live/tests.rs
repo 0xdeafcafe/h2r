@@ -407,7 +407,7 @@ fn start_waits_for_two_consoles_and_the_status_says_who() {
     held.difficulty = 0;
     lobby.observe(Some(held));
     assert!(lobby.checks().holds);
-    assert_eq!(lobby.status(), "Bravo is in; the lobby holds the level");
+    assert_eq!(lobby.status(), "Bravo is in; ready");
     // A session outside the lobby/game states is no lobby.
     lobby.observe(Some(coop_probe::Session { state: 0, ..held }));
     assert_eq!(lobby.session(), None);
@@ -1121,7 +1121,7 @@ fn a_larger_co_op_host_waits_for_up_to_its_limit_and_says_so() {
     lobby.observe(Some(session(5, 5)));
     assert_eq!(
         lobby.checks().blocker().as_deref(),
-        Some("5 consoles in the lobby; co-op takes up to 4")
+        Some("5 consoles; co-op takes up to 4")
     );
     lobby.observe(Some(session(4, 5)));
     assert_eq!(
@@ -1861,14 +1861,14 @@ fn a_campaigns_seats_cap_the_lobby() {
     host.lock().role = Role::Host;
     assert_eq!(host.max_players(), 3);
     host.observe(Some(session(4, 4)));
-    assert_eq!(host.checks().blocker().unwrap(), "4 consoles in the lobby; co-op takes up to 3");
+    assert_eq!(host.checks().blocker().unwrap(), "4 consoles; co-op takes up to 3");
     host.lock().level = 1;
     assert_eq!(host.max_players(), 8);
     // One seat: nobody joins, and the lobby says so.
     let (alone, _) = lobby_of(zeta_with(Setup { coop: Some(1), ..Setup::default() }));
     alone.lock().role = Role::Host;
     alone.observe(Some(session(1, 1)));
-    assert!(alone.checks().blocker().unwrap().contains("single player"));
+    assert_eq!(alone.checks().blocker().as_deref(), Some("this level is for one player"));
     assert_eq!(line_for(&Role::Host, None, alone.max_players()), ONE_SEAT);
     assert!(ONE_SEAT.split("\r\n").all(|l| l.len() <= 52));
 }

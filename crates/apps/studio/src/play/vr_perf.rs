@@ -557,8 +557,9 @@ impl Perf {
         ));
         match self.wire_counts() {
             Some(c) => out.push_str(&format!(
-                "Wire, in the window: {} lost (Mac {}, headset {}), {} superseded, {} recoveries ({} keys)\n",
+                "Wire, in the window: {} lost ({} {}, headset {}), {} superseded, {} recoveries ({} keys)\n",
                 c.lost(),
+                host_shell::words::this_computer(),
                 c.dropped_mac,
                 c.dropped_headset,
                 c.superseded,
@@ -859,7 +860,8 @@ mod tests {
         assert_eq!(view["series"]["wire_superseded"], json!([0, 0, null, 9, 1]));
         assert_eq!(view["wire"]["window"]["lost"], 6);
         assert_eq!(view["wire"]["connection"]["lost"], 1);
-        assert!(p.summary().contains("6 lost (Mac 4, headset 2), 10 superseded"), "{}", p.summary());
+        let lost = format!("6 lost ({} 4, headset 2), 10 superseded", host_shell::words::this_computer());
+        assert!(p.summary().contains(&lost), "{}", p.summary());
     }
 
     #[test]

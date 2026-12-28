@@ -498,15 +498,16 @@ pub fn placed(app: &App) -> Vec<Placed> {
         .collect()
 }
 
-/// The way a placement at `from` points: at its target when it names one,
-/// else as it is turned (`new_light::facing` is the way back).
+/// The way a light placed at `from` shines: at its target when it names one
+/// that is ahead of it, else along the up axis of its turn, as the game has it
+/// (`0x000c0520`; `new_light::facing` is the way back).
 fn aim(from: [f32; 3], turn: [f32; 3], target: Option<[f32; 3]>) -> [f32; 3] {
-    let [yaw, pitch, _] = turn;
-    let ahead = [yaw.cos() * pitch.cos(), yaw.sin() * pitch.cos(), pitch.sin()];
+    let ahead = scenario_edit::geometry::rotation(turn)[2];
     let Some(to) = target else { return ahead };
     let d: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
     let long = d.iter().map(|v| v * v).sum::<f32>().sqrt();
-    if long > 1e-4 { d.map(|v| v / long) } else { ahead }
+    let on = d.iter().zip(ahead).map(|(a, b)| a * b).sum::<f32>();
+    if long > 1e-4 && on > 0.0 { d.map(|v| v / long) } else { ahead }
 }
 
 /// Whether `p` is in front of `camera` within its picture, near enough.

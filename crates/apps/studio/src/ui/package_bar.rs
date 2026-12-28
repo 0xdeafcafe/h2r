@@ -4,7 +4,7 @@
 //! and how many edits are unsaved. Its list: the working package,
 //! Unsorted, the five packages written last, **All packages...**, **New
 //! package...**, **Save to** (one Save elsewhere, the working package left
-//! as it is) and **Open Changes**. While saves go to Unsorted and it holds
+//! as it is) and **Open package**. While saves go to Unsorted and it holds
 //! changes, the name is amber.
 //!
 //! `ui::package_dialogs` asks for the name of a new one.
@@ -33,8 +33,8 @@ enum Ask {
     Scratch,
     NewPackage,
     Choose(String),
-    /// Open the Changes page: **All packages...** and **Open Changes**.
-    Changes,
+    /// Open the working package: **All packages...** and **Open package**.
+    Package,
     /// One Save of every unsaved edit to this package.
     SaveTo(String),
     /// The working package picked again: nothing to do.
@@ -127,7 +127,7 @@ pub(super) fn saves_to(ui: &Ui, app: &mut App, width: f32, actions: &mut Vec<Act
         let on = all.iter().filter(|s| s.on).count();
         let does = format!("{} packages, {on} on: search, switch and order them", all.len());
         if MenuRow::new("writes-all", "&All packages...").does(&does).show(ui) {
-            ask = Some(Ask::Changes);
+            ask = Some(Ask::Package);
         }
         menu::rule(ui);
         if MenuRow::new("writes-new", "&New package...").does("Makes a package and saves to it").icon(Icon::New).show(ui) {
@@ -141,8 +141,8 @@ pub(super) fn saves_to(ui: &Ui, app: &mut App, width: f32, actions: &mut Vec<Act
                 }
             }
         });
-        if MenuRow::new("writes-changes", "&Open Changes").does("Every package's changes, and the order they load in").show(ui) {
-            ask = Some(Ask::Changes);
+        if MenuRow::new("writes-changes", "&Open package").does("What the package that gets your saves changes").show(ui) {
+            ask = Some(Ask::Package);
         }
     });
     if let Some(ask) = ask {
@@ -170,9 +170,8 @@ fn run(app: &mut App, ask: Ask, actions: &mut Vec<Action>) {
             app.save_all_to(&id);
             Ok(())
         }
-        Ask::Changes => {
-            let target = app.write_target_name();
-            super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
+        Ask::Package => {
+            app.open_working_package();
             Ok(())
         }
         Ask::Stay => Ok(()),

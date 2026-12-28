@@ -43,10 +43,13 @@ use runtime::guest::Permissions;
 
 use crate::h1_options;
 use crate::list_class::{self, Rows};
+use crate::ui_kit::links::Link;
 use crate::ui_kit::screen::KitScreen;
 
 /// The row's feature (`features.h1-options-row` switches it).
 pub const ROW_FEATURE: &str = "h1-options-row";
+/// Game Setup's Sandbox Options.
+pub const SANDBOX_LINK: Link = Link::new("game:23", "sandbox");
 /// The screen's list class (`features.h1-options-screen`).
 pub const SCREEN_FEATURE: &str = "h1-options-screen";
 
@@ -364,7 +367,7 @@ fn row_chosen(c: &mut Call, request_at: u32) -> Result<Flow, GuestFault> {
     if p.action != Some(OPTIONS_ACTION) {
         return Ok(Flow::Continue);
     }
-    open_from_setup(c, request_at, p, h1_options::SCREEN, "h1 options")
+    open_from_setup(c, request_at, p, SANDBOX_LINK.to(), "h1 options")
 }
 
 /// Why `h1-options-row` (and `clankers-row`, `clankermatch-switch`) can't

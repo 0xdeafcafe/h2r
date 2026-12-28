@@ -15,11 +15,14 @@ use super::{Does, View, off};
 use crate::app::App;
 use crate::app::extract::{Item, Kind, Options, Planned, Written};
 use crate::app::frame::plural;
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::layout::{Area, Dock, Pad, Stick};
+use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
+use crate::ui::kit::touch::text;
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::shell::Cx;
 
@@ -59,8 +62,12 @@ struct For {
 pub(super) struct Files {
     of: Option<For>,
     plans: HashMap<TagId, Planned>,
+    /// A completed run's result fits in the toolbar on wide pages.
+    pub(super) result_in_tools: bool,
     /// The tags whose files show, by their id.
     open: HashSet<String>,
+    /// Results start expanded so the files can be inspected immediately.
+    closed: HashSet<String>,
 }
 
 /// A file's path under the folder it goes in.
@@ -68,17 +75,69 @@ fn under<'a>(out: &Path, file: &'a Path) -> std::borrow::Cow<'a, str> {
     file.strip_prefix(out).unwrap_or(file).to_string_lossy()
 }
 
-/// The line over the list: what it comes to, or how far a run is.
-fn head(ui: &Ui, words: &str, share: Option<f32>, room: [f32; 2]) -> [f32; 2] {
-    let [x, y] = ui.cursor_screen_pos();
-    let wide = room[0] - 2.0 * space::EDGE;
-    text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, wide, t::DIM, words);
-    if share.is_some() {
-        ui.set_cursor_screen_pos([x, y + size::BAND - 3.0]);
-        feedback::progress(ui, room[0], share);
+fn short_name(tag: &str) -> &str {
+    tag.rsplit([':', '/', '\\']).next().filter(|s| !s.is_empty()).unwrap_or(tag)
+}
+
+/// Names come from the writer suffixes, including a sound's range and take.
+fn role(kind: Kind, leaf: &str) -> String {
+    for (ending, what) in [
+        (".bitmap.json", "Picture settings"), (".sound.json", "Sound settings"),
+        (".materials.json", "Materials"), (".placements.json", "Placements"),
+        (".strings.json", "Strings"), (".strings.csv", "Strings"),
+        (".collision.glb", "Collision"), (".collision.obj", "Collision"),
+        (".physics.glb", "Physics"), (".physics.obj", "Physics"),
+        (".mtl", "Materials"), (".dds", "All sizes"), (".cross.png", "Cube cross"),
+    ] {
+        if leaf.ends_with(ending) {
+            return what.into();
+        }
     }
-    end_at(ui, [x, y + size::BAND]);
-    [room[0], (room[1] - size::BAND).max(1.0)]
+    let ext = leaf.rsplit('.').next().unwrap_or_default();
+    match (kind, ext) {
+        (Kind::Sound, "wav" | "flac") => {
+            if let Some((_, rest)) = leaf.rsplit_once(".r")
+                && let Some((range, take)) = rest.split_once(".p")
+                && let (Ok(r), Ok(p)) = (range.parse::<u32>(), take.split('.').next().unwrap_or_default().parse::<u32>())
+            {
+                let take = p.saturating_add(1);
+                return if r == 0 { format!("Take {take}") } else { format!("Range {}, take {take}", r.saturating_add(1)) };
+            }
+            "Sound"
+        }
+        (Kind::Bitmap, "png") => "Picture",
+        (_, "png") => "Texture",
+        (Kind::Structure, "glb" | "obj") => "Structure",
+        (_, "glb" | "obj") => "Model",
+        _ => "File",
+    }.into()
+}
+
+fn failure(why: &str) -> &'static str {
+    let lower = why.to_lowercase();
+    if lower.contains("permission") || lower.contains("read-only") {
+        "Choose a folder you can write to"
+    } else if lower.contains("no space") {
+        "There is no space left in this folder"
+    } else if lower.contains("disc") {
+        "This tag needs its original disc data"
+    } else if lower.contains("samples") {
+        "This sound has no readable samples"
+    } else {
+        "The tag could not be written. Point here for details"
+    }
+}
+
+/// The line over the list: what it comes to, or how far a run is.
+fn head(ui: &Ui, area: Area, words: &str, share: Option<f32>) {
+    let label = area.pad(Pad::sides(space::EDGE, 0.0));
+    let ([x, y], _) = label.corners();
+    text(ui, &crate::theme::paint(), x, y, label.height(), label.width(), t::DIM, words);
+    if share.is_some() {
+        area.stick(Stick::Bottom, [area.width(), space::ICON]).draw(ui, |progress| {
+            feedback::progress(ui, progress.width(), share);
+        });
+    }
 }
 
 impl Files {
@@ -136,15 +195,15 @@ impl Files {
             })
             .collect();
         let files: usize = lines.iter().map(|l| l.files.len()).sum();
-        let tags = plural(lines.len(), "tag", "tags");
         let words = if whole {
-            format!("{tags} will write {} into {}", plural(files, "file", "files"), out.display())
+            format!("{} to extract", plural(files, "file", "files"))
         } else {
-            format!("Reading what {tags} will write")
+            "Reading the selected tags".to_owned()
         };
-        let room = head(ui, &words, None, cx.room);
-        let trail = (Icon::Remove, "Let it go", "Takes it out of what is picked");
-        let hit = draw(ui, room, cx.focused, &out, &lines, trail, false, &mut self.open);
+        let mut document = Dock::new(ui, Area::here(ui, cx.room));
+        document.top(size::BAND, |area| head(ui, area, &words, None));
+        let trail = (Icon::Remove, "Clear pick", "Removes the tag from this selection");
+        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, &out, &lines, trail, false, &mut self.open)).flatten();
         if let Some(Hit::Trail(n)) = hit {
             let gone = items[n].tag;
             cx.app.extract.picked.retain(|t| *t != gone);
@@ -161,35 +220,48 @@ impl Files {
                 None => (("Extract", super::RUN), Does::Extract),
                 Some(_) => (("See what is picked", "Shows what each tag will write"), Does::View(View::Picked)),
             };
-            let hint = "The files of a run list here, and why a tag has none";
+            let hint = "Extract tags to see the files here and check any errors.";
             let pressed = feedback::empty(
                 ui,
                 "extract-no-run",
                 Icon::Download,
-                "Nothing was written yet",
+                "No files extracted yet",
                 hint,
                 Some(act),
                 cx.room,
             );
             return pressed.then_some(does);
         }
-        let out = extract.job.as_ref().map_or_else(|| cx.app.extract_out(), |job| job.out.clone());
+        let out = cx.app.extract_result_root()?;
         let lines: Vec<Line<'_>> = rows.iter().map(line_of).collect();
-        let (words, share) = match cx.app.extract_progress() {
-            Some((done, of, at)) => {
-                (format!("Writing {at}, {} of {of}", (done + 1).min(of)), Some(done as f32 / of.max(1) as f32))
-            }
-            None => (came_to(rows), None),
-        };
-        let room = head(ui, &words, share, cx.room);
-        let trail = (Icon::FolderOpen, "Show in Finder", "Shows the first file it wrote");
-        let path = match draw(ui, room, cx.focused, &out, &lines, trail, true, &mut self.open)? {
+        let mut document = Dock::new(ui, Area::here(ui, cx.room));
+        if let Some((done, of, at)) = cx.app.extract_progress() {
+            let fraction = done as f32 / of.max(1) as f32;
+            document.top(size::BAND, |area| head(ui, area, &format!("Writing {at}"), Some(fraction)));
+        } else if !self.result_in_tools {
+            document.top(size::BAND, |area| head(ui, area, &result(rows).1, None));
+        }
+        let reveal_folder = document.top(size::row(), |area| destination(ui, area, out)).unwrap_or_default();
+        if reveal_folder {
+            return Some(Does::Reveal);
+        }
+        let trail = (Icon::FolderOpen, host_shell::words::show_in_manager(), "Shows the first file it wrote");
+        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, out, &lines, trail, true, &mut self.closed)).flatten()?;
+        let path = match hit {
             Hit::Trail(n) => rows[n].files.first()?.clone(),
             Hit::File(path) => path,
         };
         super::reveal(cx.app, path);
         None
     }
+}
+
+fn destination(ui: &Ui, area: Area, out: &Path) -> bool {
+    let full = out.to_string_lossy();
+    let show = host_shell::words::show_in_manager();
+    let root = Row::new("extract-written-root", &full).list().icon(Icon::Folder)
+        .does(&full).note("Show folder").trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show_width(ui, area.width());
+    root.clicked || root.trail
 }
 
 fn line_of(row: &Written) -> Line<'_> {
@@ -201,14 +273,15 @@ fn line_of(row: &Written) -> Line<'_> {
 }
 
 /// What a run that ended came to.
-fn came_to(rows: &[Written]) -> String {
-    let files: usize = rows.iter().map(|r| r.files.len()).sum();
+pub(super) fn result(rows: &[Written]) -> (Level, String) {
     let failed = rows.iter().filter(|r| r.error.is_some()).count();
-    let mut words = format!("{} wrote {}", plural(rows.len() - failed, "tag", "tags"), plural(files, "file", "files"));
-    if failed > 0 {
-        words.push_str(&format!(", {failed} could not be written"));
+    let good = plural(rows.len() - failed, "tag", "tags");
+    if failed == 0 {
+        let files = plural(rows.iter().map(|row| row.files.len()).sum(), "file", "files");
+        (Level::Done, format!("{good} wrote {files}"))
+    } else {
+        (Level::Error, format!("{good} extracted, {failed} failed"))
     }
-    words
 }
 
 /// The list. `trail` is the icon at the right of a tag that has files, and
@@ -222,60 +295,95 @@ fn draw(
     lines: &[Line<'_>],
     trail: (Icon, &str, &str),
     made: bool,
-    open: &mut HashSet<String>,
+    toggled: &mut HashSet<String>,
 ) -> Option<Hit> {
     let mut asked = None;
-    scroll(ui, "##extract-files", room, || {
+    Rows::default().actions().scroll(ui, "##extract-files", room, || {
         let sight = Sight::of(ui);
         for (n, l) in lines.iter().enumerate() {
             let parts = !l.files.is_empty() || !l.notes.is_empty() || l.error.is_some();
-            let mut is = parts && open.contains(l.id);
-            if sight.has(ui, size::ROW) {
+            let mut is = parts && (made != toggled.contains(l.id));
+            let height = if made { size::BAND } else { size::row() };
+            if sight.has(ui, height) {
                 let id = format!("extract-line-{n}");
-                let look = if l.error.is_some() { Icon::Error } else { icon(l.kind) };
-                let mut row =
-                    Row::new(&id, l.id).tree(0, parts.then_some(is)).icon(look).note(&l.note).selected(false, focused);
-                row = row.does(if parts { "Shows its files, and what is left out" } else { "Has no files" });
-                if !made || !l.files.is_empty() {
-                    row = row.trail(trail.0, trail.1, trail.2);
-                }
-                let hit = row.show(ui);
-                if hit.trail {
+                let (toggled_row, action) = if made {
+                    let trail_id = format!("{id}-trail");
+                    let reveal = Button::new(&trail_id, trail.1, trail.2).icon(trail.0).tone(Tone::Link);
+                    let show = !l.files.is_empty();
+                    let width = if show { reveal.natural(ui) } else { 0.0 };
+                    let mut action = false;
+                    let flipped = form::band_with(ui, &id, short_name(l.id), &l.note, &mut is, width, || {
+                        action = reveal.show(ui);
+                    });
+                    (flipped, action)
+                } else {
+                    let look = if l.error.is_some() { Icon::Error } else { icon(l.kind) };
+                    let hit = Row::new(&id, short_name(l.id)).tree(0, parts.then_some(is)).icon(look).note(&l.note)
+                        .selected(false, focused).does(l.id).trail(trail.0, trail.1, trail.2).show(ui);
+                    let flipped = hit.clicked || hit.fold.is_some();
+                    if flipped {
+                        is = hit.fold.unwrap_or(!is);
+                    }
+                    (flipped, hit.trail || hit.at.key(ui, dear_imgui_rs::Key::Delete))
+                };
+                if action {
                     asked = Some(Hit::Trail(n));
-                } else if parts && (hit.clicked || hit.fold.is_some()) {
-                    is = hit.fold.unwrap_or(!is);
-                    if is {
-                        open.insert(l.id.to_owned());
+                } else if parts && toggled_row {
+                    if is != made {
+                        toggled.insert(l.id.to_owned());
                     } else {
-                        open.remove(l.id);
+                        toggled.remove(l.id);
                     }
                 }
             }
             if !is {
                 continue;
             }
+            let mut previous = None;
             for (m, file) in l.files.iter().enumerate() {
-                if !sight.has(ui, size::ROW) {
+                let folder = file.parent().unwrap_or(out);
+                if previous != Some(folder) && folder != out && sight.has(ui, size::row()) {
+                    let relative = under(out, folder);
+                    let full = folder.to_string_lossy();
+                    let at = Row::new(&format!("extract-dir-{n}-{m}"), &relative).tree(1, None)
+                        .icon(Icon::Folder).dim(!made).does(&full).show(ui);
+                    if made && at.clicked {
+                        asked = Some(Hit::File(folder.to_owned()));
+                    }
+                }
+                previous = Some(folder);
+                if !sight.has(ui, size::row()) {
                     continue;
                 }
-                let does = if made { "Shows it in the Finder" } else { "Will be written" };
                 let id = format!("extract-file-{n}-{m}");
-                let hit = Row::new(&id, &under(out, file)).tree(1, None).selected(false, focused).does(does).show(ui);
-                if made && hit.clicked {
+                let full = file.to_string_lossy();
+                let leaf = file.file_name().and_then(|f| f.to_str()).unwrap_or(&full);
+                let role = role(l.kind, leaf);
+                let image = match file.extension().and_then(|ext| ext.to_str()) {
+                    Some("json" | "csv" | "mtl") => Icon::Text,
+                    Some("png" | "dds") => Icon::Picture,
+                    _ => icon(l.kind),
+                };
+                let mut row = Row::new(&id, leaf).tree(1, None).icon(image).note(&role).selected(false, focused).does(&full);
+                if made {
+                    row = row.trail(Icon::FolderOpen, host_shell::words::show_in_manager(), "Reveals this file");
+                }
+                let hit = row.show(ui);
+                if made && (hit.clicked || hit.trail) {
                     asked = Some(Hit::File(file.clone()));
                 }
             }
             let said = l.error.map(|e| (Level::Error, e));
             let notes = l.notes.iter().map(|n| (Level::Info, n.as_str()));
             for (m, (level, words)) in said.into_iter().chain(notes).enumerate() {
-                if sight.has(ui, size::ROW) {
+                if sight.has(ui, size::row()) {
                     let look = if level == Level::Error { Icon::Error } else { Icon::Info };
-                    let does = if level == Level::Error { "Why it has no files" } else { "What its files leave out" };
-                    Row::new(&format!("extract-note-{n}-{m}"), words)
+                    let summary = if level == Level::Error { failure(words) } else { words };
+                    Row::new(&format!("extract-note-{n}-{m}"), summary)
                         .tree(1, None)
                         .icon(look)
                         .selected(false, focused)
-                        .does(does)
+                        .does(words)
                         .show(ui);
                 }
             }
@@ -289,6 +397,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn roles_keep_distinct_files_and_sound_takes_clear() {
+        assert_eq!(short_name(r"mode:objects\vehicles\jeep"), "jeep");
+        assert_eq!(role(Kind::Sound, "start.r0.p1.engine.wav"), "Take 2");
+        assert_eq!(role(Kind::Sound, "start.r1.p1.engine.wav"), "Range 2, take 2");
+        assert_eq!(role(Kind::Sound, "start.sound.json"), "Sound settings");
+        assert_eq!(role(Kind::Model, "jeep.physics.glb"), "Physics");
+        assert_eq!(role(Kind::Model, "jeep.collision.obj"), "Collision");
+        assert_eq!(role(Kind::Model, "jeep.textures.png"), "Texture");
+    }
+
+    #[test]
     fn a_run_says_what_it_came_to_and_files_stand_under_their_folder() {
         let row = |files: &[&str], error: Option<&str>| Written {
             id: "snd!:a".into(),
@@ -298,8 +417,8 @@ mod tests {
             error: error.map(str::to_owned),
         };
         let rows = [row(&["/out/a.wav", "/out/a.json"], None), row(&[], Some("no samples"))];
-        assert_eq!(came_to(&rows), "1 tag wrote 2 files, 1 could not be written");
-        assert_eq!(came_to(&rows[..1]), "1 tag wrote 2 files");
+        assert_eq!(result(&rows), (Level::Error, "1 tag extracted, 1 failed".to_owned()));
+        assert_eq!(result(&rows[..1]), (Level::Done, "1 tag wrote 2 files".to_owned()));
         assert_eq!((line_of(&rows[0]).note.as_str(), line_of(&rows[1]).note.as_str()), ("2 files", "Not written"));
         assert_eq!(under(Path::new("/out"), Path::new("/out/a/b.wav")), "a/b.wav");
         assert_eq!(under(Path::new("/out"), Path::new("/else/b.wav")), "/else/b.wav");

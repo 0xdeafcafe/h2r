@@ -8,7 +8,8 @@
 //!                                      their shadows on the level
 //! ```
 //!
-//! A frame of the renderer's own takes them by `level_frame::Look::clouds`.
+//! A frame of the renderer's own takes them by `level_frame::Look::clouds`, and
+//! the sky the map wears by [`crate::LevelPicture`], which gives it to them.
 
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -22,9 +23,10 @@ use sky_clouds::SkyClouds;
 
 use crate::dress::{Dome, Dressing};
 
-/// The pictures of one place before the clouds are still: each marches a
-/// quarter of them, and takes the rest from the ones before it.
-const SETTLE: u32 = 12;
+/// The pictures of one place before the clouds are still. Each marches a quarter
+/// of them and takes the rest from the ones before it, from a start with
+/// none of them they are still after this many.
+const SETTLE: u32 = 48;
 /// Places a face's texel is read at, each way: it is as wide as many pixels
 /// of the sky's picture.
 const READS: u32 = 4;
@@ -64,6 +66,7 @@ impl CloudLayer {
             return 0;
         }
         let now = Some((*camera, *layer, sun, on.size));
+        let other = self.last.is_some_and(|last| last.1 != *layer);
         self.alike = if self.last == now { self.alike.saturating_add(1) } else { 0 };
         self.last = now;
         let gpu = self.gpu.get_or_insert_with(|| Gpu {
@@ -73,7 +76,12 @@ impl CloudLayer {
             frame: 0,
             sky: None,
         });
-        gpu.follow(on, encoder, under.filter(|d| d.sky.is_some()));
+        if gpu.follow(on, encoder, under.filter(|d| d.sky.is_some())) {
+            self.alike = 0;
+            gpu.clouds.start_over();
+        } else if other {
+            gpu.clouds.start_over();
+        }
         gpu.frame = gpu.frame.wrapping_add(1);
         let arena = gpu.uploads.begin();
         let mut uploads = EncoderUploads { arena: &arena, device: &on.device, queue: &on.queue, encoder: &mut *encoder };
@@ -88,23 +96,20 @@ impl CloudLayer {
 impl Gpu {
     /// Has the clouds take their light from the sky of `under`. With none they
     /// have their own (`SkyClouds::ambient`), as in the game under no sky.
-    fn follow(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, under: Option<&Arc<Dressing>>) {
+    /// Answers whether it is another sky than before.
+    fn follow(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, under: Option<&Arc<Dressing>>) -> bool {
         let same = match (&self.sky, under) {
             (Some(had), Some(now)) => Arc::ptr_eq(had, now),
             (None, None) => true,
             _ => false,
         };
         if same {
-            return;
+            return false;
         }
         self.sky = under.cloned();
         let dome = under.and_then(|d| d.sky.as_ref());
-        let cube = self.clouds.sky_cube(&on.device);
-        for face in 0..6 {
-            // One that is black is none.
-            cube.write_face(&on.queue, face, &dome.map_or_else(|| vec![0; (SKY_SIZE * SKY_SIZE * 4) as usize], |dome| self::face(dome, face)));
-        }
-        cube.finish(&on.device, encoder);
+        self.clouds.sky_cube(&on.device).give(&on.device, &on.queue, encoder, &faces(dome));
+        true
     }
 }
 
@@ -132,6 +137,12 @@ fn looked(dome: &Dome, way: [f32; 3]) -> [u8; 3] {
     let place = |share: f32, all: u32| ((share * all as f32) as u32).min(all - 1) as usize;
     let at = (place(v, dome.height) * dome.width as usize + place(u, dome.width)) * 4;
     [dome.rgba[at], dome.rgba[at + 1], dome.rgba[at + 2]]
+}
+
+/// The faces of the clouds' cube under `dome`, black with none, which is no
+/// sky (`native_render::clouds::SkyCube`).
+pub(crate) fn faces(dome: Option<&Dome>) -> [Vec<u8>; 6] {
+    [0, 1, 2, 3, 4, 5].map(|n| dome.map_or_else(|| vec![0; (SKY_SIZE * SKY_SIZE * 4) as usize], |dome| face(dome, n)))
 }
 
 /// Face `face` of the clouds' cube, as `dome` has the sky there.

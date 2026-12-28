@@ -4,32 +4,33 @@
 
 use dear_imgui_rs::Ui;
 
-use super::super::parts::{opens, row, words_in};
+use super::super::parts::{button, opens, words_in};
+use super::check;
+use crate::app::rules_edit::RulesEditor;
 use crate::app::rules_edit::form::{Light, Read};
-use crate::ui::kit::button::{Button, Tone, toggle};
+use crate::ui::kit::button::{Button, Tone, tick};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 use ::rules::form::{Declared, Holds};
-
-/// The pane's width from which a row has its value beside its name and
-/// what it was after it.
-const WIDE: f32 = 560.0;
 
 /// Which bands are open.
 pub(super) struct Side {
     options: bool,
+    details: bool,
+    picked: Option<String>,
     light: bool,
+    requirements: check::Requirements,
 }
 
 impl Default for Side {
     fn default() -> Self {
-        Self { options: true, light: true }
+        Self { options: true, details: true, picked: None, light: true, requirements: Default::default() }
     }
 }
 
@@ -70,7 +71,7 @@ fn limits(o: &Declared) -> String {
     }
 }
 
-fn option(ui: &Ui, wide: bool, o: &Declared, was: Option<&Declared>) -> Option<Asked> {
+fn option(ui: &Ui, o: &Declared, was: Option<&Declared>) -> Option<Asked> {
     let before = was.map_or(o.default, |w| w.default);
     let change = if before == o.default { Change::None } else { Change::Everywhere };
     let (now, then, note) = (o.words(o.default), was.map_or(String::new(), |w| w.words(before)), limits(o));
@@ -79,7 +80,7 @@ fn option(ui: &Ui, wide: bool, o: &Declared, was: Option<&Declared>) -> Option<A
     let property = Property { id: &id, tip, change, was: &then, value: &now, ..Property::default() };
     let field = format!("{id}-value");
     let mut to = None;
-    let hit = row(ui, wide, &property, |w| match o.holds {
+    let hit = property.show(ui, |w, _| match o.holds {
         Holds::Number | Holds::Time => {
             let mut value = o.default as f32;
             let number = Number::new(&field, tip, w).step(1.0, 0).unit(o.unit()).ends([o.lo as f32, o.hi as f32]).change(change);
@@ -89,8 +90,7 @@ fn option(ui: &Ui, wide: bool, o: &Declared, was: Option<&Declared>) -> Option<A
         }
         Holds::Switch => {
             let mut on = o.default != 0;
-            let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
-            if toggle(ui, &field, &words, &mut on, change != Change::None, None) {
+            if tick(ui, &field, &tip, &mut on, None) {
                 to = Some(i32::from(on));
             }
         }
@@ -117,7 +117,7 @@ fn light_does(name: &str) -> (&'static str, &'static str) {
 
 /// A line of the script's `settings` that says what light it is played
 /// under. Its lowest value is the map's own, which takes the line out.
-fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>) -> Option<Asked> {
+fn light(ui: &Ui, l: &Light, was: Option<&Light>, off: Option<&str>) -> Option<Asked> {
     let before = was.and_then(|w| w.value);
     let change = if before == l.value { Change::None } else { Change::Everywhere };
     let value = l.value.unwrap_or(l.lo);
@@ -129,11 +129,10 @@ fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>)
     let property = Property { id: &id, tip, change, was: &then, value: &now, off, ..Property::default() };
     let field = format!("{id}-value");
     let mut to = None;
-    let hit = row(ui, wide, &property, |w| {
+    let hit = property.show(ui, |w, _| {
         if l.name == "day_night" {
             let mut on = value != 0;
-            let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
-            if toggle(ui, &field, &words, &mut on, change != Change::None, off) {
+            if tick(ui, &field, &tip, &mut on, off) {
                 to = Some(i32::from(on));
             }
             return;
@@ -151,22 +150,45 @@ fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>)
 }
 
 /// Every row of what the script declares.
-fn rows(ui: &Ui, wide: bool, side: &mut Side, read: &Read, was: &Read) -> Option<Asked> {
+fn rows(ui: &Ui, side: &mut Side, read: &Read, was: &Read, rules: &RulesEditor) -> Option<Asked> {
     let mut asked = None;
     let count = read.options.len();
-    if opens(ui, "rules-options", "Options", &count.to_string(), &mut side.options) {
+    if opens(ui, "rules-options", "Script defaults", &count.to_string(), &mut side.options) {
         if count == 0 {
-            words_in(ui, "This script declares none. One is a line of it, such as option kill_points: int 1..5 = 1 \"Kill points\"");
+            words_in(ui, "Add an option to the script to set its starting value here.");
         }
         for o in &read.options {
-            asked = option(ui, wide, o, was.options.iter().find(|w| w.name == o.name)).or(asked);
+            if let Some(action) = option(ui, o, was.options.iter().find(|w| w.name == o.name)) {
+                side.picked = Some(o.name.clone());
+                asked = Some(action);
+            }
+        }
+    }
+    let declarations = || rules.analysis.outline.iter().filter(|s| s.detail.starts_with("option:"));
+    if asked.is_none() && let Some(item) = declarations().find(|s| (s.range.0..s.range.1).contains(&rules.cursor)) {
+        side.picked = Some(item.name.clone());
+    }
+    let picked = read.options.iter().find(|o| Some(&o.name) == side.picked.as_ref()).or(read.options.first());
+    if let Some(o) = picked && opens(ui, "rules-option-info", &o.label, "", &mut side.details) {
+        if !o.about.is_empty() {
+            words_in(ui, &o.about);
+        }
+        if matches!(o.holds, Holds::Number | Holds::Time) {
+            words_in(ui, &format!("Range   {} to {}", o.words(o.lo), o.words(o.hi)));
+        }
+        if let Some(item) = declarations().find(|s| s.name == o.name) {
+            let line = rules.text[..item.at].matches('\n').count() + 1;
+            let label = format!("Declaration, line {line}");
+            if button(ui, Button::new("rules-declaration", &label, "Show this option in the script").tone(Tone::Link)) {
+                asked = Some(Asked::Declared(o.name.clone()));
+            }
         }
     }
     if opens(ui, "rules-light", "Time of day", "", &mut side.light) {
         let moves = read.light.iter().any(|l| l.name == "day_night" && l.value == Some(1));
         for l in &read.light {
             let off = (l.name == "day_length" && !moves).then_some("The sun does not move: turn that on first");
-            asked = light(ui, wide, l, was.light.iter().find(|w| w.name == l.name), off).or(asked);
+            asked = light(ui, l, was.light.iter().find(|w| w.name == l.name), off).or(asked);
         }
         words_in(ui, "Seen in a match with Lighting set to Evolve");
     }
@@ -175,7 +197,7 @@ fn rows(ui: &Ui, wide: bool, side: &mut Side, read: &Read, was: &Read) -> Option
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
+    let area = Area::here(ui, cx.room);
     let rules = &mut cx.app.rules;
     // What is dragged or typed in one go is one step to undo.
     if !ui.is_any_item_active() {
@@ -183,23 +205,29 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     }
     let read = rules.form_read().clone();
     if let Some(why) = &read.problem {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        feedback::message(ui, Level::Error, "The script does not compile", w - 2.0 * space::EDGE);
-        end_at(ui, [x, y + space::ICON + size::ROW]);
-        words_in(ui, why);
-        words_in(ui, "Its options are back when it does.");
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let go = Button::new("rules-options-problem", "Go to the problem", "Puts the cursor on it").icon(Icon::Error).tone(Tone::Plain);
-        if go.key(Bound::Panel("The next problem")).show(ui) {
+        let go = Button::new("rules-options-problem", "Go to the problem", why).icon(Icon::Error).tone(Tone::Plain);
+        let pressed = layout::column(ui, |col| {
+            col.inset(Pad::sides(space::EDGE, space::ICON), |col| {
+                col.put(|w| feedback::message(ui, Level::Error, "The script does not compile", w));
+            });
+            col.put(|_| words_in(ui, "Fix the problem to edit the defaults."));
+            col.inset(Pad::sides(space::EDGE, 0.0), |col| {
+                col.put(|w| go.key(Bound::Panel("The next problem")).width(go.natural(ui).min(w)).show(ui))
+            })
+        });
+        if pressed {
             super::problems::step(cx.app, false);
         }
         return;
     }
     let was = rules.form_was().clone();
+    rules.refresh();
     let mut asked = None;
-    scroll(ui, "##rules-options", [w, h], || asked = rows(ui, w >= WIDE, side, &read, &was));
+    area.scroll(ui, "##rules-options", |col| {
+        col.put(|_| asked = rows(ui, side, &read, &was, &cx.app.rules));
+        col.put(|_| check::requirements(cx, &mut side.requirements));
+    });
+    let rules = &mut cx.app.rules;
     let done = match asked {
         None => return,
         Some(Asked::Option(name, value)) => rules.set_option(&name, value),
@@ -220,7 +248,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::rules_edit::RulesEditor;
 
     #[test]
     fn a_value_dropped_is_read_as_the_option_it_lands_on_takes_it() {

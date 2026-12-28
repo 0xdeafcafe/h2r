@@ -1,5 +1,5 @@
 //! What the panes of Water and Sky share: pictures made on the spot, colours
-//! in linear light, and cards three across.
+//! in linear light, and rows of cards.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,14 +8,16 @@ use dear_imgui_rs::{TextureId, Ui};
 
 use super::land;
 use crate::app::map_pack::Picture;
-use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE, picture::preview};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Len, Pad};
+use crate::ui::kit::{form, tile};
 use crate::ui::kit::colour::{ColourField, Kept, value::display};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const ACROSS: usize = 3;
 /// A made picture's size: a small card's, at one and a half times.
 const SIZE: [u32; 2] = [132, 78];
 
@@ -32,29 +34,61 @@ pub(in crate::ui::screens) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: 
     ColourField::new(id, tip, width, Kept::Light).strong(most).off(off).show(ui, value).changed
 }
 
-/// `cards` in rows of three. The one that was pressed.
+/// `cards` in rows of up to three, leaving room for their names. The one
+/// that was pressed.
 pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize> {
     cards_over(ui, cards)[0]
 }
 
 /// The same: the one that was pressed, and the one under the pointer.
 pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
-    let [x, y] = ui.cursor_screen_pos();
-    let gap = space::ICON;
-    let w = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - (ACROSS - 1) as f32 * gap) / ACROSS as f32).floor().max(1.0);
     let [mut hit, mut over] = [None; 2];
-    for (n, card) in cards.iter().enumerate() {
-        ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + gap), y + gap + (n / ACROSS) as f32 * (SMALL[1] + gap)]);
-        let on = card.small(ui, w, "");
-        if on.clicked {
-            hit = Some(n);
-        }
-        if on.hovered {
-            over = Some(n);
-        }
-    }
-    end_at(ui, [x, y + 2.0 * gap + cards.len().div_ceil(ACROSS) as f32 * (SMALL[1] + gap)]);
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
+        body.put(|width| layout::tiles(ui, width, SMALL, space::ICON, cards.len(), |n, slot| {
+            let on = cards[n].small(ui, slot.width(), "");
+            if on.clicked { hit = Some(n); }
+            if on.hovered { over = Some(n); }
+        }));
+    }));
     [hit, over]
+}
+
+/// The preset list and the extra inspector settings share the heading.
+pub(super) fn preset_band(
+    ui: &Ui, id: &str, name: &str, note: &str, open: &mut bool,
+    more: (Option<Tool<'_>>, &mut bool), settings: (Tool<'_>, &mut bool),
+) {
+    let count = if more.0.is_some() { 2 } else { 1 };
+    let width = size::TOOL * count as f32;
+    let mut expand = false;
+    form::band_with(ui, id, name, note, open, width, || {
+        layout::across(ui, [width, size::TOOL], &[Len::REST; 2][..count], 0.0, |n, _| {
+            if n == 0 && let Some(tool) = more.0 {
+                expand = tool.switch(*more.1).show(ui);
+            } else if settings.0.switch(*settings.1).show(ui) {
+                *settings.1 = !*settings.1;
+            }
+        });
+    });
+    if expand {
+        *more.1 = !*open || !*more.1;
+        *open = true;
+    }
+}
+
+/// One caption under each preset. Keep the whole picture's aspect ratio.
+pub(super) fn presets(
+    ui: &Ui, tiles: &[tile::Thumb], selected: Option<usize>, height: f32, icon: Icon,
+    picture: impl Fn(usize) -> Option<TextureId>,
+) -> Option<usize> {
+    layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
+        body.put(|width| {
+            let size = [SMALL_PICTURE[0].min(width), height];
+            tile::thumbnail_grid(ui, tiles, selected, size, |dl, i, a, b| {
+                preview(ui, dl, a, b, picture(i).map(|id| (id, SIZE)), icon);
+            })
+        })
+    }))
 }
 
 /// The picture of `light`, which answers the linear light at a place, 0 to 1

@@ -9,22 +9,74 @@ use crate::app::asset_maker::MakeKind;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
+use crate::devices::Ask;
 use crate::play::pair::{GameStart, Request};
+
+/// Why `item` is off, or that it is not, where it is the device's that Play
+/// goes to. `None` for one that is this computer's.
+fn device_off(item: WindowItem, app: &App) -> Option<Option<&'static str>> {
+    let hub = &app.devices;
+    hub.goes().device.as_ref()?;
+    match item {
+        Play => Some(hub.goes_off()),
+        Stop => hub.target_busy().then_some(None),
+        Pause | Resume => {
+            let live = hub.target_live()?;
+            Some(match (item == Pause, live.paused) {
+                (true, true) => Some("The game is already paused"),
+                (false, false) => Some("The game is not paused"),
+                _ => live.steps_off.is_some().then_some("The game on that device can't be paused from here"),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Does `item` on the device Play goes to. Whether it was the device's.
+fn device_run(item: WindowItem, app: &mut App) -> bool {
+    if device_off(item, app).is_none() {
+        return false;
+    }
+    let Some(device) = app.devices.goes().device.clone() else { return false };
+    let ask = match item {
+        Play => {
+            let play = app.what_plays(&device);
+            match app.play_there(play) {
+                None => return false,
+                Some(Ok(name)) => super::toast::push(format!("It is on its way to {name}")),
+                Some(Err(why)) => app.error(why),
+            }
+            return true;
+        }
+        Stop => Ask::Stop { device },
+        Pause => Ask::Pause { device },
+        _ => Ask::Resume { device },
+    };
+    if let Err(why) = app.ask_device(&ask) {
+        app.error(why);
+    }
+    true
+}
 
 impl Studio {
     /// The same preconditions drive drawing, socket requests and the
     /// second check when a queued command reaches the window thread.
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
+        if let Some(off) = device_off(item, app) {
+            return off;
+        }
         match item {
-            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | ExportPlaylist
+            ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder | ImportWav | ImportModel => None,
-            ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportMap => (!app.session.is_open()).then_some("Open a level first"),
+            ExportXbox => app.xbox_export_off(),
             ShareMap => app.share_map_off(),
+            BringBackMap => app.bring_back_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
-            CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
+            CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a level first"),
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),
             ExportStructure => app.export_structure_off(),
@@ -34,7 +86,7 @@ impl Studio {
             ExportPng => (!screens::picture::is_open(app, false)).then_some("Open a picture"),
             ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
             ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
-            AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open scenario"),
+            AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open level"),
             Play => Request::Play.refusal(&self.play.play.displayed_link(app)),
             Stop => Request::Stop.refusal(&self.play.play.displayed_link(app)),
             Edit => Request::Edit(!self.play.play.live_edits).refusal(&self.play.play.displayed_link(app)),
@@ -51,18 +103,15 @@ impl Studio {
             }
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
-            Blockout => (!app.session.is_open()).then_some("Open a scenario first"),
+            Blockout => (!app.session.is_open()).then_some("Open a level first"),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
-            // The side panel is the old World's (`app::dock`).
-            SidePanel | DockSide if frame::full_width_editor(app) || self.shell.has(app, app.front_page()) => {
-                Some("The page in front has no side panel")
-            }
-            FoldPanes | LockLayout => None,
-            SidePanel | DockSide | ResetLayout => app.frame.panel.locked
+            FoldPanes | LockLayout | ColourTheme(_) => None,
+            ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
+            GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
             NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameInBackground | GameOnPlay | GameNever | Review | Chat | CheatSheet | Back | Forward => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -75,16 +124,19 @@ impl Studio {
             Blockout => app.blockout.on,
             PauseEditing => app.pairing.pause_while_editing,
             GameAudio => app.pairing.game_audio,
+            GameWhenNeeded => app.pairing.game_start() == GameStart::Auto,
+            GameWarmsUp => app.pairing.game_warms,
             GameInBackground => app.pairing.game_start() == GameStart::Background,
             GameOnPlay => app.pairing.game_start() == GameStart::Play,
             GameNever => app.pairing.game_start() == GameStart::Never,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
-            Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
-            Chat => self.chat_shown(app),
+            Review => app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::History)
+                && app.past.page.filter.reviews_only,
+            Assistant => app.frame.assistant.out,
             FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
-            SidePanel => !app.home_front() && app.frame.dock.side_open(),
+            ColourTheme(theme) => crate::theme::shown_choice() == theme,
             _ => false,
         }
     }
@@ -96,18 +148,19 @@ impl Studio {
                 let _ = app.dialog_set("about", true, &serde_json::Value::Null, true);
             }
             NewMap => {
-                app.dialogs.new_map = Some(Default::default());
+                app.dialogs.new_map.get_or_insert_default();
             }
-            NewAsset => app.new_asset.form.open = true,
-            OpenSource => self.open_source_dialog(actions),
-            OpenFolder => self.open_folder_dialog(actions),
-            ExportMap => self.save_map_dialog(app, actions),
+            NewAsset => app.dialogs.new_map.get_or_insert_default().route = 2,
+            OpenSource | OpenFolder => self.level_picker.ask(4),
+            ExportMap => app.ask_game_export(),
+            ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),
+            BringBackMap => app.run_bring_back(),
             // The scenario closes here, not from the strip: World is pinned
             // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
             // asked about first.
             CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
-            OpenPackage => self.show_open_package = true,
+            OpenPackage => self.level_picker.ask(2),
             DeviceBuilds => screens::devices::open(app),
             ExportHud => actions.extend(file_dialog::hud_map(app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
@@ -128,10 +181,13 @@ impl Studio {
             Blockout => {
                 app.blockout_toggle(!app.blockout.on);
             }
+            Play | Stop | Pause | Resume if device_run(item, app) => {}
             Play => self.play.play_shortcut(app),
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             GameAudio => self.play.play.set_game_audio(app, !app.pairing.game_audio),
+            GameWhenNeeded => app.pairing.set_game_start(GameStart::Auto),
+            GameWarmsUp => app.pairing.game_warms = !app.pairing.game_warms,
             GameInBackground => app.pairing.set_game_start(GameStart::Background),
             GameOnPlay => app.pairing.set_game_start(GameStart::Play),
             GameNever => app.pairing.set_game_start(GameStart::Never),
@@ -148,11 +204,13 @@ impl Studio {
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
             Review => {
-                let open = app.frame.drawer == Some(crate::app::frame::Drawer::Review);
-                app.leave_home();
-                app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
+                if app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::History) && app.past.page.filter.reviews_only {
+                    app.past.page.filter = Default::default();
+                } else {
+                    app.open_review_history();
+                }
             }
-            Chat => self.toggle_chat(app),
+            Assistant => self.toggle_assistant(app),
             CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.
@@ -162,16 +220,12 @@ impl Studio {
             LockLayout => {
                 app.frame.panel.locked = !app.frame.panel.locked;
             }
-            // The fixed regions (`app::dock::Dock`), as `layout.set` sets
-            // them: `side_open`, `side`, and back to the start.
-            SidePanel => {
-                let dock = &mut app.frame.dock;
-                dock.side_hidden = !dock.side_hidden;
-            }
-            DockSide => {
-                app.frame.dock.mirror_main();
-            }
             ResetLayout => app.reset_layout(),
+            ColourTheme(theme) => {
+                if let Err(why) = crate::theme::choose(theme) {
+                    app.error(format!("The theme was not kept: {why}"));
+                }
+            }
         }
     }
 

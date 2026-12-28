@@ -7,13 +7,11 @@
 //! the edit target. Map setup saves on its own, to the open map's map
 //! variant.
 //!
-//! The browser's page has the script and where it is saved: the presets are
-//! text there, and nothing sets a map up (`app/browser/game_type.rs`).
+//! In the browser its state and its actions are `app/browser/game_type.rs`'s.
 //!
 //! No toolkit here: `ui::screens::game_type` draws it and
 //! `game_type.*` (`api::game_setup`) reads, switches and saves it.
 
-#[cfg(feature = "native")]
 use std::path::Path;
 
 #[cfg(feature = "native")]
@@ -23,9 +21,7 @@ use variants::GameType;
 use super::MapMode;
 #[cfg(feature = "native")]
 use super::Saved;
-#[cfg(feature = "native")]
-use crate::app::rules_edit::Replacement;
-use crate::app::rules_edit;
+use crate::app::rules_edit::{self, Replacement};
 use crate::app::{App, Doc};
 
 /// The page's address kind (`game-type:<key>`), for the frame that hosts
@@ -55,8 +51,8 @@ impl Lens {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Rules => "Rules",
-            Self::Presets => "Presets",
+            Self::Rules => "Script",
+            Self::Presets => "Match",
             Self::MapSetup => "Map setup",
         }
     }
@@ -191,7 +187,7 @@ impl App {
         let dir = crate::app::package_doc::local_dir(&self.data_root(), &package).ok();
         let place = match (&self.rules.path, dir) {
             (Some(path), Some(dir)) if path.starts_with(&dir) => {
-                let file = path.strip_prefix(&dir).unwrap_or(path.as_path()).display().to_string();
+                let file = hostfs::slash_path(path.strip_prefix(&dir).unwrap_or(path.as_path()));
                 RulesPlace { package, file, copy: false }
             }
             (opened, _) => {
@@ -215,9 +211,7 @@ impl App {
     }
 }
 
-/// Another game type in the page's place, what each lens saves, and the page
-/// for the socket.
-#[cfg(feature = "native")]
+/// Another game type in the page's place.
 impl App {
     /// Open the game type `key` (a starter's label, or a script item's
     /// asset id with its `file`) on `lens`. A different script replaces
@@ -231,7 +225,8 @@ impl App {
     /// to ask. Save or Discard then opens the request
     /// ([`Self::game_type_settle`]); Cancel puts back the page and lens.
     pub fn game_type_open(&mut self, key: &str, file: Option<&Path>, lens: Lens, discard: bool) -> Result<bool, String> {
-        if self.game_type_key().as_deref() != Some(key) {
+        let same = file.is_some() && self.rules.opened && self.rules.path.as_deref() == file;
+        if !same && self.game_type_key().as_deref() != Some(key) {
             let next = match (key.starts_with("item:"), file) {
                 (true, Some(file)) => Replacement::Path(file.to_path_buf()),
                 (true, None) => return Err(format!("{key}: the script item has no file to open")),
@@ -257,7 +252,11 @@ impl App {
         self.open_doc(Doc::Rules);
         Ok(true)
     }
+}
 
+/// What each lens saves, and the page for the socket.
+#[cfg(feature = "native")]
+impl App {
     /// Why `lens` cannot save now; `None` when it can. Nothing to save is
     /// not a refusal: Save writes what is open.
     pub fn game_type_save_refusal(&mut self, lens: Lens) -> Option<String> {

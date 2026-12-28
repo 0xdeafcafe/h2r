@@ -103,6 +103,20 @@ fn no_page_with_a_pane_of_its_own_at_the_left_starts_on_the_library() {
     }
 }
 
+/// The first tab at the left is what is in the document in front, then the
+/// Library and the Package.
+#[test]
+fn the_library_and_the_package_follow_the_pages_own_tab() {
+    let app = App::new();
+    let shell = Shell::new();
+    let left = |n: Option<usize>| -> Vec<&'static str> {
+        shell.items(n, &app, Page::World, false).iter().filter(|i| i.pane.place == Place::Left).map(|i| i.pane.id).collect()
+    };
+    assert_eq!(left(None), [LIBRARY, "package"], "no level is open");
+    let campaigns = shell.screens.iter().position(|s| s.id() == "campaigns");
+    assert_eq!(left(campaigns), ["saved", LIBRARY, "package"]);
+}
+
 #[test]
 fn a_pane_let_go_docks_where_the_side_says() {
     let none = |_: Place| false;
@@ -121,6 +135,22 @@ fn a_pane_let_go_docks_where_the_side_says() {
         assert_eq!(landing(on, side, none), to, "{on:?} {side:?}");
     }
     assert_eq!(landing(Some(Place::Right), Side::Foot, all), None, "there is a pane below already: beside its tab instead");
+}
+
+#[test]
+fn the_six_foot_panes_appear_in_drawing_order() {
+    let Some(mut rig) = Rig::new() else { return };
+    let mut left = 0.0;
+    for id in ["problems", "jobs", "changes", "review", "console", "chat"] {
+        let rect = rig.rect(&format!("##edge-row>###edge-{id}")).expect(id);
+        assert!(rect[0] >= left, "{id}: {rect:?}");
+        left = rect[2];
+    }
+    for id in ["changes", "review", "chat"] {
+        rig.pick(id);
+        assert_eq!(rig.app.frame.drawer, Drawer::parse(id));
+        assert!(rig.rect(&format!("win:###pane-window-{id}")).is_some(), "{id}");
+    }
 }
 
 /// A word at the window's edge slides its pane out over the page with the

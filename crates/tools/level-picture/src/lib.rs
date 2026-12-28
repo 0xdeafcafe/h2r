@@ -29,17 +29,19 @@ use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
 use sky_edit::Veils;
 
 pub mod air;
+mod bsp_mix;
+mod bsps;
 pub mod clouds;
 pub mod dress;
 pub mod layers;
 mod look;
 pub mod mist;
 
-pub use look::LevelLook;
+pub use look::{BspLook, LevelLook};
 
 use air::AirLayer;
 use dress::{DressStage, Dressing};
-use layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
+use layers::{NO_COLLISION_GAP, object_layer, subset_layers};
 
 /// What a level lacks with no sky layer of the caller's.
 pub const NO_SKY_GAP: &str = "sky model: it is not loaded";
@@ -60,6 +62,7 @@ pub const GAPS: &[&str] = &[
 ];
 
 /// The level a frame is drawn of.
+#[derive(Clone)]
 pub struct Level<'a> {
     pub worlds: &'a SharedWorlds,
     /// The placed objects for the model pass; none when a layer of `scene`
@@ -102,12 +105,19 @@ pub struct Drawn {
 #[derive(Default)]
 pub struct LevelPicture {
     renderer: Option<Renderer>,
+    other: [Option<Box<LevelPicture>>; 2],
+    mixer: bsp_mix::Mixer,
+    pools: Option<bsps::Pools>,
     tick: u32,
     /// The collision stage, kept while the level's collision is the same
     /// (its address and its surface count) so its upload is made once.
-    collision: Option<((usize, usize), Shared)>,
+    collision: Option<((usize, usize, Vec<usize>), Shared)>,
     /// The dressing's stage, whose pipelines outlive a dressing.
     dress: Option<Arc<Mutex<DressStage>>>,
+    /// The dressing whose sky the clouds are lit by.
+    lit_by: Option<Arc<Dressing>>,
+    /// The clouds of the last picture that had some.
+    clouds: Option<sky_clouds::SkyClouds>,
     air: Option<Arc<Mutex<AirLayer>>>,
 }
 
@@ -126,7 +136,37 @@ impl LevelPicture {
 
     /// Another level is drawn next: nothing of the last one is kept.
     pub fn level_changed(&mut self) {
+        self.other = Default::default();
+        self.pools = None;
         self.collision = None;
+        self.sky_changed();
+    }
+
+    /// Another sky model is drawn next: the clouds are lit by the last one
+    /// until a frame draws it.
+    pub fn sky_changed(&mut self) {
+        for other in self.other.iter_mut().flatten() {
+            other.sky_changed();
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_hosted_sky(None);
+        }
+    }
+
+    /// Has the clouds take their light from the sky of `under`. It is no stage
+    /// of the sky model's, which they take it from by themselves.
+    fn light_clouds(&mut self, ctx: &gfx::GfxContext, size: (u32, u32), under: Option<&Arc<Dressing>>) {
+        let same = match (&self.lit_by, under) {
+            (Some(had), Some(now)) => Arc::ptr_eq(had, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.lit_by = under.cloned();
+        let faces = clouds::faces(under.and_then(|d| d.sky.as_ref()));
+        self.renderer(ctx, size).set_hosted_sky(Some(&faces));
     }
 
     /// Draws `level` in `look` at `size` ([`Viewport::target_size`]).
@@ -136,6 +176,17 @@ impl LevelPicture {
         level: Level<'_>,
         look: &LevelLook,
         size: [u32; 2],
+    ) -> Drawn {
+        self.draw_parts(ctx, level, look, size, |_| {})
+    }
+
+    fn draw_subset(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        level: Level<'_>,
+        look: &LevelLook,
+        size: [u32; 2],
+        subset: &[usize],
     ) -> Drawn {
         let [width, height] = Viewport::target_size(size);
         let Level {
@@ -149,7 +200,10 @@ impl LevelPicture {
             mist,
             mut scene,
         } = level;
-        let dressing = dressing.filter(|d| look.view == View::Game && !d.is_empty());
+        let dressing = dressing.map(|d| bsps::Pools::select(&mut self.pools, d, collision, subset));
+        let dressing = dressing.filter(|d| {
+            (look.view == View::Game || !subset.is_empty() && look.view == View::Flat) && !d.is_empty()
+        });
         let air = air.filter(|_| look.view == View::Game);
         // The map's own is laid over the finished picture.
         let own_air = air.as_ref().is_some_and(|(veils, _)| !veils.air_is_drawn);
@@ -171,11 +225,24 @@ impl LevelPicture {
         let mut after_lights: Vec<Shared> = Vec::new();
         if look.world {
             if look.view.draws_world() {
-                let (world, after) = world_layers(worlds);
+                // An unread structure can leave a hole in the upload.
+                let mut indices = Vec::new();
+                if !subset.is_empty() {
+                    let uploaded = lock(worlds);
+                    for (i, world) in uploaded.iter().enumerate() {
+                        // A browser BSP can have both a base and a dressed upload.
+                        let owner = collision.and_then(|c| c.bsps.iter().position(|&id| id == world.bsp())).unwrap_or(i);
+                        if subset.contains(&owner) { indices.push(i); }
+                    }
+                    // The empty list means no filter, including before the
+                    // structure requested by the client has been uploaded.
+                    if indices.is_empty() { indices.push(usize::MAX); }
+                }
+                let (world, after) = subset_layers(worlds, &indices);
                 opaque.push(world);
                 after_lights.push(after);
             } else {
-                opaque.push(self.collision_stage(collision, &mut gaps));
+                opaque.push(self.collision_stage(collision, subset, &mut gaps));
             }
         }
         if let Some(dressing) = &dressing {
@@ -184,6 +251,9 @@ impl LevelPicture {
             after_lights.push(Arc::clone(stage) as Shared);
         }
         if let Some(objects) = objects.filter(|_| look.objects) {
+            if let Some(uploaded) = lock(objects).as_mut() {
+                uploaded.show_bsps(subset, collision);
+            }
             opaque.push(object_layer(objects));
         }
         let mut names: Vec<&'static str> = opaque
@@ -198,6 +268,13 @@ impl LevelPicture {
         );
         let game_world = lock(worlds).iter().any(NativeWorld::draws_game_world);
 
+        if look.clouds.is_some() {
+            self.light_clouds(ctx, (width, height), dressing.as_ref().filter(|d| d.sky.is_some()));
+            if self.clouds != look.clouds {
+                self.clouds = look.clouds;
+                self.renderer(ctx, (width, height)).clouds_start_over();
+            }
+        }
         let frame = LevelFrame {
             camera,
             opaque,
@@ -208,6 +285,7 @@ impl LevelPicture {
                 sun_scale: look.sun_scale,
                 tag_sun: look.tag_sun,
                 clouds: look.clouds,
+                painted: look.painted.clone(),
                 fog: look.fog.then_some(fog),
                 sky: Viewport::background(),
                 lighting: look.lighting(),
@@ -221,8 +299,11 @@ impl LevelPicture {
         let mist = mist.filter(|_| look.view == View::Game && look.fog);
         let _one = mist::in_force();
         native_render::mist::set(mist.map(|(volumes, seconds)| mist::drifted(volumes, seconds, tick)));
+        // As a map load puts it in force in the game.
+        native_render::own_light::set(look.own_light);
         let frame = frame.draw(self.renderer(ctx, (width, height)), (width, height), tick);
         native_render::mist::set(None);
+        native_render::own_light::set(None);
         Drawn {
             frame,
             names,
@@ -236,19 +317,22 @@ impl LevelPicture {
     fn collision_stage(
         &mut self,
         collision: Option<&LevelCollision>,
+        subset: &[usize],
         gaps: &mut Vec<String>,
     ) -> Shared {
         let surfaces = collision.map_or(0, |c| c.surfaces.len());
         if surfaces == 0 {
             gaps.push(NO_COLLISION_GAP.to_owned());
         }
-        let key = (collision.map_or(0, |c| std::ptr::from_ref(c) as usize), surfaces);
+        let key = (collision.map_or(0, |c| std::ptr::from_ref(c) as usize), surfaces, subset.to_owned());
         if let Some((held, stage)) = &self.collision
             && *held == key
         {
             return Arc::clone(stage);
         }
-        let triangles = collision.map(collision_triangles).unwrap_or_default();
+        let triangles = collision.into_iter().flat_map(|c| &c.surfaces)
+            .filter(|s| subset.is_empty() || subset.contains(&s.bsp))
+            .flat_map(|s| s.triangles()).collect();
         let stage = share(level_frame::collision::CollisionStage::new(triangles));
         self.collision = Some((key, Arc::clone(&stage)));
         stage

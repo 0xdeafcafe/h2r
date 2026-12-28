@@ -3,18 +3,24 @@
 //! other tag's: the tool draws the widgets the document has now and sends
 //! its own edits there ([`App::hud_put`]). A HUD of a map nothing has open
 //! is still the tool's own (`super::hud`).
+//!
+//! In the browser the pieces and pictures of a HUD are read as they are
+//! needed: what is not here yet is asked for again each frame, and what was
+//! shown stays until it is.
 //! docs/apps/studio/design/hud-ui.md.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use hud_edit::layout::{ROOT_BITMAPS, ROOT_TEXTS, offset_keys};
 use hud_edit::model::Hud;
 use hud_edit::place::Frame;
-use hud_edit::{HudSession, Mode, Value, Widget, WidgetKey, WidgetKind};
+use hud_edit::{HudSession, Mode, Value, Widget, WidgetKey, WidgetKind, checks};
 use map::TagId;
 
+use super::art_reads::is_reading;
 use super::hud::Shot;
-use super::{App, Doc, HudTool, TagAction, TagDoc, TagWrite, tag_api};
+use super::{Action, App, Doc, HudTool, TagAction, TagDoc, TagWrite, tag_api};
 
 /// More widgets than this in one block is not a HUD.
 const MOST: u32 = 1024;
@@ -24,6 +30,7 @@ const STEPS: u64 = 0x6875_6400_0000;
 /// What the game names the HUD of the player it starts with.
 const PLAYER: &str = "masterchief";
 /// Why a HUD does not open over edits that are only in the tool.
+#[cfg(feature = "native")]
 const UNSAVED: &str = "The HUD page has another map open, with changes that are not saved. Save it or close its tab first";
 
 /// The HUD of a document that is drawn.
@@ -91,7 +98,7 @@ impl HudTool {
     /// The HUD as its map has it, with no edit.
     pub fn was(&mut self) -> Option<&Hud> {
         if self.was.is_none() {
-            self.was = self.session.as_mut()?.before();
+            self.was = self.read("a HUD as it was", |s| s.before().ok_or_else(|| "its map has no such HUD".to_owned())).ok();
         }
         self.was.as_ref()
     }
@@ -99,9 +106,11 @@ impl HudTool {
     /// The picture of [`HudTool::was`] at the state shown.
     pub fn before(&mut self) -> Option<&Shot> {
         if self.before.as_ref().is_none_or(|(state, _)| *state != self.state) {
-            let picture = self.session.as_mut()?.draw_before(&self.state)?;
+            let state = self.state.clone();
+            let drawn = self.read("a HUD drawn as it was", |s| s.draw_before(&state).ok_or_else(|| "It has nothing to draw".to_owned()));
+            let Ok(picture) = drawn else { return self.before.as_ref().map(|(_, shot)| shot).filter(|_| self.reading()) };
             self.rev += 1;
-            self.before = Some((self.state.clone(), Shot { picture, findings: Vec::new(), rev: self.rev }));
+            self.before = Some((self.state.clone(), Shot { findings: checks::check(&picture), picture, rev: self.rev }));
         }
         self.before.as_ref().map(|(_, shot)| shot)
     }
@@ -114,22 +123,20 @@ impl HudTool {
 }
 
 impl App {
-    /// The document tags are shown from.
-    fn hud_place(&self) -> String {
-        format!("{:?} {:?}", self.browsing(), self.session.map_name())
-    }
-
     /// Draw HUD `name` of the document shown, and follow it. `false` when
     /// the document has no such HUD.
     pub(crate) fn hud_show_tag(&mut self, name: &str) -> bool {
         let Some(tag) = tag_api::find_tag(self.shown_tags(), &format!("nhdt:{name}")) else { return false };
         let place = self.hud_place();
-        self.hud.why = self.hud_open_place(&place, name).err();
-        if self.hud.why.is_none() {
+        let opened = self.hud_open_place(&place, name);
+        // It is asked for again until its bytes are here.
+        let reading = opened.as_ref().is_err_and(|why| is_reading(why));
+        self.hud.why = opened.err().filter(|_| !reading);
+        if !reading && self.hud.why.is_none() {
             self.hud.follows = Some(Follow { tag, name: name.to_owned(), place, rev: None });
         }
         if self.browsing().is_none() {
-            self.hud.last = self.session.map_name().map(|level| (level.to_owned(), name.to_owned()));
+            self.hud.last = self.hud_map_name().map(|level| (level, name.to_owned()));
         }
         self.hud_follow();
         true
@@ -151,8 +158,45 @@ impl App {
         }
     }
 
+    pub(super) fn hud_result(&mut self, r: anyhow::Result<()>) {
+        match r {
+            Ok(()) => self.hud.redraw(),
+            Err(e) => self.error(format!("{e:#}")),
+        }
+    }
+
+    /// Runs one command on the HUD shown.
+    pub(super) fn run_hud(&mut self, action: Action) {
+        let done = match action {
+            Action::HudPick(id) => return self.hud_pick(id),
+            Action::HudWith(id, on) => {
+                let r = self.hud.with(id, on);
+                return self.hud_result(r);
+            }
+            Action::HudSelect(key) => {
+                self.hud.selected = key;
+                return;
+            }
+            Action::HudState(state) => {
+                self.hud.state = *state;
+                return self.hud.redraw();
+            }
+            Action::HudPut(key, fields, label, run) => self.hud_put(key, &fields, &label, run),
+            Action::HudPutBack(key) => self.hud_put_back(key),
+            Action::PackageHud(name, action) => self.package_act(&name, action),
+            _ => return,
+        };
+        if let Err(why) = done {
+            self.error(why);
+        }
+    }
+
     /// Whether the edits of the HUD shown can be undone, and done again.
+    #[cfg(feature = "native")]
     pub(super) fn hud_can(&self) -> (bool, bool) {
+        if crate::ui::sandbox::editing(self) {
+            return crate::ui::sandbox::history(self);
+        }
         match &self.hud.follows {
             Some(_) if self.browsing().is_some() => (self.shown_tags().can_undo(), self.shown_tags().can_redo()),
             Some(f) => self.doc_can(Doc::Tag(f.tag)),
@@ -162,6 +206,7 @@ impl App {
 
     /// Undo or redo a step of the document of the HUD that is followed: what
     /// it was.
+    #[cfg(feature = "native")]
     pub(super) fn hud_doc_step(&mut self, undo: bool) -> Result<Option<String>, String> {
         let tag = self.hud.follows.as_ref().map(|f| f.tag).ok_or("no HUD of a level is shown")?;
         let done = if self.browsing().is_some() {
@@ -174,15 +219,56 @@ impl App {
         done
     }
 
-    /// The HUD of the open level its page opens on: the one last shown, else
-    /// the player's. Nothing with no level open, or one that has no HUD.
-    pub(crate) fn hud_level(&mut self) -> Option<String> {
-        if !self.session.is_open() {
-            return None;
+    /// How many pieces HUD `name` of the open level has.
+    pub(crate) fn hud_pieces_of(&self, name: &str) -> Option<usize> {
+        let tag = tag_api::find_tag(&self.tags, &format!("nhdt:{name}"))?;
+        widgets(&self.tags, tag).map(|all| all.len())
+    }
+
+    /// The pieces of HUD `name` as the open level has them now, and the
+    /// strings that were added for them.
+    pub(crate) fn hud_widgets_of(&self, name: &str) -> Option<(Vec<Widget>, BTreeMap<u32, String>)> {
+        let doc = &self.tags;
+        let tag = tag_api::find_tag(doc, &format!("nhdt:{name}"))?;
+        let strings = doc.new_strings().iter().filter_map(|s| Some((doc.string_id(s)?, s.clone()))).collect();
+        Some((widgets(doc, tag)?, strings))
+    }
+
+    /// The strings the HUD shown draws: the piece, the string, its name and
+    /// its words in the order of `Language::ALL`.
+    pub(crate) fn hud_told(&mut self) -> Vec<(String, u32, Option<String>, [Option<String>; 9])> {
+        let Some(session) = self.hud.session.as_mut() else { return Vec::new() };
+        let texts: Vec<(String, u32)> = session.hud().into_iter().flat_map(|h| &h.widgets).filter(|w| w.key.kind == WidgetKind::Text && w.string() != 0).map(|w| (super::pieces::id_of(w.key), w.string())).collect();
+        let mut told: Vec<_> = texts
+            .into_iter()
+            .map(|(piece, id)| {
+                let name = session.string(id);
+                (piece, id, name, session.own_words(id))
+            })
+            .collect();
+        for (_, id, name, _) in &mut told {
+            // One that was added since the save.
+            *name = name.take().or_else(|| self.shown_tags().string(*id).map(str::to_owned));
         }
+        told
+    }
+
+    /// The HUDs whose texts draw string `id`, and the pieces.
+    pub(crate) fn hud_told_by(&self, id: u32) -> Vec<(String, String)> {
+        let doc = self.shown_tags();
+        let all = doc.tags().iter().filter(|t| &t.group.0 == b"nhdt");
+        all.flat_map(|t| widgets(doc, t.id).unwrap_or_default().into_iter().map(|w| (t.name.clone(), w)))
+            .filter(|(_, w)| w.key.kind == WidgetKind::Text && w.string() == id)
+            .map(|(name, w)| (name, super::pieces::id_of(w.key)))
+            .collect()
+    }
+
+    /// The HUD of the open level its page opens on: the one last shown, else
+    /// the player's. Nothing with no level open, or one that draws no HUD.
+    pub(crate) fn hud_level(&mut self) -> Option<String> {
+        let level = self.hud_map_name()?;
         self.sync_tags();
-        let level = self.session.map_name()?.to_owned();
-        let all: Vec<String> = self.tags.tags().iter().filter(|t| &t.group.0 == b"nhdt").map(|t| t.name.clone()).collect();
+        let all: Vec<String> = self.tags.tags().iter().filter(|t| &t.group.0 == b"nhdt" && self.hud_draws(&t.name)).map(|t| t.name.clone()).collect();
         let last = self.hud.last.as_ref().filter(|(on, name)| *on == level && all.contains(name));
         if let Some((_, name)) = last {
             return Some(name.clone());
@@ -192,6 +278,7 @@ impl App {
         }
         // Another name: the one a player or a biped has, which the map says.
         let first = all.first()?.clone();
+        #[cfg(feature = "native")]
         self.set_browse(None);
         self.hud_show_tag(&first);
         let huds = self.hud.session.as_ref().filter(|_| self.hud.follows.is_some()).map(|s| s.huds.as_slice()).unwrap_or_default();
@@ -213,26 +300,21 @@ impl App {
 
     /// Open the map of `place` in the tool, unless it is, and pick `name`.
     fn hud_open_place(&mut self, place: &str, name: &str) -> Result<(), String> {
+        #[cfg(feature = "native")]
         if self.hud.own().is_some_and(HudSession::is_dirty) {
             return Err(UNSAVED.into());
         }
         if self.hud.session.is_none() || self.hud.follows.as_ref().is_none_or(|f| f.place != place) {
-            let map = self.browsing().map(str::to_owned);
-            let map = map.or_else(|| self.session.map_name().map(str::to_owned)).unwrap_or_default();
-            let source = match self.browsing() {
-                Some(_) => self.map_location(&map).ok_or("its map is not on the disc")?.map_err(|e| e.to_string())?,
-                None => self.session.source().cloned().ok_or("no level is open")?,
-            };
-            let source = self.hud_source(source);
-            self.hud.open(source, &map).map_err(|e| format!("{e:#}"))?;
+            self.hud_open_shown(name)?;
         }
         let id = self.hud.session.as_ref().and_then(|s| s.huds.iter().find(|h| h.name == name)).map(|h| h.id);
         let picked = match id {
             Some(id) => self.hud.pick(id).map_err(|e| format!("{e:#}")),
             None => Err("it was added since the level was saved. Save the level to draw it".to_owned()),
         };
-        // The map would be taken for one of the tool's own.
-        if picked.is_err() {
+        // The map would be taken for one of the tool's own. One that is still
+        // read is asked for again.
+        if picked.as_ref().is_err_and(|why| !is_reading(why)) {
             self.hud.let_go();
         }
         picked
@@ -244,6 +326,9 @@ impl App {
         if follow.place != self.hud_place() {
             self.hud.let_go();
             return;
+        }
+        if self.hud.with_late() {
+            self.hud.redraw();
         }
         let doc = self.shown_tags();
         let rev = Some(doc.rev());
@@ -277,6 +362,7 @@ impl App {
     /// Set `fields` of widget `key`, by their keys in the field table, as
     /// one step. Steps with the same `run` are one.
     pub(crate) fn hud_put(&mut self, key: WidgetKey, fields: &[(&str, Value)], label: &str, run: Option<u64>) -> Result<(), String> {
+        self.menus.words_last = false;
         self.hud_follow();
         let w = self.hud.session.as_ref().and_then(|s| s.hud()?.widget(key)).ok_or("the HUD has no such piece")?;
         let mut bytes = w.bytes.clone();
@@ -291,8 +377,12 @@ impl App {
     /// Put widget `key` back as its map has it.
     pub(crate) fn hud_put_back(&mut self, key: WidgetKey) -> Result<(), String> {
         self.hud_follow();
-        let was = self.hud.was().and_then(|h| h.widget(key)).ok_or("the map has no such piece: delete it")?;
-        let bytes = was.bytes.clone();
+        let was = self.hud.was().and_then(|h| h.widget(key)).map(|w| w.bytes.clone());
+        let bytes = match was {
+            Some(bytes) => bytes,
+            None if self.hud.reading() => return Err("Its map is still being read. Try again in a moment".into()),
+            None => return Err("the map has no such piece: delete it".into()),
+        };
         self.hud_write(key, &bytes, "piece put back", None)
     }
 
@@ -301,14 +391,7 @@ impl App {
         let (address, ranges) = (w.address, differing(key.kind, &w.bytes, bytes));
         let (Some(first), Some(last)) = (ranges.first(), ranges.last()) else { return Ok(()) };
         let Some(tag) = self.hud.follows.as_ref().map(|f| f.tag) else {
-            let (from, to) = (first.start, last.end);
-            let session = self.hud.session.as_mut().ok_or("no HUD is open")?;
-            session.write(address + from as u32, &bytes[from..to], label, run).map_err(|e| format!("{e:#}"))?;
-            self.hud.redraw();
-            if run.is_none() {
-                self.hud_sync_patches();
-            }
-            return Ok(());
+            return self.hud_write_shown(address, bytes, first.start..last.end, label, run);
         };
         if let Some(why) = self.hud_refusal() {
             return Err(why.to_owned());
@@ -316,13 +399,14 @@ impl App {
         let merge = run.or_else(|| self.hud.step(false));
         for r in ranges {
             let write = TagWrite { tag, address: address + r.start as u32, bytes: bytes[r].to_vec(), label: label.to_owned(), merge };
-            self.run_tag(TagAction::Write(write));
+            self.hud_send(TagAction::Write(write));
         }
         self.hud_follow();
         Ok(())
     }
 
     /// `hud_set` and `hud_move` on a HUD that is followed: whether it is.
+    #[cfg(feature = "native")]
     pub(super) fn hud_put_followed(&mut self, key: WidgetKey, fields: &[(&str, Value)], label: &str, joins: bool) -> bool {
         if self.hud.follows.is_none() {
             return false;
@@ -332,6 +416,75 @@ impl App {
             self.error(why);
         }
         true
+    }
+}
+
+/// Where the HUDs of a document are read from, and where their edits go.
+#[cfg(feature = "native")]
+impl App {
+    /// The document tags are shown from.
+    fn hud_place(&self) -> String {
+        format!("{:?} {:?}", self.browsing(), self.session.map_name())
+    }
+
+    fn hud_map_name(&self) -> Option<String> {
+        self.session.map_name().filter(|_| self.session.is_open()).map(str::to_owned)
+    }
+
+    /// Open the map the document shown is of, on its HUD `name`.
+    fn hud_open_shown(&mut self, name: &str) -> Result<(), String> {
+        let map = self.browsing().map(str::to_owned);
+        let map = map.or_else(|| self.session.map_name().map(str::to_owned)).unwrap_or_default();
+        let source = match self.browsing() {
+            Some(_) => self.map_location(&map).ok_or("its map is not on the disc")?.map_err(|e| e.to_string())?,
+            None => self.session.source().cloned().ok_or("no level is open")?,
+        };
+        let source = self.hud_source(source);
+        let opened = self.hud.open(&map, Some(name), None, || HudSession::open(source, &map));
+        opened.map(drop).map_err(|e| format!("{e:#}"))
+    }
+
+    fn hud_send(&mut self, action: TagAction) {
+        self.run_tag(action);
+    }
+
+    /// Writes the bytes `range` of a widget of a map the tool has open for
+    /// itself.
+    fn hud_write_shown(&mut self, address: u32, bytes: &[u8], range: Range<usize>, label: &str, run: Option<u64>) -> Result<(), String> {
+        let session = self.hud.session.as_mut().ok_or("no HUD is open")?;
+        session.write(address + range.start as u32, &bytes[range], label, run).map_err(|e| format!("{e:#}"))?;
+        self.hud.redraw();
+        if run.is_none() {
+            self.hud_sync_patches();
+        }
+        Ok(())
+    }
+}
+
+/// The same of the one map that is open.
+#[cfg(not(feature = "native"))]
+impl App {
+    fn hud_place(&self) -> String {
+        format!("{:?} {}", self.loaded_map(), self.picture_world())
+    }
+
+    fn hud_map_name(&self) -> Option<String> {
+        self.loaded_map().filter(|_| self.tags.is_open()).map(str::to_owned)
+    }
+
+    fn hud_open_shown(&mut self, name: &str) -> Result<(), String> {
+        let map = self.hud_map_name().ok_or("no map is open")?;
+        let (source, disc, bytes) = (self.bitmap_base()?, self.disc(), self.reads_from());
+        let make = || HudSession::open_with(source, &map, bytes.as_ref().and_then(super::hud_kit::fonts_of));
+        self.hud.open(&map, Some(name), Some(disc), make).map(drop).map_err(|e| format!("{e:#}"))
+    }
+
+    fn hud_send(&mut self, action: TagAction) {
+        self.run_map_tag(action);
+    }
+
+    fn hud_write_shown(&mut self, _: u32, _: &[u8], _: Range<usize>, _: &str, _: Option<u64>) -> Result<(), String> {
+        Err("no HUD is open".to_owned())
     }
 }
 

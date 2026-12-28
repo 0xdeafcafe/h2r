@@ -74,6 +74,10 @@ pub(in crate::ui) fn rest(app: &mut App, control: &mut Controller) {
     }
 }
 
+pub(in crate::ui) fn borrowed_world_camera(app: &App) -> Option<LevelCamera> {
+    FREE.with_borrow(|free| free.as_ref().filter(|f| f.map.as_deref() == app.session.map_name()).map(|f| f.camera))
+}
+
 /// The large picture is the other one.
 pub(super) fn other_side(app: &mut App) {
     let from = &mut app.sky_screen.from;
@@ -436,6 +440,17 @@ impl Picture {
     /// Draws it in the room of `cx`. `wears`: a sky of the game's that is
     /// looked at, in place of the level's.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, wears: Option<&Looked>, library: &mut Library) {
+        let identity = cx.app.page_key(cx.page);
+        if let Some(record) = cx.studio.tags.open_preview::<Restart>(cx.app, RESTART, &identity) {
+            if record.look.iter().chain(&record.orbit).chain([&record.across, &record.far]).all(|n| n.is_finite()) {
+                let sky = &mut cx.app.sky_screen;
+                sky.from = if record.outside { From::Outside } else { From::Level };
+                sky.look_to(record.look, record.across);
+                sky.orbit_to(record.orbit, record.far);
+            } else {
+                cx.app.info(format!("Restart: {identity} dropped an invalid sky camera."));
+            }
+        }
         let ui = cx.ui;
         let origin = ui.cursor_screen_pos();
         let room = cx.room;
@@ -470,6 +485,14 @@ impl Picture {
             self.made_with(cx, origin);
         }
         self.trouble(cx, [origin[0] + space::WORD, origin[1] + space::WORD]);
+        let sky = &cx.app.sky_screen;
+        cx.studio.tags.keep_preview(RESTART, &Restart {
+            look: sky.look,
+            across: sky.across,
+            orbit: sky.orbit,
+            far: sky.far,
+            outside: sky.from == From::Outside,
+        });
     }
 
     /// The other picture in the corner.
@@ -1299,4 +1322,15 @@ mod tests {
         assert_eq!(off(&line, [100.0, 100.0], [50.0, 3.0]), 3.0);
         assert!(off(&line, [100.0, 100.0], [50.0, 60.0]) > 50.0);
     }
+}
+
+const RESTART: &str = "skybox preview";
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    look: [f32; 2],
+    across: f32,
+    orbit: [f32; 2],
+    far: f32,
+    outside: bool,
 }

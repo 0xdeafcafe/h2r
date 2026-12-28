@@ -11,6 +11,7 @@
 //! document each frame, which is one step of Undo, and the picture follows.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
+use geometry_edit::mesh_edit::math::{dot, sub};
 use scenario_edit::geometry::{Camera, Vec3};
 use water_edit::{Body, Shape};
 
@@ -20,7 +21,6 @@ use crate::app::pools::{self, Drag, Way};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::snap;
 use crate::theme::{ACCENT, faded};
-use crate::ui::controls;
 
 const OUTLINE: [f32; 4] = [0.45, 0.80, 1.0, 0.7];
 const FILL: [f32; 4] = [0.20, 0.55, 0.85, 0.35];
@@ -92,7 +92,13 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
         return false;
     }
     let pixel: [f32; 2] = std::array::from_fn(|i| pointer.uv[i] * size[i]);
-    let ground = desk.session.surface_hit_visible(&pointer.ray, desk.layers);
+    let ray = &pointer.ray;
+    let surface = desk.session.surface_hit_visible(ray, desk.layers);
+    let sheet = desk.terrain.sheet().and_then(|_| desk.terrain.hit(ray));
+    let ground = match (sheet, surface) {
+        (Some(a), Some(b)) if dot(sub(b, a), ray.dir) >= 0.0 => Some(a),
+        (sheet, surface) => surface.or(sheet),
+    };
     let way = desk.water.pools.way;
     let under_way = stage.desk_mut().water.pools.drag.take();
     if let Some(drag) = under_way {
@@ -108,7 +114,7 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     }
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
     let drawing = !stage.desk().water.pools.stream.is_empty();
-    if drawing && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
+    if drawing && !ui.io().want_text_input() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
         if let Some(pools) = stage.pools() {
             pools.run();
         }
@@ -309,7 +315,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
         let at = [at[0] + 14.0, at[1] - h - 10.0];
         list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], BEHIND).filled(true).rounding(3.0).build();
         list.add_text(at, WORDS, words);
-        controls::record_overlay(words, at, [w, h]);
+        crate::ui::kit::overlay::record_overlay(words, at, [w, h]);
     };
     for body in pools.waters().map_or(&[][..], |w| &w.bodies) {
         let picked = tool.picked.as_deref() == Some(body.id.as_str());
@@ -320,7 +326,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             let Some([x, y]) = s.at(*p) else { continue };
             let half = if tool.corner == Some(n) { 6.0 } else { 4.0 };
             list.add_rect([x - half, y - half], [x + half, y + half], ACCENT).filled(true).build();
-            controls::record_overlay_block("water corner", [x - half, y - half], [2.0 * half; 2]);
+            crate::ui::kit::overlay::record_overlay_block("water corner", [x - half, y - half], [2.0 * half; 2]);
         }
         if let Some(at) = stem(&body.shape)
             && let Some([x, y]) = s.at(at)
@@ -328,7 +334,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             let tip = y - ARROW;
             list.add_line([x, y], [x, tip + 6.0], ACCENT).thickness(2.0).build();
             list.add_triangle([x, tip - 6.0], [x + 6.0, tip + 6.0], [x - 6.0, tip + 6.0], ACCENT).filled(true).build();
-            controls::record_overlay_block("water height", [x - 7.0, tip - 7.0], [14.0; 2]);
+            crate::ui::kit::overlay::record_overlay_block("water height", [x - 7.0, tip - 7.0], [14.0; 2]);
             if matches!(tool.drag, Some(Drag::Height { .. })) {
                 say([x, tip], &format!("{:.2} high", at[2]));
             }

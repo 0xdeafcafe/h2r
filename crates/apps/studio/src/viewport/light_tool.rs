@@ -13,7 +13,6 @@ use crate::app::light_hand::{Grab, placement};
 use crate::app::lighting::Row;
 use crate::app::rays::ground_hit;
 use crate::theme::{ACCENT, faded};
-use crate::ui::controls;
 
 /// How near a light's dot the pointer is to take it, and how far a press
 /// moves before it moves something, in points.
@@ -216,7 +215,7 @@ pub(super) fn overlay(ui: &Ui, stage: &dyn Stage, camera: &Camera, origin: [f32;
         let wide = if picked || under == Some(n) { DOT + 2.0 } else { DOT };
         list.add_circle(at, wide + 1.5, if picked { ACCENT } else { EDGE }).filled(true).build();
         list.add_circle(at, wide, [r, g, b, 1.0]).filled(true).build();
-        controls::record_overlay_block("light", [at[0] - wide, at[1] - wide], [2.0 * wide; 2]);
+        crate::ui::kit::overlay::record_overlay_block("light", [at[0] - wide, at[1] - wide], [2.0 * wide; 2]);
         if under == Some(n) && !picked {
             let [w, h] = ui.calc_text_size(&row.name);
             let [x, y] = [at[0] + wide + 6.0, at[1] - h * 0.5];

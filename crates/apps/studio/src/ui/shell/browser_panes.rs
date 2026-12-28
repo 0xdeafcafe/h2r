@@ -4,13 +4,16 @@
 //! window has its Problems, Output and Console (`window_panes`), under the
 //! same names, so the dock (`super::docks`) is the same.
 
+use dear_imgui_rs::Ui;
 use editor_core::Status;
 
-use super::{Cx, Pane, Place};
+use super::{Cx, Pane, Place, changes};
 use crate::app::App;
+use crate::app::frame::Drawer;
 use crate::app::log::LogLine;
 use crate::app::panes::WINDOW;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, column_wide};
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{lines, row};
@@ -20,7 +23,12 @@ use crate::web::gated::GATED;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WindowPane {
     Log,
+    Changes,
     Missing,
+}
+
+pub(super) fn status_hint(_: &Cx<'_, '_>, _: Option<WindowPane>, _: bool) -> Option<&'static str> {
+    None
 }
 
 /// What the panes keep between frames.
@@ -35,35 +43,32 @@ pub(super) struct Panes {
 
 impl WindowPane {
     /// In the order of their tabs.
-    pub(super) const ALL: [Self; 2] = [Self::Log, Self::Missing];
+    pub(super) const ALL: [Self; 3] = [Self::Log, Self::Changes, Self::Missing];
 
     pub(super) fn pane(self) -> Pane {
         let (id, words, icon) = match self {
             Self::Log => ("log", "Log", Icon::Console),
+            Self::Changes => (Drawer::Changes.id(), Drawer::Changes.label(), Icon::List),
             Self::Missing => ("missing", "Not in the browser", Icon::Info),
         };
-        Pane::new(id, words, icon, Place::Foot)
+        let pane = Pane::new(id, words, icon, Place::Foot);
+        if self == Self::Changes { pane.size(280.0) } else { pane }
     }
 }
 
 impl Studio {
     /// The one docked open, if any.
-    pub(super) fn window_pane(&self, _app: &App) -> Option<WindowPane> {
-        self.chrome.panes.open
+    pub(super) fn window_pane(&self, app: &App) -> Option<WindowPane> {
+        if app.frame.drawer == Some(Drawer::Changes) { Some(WindowPane::Changes) } else { self.chrome.panes.open }
     }
-
-    /// No pane here turns into another.
-    pub(super) fn window_pane_now(&self, pane: WindowPane) -> WindowPane {
-        pane
-    }
-
-    pub(super) fn leave_window_pane(&mut self, _pane: WindowPane) {}
-
-    pub(super) fn turn_console(&mut self, _pane: WindowPane) {}
 
     /// Dock `pane` open, or with `None` put them away.
-    pub(super) fn show_window_pane(&mut self, _app: &mut App, pane: Option<WindowPane>) {
-        self.chrome.panes.open = pane;
+    pub(super) fn show_window_pane(&mut self, app: &mut App, pane: Option<WindowPane>) {
+        let is_changes = pane == Some(WindowPane::Changes);
+        if is_changes || app.frame.drawer == Some(Drawer::Changes) {
+            app.frame.drawer = is_changes.then_some(Drawer::Changes);
+        }
+        self.chrome.panes.open = pane.filter(|_| !is_changes);
     }
 
     /// Dock the list of what is left out open.
@@ -73,16 +78,23 @@ impl Studio {
     }
 
     /// The count after its name.
-    pub(super) fn window_pane_note(&self, _app: &mut App, pane: WindowPane) -> Option<String> {
-        (pane == WindowPane::Missing).then(|| GATED.len().to_string())
+    pub(super) fn window_pane_note(&self, app: &mut App, pane: WindowPane) -> Option<String> {
+        let count = match pane {
+            WindowPane::Log => 0,
+            WindowPane::Changes => changes::count(app),
+            WindowPane::Missing => GATED.len(),
+        };
+        (count > 0).then(|| count.to_string())
     }
 }
 
 /// `pane`'s body at the cursor, in `cx.room`: its dock draws the title.
 pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
+    let area = Area::here(cx.ui, cx.room);
     match pane {
-        WindowPane::Log => log(cx),
-        WindowPane::Missing => missing(cx),
+        WindowPane::Log => log(cx, area),
+        WindowPane::Changes => changes::draw(cx),
+        WindowPane::Missing => missing(cx.ui, area.width()),
     }
 }
 
@@ -97,7 +109,7 @@ fn clock(at: f64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-fn log(cx: &mut Cx<'_, '_>) {
+fn log(cx: &mut Cx<'_, '_>, area: Area) {
     let ui = cx.ui;
     let state = &mut cx.studio.chrome.panes;
     // Its Log in front is seeing the error the status bar holds.
@@ -111,7 +123,8 @@ fn log(cx: &mut Cx<'_, '_>) {
         interact::set_system_text(ui, &text.join("\n"));
     }
     let pick = &mut state.pick;
-    lines::list(ui, "##browser-log", cx.room, shown.len(), grown, None, |n| {
+    let reveal = pick.navigate(ui, cx.focused, shown.len());
+    lines::list(ui, "##browser-log", area.size(), shown.len(), grown, reveal, |n| {
         let line = shown[n];
         let ink = if matches!(line.status, Status::Error(_)) { t::ERROR } else { t::TEXT };
         lines::line(ui, "browser-log", n, pick, &clock(line.at), &words(line), ink, false);
@@ -119,20 +132,24 @@ fn log(cx: &mut Cx<'_, '_>) {
 }
 
 /// Every part the browser build leaves out, why, and what stands in for it.
-fn missing(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    let width = (cx.room[0] - 3.0 * space::EDGE).max(1.0);
-    for part in GATED {
-        row::group(ui, part.name);
-        let line = |words: &str, ink| {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            paragraph(ui, words, ink, width);
-        };
-        line(&format!("Not in the browser: {}.", part.why), t::TEXT);
-        if part.instead != "none" {
-            line(&format!("Instead: {}.", part.instead), t::DIM);
+fn missing(ui: &Ui, width: f32) {
+    let edge = space::edge();
+    let inset = Pad {
+        left: edge,
+        right: 2.0 * edge,
+        bottom: space::icon() + 2.0 * space::GROUP,
+        ..Pad::default()
+    };
+    column_wide(ui, width, |groups| {
+        for part in GATED {
+            groups.put(|_| row::group(ui, part.name));
+            groups.inset(inset, |body| {
+                body.gap(space::GROUP);
+                body.put(|width| paragraph(ui, &format!("Not in the browser: {}.", part.why), t::TEXT, width));
+                if part.instead != "none" {
+                    body.put(|width| paragraph(ui, &format!("Instead: {}.", part.instead), t::DIM, width));
+                }
+            });
         }
-        ui.dummy([1.0, space::ICON]);
-    }
+    });
 }

@@ -55,6 +55,11 @@ tag_defs_data::install_for_tests!(crate::install_for_tests);
 tag_defs_data::install_for_tests!();
 
 pub mod brand;
+#[cfg(feature = "native")]
+mod upscale;
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+#[path = "upscale_web.rs"]
+mod upscale;
 pub mod plain;
 
 #[cfg(feature = "native")]
@@ -71,6 +76,8 @@ pub use rules_web::Child as RulesChild;
 pub mod api;
 #[cfg(feature = "native")]
 pub mod app;
+#[cfg(feature = "native")]
+pub mod assistant;
 // Left out of a test of the web build alone: the kit's and the viewport's
 // tests draw through the native build's headless frame.
 #[cfg(all(feature = "web", not(any(feature = "native", test))))]
@@ -80,8 +87,12 @@ pub mod app;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod camera;
+pub mod restart_record;
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+mod shortcut_store;
 #[cfg(feature = "native")]
 pub mod concepts;
+pub use device_play::board as devices;
 #[cfg(feature = "native")]
 pub mod device_build;
 #[cfg(feature = "native")]
@@ -90,6 +101,8 @@ pub mod device_discovery;
 pub mod look;
 #[cfg(feature = "native")]
 pub mod extract_cli;
+#[cfg(feature = "native")]
+pub mod tasks;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
 pub mod fields;
@@ -102,15 +115,29 @@ pub mod asset_maker;
 #[cfg(feature = "native")]
 pub mod codex_link;
 #[cfg(feature = "native")]
+pub mod dock_start;
+#[cfg(feature = "native")]
+pub mod console_shell;
+#[cfg(all(windows, feature = "native"))]
+pub mod console_window;
+#[cfg(feature = "native")]
 pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]
 pub mod pads;
+#[cfg(feature = "native")]
+mod paint_probe;
+#[cfg(not(feature = "native"))]
+#[path = "paint_probe/web.rs"]
+#[allow(dead_code)]
+mod paint_probe;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod perf;
 #[cfg(feature = "native")]
 pub mod play;
+#[cfg(feature = "native")]
+pub(crate) mod sandbox_library;
 #[cfg(all(feature = "web", not(any(feature = "native", test))))]
 #[path = "play/browser.rs"]
 #[allow(dead_code, unused_imports)]
@@ -122,7 +149,11 @@ pub mod script;
 #[cfg(feature = "native")]
 pub mod sim_spike;
 #[cfg(all(test, feature = "native"))]
+mod platform_tests;
+#[cfg(all(test, feature = "native"))]
 pub(crate) mod source_scan;
+#[cfg(feature = "native")]
+pub mod stop;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;
@@ -159,6 +190,7 @@ pub use app::App;
 #[used]
 #[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func"))]
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+#[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
 static REGISTER_LEAF_SCREENS_FOR_TESTS: extern "C" fn() = {
     extern "C" fn register() {
         boot::registration::register_screens();
@@ -187,7 +219,7 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
             // Native windows are anchored; the web shell retains its docked
             // layout (docs/apps/studio/design-standards.md, "Views are anchored").
             #[cfg(feature = "native")]
-            let text = ui::controls::anchored::without_window_places(&text);
+            let text = crate::ui::kit::anchored::without_window_places(&text);
             ctx.load_ini_settings(&text);
         }
     }
@@ -239,7 +271,7 @@ fn install_clipboard(_ctx: &mut Context) {}
 /// What every Studio context shares: windows move by their title bars only
 /// (so dragging in a picture never drags the window), and no ID-conflict
 /// highlight for players: the headless frames' gate
-/// (`Headless::id_conflicts`, `ui::controls::check_id_conflicts`) fails a
+/// (`Headless::id_conflicts`, `crate::ui::kit::audit::check_id_conflicts`) fails a
 /// duplicate ID instead. Dear ImGui's recoverable errors are recovered and
 /// kept, never asserted (an assert once aborted the whole app from
 /// `ImGui::End()` under `dock_panel`) nor shown in ImGui's tooltip
@@ -249,4 +281,42 @@ fn settle(ctx: &mut Context) {
     io.set_config_windows_move_from_title_bar_only(true);
     io.set_config_debug_highlight_id_conflicts(false);
     imgui_errors::install(io);
+}
+
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+mod control_input;
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+mod control_glyphs;
+#[cfg(any(feature = "native", all(feature = "web-screens", not(test))))]
+#[path = "ui/screens/controls/preview/menu.rs"]
+mod controls_menu;
+#[cfg(all(feature = "web", not(any(feature = "native", feature = "web-screens", test))))]
+mod controls_menu {
+    #[derive(Default)]
+    pub(crate) struct Menu;
+    impl Menu {
+        pub(crate) fn focus(&self) -> Option<[f32; 2]> { None }
+        pub(crate) fn draw(&mut self, _: &mut crate::app::App, _: Option<[f32; 2]>, _: Option<dear_imgui_rs::Key>) -> Result<(u64, &[u8]), String> {
+            Err("Open this package in the desktop editor to try Quick options.".into())
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+fn controls_defaults(app: &mut app::App) -> content::controls::Headset {
+    app.vr_desk.open_here();
+    let menu = app.vr_desk.tuning.now.menu;
+    content::controls::Headset {
+        cursor_deg: menu.cursor_deg,
+        dominant_left: menu.dominant_left,
+        ray_width_m: menu.ray_width_m,
+        distance_m: menu.distance_m,
+        width_m: menu.width_m,
+        ..Default::default()
+    }
+}
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+fn controls_defaults(app: &mut app::App) -> content::controls::Headset {
+    let _ = app.screens_off();
+    Default::default()
 }

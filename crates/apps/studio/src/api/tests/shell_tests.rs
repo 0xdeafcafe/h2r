@@ -311,11 +311,11 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     let viewport = panel(&got, "viewport");
     assert_eq!(viewport["state"], "empty");
     assert_eq!(viewport["title"], "Viewport");
-    assert_eq!(viewport["text"], "Open a scenario to get started");
+    assert_eq!(viewport["text"], "Open a level to get started");
     assert_eq!(viewport["action"]["id"], "open_source");
     assert_eq!(panel(&got, "outliner")["state"], "empty");
     assert_eq!(panel(&got, "game")["state"], "stale");
-    assert_eq!(panel(&got, "game")["text"], "No game paired: open a scenario, then start or pair a game");
+    assert_eq!(panel(&got, "game")["text"], "No game paired: open a level, then start or pair a game");
     assert_eq!(panel(&got, "pane-window-problems")["action"]["id"], "check_problems");
     // No panel is ready and blank: every one that is not ready has a line.
     for p in got["panels"].as_array().unwrap() {
@@ -373,11 +373,54 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     assert!(got["items"].as_array().is_some_and(|i| !i.is_empty() && i.iter().all(|i| i["rect"].is_array())), "{got}");
     assert!(got["body"].is_string(), "{got}");
     assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["body"], got["body"]);
-    let lean = call(&mut api, &mut app, m::SHELL_CAPTURE, json!({"size": [1024, 700], "items": false, "out": out.display().to_string()}));
+    let lean = call(&mut api, &mut app, m::SHELL_CAPTURE, json!({"size": [1024, 700], "items": false, "settle": true, "out": out.display().to_string()}));
     assert_eq!(lean["items"], json!([]));
+    let bad = api.call(&mut app, m::SHELL_CAPTURE, json!({"settle": "no"})).unwrap_err();
+    assert_eq!(bad.code, code::INVALID_PARAMS);
     // A size or scale off the table is refused.
     let bad = api.call(&mut app, m::SHELL_CAPTURE, json!({"scale": 3})).unwrap_err();
     assert_eq!(bad.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn bsp_picker_survives_captures_of_the_current_and_another_structure() {
+    let t = Temp::new("shell-bsp-picker");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // Two entries sharing the invented floor keep the starting view the
+    // same for both picks. Opening the menu cannot depend on a camera move.
+    let mut bytes = fixture::fixture_with_textured_bsp();
+    let entry = fixture::sfile(fixture::BSPS_AT);
+    bytes.copy_within(entry..entry + 0x44, entry + 0x44);
+    fixture::block(&mut bytes, 0x210, 2, fixture::BSPS_AT);
+    let map = t.path("two.map");
+    std::fs::write(&map, bytes).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map}));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
+    assert_eq!(call(&mut api, &mut app, m::AREA_RENDERED, json!({}))["current"], 0);
+
+    for (request, index, visible) in [
+        (Some(json!({"bsp": 0, "menu": true})), 0, true),
+        (None, 0, true), // A fresh capture after a status read.
+        (Some(json!({"bsp": 1, "menu": true})), 1, true),
+        (Some(json!({"menu": false})), 1, false),
+    ] {
+        if let Some(params) = request {
+            call(&mut api, &mut app, m::AREA_RENDER, params);
+        }
+        let state = call(&mut api, &mut app, m::AREA_RENDERED, json!({}));
+        assert_eq!(state["current"], index);
+        let params = json!({"out": t.path("picker.png"), "size": [1024, 700]});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, params) {
+            Ok(got) => got,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        let shown = got["items"].as_array().unwrap().iter().any(|item| {
+            item["label"].as_str().is_some_and(|s| s.ends_with("###bsp-plan"))
+        });
+        assert_eq!(shown, visible, "BSP {index}, windows: {}", got["windows"]);
+    }
 }
 
 /// A fresh capture creates the docks and the popup in the same UI context.
@@ -447,8 +490,8 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let rows = all["items"].as_array().unwrap();
     let item = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("missing {id}"));
     for (menu, ids) in [
-        ("File", &["open-source", "codex", "games"][..]),
-        ("Level", &["maps", "lightmaps"][..]),
+        ("File", &["maps", "open-source", "codex", "games"][..]),
+        ("Level", &["lightmaps"][..]),
         ("Game", &["skulls", "playlists"][..]),
         ("Tag", &["tags"][..]),
         ("View", &["snap-grid"][..]),
@@ -476,7 +519,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "LIVE ACCOUNT"}));
     assert!(acct["result"].is_object(), "{acct}");
     // A window item needs the window.
-    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New..."})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
 
@@ -573,6 +616,21 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
     assert!(!ids.contains(&"lightmaps"), "Lightmaps is the World's Bake section, not a dialog");
+    assert!(ids.contains(&"bring"));
+    let copy = json!({"id":"bring","fields":{"tag":"weap:rifle","copy":true}});
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, copy)["open"], true);
+    let bad = api.call(&mut app, m::SHELL_DIALOG, json!({"id":"bring","fields":{"tag":"weap:rifle","write":true}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    let draft = app.patch_state.bring.as_ref().unwrap();
+    assert_eq!(draft.text, "rifle_copy");
+    assert!(draft.copy && draft.preview.is_none());
+    let take = json!({"id":"bring","fields":{"tag":"weap:rifle","text":"lockout","count":true}});
+    call(&mut api, &mut app, m::SHELL_DIALOG, take);
+    let draft = app.patch_state.bring.as_ref().unwrap();
+    assert_eq!(draft.text, "lockout");
+    assert!(!draft.copy && draft.preview.is_some());
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"bring","open":false}));
+    assert!(app.patch_state.bring.is_none());
     for id in ["new-map", "new-asset", "imports", "new-tag"] {
         let opened = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id}));
         assert_eq!(opened["open"], true, "{id}");
@@ -581,7 +639,7 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert_eq!(closed["open"], false, "{id}");
         assert!(!app.dialog_open(id), "{id}");
     }
-    let preset = json!({"id":"command-bar","fields":{"query":"#warthog","mode":"all"}});
+    let preset = json!({"id":"command-bar","fields":{"query":"#warthog"}});
     let shown = call(&mut api, &mut app, m::SHELL_DIALOG, preset);
     assert_eq!(shown["open"], true);
     assert_eq!(app.dialogs.command_query.as_deref(), Some("#warthog"));
@@ -595,14 +653,20 @@ fn shell_dialogs_open_and_close_each_dialog() {
     call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "fields": {"name": "Hill", "starter": "empty"}}));
     let form = app.dialogs.new_map.clone().unwrap();
     assert_eq!((form.title.as_str(), form.template), ("Hill", "empty"));
-    // The window's popups need the window.
-    let refused = api.call(&mut app, m::SHELL_DIALOG, json!({"id": "scenarios"})).unwrap_err();
-    assert_eq!(refused.code, code::REFUSED);
+    // Open can be drawn in shell.capture with the query in place.
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "open":false}));
+    let open = json!({"id":"scenarios","fields":{"query":"zanzibar"}});
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, open)["open"], true);
+    assert_eq!(app.dialogs.open_query.as_deref(), Some("zanzibar"));
+    let invalid = json!({"id":"scenarios","fields":{"query":false}});
+    assert_eq!(code_of(api.call(&mut app, m::SHELL_DIALOG, invalid)), code::INVALID_PARAMS);
+    assert_eq!(app.dialogs.open_query.as_deref(), Some("zanzibar"));
     let mut windowed = Api::new();
     windowed.window = true;
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "open-package"}))["open"], true);
-    // About is ick's own window, drawn by the window like Open package.
-    assert_eq!(api.call(&mut app, m::SHELL_DIALOG, json!({"id": "about"})).unwrap_err().code, code::REFUSED);
+    assert!(!app.dialog_open("scenarios"));
+    // Both the window and shell.capture draw the About dialog.
+    assert_eq!(call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "about"}))["open"], true);
     assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "about"}))["open"], true);
     assert!(app.dialog_open("about"));
     // An unknown id names the dialogs.
@@ -635,6 +699,34 @@ fn shell_dialog_and_open_bring_each_tool_page_forward() {
         assert!(!app.link_page_open(page), "{id}");
     }
     assert!(LinkPage::ALL.iter().filter(|p| p.is_tool()).count() == TOOL_PAGES.len());
+}
+
+#[test]
+fn old_change_page_keys_open_the_package_or_history() {
+    use crate::app::shell::{LinkPage, Page};
+
+    let t = Temp::new("shell-change-page-keys");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let mut api = Api::new();
+    for key in ["packages", "changes", "patches", "pkg:scratch"] {
+        app.open_page("history").unwrap();
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package), "{key}");
+        assert_eq!(app.package_document.id(), Some("scratch"));
+    }
+    assert!(!app.data_root().join(::workspace::PACKAGES_DIR).join("scratch").exists());
+    for key in ["git", "review", "history"] {
+        let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(opened["page"], "history");
+        assert_eq!(app.front_page(), Page::Link(LinkPage::History), "{key}");
+    }
+    assert_eq!(app.strip_pages().iter().filter(|&&page| page == Page::Link(LinkPage::History)).count(), 1);
+    app.show_home();
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "review"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::History));
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "patches"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
 }
 
 /// Skulls, Campaigns, Game content, Playlists and the rules script are
@@ -699,7 +791,31 @@ fn skulls_stay_dirty_across_a_campaign_save() {
     assert_eq!(list["name"], "Changed", "{list}");
 }
 
-/// `shell.panel {panel: "outliner"}` chooses the open scenario's Outliner
+#[test]
+fn shell_panel_opens_connections_or_a_conversation_without_sending() {
+    let t = Temp::new("shell-panel-assistant");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let fake = crate::assistant::tests::Fakes::install(&mut app);
+    let id = app.assistant_new();
+    app.assistant.shown = None;
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"assistant","connections":true}));
+    assert!(app.assistant.connect);
+    for bad in [
+        json!({"panel":"assistant","conversation":"unknown"}),
+        json!({"panel":"assistant","connections":true,"conversation":id}),
+        json!({"panel":"console","connections":true}),
+    ] {
+        assert_eq!(api.call(&mut app, m::SHELL_PANEL, bad).unwrap_err().code, code::INVALID_PARAMS);
+        assert!(app.assistant.connect);
+    }
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"assistant","conversation":id}));
+    assert!(!app.assistant.connect);
+    assert_eq!(app.assistant.shown, Some(id));
+    assert!(fake.sent().is_empty());
+}
+
+/// `shell.panel {panel: "outliner"}` chooses the open level's Outliner
 /// tab, and is refused in editor words with none open.
 #[test]
 fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
@@ -713,7 +829,7 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_PANEL, json!({"panel": "outliner"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
-    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
+    assert!(why.message.starts_with("Open a level first"), "{}", why.message);
 }
 
 /// Every Modes page row is a tab from `shell.menu`: Game types (and the
@@ -879,9 +995,28 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "engine-patches"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
-    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
-    let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();
-    assert_eq!(maps.code, code::REFUSED);
+    assert!(why.message.starts_with("Open a level first"), "{}", why.message);
+    let front = app.front_page();
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "maps"}));
+    assert!(app.dialog_open("scenarios"));
+    assert_eq!(app.front_page(), front);
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"scenarios","open":false}));
+    assert!(!app.dialog_open("scenarios"));
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item":"new-sound"}));
+    assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, 3);
+    assert_eq!(app.front_page(), front);
+}
+
+#[test]
+fn the_console_takes_a_draft_without_a_game_or_a_terminal_command() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":"console","query":"(object_"}));
+    assert_eq!(app.dialogs.game_query.as_deref(), Some("(object_"));
+    for params in [json!({"panel":"jobs","query":"x"}), json!({"panel":"console","query":"a\nb"})] {
+        assert_eq!(code_of(api.call(&mut app, m::SHELL_PANEL, params)), code::INVALID_PARAMS);
+    }
+    assert_eq!(app.dialogs.game_query.as_deref(), Some("(object_"));
 }
 
 #[test]
@@ -892,7 +1027,8 @@ fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
         app.show_home();
         let scope = app.scope();
         for d in Drawer::ALL {
-            call(&mut api, app, m::SHELL_PANEL, json!({"panel": d.id()}));
+            let id = if d == Drawer::Review { "review-drawer" } else { d.id() };
+            call(&mut api, app, m::SHELL_PANEL, json!({"panel": id}));
             assert!(app.home_front(), "{d:?} stays under Home");
             assert_eq!(app.frame.drawer, Some(d));
             assert_eq!(app.scope(), scope);
@@ -914,7 +1050,7 @@ fn shell_capture_opens_a_menu_in_the_capture_only() {
         let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu": menu}));
         assert_eq!(code_of(invalid), code::INVALID_PARAMS, "{menu}");
     }
-    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"file","chat":100}));
+    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"file","components":"compact"}));
     assert_eq!(code_of(mixed), code::INVALID_PARAMS);
     for name in ["file", "Level", "tools", "help", "closed"] {
         let mut args = json!({"size":[900,640],"out":t.path("menu.png")});
@@ -941,7 +1077,7 @@ fn shell_capture_draws_the_native_component_catalogue_without_touching_a_documen
     for args in [
         json!({"components":"invalid"}),
         json!({"components":"compact","menu":"rules"}),
-        json!({"components":"comfortable","chat":100}),
+        json!({"components":"comfortable","menu":"file"}),
     ] {
         assert_eq!(code_of(api.call(&mut app, m::SHELL_CAPTURE, args)), code::INVALID_PARAMS);
     }
@@ -1028,8 +1164,8 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "films",
-        "guide",
+        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "controls", "films",
+        "guide", "history", "make",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];
     for page in ["home"].into_iter().chain(links).chain(documents) {
@@ -1063,13 +1199,84 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     assert_eq!(unknown.code, code::INVALID_PARAMS);
 }
 
-/// `shell.command` is the bar's Enter (docs/apps/studio/studio-chat.md,
-/// "One bar"): a row that names the text runs and says which; anything
-/// else goes to the Chat's session, named first when there is none, and
-/// opens the Chat. The Chat's own socket may not use it.
 #[test]
-fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
-    use crate::app::chat_session::{ChatLink, SendState};
+fn studio_tour_covers_the_page_and_dialog_registries() {
+    use crate::app::dialogs::DIALOGS;
+    use crate::app::game_setup::game_content::Origin;
+    use crate::app::guide::{self, Shelf};
+    use crate::app::shell::{LEVEL_PAGES, LinkPage, SHELL_PAGE_KEYS, TOOL_DOCS};
+    use std::collections::BTreeSet;
+
+    let steps: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../tools/xtask/src/studio-tour.json"
+    ))
+    .unwrap();
+    let has_call = |step: &Value, method: &str, field: &str, expected: &str| {
+        step["calls"].as_array().unwrap().iter().any(|call| {
+            call[0] == method && call[1][field] == expected
+        })
+    };
+    let opens_page = |page: &str| {
+        steps.iter().any(|step| step["page"] == page && has_call(step, m::SHELL_OPEN, "page", page))
+    };
+    let mut missing = BTreeSet::new();
+    for key in LinkPage::ALL.into_iter().map(LinkPage::key)
+        .chain(TOOL_DOCS.into_iter().filter_map(Doc::tool_id))
+        .chain(SHELL_PAGE_KEYS.iter().copied())
+        .chain(LEVEL_PAGES.iter().map(|(key, _)| *key))
+    {
+        if !opens_page(key) {
+            missing.insert(format!("page {key}"));
+        }
+    }
+    for (key, _) in LEVEL_PAGES {
+        let page = format!("{key}:$level");
+        if !opens_page(&page) {
+            missing.insert(format!("page {page}"));
+        }
+    }
+    for origin in Origin::ALL {
+        let page = format!("game-content:{}", origin.word());
+        if !opens_page(&page) {
+            missing.insert(format!("page {page}"));
+        }
+    }
+    let mut app = App::new();
+    let mut api = Api::new();
+    for page in [Shelf::Alone].into_iter().chain(Shelf::FOLDERS).flat_map(guide::pages) {
+        let key = format!("guide:{page}");
+        let reply = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(reply["page"], "guide", "{key} must open in the Guide page");
+        if !opens_page(&key) {
+            missing.insert(format!("page {key}"));
+        }
+    }
+    for dialog in DIALOGS {
+        if !steps.iter().any(|step| {
+            step["dialog"] == dialog.id && has_call(step, m::SHELL_DIALOG, "id", dialog.id)
+        }) {
+            missing.insert(format!("dialog {}", dialog.id));
+        }
+    }
+    for tool in crate::ui::world_tools() {
+        if !steps.iter().any(|step| has_call(step, m::WORLD_TOOL, "tool", tool.id())) {
+            missing.insert(format!("World tool {}", tool.id()));
+        }
+    }
+    for menu in crate::ui::native_menu::menu_titles() {
+        if !steps.iter().any(|step| step["capture"]["menu"] == menu.as_str()) {
+            missing.insert(format!("menu {menu}"));
+        }
+    }
+    assert!(missing.is_empty(), "add tour steps for {missing:?}");
+}
+
+/// `shell.command` is the bar's Enter (docs/apps/studio/assistant.md,
+/// "The command pane"): a row that names the text runs and says which;
+/// anything else is asked of the assistant, in a new conversation when none
+/// is shown, and its panel opens. The assistant's own tools may not use it.
+#[test]
+fn shell_command_runs_a_match_and_asks_the_assistant_anything_else() {
     let dir = Temp::new("shell-command");
     let mut app = app(&dir);
     let mut api = Api::new();
@@ -1079,38 +1286,36 @@ fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     assert!(ran["ran"].as_str().is_some_and(|id| !id.is_empty()), "{ran}");
     assert_eq!(ran["result"]["panel"], "outliner");
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Outliner));
-    assert!(!app.has_chat_messages(), "a match sends nothing");
+    assert!(app.assistant.shown.is_none(), "a match sends nothing");
 
-    // Anything else is the agent's: a new session, named in the answer.
-    assert_eq!(app.chat_session(), None);
+    // Anything else is the assistant's: a new conversation, named in the answer.
     let text = "Make the grunts in this level more aggressive";
+    let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": text})).unwrap_err();
+    assert!(e.message.contains("no claude"), "with nobody to answer it says so: {}", e.message);
+    let asked = crate::assistant::tests::Fakes::install(&mut app);
+    app.assistant.shown = None;
     let sent = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": text}));
-    let session = sent["sent"]["session"].as_str().unwrap().to_owned();
-    assert!(crate::app::chat_session::is_uuid(&session), "{sent}");
-    assert_eq!(sent["sent"]["short"], crate::app::chat_session::short_id(&session));
-    assert_eq!((sent["sent"]["new"].clone(), sent["sent"]["queued"].clone()), (json!(true), json!(1)));
-    assert_eq!(sent["sent"]["panel"], "agent");
+    let id = sent["sent"]["conversation"].as_str().unwrap().to_owned();
+    assert_eq!((sent["sent"]["new"].clone(), sent["sent"]["queued"].clone()), (json!(true), json!(0)));
     assert!(sent.get("ran").is_none());
-    assert_eq!(app.chat_session(), Some(session.as_str()));
-    assert_eq!(app.command_panel.as_deref(), Some("chat"), "the Chat opens");
-    let last = app.chat_sent.clone().unwrap();
-    assert_eq!((last.text.as_str(), last.state), (text, SendState::Queued));
-    // The next goes to the same session, after the first.
+    assert_eq!(app.assistant.shown.as_ref(), Some(&id));
+    assert!(app.frame.assistant.front, "its panel opens");
+    assert!(asked.sent()[0].starts_with(text));
+    // The next goes to the same one, after the first.
     let again = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": "and give them plasma pistols"}));
-    assert_eq!((again["sent"]["session"].as_str(), again["sent"]["new"].clone()), (Some(session.as_str()), json!(false)));
-    assert_eq!(again["sent"]["queued"], 2);
-    assert_eq!(app.next_chat_message().as_deref(), Some(text));
+    assert_eq!((again["sent"]["conversation"].as_str(), again["sent"]["new"].clone()), (Some(id.as_str()), json!(false)));
+    assert_eq!(again["sent"]["queued"], 1);
 
-    // Nothing to route, or an agent waiting on the owner, is refused.
+    // Nothing to route, or a question that waits for the owner, is refused.
     assert_eq!(code_of(api.call(&mut app, m::SHELL_COMMAND, json!({"text": "  "}))), code::INVALID_PARAMS);
-    app.chat_link = ChatLink::NeedsYou;
+    app.assistant_ask(&id, "Bash", json!({"command": "ls"}), None).unwrap();
     let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": "carry on"})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     assert_eq!(e.data.unwrap()["why"], "needs_you");
 
-    // The Chat's socket: the owner's bar would send to itself.
+    // The assistant's tools: the owner's bar would send to itself.
     let e = crate::api::scope::chat_call_refusal(&agent_proto::Request::new(1, m::SHELL_COMMAND, json!({"text": text})))
-        .expect("refused for the Chat");
+        .expect("refused for the assistant");
     assert_eq!(e.code, code::REFUSED);
     assert_eq!(e.data.unwrap()["why"], "owner_bar");
     // And the bar never lists itself as a method row.
@@ -1191,4 +1396,21 @@ fn shell_open_tags_shows_the_library_and_keeps_the_front() {
     assert_eq!(why.code, code::REFUSED);
     let v = call(&mut api, &mut blank, m::SHELL_OPEN, json!({"page": "tags"}));
     assert_eq!(v["library"]["scope"], "all", "{v}");
+}
+
+#[test]
+fn theme_is_a_preference_and_captures_can_override_it() {
+    let (mut api, mut app) = (Api::new(), App::new());
+    let before = crate::theme::choice();
+    let got = call(&mut api, &mut app, m::SHELL_THEME, json!({"theme":"light"}));
+    assert_eq!(got, json!({"theme":"light","effective":"light"}));
+    for method in [m::SHELL_THEME, m::SHELL_CAPTURE] {
+        assert_eq!(code_of(api.call(&mut app, method, json!({"theme":"other"}))), code::INVALID_PARAMS);
+    }
+    {
+        let _shot = crate::theme::photograph(crate::theme::Theme::Dark);
+        assert!(!crate::theme::is_light());
+        assert_eq!(call(&mut api, &mut app, m::SHELL_THEME, json!({})), got);
+    }
+    crate::theme::choose(before).unwrap();
 }

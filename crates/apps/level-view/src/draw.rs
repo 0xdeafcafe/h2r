@@ -159,7 +159,10 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             s.shown = level.shown();
             s.size = [wanted.size.0, wanted.size.1];
             s.frames = drawn;
+            s.present = frame.as_ref().map_or(0, |f| f.seq);
         });
+
+        let lets_go = level.let_go(now, shared.take_spare());
 
         // A capture is of the settled picture, or of what there is once its
         // wait is over.
@@ -197,6 +200,11 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
                 }
             }
         }
+        // Give the live picture first use of every wake, even when a whole
+        // picker's worth of offscreen views is queued.
+        if let Some(request) = woken.bsp_request {
+            request.answer(shared, |picture| level.bsp_picture(&wanted, picture));
+        }
         until = sooner(again, captures.iter().map(|(_, t)| *t).min());
         if seen && ready {
             until = sooner(until, settling.wake());
@@ -208,6 +216,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         if readers == Readers::Asleep {
             until = sooner(until, Some(now + ASLEEP));
         }
+        until = sooner(until, lets_go);
     }
 }
 

@@ -106,7 +106,6 @@ windows, one PNG each beside the frame screens:
 | Test | Draws | Also asserts |
 |---|---|---|
 | `captures_fits_its_kinds_order_and_search_when_narrow` | Captures (`captures`) | |
-| `changes_fits_its_views_tools_and_search_when_narrow` | Changes (`changes`) | |
 | `ui_screens_keeps_its_pictures_and_its_properties_in_their_panes` | UI screens with one picked (`screen-ui-screens`, `pane-ui-screens`) | |
 | `environment_shows_every_daylight_speed` | Environment on the invented map (`level-light`) | |
 | `the_strip_names_every_destination_when_it_folds_to_glyphs` | the document strip with every link page open | each link page's control carries its word, shown or hidden |
@@ -156,10 +155,10 @@ the variable set is not evidence that the UI passes.
 
 ## Capture through the API
 
-`shell.capture {size?, scale?, frames?, out?, menu?}` draws the open state through
+`shell.capture {size?, scale?, frames?, settle?, out?, menu?}` draws the open state through
 the same `Headless` the gate uses, writes the PNG and answers the windows
 drawn and the findings ([agent-api.md](agent-api/agent-api.md)). Under
-`h2studio --serve` it draws as the gate does. In the window a second Dear
+`h2studio --serve` it accepts the first current sketch. `settle: true` waits for the [whole picture](level-view.md#who-reads-the-picture). In the window a second Dear
 ImGui context cannot run, so the call waits for the window's own next frame
 (`app/window_capture.rs`, `Win::draw_frame`): that frame is drawn into a
 texture of its own at the window's size, covered or not, and written as the

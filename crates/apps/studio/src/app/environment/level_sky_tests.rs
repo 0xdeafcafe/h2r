@@ -1,4 +1,4 @@
-use sky_edit::presets;
+use sky_edit::{Backdrop, Kind, Layer, Lit, Orb, Path as SunPath, Place, presets};
 
 use super::*;
 
@@ -13,6 +13,18 @@ fn worn(sky: &Sky) -> built::Worn {
     let hour = sky.day.hour(0.0);
     let (lamp, _) = built::lamp(sky, hour, sky_edit::Pictures::default()).expect("a light");
     built::Worn { key: "k".into(), hour, lamp }
+}
+
+fn still_night() -> Sky {
+    let place = Place::At { azimuth: 110.0.into(), up: 45.0.into() };
+    let moon = Orb { lit: false, ..Orb::new(place, 6.0) };
+    Sky {
+        day: Day { clock: Clock::Still { hour: 22.0 }, path: SunPath::Fixed { azimuth: 135.0, up: -35.0 } },
+        backdrop: Backdrop::Plain([0.02, 0.04, 0.08].into()),
+        layers: vec![Layer::new("moon", Kind::Moon(moon))],
+        light: Lit { moon: 0.2.into(), moon_colour: Some([0.1, 0.35, 0.8].into()), ..Lit::default() },
+        ..Sky::default()
+    }
 }
 
 #[test]
@@ -60,14 +72,18 @@ fn the_light_goes_over_what_else_is_saved() {
 /// of the disc and on a map built under the sky.
 #[test]
 fn a_sky_that_stands_still_lights_the_clouds_and_the_mist() {
-    let moon = presets::named("harvest moon").expect("a preset");
+    let moon = still_night();
     let built = own(moon.clone(), Some(worn(&moon)));
     let mut disc = own(moon.clone(), None);
     (disc.made, disc.tag_power) = (None, 2.0);
     let (light, there) = (Light::of(&built).0.own_light.expect("its light"), Light::of(&disc).0);
     assert_eq!(for_game(&disc, there.clone()).own_light, Some(light), "the game's file has it, though the tag has the sun");
-    let [red, green, blue] = light.lamp;
-    assert!(red > 2.0 * green && green > blue && red < 0.6, "dim and orange: {:?}", light.lamp);
+    let [_, green, _] = light.lamp;
+    // The full moon is up, the sun is down and there are no clouds. The
+    // authored colour is therefore scaled only by the moon's strength.
+    for (got, expected) in light.lamp.into_iter().zip([0.02, 0.07, 0.16]) {
+        assert!((got - expected).abs() < 1e-5, "{:?}", light.lamp);
+    }
 
     let day = Light::of(&own(presets::named("clear day").expect("a preset"), None)).0.own_light.expect("its light");
     assert!(day.lamp[1] > 2.0 * green && day.above[2] > light.above[2], "{day:?}");
@@ -104,7 +120,7 @@ fn a_level_of_the_disc_has_its_light_once_in_the_tag_or_in_the_file() {
         (own.made, own.tag_power) = (None, power);
         own
     };
-    let sky = presets::named("harvest moon").expect("a preset");
+    let sky = still_night();
     let own = own_of(sky.clone(), 2.0);
     let light = Light::of(&own).0;
     let (lamp, _) = built::lamp(&sky, sky.day.hour(0.0), sky_edit::Pictures::default()).unwrap();

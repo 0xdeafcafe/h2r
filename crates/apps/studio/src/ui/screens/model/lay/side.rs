@@ -13,7 +13,7 @@ use super::{Lay, ONE_POINT, What, Wrong, repeats, sheet_of};
 use crate::app::frame::plural;
 use crate::app::model_view::laid::points::project::Seen;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
-use crate::app::model_view::wrap_edit::{NO_EDGE, WrapOp};
+use crate::app::model_view::wrap_edit::{NO_EDGE, WrapOp, percent};
 use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
@@ -34,8 +34,10 @@ const APART: f32 = 6.0;
 const ROWS: usize = 3;
 const PIN: &str = "What is picked stays where it lies: a move goes without it, and Lay flat brings the rest to it. It is known while the level is open";
 const UNPIN: &str = "It can be moved again";
-const PACK: &str = "Puts every piece on the picture beside the others. Those that share a place still do";
-const OWN_PICTURE: &str = "Its material gets a copy of each picture others wear, as it is painted now. Those others keep theirs";
+const PACK: &str = "Puts every piece on the picture beside the others. Those that share a place still do. When they don't fit at their size, you choose what to do";
+const OWN_PICTURE: &str = "Its material gets a copy of each picture others wear, as it is painted now. Those others keep theirs. A weapon's other model gets it too when it has the same material";
+const OWN_PACK: &str = "Its material gets a copy of its pictures, with nothing else on them, and the pieces are packed there. The level gets larger by the copies. Undo takes back the packing, and then the pictures";
+const SMALL: &str = "Packs them where they are. They have fewer pixels then, so they look softer";
 /// The two models of a weapon, as the switch has them.
 const MODELS: [(&str, &str); 2] = [
     ("In your hands", "The model of it that you see when you hold it"),
@@ -162,6 +164,7 @@ impl Lay {
             words_in(ui, &format!("{off}."));
         }
         self.refresh();
+        self.offered(cx, bands);
         self.place(cx, bands);
         self.after(cx, bands);
         self.piece(ui, bands);
@@ -199,6 +202,40 @@ impl Lay {
         }
     }
 
+    /// What can be done when the pieces don't fit packed at their size.
+    fn offered(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
+        let ui = cx.ui;
+        let Some(fits) = self.offer else { return };
+        if !bands.band(ui, "lay-offer", "They don't fit", "", true) {
+            return;
+        }
+        words_in(ui, &format!("{}.", fits.words()));
+        let (mut own, mut small) = (false, false);
+        if fits.own.is_some() {
+            let off = self.own_off(cx.app);
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            own = Button::new("lay-offer-own", "Pack on its own picture", OWN_PACK).key(Bound::Own("Return")).off(off.as_deref()).show(ui);
+            end_at(ui, [x, (y + space::icon() + size::button()).max(ui.item_rect_max()[1] + space::icon())]);
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        let leave = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+            if let Some(now) = fits.now {
+                small = row.show(Button::new("lay-offer-small", &format!("Pack at {}", percent(now)), SMALL));
+            }
+            row.show(Button::new("lay-offer-leave", "Leave it", "Nothing is moved").key(Bound::Own("Escape")))
+        });
+        end_at(ui, [x, (y + 2.0 * space::icon() + size::button()).max(ui.item_rect_max()[1] + space::icon())]);
+        if own {
+            self.pack_on_its_own(cx);
+        } else if small {
+            self.change(cx, WrapOp::PackSmall);
+        } else if leave {
+            self.offer = None;
+        }
+    }
+
     /// Where what is held lies, and what moves it.
     fn place(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
         let ui = cx.ui;
@@ -214,15 +251,16 @@ impl Lay {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
             let off = self.off.as_deref();
-            let packs = Button::new("lay-pack", "Pack", &pack).key(Bound::Own("P")).off(off).show(ui);
-            ui.same_line_with_spacing(0.0, space::WORD);
-            let evens = Button::new("lay-even", even, "Makes every piece as sharp as the others, and packs them again. The new places show as outlines first").key(Bound::Own("E")).off(off).show(ui);
-            let mut unpins = false;
-            if shows.is_some_and(|s| !s.laid.pins.is_empty()) {
-                ui.same_line_with_spacing(0.0, space::WORD);
-                unpins = Button::new("lay-pin", "Unpin all", "Every pinned point can be moved again").key(Bound::Own("Shift+P")).off(off).show(ui);
-            }
-            end_at(ui, [x, y + 2.0 * space::ICON + size::BUTTON]);
+            let (packs, evens, unpins) = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+                let packs = row.show(Button::new("lay-pack", "Pack", &pack).key(Bound::Own("P")).off(off));
+                let evens = row.show(Button::new("lay-even", even, "Makes every piece as sharp as the others, and packs them again. The new places show as outlines first").key(Bound::Own("E")).off(off));
+                let mut unpins = false;
+                if shows.is_some_and(|s| !s.laid.pins.is_empty()) {
+                    unpins = row.show(Button::new("lay-pin", "Unpin all", "Every pinned point can be moved again").key(Bound::Own("Shift+P")).off(off));
+                }
+                (packs, evens, unpins)
+            });
+            end_at(ui, [x, (y + 2.0 * space::icon() + size::button()).max(ui.item_rect_max()[1] + space::icon())]);
             if packs || evens || unpins {
                 self.change(cx, if packs { WrapOp::Pack } else if evens { WrapOp::Even } else { WrapOp::Pin });
             }
@@ -291,17 +329,16 @@ impl Lay {
         for row in rows {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-            for (n, (id, words, does, key, op)) in row.iter().enumerate() {
-                if n > 0 {
-                    ui.same_line_with_spacing(0.0, space::WORD);
+            crate::ui::kit::bar::action_group_spaced(ui, space::word(), |group| {
+                for (id, words, does, key, op) in row {
+                    let off = if matches!(op, WrapOp::Cut | WrapOp::Join) { seam } else { off };
+                    let button = Button::new(id, words, does).key(key.map_or(Bound::None, Bound::Own)).off(off);
+                    if group.show(button) {
+                        asked = Some(*op);
+                    }
                 }
-                let off = if matches!(op, WrapOp::Cut | WrapOp::Join) { seam } else { off };
-                let button = Button::new(id, words, does).key(key.map_or(Bound::None, Bound::Own)).off(off);
-                if button.show(ui) {
-                    asked = Some(*op);
-                }
-            }
-            end_at(ui, [x, y + space::ICON + size::BUTTON]);
+            });
+            end_at(ui, [x, (y + space::icon() + size::button()).max(ui.item_rect_max()[1] + space::icon())]);
         }
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::ICON]);
@@ -339,7 +376,7 @@ impl Lay {
             }
         }
         if own {
-            self.own_picture(cx);
+            self.own_picture(cx, false);
         }
         let off = self.off.as_deref();
         let stays = self.paint == Paint::Stays;

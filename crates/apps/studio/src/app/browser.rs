@@ -29,8 +29,22 @@ pub mod anim;
 pub mod anim_graph;
 pub(crate) mod art_reads;
 pub(crate) mod attach;
+/// The camera tracks of the packages. Every other asset has a page of its
+/// own here.
+pub mod assets {
+    pub mod camera_track;
+    pub use super::into_package::CopyRefusal;
+    use super::into_package::write_tag_item;
+    use super::source_asset::group_ref;
+    pub(crate) use super::source_asset::{SourceView, source_asset};
+}
 pub mod audition;
 pub mod bitmap_preview;
+pub mod blockout;
+pub mod blockout_bench;
+#[path = "browser/blockout_live.rs"]
+pub mod blockout_live;
+pub mod blockout_tools;
 pub mod byte_map;
 pub mod bsp_areas;
 pub mod bsp_build;
@@ -53,6 +67,8 @@ pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
+#[path = "colours/browser.rs"]
+pub(crate) mod colours;
 pub mod creatures;
 pub mod crumbs;
 pub mod dates;
@@ -76,6 +92,7 @@ pub mod external {
 pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
+pub mod field_says;
 pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
@@ -86,18 +103,28 @@ mod forge_variants {
     pub(crate) use placed::spawner_add;
 }
 /// The game type page: its lenses, and where its script and a level's setup
-/// for Firefight or Siege are saved.
+/// for Firefight or Siege are saved. The skull set and the campaign that are
+/// open.
 pub mod game_setup {
+    pub mod campaign;
     pub mod firefight;
+    pub mod game_content;
+    pub mod objects;
     pub mod game_type;
     mod map_mode;
+    mod one_open;
     pub mod presets;
     pub mod siege;
+    pub mod skulls;
     pub mod steps;
     pub mod variant_doc;
+    pub use super::campaign_levels::LevelsFrom;
+    pub(crate) use super::campaign_levels::MatchView;
     pub use super::map_setup::Saved;
+    pub use super::rules_edit::Resolve;
     pub use super::script_page::{GameSetup, SetupAction};
     pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
+    pub use one_open::{Replace, SaveAs};
 }
 pub mod geometry_kind;
 pub mod graph;
@@ -111,11 +138,14 @@ pub(crate) mod into_package;
 pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
+pub mod font_edit;
+pub mod controls;
 pub mod level_fog;
 pub mod looks;
 pub mod mist_places;
 pub mod level_tab;
 pub mod level_values;
+pub mod own_tags;
 /// Which map a level's light is kept for.
 pub mod light_sets {
     mod of_map;
@@ -134,6 +164,8 @@ pub mod level_file;
 mod level_patches;
 mod save_to_package;
 mod map_facts;
+pub(crate) mod map_picture;
+pub mod lsnd;
 /// A package's own picture.
 pub mod map_cards {
     mod file_picture;
@@ -141,6 +173,7 @@ pub mod map_cards {
 }
 pub mod map_tags;
 mod map_undo;
+pub(crate) mod together;
 pub mod material;
 pub(crate) mod mesh_model;
 pub mod mesh_tool;
@@ -159,6 +192,7 @@ pub mod new_light;
 /// the tag store, is h2studio's.
 pub mod package_doc {
     pub(crate) mod archive;
+    mod closure;
     mod document;
     mod files;
     mod load_set;
@@ -167,13 +201,17 @@ pub mod package_doc {
     pub mod method;
     mod patches_file;
     mod read;
+    mod sources;
+    pub(super) use closure::build_folders;
     pub(crate) use document::Document;
-    pub(super) use files::{Moved, keep_item, relock, sound_sources};
+    pub(super) use sources::{document_place, item_tag, put_after_sounds, put_document, put_sound};
+    pub(super) use files::{Moved, add_items, keep_item, move_files, relock, sound_sources, tag_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
-    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
-    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
+    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
+    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
+    pub(super) use patches_file::put_patches_from;
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
     pub use read::{check, check_with, list, read, read_with};
@@ -181,6 +219,7 @@ pub mod package_doc {
 pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
+pub mod past;
 pub mod package_set;
 pub mod package_stack;
 /// What a state of the window's panels offers. The states are h2studio's.
@@ -192,6 +231,9 @@ mod own_picture;
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
+pub mod playlist_edit;
+mod playlist_save;
+pub mod playlist_variants;
 pub mod picture_copies;
 pub mod picture_files;
 mod picture_home;
@@ -201,27 +243,33 @@ pub(crate) mod picture_material;
 mod picture_press;
 pub mod pixels;
 pub mod pools;
+pub mod pose;
+pub(crate) mod pose_ask;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
+pub mod pose_brow;
+pub mod pose_catalog;
+pub mod pose_clip;
+pub mod pose_hand;
 pub use anim_edit::ik as pose_ik;
-/// How a posed character is looked at. The Rig screen's own pose is
-/// h2studio's.
-pub mod pose {
-    mod seen;
-    pub use seen::{Angle, Character, View};
+/// What drew a posed character, and what stands behind him. The stage of a
+/// page is [`object_picture`].
+pub mod pose_stage {
+    mod shown;
+    pub use shown::{Quality, Shown};
+    pub(crate) use shown::backdrop_scene;
 }
 pub mod props;
 pub mod rays;
 pub mod recordings;
 pub mod rig;
 /// The structures of the level.
-pub mod rendered_bsp {
-    mod list;
-    pub(crate) use list::inside;
-    pub use list::ScenarioBsp;
-}
+pub mod rendered_bsp;
 pub mod rules_edit;
 pub mod script_edit;
+pub(crate) mod script_live;
+#[path = "browser/script_sample.rs"]
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shader;
 pub mod shader_edit;
@@ -231,13 +279,21 @@ pub mod shortcuts;
 pub mod slug;
 pub mod split;
 pub(crate) mod source_asset;
+pub mod sound_edit;
 pub mod sound_mouth;
 pub mod sound_replace;
+pub mod stage_light;
 pub mod step_order;
+pub(crate) mod steer;
+pub(crate) mod localized_strings;
+pub mod string_drafts;
 pub mod string_ids;
+#[path = "browser/strings.rs"]
+mod strings;
 /// Why a building's call came to nothing.
 pub mod structure {
     mod error;
+    mod made;
     pub use error::StructureError;
 }
 pub mod tag_api;
@@ -270,12 +326,34 @@ pub mod sky_shelf;
 pub mod terrain;
 pub mod texture_editor;
 pub mod textures;
-/// The game's menus and ours.
+pub mod glyph_set;
+/// The game's menus and ours, its HUDs and those packages draw.
+#[cfg(feature = "web-screens")]
+pub mod hud;
+#[cfg(feature = "web-screens")]
+pub mod hud_doc;
+#[cfg(feature = "web-screens")]
+pub mod hud_kit;
+#[cfg(feature = "web-screens")]
+#[path = "browser/hud_level.rs"]
+mod hud_level;
+pub mod notices;
+#[cfg(feature = "web-screens")]
+pub mod package_hud;
+#[cfg(feature = "web-screens")]
+pub mod pieces;
+#[cfg(feature = "web-screens")]
+pub mod menus;
+#[cfg(feature = "web-screens")]
+pub mod shapes;
+#[cfg(feature = "web-screens")]
+pub mod ui_flow;
 #[cfg(feature = "web-screens")]
 pub mod ui_screens;
 pub mod water;
 pub(crate) mod word_match;
 pub mod working_package;
+pub(crate) mod world_cameras;
 pub mod world_tool;
 
 /// The window's pages, by the native build's names.
@@ -292,6 +370,8 @@ pub(crate) mod tag_browse {
     pub(crate) use super::art::ShownMap;
     pub use super::edited_map::AnyMap;
 }
+#[path = "browser/campaign_levels.rs"]
+mod campaign_levels;
 #[path = "browser/cinematics.rs"]
 mod cinematic_files;
 #[path = "browser/disc.rs"]
@@ -300,6 +380,20 @@ pub mod disc;
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
+#[path = "browser/every_map.rs"]
+pub(crate) mod every_map;
+#[path = "browser/made_maps.rs"]
+pub(crate) mod made_maps;
+#[path = "browser/package_levels.rs"]
+pub(crate) mod package_levels;
+#[path = "browser/xbox.rs"]
+pub(crate) mod xbox;
+/// The form of a new map's dialog.
+pub(crate) mod new_map {
+    mod form;
+    pub use form::NewMapForm;
+    pub(crate) use form::starter_facts;
+}
 #[path = "browser/geometry.rs"]
 mod geometry_page;
 #[path = "browser/level_art.rs"]
@@ -316,20 +410,28 @@ pub mod links;
 mod materials;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
+#[path = "object_pictures/browser.rs"]
+pub(crate) mod object_pictures;
 #[path = "browser/packages.rs"]
 pub(crate) mod packages;
 #[path = "browser/sky_parts.rs"]
 mod sky_parts;
 #[path = "browser/pages.rs"]
 mod pages;
+#[path = "browser/pose_page.rs"]
+mod pose_page;
 #[path = "browser/pending_edits.rs"]
 pub mod pending_edits;
 #[path = "browser/piece_models.rs"]
 pub(crate) mod piece_models;
 #[path = "browser/pictures.rs"]
 mod pictures;
+#[path = "browser/playlists.rs"]
+mod playlists;
 #[path = "browser/map_setup.rs"]
 mod map_setup;
+#[path = "browser/fonts.rs"]
+mod fonts;
 #[path = "browser/game_type.rs"]
 mod script_page;
 #[path = "browser/scripts.rs"]
@@ -339,8 +441,6 @@ pub(crate) mod script_files;
 pub(crate) mod screen_kit;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
-#[path = "browser/structures.rs"]
-mod structures;
 #[path = "browser/tables.rs"]
 mod tables;
 #[path = "browser/ui_page.rs"]
@@ -364,10 +464,15 @@ pub use events::{EventAction, EventsTool};
 use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
+pub use playlist_edit::PlaylistEdit;
+pub use playlist_save::PlaylistPlace;
+pub use playlists::PlaylistsFrom;
 pub(crate) use navigation::SelectionRevision;
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::Doc;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
+#[cfg(feature = "web-screens")]
+pub use hud::HudTool;
 #[cfg(feature = "web-screens")]
 pub use ui_screens::Pick;
 pub use working_package::EditChoice;
@@ -377,6 +482,7 @@ pub use working_package::EditChoice;
 pub enum Action {
     Undo,
     Redo,
+    SaveAllStrings,
     Select(Option<(BlockKind, usize)>),
     ToggleSelect((BlockKind, usize)),
     SelectMany(Vec<(BlockKind, usize)>),
@@ -400,6 +506,8 @@ pub enum Action {
     FacePoint(Option<[f32; 3]>),
     AddVolume { frame: Option<Frame>, kill: bool },
     SetVolumeFrame { index: usize, frame: Frame, merge: Option<u64> },
+    NameObject { block: BlockKind, index: usize, name: Option<String> },
+    NameVolume { index: usize, name: Option<String> },
     RemoveVolume(VolumeKind, usize),
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
@@ -408,6 +516,7 @@ pub enum Action {
     SetAllowUnverifiedGeometry(bool),
     /// Open the level again as the disc has it, without its saved geometry.
     OpenOwnShape,
+    LevelPicture,
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
@@ -423,6 +532,9 @@ pub enum Action {
     SetLayers(Layers),
     Tag(TagAction),
     Structure(tag_structure::Command),
+    /// A tag of its own for one use on the level, or the shared one again
+    /// ([`own_tags`]).
+    Own(own_tags::OwnAction),
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
     /// The level's geometry.
@@ -435,7 +547,29 @@ pub enum Action {
     Event(EventAction),
     Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
+    /// Build a new map from a starter (`starter_map::TEMPLATES`).
+    /// `replace` is never on here: a page has room for one map of each name.
+    NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool, saves_to: Option<String> },
     SaveRules,
+    /// Open other playlists.
+    OpenPlaylists(PlaylistsFrom),
+    /// Change the open playlists, as one step.
+    EditPlaylist(PlaylistEdit),
+    /// Give a playlist's entry a game type.
+    SetEntryVariant(usize, usize, Box<variants::GameVariant>),
+    /// Save the playlists into the package saves go to.
+    SaveHopper,
+    DownloadPlaylists,
+    /// Open this one of the fonts that are listed.
+    OpenFont(String),
+    /// Give the visitor the open font as it is.
+    SaveFont,
+    SavePose,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
+    /// The picker of a game type, for a playlist's entries.
+    PickGameType,
+    RefreshPickerVariants,
     Script(ScriptAction),
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
@@ -479,10 +613,37 @@ pub enum Action {
     /// Select or edit a piece of the screen shown, revert, save.
     #[cfg(feature = "web-screens")]
     UiEdit(ui_screens::edit::EditAction),
+    /// Show and edit a HUD of the open map.
+    #[cfg(feature = "web-screens")]
+    HudPick(map::TagId),
+    /// Draw a HUD with the one edited, or stop.
+    #[cfg(feature = "web-screens")]
+    HudWith(map::TagId, bool),
+    #[cfg(feature = "web-screens")]
+    HudSelect(Option<hud_edit::WidgetKey>),
+    /// Set fields of a widget as one step, by its label. Steps with the same
+    /// number are one.
+    #[cfg(feature = "web-screens")]
+    HudPut(hud_edit::WidgetKey, Vec<(&'static str, hud_edit::Value)>, String, Option<u64>),
+    /// Put a widget back as its map has it.
+    #[cfg(feature = "web-screens")]
+    HudPutBack(hud_edit::WidgetKey),
+    /// Change the HUD of a package.
+    #[cfg(feature = "web-screens")]
+    PackageHud(String, package_hud::PackageHudAction),
+    /// What the HUD is drawn at.
+    #[cfg(feature = "web-screens")]
+    HudState(Box<hud_edit::HudState>),
+    /// The workspace of the menus and the HUDs: its view, what is picked in
+    /// it and what everything in it is drawn at.
+    #[cfg(feature = "web-screens")]
+    Menus(menus::MenusAction),
     /// Save what is changed of the tags into the package saves go to.
     Save,
     /// Save every open edit.
     SaveAll,
+    /// Do what the History page, or an entry shown elsewhere, asks for.
+    Past(past::Ask),
     /// The answer to the package picker.
     ChooseEditTarget(EditChoice),
     /// Open a tag, a package or an item of one where it is edited, on `map`.
@@ -512,11 +673,15 @@ impl std::fmt::Display for Refused {
 /// The documents the World's tools change, each with steps of its own.
 #[derive(Clone, Copy, Debug)]
 enum Steps {
+    /// The shapes of the block-out, while it is worked on.
+    Blockout,
     /// The map's timeline with the documents of the Water tool in it.
     Water,
     Ground,
     /// The building in hand.
     Building,
+    /// The cameras the Camera tool moved.
+    Cameras,
     /// The level's own sky, light and water.
     Environment,
 }
@@ -542,6 +707,8 @@ pub struct App {
     /// Ground and Paint.
     pub terrain: terrain::TerrainTool,
     pub(crate) building: building::BuildingTool,
+    /// Block-out: the plain shapes of a level made here.
+    pub blockout: blockout::Blockout,
     /// Water.
     pub water: water::Water,
     /// Light.
@@ -579,7 +746,6 @@ pub struct App {
     pub cinematics: CinematicsTool,
     pub cinematic_drafts: cinematic_drafts::Drafts,
     pub(crate) piece_models: piece_models::PieceModels,
-    structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
     /// How far its objects are.
@@ -591,8 +757,36 @@ pub struct App {
     /// The game type script, which holds the events.
     pub rules: rules_edit::RulesEditor,
     pub game_setup: game_setup::GameSetup,
+    /// What the disc calls its campaign's levels, and their pictures.
+    level_cards: campaign_levels::LevelCards,
+    /// The open playlists.
+    pub hoppers: hopper_edit::HopperSession,
+    /// The playlist shown (0..16).
+    pub hopper_selected: usize,
+    /// The old playlist picked for the one shown, before it is filled from it.
+    pub hopper_preset: Option<usize>,
+    playlists: playlists::Held,
+    pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
+    pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
+    #[cfg(feature = "web-screens")]
+    pub hud: HudTool,
+    /// The picture of the HUD or the menu in front.
+    #[cfg(feature = "web-screens")]
+    pub board: pieces::Board,
+    #[cfg(feature = "web-screens")]
+    pub shapes: shapes::Shapes,
+    #[cfg(feature = "web-screens")]
+    pub menus: menus::Menus,
+    #[cfg(feature = "web-screens")]
+    pub package_huds: package_hud::PackageHuds,
+    #[cfg(feature = "web-screens")]
+    kit_fonts: hud_kit::KitFonts,
+    /// What of them was in front in the last frame.
+    #[cfg(feature = "web-screens")]
+    flat_seen: Option<pieces::Front>,
     /// The level's light, air and water of its own.
     pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
@@ -612,6 +806,8 @@ pub struct App {
     pub tag_views: tag_view::TagViews,
     /// The tag form's settings.
     pub tag_fields: crate::fields::Settings,
+    pub(crate) map_picture: map_picture::MapPicture,
+    pub(crate) colours: colours::Colours,
     /// The tags' draft: which package it goes to, and what a save of it said.
     pub(crate) edits: edit_target::EditState,
     pub(crate) interact: interact::Interact,
@@ -634,9 +830,12 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The picture that is painted.
     pub(crate) pixels: pixels::Pixels,
+    pub(crate) upscale: crate::upscale::Upscale,
     pub(crate) picture_material: picture_material::PictureMaterial,
     /// The clips that are open, and what the Clip page shows of them.
     pub(crate) anim: anim::Anim,
+    /// The character on the Rig screen, and what is done to him.
+    pub pose: pose::PoseStudio,
     /// What is changed of the open map's bitmaps.
     pub(crate) textures: textures::Textures,
     /// What a painted picture is shown on.
@@ -647,10 +846,13 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
+    pub preview_light: object_light::PreviewLight,
+    pub(crate) preview_auto_brightness: f32,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
     pub(crate) model_view: model_view::ModelView,
+    pub(crate) preview_level: object_picture::PreviewLevel,
     /// The game's own tables, of the open disc.
     tables: tables::Tables,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
@@ -675,6 +877,22 @@ pub struct App {
     /// What the page has to open, which Home shows.
     pub(crate) start: crate::web::start::Start,
     pub(crate) pictures: documents::Pictures,
+    /// The tags of every map of the disc.
+    pub(crate) every_map: every_map::EveryMap,
+    pub(crate) objects: graph::objects::Cache,
+    pub(crate) object_thumbnails: object_pictures::ObjectPictures,
+    /// The maps the visitor built, and the one that is being built.
+    pub(crate) made_maps: made_maps::MadeMaps,
+    pub dialogs: made_maps::Dialogs,
+    /// The levels a package was built on, and the build that runs.
+    pub(crate) package_levels: package_levels::PackageLevels,
+    /// The level as it is made for the original Xbox.
+    pub(crate) xbox: xbox::Xbox,
+    /// What the visitor is told of a long job while they look at something
+    /// else.
+    pub notices: notices::Notices,
+    /// Edits that were made together and are one step (`app::together`).
+    pub(crate) together: together::Groups,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
@@ -682,8 +900,10 @@ pub struct App {
     /// The package saves go to, as read last.
     edit_target_seen: working_package::Seen,
     pub(crate) patch_state: patch_store::PatchState,
-    /// What the Changes page shows and has picked.
+    /// What the package page shows and has picked.
     pub(crate) changes_page: changes_view::ChangesPage,
+    /// Everything that was done, and what the History page shows of it.
+    pub past: past::Past,
     /// The package on the Package page.
     pub(crate) package_document: package_doc::Document,
 }
@@ -699,6 +919,7 @@ impl App {
             world: Default::default(),
             terrain: Default::default(),
             building: Default::default(),
+            blockout: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
             fog: Default::default(),
@@ -717,7 +938,6 @@ impl App {
             env_tab: Default::default(),
             encounters: Default::default(),
             creatures: Default::default(),
-            structures: Default::default(),
             level_art: Default::default(),
             level_objects: Default::default(),
             level_scenery: Default::default(),
@@ -728,6 +948,14 @@ impl App {
             cinematic_drafts: Default::default(),
             piece_models: Default::default(),
             game_setup: Default::default(),
+            level_cards: Default::default(),
+            hoppers: hopper_edit::HopperSession::new(),
+            hopper_selected: 0,
+            hopper_preset: None,
+            playlists: Default::default(),
+            font_edit: Default::default(),
+            controls: controls::Desk::default(),
+            string_drafts: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -740,17 +968,29 @@ impl App {
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
             tag_fields: Default::default(),
+            map_picture: Default::default(),
+            colours: Default::default(),
             edits: Default::default(),
             interact: Default::default(),
             tag_run: None,
             string_ids_asked: None,
             shader_graphs: Default::default(),
             pictures: Default::default(),
+            every_map: Default::default(),
+            objects: Default::default(),
+            object_thumbnails: Default::default(),
+            made_maps: Default::default(),
+            package_levels: Default::default(),
+            xbox: Default::default(),
+            dialogs: Default::default(),
+            notices: Default::default(),
+            together: Default::default(),
             unkept: None,
             package_sets: Default::default(),
             edit_target_seen: Default::default(),
             patch_state: Default::default(),
             changes_page: Default::default(),
+            past: Default::default(),
             package_document: Default::default(),
 
             mixes: Default::default(),
@@ -760,19 +1000,38 @@ impl App {
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
+            upscale: Default::default(),
             picture_material: Default::default(),
             anim: Default::default(),
+            pose: pose::PoseStudio::for_previews(),
             textures: Default::default(),
             bitmap_preview: Default::default(),
             source_assets: Vec::new(),
             new_asset: Default::default(),
             art_reads: Default::default(),
             object_clock: Default::default(),
+            preview_light: Default::default(),
+            preview_auto_brightness: object_light::DEFAULT_BRIGHTNESS,
             disc_waits: Default::default(),
             model_view: Default::default(),
+            preview_level: Default::default(),
             tables: Default::default(),
             #[cfg(feature = "web-screens")]
             ui_screens: Default::default(),
+            #[cfg(feature = "web-screens")]
+            hud: Default::default(),
+            #[cfg(feature = "web-screens")]
+            board: Default::default(),
+            #[cfg(feature = "web-screens")]
+            shapes: Default::default(),
+            #[cfg(feature = "web-screens")]
+            menus: Default::default(),
+            #[cfg(feature = "web-screens")]
+            package_huds: Default::default(),
+            #[cfg(feature = "web-screens")]
+            kit_fonts: Default::default(),
+            #[cfg(feature = "web-screens")]
+            flat_seen: None,
             tag_homes: Default::default(),
             nav: Default::default(),
             doc_trail: Default::default(),
@@ -824,6 +1083,24 @@ impl App {
         if self.script_in_front() {
             return self.rules_can();
         }
+        if let Some(what) = self.setup_in_front() {
+            return self.open_one_can(what);
+        }
+        if self.playlists_in_front() {
+            return (self.hoppers.can_undo(), self.hoppers.can_redo());
+        }
+        if self.strings_in_front() {
+            return (self.can_step_strings(true), self.can_step_strings(false));
+        }
+        if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) {
+            return (self.controls.can_undo(false), self.controls.can_undo(true));
+        }
+        if self.fonts_in_front() {
+            return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
+        }
+        if self.rig_in_front() {
+            return self.rig_can();
+        }
         if self.front_page() == shell::Page::Scripts {
             return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
         }
@@ -835,6 +1112,12 @@ impl App {
         }
         if self.screens_in_front() {
             return self.screens_can();
+        }
+        if self.front_page() == shell::Page::Doc(Doc::Hud) {
+            return self.hud_steps();
+        }
+        if let Some(track) = self.track_in_front() {
+            return self.camera_track_can(&track);
         }
         if let Some(doc) = self.picture_in_front() {
             return self.picture_can(doc);
@@ -850,6 +1133,12 @@ impl App {
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// The camera track in front, by its package's item.
+    fn track_in_front(&self) -> Option<String> {
+        let shell::Page::Doc(doc) = self.front_page() else { return None };
+        self.camera_track_tab(doc)
     }
 
     /// The tag in front when more than its fields has steps: an animation
@@ -883,18 +1172,40 @@ impl App {
         tag.into_iter().chain(own.map(|n| (n, true))).min()
     }
 
+    /// The number of the step Undo (`undo`) or Redo of tag `id` takes next.
+    fn doc_next_serial(&self, id: map::TagId, undo: bool) -> Option<u64> {
+        self.tag_next(id, undo).map(|(n, _)| n)
+    }
+
+    /// Takes it, and says nothing. None when there is no step to take.
+    fn doc_step(&mut self, id: map::TagId, undo: bool) -> Result<Option<()>, String> {
+        let Some((_, beside)) = self.tag_next(id, undo) else { return Ok(None) };
+        if beside {
+            return Ok(self.take_beside(id, undo).then_some(()));
+        }
+        let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
+        self.push_tag_patches();
+        step.map(|step| step.map(|_| ()))
+    }
+
+    /// The next step of tag `id`, which is its clips' or its mouths'.
+    /// Whether it was taken.
+    fn take_beside(&mut self, id: map::TagId, undo: bool) -> bool {
+        let floor = self.tag_next(id, true).map_or(0, |(n, _)| n);
+        match (self.is_graph(id), undo) {
+            (true, true) => self.anim_undo_in(id),
+            (true, false) => self.anim_redo_in(id, floor),
+            (false, _) => self.sound_mouth_step_in(id, undo),
+        }
+    }
+
     /// Take it, when it is not the tag's own. Whether it was.
     fn step_beside(&mut self, id: map::TagId, undo: bool) -> bool {
         if !self.tag_next(id, undo).is_some_and(|(_, beside)| beside) {
             return false;
         }
-        let floor = self.tag_next(id, true).map_or(0, |(n, _)| n);
-        let (what, done) = match (self.is_graph(id), undo) {
-            (true, true) => ("the animation", self.anim_undo_in(id)),
-            (true, false) => ("the animation", self.anim_redo_in(id, floor)),
-            (false, _) => ("the mouth", self.sound_mouth_step_in(id, undo)),
-        };
-        if done {
+        let what = if self.is_graph(id) { "the animation" } else { "the mouth" };
+        if self.take_beside(id, undo) {
             self.info(format!("{} {what} in {}", if undo { "undid" } else { "redid" }, self.doc_title(Doc::Tag(id))));
         } else {
             self.edit_nothing(undo);
@@ -923,6 +1234,9 @@ impl App {
             _ => return None,
         }
         let mut chain = Vec::new();
+        if self.blockout.takes_undo() {
+            chain.push(Steps::Blockout);
+        }
         if self.water_in_turn() {
             chain.push(Steps::Water);
         }
@@ -932,20 +1246,26 @@ impl App {
         if self.world_tool() == world_tool::WorldTool::Building {
             chain.push(Steps::Building);
         }
+        if self.cameras_take_undo() {
+            chain.push(Steps::Cameras);
+        }
         if self.environment_takes_undo() {
             chain.push(Steps::Environment);
         }
         let (map_undo, map_redo) = self.map_can();
         chain.into_iter().find(|steps| match steps {
+            Steps::Blockout => if undo { self.blockout.can_undo() } else { self.blockout.can_redo() },
             Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
+            Steps::Cameras => if undo { self.cinematic_can().0 } else { self.cinematic_can().1 },
             Steps::Environment => self.environment_can_undo(undo),
         })
     }
 
     fn tool_step(&mut self, steps: Steps, undo: bool) {
         match steps {
+            Steps::Blockout => self.blockout_undo_redo(undo),
             Steps::Water => {
                 self.map_step(undo);
             }
@@ -955,6 +1275,7 @@ impl App {
                     self.error(why.to_string());
                 }
             }
+            Steps::Cameras => self.run_cinematic(CinematicAction::Undo { redo: !undo }),
             Steps::Environment => {
                 self.environment_step(undo);
             }
@@ -1048,7 +1369,27 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.setup_in_front().is_some() => {
+                if let Some(what) = self.setup_in_front() {
+                    self.step_setup(what, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
+            Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
+            Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) => {
+                if let Err(why) = self.controls_undo(action == Action::Redo) {
+                    self.error(why);
+                }
+            }
+            Action::Undo | Action::Redo if self.rig_in_front() => self.step_rig(action == Action::Undo),
+            Action::Undo | Action::Redo if self.track_in_front().is_some() => {
+                if self.track_in_front() == self.camera_track_opened() {
+                    self.camera_track_step(action == Action::Undo);
+                }
+            }
             Action::Undo | Action::Redo if self.screens_in_front() => self.step_screens(action == Action::Undo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Doc(Doc::Hud) => self.step_hud(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
                 self.run_cinematic(CinematicAction::Undo { redo: action == Action::Redo });
             }
@@ -1125,6 +1466,14 @@ impl App {
                 let r = self.session.edit_volume_frame(index, &frame, merge);
                 self.ok_or_log(r);
             }
+            Action::NameObject { block, index, name } => {
+                let result = self.session.name_object(block, index, name.as_deref());
+                self.ok_or_log(result);
+            }
+            Action::NameVolume { index, name } => {
+                let result = self.session.name_volume(index, name.as_deref());
+                self.ok_or_log(result);
+            }
             Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
             Action::LinkBsp(link) => {
                 let r = self.session.link_bsp(link);
@@ -1137,6 +1486,11 @@ impl App {
                 self.tags.allow_growth = allow;
             }
             Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
+            Action::LevelPicture => {
+                if let Err(why) = self.show_picture(true) {
+                    self.info(why);
+                }
+            }
             Action::OpenOwnShape => self.start.ask(crate::web::start::Ask::Bare),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
@@ -1156,6 +1510,11 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::Tag(action) => self.run_map_tag(action),
             Action::Structure(command) => self.run_structure(command),
+            Action::Own(action) => {
+                if let Some(tag) = self.own_action(action) {
+                    self.open_doc(Doc::Tag(tag));
+                }
+            }
             Action::Clipboard(action) => self.run_clip(action),
             Action::Drop { payload, target } => self.run_drop(payload, target),
             Action::Navigate(action) => {
@@ -1178,7 +1537,25 @@ impl App {
             Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
+            Action::NewMap { title, kind, template, modes, saves_to, .. } => self.run_new_map(&title, kind, template, modes, saves_to),
             Action::SaveRules => self.save_rules(),
+            Action::OpenPlaylists(from) => self.playlists_from(from),
+            Action::EditPlaylist(edit) => self.edit_playlist(edit),
+            Action::SetEntryVariant(playlist, entry, v) => self.give_entry_variant(playlist, entry, &v),
+            Action::SaveHopper => self.save_playlists(),
+            Action::DownloadPlaylists => self.download_playlists(),
+            Action::OpenFont(name) => self.font_open(&name),
+            Action::SaveFont => self.font_save(),
+            Action::SavePose => {
+                self.save_pose();
+            }
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
+            Action::PickGameType => self.pick_game_type(),
+            Action::RefreshPickerVariants => self.playlist_choices_again(),
             Action::Script(action) => self.run_script(action),
             Action::Cinematic(action) => self.run_cinematic(action),
             Action::Sky(action) => {
@@ -1200,13 +1577,24 @@ impl App {
                 }
             }
             #[cfg(feature = "web-screens")]
+            Action::Menus(action) => self.run_menus(action),
+            #[cfg(feature = "web-screens")]
             Action::UiPick(_) | Action::UiBrowse(_) | Action::UiPress(_) | Action::UiExport | Action::UiEdit(_) => self.run_screens(action),
+            #[cfg(feature = "web-screens")]
+            Action::HudPick(_) | Action::HudWith(..) | Action::HudSelect(_) | Action::HudPut(..) | Action::HudPutBack(_) | Action::PackageHud(..) | Action::HudState(_) => self.run_hud(action),
             Action::Save => {
                 if let Err(why) = self.save_open_map() {
                     self.error(why);
                 }
             }
             Action::SaveAll => self.save_all(),
+            Action::SaveAllStrings => {
+                let left = self.save_string_drafts(&string_drafts::DraftFilter::default());
+                for why in left {
+                    self.error(why);
+                }
+            }
+            Action::Past(ask) => self.run_past(ask),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::OpenAsset { asset, map } => {
                 if let Err(why) = self.open_asset(&asset, map.as_deref()) {
@@ -1235,8 +1623,20 @@ impl App {
         if doc == Doc::Rules {
             return self.step_rules(undo);
         }
+        if let Some(what) = game_setup::Saved::of_doc(doc) {
+            return self.step_setup(what, undo);
+        }
+        if doc == Doc::Playlists {
+            if !self.step_playlists(undo) {
+                self.edit_nothing(undo);
+            }
+            return;
+        }
         if doc == Doc::Ui {
             return self.step_screens(undo);
+        }
+        if doc == Doc::Hud {
+            return self.step_hud(undo);
         }
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);
@@ -1287,6 +1687,7 @@ impl App {
             filter: &self.filter,
             terrain: &self.terrain,
             building: &self.building,
+            blockout: &self.blockout,
             water: &self.water,
             areas: &self.areas,
             bsp: &self.bsp,
@@ -1306,7 +1707,7 @@ impl App {
     /// Where the tools keep their documents, of the page's files.
     fn tool_store(&self) -> desk::HostStore {
         let level = self.level_file.package.clone();
-        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level, opened: None }
+        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level, opened: self.opened_package().map(str::to_owned) }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
@@ -1321,6 +1722,7 @@ impl App {
             loaded_map: self.map.as_deref(),
             terrain: &mut self.terrain,
             building: &mut self.building,
+            blockout: &mut self.blockout,
             water: &mut self.water,
             areas: &mut self.areas,
             bsp: &mut self.bsp,
@@ -1341,6 +1743,26 @@ impl App {
 }
 
 impl Stage for App {
+    fn camera_track_opened(&self) -> Option<String> {
+        App::camera_track_opened(self)
+    }
+
+    fn camera_track_gesture(&mut self, index: usize, offset: geometry::Vec3) {
+        App::camera_track_gesture(self, index, offset);
+    }
+
+    fn camera_track_end_gesture(&mut self) {
+        App::camera_track_end_gesture(self);
+    }
+
+    fn camera_track_scrub(&mut self, pitch: f32) {
+        assets::camera_track::look(pitch);
+    }
+
+    fn camera_track_menu(&mut self, ui: &dear_imgui_rs::Ui, asset: &str, id: &str) {
+        crate::ui::screens::camera_track::point_menu(ui, self, asset, id);
+    }
+
     fn authored_menu(&mut self, ui: &dear_imgui_rs::Ui, id: &str) {
         crate::ui::cinematic_menu(ui, self, id);
     }

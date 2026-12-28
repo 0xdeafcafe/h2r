@@ -7,9 +7,9 @@ use crate::app::game_setup::game_content::{Row as Item, RowAction};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::{self as icons, Icon};
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words::{Words, paragraph};
 use crate::ui::screens::parts::{fact, opens, words_in};
 use crate::ui::shell::Cx;
@@ -27,34 +27,36 @@ impl Default for About {
 }
 
 /// Its name, what it is and the two things to do with it.
-fn head(cx: &mut Cx<'_, '_>, row: &Item) {
+fn head(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, row: &Item) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let mut at = y + space::EDGE;
-    icons::draw(ui, icon(row), [x + space::EDGE, at]);
-    ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, at]);
-    Words::Strong.show(ui, &cx.studio.fonts(), &row.title);
-    at += size::ROW + space::ICON;
-    ui.set_cursor_screen_pos([x + space::EDGE, at]);
-    paragraph(ui, &row.about, t::LABEL, w);
-    at = ui.item_rect_max()[1] + space::WORD;
-    if !row.ok {
-        ui.set_cursor_screen_pos([x + space::EDGE, at]);
-        feedback::explain(ui, Level::Error, &format!("It does not build, {}", row.checks), w);
-        at = ui.item_rect_max()[1] + space::WORD;
-    }
-    ui.set_cursor_screen_pos([x + space::EDGE, at]);
-    let half = ((w - space::WORD) * 0.5).floor();
-    if Button::new("content-about-open", "Open", "Opens its script").tone(Tone::Primary).width(half).show(ui) {
-        act(cx, row, RowAction::Open);
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    let off = cx.app.game_content_refusal(row, RowAction::Playtest);
-    if Button::new("content-about-play", "Play", "Plays it on the open level").width(half).off(off.as_deref()).show(ui) {
-        act(cx, row, RowAction::Playtest);
-    }
-    end_at(ui, [x, at + size::BUTTON + space::EDGE]);
+    column.inset(Pad::all(space::EDGE), |head| {
+        head.put(|width| {
+            layout::across(ui, [width, size::ROW], &[Len::Is(size::ICON), Len::REST], space::ICON, |n, cell| {
+                if n == 0 {
+                    icons::draw(ui, icon(row), cell.stick(Stick::Centre, [size::ICON; 2]).corners().0);
+                } else {
+                    Words::Strong.show(ui, &cx.studio.fonts(), &crate::ui::kit::words::fit(ui, &row.title, cell.width()));
+                }
+            });
+        });
+        head.gap(space::ICON);
+        head.put(|width| paragraph(ui, &row.about, t::LABEL, width));
+        head.gap(space::WORD);
+        if !row.ok {
+            head.put(|width| feedback::explain(ui, Level::Error, &format!("It does not build, {}", row.checks), width));
+        }
+        let off = cx.app.game_content_refusal(row, RowAction::Playtest);
+        let acts = [
+            (Button::new("content-about-open", "Open", "Opens its script").tone(Tone::Primary), RowAction::Open),
+            (Button::new("content-about-play", "Play", "Plays it on the open level").off(off.as_deref()), RowAction::Playtest),
+        ];
+        head.put(|width| layout::across(ui, [width, size::button()], &[Len::REST; 2], space::WORD, |n, cell| {
+            let (button, action) = acts[n];
+            if button.width(cell.width()).show(ui) {
+                act(cx, row, action);
+            }
+        }));
+    });
 }
 
 impl About {
@@ -64,9 +66,15 @@ impl About {
             feedback::empty(ui, "content-about-none", Icon::Script, "No game type is picked", "Pick one to see what it is", None, cx.room);
             return;
         };
-        scroll(ui, "##content-about", cx.room, || {
-            head(cx, row);
-            if opens(ui, "content-facts", "Game type", "", &mut self.facts) {
+        Area::here(ui, cx.room).scroll(ui, "##content-about", |column| {
+            head(cx, column, row);
+            column.put(|_| self.sections(cx, row));
+        });
+    }
+
+    fn sections(&mut self, cx: &mut Cx<'_, '_>, row: &Item) {
+        let ui = cx.ui;
+        if opens(ui, "content-facts", "Game type", "", &mut self.facts) {
                 let kind = row.kind.map_or("Not said", |k| k.row().label);
                 fact(ui, "content-kind", "Based on", "The game type whose scoring and messages it starts from", kind);
                 fact(ui, "content-from", "From", "Where it is kept", &row.source);
@@ -96,6 +104,5 @@ impl About {
                     words_in(ui, at);
                 }
             }
-        });
     }
 }

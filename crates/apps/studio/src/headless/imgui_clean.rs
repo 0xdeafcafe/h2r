@@ -19,7 +19,7 @@ use crate::app::level_tab::LevelTab;
 use crate::app::shell::LinkPage;
 use crate::app::{Action, App, Doc, ToolKind};
 use crate::script::{Button, Step};
-use crate::ui::controls::Kind;
+use crate::ui::kit::audit::Kind;
 
 /// The windows each page is drawn at.
 const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [900.0, 640.0]];
@@ -97,7 +97,10 @@ fn close_all(h: &mut Headless, app: &mut App, page: &str, what: &str) {
 fn named(h: &mut Headless, app: &mut App, page: &str) {
     crate::ui::kit::tips::nameless();
     crate::ui::kit::tips::untold();
+    crate::ui::kit::layout::checks::outside();
     frames(h, app, page, 1);
+    let outside = crate::ui::kit::layout::checks::outside();
+    assert!(outside.is_empty(), "{page}: drawn past the edge of its container: {outside:#?}");
     let untold = crate::ui::kit::tips::untold();
     if !UNTOLD.iter().any(|word| page.contains(word)) {
         LEFT.with(|l| {

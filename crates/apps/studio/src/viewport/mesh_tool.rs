@@ -105,6 +105,18 @@ pub(super) fn world(desk: &Desk<'_>, input: &MeshInput, marks: &mut super::world
 /// the level's picture does not have.
 pub(super) fn surgery_lines(desk: &Desk<'_>, mut line: impl FnMut([f32; 3], [f32; 3], [f32; 4], f32)) {
     let session = &desk.modeling.session;
+    if let Some(cut) = desk.surgery.last(session) {
+        use geometry_edit::mesh_edit::math::lerp;
+        for &[a, b] in cut.rim.iter().take(mesh_tool::OVERLAY_LIMIT / 4) {
+            for i in 0..4 {
+                let t = i as f32 * 0.25;
+                line(lerp(a, b, t), lerp(a, b, t + 0.14), GHOST, 1.5);
+            }
+        }
+        for &[a, b] in cut.foot.iter().take(mesh_tool::OVERLAY_LIMIT) {
+            line(a, b, [1.0, 0.65, 0.14, 1.0], 2.5);
+        }
+    }
     if let Some(r) = session.surgery_refusal() {
         r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| line(*a, *b, REFUSED_EDGE, 3.0));
     }
@@ -495,6 +507,6 @@ impl ViewportView {
             list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
         }
         list.add_text([at[0] + lead, at[1]], LABEL_TEXT, &text);
-        crate::ui::controls::record_overlay(&text, [at[0] + lead, at[1]], [w, h]);
+        crate::ui::kit::overlay::record_overlay(&text, [at[0] + lead, at[1]], [w, h]);
     }
 }

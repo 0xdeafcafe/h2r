@@ -82,6 +82,24 @@ fn a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own() {
 }
 
 #[test]
+fn a_level_opens_when_its_sky_file_names_an_unknown_preset() {
+    let t = Temp::new("unknown-sky");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    std::fs::create_dir_all(&sources).unwrap();
+    let file = sources.join("sky.json");
+    let text = r#"{"preset":"unlisted sky"}"#;
+    std::fs::write(&file, text).unwrap();
+
+    follow(&mut app).unwrap();
+    assert!(app.session.is_open() && app.level_sky().is_none());
+    let why = app.level_sky_start(Some("clear day")).unwrap_err();
+    assert!(why.contains("preset"), "{why}");
+    flush(&mut app);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
 fn the_air_of_a_map_made_here_has_its_keys_in_the_day() {
     use crate::app::day_rows::{Line, Move, View};
     let t = Temp::new("air-day");
@@ -326,6 +344,8 @@ fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
     assert_eq!(app.level_sky_built(), level_sky::Built::No, "it was built under none");
     draw_all(&mut app);
     let inputs = super::super::level_inputs(&mut app, Instant::now());
+    let own = app.pairing.environment.draft.own_light;
+    assert!(own.is_some() && inputs.own_light == own, "its clouds and its mist have its light: {own:?}");
     let worn = inputs.dressing.0.expect("Studio's picture has it");
     assert!(worn.sky.is_some() && app.pairing.environment.own.built_air().is_some());
     assert_eq!(worn.check(), Ok(()));
@@ -366,7 +386,7 @@ fn a_build_under_a_sky_puts_the_environment_file_right() {
     let file = |app: &App| super::super::store(app).load("example").unwrap().expect("it is written");
     app.level_sky_start(Some("clear day")).unwrap();
     build(&mut app);
-    app.level_sky_start(Some("harvest moon")).unwrap();
+    app.level_sky_start(Some("night under the ring")).unwrap();
     flush(&mut app);
     let over = file(&app);
     assert!(over.sun.is_some() && over.strength < 0.9, "a moon over a map lit by day: {over:?}");
@@ -428,34 +448,57 @@ fn undo_is_the_sky_s_while_its_pane_is_in_front() {
     assert!(app.level_sky().is_some());
 }
 
-/// A map made here has clouds with depth from its sky, so a look gives it some
-/// where it has none, and they are shown before a build has put them in.
+/// The clouds of a map made here are its sky's, painted in Studio's picture. A
+/// build gives them their depth, so there are no others to change.
 #[test]
-fn a_look_gives_a_map_made_here_clouds_for_its_build() {
+fn a_map_made_here_has_one_set_of_clouds() {
+    use crate::app::clouds;
+    use crate::app::sky_list::Item;
     let _turn = clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("look-clouds");
     let mut app = app(&t);
     let sources = made(&t, &mut app, "mine");
     tick(&mut app, Instant::now());
-    assert!(app.look_has_clouds() && clouds::drawn(&mut app).is_none());
     app.look_give("clear noon").unwrap();
     flush(&mut app);
     let kept = starter_map::sky::read(&sources).unwrap().expect("a sky");
-    let (layer, painted) = sky_clouds::tag::read_source(&kept.depth).unwrap();
-    assert_eq!(crate::app::clouds_style::matching(&layer), Some("cumulus"));
-    assert!(painted.is_empty(), "a dome of its own has no painted layer to list");
     let look = sky_edit::looks::named("clear noon").unwrap();
-    assert_eq!(Sky { depth: String::new(), ..kept.clone() }, look.sky(true), "the painted ones are hidden");
-    assert_eq!(clouds::drawn(&mut app), Some(layer));
-    assert_eq!(app.look_now(), Some(look));
+    assert_eq!((&kept, app.look_now()), (&look.sky(), Some(look)));
+    assert_eq!(clouds::drawn(&mut app), None);
+    assert!(!app.sky_items().contains(&Item::Volume));
+    assert_eq!(clouds::set_field(&mut app, "altitude", Some(900.0), true), Err(clouds::IN_ITS_SKY.to_owned()));
 
-    app.level_sky_start(Some("harvest moon")).unwrap();
-    assert_eq!(app.level_sky().unwrap().depth, kept.depth, "another sky leaves them");
-    app.look_give("moonlit graveyard").unwrap();
-    let moonlit = clouds::drawn(&mut app).expect("clouds");
-    assert_eq!(crate::app::clouds_style::matching(&moonlit), Some("moonlit"));
-    for _ in 0..3 {
-        assert!(app.environment_undo_redo(true));
+    // The clouds' tool and the cover in the time bar are the sky's own.
+    clouds::open_editor(&mut app).unwrap();
+    assert!(matches!(app.sky_picked().all(), [Item::Layer(id)] if id.contains("clouds")), "{:?}", app.sky_picked());
+    for (cover, begin) in [(0.2, true), (0.3, false)] {
+        app.sky_set_cover(cover, begin).unwrap();
+        assert_eq!(app.sky_cover().map(|(_, cover)| cover), Some(cover));
     }
-    assert!(clouds::drawn(&mut app).is_none() && app.level_sky().is_none());
+    assert!(app.environment_undo_redo(true));
+    assert_eq!(app.level_sky(), Some(&kept), "the drag was one step");
+}
+
+#[test]
+fn a_failed_water_write_keeps_the_water_and_sky_for_the_next_save() {
+    let t = Temp::new("write-retry");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    follow(&mut app).unwrap();
+    app.level_sky_start(Some("storm")).unwrap();
+    app.pairing.environment.own.water.put(Some(water_edit::Waters::default()));
+
+    // An obstructed parent prevents both writes. Leave the drafts available
+    // for a retry after the obstruction is removed.
+    std::fs::create_dir_all(sources.parent().unwrap()).unwrap();
+    std::fs::write(&sources, "obstructed").unwrap();
+    assert!(flush_for_build(&mut app).is_err());
+    assert!(app.pairing.environment.own.water.waits());
+    assert!(app.pairing.environment.own.sky.waits());
+    std::fs::remove_file(&sources).unwrap();
+
+    flush_for_build(&mut app).unwrap();
+    assert!(sources.join("water.json").is_file());
+    assert!(sources.join("sky.json").is_file());
+    assert!(!app.pairing.environment.own.unwritten());
 }

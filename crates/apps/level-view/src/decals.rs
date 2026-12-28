@@ -39,6 +39,11 @@ impl Decals {
         HostDecals::load(map, files, offset, &target, &ctx.queue).map(Self)
     }
 
+    /// Limit the next draws to these scenario BSPs, or show all for an empty slice.
+    pub fn show_bsps(&mut self, bsps: &[usize]) {
+        self.0.show_bsps(bsps);
+    }
+
     /// What of them is not drawn, each named.
     pub fn gaps(&self) -> Vec<String> {
         let gaps = self.0.gaps().iter();

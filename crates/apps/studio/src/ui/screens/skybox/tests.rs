@@ -11,6 +11,8 @@ use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
 use crate::script::{Button, Step};
 
+const SKY_WITH_MOON: &str = "golden evening";
+
 fn frames(h: &mut Headless, app: &mut App, count: usize) {
     for _ in 0..count {
         h.frame(app, 1.0 / 60.0).unwrap();
@@ -54,14 +56,27 @@ fn hidden(app: &App, id: &str) -> bool {
 }
 
 #[test]
+fn ground_samples_leave_the_clock_alone_until_pressed() {
+    page("ground-clock", Some(SKY_WITH_MOON), |h, app| {
+        env::set_playing(app, false).unwrap();
+        env::set_hour(app, 9.0).unwrap();
+        frames(h, app, 4);
+        assert!((app.sky_hour() - 9.0).abs() < 0.01);
+        press(h, app, "pane-skybox-day>##ground-3");
+        assert!((app.sky_hour() - 18.0).abs() < 0.01);
+        assert!(h.scene.find("pane-skybox-day>##ground-0").is_ok());
+        assert!(h.scene.find("pane-skybox-day>##day-wind").is_ok());
+    });
+}
+
+#[test]
 fn the_page_has_its_picture_its_list_its_numbers_and_its_day() {
-    page("sky-parts", Some("harvest moon"), |h, app| {
+    page("sky-parts", Some(SKY_WITH_MOON), |h, app| {
         for part in ["win:screen-skybox", "win:pane-skybox-layers", "win:pane-skybox-picked", "win:pane-skybox-day"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         // The whole sky's numbers, and the pieces, are a tab away.
         assert_eq!(app.front_page(), Page::Sky);
-        assert!(!crate::ui::game_view::keeps_line(app), "the picture goes down to the pane's foot");
     });
 }
 
@@ -80,7 +95,7 @@ fn a_level_with_the_sky_it_was_made_with_says_so_in_each_pane() {
 
 #[test]
 fn what_is_picked_shows_its_numbers() {
-    page("sky-picked", Some("harvest moon"), |h, app| {
+    page("sky-picked", Some(SKY_WITH_MOON), |h, app| {
         let id = moon(app);
         app.sky_pick(vec![Item::Layer(id.clone())]);
         frames(h, app, 4);
@@ -93,7 +108,7 @@ fn what_is_picked_shows_its_numbers() {
 
 #[test]
 fn a_key_hides_what_is_picked_and_undo_shows_it_in_one_step() {
-    page("sky-hide", Some("harvest moon"), |h, app| {
+    page("sky-hide", Some(SKY_WITH_MOON), |h, app| {
         let id = moon(app);
         app.sky_pick(vec![Item::Layer(id.clone())]);
         frames(h, app, 2);
@@ -107,7 +122,7 @@ fn a_key_hides_what_is_picked_and_undo_shows_it_in_one_step() {
 
 #[test]
 fn a_key_is_put_at_the_hour_and_a_full_stop_goes_a_quarter_on() {
-    page("sky-key", Some("harvest moon"), |h, app| {
+    page("sky-key", Some(SKY_WITH_MOON), |h, app| {
         let id = moon(app);
         app.sky_pick(vec![Item::Layer(id.clone())]);
         env::set_hour(app, 21.0).unwrap();
@@ -123,7 +138,7 @@ fn a_key_is_put_at_the_hour_and_a_full_stop_goes_a_quarter_on() {
 
 #[test]
 fn tab_is_the_sky_from_outside_and_the_keys_of_the_hands_are_theirs() {
-    page("sky-hands", Some("harvest moon"), |h, app| {
+    page("sky-hands", Some(SKY_WITH_MOON), |h, app| {
         assert!(app.sky_screen.from == From::Level);
         for (k, hand) in [(Key::W, Hand::Move), (Key::E, Hand::Turn), (Key::R, Hand::Size), (Key::Q, Hand::Pick)] {
             key(h, app, k);
@@ -137,7 +152,7 @@ fn tab_is_the_sky_from_outside_and_the_keys_of_the_hands_are_theirs() {
 
 #[test]
 fn the_window_opens_on_the_sky_that_was_asked_for_and_escape_changes_nothing() {
-    page("sky-open", Some("harvest moon"), |h, app| {
+    page("sky-open", Some(SKY_WITH_MOON), |h, app| {
         let was = app.level_sky().cloned();
         app.sky_shelf.open = Some("example".to_owned());
         frames(h, app, 4);
@@ -150,7 +165,7 @@ fn the_window_opens_on_the_sky_that_was_asked_for_and_escape_changes_nothing() {
 
 #[test]
 fn a_key_brings_the_pieces_up_in_the_foot() {
-    page("sky-pieces", Some("harvest moon"), |h, app| {
+    page("sky-pieces", Some(SKY_WITH_MOON), |h, app| {
         key(h, app, Key::A);
         assert!(h.scene.find("win:pane-skybox-pieces").is_ok());
     });
@@ -160,7 +175,7 @@ fn a_key_brings_the_pieces_up_in_the_foot() {
 fn the_panes_a_call_can_name_are_the_ones_there_are_and_each_comes_in_front() {
     let ids: Vec<&str> = Skybox::default().panes(&App::new()).iter().map(|p| p.id).collect();
     assert_eq!(ids, crate::app::sky_screen::PANES);
-    page("sky-view", Some("harvest moon"), |h, app| {
+    page("sky-view", Some(SKY_WITH_MOON), |h, app| {
         for pane in crate::app::sky_screen::PANES {
             app.sky_screen.pane = Some(pane);
             frames(h, app, 3);
@@ -178,7 +193,7 @@ fn the_panes_a_call_can_name_are_the_ones_there_are_and_each_comes_in_front() {
 
 #[test]
 fn clouds_a_level_does_not_have_are_let_go_of() {
-    page("sky-clouds", Some("harvest moon"), |h, app| {
+    page("sky-clouds", Some(SKY_WITH_MOON), |h, app| {
         app.sky_pick(vec![Item::Volume]);
         frames(h, app, 3);
         assert!(!app.sky_picked().has(&Item::Volume));

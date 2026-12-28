@@ -47,7 +47,7 @@ recipe and lists the keys it takes.
 | `mac [iso=]` | `cargo h2 build`: the game module for this Mac, in `$TMPDIR/h2boot` | Rust (the pinned version), clang |
 | `mac-play [iso= mappack= out= profile= perf= timings=]` | Builds and runs `h2 play` in the checkout's Cargo target. Imports a map pack kept elsewhere first. | as `mac` |
 | `mac-install [iso=]` | `ship/platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
-| `install-studio [dir= app_dir=]` | `cargo h2-all --release`, then `h2` and `h2studio` into `dir` (default `~/.cargo/bin`) and, on macOS, `h2 update --app-only` for [`ick.app`](#ick-in-the-dock) in `app_dir` (default `~/Applications`) | Rust, clang |
+| `install-studio [dir= app_dir=]` | `cargo h2-all --release` and a separate release build of `texture-upscale-run`, then the four binaries into `dir` (default `~/.cargo/bin`) and, on macOS, `h2 update --app-only` for [`ick.app`](#ick-in-the-dock) in `app_dir` (default `~/Applications`) | Rust, clang |
 | `mac-studio-dock [dir= app_dir=]` | `h2 update --app-only --dock`: writes `ick.app`, then adds it to the Dock once | macOS, `h2` and `h2studio` installed in `dir` |
 | `ios`, `iphone`, `ipad`, `tvos` | Release app (unsigned unless `team=` is supplied) in `ship/platform/<ios or tvos>/DerivedData/Build/Products` | Xcode, device SDK, rust-src |
 | `quest`, `quest-viewer` | Standalone APK and disc pack, or streaming viewer APK | [Android tools](../h2host/quest.md) |
@@ -239,10 +239,8 @@ that one ([cli-tools.md](../h2-tools/cli-tools.md)). `cargo h2-all` builds
 `h2`, Studio's `h2studio` and the renderer it shows a level with,
 [`level-view`](../studio/level-view.md), in one invocation, so their shared
 crates compile once ([editor-play.md](../studio/editor-play.md#launching-studio)).
-To install `h2` and `h2studio`, use [`h2 update`](#fast-update) rather than
-`cargo install --path crates/apps/cli`: `cargo install` builds in a new
-temporary target every time, and installs no `h2studio`, so `h2 studio`
-then stops with "Studio is missing beside". The offline tools install on
+[`h2 update`](#fast-update) builds and installs these three with the local
+texture model runner, `texture-upscale-run`. The offline tools install on
 their own:
 
 ```sh
@@ -287,8 +285,8 @@ to run and installed, doing only what changed
 (`crates/apps/cli/src/update_cmd.rs`). It replaces
 `cargo install --path crates/apps/cli`: it builds in the checkout's own
 target folder, so only what changed recompiles, and installs `h2studio`
-beside `h2`. Run it from the `h2` you already have; the first time, run
-`just update` in the checkout (or `cargo build --profile play -p cli -p studio --bin h2 --bin h2studio`, then `target/play/h2 update`). Plain `cargo h2 update` works but builds the shared crates twice: once for `h2` alone with cli's features, then again for both with Studio's added.
+and its helpers beside `h2`. Run it from the `h2` you already have. The first
+time, run `just update` or `cargo h2 update` in the checkout.
 
 ```sh
 h2 update --pull              # pull, build what changed, update the image
@@ -299,10 +297,10 @@ h2 update --no-install        # build and update the image, install nothing
 | Step | Does | Skipped when |
 | --- | --- | --- |
 | `pull` | `git pull --ff-only` with `--pull` | no `--pull`; a tree with uncommitted changes stops the update before anything is touched |
-| `rust` | `h2`, `h2studio` and `level-view` in one `cargo build --profile play`, the selection of `cargo h2-all` | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
+| `rust` | `h2`, `h2studio` and `level-view` in one `cargo build --profile play`, the selection of `cargo h2-all`, with a separate build for `texture-upscale-run`. On Windows a running program of the build is renamed first (`Aside`) and removed by a later update | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
 | `image` | the new `h2` runs Play's module check (`boot::tier::plan`, then `boot::tier::prepare`) on Play's image folder (`--out`, else `$H2_IMAGE`, else `$TMPDIR/h2boot`) | its stamp matches: `image up to date`, with no compile |
-| `install` | copies `h2`, `h2studio` and `level-view` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another | `--no-install`, or the files there are already these |
-| `app` | macOS: writes [`ick.app`](#ick-in-the-dock) to `~/Applications` (`--app-dir DIR` picks another) to run the installed `h2 studio` | `--no-app`, `--no-install` |
+| `install` | copies `h2`, `h2studio`, `level-view` and `texture-upscale-run` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another. On Windows one that is running there is renamed first | `--no-install`, or the files there are already these |
+| `app` | macOS: writes [`ick.app`](#ick-in-the-dock), with a copy of the installed `h2studio`, to `~/Applications` (`--app-dir DIR` picks another) | the app is current, `--no-app`, `--no-install` |
 | `dock` | macOS, with `--dock` only: adds `ick.app` to the Dock | a Dock tile for that path is already there |
 
 Each step prints a line with its time and what it did or skipped, and why:
@@ -310,16 +308,16 @@ Each step prints a line with its time and what it did or skipped, and why:
 ```text
 update: /src/h2recomp
 pull      1.4s  fast-forwarded 3 commit(s), 4bbc12b893 to 3c8a5db617
-rust     41.2s  built h2 and h2studio, 12 crate(s) compiled (crates/apps/studio/src/app.rs changed since 4bbc12b893)
+rust     41.2s  built h2, h2studio and its helpers, 12 crate(s) compiled (crates/apps/studio/src/app.rs changed since 4bbc12b893)
 image     0.2s  image up to date (clang tier in /tmp/h2boot, H2_OPT=2)
-install   0.4s  copied h2 and h2studio and level-view into /Users/you/.cargo/bin
+install   0.4s  copied h2 and h2studio and level-view and texture-upscale-run into /Users/you/.cargo/bin
 app       0.9s  wrote /Users/you/Applications/ick.app to run /Users/you/.cargo/bin/h2 studio
 ```
 
 `h2` alone (`cargo h2 …`) and `h2` with `h2studio` (the update's `rust`
 step, `cargo h2-all`, `just update`) resolve one feature set on macOS,
-so they share every compiled crate: after a `cargo h2` build the update
-compiles only Studio's own crates, and the other way round. `cargo xtask
+so they reuse each other's compiled dependencies. The separate invocation
+for the model runner keeps its features out of this build. `cargo xtask
 features-match` fails when the two drift, and CI runs it on every push
 ([build-speed.md](../../dev/build-speed.md#one-feature-set)).
 
@@ -351,20 +349,25 @@ h2 update --app-dir /Applications   # put the app somewhere else
 
 ```text
 ick.app/Contents/
-  Info.plist          red.forbes.h2recomp.ick, named ick, developer tools
-  MacOS/ick           sh: exec <install dir>/h2 studio
+  Info.plist               red.forbes.h2recomp.ick, named ick, developer tools
+  MacOS/ick                a copy of the installed h2studio, signed as the app
+  Resources/start          sh: exec <install dir>/h2 studio
+  Resources/made-from      which h2, h2studio and icon the app was made from
   Resources/AppIcon.icns   ick's icon (app_icon::ick), made at install
 ```
 
 | Part | What it does |
 | --- | --- |
-| Launcher | Runs `h2 studio` from the folder `h2` was installed in. It sets the build settings the update ran with (`H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_TIER`, `H2_DISC`, `H2_IMAGE`, `H2_DATA`, `H2_OBJ_CACHE`), which a Dock launch does not have, so Studio checks the same image as `h2 play` from the shell. It also sets `H2_STUDIO_APP`, so Studio keeps the bundle's icon. Output goes to `~/Library/Logs/ick.log`. With no `h2` there, it shows an alert. |
-| One process | The launcher execs `h2`, and `h2 studio` execs `h2studio`, so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
+| Program | macOS gives notifications only to a program inside an app, so the app holds its own `h2studio`. On APFS the copy shares the file's blocks until it is signed. The game, `level-view`, `texture-upscale-run` and `h2-lab` are found beside the installed `h2` (`H2_BIN`). |
+| Start script | A start from the Dock has no disc and no build settings, so the program hands it to `Resources/start` (`crates/apps/studio/src/dock_start.rs`). A start with arguments does not go through it. The script runs `h2 studio` from the folder `h2` was installed in. It sets the build settings the update ran with (`H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_TIER`, `H2_DISC`, `H2_IMAGE`, `H2_DATA`, `H2_OBJ_CACHE`), which a Dock launch does not have, so Studio checks the same image as `h2 play` from the shell. It also sets `H2_STUDIO_APP`, so Studio keeps the bundle's icon. Output goes to `~/Library/Logs/ick.log`. With no `h2` there, it shows an alert. |
+| One process | The program execs the script, that execs `h2 studio`, and that execs the app's program again (`studio_app::editor`), so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
+| An `h2studio` newer than the app's | Installed with `--no-app`, or copied by hand: the next start from the Dock writes the app again first. If that fails, the installed `h2studio` runs outside the app, and `~/Library/Logs/ick.log` says why. |
+| Outside the app | `h2 studio` from a terminal and a bare `h2studio` are no app to macOS: no notifications. [What they do instead](../studio/notices.md#on-a-mac). |
 | Icon | `app_icon::ick::png` supplies the ten sizes to `iconutil`. About, the unbundled Dock tile and the bundle share the [embedded Cortana portrait](../studio/native-menu.md#icks-mark). A personal or checkout [logo](../studio/native-menu.md#the-logo-slot) overrides it. Run `h2 update --app-only` to refresh the bundle after changing the file. |
-| Reinstall | Builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
+| Reinstall | An app made from the same `h2studio`, settings and icon is left alone, so an open ick is not told of an update. Else builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
 | `--dock` | Reads `defaults read com.apple.dock persistent-apps`. With no tile for the app's path, it adds one (`defaults write com.apple.dock persistent-apps -array-add`) and restarts the Dock (`killall Dock`). With a tile, it does nothing. Only `--dock` or `just mac-studio-dock` touches the Dock. |
 
-`just install-studio` writes the app too, after it installs both binaries.
+`just install-studio` writes the app after it installs the binaries.
 `--no-app` leaves it alone.
 
 ## The store
@@ -402,42 +405,59 @@ scripts/zword decompile 0x12000
 
 ## CI
 
-Every push to `master` runs [CI](../../../.github/workflows/ci.yml).
-The repository, feature and wasm32 checks run alongside the Buck rules
-and Linux checks. CI calls Pages and Studio for matching changes
-(`scripts/ci/paths.sh`).
+[CI](../../../.github/workflows/ci.yml) checks each push to `master`.
+It checks patch whitespace, the lock file, routing, crate layers, the
+crate table and docs in [preflight](../../../.github/workflows/preflight.yml).
+Feature matching and the [browser checks](../../../.github/actions/wasm/action.yml)
+follow. A push also checks [Buck rules](../../dev/buck.md#ci) and
+[Linux](../../../.github/workflows/linux.yml). `scripts/ci/paths.sh` selects
+Pages and [Studio](../../dev/build-speed.md#5-the-gate).
 
-Pull requests also run the workspace's tests
-and the Buck build, which run on a six-hour schedule and by dispatch.
-The [Studio jobs](../../dev/build-speed.md#5-the-gate) share one test
-build on master. Pull requests always run them: the workspace's tests leave Studio's crates out.
-Only master writes the build caches; a branch reads them, so branches cannot
-push each other's out of the repository's 10 GB.
-Individual workflows remain available for manual dispatch.
+Live uses `Linux / ubuntu-latest` from a master push, even when its docs
+fail. Only `Pages / build` from that same push can supply the browser
+modules. Both jobs remain eligible on a push if another check fails.
+See [deploy from CI](../../live/live-worker/live-worker-deploy.md#deploy-from-ci).
 
-A newer push never cancels a running job. Each long job has one run going and
-one waiting per branch, and a newer push takes the waiting place, so a burst of
-pushes checks the first and the last. GitHub shows the ones passed over as
-cancelled. `repo checks` and the path selection run on every push.
+On pull requests, manual runs and scheduled runs, [type checks, test
+builds and device builds](../../dev/ci.md#what-runs-together) start
+together after preflight. Each suite uses its own [plan](../../dev/build-speed.md#4-the-test-ledger).
+A failed compiler stops the work that depends on it. A failed test
+part reports names and messages immediately while the other parts finish.
 
-The workflows: [buck.yml](../../../.github/workflows/buck.yml)
-(`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
-[buck.md](../../dev/buck.md#ci)), [ios.yml](../../../.github/workflows/ios.yml)
-([ios.md](../h2host/ios.md#ci)), [xbox.yml](../../../.github/workflows/xbox.yml)
-([xbox.md](../uwp-host/xbox.md#building)) and
-[windows.yml](../../../.github/workflows/windows.yml)
-([windows.md](../app/windows.md#windows-ci)); [ci.yml](../../../.github/workflows/ci.yml)
-covers the repo checks and the tests (ten Linux runners; a Mac for `MAC_PACKAGES`, the crates that need a GPU or Apple's tools), and
-[linux.yml](../../../.github/workflows/linux.yml) the Linux desktop host. Every Rust job runs the compiler `rust-toolchain.toml` pins, installed
-by rustup (`scripts/ci/install-rust.sh`, on every runner) and named in
-`RUSTUP_TOOLCHAIN`, and prints `rustc -V`. Linux, Pages and the
-Live deploy's build jobs compile through sccache, the others with no
-rustc wrapper ([build-speed.md](../../dev/build-speed.md#ci)). No workflow touches the disc,
-so none builds the game module: the iOS and Xbox jobs stop at the runtime.
+The 00:40 UTC run checks every package. The other three schedules skip a
+master commit with successful scheduled or manual CI. A push alone
+cannot satisfy that check. Missing run history means the checks run.
+Dispatch CI with `all: true` before landing a large batch. Pull requests
+always run every suite and never save passes.
 
-Jobs that need the Git LFS files pull them through `.github/actions/lfs`,
-which caches them by object id; the Windows jobs share
-`.github/actions/windows-toolchain` (Rust, MSVC, LLVM 22).
+Device workflows also accept manual dispatch. The separate
+[XBE check](../../dev/xbe-ci.md) runs on its own schedule and by dispatch.
+It never receives pull request code. The other workflows need no disc.
+
+### Check a branch
+
+[Branch check](../../../.github/workflows/check.yml) accepts a manual
+dispatch or a workflow call. Give it a stable `name` and comma-separated
+`packages`. Use `-` to run only the optional checks. A newer run replaces
+an older one on that ref. For a trusted full commit SHA dispatched from
+master, the name identifies the lane instead. Only the repository owner
+can dispatch. Use a ref containing these workflows and xtask commands.
+Never use the master dispatch to run untrusted code.
+
+| Input | Effect |
+|---|---|
+| `commit` | Full trusted SHA to check from master. Empty uses the selected ref |
+| `parts` | 1 runs directly. 2 to 32 share an archive |
+| `filter` | One nextest filterset. A filtered run neither claims nor records a package pass |
+| `errors` | Comma-separated packages to type-check with tests and all errors, plus the slim Studio web build |
+| `wasm` | Run the same browser checks as CI |
+| `docs` | Run package doctests in the builder. Preflight checks changed documentation independently |
+| `all` | Ignore previous passes for the named packages |
+
+The plan lists packages to run, the run IDs of matching passes and
+packages outside the selection. An empty plan succeeds without building
+tests. The branch can contain an ordinary merge commit. No workflow
+file needs rewriting.
 
 ## Tests
 

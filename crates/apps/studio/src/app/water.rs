@@ -72,7 +72,7 @@ pub fn checked_style(style: &str) -> Result<&'static str, String> {
         .ok_or_else(|| format!("Unknown water style {style:?}. Choose original, halo1, halo2 or halo3"))
 }
 
-fn put_style(doc: &mut Doc, key: String, style: &str) {
+pub(super) fn put_style(doc: &mut Doc, key: String, style: &str) {
     if style == ORIGINAL {
         doc.styles.remove(&key);
     } else {
@@ -564,7 +564,7 @@ impl DeskMut<'_> {
 
     /// The document is `next`: written to the package first, then one undo
     /// step called `what`, and the game asked to load the world again.
-    fn water_commit(&mut self, next: Doc, what: String) -> Result<(), String> {
+    pub(super) fn water_commit(&mut self, next: Doc, what: String) -> Result<(), String> {
         let (_, map) = self.water_target()?;
         let text = next.to_yaml()?;
         let pkg = self.store.write_water(&map, &text)?;

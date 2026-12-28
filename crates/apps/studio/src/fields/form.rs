@@ -1,7 +1,7 @@
 //! The one-page form (docs/apps/studio/editor-tags.md, "The form"): the Tags
 //! tool's shape of the field panel. Every list of the element shown is a
-//! header on the page ([`super::block_bar`]) that folds, with a row for
-//! each element and the fields of the one picked under them, so a tag
+//! header on the page ([`super::block_bar`]) that folds, with a picker
+//! in its title or beside the fields of the chosen entry, so a tag
 //! reads top to bottom on one scroll; and a section whose struct has a
 //! `doc=` gets its note over its fields.
 //!
@@ -19,8 +19,9 @@ use tags::registry::{Kind, Layout};
 use super::{Cx, row};
 use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
 use crate::theme;
-use crate::ui::controls::sheet;
-use crate::ui::kit::touch;
+use crate::ui::kit::form::sheet;
+use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words::paragraph;
 
 /// Which bars are open and the element each shows, by tag and the list's
@@ -34,6 +35,8 @@ pub struct Shown {
     /// The lists whose open state this view has set, by tag.
     decided: BTreeMap<u32, BTreeSet<String>>,
     element: BTreeMap<u32, BTreeMap<String, u32>>,
+    /// One request from tag.form, consumed by the next drawing of this list.
+    pub(crate) picker: Option<Picker>,
     /// The index typed into a list's **Move to** box, until it is used.
     move_to: BTreeMap<(u32, String), String>,
     /// Each list's element table and comparison, as it was left
@@ -41,7 +44,20 @@ pub struct Shown {
     table: BTreeMap<(u32, String), super::table::View>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Picker {
+    pub tag: TagId,
+    pub path: String,
+    pub picked: Vec<u32>,
+    pub search: Option<String>,
+}
+
 impl Shown {
+    /// The named lists whose folds the tab has set.
+    pub(crate) fn restart_folds(&self, tag: TagId) -> impl Iterator<Item = (&str, bool)> {
+        self.decided.get(&tag.0).into_iter().flatten().map(move |path| (path.as_str(), self.is_open(tag, path)))
+    }
+
     pub fn is_open(&self, tag: TagId, path: &str) -> bool {
         self.open.get(&tag.0).is_some_and(|s| s.contains(path))
     }
@@ -51,6 +67,9 @@ impl Shown {
         self.decided.entry(tag.0).or_default().insert(path.to_owned());
         if open {
             return self.open.entry(tag.0).or_default().insert(path.to_owned());
+        }
+        if self.picker.as_ref().is_some_and(|p| p.tag == tag && p.path == path) {
+            self.picker = None;
         }
         let changed = self.open.get_mut(&tag.0).is_some_and(|s| s.remove(path));
         self.open.retain(|_, s| !s.is_empty());
@@ -132,6 +151,9 @@ impl Shown {
     /// Fold every list of `tag` at or under the element with `prefix`
     /// (`""` for the root, `parts[1].` for an element).
     pub fn fold_under(&mut self, tag: TagId, prefix: &str) {
+        if self.picker.as_ref().is_some_and(|p| p.tag == tag && p.path.starts_with(prefix)) {
+            self.picker = None;
+        }
         if let Some(s) = self.open.get_mut(&tag.0) {
             s.retain(|path| !path.starts_with(prefix));
         }
@@ -388,11 +410,14 @@ pub fn notes(layout: &Layout) -> Vec<Value> {
 
 /// A note over a section's rows, dim, as wide as its names and values.
 pub(super) fn note_line(ui: &Ui, text: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + sheet::LEAD, y + 2.0]);
-    let width = (ui.content_region_avail()[0] - sheet::LEAD).min(sheet::LABEL + sheet::VALUE);
-    paragraph(ui, text, theme::DIM, width.max(1.0));
-    touch::end_at(ui, [x, ui.item_rect_max()[1] + 4.0]);
+    layout::column(ui, |column| {
+        column.inset(
+            Pad { left: sheet::LEAD, top: size::form_field(), right: sheet::LEAD, bottom: space::GROUP },
+            |note| {
+                note.put(|width| paragraph(ui, text, theme::DIM, width.min(sheet::label_width() + sheet::VALUE)));
+            },
+        );
+    });
 }
 
 impl Cx<'_, '_> {

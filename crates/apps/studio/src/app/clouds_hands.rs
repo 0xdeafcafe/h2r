@@ -297,7 +297,7 @@ impl App {
     pub fn clouds_stay(&mut self) -> Option<&'static str> {
         let tag = clouds::find(self).ok()?;
         let layer = clouds::now(self, &tag)?;
-        tag.stays().or((layer.paint_shape > 0.5).then_some(PAINTED))
+        tag.stays().or(tag.painting_places(&layer).then_some(PAINTED))
     }
 
     /// Takes hold of `grip` of the clouds, with the pointer at `way` in a

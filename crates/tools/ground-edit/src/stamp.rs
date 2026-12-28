@@ -40,6 +40,9 @@ pub struct Stamp {
     /// Degrees counter-clockwise, seen from above.
     #[serde(default)]
     pub turn: f32,
+    /// Turned over, east for west, before it is turned round.
+    #[serde(default)]
+    pub flip: bool,
     /// How much larger the copy is.
     #[serde(default = "one")]
     pub scale: f32,
@@ -53,7 +56,7 @@ pub struct Stamp {
 impl Stamp {
     /// A copy as it stands.
     pub fn new(area: Area, to: [f32; 2], soft: f32) -> Stamp {
-        Stamp { area, to, soft, turn: 0.0, scale: 1.0, rise: None, level: Level::Follow }
+        Stamp { area, to, soft, turn: 0.0, flip: false, scale: 1.0, rise: None, level: Level::Follow }
     }
 
     pub(crate) fn draft(&self, base: &Ground) -> Result<Draft> {
@@ -79,7 +82,8 @@ impl Stamp {
         // Where in the area a place under the copy comes from.
         let source = |p: [f64; 2]| {
             let v = sub(p, to).map(|d| d / scale);
-            [from[0] + cos * v[0] + sin * v[1], from[1] - sin * v[0] + cos * v[1]]
+            let east = cos * v[0] + sin * v[1];
+            [from[0] + if self.flip { -east } else { east }, from[1] - sin * v[0] + cos * v[1]]
         };
         let height = |p: [f64; 2]| base.blend_at(base.onto(p)).unwrap_or(0.0);
         let (own, landing) = (height(from), height(to));
@@ -144,17 +148,21 @@ pub struct Mirror {
 }
 
 impl Mirror {
-    pub(crate) fn draft(&self, base: &Ground) -> Result<Draft> {
-        let half = within("seam", self.seam, 0.0, 1_024.0)? / 2.0;
-        let line = Line::new("mirror", self.line)?;
-        let middle = [0, 1].map(|a| (line.from[a] + line.to[a]) / 2.0);
-        let partner = |p: [f64; 2]| match self.symmetry {
+    /// Where `p` is on the other half.
+    pub(crate) fn partner(&self, line: &Line, p: [f64; 2]) -> [f64; 2] {
+        match self.symmetry {
             Symmetry::Mirror => {
                 let left = line.left(p);
                 [p[0] - 2.0 * left * line.normal[0], p[1] - 2.0 * left * line.normal[1]]
             }
-            Symmetry::HalfTurn => [2.0 * middle[0] - p[0], 2.0 * middle[1] - p[1]],
-        };
+            Symmetry::HalfTurn => [0, 1].map(|a| line.from[a] + line.to[a] - p[a]),
+        }
+    }
+
+    pub(crate) fn draft(&self, base: &Ground) -> Result<Draft> {
+        let half = within("seam", self.seam, 0.0, 1_024.0)? / 2.0;
+        let line = Line::new("mirror", self.line)?;
+        let partner = |p: [f64; 2]| self.partner(&line, p);
         // On the sheet, give or take what turning by a slanting line rounds.
         let on_sheet = |p: [f64; 2]| {
             let q = base.onto(p);

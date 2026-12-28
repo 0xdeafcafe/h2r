@@ -71,6 +71,8 @@ export interface Where {
 /** An opened disc: its report, how to list one map's tags, and where each map is held. */
 export interface Opened {
   report: DiscReport;
+  /** Release just this disc's files after another disc opens. */
+  release?(): Promise<void>;
   tags(map: MapReport): Promise<TagRow[]>;
   where(map: MapReport): Where;
   /** Where its default.xbe is, and its size; null when it has none. */
@@ -99,17 +101,36 @@ export interface Progress {
 
 type Listing = Omit<DiscReport, "source" | "maps"> & { maps: { path: string; bytes: number }[] };
 
-export async function open(files: readonly File[], progress: (p: Progress) => void = () => {}): Promise<Opened> {
-  await ask({ op: "forget" });
+export async function open(files: readonly File[], progress: (p: Progress) => void = () => {}, signal?: AbortSignal): Promise<Opened> {
+  const handles: number[] = [];
+  const release = async () => {
+    await Promise.all(handles.splice(0).map((handle) => ask({ op: "doc.unlay", handle })));
+  };
+  if (!signal) await ask({ op: "forget" });
+  try {
+    const disc = await readDisc(files, progress, handles, signal);
+    signal?.throwIfAborted();
+    return { ...disc, release };
+  } catch (e) {
+    await release();
+    throw e;
+  }
+}
+
+/** With a signal, the current disc is left alone while the new one is read. */
+async function readDisc(files: readonly File[], progress: (p: Progress) => void, heldHandles: number[], signal?: AbortSignal): Promise<Opened> {
+  signal?.throwIfAborted();
   const p = pick(files);
   if (p.kind === "none") throw new Error(p.why);
   progress({ step: "starting", done: 0, total: 0, current: p.kind === "iso" ? p.image.name : "" });
   if (p.kind === "iso") {
     progress({ step: "executable", done: 0, total: 0, current: "default.xbe" });
     const { handle, report: l } = await ask<Held<Listing>>({ op: "isoList", file: p.image });
+    heldHandles.push(handle);
     const maps: MapReport[] = [];
     const problems = [...l.problems];
     for (const [i, m] of l.maps.entries()) {
+      signal?.throwIfAborted();
       progress({ step: "maps", done: i, total: l.maps.length, current: m.path.split("/").pop() ?? m.path });
       try {
         maps.push(await ask<MapReport>({ op: "isoMap", handle, path: m.path }));
@@ -136,6 +157,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     progress({ step: "executable", done: 0, total: 0, current: pathOf(p.xbe) });
     try {
       const { handle, report } = await ask<Held<XbeReport>>({ op: "xbe", file: p.xbe, path: pathOf(p.xbe) });
+      heldHandles.push(handle);
       xbe = report;
       executable = { handle, bytes: report.bytes };
     } catch (e) {
@@ -146,9 +168,11 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
   const handles = new Map<string, number>();
   const held = new Map<number, File>();
   for (const [i, f] of p.maps.entries()) {
+    signal?.throwIfAborted();
     progress({ step: "maps", done: i, total: p.maps.length, current: f.name });
     try {
       const { handle, report } = await ask<Held<MapReport>>({ op: "map", file: f, path: pathOf(f) });
+      heldHandles.push(handle);
       maps.push(report);
       handles.set(report.path, handle);
       held.set(handle, f);
@@ -157,7 +181,12 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     }
   }
   const fonts = new Map<string, number>();
-  for (const f of p.fonts) fonts.set(pathOf(f), await ask<number>({ op: "hold", file: f }));
+  for (const f of p.fonts) {
+    signal?.throwIfAborted();
+    const handle = await ask<number>({ op: "hold", file: f });
+    heldHandles.push(handle);
+    fonts.set(pathOf(f), handle);
+  }
   progress({ step: "maps", done: p.maps.length, total: p.maps.length, current: "" });
   return {
     report: {

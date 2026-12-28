@@ -6,6 +6,8 @@ use dear_imgui_rs::Ui;
 use crate::ui::kit::grid::{Cell, Cells, Grid, GridHit, Heading, Place, Slide, Spot, Takes};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::row;
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens as t;
 
 const CHOICES: [&str; 4] = ["None", "base", "minor", "major"];
@@ -32,6 +34,7 @@ pub(in crate::ui::kit) struct Table {
     pub(in crate::ui::kit) wide: f32,
     worn: usize,
     copied: usize,
+    picked_row: usize,
 }
 
 impl Default for Table {
@@ -44,6 +47,7 @@ impl Default for Table {
             wide: 120.0,
             worn: 0,
             copied: 1,
+            picked_row: 0,
         }
     }
 }
@@ -119,7 +123,7 @@ impl Table {
             }
             GridHit::Slid(value) => self.shares[self.cells.at().row] = value,
             GridHit::Head(col) => self.worn = col.saturating_sub(2),
-            GridHit::Renamed(col, name) => self.looks[col - 2].0 = name,
+            GridHit::Renamed(col, name) => self.looks[col - 2].0 = name.trim().to_owned(),
             GridHit::Width(_, wide) => self.wide = wide,
             GridHit::Add => {
                 let of = self.looks[self.worn].1.clone();
@@ -184,9 +188,27 @@ pub(super) fn draw(ui: &Ui, table: &mut Table) {
         menu: Some(&menu),
         add: Some(("New look", "Makes a look like the one worn", full)),
     }
-    .show(ui, &mut cells, [640.0, t::size::BAND + 6.0 * t::size::ROW]);
+    .show(ui, &mut cells, [640.0, t::size::BAND + 6.0 * t::size::row()]);
     table.cells = cells;
     if let Some(hit) = hit {
         table.act(hit);
+    }
+
+    super::heading(ui, "Table of parts");
+    if let Some(layout) = row::Table::data(ui, "##kit-table-of-parts", 2, [0.0; 2]) {
+        layout.column("Part", None);
+        layout.column("Its health", None);
+        layout.head(&[1]);
+        for (i, part) in PARTS.iter().take(2).enumerate() {
+            layout.row(t::size::row());
+            layout.next_cell();
+            let tip = Tip::new(part, "Picks the part across the whole row");
+            let label = format!("{part}###kit-table-part-{i}");
+            if layout.pick(&label, &tip, table.picked_row == i, t::size::row()) {
+                table.picked_row = i;
+            }
+            layout.next_cell();
+            crate::ui::kit::row::cell_right(ui, &share(table.shares[i]));
+        }
     }
 }

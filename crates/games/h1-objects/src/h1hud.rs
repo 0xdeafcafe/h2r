@@ -41,6 +41,8 @@ pub const METER_SHADER: &str = "ui\\hud\\shaders\\ammo_meter";
 /// The plain widget shader Halo 2's HUD backgrounds use
 /// (`ui\hud\masterchief` grenade and motion tracker backgrounds).
 pub const STATIC_SHADER: &str = "ui\\hud\\shaders\\widget_gradient_flash";
+/// Bitmap widget name the sandbox uses to find the weapon picture.
+pub const WEAPON_PICTURE_WIDGET: &str = "h1_weapon_picture";
 
 /// The suffix of a converted Halo 1 unit HUD's name.
 pub const NHDT_SUFFIX: &str = "_h1_hud";
@@ -2971,11 +2973,10 @@ mod tests {
         assert!(kinds.contains(&(0x00, FixupKind::StringId("h1_weapon_number".into()))));
     }
 
-    /// A weapon HUD chain with no element (the multiplayer maps'
-    /// flamethrower) is an `nhdt` with no widget: an empty bitmap widget
-    /// block and no text block, the tag Halo 1's empty HUD becomes.
+    /// The common writer accepts an empty plan, with an empty bitmap
+    /// widget block and no text block.
     #[test]
-    fn a_weapon_hud_with_no_element_is_an_nhdt_with_no_widget() {
+    fn an_empty_hud_plan_writes_an_empty_bitmap_block() {
         let root = nhdt(&[], &[]);
         assert_eq!(root.bytes.len(), NHDT_ROOT);
         assert_eq!(

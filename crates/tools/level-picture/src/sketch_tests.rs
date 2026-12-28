@@ -32,7 +32,7 @@ fn the_hour_lights_a_sketch_and_a_section_can_be_left_out() {
     let images = readers.images(&bitmaps, whole);
     let _ = std::fs::remove_file(&path);
     let shape = &shapes[0];
-    let surface = shape.surface();
+    let [surface, _] = shape.surface(&|_| false);
     let floor: Vec<_> = surface.iter().flat_map(|(_, tris)| tris.iter().copied()).collect();
 
     let mut vp = Viewport::new(&ctx.device);

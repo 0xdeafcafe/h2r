@@ -151,6 +151,17 @@ impl ClipRow {
         format!("clip:{}-{}:{film}", self.clip.from_tick, self.clip.to_tick)
     }
 
+    /// Match the range and the film in this page key. The file may be
+    /// spelt with different path separators by the caller.
+    pub fn matches_id(&self, id: &str) -> bool {
+        let Some((range, film)) = id.strip_prefix("clip:").and_then(|key| key.split_once(':')) else { return false };
+        range == format!("{}-{}", self.clip.from_tick, self.clip.to_tick)
+            && self.film_path.as_deref().map_or_else(
+                || film == self.clip.film,
+                |path| path == Path::new(film) || path.to_str().is_none() && path.to_string_lossy() == film,
+            )
+    }
+
     /// The title Theater shows: the saved one, else the range.
     pub fn title(&self) -> String {
         if !self.clip.title.trim().is_empty() {
@@ -1496,7 +1507,9 @@ impl crate::app::App {
         let same_film = player.film.as_ref().is_some_and(|f| f.path == path);
         if same_film && player.phase == Phase::Playing {
             player.clip = Some(ClipPlay::of(row));
-            for op in player.replay_clip() {
+            let ops = player.replay_clip();
+            self.films.pick(Some(Key::of_clip(row)));
+            for op in ops {
                 self.film_op(op);
             }
             return Ok(());
@@ -1545,6 +1558,14 @@ impl crate::app::App {
             _ => {}
         }
         let clip = self.films.pending_clip.take().filter(|c| c.clip.film == row.id && c.root == row.root);
+        if let Some(chosen) = &clip {
+            self.films.pick(Some(Key::Clip {
+                root: chosen.root.clone(),
+                film: chosen.clip.film.clone(),
+                from: chosen.clip.from_tick,
+                to: chosen.clip.to_tick,
+            }));
+        }
         let player = &mut self.films.player;
         *player = Player { view_size: player.view_size, clip, ..Player::default() };
         player.film = Some(row);

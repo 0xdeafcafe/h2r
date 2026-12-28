@@ -5,10 +5,11 @@ Switch: `decline` (default Studio Cargo feature).
 
 | In the pane | Action |
 |---|---|
+| Game | Read a HaloScript expression from the connected game. Tab completes a name, arrows choose a match or recall a command, Return sends and Escape dismisses suggestions. **Run** is in the prompt's menu. The game field opens **Running game**. The prompt stays inactive with no game. The game supplies its level's signatures through `hs.builtins` and typed results through `hs.eval`. These read a snapshot. Object, AI and sound calls that require the game engine are refused. History belongs to the game session and level. |
 | Terminal | Type a shell command or press Tab to complete an `h2` argument. Commands run in the interactive shell and their output stays in Terminal. The working directory and scrollback survive a switch to another view or scope. |
 | Terminal history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
-| Director | The Console's third view: the [Director](director.md) run's state, the Rush account row, pace line, zones, last decisions and meter (no dollars, no tokens), Watch, Policy and Director (on when Rush has a signed-in Claude or Codex, with a picker when both are), Stop and the rating buttons. It reads the run's own state, not the game. |
-| Output | Choose **Run a job…** to start a monitored Studio task, even with no history. Work running inside Studio (a level opening, the disc read, the tag library build) is listed under **Running in ick** above the jobs, with its progress ([activity.md](activity.md)). The newest job opens by default. Output lines abbreviate absolute paths to file names. Hover or copy to read the complete line. The form keeps separate inputs for each task. A narrow pane picks the job from a menu among its tools. A failed task shows the reason above its output. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have a pane of their own, **Changes**. |
+| Director | The Console's fourth view: the [Director](director.md) run's state, the Rush account row, pace line, zones, last decisions and meter (no dollars, no tokens), Watch, Policy and Director (on when Rush has a signed-in Claude or Codex, with a picker when both are), Stop and the rating buttons. It reads the run's own state, not the game. |
+| Output | Choose **Run a job…** to start a monitored Studio task, even with no history. Work running inside Studio (a level opening, the disc read, the tag library build) is listed under **Running in the window** above **Jobs**, with its progress ([activity.md](activity.md)). The newest job opens by default. **All jobs** filters the list to running or failed jobs. Drag the divider to resize the list. A lighting job shows the steps announced by the baker, with their elapsed times, the available progress and the baker's estimate when it reports one. Return opens a step at its log line. The picture shows the level or a written lightmap. Space changes its size and **Show in Lightmaps** opens the corresponding area. Output lines abbreviate absolute paths to file names. Hover or copy to read the complete line. The form keeps separate inputs for each task. A narrow pane picks the job from a menu among its tools. A failed task shows the reason above its output. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have a pane of their own, **Changes**. |
 | Cmd/Ctrl+R | Open **Output** and the job form directly. Mesh edit mode reserves the shortcut for loop cut. Ctrl+R in a focused shell goes to the shell's history search. |
 | Problems | Opening a job diagnostic shows **Output** at the requested line. Older lines open from the saved log. A failed lighting bake opens its own job log. |
 
@@ -26,7 +27,7 @@ Run job / job.start --> job catalogue --> h2 child, Studio operation or install
                                recent log   JSONL   Problems
 ```
 
-The window owns one shell session for every page. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh and Fish use their own line editor with a completion function for `h2`.
+The window owns one shell session for every page. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh, Fish and PowerShell use their own line editor with a completion function for `h2`. On Windows the shell is `pwsh` where it is installed, else Windows PowerShell (`console_shell.rs`): `cmd.exe` completes no program's words.
 
 Studio embeds the MIT-licensed Rust core from [Terminal Decline v0.4.0](https://github.com/0xdeafcafe/terminal-decline/releases/tag/v0.4.0). The workspace pins its `vte` fork alongside `term-core`.
 
@@ -54,9 +55,9 @@ The CLI generates its completion forms from its command declarations and the too
 |---|---|
 | Lines | A click picks a log line, Shift-click or a drag picks a run; a click on the one line picked, or Escape, lets it go. Cmd+C copies the picked lines (all when none), as the pane's one Copy does (**Copy 3 lines** while lines are picked, else **Copy all**), with a "Copied" toast. Each 16 pt line has its time in a column of its own and text coloured by severity; lines touch, so a picked run is one band (`kit::lines`). The app's log, the Console's **Log** view, works the same. |
 | The jobs list | Jobs appear newest first, as rows: the state's icon, the name, and the state and elapsed time at the right. |
-| The pane's tools | **Stop**, one Copy and **Log file**, which offers **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under them. |
-| The Output pane's list, right-click | The same two. A click opens the job's log. |
-| The Problems pane, a job's row | A double click, Return or its link goes to the Output pane, at the row's line. **Reveal in Finder** and **Copy path** are in its menu. |
+| The pane's tools | **Stop** and one Copy. The Copy menu's **Log file** offers **Show in Finder** (`Action::RevealPath`, in the words of the platform) and **Copy path** of the job's `log_path`. |
+| The Output pane's list, right-click | Open log, Stop while running, Reveal and Copy path. Right-click a line to copy it. |
+| The Problems pane, a job's row | A double click, Return or its link goes to the Output pane, at the row's line. **Show in Finder** and **Copy path** are in its menu. |
 
 A child job's first log lines say which `h2` runs it (`using the h2 at <path>`)
 and name each dangling `h2` link `launch::locate_h2_from` skipped. Before an
@@ -80,7 +81,7 @@ links.
 
 | Check | Source |
 |---|---|
-| **Test**. The shortcut opens Output with no prior jobs. Selecting a diagnostic leaves the Chat in front. | `run_job_docks_the_output_pane_even_with_no_previous_jobs`, `a_job_picked_leaves_the_chat_in_front` |
+| **Test**. The shortcut opens Output with no prior jobs. | `run_job_docks_the_output_pane_even_with_no_previous_jobs` |
 | **Test**. Split UTF-8 and escape sequences, cursor reports, colours, scrollback and resize across both backends. | `decline_terminal_contract`, `vt100_terminal_contract` |
 | **Test**. Selected text stays attached to its history row and wide characters copy once. | `selection_follows_output_into_history_and_back_to_the_view`, `fallback_copies_wrapped_text_and_both_columns_of_a_wide_cell` |
 | **Test**. Completion resolves nested commands in both executables. | `completion_follows_desktop_forwarded_and_nested_command_tables` |
@@ -96,7 +97,7 @@ Interactive shell focus, completion against a disc tag tree and PTY resize need 
 ## Related
 
 - [Editor agent API](agent-api/agent-api.md)
-- [Studio Chat](studio-chat.md)
+- [The assistant](assistant.md)
 - [The Studio shell](studio-redesign.md#the-shell)
 
 ## A failed job

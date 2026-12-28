@@ -33,7 +33,7 @@ fn disc_pose_backgrounds_behind_master_chief() {
     let mut api = crate::api::Api::new();
     let first = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({}));
     let studio = render_over(app, &mut api, "chief-bg-studio", "game", "studio");
-    let unshadowed = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"shadow": 0.0}));
+    let unshadowed = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"kind": "studio", "shadow": 0.0}));
     let no_shadow = render_over(app, &mut api, "chief-bg-studio-no-shadow", "game", "studio");
     let green = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"shadow": 0.6, "colour": "green"}));
     let colour = render_over(app, &mut api, "chief-bg-colour", "game", "colour");
@@ -64,6 +64,7 @@ fn disc_pose_backgrounds_behind_master_chief() {
     let mut cards = Vec::new();
     // The floor-off Studio (its swatch and Shadow dimmed in place) too.
     for (kind, size, floor) in [
+        (Kind::Grid, [1100.0, 760.0], true),
         (Kind::Studio, [1440.0, 900.0], true),
         (Kind::Studio, [1100.0, 760.0], true),
         (Kind::Studio, [1440.0, 900.0], false),
@@ -113,7 +114,7 @@ fn disc_pose_backgrounds_behind_master_chief() {
         assert_eq!(got["quality"], "game", "{name}: {got}");
     }
     let first = first.expect("pose.background");
-    assert_eq!(first["kind"], "studio", "the stage starts on the studio sweep: {first}");
+    assert_eq!(first["kind"], "grid", "the stage starts on the shared preview grid: {first}");
     assert_eq!(unshadowed.expect("shadow 0")["shadow"], 0.0);
     let green = green.expect("green");
     assert_eq!((green["chip"].as_str(), green["kind"].as_str()), (Some("green"), Some("studio")), "the colour is kept for the Colour kind: {green}");

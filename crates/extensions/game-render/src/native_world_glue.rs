@@ -199,6 +199,11 @@ fn shader_of(ready: &Ready, material: u16) -> Option<u32> {
 /// installed (`render_glue::install_game`).
 static RENDER_DEVICE: OnceLock<(wgpu::Device, wgpu::Queue)> = OnceLock::new();
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn texture_limit() -> u32 {
+    RENDER_DEVICE.get().map_or(0, |(device, _)| device.limits().max_texture_dimension_2d)
+}
+
 /// Records the renderer's device and queue for the loads and stages.
 pub(crate) fn set_render_device(device: wgpu::Device, queue: wgpu::Queue) {
     let _ = RENDER_DEVICE.set((device, queue));
@@ -841,7 +846,8 @@ fn backed_edits(
 /// ([`reload_for_edit`]): the world drawn now keeps drawing until the
 /// reload is complete, and a reload that fails keeps it
 /// ([`MapState::publish`]). An image whose size, levels or format changed
-/// keeps its pixels until the map reloads, and says so. Edited shaders go
+/// triggers a swap for a larger pack texture, otherwise it keeps its
+/// pixels until the map reloads and says so. Edited shaders go
 /// first ([`refresh_shaders`]). Metadata edits the overlaid file does not
 /// hold (`native_edits::unbacked`: a converted map with no file) are not
 /// applied: a refresh or a reload from the file would read the old bytes.
@@ -904,6 +910,8 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
         })
         .collect();
     let pages = decode_pages(&mut map, &mut raw.0, ready, &plan.images);
+    #[cfg(not(target_arch = "wasm32"))]
+    let packed = crate::upscale::selected(&map, &plan.images);
     // A gel is image 0 of its bitmap, uploaded as the lights' load decoded
     // it (no palette).
     let gels: Vec<(TagId, Image)> = plan
@@ -935,6 +943,11 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
     for ((bitmap, image), pixels) in &decoded {
         match gpu.rewrite_image(queue, *bitmap, *image, pixels) {
             Ok(_) => rewritten += 1,
+            #[cfg(not(target_arch = "wasm32"))]
+            Err(native_render::gpu::ImageRefusal::Size) if packed.contains(&(*bitmap, *image)) => {
+                drop(guard);
+                return reload("the edited picture needs a different texture size".into());
+            }
             Err(why) => logging::info!(
                 target: "native_world", "{} BSP {}: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
                 key.map, key.index, bitmap.0
@@ -2952,6 +2965,8 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         }
     }
     palettized.sort_unstable();
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::upscale::stages(map, images, layered);
     out
 }
 
@@ -2985,7 +3000,14 @@ pub fn light_image<R: std::io::Read + std::io::Seek>(
         return None;
     }
     let (image, palettized) = stage_image(image.format, d.levels, stage, palette).ok()?;
-    Some((with_blocks(image, blocks), palettized))
+    let base = with_blocks(image, blocks);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = map.tag(id).ok().and_then(|t| t.name.as_deref())
+        && let Some(large) = crate::upscale::picture(&map.header().name, path, index as u32, &base)
+    {
+        return Some((large, palettized));
+    }
+    Some((base, palettized))
 }
 
 #[cfg(test)]

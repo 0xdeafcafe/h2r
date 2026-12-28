@@ -1,6 +1,5 @@
-//! The Check pane: whether the script ships, what it needs of the host and
-//! of a map, what a tick of it costs, and what a variant made of it starts
-//! with (`h2 rules check`).
+//! The script's check report. Options shows the host and map requirements.
+//! Check shows the cost of a tick and how a variant starts.
 
 use dear_imgui_rs::Ui;
 
@@ -11,15 +10,21 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Pad};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 use ::rules::workbench::{CapLine, CheckReport, LabelLine};
 
 /// Which bands are folded: they are all open to start with.
 #[derive(Default)]
 pub(super) struct Side {
-    shut: [bool; 5],
+    shut: [bool; 3],
+}
+
+#[derive(Default)]
+pub(super) struct Requirements {
+    map_shut: bool,
+    host_shut: bool,
 }
 
 /// A thing the script needs, whether it is given, and what that means.
@@ -53,8 +58,6 @@ fn how_many(l: &LabelLine) -> String {
 
 /// A bar of `used` out of `limit`, with its words over it.
 fn meter(ui: &Ui, words: &str, used: u64, limit: u64, unit: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
     let part = if limit == 0 { 0.0 } else { used as f32 / limit as f32 };
     let level = if used > limit {
         Level::Error
@@ -63,12 +66,12 @@ fn meter(ui: &Ui, words: &str, used: u64, limit: u64, unit: &str) {
     } else {
         Level::Done
     };
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
-    feedback::message(ui, level, &format!("{words}: {used} of {limit} {unit}"), w);
-    ui.set_cursor_screen_pos([x + space::EDGE, y + size::ROW]);
-    feedback::progress(ui, w, Some(part.clamp(0.0, 1.0)));
-    let foot = ui.item_rect_max()[1];
-    end_at(ui, [x, foot + space::WORD]);
+    layout::column(ui, |col| {
+        col.inset(Pad { bottom: space::WORD, ..Pad::sides(space::EDGE, 0.0) }, |col| {
+            col.put(|w| feedback::message(ui, level, &format!("{words}: {used} of {limit} {unit}"), w));
+            col.put(|w| feedback::progress(ui, w, Some(part.clamp(0.0, 1.0))));
+        });
+    });
 }
 
 fn head(ui: &Ui, analysis: &Analysis) {
@@ -83,6 +86,59 @@ fn head(ui: &Ui, analysis: &Analysis) {
     }
 }
 
+/// Count only markers which have a known representation in the scenario.
+fn count_flags(session: &scenario_edit::Session, label: &str) -> Option<usize> {
+    use scenario_edit::{BlockKind, geometry::Gameplay, marker_view::{flag_kind, game_markers::Kind}};
+    let scenario = session.scenario()?;
+    let wanted = Kind::of_label(label)?;
+    let mut count = 0;
+    for marker in session.markers().iter().filter(|m| m.block == BlockKind::NetgameFlags) {
+        if let Some(custom) = scenario.flag_label(marker.index) {
+            count += usize::from(custom.kind.text() == label);
+        } else if let Some(kind) = Gameplay::of(Some(scenario), marker).flag_type.and_then(flag_kind) {
+            count += usize::from(kind == wanted);
+        }
+    }
+    Some(count)
+}
+
+pub(super) fn requirements(cx: &mut Cx<'_, '_>, side: &mut Requirements) {
+    let ui = cx.ui;
+    let Some(rep) = cx.app.rules.analysis.check.as_ref().and_then(|c| c.report.as_ref()) else { return };
+    let session = &cx.app.session;
+    let map = session.map_name();
+    let name = map.map(|m| cx.app.name_of_map(m)).unwrap_or_default();
+    let mut open = !side.map_shut;
+    if !rep.labels.is_empty() && opens(ui, "rules-check-map", "Map labels", &name, &mut open) {
+        if let Some(pic) = map.and_then(|m| cx.app.test_level_picture(m))
+            && let Some(tex) = cx.studio.map_list.picture(cx.gpu, &format!("script-level:{name}"), &pic)
+        {
+            let width = ui.content_region_avail()[0];
+            crate::ui::kit::card::picture::in_well(ui, width * 0.5, [pic.width as f32, pic.height as f32], tex);
+        }
+        for (n, l) in rep.labels.iter().enumerate() {
+            let need = how_many(l);
+            let name = scenario_edit::marker_view::game_markers::Kind::of_label(&l.text)
+                .map_or_else(|| crate::fields::row::words(&l.text), |kind| crate::fields::row::words(kind.name()));
+            let note = count_flags(session, &l.text).map_or_else(|| need.clone(), |count| format!("{count} found · {need}"));
+            let help = format!("{} · {}", l.text, l.needs);
+            Row::new(&format!("rules-label-{n}"), &name).list().icon(Icon::Flag).note(&note).does(&help).show(ui);
+        }
+    }
+    side.map_shut = !open;
+    let mut open = !side.host_shut;
+    if !rep.capabilities.is_empty() && opens(ui, "rules-check-needs", "Host requirements", "", &mut open) {
+        for (n, c) in rep.capabilities.iter().enumerate() {
+            let need = need(c);
+            Row::new(&format!("rules-need-{n}"), need.words).list().icon(need.icon).note(need.note).does(need.does).show(ui);
+        }
+        if !rep.unhostable.is_empty() {
+            words_in(ui, &format!("No host runs these yet: {}", rep.unhostable.join(", ")));
+        }
+    }
+    side.host_shut = !open;
+}
+
 fn report(ui: &Ui, side: &mut Side, rep: &CheckReport, starts: &[String], quick: &[String], go: &mut Option<String>) {
     let mut band = |n: usize, id: &str, words: &str, note: usize| {
         let mut open = !side.shut[n];
@@ -90,27 +146,7 @@ fn report(ui: &Ui, side: &mut Side, rep: &CheckReport, starts: &[String], quick:
         side.shut[n] = !open;
         shows
     };
-    if band(0, "rules-check-needs", "What it needs of the host", rep.capabilities.len()) {
-        for (n, c) in rep.capabilities.iter().enumerate() {
-            let need = need(c);
-            Row::new(&format!("rules-need-{n}"), need.words).list().icon(need.icon).note(need.note).does(need.does).show(ui);
-        }
-        if rep.capabilities.is_empty() {
-            words_in(ui, "Nothing: any host runs it");
-        }
-        if !rep.unhostable.is_empty() {
-            words_in(ui, &format!("No host runs these yet: {}", rep.unhostable.join(", ")));
-        }
-    }
-    if band(1, "rules-check-map", "What it needs of a map", rep.labels.len()) {
-        for (n, l) in rep.labels.iter().enumerate() {
-            Row::new(&format!("rules-label-{n}"), &l.text).list().icon(Icon::Flag).note(&how_many(l)).does(&l.needs).show(ui);
-        }
-        if rep.labels.is_empty() {
-            words_in(ui, "Nothing: any multiplayer map plays it");
-        }
-    }
-    if band(2, "rules-check-cost", "What a tick costs", 0) {
+    if band(0, "rules-check-cost", "What a tick costs", 0) {
         meter(ui, "The worst tick", rep.worst_tick_ops, rep.budget, "ops");
         for (n, h) in rep.handlers.iter().enumerate() {
             let most = rep.costliest.as_deref() == Some(h.event.as_str());
@@ -122,14 +158,14 @@ fn report(ui: &Ui, side: &mut Side, rep: &CheckReport, starts: &[String], quick:
             }
         }
     }
-    if band(3, "rules-check-size", "What it holds", 0) {
+    if band(1, "rules-check-size", "What it holds", 0) {
         meter(ui, "Its size", rep.ir_bytes as u64, rep.ir_limit as u64, "bytes");
         for s in &rep.slots {
             let note = format!("{} of {}", s.used, s.limit);
             Row::new(&format!("rules-slots-{}", s.scope), s.scope).list().icon(Icon::Label).of("variables").note(&note).show(ui);
         }
     }
-    if !(starts.is_empty() && quick.is_empty()) && band(4, "rules-check-variant", "What a variant starts with", starts.len()) {
+    if !(starts.is_empty() && quick.is_empty()) && band(2, "rules-check-variant", "What a variant starts with", starts.len()) {
         for (n, line) in starts.iter().enumerate() {
             let (name, value) = line.split_once(": ").unwrap_or((line, ""));
             Row::new(&format!("rules-start-{n}"), name).list().note(value).show(ui);
@@ -155,7 +191,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     let ui = cx.ui;
     let r = &mut cx.app.rules;
     let mut go = None;
-    scroll(ui, "##rules-check", cx.room, || {
+    Area::here(ui, cx.room).scroll(ui, "##rules-check", |col| col.put(|_| {
         head(ui, &r.analysis);
         let Some(check) = &r.analysis.check else { return };
         let Some(rep) = &check.report else {
@@ -164,14 +200,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
         let section = script_section(check).unwrap_or_default();
         report(ui, side, rep, &section.settings, &section.quick, &mut go);
         if let Some(hash) = &check.hash {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
-            if Button::new("rules-copy-hash", "Copy its SHA-256", "Copies the name a host knows this build of the script by").icon(Icon::Copy).show(ui) {
+            let copy = Button::new("rules-copy-hash", "Copy its SHA-256", "Copies the name a host knows this build of the script by").icon(Icon::Copy);
+            let pressed = layout::column(ui, |col| {
+                col.inset(Pad::sides(space::EDGE, space::WORD), |col| col.put(|w| copy.width(copy.natural(ui).min(w)).show(ui)))
+            });
+            if pressed {
                 interact::set_system_text(ui, hash);
             }
-            end_at(ui, [x, y + 2.0 * space::WORD + size::BUTTON]);
         }
-    });
+    }));
     let Some(event) = go else { return };
     if let Some(at) = r.analysis.outline.iter().find(|s| is_handler(&s.name, &s.detail, &event)).map(|s| s.at) {
         r.jump(at);

@@ -4,10 +4,12 @@
 
 import { pick } from "../files";
 import type { DiscReport } from "../report";
+import type { PackageAsk } from "./packageLevels";
 
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
   | { kind: "reading"; name: string }
+  | { kind: "readCancelled" }
   | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number; fonts: { name: string; bytes: number }[] }
   | { kind: "opened"; file: string; ranges: Uint8Array; laid: boolean }
   | { kind: "unlaid"; file: string; why: string }
@@ -22,10 +24,28 @@ export type HostEvent =
   | { kind: "cutting"; level: string; doing: string; done: number; of: number }
   | { kind: "cut"; level: string; bytes: Uint8Array; kept: boolean; unkept?: string }
   | { kind: "cut"; level: string; why: string }
+  | { kind: "listing"; map: string; done: number; of: number }
+  | { kind: "listed"; map: string; bytes: Uint8Array }
+  | { kind: "lists"; missing: number; of: number; failed: string[]; unkept?: string }
+  | { kind: "building"; doing: string; done: number; of: number }
+  | { kind: "built"; name: string; notes: string[]; files: OwnFile[]; bytes: Uint8Array; gone: string[]; unkept?: string }
+  | { kind: "built"; why: string }
+  | { kind: "packing"; doing: string; done: number; of: number }
+  | { kind: "packed"; rows: string }
+  | { kind: "packed"; why: string }
+  | { kind: "makingXbox"; doing: string; done: number; of: number }
+  | { kind: "madeXbox"; check: string; ofDisc: boolean }
+  | { kind: "madeXbox"; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
+  | { kind: "levelMesh"; name: string; bytes: Uint8Array }
+  | { kind: "structureExported"; name: string; notes: string[] }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
+  | { kind: "discStorage"; data: string }
+  | { kind: "discNote"; text: string }
   | { kind: "kept"; path: string; bytes: Uint8Array }
+  | { kind: "startupFinished" }
+  | { kind: "openFailed"; why: string }
   | { kind: "failed"; why: string };
 
 /** The events an opened disc gives Studio: its maps, then a line for what
@@ -51,9 +71,33 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
   return out;
 }
 
+/** One of Studio's own files, in a buffer that has several one after another. */
+export interface OwnFile { path: string; len: number }
+
+/** The package of a map built here (madeMaps.ts): `files` are in the buffer
+ * beside it. `layer` is the SHA-256 of its map, which this browser keeps. */
+export interface MadeAsk { name: string; layer: string; files: OwnFile[] }
+
 /** What Studio asks to open: a map's path, and the SHA-256 of the map that
- * the patch beside it was made for. */
-export interface MapAsk { path: string; sha256?: string }
+ * the patch beside it was made for. A map built here comes with its package,
+ * whose files are in the buffer after the `patch` bytes of the patch. */
+export interface MapAsk { path: string; sha256?: string; patch: number; made?: MadeAsk }
+
+/** What Studio asks to build: `ask` for the worker
+ * (crates/apps/h2-web/src/made_maps.rs), and the package it changes. */
+export interface BuildAsk { ask: unknown; own?: MadeAsk | null; mesh?: string | null }
+
+/** What Studio asks to build of a package: `ask` for packageLevels.ts, and the
+ * packages' files, in the buffer beside it. */
+export interface PackAsk { ask: PackageAsk; files: OwnFile[] }
+
+/** What Studio asks to make for the original Xbox: `ask` for the worker
+ * (crates/apps/h2-web/src/xbox.rs), the package of a level that was built here,
+ * and the files of what goes in. The buffer has the package's files first. */
+export interface XboxAsk { ask: unknown; own?: MadeAsk | null; files: OwnFile[] }
+
+/** The saved source of the open level's structure, with its patch alongside the request. */
+export interface StructureAsk { file: string; sha256?: string | null; fromDisc: boolean }
 
 /** The last part of a map's path: a disc lists `/maps/zanzibar.map`. */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
@@ -108,9 +152,9 @@ export function askedFiles<F extends { name: string }>(files: readonly F[], ask:
 }
 
 /** The files of the visitor's own that were dropped, sounds, pictures, clips,
- * models, packages, game variants and scripts, when nothing else was. */
+ * models, packages, game variants, scripts and fonts, when nothing else was. */
 export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
-  return files.every((f) => /\.(wav|flac|png|jpe?g|tga|psd|dds|glb|gltf|obj|h2pkg|h2variant|hsc)$/i.test(f.name)) ? files : [];
+  return files.every((f) => /\.(wav|flac|png|jpe?g|tga|psd|dds|glb|gltf|obj|h2pkg|h2variant|hsc|dat|ttf|otf|map-variants\.json)$/i.test(f.name)) ? files : [];
 }
 
 /** Which dropped files to open: a disc image, or .map files. A folder is
@@ -118,7 +162,7 @@ export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
  * folder picker. */
 export function routeDrop<F extends { name: string; webkitRelativePath?: string }>(files: F[]): { files: F[] } | { why: string } {
   const p = pick(files);
-  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC, a picture, a clip, a model, a .h2pkg package, a game variant (.h2variant) or a level's scripts (.hsc), or use File > Open game folder.` };
+  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC, a picture, a clip, a model, a .h2pkg package, a game variant (.h2variant), playlists (.dat) or a level's scripts (.hsc), or use File > Open game folder.` };
   if (p.kind === "iso") return { files: [p.image] };
   if (p.maps.length === 0) return { why: "Drop a disc image or .map files; open a game folder with File > Open game folder." };
   return { files: p.maps };

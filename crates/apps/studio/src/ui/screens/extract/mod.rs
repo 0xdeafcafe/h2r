@@ -19,16 +19,16 @@ use dear_imgui_rs::Key;
 
 use super::model::free;
 use crate::app::extract::Kind;
-use crate::app::frame::{Drawer, plural};
+use crate::app::frame::Drawer;
 use crate::app::panel_state::Fix;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::ui::interact;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -42,9 +42,9 @@ const VIEWS: [(&str, &str); 2] = [
 
 const RUN: &str = "Writes the picked tags into the folder";
 const ALL: &str = "Picks every tag the list shows, with those picked before";
-const NONE: &str = "Lets go of every picked tag, shown or not";
-const CHOOSE: &str = "Picks the folder on this Mac that the files go in";
-const REVEAL: &str = "Opens the folder in the Finder, and makes it when there is none";
+const NONE: &str = "Clears every pick, including tags hidden by the filters";
+const CHOOSE: &str = "Chooses where to save the extracted files";
+const REVEAL: &str = "Opens the destination folder and creates it if needed";
 const NO_DIALOGS: &str = "File pickers open in the window only";
 
 /// A key of the screen and what it does. Its tools and its tooltips name
@@ -81,8 +81,10 @@ enum Does {
     /// Pick nothing.
     Nothing,
     Extract,
+    Cancel,
     Choose,
     Reveal,
+    RevealDestination,
 }
 
 /// Why nothing can be written now.
@@ -153,6 +155,7 @@ impl Extract {
                     }
                 }
             },
+            Does::Cancel => app.cancel_extract(),
             Does::Choose if !cx.studio.dialogs => app.info(NO_DIALOGS),
             Does::Choose => {
                 let ask = crate::ui::file_dialog::FileDialog::new().set_title("Choose the folder for the files");
@@ -160,7 +163,17 @@ impl Extract {
                     app.extract.out = dir.display().to_string();
                 }
             }
-            Does::Reveal => {
+            Does::Reveal | Does::RevealDestination => {
+                if does == Does::Reveal && self.view == View::Written
+                    && let Some(root) = app.extract_result_root().map(PathBuf::from)
+                {
+                    if root.is_dir() {
+                        reveal(app, root);
+                    } else {
+                        app.info("The folder from this run is no longer available");
+                    }
+                    return;
+                }
                 let out = app.extract_out();
                 match std::fs::create_dir_all(&out) {
                     Ok(()) => reveal(app, out),
@@ -182,9 +195,17 @@ impl Screen for Extract {
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
-            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left),
+            // Leave room for a tick and a type icon beside each name.
+            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left).size(size::DIALOG_PREVIEW),
             Pane::new(OPTIONS, "Properties", Icon::Settings, Place::Right),
         ]
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        if id == TAGS {
+            return Some(format!("in {}", app.name_of_map(app.shown_map_name()?)));
+        }
+        None
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -195,17 +216,12 @@ impl Screen for Extract {
         }
     }
 
-    fn note(&self, app: &App, id: &str) -> Option<String> {
-        let n = app.extract.picked.len();
-        (id == TAGS && n > 0).then(|| format!("{n} picked"))
-    }
-
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.list.read(cx.app);
         self.keys(cx);
         if id == TAGS {
             let find = std::mem::take(&mut self.find);
-            self.list.draw(cx, find);
+            self.list.draw(cx, find, self.view);
         } else if let Some(does) = self.options.draw(cx, &self.list) {
             self.run(cx, does);
         }
@@ -217,46 +233,63 @@ impl Screen for Extract {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.list.read(cx.app);
+        if let Some(tags) = cx.app.extract.show_written.take() {
+            cx.app.extract.picked = tags.into_iter().filter(|tag| self.list.get(*tag).is_some()).collect();
+            self.view = View::Written;
+        }
         let ui = cx.ui;
         let mut asked = None;
-        bar::tools(ui, "extract-more", cx.room[0], 0.0, |end, _| {
+        let extract = &cx.app.extract;
+        let rows = extract.job.as_ref().map_or(&extract.last, |job| &job.results);
+        let files: usize = rows.iter().map(|row| row.files.len()).sum();
+        let picked = format!("Picked {}", extract.picked.len());
+        let written = format!("Written {files}");
+        let views = [(picked.as_str(), VIEWS[0].1), (written.as_str(), VIEWS[1].1)];
+        let run = Button::new("extract-run", "Extract", RUN)
+            .tone(Tone::Primary)
+            .icon(Icon::Download)
+            .key(Bound::Own("E"))
+            .off(off(cx.app));
+        let all = Button::new("extract-all", "Pick all shown", ALL).key(Bound::Own("A")).off(self.list.shown().is_empty().then_some("No tag is shown"));
+        let none = Button::new("extract-none", "Clear picks", NONE).key(Bound::Own("X")).off(extract.picked.is_empty().then_some("Nothing is picked"));
+        let finished = self.view == View::Written && extract.job.is_none() && !rows.is_empty();
+        let report = finished.then(|| {
+            let (level, words) = files::result(rows);
+            let width = size::ICON + space::icon() + ui.calc_text_size(&words)[0].ceil();
+            (level, words, width)
+        }).filter(|(_, _, width)| {
+            let left = tabs::switch_width(ui, &views) + run.natural(ui) + all.natural(ui) + none.natural(ui);
+            left + 2.0 * bar::GAP + bar::NEXT + 2.0 * space::icon() + space::WORD + *width <= cx.room[0]
+        });
+        self.files.result_in_tools = report.is_some();
+        let right = report.as_ref().map_or(0.0, |r| r.2);
+        bar::tools(ui, "extract-more", cx.room[0], right, |end, _| {
             if end == bar::End::Right {
+                if let Some((level, words, width)) = &report {
+                    bar::centred(ui, size::row(), || feedback::message(ui, *level, words, *width));
+                }
                 return;
             }
-            if let Some(n) = tabs::switch(ui, "extract-view", &VIEWS, self.view as usize) {
+            if let Some(n) = tabs::switch(ui, "extract-view", &views, self.view as usize) {
                 asked = Some(Does::View([View::Picked, View::Written][n]));
             }
             bar::gap(ui);
-            let run = Button::new("extract-run", "Extract", RUN)
-                .tone(Tone::Primary)
-                .icon(Icon::Download)
-                .key(Bound::Own("E"))
-                .off(off(cx.app));
             if bar::centred(ui, size::BUTTON, || run.show(ui)) {
                 asked = Some(Does::Extract);
             }
+            if cx.app.extract.job.is_some() {
+                bar::next(ui);
+                if Button::new("extract-cancel", "Cancel", crate::app::activity::CANCEL_EXTRACT).show(ui) {
+                    asked = Some(Does::Cancel);
+                }
+            }
             bar::gap(ui);
-            let none = self.list.shown().is_empty().then_some("No tag is shown");
-            if Tool::new("extract-all", Icon::Done, "Pick what is shown", ALL).key(Bound::Own("A")).off(none).show(ui) {
+            if bar::centred(ui, size::BUTTON, || all.show(ui)) {
                 asked = Some(Does::All);
             }
             bar::next(ui);
-            let none = cx.app.extract.picked.is_empty().then_some("Nothing is picked");
-            if Tool::new("extract-none", Icon::Remove, "Pick nothing", NONE).key(Bound::Own("X")).off(none).show(ui) {
+            if bar::centred(ui, size::BUTTON, || none.show(ui)) {
                 asked = Some(Does::Nothing);
-            }
-            bar::gap(ui);
-            let none = (!cx.studio.dialogs).then_some(NO_DIALOGS);
-            if Tool::new("extract-choose", Icon::Folder, "Choose the folder", CHOOSE)
-                .key(Bound::Own("O"))
-                .off(none)
-                .show(ui)
-            {
-                asked = Some(Does::Choose);
-            }
-            bar::next(ui);
-            if Tool::new("extract-reveal", Icon::FolderOpen, "Show the folder", REVEAL).key(Bound::Own("R")).show(ui) {
-                asked = Some(Does::Reveal);
             }
         });
         if let Some(does) = asked {
@@ -277,18 +310,21 @@ impl Screen for Extract {
         }
         if self.list.all().is_empty() {
             let act = Some(("Choose a level", "Goes to Home, which lists the levels"));
-            let hint = "Open one, or browse a map in the Library: its sounds, models and pictures list here";
-            if feedback::empty(ui, "extract-no-map", Icon::Package, "No map is open", hint, act, cx.room) {
-                cx.studio.run_fix(ui, Fix::ShowLevels, cx.actions);
+            let (title, hint) = if cx.app.shown_map_name().is_some() {
+                ("Nothing to extract", "This level has no tags that Extract can write. Choose another level.")
+            } else {
+                ("No level is open", "Open a level or browse one in the Library to list its sounds, models and pictures.")
+            };
+            if feedback::empty(ui, "extract-no-map", Icon::Package, title, hint, act, cx.room) {
+                cx.studio.run_fix(ui, cx.app, Fix::ShowLevels, cx.actions);
             }
             return;
         }
         if cx.app.extract.picked.is_empty() {
-            let shown = !self.list.shown().is_empty();
-            let act = shown.then_some(("Pick what is shown", ALL));
-            let hint = "Press a tag at the left. What it will write shows here first";
-            if feedback::empty(ui, "extract-no-pick", Icon::Crate, "Nothing is picked", hint, act, cx.room) {
-                self.run(cx, Does::All);
+            let act = Some(("Find tags", "Focuses the search in the Tags pane", Bound::Own("F")));
+            let hint = "Tick tags on the left to preview their files, then choose Extract to save them.";
+            if feedback::empty_keyed(ui, "extract-no-pick", Icon::Crate, "Choose tags to extract", hint, act, cx.room) {
+                self.run(cx, Does::Find);
             }
             return;
         }
@@ -307,17 +343,25 @@ impl Screen for Extract {
         }
         let n = app.extract.picked.len();
         if n > 0 {
-            cells.push(Cell {
-                id: "picked",
-                words: format!("{} picked", plural(n, "tag", "tags")),
-                does: "Press to see what they will write",
-                acts: true,
-            });
+            let picked = crate::app::frame::plural(n, "tag", "tags");
+            cells.push(Cell { id: "picked", words: format!("{picked} picked"), does: "Preview the files before extracting", acts: self.view == View::Written });
         }
-        let hint = if n == 0 {
-            "Press a tag to pick it, Shift for all up to it. F finds, K shows one kind."
+        if self.view == View::Written && app.extract.job.is_none() && !app.extract.last.is_empty() {
+            let count = app.extract.last.iter().map(|row| row.files.len()).sum();
+            let files = crate::app::frame::plural(count, "file", "files");
+            cells.push(Cell { id: "written", words: format!("{files} written"), does: "Files from the last run", acts: false });
+        }
+        if let Some(map) = app.shown_map_name() {
+            cells.push(Cell { id: "level", words: app.name_of_map(map), does: "The level whose tags are listed", acts: false });
+        }
+        let hint = if self.list.all().is_empty() {
+            "Choose a level in Picked to see its tags."
+        } else if n == 0 {
+            "Shift-click picks a range. F finds tags and K cycles through kinds."
+        } else if self.view == View::Written {
+            "Space picks a tag. E writes the files. Click a file to show it in its folder."
         } else {
-            "E writes them, X lets go of them. Properties has the folder and the options."
+            "Space picks a tag. E writes the files. Choose formats in Properties."
         };
         Status { hint: hint.into(), cells }
     }

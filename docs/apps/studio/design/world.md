@@ -1,13 +1,14 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light and Geometry are in. [What each tool adds](../screens.md#the-worlds-tools)
-is where the next one goes.
+Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light, Building, Geometry,
+Squad, Event, Creature, Sound, Decal, Camera and Measure are in.
+[What each tool adds](../screens.md#the-worlds-tools) is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
 
 ```text
- options of the tool in hand                [Perspective] [Show] | [light] [Retail]
+ options of the tool in hand   [Perspective] [Show] [This game] | [light] [Retail]
  +--+------------------------------------------------------+   +--------------+
  |Q | the running game's picture                           |   | Properties,  |
  |G |                                                      |   | or the tool  |
@@ -20,6 +21,32 @@ Switch: none.
 The tool decides three things: the options bar, the right pane and what a
 click does. Everything else stays put. The frame round it is
 [the shell](shell.md).
+
+## World shortcuts
+
+While playing, the **Game** pane shows who has the keys, the game’s
+answers to edits, bots and what Stop keeps. **Next start** holds the
+launch choices. See [the game view](../game-view.md#bots).
+
+Shift+P takes Place and brings Pieces forward. Option+C opens Perspective
+at the bar, with framing, flying speed, lens and connected camera modes.
+Option+V opens Show. Use a layer's menu to solo it or restore the other
+layers. Placements can be hidden separately from their marks. Dragging a
+placement over Show opens the list of drop targets. Drawing includes the
+light, guide and visibility choices. Block-out owns its grid step.
+
+The socket opens the same menus with `world.tool {"menu":"perspective"}`
+or `world.tool {"menu":"show"}`. Middle click opens the selection menu at
+the pointer. Add uses the ground hit there. A middle drag still pans.
+Shift+N and Shift+O open the same precision controls.
+
+On desktop, Place includes Launcher even with no piece in hand. Select
+a lift or pad, aim at a landing place, choose Up or Forward and set an
+apex or let the editor choose it. Aim writes the direction and impulse.
+Changes to shared physics affect the other copies. The map and the
+physics tag have their own undo steps. Scatter accepts a box, circle,
+volume or flag, a palette entry or a copy of the selection. One thing
+clears a brush mix. Paint pieces opens Paint.
 
 ## Tools
 
@@ -41,7 +68,10 @@ click does. Everything else stays put. The frame round it is
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
 | E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
-| U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
+| U | Sound | Sounds | Puts one, once it is picked at the right | |
+| D | Decal | Decals | Puts one on the wall or the ground, once it is picked at the right | |
+| C | Camera | Cameras | Picks a camera of the level's | On an arrow or a ring, moves or turns it |
+| ⇧R | Measure | Properties | Sets where to measure from, then where to | |
 
 - G, R and S move, turn and size what is selected at once, with the pointer
   over the picture and no button held. X, Y or Z keeps it to a line and a
@@ -54,6 +84,9 @@ click does. Everything else stays put. The frame round it is
   flies at any time.
 - **Steer in 3D** in Properties flies the thing instead, with the camera
   ([Steer in 3D](../editor-scenario.md#steer-in-3d)).
+- **Only here** in Properties, for one thing or one picked wall, gives it a
+  copy of its tag to change alone, and **Back to shared** takes it away
+  ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)).
 - The keyboard cursor: arrows move it over the surface, Space presses the
   tool there.
 
@@ -82,6 +115,9 @@ click does. Everything else stays put. The frame round it is
 **Show** ticks what is drawn over the picture: names, player starts, flags,
 areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
 arrow shows only that one.
+
+**Preview as** picks this game or the file the original Xbox gets. In a
+narrow bar it is under **View** ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
 
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.
@@ -118,10 +154,11 @@ The view keeps the way it looks.
 
 | Part | Does |
 |---|---|
-| A placement's row | Its whole name, then what it is in the room left |
-| A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
+| A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
+| Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
+| A group's row | Its count lines up with the counts at every depth. **Only what the level has** starts on and hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
-| The eye, on hover | Hides it here. The game still has it |
+| The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
@@ -136,16 +173,111 @@ The view keeps the way it looks.
 
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many
-picked at once show the values they share; the rest say "differ" and a typed
-value goes to all. A trigger volume has its box and what uses it.
+picked at once show the values they share. The rest say "differ" and a typed
+value goes to all. **Search properties** finds a placement field by label or
+file name, including fields in the closed **Every field** group. The Camera
+tool draws the level's camera handles. The Cinematics overlay of shot points
+and direction lines stays off the World picture unless a package cinematic is on display. A trigger volume has its box and what uses it.
+
+The Volume tool offers **Add trigger** when nothing is selected. **Box**
+moves the whole volume. **Faces** puts a square at each face centre. Drag one or choose a side,
+enter a signed distance and press **Move face**. Positive goes outwards.
+**Keep opposite** holds the far side still. Untick it to grow or shrink
+both sides equally. Each length stops at 0.01 units. **Isolate** hides other
+trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
+picks the front face. Sides 0 to 5 are back, front, right, left, bottom and top.
+
+**Used by** opens the matching trigger, condition or action in the open
+events script. **Other uses** lists kill and structure links by volume index,
+including both BSPs of a switch. **Checks** follows the links. A sound action
+can use a named area as its source. **Sound** opens placed sound scenery,
+whose reach is a sphere or a vertical cylinder. **Fog** opens the mist
+document. Neither shape is stored on the trigger. Background sound, reverb
+and atmospheric fog belong to structure clusters. Planar fog uses planes
+and the level's fog palette. See `scnr.txt`, `sbsp.txt` and `fog_.txt` in
+`crates/formats/tag-defs-data/defs/`.
 
 A piece of the level itself is picked only while the **Structure** is what is
 worked on (its row in the Level pane): what it is, its material as a tag field,
 how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
 the level's own water is picked at any time. So is a
 [ready-made structure](../structure-pack.md#moved-by-hand): where it stands, its
-turn, and whether the map is built with it yet. With nothing selected the pane is
-about the level.
+turn, and whether the map is built with it yet.
+
+With nothing selected the pane is about the level
+(`ui/screens/world/properties/level.rs`):
+
+| Band | What is there |
+|---|---|
+| At the top | Its name, to type, and what kind of level it is |
+| Shown to players | What the game's lists say of it, to type, and its picture. A press on the picture [frames another](level-picture.md) |
+| Mission | Campaign difficulty, player starts and any chosen starting location, then the level's English objective text. Long lines show in full on hover |
+| Plays as | Multiplayer only. A tick marks each game type supported by the level's placements. The tooltip says what the others need |
+| Limits | Solid faces and rooms of the selected structure, each a bar up to [the most there can be](#limits). Multiplayer also shows the level's weapons and vehicles that come back |
+| What is in it, File | Size and drawn faces of the selected structure, scripts and cinematics of the level, and the map file. Closed at first |
+
+### Sound and Decal
+
+The pane lists the level's own with a search, then those of other levels. One
+is taken in hand by a press, and each press in the picture puts one down until
+Escape. **Rest on the ground** and the snap are in the options bar.
+
+In the browser the pane has the level's own, with no pictures, and says that
+those of other levels come in with a package. A decal put down there is a mark
+in the picture until the level is
+[saved and opened again](../../studio-web/viewport-desk.md#the-levels-sky-decals-and-plants).
+
+### Camera
+
+The pane lists the cameras the level has of its own: its
+[camera points](../cinematics.md#camera-points) that no script of its cinematics goes
+to. A count links to Cinematics. The selected camera's pose and
+**Look through it** sit above **Lens**. During framing, **Level picture**
+shows the crop, **Cancel** and **Use this view**.
+
+| To | Do |
+|---|---|
+| Pick one | Press its row in Level → Cameras or in the Camera pane, or pick it in the picture. All three share the selection |
+| Try a lens | Change **Lens** in the Camera pane. Only the view changes. The value also appears in Perspective |
+| Move it in 3D | Its arrows, or its ring with **Turn** in the options bar |
+| Fly it | **Look through it**, or a double click on its row. The view is the camera then: what moves the one moves the other |
+| Place it | **Put it where I look from**, or its numbers in the pane |
+| Take the level's picture from it | **Take the level's picture** looks through it with [the frame](level-picture.md) up |
+
+A drag, a flight or a number is one step of Undo, in the cinematics' history
+([cinematics.md](../cinematics.md#undo)). Escape stops looking through it and
+gives back the view there was, then lets go of it, then puts the tool away.
+
+What the map holds of a camera is a name, a place and a turn. None is marked as
+the one for the intro or the picture, and there is no lens. ick opens a
+multiplayer level on the first (in the browser it frames the whole level), so
+that one says **Opens here**. Whether the game shows a level's intro from it is
+**Unverified**.
+
+The document moves cameras and adds none: a level without any says so. While
+the scripts are not read, the pane says that a cinematic's may be among them.
+Code: `crates/apps/studio/src/app/world_cameras.rs`, `crates/apps/studio/src/viewport/camera_tool.rs`.
+
+### Measure
+
+Two presses are a line. It stays on the picture, with two plates beside it:
+
+| Plate | Is |
+|---|---|
+| `5.04 units, 0.62 up` | Its length in world units, and how much higher the second place is than the first |
+| `a jump reaches it, 0.6 of a doorway high` | The height beside a player's jump and a doorway. Over a jump it says how many: `3.2 jumps`. A level line is so many doorways wide |
+
+The facts line has the same of the newest one in full, with metres. A jump is
+the player's own from the disc (`Gauges::jump_velocity`) under the game's
+gravity; when it can't be read the status bar says so and the plate leaves it
+out. A doorway is 1 unit wide and high, as the
+[smallest in the game's levels](../../studio-director/notes/2026-12-20-retail-interiors.md)
+are. The places are where the surface is, off the grid.
+
+Lines stay with any other tool in hand, until **Clear** in the options bar,
+until Escape with Measure in hand, or until another level opens. Escape drops
+one that is half done first. They are not saved.
+Code: `crates/apps/studio/src/viewport/measure_tool.rs`.
 
 ### Place
 
@@ -163,14 +295,22 @@ is seen where it will be before it is put down
 | **Along a path** | Takes the Path tool with the piece as what it lays |
 | **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
 
+**Level → Paths** lists the draft and the placed recipes. Pick one to
+work on it and double-click to frame it. The Path pane groups the length,
+count and budget with Place. Gold labels trim the ends of the curve. The
+preview uses the chosen meshes and identifies pieces it cannot show.
+[Path tool](../../../tools/path-array/studio-path-tool.md) covers spacing,
+placement limits and which changes Undo can recover.
+
 | Band of the pane | What is there |
 |---|---|
 | The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
-| How it lands | On the ground, with the slope, onto the marker near it. A scatter keeps its own answers and always lies on the ground |
+| How it lands | On the ground, with the slope, onto the marker near it. Scatter has its own ground and slope settings |
 | Each one differs | Turn, tilt and roll; in a scatter, turn and size |
-| Scatter | Box or circle, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
-| More like this | Up to six pictures. A press takes that one |
-| Room in the level | How many of its kind there are, and the most there can be |
+| Scatter | Box, circle, volume or flag, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
+| More like this | One row of up to four pictures. A press takes that one |
+| Limits | The level-wide count against the engine limit and, where known, the original Xbox limit |
+| Launcher | With a placement selected, aim a lift or jump pad at a target |
 
 A piece from another level is placed at once, by each of the three, and Save
 puts it in this level's package
@@ -179,22 +319,30 @@ picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
-Twelve tools: raise, dig, smooth, flatten, ramp, roughen, erode, copy, pull
-up, slice, mirror, lock. Size, strength and soft edge are in the options bar;
+The grid has Raise, Dig, Smooth, Flatten, Ramp, Roughen, Erode, Copy, Pull up,
+Slice, Mirror and Lock. **More** holds Cut out, Cliff, Hole, Cave, New land,
+Water and Edge. Without a ground sheet, choose **Edit geometry** for the
+current structure or **Lay ground sheet** to make one.
+
+Size, strength and soft edge are in the options bar.
 `[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
 held.
 
 A label at the brush gives the height and slope, and turns gold with "A
 Warthog can't climb this" when that is so. **Whole ground** makes new ground
 from a style and a seed, or wears down what is there; both run in steps and
-Escape stops them.
+Escape stops them. **Wear settings** on Whole ground sets the number of steps.
+**In the built map** on Checks opens the build actions.
 
 ### Paint
 
-Up to four layers, as in a picture editor: an eye, a sample, the name, what
-lays it, its share of the ground. **Lies on its own** sets the slope and
-height a layer takes without painting. A stroke is by hand and stays over it.
-The facts line says what is under the pointer.
+**Layers** adds and removes layers, up to four. Each row shows a sample,
+a name, the rule and the share of the whole ground sheet. The eye hides
+a layer. Option-click a visible eye to hide the other layers. The base
+always fills the unpainted ground. The selected
+layer's material comes next. **Lies on its own** sets the slope and height
+a layer takes without painting. A stroke stays over it. **More rules** shows how much
+the rule covers. **Plants** opens the plant brush. With no sheet, **Open Ground** leads to the tool that makes one.
 
 ### Water
 
@@ -210,7 +358,7 @@ Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
 plays it. **Clock** says whether it stands still, runs, or is a script's.
 
-**The day** under the picture has the sky's keys by the hour, as the
+**More sky settings → Show day keyframes** opens the sky’s keys by the hour under the picture, as the
 [Skybox](skybox.md#the-day) does. Its parts:
 [the Sky tool](../water-and-sky.md#the-sky-tool).
 
@@ -231,10 +379,11 @@ Its parts: [the Light tool](../lighting-editor.md).
 
 ### Geometry
 
-Points, edges, faces or whole pieces, then an operation: pull out, inset,
+**Level structure** lists the parts on the left. The toolbar chooses
+points, edges, faces or whole pieces, then an operation such as pull out, inset,
 bevel, cut, divide, slice in half, bridge, fill, mirror, copy half,
 weld, delete. The pane has the operation's numbers, the surface, the room and
-the limits. The number follows the pointer or is typed; Return keeps it,
+the open BSP’s limits. **Wrap** sits below the picture. The number follows the pointer or is typed; Return keeps it,
 Escape puts it back. An edge that opens the level to the void is red, with
 **Not sealed** beside it, while the operation is still being tried. Its parts:
 [the Geometry tool](../bsp-editing.md#the-geometry-tool).
@@ -242,8 +391,10 @@ Escape puts it back. An edge that opens the level to the void is red, with
 ### Building
 
 **Buildings**, at the bottom, makes some in a style and shows them as cards.
-The one in hand is in the right pane, with what is wrong with it in words, and
-goes over the ground as lines until a press puts it down. Its parts:
+The left outline lists floors and open edges. The right pane has the
+shape, chosen floor and checks. **Pieces that fit** opens matching cards
+below the picture. The building appears as lines over the ground until a
+press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
 ### Colours
@@ -271,6 +422,14 @@ beside it: the game's own list and lobby with the level on them, and its name
 and description ([level-picture.md](level-picture.md)). Escape puts the frame
 away before it does anything else.
 
+### Playing
+
+During a game the **Game** pane opens on the right. In Select and in the
+player's view, **Spartan** and **Free cam** switch cameras above the picture.
+**Take controls** gives the game the mouse and keys. Escape gives them back
+and restores the camera. In Free cam the other tools keep their own options.
+The player sees the picture without the selected item's facts.
+
 ### Round
 
 A round of a clanker's training, played back in the picture. It is under the
@@ -281,7 +440,7 @@ picture, so the tool in hand keeps its own pane
 
 An event reads as a sentence: when, only if, after, how often, do. The list
 is at the bottom and the picked event in the right pane. Drag its **Do** rows
-to order them. **Play** in the options bar tries this event alone. **Script**
+to order them. **Try this event** in the options bar tries this event alone. **Script**
 shows the same events as text, and an edit in either shows in the other.
 Each tool's parts and presses: [squads](../encounters.md#the-tool),
 [events](../events.md#the-tool), [creatures](../creatures.md#the-tool).
@@ -299,8 +458,10 @@ Each tool's parts and presses: [squads](../encounters.md#the-tool),
 | Scenery | 32,767; 2,000 on an Xbox | the same |
 | Crates | 8,192; 1,024 on an Xbox | the same |
 
-The pane shows ours. The Xbox's shows under it when the package is for an
-Xbox, or the level is over it.
+With nothing selected, Properties names the current BSP beside **Limits** on
+levels with several structures. Picking another BSP changes its face and room
+counts even when the Level tree lists all placements. The two equipment bars
+compare the same multiplayer level total with the engine and Xbox limits.
 
 ## States
 
@@ -318,7 +479,7 @@ Xbox, or the level is over it.
 |---|---|
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
-| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
+| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.cave`, `terrain.resize`, `terrain.adjust`, `terrain.again`, `terrain.stop`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist`, `fog.place`, `fog.order`, `fog.view` |
@@ -328,8 +489,8 @@ Xbox, or the level is over it.
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | Creatures | `creature.list`, `creature.kinds`, `creature.select`, `creature.edit`, `creature.tool` |
-| Playtest, Round | `playtest.static`, `playtest.run`, `playtest.simulation`, `map.review`, `view.layers`; `train.watch` |
-| In the game | `game.play`, `game.possession` |
+| Playtest, Round | `playtest.static`, `playtest.run`, `playtest.simulation`, `map.review`, `view.layers`; `train.watch`, `playtest.watch` |
+| In the game | `game.play`, `game.possession` (`get_in` for a placed vehicle), `game.need` |
 
 ## Not verified
 

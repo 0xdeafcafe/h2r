@@ -1,0 +1,478 @@
+//! The maps a visitor builds in the browser (docs/apps/studio-web/web-editor.md,
+//! "A map made here"): File > New, and a map built again on its
+//! ground as it is now. The page builds one in a worker of its own out of the
+//! open disc (`h2_web::made_maps`), and this side has the files of its package
+//! (`crate::web::made`). The native twin is `app/new_map.rs`, whose names these
+//! are.
+
+use scenario_edit::BlockKind;
+use scenario_edit::geometry::Camera;
+use starter_map::placed::Placements;
+use starter_map::{Kind, Template};
+use timeline::host_clock::Instant;
+
+use super::App;
+use super::environment::level_docs;
+use super::level_tab::LevelTab;
+use super::new_map::NewMapForm;
+use super::structure::StructureError::{self, Failed, NoDocument, Refused};
+use super::world_tool::WorldTool;
+use crate::web::made::{self, Built, Made};
+use crate::web::start::Ask;
+
+/// The dialogs the shell opens.
+#[derive(Default)]
+pub struct Dialogs {
+    pub new_map: Option<NewMapForm>,
+}
+
+/// What a map is built again for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum For {
+    Ground,
+    Sky,
+    Buildings,
+    /// The shapes of its block-out.
+    Brushes,
+}
+
+impl For {
+    /// What is done once it is, in words.
+    fn done(self) -> &'static str {
+        match self {
+            For::Ground => "the ground is built",
+            For::Sky => "the sky is built",
+            For::Buildings => "its buildings stand",
+            For::Brushes => "the block-out is built",
+        }
+    }
+
+    /// What it was built with.
+    fn with(self) -> &'static str {
+        match self {
+            For::Ground => "with its ground as it is",
+            For::Sky => "under its own sky",
+            For::Buildings => "with its buildings where they stand",
+            For::Brushes => "with its block-out as it is",
+        }
+    }
+}
+
+/// A map being built.
+pub struct Running {
+    pub title: String,
+    saves_to: Option<String>,
+    pub started: Instant,
+    /// The step it is at, and how many are behind it of how many.
+    doing: String,
+    at: (usize, usize),
+    /// The package that is built again, and what for; none for a new map.
+    again: Option<(String, For)>,
+    /// The disc it is built from (`Start::discs`).
+    disc: u32,
+    mesh: bool,
+}
+
+impl Running {
+    pub(crate) fn progress(&self) -> Option<f32> {
+        let (done, total) = self.at;
+        (total > 0).then(|| done as f32 / total as f32)
+    }
+
+    /// The step it is at, in words.
+    pub fn step(&self) -> String {
+        match self.at {
+            (_, 0) => self.doing.clone(),
+            (done, of) => format!("{}, step {} of {of}", self.doing, done + 1),
+        }
+    }
+}
+
+/// The map that is on its way, and what comes to the front with it: a tool of
+/// the World, or the Skybox.
+struct Lands {
+    name: String,
+    tool: WorldTool,
+    skybox: bool,
+    says: String,
+}
+
+/// A map that is built again, looked at as before.
+struct Seen {
+    package: String,
+    camera: Camera,
+    selected: Vec<(BlockKind, usize)>,
+}
+
+#[derive(Default)]
+pub(crate) struct MadeMaps {
+    running: Option<Running>,
+    seen: Option<Seen>,
+    error: Option<String>,
+    /// How the last build ended, unless it was stopped.
+    went: Option<bool>,
+    lands: Option<Lands>,
+    list: Vec<Made>,
+}
+
+impl MadeMaps {
+    /// How far the build that runs is: the steps behind it, of how many.
+    pub(super) fn at(&self) -> Option<(usize, usize)> {
+        self.running.as_ref().map(|r| r.at)
+    }
+
+    /// Whether the last build made its map. None when it was stopped.
+    pub(super) fn went(&self) -> Option<bool> {
+        self.went
+    }
+
+    /// Every map made here.
+    pub(crate) fn list(&self) -> &[Made] {
+        &self.list
+    }
+
+    /// Read them again: Studio's files changed.
+    pub(crate) fn look(&mut self) {
+        self.list = made::list();
+    }
+}
+
+impl App {
+    /// The map being built, if any.
+    pub fn new_map_running(&self) -> Option<&Running> {
+        self.made_maps.running.as_ref()
+    }
+
+    /// Why the last one was not built, if it was not.
+    pub fn new_map_error(&self) -> Option<&str> {
+        self.made_maps.error.as_deref()
+    }
+
+    /// Why a new map can't start, if it can't: it takes its tags from the open
+    /// disc, which must hold the template's base map.
+    pub fn new_map_refusal_for(&self, template: &Template, kind: Kind) -> Option<String> {
+        let base = template.common(kind).base;
+        if self.start.disc.is_none() {
+            return Some(format!("Open your Halo 2 disc first: a {} map takes its tags from {base}.", kind.name()));
+        }
+        (!self.disc_has(base)).then(|| format!("The open disc has no {base}, which a {} map is built over.", kind.name()))
+    }
+
+    /// Whether the open disc has a map of this file stem.
+    fn disc_has(&self, stem: &str) -> bool {
+        let mut maps = self.start.disc.iter().flat_map(|disc| &disc.maps);
+        maps.any(|m| m.file().rsplit_once('.').map_or(m.file(), |(stem, _)| stem).eq_ignore_ascii_case(stem))
+    }
+
+    /// File > New: build a map called `title` from the starter
+    /// `template`.
+    pub(crate) fn start_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>) -> Result<(), String> {
+        let starter = Template::named(template).map_err(|e| e.to_string())?;
+        if let Some(why) = self.new_map_refusal_for(&starter, kind) {
+            return Err(why);
+        }
+        let name = starter_map::template::map_name(title).map_err(|e| e.to_string())?;
+        if made::is_there(&name) {
+            return Err(format!("You have a map called {name} already: give this one another name, or delete that one on Home"));
+        }
+        if self.disc_has(&name) {
+            return Err(format!("Your disc has a map called {name}: give yours another name"));
+        }
+        let title = title.trim();
+        let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "modes": modes, "replace": false } });
+        self.start_build(title, None, &ask, None)
+    }
+
+    /// File > New level from mesh, with the same defaults as the desktop.
+    pub(crate) fn start_mesh_map(&mut self, file: String, bytes: Vec<u8>) -> Result<(), String> {
+        let title = std::path::Path::new(&file).file_stem().and_then(|s| s.to_str()).ok_or("Give the mesh a file name")?.to_owned();
+        let name = starter_map::template::map_name(&title).map_err(|why| why.to_string())?;
+        if made::is_there(&name) || self.disc_has(&name) {
+            return Err(format!("There is a map called {name} already. Rename the mesh and pick it again"));
+        }
+        let template = Template::named("empty").map_err(|why| why.to_string())?;
+        if let Some(why) = self.new_map_refusal_for(&template, Kind::Multiplayer) {
+            return Err(why);
+        }
+        let ask = serde_json::json!({ "mesh": { "title": title, "file": file } });
+        self.start_build(&title, None, &ask, Some((file, bytes)))
+    }
+
+    /// Build the package `name` again out of what it keeps now, with the map as
+    /// it was saved.
+    pub(super) fn start_build_again(&mut self, name: &str, what: For) -> Result<(), StructureError> {
+        self.start_build_of(name, what, &serde_json::json!({ "again": { "name": name } }))
+    }
+
+    /// Build the package `name` again with exactly the structures of `to`
+    /// standing in it. `building` is one that has no pictures yet: what it is
+    /// kept under, and the levels its pictures are in.
+    pub(in crate::app) fn start_build_with(&mut self, name: &str, to: &Placements, building: Option<(String, Vec<String>)>) -> Result<(), StructureError> {
+        let building = building.map(|(key, levels)| serde_json::json!({ "key": key, "levels": levels }));
+        let ask = serde_json::json!({ "stand": { "name": name, "placed": to.to_toml(), "building": building } });
+        self.start_build_of(name, For::Buildings, &ask)
+    }
+
+    /// Has the page do `ask` to the package `name`.
+    fn start_build_of(&mut self, name: &str, what: For, ask: &serde_json::Value) -> Result<(), StructureError> {
+        if self.opened_package() == Some(name) && self.structures_unsaved() {
+            return Err(Refused(format!("{name} has edits that are not saved. Save it first: it opens again once {}", what.done())));
+        }
+        level_docs::flush(self);
+        self.start_build(name, Some(what), ask, None).map_err(Refused)?;
+        // Whatever it is built for, its brushes go in with the rest.
+        let doc = self.blockout.doc().filter(|_| self.blockout.map() == Some(name)).cloned();
+        self.blockout.live.send(doc);
+        self.keep_view(name);
+        Ok(())
+    }
+
+    /// Whether the open map has edits that building it again would lose.
+    pub(crate) fn structures_unsaved(&self) -> bool {
+        self.map_edited() || self.tags_unsaved()
+    }
+
+    /// Why nothing can be stood in the open map, if nothing can.
+    pub(crate) fn replace_structure_off(&self) -> Option<&'static str> {
+        if self.new_map_running().is_some() {
+            return Some("A map is being built");
+        }
+        if self.start.disc.is_none() {
+            return Some("Open your Halo 2 disc first");
+        }
+        if self.opened_package().is_none() {
+            return Some("Only a map you made takes a building: File > New makes one");
+        }
+        self.structures_unsaved().then_some("Save the map first")
+    }
+
+    /// `package` opens again after a build, looked at as now.
+    pub(super) fn keep_view(&mut self, package: &str) {
+        let seen = Seen { package: package.to_owned(), camera: *self.session.camera(), selected: self.session.selection() };
+        self.made_maps.seen = Some(seen);
+    }
+
+    /// The build came to nothing: the level is still open.
+    pub(super) fn drop_view(&mut self) {
+        self.made_maps.seen = None;
+    }
+
+    /// `package` is open: look at it as before the build.
+    fn see_again(&mut self, package: &str) {
+        let Some(seen) = self.made_maps.seen.take().filter(|s| s.package == package) else { return };
+        *self.session.camera_mut() = seen.camera;
+        let there = |(block, index): &(BlockKind, usize)| self.session.scenario().is_some_and(|s| *index < s.block(*block).len());
+        let selected: Vec<_> = seen.selected.into_iter().filter(there).collect();
+        self.session.select_many(selected);
+    }
+
+    /// The build of `r` is over, with a map or without.
+    fn build_over(&mut self, r: &Running, done: bool) {
+        self.blockout.live.land(done);
+        if !done {
+            self.drop_view();
+        }
+        if matches!(r.again, Some((_, For::Buildings))) {
+            self.building_built(done);
+        }
+    }
+
+    /// Has the page do `ask`: for a new map called `title`, or for the package
+    /// of that name `again`.
+    fn start_build(&mut self, title: &str, again: Option<For>, ask: &serde_json::Value, mesh: Option<(String, Vec<u8>)>) -> Result<(), String> {
+        if let Some(r) = &self.made_maps.running {
+            return Err(format!("{} is being built: it comes first", r.title));
+        }
+        if self.start.disc.is_none() {
+            return Err("Open your Halo 2 disc first: a map is built out of it".into());
+        }
+        let own = again.map(|_| made::own(title, true)).transpose()?;
+        let from_mesh = mesh.is_some();
+        self.start.ask(Ask::Build { ask: ask.to_string(), own, mesh });
+        (self.made_maps.error, self.made_maps.went) = (None, None);
+        self.made_maps.running = Some(Running {
+            title: title.to_owned(),
+            saves_to: None,
+            started: Instant::now(),
+            doing: "Opening the disc".into(),
+            at: (0, 0),
+            again: again.map(|what| (title.to_owned(), what)),
+            disc: self.start.discs,
+            mesh: from_mesh,
+        });
+        self.info(format!("building {title} out of your disc..."));
+        Ok(())
+    }
+
+    /// [`Self::start_new_map`], as the dialog asks for it.
+    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>, saves_to: Option<String>) {
+        if let Err(why) = self.start_new_map(title, kind, template, modes) {
+            self.error(format!("New level: {why}"));
+            self.made_maps.error = Some(why);
+        } else if let Some(build) = &mut self.made_maps.running {
+            build.saves_to = saves_to;
+        }
+    }
+
+    /// End the build that runs: nothing of it is kept.
+    pub(crate) fn stop_new_map(&mut self) {
+        if let Some(r) = self.made_maps.running.take() {
+            self.start.ask(Ask::StopBuild);
+            self.build_over(&r, false);
+            self.info(format!("Stopped building {}. Nothing of it is kept", r.title));
+        }
+    }
+
+    /// The step the build is at.
+    pub(crate) fn map_building(&mut self, doing: String, done: usize, of: usize) {
+        if let Some(r) = &mut self.made_maps.running {
+            (r.doing, r.at) = (doing, (done, of));
+        }
+    }
+
+    /// The map that was built, or why there is none.
+    pub(crate) fn map_built(&mut self, got: Result<Built, String>) {
+        let Some(r) = self.made_maps.running.take() else { return };
+        let kept = got.and_then(|built| match made::put(&built) {
+            Ok(()) => Ok(built),
+            Err(e) => Err(format!("its files were not kept: {e}")),
+        });
+        self.made_maps.went = Some(kept.is_ok());
+        self.build_over(&r, kept.is_ok());
+        let built = match kept {
+            Ok(built) => built,
+            Err(why) => {
+                self.error(format!("{} was not built: {why}", r.title));
+                self.made_maps.error = Some(why);
+                return;
+            }
+        };
+        self.made_maps.look();
+        level_docs::read_again(self);
+        if let Some(id) = r.saves_to {
+            self.choose_edit_target(super::working_package::EditChoice::Existing(id));
+        }
+        for note in &built.notes {
+            self.info(format!("{}: {note}", built.name));
+        }
+        self.info(format!("Built {} out of your disc in {:.0} s. This browser keeps it", r.title, r.started.elapsed().as_secs_f32()));
+        if let Some(why) = &built.unkept {
+            self.notice(format!("{} is here until you close the page: this browser did not keep it ({why}). File > Save patched copy downloads it", r.title));
+        }
+        // One that was left since stays closed.
+        if r.again.is_some() && self.opened_package() != Some(&built.name) {
+            return;
+        }
+        let (tool, says) = match r.again {
+            None if r.mesh => (WorldTool::Select, format!("{} is built from the mesh", r.title)),
+            None => (WorldTool::Ground, format!("{} is built: shape its ground with the Ground tool, then build it in", r.title)),
+            Some((_, what)) => (self.world_tool(), format!("{} is built {}", built.name, what.with())),
+        };
+        let skybox = self.level_tab() == Some(LevelTab::Sky);
+        self.start.ask(Ask::Map(made::path_of(&built.name)));
+        self.made_maps.lands = Some(Lands { name: built.name, tool, skybox, says });
+    }
+
+    /// Once a frame: a map that was built and is open is given its tool, and a
+    /// build whose disc was closed is over.
+    pub(crate) fn poll_new_map(&mut self) {
+        if let Some(r) = self.made_maps.running.take_if(|r| r.disc != self.start.discs) {
+            let why = "another disc was opened".to_owned();
+            self.made_maps.went = Some(false);
+            self.build_over(&r, false);
+            self.error(format!("{} was not built: {why}", r.title));
+            self.made_maps.error = Some(why);
+        }
+        let opened = self.start.made.as_deref().filter(|_| self.session.is_open());
+        if let Some(lands) = self.made_maps.lands.take_if(|lands| Some(lands.name.as_str()) == opened) {
+            self.land_new_map(&lands);
+        }
+    }
+
+    /// The tool stays in hand, or a new map's first step has it.
+    fn land_new_map(&mut self, lands: &Lands) {
+        self.see_again(&lands.name);
+        if lands.skybox {
+            return match self.open_skybox(None) {
+                Ok(()) => self.info(lands.says.clone()),
+                Err(why) => self.error(why),
+            };
+        }
+        self.desk_mut().terrain_tick();
+        let has_ground = self.terrain.sheet().is_some() || self.terrain.opening().is_some();
+        let grounded = matches!(lands.tool, WorldTool::Ground | WorldTool::Paint);
+        let taken = (has_ground || !grounded) && self.take_world_tool(lands.tool).is_ok();
+        self.info(if taken { lands.says.clone() } else { format!("{} is built", lands.name) });
+    }
+
+    /// Build the open map again with its ground as it is now, and its scenario
+    /// as saved (the native build's, `app/structure.rs`).
+    pub fn terrain_build(&mut self) -> Result<(), StructureError> {
+        let name = self.opened_package().map(str::to_owned);
+        let name = name.ok_or_else(|| NoDocument("only a map you made can have its ground built in".into()))?;
+        self.desk_mut().terrain_ready().map_err(Refused)?;
+        self.start_build_again(&name, For::Ground)
+    }
+
+    /// Build the open map again under the sky it has now, with that sky's
+    /// clouds with depth.
+    pub fn level_sky_build(&mut self) -> Result<(), StructureError> {
+        let name = self.opened_package().map(str::to_owned);
+        let name = name.ok_or_else(|| NoDocument("only a map you made is built under its own sky".into()))?;
+        self.start_build_again(&name, For::Sky)
+    }
+
+    /// The structures of the open map the game cannot walk: none, as only an
+    /// older build of a map has them.
+    pub fn deep_level(&self) -> [&'static str; 0] {
+        []
+    }
+
+    /// Deletes a map made here. What packages change of it stays in them.
+    pub(crate) fn delete_made_map(&mut self, name: &str) -> Result<(), StructureError> {
+        if self.opened_package() == Some(name) {
+            return Err(Refused(format!("{name} is open: close it first")));
+        }
+        if self.made_maps.running.as_ref().is_some_and(|r| r.again.as_ref().is_some_and(|(of, _)| of == name)) {
+            return Err(Refused(format!("{name} is being built: stop that first")));
+        }
+        made::delete(name).map_err(|e| Failed(format!("{name} was not deleted: {e}")))?;
+        self.start.ask(Ask::ForgetMade(name.to_owned()));
+        self.made_maps.look();
+        self.info(format!("Deleted {name}"));
+        Ok(())
+    }
+}
+
+impl Running {
+    pub(crate) fn stop_action(&self) -> Option<fn(&mut App)> { Some(App::stop_new_map) }
+}
+
+impl App {
+    pub(crate) const TAG_FORM: bool = false;
+    pub(crate) const REPLACE_LEVEL: bool = false;
+
+    pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
+        self.campaign_level_picture("halo2", base)
+    }
+
+    pub(crate) fn replace_refusal(&self, _name:&str) -> Option<String> {
+        Some("Delete the existing level on Home or use another name".into())
+    }
+
+    pub(crate) fn new_voices(&self) -> Vec<(String,String)> { Vec::new() }
+
+    pub(crate) fn new_voice_edit(&mut self, _voice:&str) {
+        self.error("Voice recording needs the desktop editor".to_owned());
+    }
+
+    pub(crate) fn new_shots(&mut self) {
+        self.dispatch(crate::app::Action::Go(crate::app::shell::Dest::Key("cinematics".into())));
+    }
+
+    pub(crate) fn new_tag_from_form(&mut self, _form:NewMapForm) {
+        self.ask_camera_track();
+    }
+
+    pub(crate) fn forget_new_drafts(&mut self) {}
+}

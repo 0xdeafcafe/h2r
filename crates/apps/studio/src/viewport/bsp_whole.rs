@@ -453,6 +453,13 @@ impl WholeInput {
             bsp_build::draw_plane(&list, &desk.bsp.build, trying, &px);
         }
 
+        if drag.is_none() && self.gesture.is_none()
+            && let Some(cut) = desk.surgery.last(&desk.modeling.session)
+            && let Some(at) = px(cut.at)
+        {
+            crate::ui::kit::overlay::offset_label(ui, at, origin, size, &cut.offset());
+        }
+
         // The gesture.
         let at = |uv: [f32; 2]| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]];
         match &self.gesture {
@@ -533,7 +540,7 @@ impl WholeInput {
             let a = [origin[0] + 8.0, y];
             list.add_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
             list.add_text(a, colour, &text);
-            crate::ui::controls::record_overlay(&text, a, [w, h]);
+            crate::ui::kit::overlay::record_overlay(&text, a, [w, h]);
             y += h + 10.0;
         }
     }

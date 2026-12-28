@@ -37,8 +37,6 @@ const LIST: &str = "list";
 const TIMELINE: &str = "timeline";
 const PROPERTIES: &str = "properties";
 const FIND: &str = "Find a capture";
-/// How tall the timeline starts.
-const LINE_H: f32 = 132.0;
 
 /// Which of its pages is in front, by the address.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -111,7 +109,7 @@ impl Captures {
         }
         let at = At::of(cx.app);
         if at != self.at {
-            (self.gallery.go, self.side.go) = (true, true);
+            self.gallery.go = true;
             self.at = at;
             self.open = None;
         }
@@ -145,6 +143,10 @@ impl Captures {
     fn keys(&mut self, cx: &mut Cx<'_, '_>, line: bool) {
         let ui = cx.ui;
         if !cx.focused || !free(ui) || ui.is_any_item_active() || ui.io().key_alt() {
+            return;
+        }
+        if self.at != At::Library && !ui.io().key_ctrl() && !ui.io().key_super() && pressed(ui, K::B) {
+            cx.actions.push(crate::app::Action::OpenFilms);
             return;
         }
         let ask = match &self.open {
@@ -206,7 +208,7 @@ impl Screen for Captures {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let films = &app.films;
         let properties = Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0);
-        let list = Pane::new(LIST, "Captures", Icon::Film, Place::Left).size(size::LEFT.0);
+        let list = Pane::new(LIST, "Captures", Icon::Film, Place::Left);
         match At::of(app) {
             At::Library => {
                 let mut panes = vec![Pane::new(SHOW, "Show", Icon::Filter, Place::Left).size(size::LEFT.0)];
@@ -216,7 +218,7 @@ impl Screen for Captures {
                 }
                 panes
             }
-            At::Film(_) => vec![list, Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(LINE_H), properties],
+            At::Film(_) => vec![list, Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(size::SCREEN_STRIP[0]), properties],
             At::Shot(_) => vec![list, properties],
         }
     }
@@ -236,13 +238,14 @@ impl Screen for Captures {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
-        self.keys(cx, id == TIMELINE);
+        // The list owns Return, Delete and navigation while a row has focus.
+        // Leave the transport alone when choosing a different recording.
+        if !matches!(id, LIST | PROPERTIES) || pressed(cx.ui, K::B) {
+            self.keys(cx, id == TIMELINE);
+        }
         let ask = match (id, &self.open) {
             (SHOW, _) => self.gallery.narrow(cx),
-            (LIST, open) => {
-                let keys: Vec<Key> = self.gallery.keys().cloned().collect();
-                self.side.list(cx, &keys, open.as_ref())
-            }
+            (LIST, open) => self.gallery.list(cx, open.as_ref()),
             (TIMELINE, Some(Thing::Film(f))) => self.film.timeline(cx, f),
             (PROPERTIES, open) => self.side.draw(cx, open.as_ref()),
             _ => None,

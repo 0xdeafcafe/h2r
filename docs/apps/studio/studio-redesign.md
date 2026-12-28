@@ -109,12 +109,12 @@ footer drawer or a second library.
 | What the map places | Scenario > **Outliner**: the placements by kind, Properties for the selection, the placement tool | the Scenario tab; picking in the viewport |
 | The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter, and the picked tag's fields under the list, beside the World. The scenario tag is one row of it | Cmd+L |
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
-| The day and the sky | The World's **Sky** ([light-lens.md](light-lens.md)): the day, the sun, the clouds, the night and the air. The hour and cycle are the viewport's time bar's too | **View > Sky and air** (Shift+Cmd+L) |
+| The day and the sky | The World's **Sky** ([light-lens.md](light-lens.md)): the day, the sun, the clouds, the night and the air. **The day** holds the timeline | **View > Sky and air** (Shift+Cmd+L) |
 | Every light of the level | The World's **Light** ([lighting-editor.md](lighting-editor.md)): placed lights, light tags, emitters, the sun and sky; the selected light's look, its placements and solo or mute | the tool rail |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
-| Work waiting or running | the panes at the foot: **Output**, **Changes**, **Problems**, **Console** | the window's foot |
+| Work waiting or running | the panes at the foot: **Output**, **Problems**, **Console** | the window's foot |
 
 **One editor per tag.** A tag opens the same editor from either home, in
 a document tab. No editor lives only under the scenario: the Scenario home's
@@ -206,7 +206,7 @@ and letting go writes the bring into the package edits go to
 ### Edits reach the game as they are made
 
 Every edit that can reach a paired game goes while the control moves,
-not at a save: a field drag, an environment dial, the time bar, a
+not at a save: a field drag, an environment dial, the day timeline, a
 placement drag and a material value ([realtime-edits.md](realtime-edits.md),
 [live-editors.md](live-editors.md)). A field write to an attached game
 in Edit goes at once (`play::tag_sync`); a placement drag is paced at
@@ -278,8 +278,8 @@ have no right column and no Game):
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the package picker) and **Manage packages...**, which
   is off until that document exists. Go lists Home with its shortcut.
-  View lists **Review** (the drawer's Review tab), **Chat** (the
-  Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
+  View lists **Review** (proposals in History), the
+  [assistant](assistant.md), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
 - **The rows over the page** (`ui/shell/`) are the title with the find box,
@@ -359,13 +359,10 @@ have no right column and no Game):
   check and build error (`problems.list`); a double-click on a row opens
   its tag and field, its package or its tool. **Timeline** shows when the front document has time (an
   animation, a sound, a recording, a playtest run) and hides otherwise.
-  The **Console**, **Log**, **Problems** and **Review** are tabs of the
-  drawer under every layout. **Review** (`ui/review.rs`), the work agents
-  left for the owner's verdict (`review.*`,
-  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), is a tab
-  of the drawer under the page, opened by its tab, View, `shell.panel`
-  or an item opened for review. The Chat is a tab
-  of the Console ([studio-chat.md](studio-chat.md)). The result of the last
+  **Console**, **Problems** and **Output** dock under every layout. Review
+  proposals live in [History](design/history.md), opened through **View >
+  Review**, `shell.panel` or an item opened for review. The
+  [assistant](assistant.md) is a pane beside every page. The result of the last
   playtest run is a page ([playtest.md](playtest.md#the-layers-and-the-page)).
   **Cinematics**
   ([cinematics.md](cinematics.md)) and **Pending** are
@@ -484,7 +481,7 @@ A disc asset opens editable. Without an edit target, field writes stay
 in the document and support undo. **Package field...** in the tag header
 saves one changed field into a local package. Each patch has its own
 map selection. Structural changes, such as growing a block, require an
-edit target. **Export map...** writes a whole map for use outside the game,
+edit target. **Export map for this game...** writes a whole map for use outside the game,
 a copy: Save keeps its destination (`Action::ExportMap`).
 
 Tag edits stay in the map's draft until Save ([editor-tags.md](editor-tags.md),
@@ -607,7 +604,7 @@ the end of the frame.
 | A command that stops the window (open a source, open a Halo 1 source, check for problems) is held one frame behind a notice naming its step, then runs; picking a map is held the same frame, then reads on a worker while the notice shows its stage, a bar and **Cancel** ([loading.md](loading.md)) | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
 | A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
 | Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |
-| In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs`, `ui/new_map_dialog.rs`, `ui/new_tag.rs` |
+| The dialog foot groups actions at the right with the main action first and **Cancel** last | `ui/kit/dialog.rs` |
 | Labels are in sentence case and name things as the user sees them: no method names | `ui/`, `fields/` |
 
 The held commands run on the UI thread: the notice is on screen while
@@ -642,7 +639,7 @@ Every row above is a method. The shell's own, in
 | `forge.variant.*`, `forge.items` | Forge map variants and the Forge palette |
 | `problems.list {source?}` | the Problems panel |
 | `shell.state` | each panel's state, as above in "States" |
-| `review.*` | the Review panel |
+| `review.*` | History |
 | `package.*` | below, "Studio's side" |
 
 `doc.open` loses its per-tool forms and takes an asset. `tag.*`,
@@ -662,7 +659,7 @@ document id.
   per-tool list panels go with the slices that give their documents a
   place in the browser.
 - **Save as package...**, the package form of `doc.save`, **Save as...**
-  for a `.map`, `active.toml`: the edit target and **Export map...**.
+  for a `.map`, `active.toml`: the edit target and **Export map for this game...**.
 - The floating Sound, Voices, Image and Map Pack windows: panes of the
   sound, bitmap and package documents.
 - `.h2tag` bundles as a way to move content between maps
@@ -826,7 +823,7 @@ packages, in order, to a map's `map::build::TagSet` for one `Target` (the
 map's name and class). An item runs when its `maps` takes the target;
 its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
-`screen-edits`, `skin`, `settings`, `rules`, `variant`,
+`screen-edits`, `skin`, `links`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
 `map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`, `cinematic`, `level`; the other kinds stop the build with "no
 builder"). The `map` and
@@ -1258,6 +1255,7 @@ the author's key (the `MapPublished` flow of `live_proto::maps`).
 - **Routes** ([live-api.md](../../live/live-server/api/live-api.md), "Packages"):
   `PUT /v1/packages` takes the signed document, `GET /v1/packages`
   lists, `GET /v1/packages/{id}` gives the signed manifest and lock,
+  `PUT /v1/packages/{id}/words` changes the name, description and picture,
   blobs come from `/v1/content/{hash}`. A mod pack is a package whose
   items are `map-patch`; the mod pack routes go once `h2 live mods
   import` writes packages (PK14). Both homes run the same routes, and the
@@ -1740,11 +1738,15 @@ One clipboard, `interact::Clip`:
 
 | Clip | Copied from | Pastes onto | On the system clipboard |
 |---|---|---|---|
-| Placements | The level's selection (Cmd+C, Cmd+X) | The level: the copies keep their layout, their middle at the cursor (where it last met the level, else the camera's focus), and become the selection | Studio's JSON envelope |
-| Element | A list's shown element (Cmd+X, Cmd+D on a list field) | A list of the same layout: before an element, or at the end | the envelope |
-| Block | A list field (Cmd+C): every element | A list of the same layout | the envelope |
+| Placements | The level's selection (Cmd+C, Cmd+X) | A compatible level. The copies keep their layout, centred at the cursor or the camera target, and become the selection | Tab-separated level, placement, tag and coordinates |
+| Element | One picked list entry | A list of the same layout, after the current entry or at the end | Studio's JSON envelope |
+| Block | The list header or several picked entries | A list of the same layout | Studio's JSON envelope |
 | Field | A field's value, in `tag.set`'s form | A field | The value as text |
-| Fields | Rows picked in a field panel (Cmd+C, or the row menu's **Copy N fields**) | An element of any tag, after a review (below) | the envelope: each field's relative path, label, kind and value |
+| Fields | Rows picked in a field panel (Cmd+C, or the row menu's **Copy N fields**) | An element of any tag, after a review (below) | Tab-separated label, relative path and value |
+| Bone pose | The selected bone in Pose | The selected bone, relative to its own rest | Studio's JSON envelope |
+| Sound clips | Selected clips or a stretch on the Sound timeline | A sound's playhead or selected stretch | A text description. Audio stays in the Studio session |
+| Model cells | Selected cells in Looks or Damage | The same kind of table, on compatible cells | Studio's JSON envelope |
+| Package HUD pieces | Selected pieces of a package HUD | A package HUD, beside the selection or at the end | Studio's JSON envelope |
 | Tag path | The Browser's selected tag (Cmd+C) | A reference field (sets it); the level (places it) | `tag:<group>:<path>` |
 | Text | Another program | A field: a number, a list or a string as the field reads it | The text |
 
@@ -1756,15 +1758,18 @@ structure) or its value is refused; a tag that may not be written refuses
 the whole paste. The window shows the review (`fields/paste.rs`) first;
 **Paste** applies every change as one undo step through the tag edit path.
 
-Text another program copies becomes the clip at the next paste: an
+The editor keeps the typed clip while the system text matches the export
+from `app/interact/clipboard_text.rs`. The API uses the JSON envelope
+for structured clips. Text another program copies becomes the clip at the next paste: an
 envelope as what it holds, a tag's asset id as that tag's path, anything
 else as text.
 
 | Rule | Why |
 |---|---|
 | A pasted element's nested lists and data are left empty | An element does not share its children with the one it was copied from |
-| Placements of a block with a palette paste into the map they came from only | A palette index names another object elsewhere |
-| Cut is copy and remove, one step, for placements and list elements only | A field's value, a tag's path and text have nothing to remove |
+| Resolve a placement against the destination block's palette by group and full tag path. Refuse missing or ambiguous tags and unsupported level links before adding any rows | A palette index is local to a level. Each pasted object gets a fresh ID (`app/interact/placement_clip.rs`) |
+| Cut copies and removes placements, list entries, sound clips, or package HUD pieces in one step | In Pose it resets the bone's rotation and translation to rest. Model table cells have fixed positions, so Cut explains why their values can only be copied or cleared |
+| Paste checks the destination before applying its edit | A refusal names the held kind and what the destination accepts |
 | Duplicate leaves the clipboard alone | It copies in place |
 
 ### Shortcuts
@@ -1809,13 +1814,16 @@ waits for the return to World.
 | Keys | Where | Does |
 |---|---|---|
 | Cmd+Z, Shift+Cmd+Z (Cmd+Y) | Everywhere | Undo and redo in the front document |
-| Cmd+C, Cmd+X, Cmd+V, Cmd+D | A level; a field panel; the Browser (copy) | The clipboard, above |
+| Cmd+C, Cmd+X, Cmd+V | A level, a field panel, the Browser, Pose, Sound, the Model tables and HUDs | The same clipboard as Edit > Cut, Copy and Paste, with the focused panel's selection or cursor |
+| Cmd+D | A level or a field panel | Duplicate in place |
 | Cmd+F | Everywhere | The keyboard goes to a search box on screen (`ui::interact::find_target`): the focused panel's (the Scene list's, the field panel's, the Scripts list's), else the page's own (Game content's search, UI Screens' filter), else the surface's |
 | Delete, Backspace | A level | Delete the selection |
 | Esc | A level | Step out: the armed tool, then edit mode, then the selection, then the picked area |
 | Esc | A field panel in the Tags tool | Back from the tag followed |
 | F, Enter (Scene list) | A level | Frame the selection |
-| Up, Down | The Scene list | The placement above, below |
+| Up, Down, Page Up, Page Down | The Scene list | Step through visible placements by row or page |
+| Home, End | The Scene list | First or last visible placement |
+| Cmd+A | The Level pane | Select visible placements in the open groups |
 | The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
 | Shift+A, a middle click | The viewport | The add menu, the pie menu at the cursor |
 | Shift+D | The viewport | Duplicate and grab ([Blender keys](editor-scenario.md#blender-keys)) |
@@ -1826,10 +1834,27 @@ waits for the return to World.
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 
-The sheet (Cmd+/, **Help > Keyboard shortcuts**) is a page of the strip
-(`shortcuts`, [frame.md](frame.md#tool-pages)) drawn from the table, a
-section per context; its table scrolls under the fixed note. The menus take their key text from the table
-(`shortcuts::text`), and `shortcut.list` returns the rows.
+**Help > Keyboard shortcuts** (Cmd+/) opens `shortcuts` on the strip.
+The keyboard shows commands for the tool that had focus. Pick a place to
+see its commands followed by the keys it inherits. Hold a modifier or
+click it on the keyboard. Click a lit key to find its row. Search matches
+the command, key or place. A place can also be chosen from the toolbar.
+Copy list in the toolbar’s Shortcut actions menu copies the filtered rows.
+
+Click a command or press Return on its row, then type a key or click one
+on the keyboard. A free key takes effect straight away. Escape cancels.
+A clash keeps both bindings intact until **Take it from Play** (or the
+named command) clears the previous binding and assigns the key in one
+step. A control that reads its own keys says so and keeps them. Play
+and the other F5 and F6 controls can give up a key and reclaim it with
+Reset. Right-click a row to change or reset it. Reset all and the Shortcut actions menu’s Undo and Redo also cover
+takeovers. The Default column shows each binding’s original key.
+
+The editor stores differences in `ick-shortcuts.json` in the person's
+configuration directory, or `h2r.studio.shortcuts` in browser storage.
+A key belongs to a place and original key, independent of row order.
+Saving must succeed before the new keys take effect. The shell, tool
+hints, Guide and `shortcut.list` use the active bindings.
 
 ### Interaction over the API
 
@@ -1844,6 +1869,7 @@ section per context; its table scrolls under the fixed note. The menus take thei
 | `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal. A shader on `{surface}` answers "<old> → <new>, N faces", "… N faces of this flat area" with `narrow`, or "… the N selected faces" when the hit face is selected |
 | `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason. A shader on `{surface}` is one undo step of the whole BSP, opened for the default structure first when none is open |
 | `shortcut.list {context?}` | the table's rows, the contexts and `clashes` (empty) |
+| `shortcut.show {context, default, try?}` | Open the row identified by its original key. With `try`, preview a conflict without changing any binding. Returns `command` and `clashes`. For example, `{"context":"scene","default":"G","try":"F5"}` shows Move and Play with standard keys. |
 
 A payload is `{tag}`, `{files}`, `{element: {tag, path}}` or
 `{placements: [{block, index}]}`. A target is `{field: {tag, path}}`,
@@ -1903,7 +1929,7 @@ Rows are in build order.
 | PK4 | **Pogo as a package** (built): `content/pogo/`, the `model` and `sound` builders, the weapon as a `tag` item; `PogoRewrite` deleted | M | PK3 | on `content_kit::fixture`'s map the package builds the tags `content_kit::inject::add_pogo` built, compared group by group |
 | PK5 | **Screens as a package** (built): the always-on `content/ui/` package serves `screens` and `screen-edits` through `PackageRewrite`; `ui.save` writes our screen YAML into the checkout’s UI package | M | PK3 | `workspace::screen_tests` compare the package with applying the retail edits and calling `ui_kit::inject::tag::add_screens` on each invented UI map; the Studio save test checks that only the package screen source changes |
 | PK6 (built: `app/package_doc.rs`, `api/packages.rs`) | **The package document and `package.*`**: list, read, new, set, items, target, enable, order, check, build, play, over the always-on rule `content::package::Set` keeps | M | PK2, SH1 | every method's example runs; a `set.toml` or a call that turns `core` off is refused by name; a reorder that breaks `requires` is refused; `package.check` names a cache map, a bundle and a dataset folder put in an invented package |
-| PK7 (built: `app/edit_target.rs`, `app/edit_lines.rs`; the game's and Live's readers of `active.toml` stand) | **Edits go to the edit target**: the journal as edit lines, Unsorted (`scratch`) with no target, **Export map...**; the package form and `active.toml` deleted | M | PK6 | a field set in the window and by `tag.set` write the same line; undo across a save removes it; with no target a field write stays in the document |
+| PK7 (built: `app/edit_target.rs`, `app/edit_lines.rs`; the game's and Live's readers of `active.toml` stand) | **Edits go to the edit target**: the journal as edit lines, Unsorted (`scratch`) with no target, **Export map for this game...**; the package form and `active.toml` deleted | M | PK6 | a field set in the window and by `tag.set` write the same line; undo across a save removes it; with no target a field write stays in the document |
 | SH3 | **Problems** (built: `app/problems.rs`, `ui/problems.rs`, `problems.list`): one panel and `problems.list` over `check.run`, `ui.check`, `hud.check`, `package.check` and build errors, each row opening its asset | S | SH1 | findings from two invented sources list together; opening a row focuses the document and the field |
 | SH4 | **In game** (built: `app/preview_switch.rs`, `ui/preview_switch.rs`, `api/preview.rs`; the Game panel shows the preview state and warnings): **Preview in game** by kind over `game.preview` | S | SH1 | on the fake game each kind sends the calls its `what` lists; a paused game refuses with the built message |
 | GT0 to GT7, GE0 to GE5, GM1 to GM4 | **Game types without carriers**, no retail engine object, and maps for scripted games ([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md)) | S to L | GT6 needs PK11; GM2 needs PK9 | as there |

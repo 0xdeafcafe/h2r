@@ -165,7 +165,7 @@ impl Stands {
     fn on_a_plinth(
         self,
         mass: &Mass,
-        make: impl Fn(f32) -> Option<Plinth>,
+        mut make: impl FnMut(f32) -> Option<Plinth>,
     ) -> Option<(Stands, Plinth)> {
         let hanging = |to: f32| gaping(&mass.foot, to + ON_GROUND);
         if self.hangs || hanging(self.ground) <= 0.0 {
@@ -190,6 +190,10 @@ fn gaping(edges: &[[Vec3; 2]], from: f32) -> f32 {
     long.fold(0.0, |sum, long| sum + long)
 }
 
+/// The walls looked for below a structure, by how high they stand. They do
+/// not depend on whether its joints are closed off.
+type Plinths = Vec<(f32, Option<Plinth>)>;
+
 impl Source {
     /// The structure of a proposal whose cut was made and closed
     /// (`Proposal::settle`). `None` when nothing of it is left.
@@ -199,7 +203,21 @@ impl Source {
         words: &Words,
         palette: &mut Palette,
     ) -> Option<Source> {
-        Source::with(level, proposal, words, palette, None)
+        Source::with(level, proposal, words, palette, None, &mut Vec::new())
+    }
+
+    /// The structure and, where it has one, the same closed off
+    /// ([`Source::shut`]).
+    pub fn both(
+        level: &Level,
+        proposal: &Proposal,
+        words: &Words,
+        palette: &mut Palette,
+    ) -> [Option<Source>; 2] {
+        let mut plinths = Plinths::new();
+        let open = Source::with(level, proposal, words, palette, None, &mut plinths);
+        let shut = Source::shut_on(level, proposal, words, palette, &mut plinths);
+        [open, shut]
     }
 
     /// The same with every doorway and walkway that led on into something
@@ -211,6 +229,16 @@ impl Source {
         proposal: &Proposal,
         words: &Words,
         palette: &mut Palette,
+    ) -> Option<Source> {
+        Source::shut_on(level, proposal, words, palette, &mut Vec::new())
+    }
+
+    fn shut_on(
+        level: &Level,
+        proposal: &Proposal,
+        words: &Words,
+        palette: &mut Palette,
+        plinths: &mut Plinths,
     ) -> Option<Source> {
         let settled = &proposal.settled;
         let is_narrow = |j: &Joint| matches!(j.kind, JointKind::Doorway | JointKind::Bridge);
@@ -224,7 +252,7 @@ impl Source {
         let lids: Option<Vec<Lid>> = (settled.joints.iter())
             .map(|j| shut(level, &proposal.taken, settled, &words_of, j))
             .collect();
-        let mut out = Source::with(level, proposal, words, palette, Some(&lids?[..]))?;
+        let mut out = Source::with(level, proposal, words, palette, Some(&lids?[..]), plinths)?;
         if out.mass.gaping()[0] > 0.0 {
             return None;
         }
@@ -251,6 +279,7 @@ impl Source {
         words: &Words,
         palette: &mut Palette,
         lids: Option<&[Lid]>,
+        plinths: &mut Plinths,
     ) -> Option<Source> {
         let materials: &[Material] = &level.structure.materials;
         let words = &words.of(proposal.recipe.kind);
@@ -339,10 +368,17 @@ impl Source {
         let mut high = 0.0;
         // Ground that came along is taken off it again above, and left no
         // edge that says where.
-        let on = stands.on_a_plinth(&mass, |to| {
-            plinth(level, &proposal.taken, settled, words, to)
+        let on = (!proposal.recipe.keep_ground).then(|| {
+            stands.on_a_plinth(&mass, |to| {
+                if let Some((_, had)) = plinths.iter().find(|(at, _)| *at == to) {
+                    return had.clone();
+                }
+                let made = plinth(level, &proposal.taken, settled, words, to);
+                plinths.push((to, made.clone()));
+                made
+            })
         });
-        if let Some((at, made)) = on.filter(|_| !proposal.recipe.keep_ground) {
+        if let Some((at, made)) = on.flatten() {
             stands = at;
             high = made.high - INTO;
             let walls = made.faces.iter().filter_map(|f| skin(f.face));
@@ -586,6 +622,9 @@ cut = [{ prism = [[5, 5], [40, 5], [40, 30], [5, 30]], from = 0, to = 9 }]
         let open = Source::new(&level, &proposal, &words, &mut palette).unwrap();
         assert!(open.joints.len() == 1 && open.mass.gaping()[0] > 0.0);
         let shut = Source::shut(&level, &proposal, &words, &mut palette).unwrap();
+        // What closes off a joint adds no material the level had not.
+        let both = Source::both(&level, &proposal, &words, &mut Palette::default());
+        assert_eq!(both, [Some(open.clone()), Some(shut.clone())]);
         assert!(shut.joints.is_empty());
         assert_eq!(shut.mass.gaping(), [0.0; 2]);
         assert!(shut.mass.skins.len() > open.mass.skins.len());
@@ -598,6 +637,8 @@ cut = [{ prism = [[5, 5], [40, 5], [40, 30], [5, 30]], from = 0, to = 9 }]
         // One with nothing open has no other.
         proposal.settled.joints.clear();
         assert_eq!(Source::shut(&level, &proposal, &words, &mut palette), None);
+        let [alone, none] = Source::both(&level, &proposal, &words, &mut palette);
+        assert!(alone.is_some() && none.is_none());
     }
 
     #[test]

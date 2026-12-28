@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::*;
+use super::super::fx::Bytes;
 
 fn piece(name: &str) -> usize {
     piece_index(name).expect("piece")

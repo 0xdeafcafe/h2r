@@ -116,7 +116,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Model => "Models",
         ItemKind::Animation => "Animations",
         ItemKind::Sound => "Sounds",
-        ItemKind::Screens | ItemKind::ScreenEdits | ItemKind::Skin => "Screens",
+        ItemKind::Screens | ItemKind::ScreenEdits | ItemKind::Skin | ItemKind::Links => "Screens",
         ItemKind::Hud => "HUDs",
         ItemKind::Strings => "Strings",
         ItemKind::Rules | ItemKind::Variant => "Game types",
@@ -227,11 +227,6 @@ pub(super) struct Overlay {
     pub(super) edited: BTreeMap<TagKey, Vec<(String, Maps)>>,
     /// Edit files that did not read.
     pub(super) problems: Vec<String>,
-}
-
-pub(super) fn group_ref(text: &str) -> Option<TagKey> {
-    let (g, path) = text.split_once(':')?;
-    Some(TagKey::new(parse_fourcc(g)?, path.replace('/', "\\")))
 }
 
 pub(super) fn overlay(set: &GameSet) -> Overlay {
@@ -1023,7 +1018,7 @@ impl App {
             if source.ends_with(".mix.yaml") {
                 return self.run_mix(super::mixes::MixAction::Open(file));
             }
-            if item.kind == ItemKind::Sound && super::mixes::is_made(&file) {
+            if item.kind == ItemKind::Sound && (map.is_none() || super::mixes::is_made(&file)) {
                 return self.run_mix(super::mixes::MixAction::Item { package: package.to_owned(), source: source.to_owned() });
             }
         }
@@ -1163,6 +1158,7 @@ pub use super::flat_picture::shrink;
 pub use thumbs::{THUMB_EDGE, has_thumb};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, new_tag_offers, new_tag_path};
+pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, example_tag_path, new_tag_offers, new_tag_path};
+pub(super) use super::source_asset::group_ref;
 pub(crate) use super::source_asset::{SourceAsset, SourceView, source_asset};
 pub use super::source_asset::tag_id;

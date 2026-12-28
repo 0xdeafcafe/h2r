@@ -84,7 +84,7 @@ fn refused(why: impl Into<String>) -> agent_proto::RpcError {
 }
 
 fn get(app: &mut App) -> Reply {
-    let Facts { name, description, own, disc, size, package, at_once, older, fixed } = app.picture_facts().map_err(refused)?;
+    let Facts { name, description, own, disc, size, package, at_once, older, fixed, was: _ } = app.picture_facts().map_err(refused)?;
     let Crop { at, tall } = app.map_picture.crop;
     Ok(json!({
         "name": name, "description": description, "own": own, "disc": disc, "size": size,

@@ -30,11 +30,11 @@ use crate::app::App;
 use crate::app::play_package::{With, build_over_copy, ids_of};
 
 /// What a person does about a package that cannot be built in.
-const WITHOUT: &str = "Play's menu starts the level without the package";
+pub(super) const WITHOUT: &str = "Play's menu starts the level without the package";
 
 /// Everything a copy with the package in it was made of.
 #[derive(PartialEq)]
-struct Of {
+pub(crate) struct Of {
     with: String,
     on: Vec<PackageId>,
     /// The world, its placements, tags, geometry and pixels, and new lights.
@@ -48,9 +48,19 @@ struct Of {
 }
 
 impl Of {
+    /// The open level with the package in front of it, for a file that is
+    /// made of the two ([`App::read_play_package`] comes first).
+    pub(crate) fn level(app: &App) -> Self {
+        Self::of(app, app.level_package().map_or("", |w| w.key.as_str()), None)
+    }
+
     fn now(app: &App, with: &With, variant: Option<&str>) -> Self {
+        Self::of(app, &with.key, variant)
+    }
+
+    fn of(app: &App, with: &str, variant: Option<&str>) -> Self {
         Self {
-            with: with.key.clone(),
+            with: with.to_owned(),
             on: ids_of(&app.package_set()),
             document: [
                 app.session.world_rev(),
@@ -252,7 +262,7 @@ impl Play {
         let dir = tempfile::Builder::new().prefix("with-").tempdir_in(&root).map_err(at)?;
         // The copy is no game's yet: Pending goes by the one the game has.
         let had = app.fog.in_play.clone();
-        let made = Self::make_copy(app, &disc, dir.path(), variant.as_deref(), setup.sandbox, ready.take());
+        let made = Self::make_copy(app, &disc, dir.path(), variant.as_deref(), &setup.sandbox, ready.take());
         app.fog.in_play = had;
         let (level, from_store) = made?;
         if from_store {
@@ -477,7 +487,7 @@ impl Play {
         };
         // What was saved in this very frame counts.
         app.read_play_package();
-        if !app.pairing.held || !self.package_due(app) {
+        if !app.pairing.held || self.sandbox_changed(app) || !self.package_due(app) {
             return Some(r);
         }
         if app.pairing.play_state == PlayState::Idle && self.has_method(MAP_RELOAD) {
@@ -568,12 +578,12 @@ impl Play {
     }
 }
 
-fn cannot(with: &With, level: &str, why: &str) -> String {
+pub(super) fn cannot(with: &With, level: &str, why: &str) -> String {
     format!("{} can't be built into {level}: {why}", with.name)
 }
 
 /// `at`, or where the camera is, looking the way it looks.
-fn walk_place(app: &App, at: Option<super::Vec3>) -> Destination {
+pub(super) fn walk_place(app: &App, at: Option<super::Vec3>) -> Destination {
     let camera = app.session.camera();
     let pos = at.unwrap_or_else(|| camera.eye());
     match agent_proto::sim::yaw_pitch(camera.forward().map(f64::from)) {

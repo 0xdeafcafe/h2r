@@ -17,17 +17,14 @@ use serde_json::Value;
 
 use super::{presence::PlayerMove, stream::Stream};
 
-#[cfg(unix)]
 mod lab;
 
 /// The relay child a lab connection (`lab://HOST/ID`) runs through. Dropping
 /// it ends the connection.
-#[cfg(unix)]
 pub(crate) struct LabHold(#[allow(dead_code)] lab::Relay);
 
 /// Connects to a lab endpoint through the `h2-lab studio` relay, for a reader
 /// outside the link (the Director's own connection).
-#[cfg(unix)]
 pub(crate) fn lab_client(
     ep: &Endpoint,
     timeout: Duration,
@@ -105,6 +102,8 @@ pub enum Purpose {
     Possession(u64),
     /// `bots.add` of a trained clanker (`play::clankers`).
     Seat,
+    /// A live bot roster read or change.
+    Roster(u64),
     /// One call of a tag tried in the game (`play::try_it`).
     Try(u64),
     /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.
@@ -121,6 +120,9 @@ pub enum Purpose {
     Engine,
     /// Inspect's `render.pick` and `cheat.set game_speed` (`play::inspect`).
     Inspect,
+    /// A screen of the menus' map opened: `ui.reload`, then `ui.open`
+    /// (`play::menu_open`).
+    MenuOpen,
     /// The light inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
     /// The World's hover or click `world.pick` (`play::world_pick`), by its serial.
@@ -431,9 +433,7 @@ fn run(
     latest: Latest,
     busy: Busy,
 ) {
-    #[cfg(unix)]
     let mut relay = None;
-    #[cfg(unix)]
     let connection = if matches!(ep, Endpoint::Lab { .. }) {
         lab::connect(&ep, options.call_timeout).map(|(client, child)| {
             relay = Some(child);
@@ -442,8 +442,6 @@ fn run(
     } else {
         connect(&ep, &options, &stop)
     };
-    #[cfg(not(unix))]
-    let connection = connect(&ep, &options, &stop);
     let mut c = match connection {
         Ok(c) => c,
         Err(e) => {
@@ -452,7 +450,6 @@ fn run(
         }
     };
     let reason = |error: &CallError| {
-        #[cfg(unix)]
         if let Some(child) = &relay {
             return child.reason(error);
         }
@@ -508,7 +505,6 @@ fn run(
                 };
                 let result = checked.and_then(|()| {
                     let _in_call = InCall::enter(&busy, &call.method);
-                    #[cfg(unix)]
                     if relay.is_some() && call.method == agent_proto_vr::method::VR_CAPTURE {
                         return lab::capture(&mut c, call.params);
                     }

@@ -12,18 +12,20 @@ use super::{Ask, BRUSH, bare, named, once};
 use crate::app::font_edit::label;
 use crate::app::map_pack::Picture;
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::easel::{Easel, EaselHit, Mark, View};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, text};
 use crate::ui::shell::Cx;
 
 const KEY: &str = "fonts/glyph";
-pub(super) const HINT: &str = "Left paints, right rubs out. Drag a line by its end to place the character. Escape goes back to the sheet";
+pub(super) const HINT: &str = "Left paints, right rubs out. Drag a guide by its end. Escape goes back to the sheet.";
 /// How near the end of a line the pointer takes it, in points.
-const REACH: f32 = 7.0;
+const REACH: f32 = space::EDGE;
 
 /// The three lines a character is placed by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +72,7 @@ pub(super) struct Desk {
     hand: Hand,
     /// The pixel the keyboard is on, once it is used.
     mark: Option<[u32; 2]>,
+    pub(super) pixel: Option<[u32; 2]>,
     /// Bumped by everything painted, for the picture.
     painted: u64,
     picture: Option<((u64, u16, u64), Arc<Picture>)>,
@@ -79,7 +82,7 @@ impl Default for Desk {
     fn default() -> Self {
         let mut view = View::default();
         view.leave_arrows();
-        Self { view, rubs: false, hand: Hand::None, mark: None, painted: 0, picture: None }
+        Self { view, rubs: false, hand: Hand::None, mark: None, pixel: None, painted: 0, picture: None }
     }
 }
 
@@ -131,12 +134,18 @@ fn edges([x, y]: [u32; 2]) -> [[[f32; 2]; 2]; 4] {
 
 impl Desk {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
+        self.pixel = None;
         let (ui, room) = (cx.ui, cx.room);
         let fe = &mut cx.app.font_edit;
         let Some(unit) = fe.unit else {
             let hit = feedback::empty(ui, "font-glyph-none", Icon::Text, "No character is picked", "", Some(("To the sheet", "Shows every character")), room);
             return hit.then_some(Ask::Sheet);
         };
+        let bearing = fe.open.as_ref().and_then(|open| {
+            let font = open.font();
+            font.has_glyph(unit).then(|| font.record(font.glyph_index(unit)).ok()).flatten()
+                .filter(|record| record.width > 0 && record.height > 0).map(|record| f32::from(record.y_offset))
+        });
         let Some(p) = fe.painting() else {
             let act = Some(("To the sheet", "Shows every character"));
             let hit = feedback::empty(ui, "font-glyph-bad", Icon::Warning, "This character can't be read", "Import it again from a font file", act, room);
@@ -161,10 +170,15 @@ impl Desk {
             Hand::Paint(_) => None,
             Hand::None => guides.near(hit.at, size_of, REACH / hit.lies.zoom).filter(|_| hit.touch.hovered && !hit.moving).map(|g| (g, 0.0)),
         };
+        let ink_top = bearing.map(|bearing| guides.of(Guide::Baseline) - bearing);
+        let top_edges = ink_top.map(|top| [[[0.0, top], [size_of[0], top]]]);
         let marks = |hit: &EaselHit| {
             let mut marks = Vec::new();
             let (a, b) = (hit.lies.pixel(hit.touch.min), hit.lies.pixel(hit.touch.max));
             let taken = taken(hit);
+            if let Some(edges) = &top_edges {
+                marks.push(Mark::Rim { lines: edges, ink: t::DIM, dashed: true });
+            }
             for guide in Guide::ALL {
                 let mine = taken.filter(|(g, _)| *g == guide);
                 let at = guides.of(guide) + mine.map_or(0.0, |(_, by)| by);
@@ -195,16 +209,50 @@ impl Desk {
             around: false,
             grid: None,
         };
+        let picture = Area::here(ui, room);
         let hit = easel.show(ui, room, &mut self.view, marks);
         let line = taken(&hit);
         names(ui, &hit, &guides, line);
+        let [left, top] = hit.lies.screen([0.0, ink_top.unwrap_or_default()]);
+        let [right, bottom] = hit.lies.screen(size_of);
+        let edge = space::edge();
+        let dl = theme::paint();
+        if let Some(bearing) = bearing {
+            let baseline = hit.lies.screen([0.0, guides.of(Guide::Baseline)])[1];
+            let across = (hit.touch.max[0] - right - 2.0 * edge).max(0.0);
+            text(ui, &dl, right + edge, top - size::ROW * 0.5, size::ROW, across, t::DIM, "Top");
+            text(ui, &dl, right + edge, baseline - size::ROW * 0.5, size::ROW, across, t::LABEL, &format!("{bearing} px"));
+        }
+        let pen_width = guides.of(Guide::Next) - guides.of(Guide::Pen);
+        let measure = format!("{pen_width} px");
+        let text_w = ui.calc_text_size(&measure)[0].ceil();
+        let centre = (left + right - text_w) * 0.5;
+        if bottom + size::ROW <= hit.touch.max[1] {
+            text(ui, &dl, centre, bottom, size::ROW, text_w + 1.0, t::DIM, &measure);
+        }
+        let footer = picture.pad(Pad::all(space::EDGE)).stick(Stick::Bottom, [room[0], size::TOOL]);
+        let zoom = format!("{}×", hit.lies.zoom);
+        let zoom_w = ui.calc_text_size(&zoom)[0].ceil() + 2.0 * space::WORD;
+        let name_w = ui.calc_text_size(&name)[0].ceil() + 2.0 * space::WORD;
+        let chips = footer.columns(&[Len::REST, Len::Is(zoom_w)], space::EDGE);
+        for (area, words, width) in [(chips[0], name.as_str(), name_w), (chips[1], zoom.as_str(), zoom_w)] {
+            area.stick(Stick::Left, [width, size::TOOL]).draw(ui, |chip| {
+                bar::facts(ui, [chip.corners().0[0], chip.corners().1[1]], chip.width(), words, "");
+            });
+        }
         if let Some((guide, _)) = line {
             ui.set_mouse_cursor(Some(if guide.axis() == 0 { MouseCursor::ResizeEW } else { MouseCursor::ResizeNS }));
         }
         // A drag that Escape gives up goes no further back.
         let busy = self.hand != Hand::None;
         self.press(cx, &hit, line, unit);
-        self.keys(cx, &hit, pixels, unit).filter(|_| !busy)
+        let ask = self.keys(cx, &hit, pixels, unit).filter(|_| !busy);
+        self.pixel = if hit.touch.hovered && !hit.moving && on_it(&hit) && line.is_none() {
+            Some(hit.at.map(|v| v.floor() as u32))
+        } else {
+            self.mark.filter(|_| cx.focused)
+        };
+        ask
     }
 
     /// Another font is open.
@@ -339,6 +387,7 @@ fn place(cx: &mut Cx<'_, '_>, unit: u16, guide: Guide, by: i32) {
 fn names(ui: &Ui, hit: &EaselHit, guides: &Guides, taken: Option<(Guide, f32)>) {
     let dl = theme::paint();
     let (min, max) = (hit.touch.min, hit.touch.max);
+    let [left, top] = hit.lies.screen([0.0; 2]);
     for guide in Guide::ALL {
         let by = taken.filter(|(g, _)| *g == guide).map(|(_, by)| by);
         let words = match by {
@@ -348,18 +397,27 @@ fn names(ui: &Ui, hit: &EaselHit, guides: &Guides, taken: Option<(Guide, f32)>) 
         let place = guides.of(guide) + by.unwrap_or(0.0);
         let at = hit.lies.screen([place; 2]);
         let w = ui.calc_text_size(&words)[0].ceil();
-        // The two that stand side by side are named away from each other.
+        // Keep the handles and their names in the margins, including when zoomed in.
+        let ink = if by.is_some() { t::TEXT } else if guide == Guide::Baseline { t::LINK } else { t::GOLD };
+        let (a, b) = if guide == Guide::Baseline {
+            ([left - 10.0, at[1] - 3.0], [left, at[1] + 3.0])
+        } else {
+            ([at[0] - 3.0, top - 10.0], [at[0] + 3.0, top])
+        };
+        if (0..2).all(|i| a[i] >= min[i] && b[i] <= max[i]) {
+            fill(&dl, a, b, ink);
+        }
         let corner = match guide {
-            Guide::Baseline => [min[0] + space::WORD, at[1] - size::ROW],
-            Guide::Pen => [at[0] - w - space::WORD, min[1] + 2.0],
-            Guide::Next => [at[0] + space::WORD, min[1] + 2.0],
+            Guide::Baseline => [left - 10.0 - w - space::WORD, at[1] - size::ROW * 0.5],
+            Guide::Pen => [at[0] - w - space::WORD, top - size::ROW - space::ICON],
+            Guide::Next => [at[0] + space::WORD, top - size::ROW - space::ICON],
         };
         let end = [corner[0] + w + 2.0 * space::ICON, corner[1] + size::ROW];
         if corner[0] < min[0] || end[0] > max[0] || corner[1] < min[1] || end[1] > max[1] {
             continue;
         }
         fill(&dl, [corner[0] - space::ICON, corner[1]], [end[0] - space::ICON, end[1]], t::GLASS);
-        text(ui, &dl, corner[0], corner[1], size::ROW, w + 1.0, if by.is_some() { t::TEXT } else { t::DIM }, &words);
+        text(ui, &dl, corner[0], corner[1], size::ROW, w + 1.0, ink, &words);
     }
 }
 

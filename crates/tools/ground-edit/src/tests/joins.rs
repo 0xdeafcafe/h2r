@@ -4,7 +4,7 @@ use super::{checked, hills, level, middle};
 use crate::{Brush, Budget, Error, Ground, Join, Op, Stroke};
 
 /// A cave's mouth: a leaning, uneven ring of seven corners round `at`.
-fn mouth(id: &str, [x, y]: [f32; 2], z: f32) -> Join {
+pub(super) fn mouth(id: &str, [x, y]: [f32; 2], z: f32) -> Join {
     let ring = [[5.3, 0.4], [3.1, 4.2], [-1.0, 5.05], [-4.7, 3.3], [-5.2, -1.9], [-0.6, -4.4], [3.9, -3.15]];
     let outline = ring.iter().enumerate().map(|(k, p)| [x + p[0], y + p[1], z + 0.3 * k as f32]).collect();
     Join { id: id.into(), outline, blend: 3.0 }

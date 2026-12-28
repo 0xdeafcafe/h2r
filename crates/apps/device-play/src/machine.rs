@@ -1,0 +1,889 @@
+//! Everything together, for a window, a server without one and a command:
+//! what is asked goes to a thread of its own, and [`Machine::poll`] puts
+//! what came of it in the [`Board`]. Neither waits for a device.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+
+use crate::board::{
+    Ask, Board, Crash, Device, Kind, Level, Line, Live, Mend, Reach, Run, Sends, SetUp, Stage,
+    Stands, Store, Trouble,
+};
+use crate::build::Places;
+use crate::content::Hashes;
+use crate::driver::{self, Driver};
+use crate::find::{self, Found};
+use crate::kept::Memory;
+use crate::live::Following;
+use crate::remedy;
+use crate::run::{self, Order, Progress, Reached, What, With};
+use crate::talk::Way;
+use crate::tools::{Fail, Real, Stop, Tools};
+use crate::{crashes, debugger, items, relay, setup, xbox};
+
+/// While a set-up is open, what it needs is looked at this often.
+const SET_UP: Duration = Duration::from_secs(3);
+
+/// Which driver a kind of device has.
+pub type Drivers = fn(Kind) -> Option<Box<dyn Driver>>;
+
+pub struct Config {
+    pub places: Places,
+    /// Where the pairings and what is remembered of each device are.
+    pub home: PathBuf,
+    /// Where the sockets of the games there are here.
+    pub agents: PathBuf,
+    pub tools: Arc<dyn Tools>,
+    pub drivers: Drivers,
+    /// Called from any thread when there is something new.
+    pub wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Config {
+    /// This computer's own, for the checkout `root` and the person's `data`.
+    pub fn here(root: PathBuf, data: PathBuf, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+        let work = host_dirs::cache().unwrap_or_else(|| root.join("target"));
+        Self {
+            home: host_dirs::config().unwrap_or_else(|| data.clone()),
+            places: Places {
+                root,
+                work: work.join("devices"),
+                data,
+            },
+            agents: agent_proto::discover::dir(),
+            tools: Arc::new(Real::default()),
+            drivers: driver::of,
+            wake,
+        }
+    }
+}
+
+struct Inner {
+    config: Config,
+    memory: Memory,
+    hashes: Hashes,
+}
+
+enum News {
+    Found(Found),
+    Forgotten(String),
+    Crashes(String, Vec<Crash>),
+    Store(String, Store),
+    /// A copy of these ended.
+    Moved(String, Option<Trouble>),
+    SetUp(SetUp),
+    /// Words for the log of the game there.
+    Said(String, String),
+}
+
+enum Outcome {
+    Runs(Box<Reached>),
+    /// It is there, and nothing follows it.
+    Sent,
+    Stopped,
+    Failed,
+}
+
+struct Going {
+    order: Order,
+    progress: Arc<Progress>,
+    does: JoinHandle<Outcome>,
+}
+
+pub struct Machine {
+    inner: Arc<Inner>,
+    to: Sender<News>,
+    from: Receiver<News>,
+    runs: Vec<Going>,
+    live: Vec<(Following, u32)>,
+    found: Arc<Found>,
+    looks: bool,
+    /// The devices whose next run is from nothing.
+    clean: BTreeSet<String>,
+    set_up: Option<Kind>,
+    /// What a set-up does now, and how to stop it.
+    doing: Option<Stop>,
+    set_up_at: Instant,
+    /// Failed runs, until they are tried again or left.
+    failed: Vec<Run>,
+    /// Devices whose content is being read.
+    reads: BTreeSet<String>,
+    /// What is on its way, by the device.
+    moving: Vec<(String, Vec<String>)>,
+}
+
+type AllSends = BTreeMap<&'static str, Sends>;
+
+impl Machine {
+    pub fn new(config: Config) -> Self {
+        let (to, from) = channel();
+        Self {
+            inner: Arc::new(Inner {
+                memory: Memory::open(&config.home),
+                hashes: Hashes::open(&config.places.work),
+                config,
+            }),
+            to,
+            from,
+            runs: Vec::new(),
+            live: Vec::new(),
+            found: Arc::default(),
+            looks: false,
+            clean: BTreeSet::new(),
+            set_up: None,
+            doing: None,
+            set_up_at: Instant::now(),
+            failed: Vec::new(),
+            reads: BTreeSet::new(),
+            moving: Vec::new(),
+        }
+    }
+
+    /// Does `does` on a thread of its own; what it answers is new.
+    fn later(
+        &self,
+        name: &str,
+        does: impl FnOnce(&Inner, &Sender<News>) + Send + 'static,
+    ) -> Result<(), String> {
+        let (inner, to) = (Arc::clone(&self.inner), self.to.clone());
+        thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || {
+                does(&inner, &to);
+                (inner.config.wake)();
+            })
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn device(&self, id: &str) -> Result<Device, String> {
+        let all = &self.found.devices;
+        all.iter()
+            .find(|d| d.id == id)
+            .cloned()
+            .ok_or_else(|| "That device is not listed any more".to_owned())
+    }
+
+    fn following(&self, id: &str) -> Result<&Following, String> {
+        self.live
+            .iter()
+            .map(|(f, _)| f)
+            .find(|f| f.device == id)
+            .ok_or_else(|| "The game doesn't run there".to_owned())
+    }
+
+    /// The socket on this computer that is the agent API of the game there.
+    pub fn socket(&self, device: &str) -> Option<PathBuf> {
+        self.following(device).ok()?.socket()
+    }
+
+    /// Somebody looks at the game on `of`, and at no other: pictures come
+    /// only then.
+    pub fn pictures(&self, of: Option<&str>) {
+        for (following, _) in &self.live {
+            following.pictures(of == Some(following.device.as_str()));
+        }
+    }
+
+    /// The checkout and the person's data, when they were chosen anew.
+    pub fn places(&self) -> &Places {
+        &self.inner.config.places
+    }
+
+    pub fn memory(&self) -> &Memory {
+        &self.inner.memory
+    }
+
+    /// Begins what is asked, or says why it can't. `what` is what
+    /// [`Ask::Play`] plays, which the caller has at hand.
+    pub fn ask(
+        &mut self,
+        ask: &Ask,
+        what: Option<What>,
+        sends: &dyn Fn(Kind) -> Sends,
+    ) -> Result<(), String> {
+        match ask {
+            Ask::Look => self.look(sends),
+            Ask::Play { device, .. } => {
+                let device = self.device(device)?;
+                let what = what.ok_or("There is nothing open to play")?;
+                let clean = self.clean.contains(&device.id);
+                self.play(Order {
+                    sends: sends(device.kind),
+                    device,
+                    what,
+                    clean,
+                })
+            }
+            Ask::Stop { device } => {
+                if let Some(going) = self.runs.iter().find(|g| g.order.device.id == *device) {
+                    going.progress.end();
+                    return Ok(());
+                }
+                let before = self.failed.len();
+                self.failed.retain(|r| r.device != *device);
+                match self.following(device) {
+                    Ok(following) => following.quit(),
+                    Err(why) if self.failed.len() == before => return Err(why),
+                    Err(_) => {}
+                }
+                Ok(())
+            }
+            Ask::Pause { device } => self.following(device).map(Following::pause),
+            Ask::Resume { device } => self.following(device).map(Following::resume),
+            Ask::Step { device } => self.following(device).map(Following::step),
+            Ask::Picture { device } => self.following(device).map(Following::still),
+            Ask::Debugger { device } => {
+                let of = self.device(device)?;
+                if let Some(why) = debugger::off(of.kind) {
+                    return Err(why);
+                }
+                let at = self.live.iter().find(|(f, _)| f.device == *device);
+                let pid = at.ok_or("The game doesn't run there")?.1;
+                self.later("device-debugger", move |inner, to| {
+                    let config = &inner.config;
+                    if let Err(e) = debugger::open(&*config.tools, &config.places, &of, pid) {
+                        let _ = to.send(News::Said(of.id, format!("The debugger: {e}")));
+                    }
+                })
+            }
+            Ask::Read { device } => self.read(device, sends),
+            Ask::Send { device, items } => self.moves(device, items, sends, Moves::Send),
+            Ask::Remove { device, items } => self.moves(device, items, sends, Moves::Remove),
+            Ask::Bring { device, items } => self.moves(device, items, sends, Moves::Bring),
+            Ask::SetUp { kind } => {
+                self.set_up = Some(*kind);
+                self.look(sends)
+            }
+            Ask::Need { kind, need, typed } => {
+                if self.doing.is_some() {
+                    return Err("One step of the set-up is still under way".to_owned());
+                }
+                let (kind, need, typed) = (*kind, *need, typed.clone());
+                self.set_up = Some(kind);
+                let stop = Stop::default();
+                self.doing = Some(stop.clone());
+                let (sends, found) = (sends(kind), Arc::clone(&self.found));
+                self.later("device-set-up", move |inner, to| {
+                    let config = &inner.config;
+                    let with = setup::With {
+                        tools: &*config.tools,
+                        stop: &stop,
+                        places: &config.places,
+                        memory: &inner.memory,
+                        sends: &sends,
+                        found: &found,
+                    };
+                    let mut now = setup::look(&with, kind, None);
+                    let doing = |words: &str| {
+                        let mut now = now.clone();
+                        for (of, met) in &mut now.needs {
+                            if *of == need {
+                                *met = crate::board::Met::Doing(words.to_owned());
+                            }
+                        }
+                        let _ = to.send(News::SetUp(now));
+                        (config.wake)();
+                    };
+                    let done = setup::act(&with, kind, need, &typed, &doing);
+                    now = setup::look(&with, kind, done.err());
+                    let _ = to.send(News::SetUp(now));
+                })
+            }
+            Ask::Said { kind, need } => {
+                let said = self.inner.memory.say(*kind, *need);
+                said.map_err(|e| format!("It is not kept: {e}"))?;
+                self.look(sends)
+            }
+            Ask::LeaveSetUp => {
+                self.set_up = None;
+                if let Some(stop) = self.doing.take() {
+                    stop.stop();
+                }
+                Ok(())
+            }
+            Ask::Forget { device } => self.forget(device),
+            Ask::Clean { device } => {
+                self.device(device)?;
+                self.clean.insert(device.clone());
+                Ok(())
+            }
+        }
+    }
+
+    fn look(&mut self, sends: &dyn Fn(Kind) -> Sends) -> Result<(), String> {
+        if self.looks {
+            return Ok(());
+        }
+        let sends: AllSends = Kind::ALL.iter().map(|k| (k.key(), sends(*k))).collect();
+        let kind = self.set_up;
+        self.later("device-look", move |inner, to| {
+            let config = &inner.config;
+            let stop = Stop::default();
+            let of = |kind: Kind| sends.get(kind.key()).cloned().unwrap_or_default();
+            let found = find::look(
+                &*config.tools,
+                &stop,
+                &config.places,
+                &inner.hashes,
+                &inner.memory,
+                &of,
+            );
+            if let Some(kind) = kind {
+                let with = setup::With {
+                    tools: &*config.tools,
+                    stop: &stop,
+                    places: &config.places,
+                    memory: &inner.memory,
+                    sends: &of(kind),
+                    found: &found,
+                };
+                let _ = to.send(News::SetUp(setup::look(&with, kind, None)));
+            }
+            let _ = to.send(News::Found(found));
+        })?;
+        self.looks = true;
+        Ok(())
+    }
+
+    fn play(&mut self, order: Order) -> Result<(), String> {
+        let id = order.device.id.clone();
+        if self.runs.iter().any(|g| g.order.device.id == id) {
+            return Err(format!("The game is on its way to {}", order.device.name));
+        }
+        if let Ok(following) = self.following(&id) {
+            // A game that is held from here opens no level.
+            following.let_go();
+        }
+        self.failed.retain(|r| r.device != id);
+        let progress = Arc::new(Progress::new(&order, &self.inner.memory));
+        let (inner, of, to) = (
+            Arc::clone(&self.inner),
+            Arc::clone(&progress),
+            order.clone(),
+        );
+        let does = thread::Builder::new()
+            .name("device-play".to_owned())
+            .spawn(move || {
+                let outcome = goes(&inner, &of, &to);
+                (inner.config.wake)();
+                outcome
+            })
+            .map_err(|e| e.to_string())?;
+        self.runs.push(Going {
+            order,
+            progress,
+            does,
+        });
+        Ok(())
+    }
+
+    fn forget(&mut self, device: &str) -> Result<(), String> {
+        let way = self
+            .live
+            .iter()
+            .position(|(f, _)| f.device == device)
+            .map(|at| self.live.remove(at).0.way());
+        let forgot = self.inner.memory.forget(device);
+        forgot.map_err(|e| format!("It is not kept: {e}"))?;
+        let _ = self.to.send(News::Forgotten(device.to_owned()));
+        let mut found = (*self.found).clone();
+        found.devices.retain(|d| d.id != device);
+        self.found = Arc::new(found);
+        match way {
+            // It stops listening too, while it can still be told.
+            Some(way) => self.later("device-forget", move |_, _| {
+                if let Ok(client) = way.connect().as_mut()
+                    && let Err(e) = client.unpair()
+                {
+                    eprintln!("devices: taking the pairing back: {e:#}");
+                }
+            }),
+            None => Ok(()),
+        }
+    }
+
+    fn read(&mut self, id: &str, sends: &dyn Fn(Kind) -> Sends) -> Result<(), String> {
+        let device = self.device(id)?;
+        let way = self.following(id).ok().map(Following::way);
+        let sends = sends(device.kind);
+        self.later("device-read", move |inner, to| {
+            let config = &inner.config;
+            let store = match store(inner, &device, &sends, way) {
+                Ok(store) => store,
+                Err(trouble) => Store {
+                    trouble: Some(trouble),
+                    ..Store::default()
+                },
+            };
+            let _ = to.send(News::Store(device.id.clone(), store));
+            (config.wake)();
+            tell_crashes(inner, to, &device);
+        })?;
+        self.reads.insert(id.to_owned());
+        Ok(())
+    }
+
+    fn moves(
+        &mut self,
+        id: &str,
+        picked: &[String],
+        sends: &dyn Fn(Kind) -> Sends,
+        moves: Moves,
+    ) -> Result<(), String> {
+        let device = self.device(id)?;
+        if device.kind == Kind::Xbox {
+            return Err("The Xbox lets no other computer near what the game keeps there".into());
+        }
+        if let Some(bad) = picked.iter().find(|i| items::of_id(i).is_none()) {
+            return Err(format!("{bad} is not listed there"));
+        }
+        let way = self.following(id).ok().map(Following::way);
+        let runs = way.is_some();
+        if runs && picked.iter().any(|i| i.starts_with("save/")) && moves != Moves::Bring {
+            return Err("The game has its saves open. End it there first".into());
+        }
+        if self.moving.iter().any(|(d, _)| d == id) {
+            return Err("Something is on its way there already".into());
+        }
+        let (sends, picked) = (sends(device.kind), picked.to_vec());
+        let goes = (id.to_owned(), picked.clone());
+        self.later("device-move", move |inner, to| {
+            let data = &inner.config.places.data;
+            let done = opened(inner, &device, &sends, way, true).and_then(|way| {
+                let mut client = way.connect().map_err(|e| run::no_link(&device, e))?;
+                let mut told = |_: u64, _: u64, _: &str| true;
+                let done = match moves {
+                    Moves::Send => {
+                        items::give(&mut client, &inner.hashes, data, &picked, &mut told)
+                    }
+                    Moves::Remove => items::remove(&mut client, &picked),
+                    Moves::Bring => items::bring(&mut client, data, &picked),
+                };
+                done.map_err(|e| {
+                    let fail = Fail::Said(format!("{e:#}"));
+                    remedy::trouble(device.kind, &device.name, Stage::Content, &fail)
+                })?;
+                // The game lists a new map at once; one that is not up to it
+                // does at its next start.
+                if runs && moves != Moves::Bring {
+                    let _ = way.call("maps.rescan", json!({}), Duration::from_secs(20));
+                }
+                Ok(way)
+            });
+            let (way, trouble) = match done {
+                Ok(way) => (Some(way), None),
+                Err(trouble) => (None, Some(trouble)),
+            };
+            let _ = to.send(News::Moved(device.id.clone(), trouble));
+            if let Some(way) = way
+                && let Ok(store) = store(inner, &device, &sends, Some(way))
+            {
+                let _ = to.send(News::Store(device.id.clone(), store));
+            }
+        })?;
+        self.moving.push(goes);
+        Ok(())
+    }
+
+    /// Puts all that is new in `board`.
+    pub fn poll(&mut self, board: &mut Board, sends: &dyn Fn(Kind) -> Sends) {
+        while let Ok(news) = self.from.try_recv() {
+            self.take(news, board);
+        }
+        self.finish(board);
+        self.follow(board);
+        board.runs = self.runs.iter().map(|g| g.progress.run()).collect();
+        board.runs.extend(self.failed.iter().cloned());
+        board.looks = self.looks;
+        for id in &self.reads {
+            match board.stores.iter_mut().find(|(d, _)| d == id) {
+                Some((_, store)) => store.reads = true,
+                None => {
+                    let store = Store {
+                        reads: true,
+                        ..Store::default()
+                    };
+                    board.stores.push((id.clone(), store));
+                }
+            }
+        }
+        for (id, items) in &self.moving {
+            let store = board.stores.iter_mut().find(|(d, _)| d == id);
+            for item in store.into_iter().flat_map(|(_, s)| &mut s.items) {
+                item.moves = items.contains(&item.id);
+            }
+        }
+        if self.set_up.is_none() {
+            board.set_up = None;
+        } else if board.set_up.is_none() {
+            board.set_up = self.set_up.map(|kind| SetUp {
+                kind,
+                needs: crate::board::Need::of(kind)
+                    .iter()
+                    .map(|n| (*n, crate::board::Met::Looking))
+                    .collect(),
+                ..SetUp::default()
+            });
+        }
+        // A step that is done on the device is seen here a moment later.
+        let again = self.set_up.is_some() && self.doing.is_none() && !self.looks;
+        if again && self.set_up_at.elapsed() > SET_UP {
+            self.set_up_at = Instant::now();
+            if let Err(e) = self.look(sends) {
+                eprintln!("devices: {e}");
+            }
+        }
+    }
+
+    fn take(&mut self, news: News, board: &mut Board) {
+        match news {
+            News::Forgotten(id) => {
+                board.ended.retain(|l| l.device != id);
+                board.timings.remove(&id);
+            }
+            News::Found(found) => {
+                self.looks = false;
+                board.looked = true;
+                board.devices.clone_from(&found.devices);
+                board.timings = found.devices.iter()
+                    .map(|d| (d.id.clone(), self.timings(&d.id)))
+                    .collect();
+                board.blind.clone_from(&found.blind);
+                self.found = Arc::new(found);
+            }
+            News::Crashes(device, crashes) => {
+                board.crashes.retain(|(d, _)| *d != device);
+                board.crashes.push((device, crashes));
+            }
+            News::Store(device, store) => {
+                self.reads.remove(&device);
+                board.stores.retain(|(d, _)| *d != device);
+                board.stores.push((device, store));
+            }
+            News::Moved(device, trouble) => {
+                self.moving.retain(|(d, _)| *d != device);
+                for (_, store) in board.stores.iter_mut().filter(|(d, _)| *d == device) {
+                    store.items.iter_mut().for_each(|i| i.moves = false);
+                    store.trouble.clone_from(&trouble);
+                }
+            }
+            News::SetUp(mut up) => {
+                if self.set_up != Some(up.kind) {
+                    return;
+                }
+                let doing = up
+                    .needs
+                    .iter()
+                    .any(|(_, m)| matches!(m, crate::board::Met::Doing(_)));
+                if self.doing.is_some() && !doing {
+                    self.doing = None;
+                    self.set_up_at = Instant::now();
+                } else if self.doing.is_none()
+                    && up.trouble.is_none()
+                    && let Some(old) = &board.set_up
+                {
+                    // What went wrong stays until something else is done.
+                    up.trouble.clone_from(&old.trouble);
+                }
+                board.set_up = Some(up);
+            }
+            News::Said(device, words) => {
+                for live in board.live.iter_mut().filter(|l| l.device == device) {
+                    say(live, words.clone());
+                }
+            }
+        }
+    }
+
+    /// Takes the runs that ended.
+    fn finish(&mut self, board: &mut Board) {
+        let (done, going): (Vec<_>, Vec<_>) =
+            self.runs.drain(..).partition(|g| g.does.is_finished());
+        self.runs = going;
+        for going in done {
+            let device = going.order.device.clone();
+            let id = device.id.clone();
+            let run = going.progress.run();
+            match going.does.join() {
+                Ok(Outcome::Runs(reached)) => {
+                    self.clean.remove(&id);
+                    self.has(&id, board);
+                    let plays = going.order.what.words();
+                    let pid = reached.status.pid;
+                    let same = self
+                        .live
+                        .iter_mut()
+                        .find(|(f, p)| f.device == id && *p == pid);
+                    if let Some((following, _)) = same {
+                        following.plays(plays);
+                        continue;
+                    }
+                    self.live.retain(|(f, _)| f.device != id);
+                    board.live.retain(|l| l.device != id);
+                    board.ended.retain(|l| l.device != id);
+                    let relay =
+                        relay::Relay::open_in(&self.inner.config.agents, &id, reached.way.clone())
+                            .inspect_err(|e| eprintln!("devices: no socket here for the game: {e}"))
+                            .ok();
+                    let wake = Arc::clone(&self.inner.config.wake);
+                    let following = Following::with(&id, plays, &reached, relay, wake);
+                    self.live.push((following, pid));
+                }
+                Ok(Outcome::Sent) => {
+                    self.clean.remove(&id);
+                    self.has(&id, board);
+                }
+                Ok(Outcome::Stopped) => {}
+                Ok(Outcome::Failed) => {
+                    let step = run.at().map(|s| s.stage);
+                    self.failed.push(run);
+                    if matches!(step, Some(Stage::Start | Stage::Connect)) {
+                        self.crashed(&device);
+                    }
+                }
+                Err(_) => {
+                    let mut run = run;
+                    run.trouble = Some(Trouble {
+                        what: "ick stopped in the middle of it".to_owned(),
+                        todo: "Try again. What was done is kept".to_owned(),
+                        mend: Some(Mend::Again),
+                        said: "the thread that did it panicked".to_owned(),
+                    });
+                    self.failed.push(run);
+                }
+            }
+        }
+    }
+
+    fn timings(&self, id: &str) -> Vec<(Stage, f32)> {
+        Stage::ALL.into_iter().filter_map(|stage| {
+            self.inner.memory.took(id, stage).map(|seconds| (stage, seconds))
+        }).collect()
+    }
+
+    /// The device has the app that was built last.
+    fn has(&mut self, id: &str, board: &mut Board) {
+        board.timings.insert(id.to_owned(), self.timings(id));
+        let of = self.inner.memory.of(id);
+        let current = of.put.as_ref().map(|p| p.app.clone());
+        let holds = of.holds(current.as_deref());
+        let mut found = (*self.found).clone();
+        for device in found.devices.iter_mut().chain(&mut board.devices) {
+            if device.id == id {
+                device.holds = holds.clone();
+                if matches!(device.reach, Reach::Asleep | Reach::Locked) {
+                    device.reach = Reach::Network;
+                }
+            }
+        }
+        self.found = Arc::new(found);
+    }
+
+    fn crashed(&self, device: &Device) {
+        let device = device.clone();
+        let later = self.later("device-crashes", move |inner, to| {
+            // The system writes the report a moment after.
+            thread::sleep(Duration::from_secs(3));
+            tell_crashes(inner, to, &device);
+        });
+        if let Err(e) = later {
+            eprintln!("devices: {e}");
+        }
+    }
+
+    fn follow(&mut self, board: &mut Board) {
+        let going = |id: &str| self.runs.iter().any(|g| g.order.device.id == id);
+        let mut gone = Vec::new();
+        self.live.retain_mut(|(f, _)| match f.gone() {
+            Some(asked) => {
+                // Include any lines and measurements queued just before exit.
+                if let Some(live) = board.live.iter_mut().find(|l| l.device == f.device) {
+                    f.fill(live);
+                }
+                gone.push((f.device.clone(), asked || going(&f.device)));
+                false
+            }
+            None => true,
+        });
+        for (id, asked) in gone {
+            let plays = board.live(&id).map(|l| l.plays.clone());
+            board.finish_live(&id);
+            let Some(device) = self.found.devices.iter().find(|d| d.id == id).cloned() else {
+                continue;
+            };
+            if !asked {
+                self.failed.push(ended(&device, plays.unwrap_or_default()));
+                self.crashed(&device);
+            }
+        }
+        for (following, _) in &mut self.live {
+            let at = board
+                .live
+                .iter()
+                .position(|l| l.device == following.device)
+                .unwrap_or_else(|| {
+                    board.live.push(Live::default());
+                    board.live.len() - 1
+                });
+            let live = &mut board.live[at];
+            following.fill(live);
+            if let Some(words) = following.trouble() {
+                say(live, words);
+            }
+            let kind = self.found.devices.iter().find(|d| d.id == following.device);
+            live.debugger_off = kind.and_then(|d| debugger::off(d.kind));
+        }
+        let live = &self.live;
+        board
+            .live
+            .retain(|l| live.iter().any(|(f, _)| f.device == l.device));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Moves {
+    Send,
+    Remove,
+    Bring,
+}
+
+/// Words of this computer's in the log of the game there.
+fn say(live: &mut Live, words: String) {
+    live.log.push(Line {
+        at_s: live.for_s,
+        level: Level::Error,
+        from: "ick".to_owned(),
+        words,
+    });
+}
+
+/// A game that ran and is gone, as a run that failed in its last stage.
+fn ended(device: &Device, plays: String) -> Run {
+    let steps = Stage::ALL.map(|stage| crate::board::Step {
+        stage,
+        stands: if stage == Stage::Connect {
+            Stands::Failed
+        } else {
+            Stands::Done(None)
+        },
+        now: String::new(),
+        last_s: None,
+    });
+    Run {
+        device: device.id.clone(),
+        plays,
+        steps: steps.into(),
+        trouble: Some(Trouble {
+            what: format!("The game on {} ended, or can't be reached", device.name),
+            todo: "Crashes says what happened, if it ended by itself. Play again to go on"
+                .to_owned(),
+            mend: Some(Mend::Again),
+            said: String::new(),
+        }),
+        stopping: false,
+    }
+}
+
+fn goes(inner: &Inner, progress: &Progress, order: &Order) -> Outcome {
+    let config = &inner.config;
+    let driver = (config.drivers)(order.device.kind);
+    let of = |driver: &dyn Driver, does: &dyn Fn(&With) -> Outcome| {
+        does(&With {
+            tools: &*config.tools,
+            driver,
+            places: &config.places,
+            hashes: &inner.hashes,
+            memory: &inner.memory,
+        })
+    };
+    let failed = |trouble: Option<Trouble>| match trouble {
+        Some(_) => Outcome::Failed,
+        None => Outcome::Stopped,
+    };
+    match driver {
+        Some(driver) => of(&*driver, &|with| match run::go(progress, order, with) {
+            Ok(reached) => Outcome::Runs(Box::new(reached)),
+            Err(e) => failed(e),
+        }),
+        None => of(
+            &crate::quest::Quest,
+            &|with| match xbox::go(progress, order, with) {
+                Ok(()) => Outcome::Sent,
+                Err(e) => failed(e),
+            },
+        ),
+    }
+}
+
+/// A way to the app on `device`: the one it is followed on, or that of an app
+/// which is open. `opens` opens it when it is not.
+fn opened(
+    inner: &Inner,
+    device: &Device,
+    sends: &Sends,
+    way: Option<Way>,
+    opens: bool,
+) -> Result<Way, Trouble> {
+    if let Some(way) = way {
+        return Ok(way);
+    }
+    let config = &inner.config;
+    let Some(driver) = (config.drivers)(device.kind) else {
+        return Err(Trouble {
+            what: "What is on an Xbox can't be read from here".to_owned(),
+            todo: "The console lets no other computer near it".to_owned(),
+            mend: None,
+            said: String::new(),
+        });
+    };
+    let order = Order {
+        device: device.clone(),
+        sends: sends.clone(),
+        what: What::Game,
+        clean: false,
+    };
+    let progress = Progress::new(&order, &inner.memory);
+    let with = With {
+        tools: &*config.tools,
+        driver: &*driver,
+        places: &config.places,
+        hashes: &inner.hashes,
+        memory: &inner.memory,
+    };
+    run::visit(&progress, &order, &with, opens)
+}
+
+fn store(
+    inner: &Inner,
+    device: &Device,
+    sends: &Sends,
+    way: Option<Way>,
+) -> Result<Store, Trouble> {
+    let way = opened(inner, device, sends, way, false)?;
+    let mut client = way.connect().map_err(|e| run::no_link(device, e))?;
+    let data = &inner.config.places.data;
+    items::read(&mut client, &inner.hashes, data, &mut |_, _, _| true).map_err(|e| {
+        let fail = Fail::Said(format!("{e:#}"));
+        remedy::trouble(device.kind, &device.name, Stage::Connect, &fail)
+    })
+}
+
+fn tell_crashes(inner: &Inner, to: &Sender<News>, device: &Device) {
+    if !device.reach.here() {
+        return;
+    }
+    let config = &inner.config;
+    match crashes::of(&*config.tools, &Stop::default(), &config.places, device) {
+        Ok(all) => {
+            let _ = to.send(News::Crashes(device.id.clone(), all));
+        }
+        Err(fail) => eprintln!("devices: crash reports of {}: {}", device.name, fail.said()),
+    }
+}

@@ -52,6 +52,7 @@ Halo 1's `wphi` layout (E `0x000db5d0`..): child `+0x00`, anchor `+0x3c`, static
 | aim and zoom crosshairs | centred sprite or direct image, gated by source zoom flags |
 | warning crosshairs | centred sprite with the owner's thresholds, source flash colours and clock |
 | ammunition type icon | source overlay bitmap at its authored anchor |
+| held weapon picture | a separate 34 × 12 `h1_weapon_picture` slot for each hand, filled from the weapon model through [weapon icons](../../dev/cross-game-data.md#weapon-icons) even on an empty HUD chain |
 
 A hidden source entry or transparent static keeps its widget with empty show words. Screen selectors 1 and 2 select single-player and split views by local player count. The vehicle draw uses pass 4, whose weapon snapshot is at HUD `+0x50` and whose slot bits are zero (Halo 2 `0x13a069`, `0x13a1d8`).
 

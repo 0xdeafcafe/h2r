@@ -1,5 +1,7 @@
 //! Saving an individual document field with its map scope.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// Save one named field and its map selection together as a portable edits item.
@@ -86,10 +88,7 @@ pub(crate) fn put_field_patch(
             text.as_bytes(),
         )?;
         (
-            path.strip_prefix(&dir)
-                .expect("package source")
-                .to_string_lossy()
-                .into_owned(),
+            hostfs::slash_path(path.strip_prefix(&dir).expect("package source")),
             index,
         )
     };

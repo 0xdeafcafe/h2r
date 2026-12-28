@@ -20,6 +20,7 @@ use scenario_edit::save::PreviewSnapshot;
 use super::{Job, Status, Wanted};
 use crate::app::App;
 use crate::app::colours::pictures::stored;
+use crate::app::light_bake::play_copy::{self, Light};
 use crate::app::textures::OpenBitmap;
 
 /// An edit is written once nothing changed for this long: a drag is one.
@@ -38,6 +39,8 @@ pub(super) struct Painting {
 struct Mark {
     /// `Session::art_rev`.
     art: u64,
+    /// The lightmaps were replaced while the same level was open.
+    bake: u64,
     /// Each edited bitmap that only a copy shows whole, at its stamp.
     bitmaps: BTreeMap<u32, (u64, u64)>,
     /// Placed objects whose models the level was read without.
@@ -59,7 +62,7 @@ fn is_painted(app: &App, tag: TagId) -> bool {
 #[derive(Debug)]
 struct Writing {
     mark: Mark,
-    copy: Receiver<Result<(), String>>,
+    copy: Receiver<Result<Light, String>>,
     /// The open to make of it.
     job: Option<Job>,
 }
@@ -69,6 +72,7 @@ pub(super) struct Edits {
     /// What the last copy given to the process holds, or the one that
     /// could not be written.
     sent: Mark,
+    bake: u64,
     /// The edits since, and when they last changed.
     settling: Option<(Mark, Instant)>,
     writing: Option<Writing>,
@@ -88,6 +92,10 @@ pub(super) struct Edits {
 }
 
 impl Edits {
+    pub(super) fn light_baked(&mut self) {
+        self.bake += 1;
+    }
+
     /// Edits are on their way to the picture.
     pub fn waiting(&self) -> bool {
         self.settling.is_some() || self.writing.is_some()
@@ -107,7 +115,8 @@ impl Edits {
     pub fn step(&mut self, app: &mut App, status: &Status, reading: bool, files: &Path, now: Instant, wanted: &mut Wanted) {
         app.sync_textures();
         self.paint(app, wanted);
-        if let Some(open) = self.written() {
+        if let Some((open, light)) = self.written() {
+            app.light_shown(&open.params.map, light);
             wanted.open = Some((app.session.world_rev(), open));
             return;
         }
@@ -144,7 +153,7 @@ impl Edits {
 
     /// The open of the copy, once it is written. A copy that failed is not
     /// tried again until another edit.
-    fn written(&mut self) -> Option<Job> {
+    fn written(&mut self) -> Option<(Job, Light)> {
         let writing = self.writing.as_mut()?;
         let done = match writing.copy.try_recv() {
             Err(TryRecvError::Empty) => return None,
@@ -153,10 +162,17 @@ impl Edits {
         };
         let Writing { mark, job, .. } = self.writing.take()?;
         self.sent = mark;
-        self.why = done.err();
-        let job = job.filter(|_| self.why.is_none())?;
+        let light = match done {
+            Ok(light) => light,
+            Err(why) => {
+                self.why = Some(why);
+                return None;
+            }
+        };
+        self.why = None;
+        let job = job?;
         self.handed += 1;
-        Some(job)
+        Some((job, light))
     }
 
     /// The edits as they stand. An object or a bitmap a copy was once
@@ -172,6 +188,7 @@ impl Edits {
         };
         Mark {
             art: app.session.art_rev(),
+            bake: self.bake,
             bitmaps: textures
                 .open
                 .values()
@@ -237,7 +254,7 @@ impl Edits {
     /// Starts the edited copy and gives the open to make of it. The bitmaps
     /// are encoded here, as a save encodes them; the file is written on a
     /// thread.
-    fn write(&mut self, app: &mut App, files: &Path, recoloured: Vec<(TagId, Recolour)>) -> Result<(Receiver<Result<(), String>>, Job), String> {
+    fn write(&mut self, app: &mut App, files: &Path, recoloured: Vec<(TagId, Recolour)>) -> Result<(Receiver<Result<Light, String>>, Job), String> {
         app.sync_modeling();
         app.sync_play_tags();
         let Job { mut params, .. } = Job::of(app).ok_or("no level is open")?;
@@ -249,6 +266,7 @@ impl Edits {
         let last = self.file.replace(map.clone());
         params.shared = Some(super::shared_of(&source));
         (params.map, params.region, params.store, params.keep) = (map.clone(), None, None, true);
+        let level = app.light_level(&app.data_root());
         let (done, copy) = channel();
         thread::Builder::new()
             .name("h2studio-level-copy".into())
@@ -257,11 +275,19 @@ impl Edits {
                     let snapshot = snapshot.with_pictures(pictures);
                     snapshot.write_like(&source, &map, last.as_deref()).map_err(|e| e.to_string())
                 });
+                // The level is drawn all the same with no baked light.
+                let written = written.map(|_| {
+                    let light = level.map_or(Ok(Light::None), |level| play_copy::stage(&level, &map));
+                    light.unwrap_or_else(|why| {
+                        eprintln!("studio: the level view's copy has no baked light: {why}");
+                        Light::None
+                    })
+                });
                 // The process has read the copy before this one.
                 if let Some(last) = last {
                     let _ = std::fs::remove_file(last);
                 }
-                let _ = done.send(written.map(drop));
+                let _ = done.send(written);
             })
             .map_err(|e| format!("starting the copy: {e}"))?;
         Ok((copy, Job { params, bytes: None }))

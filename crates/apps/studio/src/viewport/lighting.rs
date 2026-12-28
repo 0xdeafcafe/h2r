@@ -9,6 +9,7 @@ use super::desk::Desk;
 use super::stage::Stage;
 use super::{GizmoOp, GizmoSurface, ViewportView, gizmo_look, gizmo_snap};
 use crate::app::level_tab::LevelTab;
+use crate::app::light_hand::Grab;
 
 /// The placement the gizmo is on, and where a drag has it.
 fn picked(desk: &Desk<'_>) -> Option<(String, usize, Option<[f32; 3]>)> {
@@ -55,7 +56,10 @@ impl ViewportView {
         if changed {
             stage.desk_mut().lighting_tool.drag = Some((i, [model[12], model[13], model[14]]));
         }
+        // A dot dragged by hand is `light_tool`'s to let go of.
+        let by_hand = matches!(stage.desk().lighting_tool.grab, Some(Grab::Light { .. }));
         if !r.1
+            && !by_hand
             && let Some((d, p)) = stage.desk().lighting_tool.drag
             && d == i
         {

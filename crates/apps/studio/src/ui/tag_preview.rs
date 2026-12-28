@@ -15,12 +15,17 @@ use tags::repo::TagKey;
 
 use crate::App;
 use crate::app::art_reads::is_reading;
+use crate::app::attach;
 use crate::app::edited_map::AnyMap;
 use crate::app::flat_picture::{bitmap_picture, shrink};
 use crate::app::map_pack::Picture;
+use crate::app::model_view::framing;
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
 use crate::app::tag_api;
 use crate::theme;
+use crate::ui::kit::layout::{self, Area};
+use crate::ui::kit::tokens::{density, size, space};
+use crate::ui::kit::{card::picture, popup_anchor, tile::media_image};
 use crate::viewport::Gpu;
 
 use super::super::map_list::MapListUi;
@@ -81,7 +86,7 @@ fn draft_rev(_: &App, _: &TagKey) -> Option<u64> {
     None
 }
 
-fn preview_key(app: &App, key: &TagKey) -> PreviewKey {
+fn preview_key(app: &App, key: &TagKey, lit: bool) -> PreviewKey {
     (
         read_from(app),
         app.shown_map_name().map(str::to_owned),
@@ -89,7 +94,7 @@ fn preview_key(app: &App, key: &TagKey) -> PreviewKey {
         app.shown_tags().rev(),
         draft_rev(app, key),
         // A bitmap has no light to turn off.
-        app.lit() || key.group.0 == *b"bitm",
+        lit || key.group.0 == *b"bitm",
     )
 }
 
@@ -100,6 +105,9 @@ enum Media {
         _texture: wgpu::Texture,
         /// The picture's pixel size, the well's when drawn in one.
         size: [u32; 2],
+        camera: Camera,
+        bounds: framing::Bounds,
+        stood: Vec<Stood>,
     },
 }
 
@@ -113,17 +121,14 @@ pub(in crate::ui) struct Visual {
     /// The well's pixel size the picture is not yet rendered at, and how
     /// long it has held (the picture is redrawn once it settles).
     resize: Option<([u32; 2], f32)>,
+    /// Whether this picture has the fixed light of a thumbnail.
+    thumbnail: bool,
     /// The pixel size of the well being drawn.
     wanted: Option<[u32; 2]>,
     /// The model by the game's renderer, and its picture when it has one:
     /// shown in place of the plain one that was read.
     whole: ObjectPicture,
     lit: Option<TextureId>,
-}
-
-/// Where a model is seen from, all of it in a picture of `size`.
-fn seen(bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
-    preview::framing_fill(bounds, 0.8, 0.45, size, 0.7)
 }
 
 /// The picture's size outside a well (the library hover).
@@ -144,7 +149,9 @@ impl Visual {
         pictures: &mut MapListUi,
         slot: &str,
         height: f32,
+        thumbnail: bool,
     ) {
+        self.thumbnail = thumbnail;
         // The picture follows the draft but for a list grown since the last
         // save: a Stale band says so over it.
         let doc = app.shown_tags();
@@ -156,23 +163,23 @@ impl Visual {
                 behind_draft(&grown, t.address, t.size)
             });
         if behind {
-            crate::ui::controls::view_state(
+            crate::ui::kit::view_head::view_state(
                 ui,
-                crate::ui::controls::ViewState::Stale,
+                crate::ui::kit::view_head::ViewState::Stale,
                 "Behind the draft",
                 "A list grown since the last save is drawn once it is saved.",
                 None,
             );
         }
         self.well = Some(height);
-        let edge = ui.content_region_avail()[0];
+        let well = Area::here(ui, [ui.content_region_avail()[0], height]);
         let scale = ui.io().display_framebuffer_scale();
         let wanted = [
-            (edge * scale[0]).round().max(1.0) as u32,
-            (height * scale[1]).round().max(1.0) as u32,
+            (well.width() * scale[0]).round().max(1.0) as u32,
+            (well.height() * scale[1]).round().max(1.0) as u32,
         ];
         self.wanted = Some(wanted);
-        self.draw(ui, app, key, gpu, pictures, slot, edge);
+        self.draw(ui, app, key, gpu, pictures, slot, well.width());
         self.well = None;
         self.wanted = None;
     }
@@ -181,71 +188,17 @@ impl Visual {
     /// it (a render takes a moment), so a caller can show [`Self::loading`]
     /// for a frame first.
     pub(in crate::ui) fn is_cold(&self, app: &App, key: &TagKey) -> bool {
-        let cache_key = preview_key(app, key);
+        let cache_key = preview_key(app, key, true);
         self.current.as_ref().is_none_or(|(old, _)| old != &cache_key)
-    }
-
-    /// An empty well with a dim "Loading preview" in it, `height` high.
-    pub(in crate::ui) fn loading(ui: &Ui, height: f32) {
-        let width = ui.content_region_avail()[0];
-        let origin = ui.cursor_screen_pos();
-        Self::well_box(ui, origin, width, height);
-        let text = "Loading preview\u{2026}";
-        let size = ui.calc_text_size(text);
-        ui.set_cursor_screen_pos([origin[0] + (width - size[0]) * 0.5, origin[1] + (height - size[1]) * 0.5]);
-        ui.text_disabled(text);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
-        ui.dummy([width, 0.0]);
-    }
-
-    /// The well with no picture: its title and the reason in it.
-    fn unavailable(ui: &Ui, height: f32, title: &str, hint: &str) {
-        let width = ui.content_region_avail()[0];
-        let origin = ui.cursor_screen_pos();
-        Self::well_box(ui, origin, width, height);
-        theme::empty_state_in(ui, theme::icon::PACKAGE, title, hint, height);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
-        ui.dummy([width, 0.0]);
-    }
-
-
-    /// The well's fill and its 1 pt rule border.
-    fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {
-        let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::WELL)
-            .rounding(theme::CONTAINER_R)
-            .filled(true)
-            .build();
-        dl.add_rect(
-            [origin[0] + 0.5, origin[1] + 0.5],
-            [origin[0] + width - 0.5, origin[1] + height - 0.5],
-            theme::RULE,
-        )
-        .rounding(theme::CONTAINER_R)
-        .build();
-    }
-
-    /// Draw the well's fill and place the cursor for a picture of `size`
-    /// fitted inside it; the cursor goes under the well after the picture.
-    fn well_frame(ui: &Ui, height: f32, size: [f32; 2], image: impl FnOnce([f32; 2])) {
-        let width = ui.content_region_avail()[0];
-        let origin = ui.cursor_screen_pos();
-        Self::well_box(ui, origin, width, height);
-        let fit = (width / size[0].max(1.0)).min(height / size[1].max(1.0));
-        let shown = [size[0] * fit, size[1] * fit];
-        ui.set_cursor_screen_pos([origin[0] + (width - shown[0]) * 0.5, origin[1] + (height - shown[1]) * 0.5]);
-        image(shown);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
-        ui.dummy([width, 0.0]);
     }
 
     /// Read the picture for `key` (rendered at `size` pixels) unless it is
     /// the one held. A render takes a moment: the frame it runs in stalls.
-    fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2]) {
+    fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2], lit: bool) {
         if let Some(id) = self.retired.take() {
             let _ = gpu.renderer.unregister_external_texture(id);
         }
-        let cache_key = preview_key(app, key);
+        let cache_key = preview_key(app, key, lit);
         if self.current.as_ref().is_none_or(|(old, _)| old != &cache_key) {
             if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
                 let _ = gpu.renderer.unregister_external_texture(id);
@@ -253,53 +206,58 @@ impl Visual {
             pictures.forget(gpu, slot);
             self.resize = None;
             let bitmap = key.group.0 == *b"bitm";
-            self.current = read(app, key, bitmap, gpu, size).map(|media| (cache_key, media));
+            self.current = read(app, key, bitmap, gpu, size, lit).map(|media| (cache_key, media));
         }
     }
 
-    /// The model of `key` as the game draws it, in the light picked, at the
+    /// The model of `key` as the game draws it, at the
     /// size of the plain one.
-    fn light(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>) {
+    fn light(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, thumbnail: bool) {
         self.lit = None;
-        let Some((_, Ok(Media::Model { size, .. }))) = self.current else { return };
-        // The renderer reads the shown map alone.
+        let Some((_, Ok(Media::Model { size, camera, bounds, stood, .. }))) = &self.current else { return };
+        // A picture from another map can use its quick preview. The full
+        // renderer reads only the shown map, including the child objects.
         let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else { return };
-        self.whole.follow(app, &[id], gpu.ctx);
-        let Some(bounds) = self.whole.bounds() else { return };
-        let shot = Shot { camera: seen(bounds, size), size, seconds: None, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under };
-        self.lit = self.whole.draw(app, gpu, shot, &[Stood::alone(id)]);
+        if stood.first().is_none_or(|model| model.object != id)
+            || app.shown_tags().tag(id).is_some_and(|tag| matches!(tag.access, crate::app::tag_doc::Access::None(_)))
+        {
+            return;
+        }
+        let objects: Vec<_> = stood.iter().map(|one| one.object).collect();
+        self.whole.follow(app, &objects, gpu.ctx);
+        let shot = Shot {
+            camera: *camera,
+            size: *size,
+            seconds: thumbnail.then_some(0.0),
+            flat: !app.lit(),
+            background: preview::WELL_BACKGROUND,
+            floor: Floor::Fitted(*bounds),
+            backdrop: Some(app.model_view.backdrop),
+        };
+        self.lit = if thumbnail {
+            self.whole.draw_thumbnail(app, gpu, shot, stood)
+        } else {
+            self.whole.draw(app, gpu, shot, stood)
+        };
     }
 
     /// The held picture fitted and centred in `a`..`b` at `alpha` (a
-    /// [`theme::preview_slot`]'s fill); a failed one says why there.
+    /// [`crate::ui::kit::card::picture::preview_slot`]'s fill); a failed one says why there.
     fn paint_into(&self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, a: [f32; 2], b: [f32; 2], alpha: f32) {
-        let dl = ui.get_window_draw_list();
-        let fitted = |w: f32, h: f32| {
-            let fit = ((b[0] - a[0]) / w.max(1.0)).min((b[1] - a[1]) / h.max(1.0)).min(1.0);
-            let (sw, sh) = (w * fit, h * fit);
-            let p0 = [(a[0] + (b[0] - a[0] - sw) * 0.5).round(), (a[1] + (b[1] - a[1] - sh) * 0.5).round()];
-            (p0, [p0[0] + sw, p0[1] + sh])
-        };
+        let room = [b[0] - a[0], b[1] - a[1]];
         let tint = theme::faded(theme::IMAGE, alpha);
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
-                    let (p0, p1) = fitted(pic.width as f32, pic.height as f32);
-                    dl.add_image_rounded(tex, p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
+                    picture::fitted(ui, tex, [pic.width as f32, pic.height as f32], [a, room], 1.0, tint);
                 }
             }
             Some(Ok(Media::Model { id, size, .. })) => {
-                let (p0, p1) = fitted(size[0] as f32, size[1] as f32);
-                dl.add_image_rounded(self.lit.unwrap_or(id.texture_id()), p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
+                picture::fitted(ui, self.lit.unwrap_or(id.texture_id()), size.map(|v| v as f32), [a, room], 1.0, tint);
             }
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
-                let line = ui.text_line_height();
-                let mid = ((a[1] + b[1]) * 0.5 - line).round();
-                let room = b[0] - a[0] - 16.0;
-                dl.add_text([a[0] + 8.0, mid], theme::faded(theme::DIM, alpha), title);
-                dl.add_text([a[0] + 8.0, mid + line + 2.0], theme::faded(theme::FAINT, alpha), theme::fit(ui, &hint, room));
+                picture::unavailable_at(ui, [a, b], alpha, title, &hint);
             }
             None => {}
         }
@@ -324,7 +282,9 @@ impl Visual {
         {
             return;
         }
-        self.prepare(app, key, gpu, pictures, slot, self.wanted.unwrap_or(HOVER_SIZE));
+        let thumbnail = self.thumbnail || self.well.is_none();
+        let lit = thumbnail || app.lit();
+        self.prepare(app, key, gpu, pictures, slot, self.wanted.unwrap_or(HOVER_SIZE), lit);
         // The well changed size: once it holds still, the picture is drawn
         // again at the new pixel size.
         if let (Some(wanted), Some((_, Ok(Media::Model { size, .. })))) = (self.wanted, self.current.as_ref()) {
@@ -339,7 +299,7 @@ impl Visual {
                 if held >= RESIZE_DEBOUNCE {
                     if let Some((cache_key, Ok(Media::Model { id, .. }))) = self.current.take() {
                         self.retired = Some(id);
-                        self.current = read(app, key, bitmap, gpu, wanted).map(|media| (cache_key, media));
+                        self.current = read(app, key, bitmap, gpu, wanted, lit).map(|media| (cache_key, media));
                     }
                     self.resize = None;
                 } else {
@@ -347,50 +307,57 @@ impl Visual {
                 }
             }
         }
-        self.light(app, key, gpu);
-        // What the picture draws and what it does not, under it in a well.
-        let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
+        self.light(app, key, gpu, thumbnail);
         let covers = coverage(key.group, draft_rev(app, key).is_some());
-        match self.current.as_ref().map(|(_, value)| value) {
-            Some(Ok(Media::Image(pic))) => {
-                if let Some(tex) = pictures.picture(gpu, slot, pic) {
-                    if let Some(height) = self.well {
-                        Self::well_frame(ui, height, [pic.width as f32, pic.height as f32], |size| ui.image(tex, size));
-                        crate::ui::controls::note(ui, covers, None);
-                        return;
+        self.show_media(ui, gpu, pictures, slot, edge, covers);
+    }
+
+    fn show_media(&self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, edge: f32, covers: &str) {
+        let media = self.current.as_ref().map(|(_, value)| value);
+        let width = edge.min(ui.content_region_avail()[0]);
+        if let Some(height) = self.well {
+            let image = match media {
+                Some(Ok(Media::Image(pic))) => pictures.picture(gpu, slot, pic).map(|tex| (tex, [pic.width as f32, pic.height as f32])),
+                Some(Ok(Media::Model { id, size, .. })) => Some((self.lit.unwrap_or(id.texture_id()), size.map(|v| v as f32))),
+                _ => None,
+            };
+            if image.is_none() && matches!(media, Some(Ok(_))) {
+                return;
+            }
+            layout::column_wide(ui, width, |column| {
+                column.gap(density::space().item_spacing[1]);
+                column.band(height, |area| {
+                    match (media, image) {
+                        (_, Some((tex, pixels))) => picture::in_well(ui, area.height(), pixels, tex),
+                        (Some(Err(message)), _) => {
+                            let (title, hint) = no_preview(message);
+                            picture::unavailable(ui, area.height(), title, &hint);
+                        }
+                        (None, _) => picture::loading(ui, area.height()),
+                        _ => {}
                     }
-                    let scale = edge.min(ui.content_region_avail()[0])
-                        / pic.width.max(pic.height).max(1) as f32;
-                    let scale = scale.min(1.0);
-                    ui.image(tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+                });
+                if image.is_some() {
+                    column.put(|_| crate::ui::kit::words::note(ui, covers, None));
                 }
+            });
+            return;
+        }
+        let (tex, shown) = match media {
+            Some(Ok(Media::Image(pic))) => {
+                let Some(tex) = pictures.picture(gpu, slot, pic) else { return };
+                let scale = (width / pic.width.max(pic.height).max(1) as f32).min(1.0);
+                (tex, [pic.width as f32 * scale, pic.height as f32 * scale])
             }
-            Some(Ok(Media::Model { id, size: picture, .. })) => {
-                let id = self.lit.unwrap_or(id.texture_id());
-                if let Some(height) = self.well {
-                    Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id, size));
-                    crate::ui::controls::note(ui, covers, None);
-                    return;
-                }
-                let width = edge.min(ui.content_region_avail()[0]);
-                ui.image(id, [width, width * 0.75]);
-            }
-            // A preview that failed says why where the picture goes, never
-            // an empty box; the inspection under it stays.
+            Some(Ok(Media::Model { id, .. })) => (self.lit.unwrap_or(id.texture_id()), [width, width * 0.75]),
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                match self.well {
-                    Some(height) => Self::unavailable(ui, height, title, &hint),
-                    None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint),
-                }
+                crate::ui::kit::feedback::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint);
+                return;
             }
-            // It is on its way from the disc.
-            None => {
-                if let Some(height) = self.well {
-                    Self::loading(ui, height);
-                }
-            }
-        }
+            None => return,
+        };
+        Area::here(ui, shown).draw(ui, |area| media_image(ui, tex, area.size()));
     }
 }
 
@@ -430,12 +397,12 @@ pub(crate) fn no_preview(reason: &str) -> (&'static str, String) {
 /// What a preview is made of, as it is read from the map.
 enum Source {
     Image(Picture),
-    Model(Box<Piece>),
+    Model(TagId, Vec<(Piece, Matrix)>),
 }
 
 /// The preview of `key`, or why there is none. None while it is on its way
 /// from the disc.
-fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Option<Result<Media, String>> {
+fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2], lit: bool) -> Option<Result<Media, String>> {
     if let Some(picture) = draft(app, key) {
         return Some(Ok(Media::Image(Arc::new(shrink(&picture, 480)))));
     }
@@ -446,62 +413,62 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
         if bitmap {
             return bitmap_picture(&mut map, &mut files, id, 0).map(Source::Image);
         }
-        piece_of(&mut map, &mut files, key.group, id).map(|piece| Source::Model(Box::new(piece)))
+        pieces_of(&mut map, &mut files, key.group, id).map(|pieces| Source::Model(id, pieces))
     });
     match source {
         Err(why) if is_reading(&why) => None,
         Err(why) => Some(Err(why)),
         Ok(Source::Image(picture)) => Some(Ok(Media::Image(Arc::new(shrink(&picture, 480))))),
-        Ok(Source::Model(piece)) => Some(model(app, &piece, gpu, size)),
+        Ok(Source::Model(id, pieces)) => Some(model(id, key, &pieces, gpu, size, lit)),
     }
 }
 
-fn model(app: &App, piece: &Piece, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
-    let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
-    let camera = seen(bounds, size);
-    let texture = preview::render(
-        gpu.device,
-        gpu.queue,
-        &[(piece, Matrix::IDENTITY)],
-        &camera,
-        size,
-        preview::WELL_BACKGROUND,
-        app.lit(),
-    );
+fn model(id: TagId, key: &TagKey, pieces: &[(Piece, Matrix)], gpu: &mut Gpu<'_>, size: [u32; 2], lit: bool) -> Result<Media, String> {
+    let places: Vec<_> = pieces.iter().map(|(piece, place)| (piece, *place)).collect();
+    let mut points = Vec::new();
+    let hilt = places.first().is_some_and(|(piece, _)| framing::sword_at_rest(&key.path, piece));
+    let collect = if hilt { framing::visible_opaque } else { framing::visible };
+    for (piece, place) in &places {
+        let nodes = scenario_edit::native_view::rest_nodes(&piece.model.model, place);
+        collect(piece, &nodes, &mut points);
+    }
+    let bounds = framing::bounds(&points).ok_or("This model has no visible bounds")?;
+    let camera = framing::fit(bounds, &points, framing::angles(key.group.0, bounds), size, 0.0);
+    let texture = preview::render(gpu.device, gpu.queue, &places, &camera, size, preview::WELL_BACKGROUND, lit);
     let view = texture.create_view(&Default::default());
-    let id = gpu
+    let texture_id = gpu
         .renderer
         .register_external_texture(&view)
         .map_err(|e| e.to_string())?;
-    Ok(Media::Model {
-        id,
-        _texture: texture,
-        size,
-    })
+    let stood = places.into_iter().enumerate().map(|(n, (piece, place))| {
+        let mut stood = Stood::of(piece);
+        if n == 0 {
+            stood.object = id;
+        }
+        Stood { place, ..stood }
+    }).collect();
+    Ok(Media::Model { id: texture_id, _texture: texture, size, camera, bounds, stood })
 }
 
-/// The model piece a render model, a model tag or any object tag stands for.
-fn piece_of(
+/// An object with the children of its variant, or a render model drawn alone.
+fn pieces_of(
     map: &mut AnyMap,
     files: &mut ::assets::ResourceFiles,
     group: map::FourCC,
     id: TagId,
-) -> Result<Piece, String> {
+) -> Result<Vec<(Piece, Matrix)>, String> {
+    let alone = |piece| vec![(piece, Matrix::IDENTITY)];
     match &group.0 {
-        b"mode" => preview::render_model(map, files, id),
+        b"mode" => preview::render_model(map, files, id).map(alone),
         b"hlmt" => {
             let ctx = Context::read(map).map_err(|e| e.to_string())?;
-            let resolved = ctx
-                .resolve_model(id, StringId(0))
-                .map_err(|e| e.to_string())?;
-            let model = resolved
-                .render_model
-                .ok_or("This tag has no render model")?;
-            preview::render_model(map, files, model.id)
+            let resolved = ctx.resolve_model(id, StringId(0)).map_err(|e| e.to_string())?;
+            let model = resolved.render_model.ok_or("This tag has no render model")?;
+            preview::render_model(map, files, model.id).map(alone)
         }
         _ => {
             let ctx = Context::read(map).map_err(|e| e.to_string())?;
-            preview::object(map, &ctx, files, id, None)
+            attach::object_at_rest(map, &ctx, files, id, None, &mut Vec::new())
         }
     }
 }
@@ -515,7 +482,7 @@ pub(crate) const PEEK_DELAY: f32 = 0.27;
 /// take ([`HOVER_SIZE`]); a bitmap is fitted and centred in it.
 const CARD_SLOT: [f32; 2] = [CARD_W, CARD_W * 0.75];
 /// The card's waveform band.
-const WAVE_H: f32 = 56.0;
+const WAVE_H: f32 = size::WAVE_TRACK + 2.0 * space::EDGE;
 /// The most tags walked, and hops, to find the bitmap an effect or decal uses.
 const TEXTURE_BUDGET: usize = 48;
 const TEXTURE_DEPTH: usize = 3;
@@ -592,7 +559,7 @@ pub(crate) struct Card {
 
 impl Card {
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-        let offer = super::peek::offered(ui);
+        let (offer, forced) = super::peek::offered(ui, app);
         if self.auditioning.as_ref().is_some_and(|key| offer.as_ref().is_none_or(|o| o.key != *key)) {
             Sound::stop(app);
             self.auditioning = None;
@@ -613,6 +580,7 @@ impl Card {
         };
         let kind = peek_kind(offer.key.group);
         if let PeekKind::Sound { looping } = kind
+            && !forced
             && !ui.io().want_text_input()
             && ui.is_key_pressed(Key::Space)
         {
@@ -622,23 +590,18 @@ impl Card {
         let pos = card_pos(
             offer.min,
             offer.max,
-            [CARD_W + 16.0, self.height],
+            [CARD_W + 2.0 * space::EDGE, self.height],
             viewport.work_pos(),
             viewport.work_size(),
         );
-        // SAFETY: a plain next-window request on the UI thread, read by the
-        // tooltip begun next (condition 1 is Always).
-        unsafe {
-            use dear_imgui_rs::sys;
-            sys::igSetNextWindowPos(sys::ImVec2 { x: pos[0], y: pos[1] }, 1, sys::ImVec2 { x: 0.0, y: 0.0 });
-        }
+        popup_anchor::next_at(pos);
         let Some(_tip) = ui.begin_tooltip() else { return };
         ui.dummy([CARD_W, 0.0]);
         words(ui, app, &offer);
         // The picture's or waveform's place is laid out from the first
         // frame at its final size, a skeleton in it until it is read, so the
-        // card never changes shape when it arrives (`theme::preview_slot`).
-        let ready = held >= PEEK_DELAY;
+        // card never changes shape when it arrives (`crate::ui::kit::card::picture::preview_slot`).
+        let ready = forced || held >= PEEK_DELAY;
         if !ready && kind != PeekKind::Info {
             crate::perf::keep_drawing("tag hover delay");
         }
@@ -655,27 +618,27 @@ impl Card {
             PeekKind::Stage if !ready => return,
             #[cfg(not(feature = "native"))]
             PeekKind::Stage => {
-                ui.text_disabled(NO_EFFECT);
+                crate::ui::kit::words::muted(ui, NO_EFFECT);
                 return;
             }
             #[cfg(feature = "native")]
             PeekKind::Stage => {
                 match tag_api::find_tag(app.shown_tags(), &key_text(key)) {
                     Some(id) => self.fx.hover(ui, app, id, gpu, pictures, CARD_W),
-                    None => ui.text_disabled(OPEN_TO_PREVIEW),
+                    None => crate::ui::kit::words::muted(ui, OPEN_TO_PREVIEW),
                 }
                 return;
             }
             PeekKind::Texture => {
-                let cache_key = preview_key(app, key);
+                let cache_key = preview_key(app, key, true);
                 if self.texture.as_ref().is_none_or(|(old, _)| *old != cache_key) {
                     self.texture = Some((cache_key, texture_of(app, key)));
                 }
                 let Some((_, Some(bitmap))) = &self.texture else {
-                    ui.text_disabled("No preview: no bitmap found in the shown map");
+                    crate::ui::kit::words::muted(ui, "No preview: no bitmap found in the shown map");
                     return;
                 };
-                ui.text_disabled("A texture it uses, not the rendered result");
+                crate::ui::kit::words::muted(ui, "A texture it uses, not the rendered result");
                 bitmap.clone()
             }
             PeekKind::Sound { looping } => {
@@ -693,7 +656,7 @@ impl Card {
                         let playing = self.auditioning.as_ref() == Some(key) && Sound::playing(app);
                         self.sound.still(ui, id, app, CARD_W, playing, theme::type_glyph::tag(key.group));
                     }
-                    None => ui.text_disabled("Open the tag to hear it"),
+                    None => crate::ui::kit::words::muted(ui, "Open the tag to hear it"),
                 }
                 return;
             }
@@ -703,7 +666,7 @@ impl Card {
         // first, then the picture fades in over it in the same rectangle.
         if ready && self.visual.is_cold(app, &picture) {
             if self.loading.as_ref() == Some(&picture) {
-                self.visual.prepare(app, &picture, gpu, pictures, "tag-peek-card", HOVER_SIZE);
+                self.visual.prepare(app, &picture, gpu, pictures, "tag-peek-card", HOVER_SIZE, true);
             } else {
                 self.loading = Some(picture.clone());
                 crate::perf::keep_drawing("tag preview loading");
@@ -711,11 +674,13 @@ impl Card {
         }
         let shown = !self.visual.is_cold(app, &picture);
         if shown {
-            self.visual.light(app, &picture, gpu);
+            self.visual.light(app, &picture, gpu, true);
         }
         let visual = &self.visual;
-        theme::preview_slot(ui, "##peek-picture", CARD_SLOT, theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
-            visual.paint_into(ui, gpu, pictures, "tag-peek-card", a, b, alpha);
+        Area::here(ui, CARD_SLOT).draw(ui, |area| {
+            picture::preview_slot(ui, "##peek-picture", area.size(), theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
+                visual.paint_into(ui, gpu, pictures, "tag-peek-card", a, b, alpha);
+            });
         });
     }
 

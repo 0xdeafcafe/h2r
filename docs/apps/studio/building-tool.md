@@ -1,7 +1,7 @@
 # The Building tool
 
 Status: Built.
-Code: `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/job.rs` (`Job`), `crates/apps/studio/src/app/building/work.rs`, `crates/apps/studio/src/app/building/stand.rs`, in the browser `crates/apps/studio/src/app/building/cuts.rs` (`Cuts`), `crates/apps/studio/src/app/browser/building_work.rs` and `crates/apps/studio/src/app/browser/building_stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/studio/src/ui/screens/world/building/` (`Building`), `crates/apps/studio/src/viewport/building_tool.rs` (`BuildingInput`). Tests: `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/app/building/tests/cutting.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, `crates/apps/studio/src/ui/screens/world/building/tests.rs`.
+Code: `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/job.rs` (`Job`), `crates/apps/studio/src/app/building/work.rs`, `crates/apps/studio/src/app/building/stand.rs`, `crates/apps/studio/src/app/building/stand/build.rs`, `crates/apps/studio/src/app/structure/made.rs`, in the browser `crates/apps/studio/src/app/building/cuts.rs` (`Cuts`), `crates/apps/studio/src/app/browser/building_work.rs` and `crates/apps/studio/src/app/browser/building_stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/studio/src/ui/screens/world/building/` (`Building`), `crates/apps/studio/src/viewport/building_tool.rs` (`BuildingInput`). Tests: `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/app/building/tests/cutting.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, `crates/apps/studio/src/ui/screens/world/building/tests.rs`.
 Switch: none.
 
 The Building tool makes whole buildings out of the owner's disc, lets a
@@ -59,18 +59,19 @@ calls.
 | Where | What |
 |---|---|
 | Buildings, under the picture | The style, how long and how high, **Make buildings**, how far that is, and the cards. A press on a card takes it in hand |
-| Building, at the right | Its picture, its size and triangles, its name, and what is done with it |
-| What fits | Pictures of what was asked for last. A press takes one |
+| Building outline, at the left | Floors and open edges of the building in hand |
+| Building, at the right | Name, style and source, then Shape, the chosen floor and Checks. Open **More tools** on Shape for parts and files. F2 in **Name** edits the filename used on the next save. Return keeps it and Escape puts it back. A blank or taken name stays in the field with the reason beside it |
+| Pieces that fit, under the picture | **What fits** opens the matching pieces for this handle or part. Search by change, size or triangle count. A press takes one, in one step of Undo |
 | Ends and wings | A row for each side, wing and open side: one less, one more, and **What fits** |
 | Storeys and roof | Each storey's height, dragged or typed, and what other roof fits |
 | Openings and stairs | **Add an opening**, **Add stairs**, and a row for each: take it away, and what else fits. The one under the pointer is marked on the picture |
 | Checks | Each check in a sentence, right or wrong |
-| In this map | The buildings the package has a file of. One that stands in the map comes in hand where it stands |
-| The bar over the picture | Carry, the way it faces, and snap |
+| In this level | The buildings the package has a file of. One that stands in the map comes in hand where it stands |
+| The bar over the picture | **Outside** leaves the building in the World picture. **Inside** looks down into one storey and **Cutaway** shows its edges at an angle. The floor picker highlights that storey on the level. Carry, facing and snap position the building |
 
 **Place** builds it into the map. Once it stands there the button is
-**Update**, and **Place another** gives one more to put down. **More like
-this** makes an offer that goes on from the building as it is.
+**Update**. In More tools, **Place another** gives one more to put down.
+**Show 12 more** on Shape asks for variations on the building in hand.
 
 A building moved, turned or removed with the other tools takes its ghost with
 it, so **Update** changes it where it stands.
@@ -139,9 +140,8 @@ is pulled.
 
 ## In the browser
 
-The tool, its panes and the building's file are the native ones. Three things
-differ: how the structures come, how the work runs, and that no building is
-stood in a level.
+The tool, its panes, the building's file and its placing are the native ones.
+Two things differ: how the structures come, and how the work runs.
 
 A page's memory does not take a whole style's levels at once, so they are cut
 one at a time in a worker of their own
@@ -166,12 +166,17 @@ A job is a list of steps (`building::job::Job`), which the page runs for some
 milliseconds a frame between two drawings. An offer tries 480 seeds there, one
 a step, so the same seed number gives other cards than in `h2studio`.
 
-**Save** keeps the file in the browser, at
-`packages/scratch/sources/<map>/<name>.building.yaml`, and **Download** hands it
+**Save** keeps the file in the browser: in the package of
+[a map made there](../studio-web/web-editor.md#a-map-made-here), else at
+`packages/scratch/sources/<map>/<name>.building.yaml`. **Download** hands it
 over. It names the structures and the steps, and holds no geometry. `h2studio`
-lists it once it is in the `sources/<map>/` folder of a map. **Place** is off
-and says why: a building stands in a map made in `h2studio`, which builds that
-map again out of the whole disc.
+lists it once it is in the `sources/<map>/` folder of a map.
+
+**Place** stands it in a map made there, which the page builds again
+(`app/browser/building_stand.rs`). A level of the disc takes none, and the
+button says so. **Take it out** builds the map without it, and Undo puts it
+back. The arrow tools and Delete do not reach a building there, since
+`app::standing` is the native build's.
 
 ## Shared maps
 

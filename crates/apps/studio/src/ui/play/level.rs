@@ -9,10 +9,10 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::{PlayUi, recovery, toasts};
 use crate::app::App;
+use crate::play::need::{self, Need};
 use crate::play::recovery::{Phase, Recovery, Step};
 use crate::play::{LinkState, LinkView};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::tips;
 use crate::viewport::{Gpu, ViewportView};
 
@@ -26,8 +26,8 @@ pub(super) enum Way {
     Recover(recovery::Offer),
     /// Open the level the running game is on.
     OpenGameMap,
-    /// Drop the Play that waits.
-    CancelPlay,
+    /// Drop what waits for the game.
+    Cancel,
 }
 
 impl Way {
@@ -35,7 +35,7 @@ impl Way {
         match self {
             Self::Recover(offer) => (offer.label, offer.id),
             Self::OpenGameMap => ("Open in ick", "world-open-game-map"),
-            Self::CancelPlay => ("Cancel", "world-play-cancel"),
+            Self::Cancel => ("Cancel", "world-play-cancel"),
         }
     }
 
@@ -44,7 +44,7 @@ impl Way {
         match self {
             Self::Recover(offer) => offer.act.does(),
             Self::OpenGameMap => "Opens the map the game is on, in place of this one",
-            Self::CancelPlay => "Drops the Play that is waiting for the level",
+            Self::Cancel => "Drops what waits for the game, which goes on starting",
         }
     }
 }
@@ -54,7 +54,7 @@ impl Way {
 pub(super) struct Line {
     pub text: String,
     pub warn: bool,
-    /// How far the game's start is, while Play waits for it.
+    /// How far the game's start is, while something waits for it.
     pub share: Option<f32>,
     pub way: Option<Way>,
     /// **Details** opens the recovery screen over the picture.
@@ -66,19 +66,21 @@ pub(super) struct Line {
 pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
     let recovery = &app.pairing.recovery;
     let waits = app.pairing.play_due.is_some();
+    // What it starts for (`play::need`).
+    let need = need::waiting(app).unwrap_or(Need::Play).reason();
     match recovery {
         Recovery::Building(b) => (waits || b.asked).then(|| Line {
-            text: format!("Play begins when the game is ready: {}", lower(&b.line())),
+            text: format!("{need}: {}", lower(&b.line())),
             share: Some(0.0),
-            way: waits.then_some(Way::CancelPlay),
+            way: waits.then_some(Way::Cancel),
             ..Line::default()
         }),
         Recovery::Starting(s) => {
-            let cancel = waits.then_some(Way::CancelPlay);
+            let cancel = waits.then_some(Way::Cancel);
             if !waits && s.reload.is_none() && app.pairing.play_state != crate::play::warm::PlayState::Booting {
                 return None;
             }
-            let mut text = format!("Play begins when the game is ready: {}", s.step.label().to_lowercase());
+            let mut text = format!("{need}: {}", s.step.label().to_lowercase());
             if let Some(load) = s.load.as_deref().filter(|_| s.step == Step::Load) {
                 text = format!("{text} \u{b7} {load}");
             }
@@ -96,9 +98,9 @@ pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
                 });
             }
             waits.then(|| Line {
-                text: "Play begins when the game is ready".into(),
+                text: need.into(),
                 share: Some(0.0),
-                way: Some(Way::CancelPlay),
+                way: Some(Way::Cancel),
                 ..Line::default()
             })
         }
@@ -173,18 +175,12 @@ impl PlayUi {
     ) {
         let link = self.play.displayed_link(app);
         let line = line(app, &link, self.play.game_load().is_some());
-        let buttons = line.as_ref().is_some_and(|l| l.way.is_some() || l.details);
-        // The pane keeps a line, which a row of buttons is taller than; or it
-        // keeps none.
-        let kept = if crate::ui::game_view::keeps_line(app) { ui.text_line_height_with_spacing() } else { 0.0 };
-        let below = match (&line, buttons) {
-            (_, true) => ui.frame_height_with_spacing() - kept,
-            (Some(_), false) => ui.text_line_height_with_spacing() - kept,
-            (None, false) => 0.0,
-        };
         let [x, y] = ui.cursor_screen_pos();
-        let Some([w, h]) = self.level_view.draw_level(ui, app, gpu, viewport, &self.play, below, cancel, actions) else {
+        let Some([w, h]) = self.level_view.draw_level(ui, app, gpu, viewport, &self.play, cancel, actions) else {
             viewport.hide_surface();
+            let ([w, h], _) = crate::ui::game_view::pane(ui);
+            ui.dummy([w, h]);
+            self.overlay(ui, app, Some([x, y, w, h]));
             return;
         };
         self.walk_key(ui, app, ui.is_window_hovered());
@@ -199,7 +195,19 @@ impl PlayUi {
             self.level_details = false;
         }
         if let Some(line) = &line {
-            self.level_line(ui, app, &link, line);
+            use crate::ui::kit::anchored::{Anchor, Host, anchored_window};
+            use crate::ui::kit::tokens::space;
+            use dear_imgui_rs::WindowFlags;
+            let rect = [x, y, w, h];
+            if line.way.is_none() && !line.details && line.share.is_none() {
+                recovery::busy(ui, rect, &line.text);
+            } else {
+                let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_FOCUS_ON_APPEARING | WindowFlags::ALWAYS_AUTO_RESIZE;
+                let width = (w - 2.0 * space::edge()).max(1.0);
+                anchored_window(ui, "##world-game-progress", Host::rect(rect), Anchor::Top, [0.0, space::edge()], flags)
+                    .size_constraints([1.0, 1.0], [width, h])
+                    .build(|| self.level_line(ui, app, &link, line, width - 2.0 * space::edge()));
+            }
         }
         if self.level_details {
             if ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input() {
@@ -211,51 +219,56 @@ impl PlayUi {
         toasts::draw(ui, &self.play, [x, y, w, h]);
     }
 
-    fn level_line(&mut self, ui: &Ui, app: &mut App, link: &LinkView, line: &Line) {
+    fn level_line(&mut self, ui: &Ui, app: &mut App, link: &LinkView, line: &Line, width: f32) {
         let gap = ui.clone_style().item_spacing()[0];
         let button = line.way.map(Way::button);
-        let words = |text: &str| ui.calc_text_size(text)[0] + 2.0 * ui.clone_style().frame_padding()[0] + gap;
-        let kept = button.map_or(0.0, |(label, _)| words(label))
-            + if line.details { words("Details") } else { 0.0 }
+        let kind = crate::ui::kit::button::ButtonKind::Secondary;
+        let action_width = button.map_or(0.0, |(label, _)| crate::ui::kit::bar::action_width(ui, label, kind));
+        let detail_width = crate::ui::kit::bar::action_width(ui, "Details", crate::ui::kit::button::ButtonKind::Ghost);
+        let kept = action_width + if button.is_some() { gap } else { 0.0 }
+            + if line.details { detail_width + gap } else { 0.0 }
             + line.share.map_or(0.0, |_| BAR[0] + gap);
-        let row = ui.cursor_screen_pos();
-        if button.is_some() || line.details {
-            ui.align_text_to_frame_padding();
-        }
-        let text = theme::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
-        controls::readout(ui, &text, line.warn.then_some(theme::WARN));
-        if text != line.text {
-            tips::says(ui, &line.text);
-        }
-        if let Some(share) = line.share {
-            ui.same_line();
-            let [bx, _] = ui.cursor_screen_pos();
-            let height = if button.is_some() { ui.frame_height() } else { ui.text_line_height() };
-            let top = row[1] + ((height - BAR[1]) * 0.5).round();
-            controls::drawer::bar(ui, [bx, top], [bx + BAR[0], top + BAR[1]], Some(share));
-            ui.dummy([BAR[0], ui.text_line_height()]);
-        }
-        if let (Some(way), Some((label, id))) = (line.way, button) {
-            ui.same_line();
-            let off = match way {
-                Way::Recover(offer) => self.recover_off(app, link, offer.act),
-                Way::OpenGameMap | Way::CancelPlay => None,
-            };
-            if tips::told(ui, controls::action_off(ui, label, id, off), way.does()) {
-                match way {
-                    Way::Recover(offer) => self.recover(app, offer.act),
-                    Way::OpenGameMap => self.play.open_game_map(app),
-                    Way::CancelPlay => app.pairing.play_due = None,
+        let top = ui.cursor_screen_pos()[1];
+        let text = crate::ui::kit::words::fit(ui, &line.text, (width - kept).max(1.0));
+        crate::ui::kit::bar::action_group(ui, |row| {
+            row.item(ui.calc_text_size(&text)[0], |ui| {
+                if button.is_some() || line.details {
+                    ui.align_text_to_frame_padding();
+                }
+                crate::ui::kit::words::readout(ui, &text, line.warn.then_some(theme::WARN));
+                if text != line.text {
+                    tips::says(ui, &line.text);
+                }
+            });
+            if let Some(share) = line.share {
+                row.item(BAR[0], |ui| {
+                    let x = ui.cursor_screen_pos()[0];
+                    let height = if button.is_some() { ui.frame_height() } else { ui.text_line_height() };
+                    let y = top + ((height - BAR[1]) * 0.5).round();
+                    crate::ui::kit::feedback::progress_at(ui, [x, y], [x + BAR[0], y + BAR[1]], Some(share));
+                    ui.dummy([BAR[0], ui.text_line_height()]);
+                });
+            }
+            if let (Some(way), Some((label, id))) = (line.way, button) {
+                let off = match way {
+                    Way::Recover(offer) => self.recover_off(app, link, offer.act),
+                    Way::OpenGameMap | Way::Cancel => None,
+                };
+                if tips::told(ui, row.action_off(label, id, off), way.does()) {
+                    match way {
+                        Way::Recover(offer) => self.recover(app, offer.act),
+                        Way::OpenGameMap => self.play.open_game_map(app),
+                        Way::Cancel => app.pairing.play_due = None,
+                    }
                 }
             }
-        }
-        if line.details {
-            ui.same_line();
-            if controls::ghost(ui, "Details", "world-game-details") {
-                self.level_details = !self.level_details;
+            if line.details {
+                if row.ghost("Details", "world-game-details") {
+                    self.level_details = !self.level_details;
+                }
+                tips::says(ui, "Why the game is not there, its log and the other ways on");
             }
-            tips::says(ui, "Why the game is not there, its log and the other ways on");
-        }
+        });
     }
 }
 
@@ -283,9 +296,10 @@ mod tests {
         })
     }
 
-    /// A start behind the picture is quiet until Play waits for it.
+    /// A start behind the picture is quiet until something waits for it,
+    /// and says what.
     #[test]
-    fn the_line_is_there_when_play_waits_and_not_for_a_quiet_start() {
+    fn the_line_says_what_the_game_starts_for_and_nothing_of_a_quiet_start() {
         let mut app = App::new();
         let link = link(&app);
         assert_eq!(line(&app, &link, false), None);
@@ -293,8 +307,10 @@ mod tests {
         assert_eq!(line(&app, &link, false), None);
         app.pairing.play_due = Some((1, Request::Play));
         let shown = line(&app, &link, false).unwrap();
-        assert_eq!(shown.text, "Play begins when the game is ready: load the level \u{b7} 62% \u{b7} 7 s");
-        assert_eq!((shown.share, shown.way, shown.warn), (Some(0.5), Some(Way::CancelPlay), false));
+        assert_eq!(shown.text, "Starting the game to play this level: load the level \u{b7} 62% \u{b7} 7 s");
+        assert_eq!((shown.share, shown.way, shown.warn), (Some(0.5), Some(Way::Cancel), false));
+        app.pairing.play_due = Some((1, Request::Need(Need::Script)));
+        assert!(line(&app, &link, false).unwrap().text.starts_with("Starting the game to ask its scripts: "));
     }
 
     #[test]
