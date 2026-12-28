@@ -44,6 +44,14 @@ impl History {
         self.past.push((label, previous));
         self.past.last().map(|(label, _)| label.as_str())
     }
+
+    pub fn undo_label(&self) -> Option<&str> {
+        self.past.last().map(|(label, _)| label.as_str())
+    }
+
+    pub fn redo_label(&self) -> Option<&str> {
+        self.future.last().map(|(label, _)| label.as_str())
+    }
 }
 
 fn apply(film: &mut Film, command: Command) -> Result<(), String> {

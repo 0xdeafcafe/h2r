@@ -22,6 +22,7 @@ pub fn suggested_shots(film: &Film, at: f64) -> Vec<Shot> {
     let subject = latest_line(film, at, |line| {
         !line.text.is_empty() || line.audio.is_some()
     })
+    .or_else(|| latest_line(film, at, |_| true))
     .map(|line| line.person)
     .or_else(|| film.people.first().map(|person| person.id));
     let other = partner(film, subject, at);
@@ -70,18 +71,11 @@ fn suggestion(
 }
 
 fn available_shot_ids(film: &Film) -> impl Iterator<Item = Id> {
-    let start = film.next_id();
-    // In the usual sequence start is above all IDs. In the wraparound case
-    // skip any occupied IDs while allocating the new list.
-    let used = (start < u64::MAX - u64::try_from(film.lines.len()).unwrap_or_default().max(8))
-        .then(|| {
-            film.all_ids()
-                .into_iter()
-                .collect::<std::collections::BTreeSet<_>>()
-        });
+    let used: std::collections::BTreeSet<_> = film.all_ids().into_iter().collect();
+    let start = used.last().and_then(|id| id.checked_add(1)).unwrap_or(1);
     (start..=u64::MAX)
         .chain(1..start)
-        .filter(move |id| used.as_ref().is_none_or(|used| !used.contains(id)))
+        .filter(move |id| !used.contains(id))
 }
 
 /// One shot at each line within the export window, pointing at its speaker.
@@ -424,8 +418,9 @@ fn framed(
     let fov = changes.fov.unwrap_or(fov);
     let right = unit(cross(UP, from), side);
     let up = cross(from, right);
-    let tan_y = (0.5 * fov.to_radians()).tan() * 0.88;
-    let tan_x = tan_y * aspect;
+    let tan = (0.5 * fov.to_radians()).tan();
+    let tan_y = tan * if film.black_bars { 0.73 } else { 0.88 };
+    let tan_x = tan * aspect * 0.88;
     let distance = points
         .into_iter()
         .map(|point| {

@@ -244,6 +244,7 @@ fn frame_uses_moving_targets_words_and_fades() {
     film.lines[0].lips = false;
     let toggled = evaluate(&film, 1.5, Shape::Wide.size());
     assert!(toggled.subtitle.is_none());
+    assert_eq!(toggled.speech[0].word, Some(0));
     near(toggled.people[0].mouth.sum(), 0.0);
     assert!(toggled.people[0].nod > 0.0);
 }

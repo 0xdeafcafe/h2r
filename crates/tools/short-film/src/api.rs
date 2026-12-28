@@ -11,6 +11,8 @@ pub struct Frame {
     pub shot: Option<Id>,
     /// Position, target and roll already include the sampled shake.
     pub camera: Camera,
+    /// Active lines and their words, including lines with subtitles off.
+    pub speech: Vec<Speech>,
     pub subtitle: Option<Subtitle>,
     pub titles: Vec<Title>,
     pub black_bars: bool,
@@ -47,6 +49,14 @@ pub struct Subtitle {
     pub text: String,
     pub word: Option<usize>,
     pub words: Vec<Word>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Speech {
+    pub line: Id,
+    pub person: Id,
+    /// Index into the line's words.
+    pub word: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

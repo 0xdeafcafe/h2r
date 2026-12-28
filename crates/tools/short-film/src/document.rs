@@ -346,7 +346,7 @@ impl Film {
         if let Some(focus) = focus {
             require(
                 unit(focus.blur) && nonnegative(focus.distance),
-                "Focus needs a distance and blur between zero and one",
+                "Focus needs a nonnegative distance and blur between zero and one",
             )?;
             if let Some(id) = focus.on {
                 self.check_person_ref(id)?;

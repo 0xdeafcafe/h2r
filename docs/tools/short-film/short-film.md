@@ -19,11 +19,11 @@ Switch: none.
 | Actions | A walk starts at the last mark and reaches its next mark at the set speed. The person stays at that mark afterwards. Overlapping actions in the same channel take the latest start. |
 | Face | Mouth curves use the Lips editor's word alignment and shape analysis. A person can nod along with speech and blink. The renderer applies the face and targets to the rig. |
 | Camera | The last cut at or before the frame takes effect. Suggested shots fit the cast in the requested aspect. Follow uses the person's current position. Manual motion and shake use cinematic camera conventions. |
-| Lettering and fades | The subtitle switch can be set for a film or line. The subtitle carries the active word index during that word. Explicit fades interpolate between two opacities. A transition through black peaks at its cut. |
+| Lettering and fades | The subtitle switch can be set for a film or line. The frame carries active words independently of subtitling. Explicit fades interpolate between two opacities. A transition through black peaks at its cut. |
 
 The window gives the export's first and last times. Shots, actions and cues
 use timeline seconds. Word and mouth times start at their line. Authored
-spans include their start and end before the next span begins.
+spans include their start. At the end, the next span can begin without overlap.
 
 ## Interfaces
 

@@ -212,13 +212,22 @@ pub fn evaluate(film: &Film, time: f64, size: [u32; 2]) -> Frame {
             line: line.id,
             person: line.person,
             text: line.text.clone(),
-            word: line
-                .words
-                .iter()
-                .position(|word| word.span.contains(time - line.span.from)),
+            word: line.word_at(time),
             words: line.words.clone(),
         });
 
+    let speech = film
+        .lines
+        .iter()
+        .filter(|line| {
+            line.span.contains(time) && (!line.text.trim().is_empty() || line.audio.is_some())
+        })
+        .map(|line| Speech {
+            line: line.id,
+            person: line.person,
+            word: line.word_at(time),
+        })
+        .collect();
     let (shot, camera) = crate::camera::at_time(film, time, size);
     let mut fades: Vec<_> = film
         .fades
@@ -248,6 +257,7 @@ pub fn evaluate(film: &Film, time: f64, size: [u32; 2]) -> Frame {
         ambient: crate::presets::ambient(film.look),
         shot,
         camera,
+        speech,
         subtitle,
         titles: film
             .titles
@@ -257,6 +267,14 @@ pub fn evaluate(film: &Film, time: f64, size: [u32; 2]) -> Frame {
             .collect(),
         black_bars: film.black_bars,
         fades,
+    }
+}
+
+impl Line {
+    /// The word at this timeline time, including gaps between words.
+    pub fn word_at(&self, time: f64) -> Option<usize> {
+        let local = time - self.span.from;
+        self.words.iter().position(|word| word.span.contains(local))
     }
 }
 
