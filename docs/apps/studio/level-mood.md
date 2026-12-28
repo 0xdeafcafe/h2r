@@ -20,8 +20,8 @@ One pick changes the whole look of a level, in one step of Undo:
 | Water, sound | the look of the level's own water; a looping sound of the disc's | left out |
 | Picture, contrast, colour | the exposure in stops; the grade of the map | left out |
 
-The tab's band **Original Xbox** lists the rows by `Row::on_xbox`, so it and the
-export cannot say different things.
+The tab's band **Original Xbox** lists the rows by `Row::on_xbox`. The export does
+not read that list: a change to what it writes needs a change there too.
 
 ## A mood is light
 
