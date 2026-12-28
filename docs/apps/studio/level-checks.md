@@ -33,11 +33,11 @@ A run of one group leaves the other groups in place.
 
 A missing check reads **Not checked yet**. A physics measurement in the
 Halo 1 column comes from the requested Halo 1 movement path. The page
-shows missing mover evidence separately. The ledger reports playability
-from enough recorded checks. Match and campaign completion require
-their own recorded verdicts.
+shows missing mover evidence separately.
 
-The camera frames report positions through the existing level view.
+The ledger reports playability from enough recorded checks. Match and
+campaign completion require their own recorded verdicts. The camera
+frames report positions through the existing level view.
 
 Pictures referenced by a check are read from within the report folder.
 Without a saved picture, a recorded position can still open in the real
@@ -52,6 +52,7 @@ level. A manual retry starts a fresh game at the recorded position.
 | `play_check.start`, `play_check.state`, `play_check.stop` | Start, read and stop the runner. `levels` takes several qualified names. Campaign runs take a difficulty. |
 | `play_check.open`, `play_check.visit` | Open a saved fault or trial in World. `play:true` starts the game on the level. |
 | `play_check.picture` | Shows a recorded picture by index. A null index returns to the level view. |
+| `play_check.scrub` | Moves to a tick relative to the start of the selected physics trial. The optional `compare` selects Halo 2 or Halo 3 physics. |
 | `play_check.known` | Mark or clear a known fault, with a step on the editor's undo stack. |
 
 `tour.play_checks {"on":true}` in `h2studio --serve --isolated` supplies

@@ -19,9 +19,6 @@ const MOVERS: [Game; 3] = Game::ALL;
 #[derive(Default)]
 pub(super) struct Physics {
     subject: Option<String>,
-    comparison: usize,
-    tick: u64,
-    trial: String,
 }
 
 impl LevelChecks {
@@ -48,14 +45,9 @@ impl LevelChecks {
             .or(self.physics.subject.as_deref()).filter(|s| subjects.iter().any(|(id, _)| id == s))
             .or_else(|| subjects.first().map(|(id, _)| *id)).unwrap_or_default().to_owned();
         let chosen = picked.or_else(|| trials.iter().find(|trial| trial.subject == subject));
-        let comparison = self.physics.comparison.clamp(1, 2);
+        let mut comparison = if cx.app.play_check.page.comparison == Some(Game::Halo3) { 2 } else { 1 };
         let selected = chosen.and_then(|trial| trial.rows[comparison].or(trial.rows[0]));
         let level_title = cx.app.play_check_level_title(level);
-        let choice = chosen.map_or_else(String::new, |trial| format!("{}:{}", level.load_name, trial.id));
-        if choice != self.physics.trial {
-            self.physics.trial = choice;
-            self.physics.tick = 0;
-        }
 
         let mut left = Dock::new(ui, nav);
         left.cut(Edge::Top, Len::Is(report::BAR));
@@ -122,8 +114,9 @@ impl LevelChecks {
         ];
         line.cut(Edge::Right, Len::Is(tabs::switch_width(ui, &choices))).draw(ui, |_| {
             if let Some(n) = tabs::switch(ui, "checks-physics-compare", &choices, comparison - 1) {
-                self.physics.comparison = n + 1;
-                self.physics.tick = 0;
+                comparison = n + 1;
+                cx.app.play_check.page.comparison = Some(MOVERS[comparison]);
+                cx.app.play_check.page.motion_tick = 0;
             }
         });
         report::line(ui, line.rest(), t::LABEL, "Side by side");
@@ -132,12 +125,13 @@ impl LevelChecks {
             let tracks = [trial.rows[0], trial.rows[comparison]].map(|r| r.map_or(&[][..], |r| r.motion.as_slice()));
             let max_tick = tracks.iter().filter_map(|track| Some(track.last()?.tick.checked_sub(track.first()?.tick)?))
                 .max().unwrap_or_default();
+            let mut tick = cx.app.play_check.page.motion_tick.min(max_tick);
             let compare_title = if comparison == 1 { "Halo 2 physics" } else { "Halo 3 physics" };
             if let Some(world) = world {
                 let names = ["Halo 1 physics", compare_title];
                 let points: Vec<_> = tracks.into_iter().enumerate().filter_map(|(n, track)| {
                     let first = track.first()?.tick;
-                    let picked = track.iter().min_by_key(|sample| sample.tick.saturating_sub(first).abs_diff(self.physics.tick))?;
+                    let picked = track.iter().min_by_key(|sample| sample.tick.saturating_sub(first).abs_diff(tick))?;
                     let at = world.project(picked.position)?;
                     Some(report::Point {
                         id: None,
@@ -152,9 +146,8 @@ impl LevelChecks {
             }
             let mut detail = Dock::new(ui, chart);
             if max_tick > 0 {
-                self.physics.tick = self.physics.tick.min(max_tick);
                 let footer = detail.cut(Edge::Bottom, Len::Is(report::GROUP));
-                let caption = format!("Tick {} of {max_tick}", self.physics.tick);
+                let caption = format!("Tick {tick} of {max_tick}");
                 report::line(ui, footer, t::LABEL, &caption);
                 for (id, name, measure) in [
                     ("checks-physics-speed", "Speed", speed as fn(&MotionSample) -> Option<f32>),
@@ -162,9 +155,10 @@ impl LevelChecks {
                 ] {
                     let values = tracks.map(|track| trace(track, measure));
                     let area = detail.cut(Edge::Top, Len::Is(report::TRACE_ROW));
-                    report::traces(ui, area, id, name, [&values[0], &values[1]], max_tick, &mut self.physics.tick);
+                    report::traces(ui, area, id, name, [&values[0], &values[1]], max_tick, &mut tick);
                 }
             }
+            cx.app.play_check.page.motion_tick = tick;
             detail.rest().draw(ui, |area| metrics(ui, area, trial, comparison));
         } else {
             detail::no_report(ui, chart, "Not checked yet", "Run a physics check to compare measurements.");

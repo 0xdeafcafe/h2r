@@ -35,6 +35,8 @@ pub(crate) struct PageState {
     pub level: Option<String>,
     pub check: Option<String>,
     pub picture: Option<usize>,
+    pub comparison: Option<Game>,
+    pub motion_tick: u64,
 }
 
 impl PlayCheck {
@@ -92,7 +94,11 @@ impl App {
             let check = report.checks.iter().find(|row| Some(row.id.as_str()) == check.as_deref())?;
             (check.is_cutscene() && !check.pictures.is_empty()).then_some(0)
         });
-        self.play_check.page = PageState { view, game, kind, level: kept_level, check: check.clone(), picture };
+        let comparison = was.comparison;
+        self.play_check.page = PageState {
+            view, game, kind, level: kept_level, check: check.clone(), picture,
+            comparison, motion_tick: 0,
+        };
         let page = super::super::shell::LinkPage::LevelChecks;
         if self.front_page() != super::super::shell::Page::Link(page) {
             self.open_link_page(page);
@@ -119,6 +125,36 @@ impl App {
         self.play_check.page.picture = picture;
         Ok(())
     }
+
+    pub(crate) fn play_check_scrub(&mut self, tick: u64, compare: Option<Game>) -> Result<(), String> {
+        let page = &self.play_check.page;
+        if page.view != View::Physics {
+            return Err("Open a physics trial first.".into());
+        }
+        let comparison = compare.or(page.comparison).unwrap_or(Game::Halo2);
+        if comparison == Game::Halo1 {
+            return Err("Choose Halo 2 or Halo 3 physics for the second column.".into());
+        }
+        let (game, level) = page.game.zip(page.level.as_deref()).ok_or("Choose a level for the trial.")?;
+        let report = self.play_check.level(game, level)?;
+        let trial = page.check.as_deref().and_then(physics_trial).ok_or("Choose a movement trial first.")?;
+        let end = report.checks.iter()
+            .filter(|row| matches!(row.requested_physics, Some(game) if game == Game::Halo1 || game == comparison))
+            .filter(|row| physics_trial(&row.id) == Some(trial))
+            .filter_map(|row| row.motion.last()?.tick.checked_sub(row.motion.first()?.tick))
+            .max().ok_or("The trial has no recorded samples for these physics.")?;
+        if tick > end {
+            return Err(format!("The trial has recorded ticks from 0 to {end}."));
+        }
+        self.play_check.page.comparison = Some(comparison);
+        self.play_check.page.motion_tick = tick;
+        Ok(())
+    }
+}
+
+fn physics_trial(id: &str) -> Option<&str> {
+    let (_, trial) = id.strip_prefix("physics.")?.split_once('.')?;
+    Some(trial)
 }
 
 /// Frame the reported trigger centres from above, even when the route has

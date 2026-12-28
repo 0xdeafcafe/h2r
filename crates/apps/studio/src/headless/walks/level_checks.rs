@@ -65,6 +65,11 @@ fn the_level_checks_pages_take_real_clicks() -> Result<()> {
             must_draw(w, "###checks-trial-physics.halo1.walk.forward")?;
             w.click("###checks-trial-physics.halo1.walk.forward")?;
             view(w, View::Physics, "physics.halo1.walk.forward")?;
+            let state = api.call(&mut w.app, "play_check.scrub", json!({"tick": 6, "compare": "halo3"}))
+                .map_err(|why| anyhow!("{}", why.message))?;
+            ensure!(state["page"]["motion_tick"] == 6, "the socket did not move to tick 6");
+            ensure!(w.app.play_check.page.comparison == Some(Game::Halo3), "the socket did not choose Halo 3 physics");
+            ensure!(api.call(&mut w.app, "play_check.scrub", json!({"tick": 1000})).is_err(), "the socket accepted an unrecorded tick");
             must_draw(w, "###checks-run-again")?;
             w.click("###checks-levels")?;
             Ok(())
