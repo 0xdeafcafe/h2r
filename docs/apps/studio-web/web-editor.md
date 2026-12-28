@@ -224,7 +224,7 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - **Bring into** the open level, in the menu of a tag that level lacks, says which level it comes from and how many tags come with it, then writes a `take` into the package ([tag-workspace.md](../../tools/workspace/tag-workspace.md#new-from-this-and-bring-into)). [Building the package](#a-package-built) reads the tag off the disc. The open level is one of the disc's.
 - A package's changes are written for the levels that have their tags once the Index is there. Without it, a change for every level is written for the open one.
 - The Index groups copies that name the same tags in the same order and have the same first-person and player representation slots. It holds no raw payloads.
-- [**By thing**](../studio/design/tags.md#by-thing) uses the worker's open-map list for **This level** and the Index for **All levels**. The page patches changed references in slices and shows the complete arrangement together.
+- [**Objects**](../studio/design/tags.md#objects) uses the worker's open-map list for **In this level** and the Index for **All levels**. The page patches changed references in slices and shows the complete arrangement together. Previews use the open map's models. Other rows show the kind's icon.
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
 
@@ -498,7 +498,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
-| Library | the open map's tags by folder, class or thing, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
+| Library | Objects and their parts, tags by folder or class, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). **New from this** in its menu, and **Make a copy** in the Library's, make a tag of a path of its own in the package saves go to. A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage, Shape, Bumps, Wrap, Clips and Bring clips, a look with a health of its own, and a model brought in from a `.glb`, `.gltf` or `.obj` by its button or a drop. What Shape and Wrap change is drawn at once, and again from the package when the level opens. A model opens on it; a vehicle, a weapon and a character have it beside their form |

@@ -930,11 +930,11 @@ page: showing it never changes the page in front.
 ```text
 +----------------------+---------------------------+
 | Library          v p |  the page in front        |
-| Pieces|Tags|Art  [This level v]                  |
-| [ search ]    [filter][new]                      |
-| 3 of 4  in ...  Show all                         |
-| > objects        214 |                           |
-|   warthog.vehicle vehi                           |
+| Pieces Objects Tags v|                           |
+| [ search ]           |                           |
+| v Weapons            |                           |
+|   v Sniper rifle     |                           |
+|       Weapon         |                           |
 +----------------------+---------------------------+
 ```
 
@@ -942,9 +942,9 @@ page: showing it never changes the page in front.
 |---|---|
 | Pages | It stands beside World, Scripts, Cinematics, Sky, a tag's tab, a document's editor and the tag tools (Strings, Fonts and Make; `LinkPage::library_beside`). Every other page has the whole width, and has the Library while it is asked for there (`frame.library.asked`): Cmd+L or **Tag > Library** brings it, and closing it or going to a page that starts with it ends that |
 | Width | 240 pt; a drag on the gap beside it sets it, a double-click gives the usual one back. The session keeps it with the page's layout (`app/panes.rs`) |
-| Sides | **Pieces** lists what the World places, **Tags** the tags, and **Art** the [art bible's](visual-bible.md) cards and articles where there are some |
+| Sides | **Pieces** lists what the World places, [**Objects**](design/tags.md#objects) groups objects and their parts, and **Tags** lists the tags. The [art bible](visual-bible.md) offers cards and articles where installed |
 | Tags of | The menu beside the sides: **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |
-| Filter | Choose **By folder**, **By class** or [**By thing**](design/tags.md#by-thing). Search also offers **As a list** and **In folders**. A class, origin or level filter lights the tool. **Go to the open tag** reveals its row. **Read the tags again** refreshes the list |
+| Filter | Objects offers **In this level** or **All levels**. Tags offers **By folder** or **By class**, and during a search, **As a list** and **In folders**. A class, origin or level filter lights the tool. **Go to the open tag** reveals its row. **Read the tags again** refreshes the list |
 | New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists every row of **File > New** |
 | Narrowed | A line over the list says how many tags match, with **Show all**. Nothing narrowing it, there is no line |
 | Drag | A tag's row goes onto a reference field, a list's header, the World, a Cinematic or a package |
@@ -952,11 +952,10 @@ page: showing it never changes the page in front.
 | No tag tree | The list says so, with **Set up tag library** |
 | Tag with no tab | A tag opened from the Library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
-**By thing** puts matching things before individual tags. Open **Weapons**
-and **Sniper rifle** to preview the weapon and see its tag first, followed
-by its parts. A thing counts the tags inside it. A kind counts its things.
-**Shared with others** says how many things use each tag. **Everything
-else** lists unreached tags by class. The same filters and keys apply.
+**Objects** keeps the last five opened under **Recent**. Open **Weapons**
+and **Sniper rifle** to see **Weapon** and the rifle's parts. Hover to see
+the model, name and levels. **Shared with others** counts the owners of each
+tag and starts closed. Search opens matching branches until cleared.
 
 Every tag row takes one line (`kit::row::Row`, 18 points) with its class's icon
 (`ui/tags/class.rs`), the tag's file name with its class as the extension

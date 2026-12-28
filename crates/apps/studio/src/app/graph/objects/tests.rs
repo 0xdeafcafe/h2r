@@ -2,11 +2,12 @@ use super::*;
 use crate::app::graph::Gathered;
 
 #[test]
-fn links_stop_at_owners_and_shared_loops_count_distinct_things() {
+fn links_stop_at_owners_and_shared_loops_count_distinct_objects() {
     let b = fixture();
-    let get = |name: &str| b.things.iter().find(|t| t.name == name).unwrap();
+    assert_eq!(b.objects.iter().map(|o| o.kind.singular()).collect::<Vec<_>>(), ["Weapon", "Weapon", "Vehicle", "Character"]);
+    let get = |name: &str| b.objects.iter().find(|t| t.name == name).unwrap();
     let rows = |name: &str, part: Part| get(name).parts[&part].iter().map(|&i| b.addresses[i].as_str()).collect::<Vec<_>>();
-    assert_eq!(b.things.len(), 4);
+    assert_eq!(b.objects.len(), 4);
     assert_eq!(get("Buggy").parts.len(), 1);
     assert_eq!(rows("Buggy", Part::Links), ["tag:weap:turret"]);
     assert_eq!(get("Turret").parts.len(), 1);
@@ -20,10 +21,10 @@ fn links_stop_at_owners_and_shared_loops_count_distinct_things() {
     assert_eq!(rows("Elite", Part::Character), ["tag:char:major"]);
     assert_eq!(rows("Elite", Part::Model), ["tag:hlmt:armour"]);
     assert_eq!(rows("Elite", Part::Effects), ["tag:effe:shield"]);
-    for thing in &b.things {
-        let members: Vec<_> = thing.parts.values().flatten().copied().collect();
+    for object in &b.objects {
+        let members: Vec<_> = object.parts.values().flatten().copied().collect();
         assert_eq!(members.len(), members.iter().collect::<HashSet<_>>().len());
-        assert!(!members.contains(&thing.root));
+        assert!(!members.contains(&object.root));
     }
 }
 
@@ -36,11 +37,11 @@ fn a_walk_never_switches_maps_and_two_names_differ() {
     maps.add("a", None, vec![(weapon("a\\rifle"), vec![1]), (effect.clone(), vec![])]);
     maps.add("b", None, vec![(weapon("b\\rifle"), vec![1]), (effect, vec![2]), (other, vec![])]);
     let b = maps.finish().gather(None).finish();
-    assert_eq!(b.things[0].name, "Rifle (a\\rifle)");
-    assert_eq!(b.things[1].name, "Rifle (b\\rifle)");
-    assert_eq!(b.things[0].parts.len(), 1);
-    assert!(b.things[1].parts.contains_key(&Part::Sounds));
-    assert_eq!(b.things[0].parts[&Part::Shared], b.things[1].parts[&Part::Shared]);
+    assert_eq!(b.objects[0].name, "Rifle (a\\rifle)");
+    assert_eq!(b.objects[1].name, "Rifle (b\\rifle)");
+    assert_eq!(b.objects[0].parts.len(), 1);
+    assert!(b.objects[1].parts.contains_key(&Part::Sounds));
+    assert_eq!(b.objects[0].parts[&Part::Shared], b.objects[1].parts[&Part::Shared]);
 }
 
 #[test]
@@ -69,12 +70,12 @@ fn the_same_weapon_in_two_maps_is_one_owner() {
     let mut index = maps.finish();
     index.maps.get_mut("b").unwrap().set = "mappack".into();
     let book = index.gather(None).finish();
-    assert_eq!(book.things.len(), 1);
-    let id = book.things[0].parts[&Part::Effects][0];
+    assert_eq!(book.objects.len(), 1);
+    let id = book.objects[0].parts[&Part::Effects][0];
     assert_eq!(book.owners[id], 1);
     #[cfg(feature = "native")]
     for origin in [None, Some("disc"), Some("map pack")] {
-        assert_eq!(index.thing_keys(origin).count(), 2);
+        assert_eq!(index.object_keys(origin).count(), 2);
     }
 }
 
@@ -82,11 +83,11 @@ fn the_same_weapon_in_two_maps_is_one_owner() {
 #[test]
 fn an_explicit_name_wins_over_the_path() {
     use crate::app::tag_tests;
-    let temp = crate::play::testing::Temp::new("thing-name");
+    let temp = crate::play::testing::Temp::new("object-name");
     let (mut app, ..) = tag_tests::app_with_registry(&temp.0, tag_tests::kinds_source(), tag_tests::kinds_registry());
     app.wait_loads();
     app.sync_tags();
-    let book = app.library_things(None, true).unwrap().unwrap();
-    let item = book.things.iter().find(|t| t.kind == Kind::Weapons).unwrap();
+    let book = app.library_objects(None, true).unwrap().unwrap();
+    let item = book.objects.iter().find(|t| t.kind == Kind::Weapons).unwrap();
     assert_eq!(item.name, "all");
 }

@@ -104,7 +104,7 @@ Tools for whoever builds ick.
 | Pane | Side | Holds | Takes in |
 |---|---|---|---|
 | Level | Left | The open level as a tree | Outliner, level tools' lists |
-| Library | Left | Pieces and tags of every level | Tag Explorer, Map tags, Repository tree, palettes, Art bible cards |
+| Library | Left | Pieces, Objects and Tags | Tag Explorer, Map tags, Repository tree, palettes, Art bible cards |
 | Package | Left | What the package in hand holds, and every change not in it yet | Package chip's list, Patches, Game sync |
 | Properties | Right | What is selected; the tool in hand | Inspector, tool panels, Lighting, Environment, Encounters forms |
 | Preview | Right | The tag in the running game | Tag preview, preview session, aside |

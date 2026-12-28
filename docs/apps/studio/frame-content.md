@@ -179,21 +179,21 @@ type is named from one table (`app/kinds.rs`
 `GROUP_WORDS`, through `kinds::group_label`), after normalising the stored
 group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
 
-[**By thing**](design/tags.md#by-thing) groups tags by their owners and
-the parts they play. A filter keeps a thing visible when one of its
+[**Objects**](design/tags.md#objects) groups tags by their owners and
+the parts they play. A filter keeps an object visible when one of its
 parts matches. The owner is a heading alone if its own tag is filtered
-out. `ui/library/things.rs` draws the rows from `app/graph/things.rs`.
+out. `ui/library/objects.rs` draws the rows from `app/graph/objects.rs`.
 
 Search words match a tag's name, its full path or its type (`ui/library.rs`
 `ranked`). It reads the group code in any case (`BIPD`), the type word
 (`Biped`) and Guerilla's file extension (`.biped`), as well as pasted paths
 (`path.vehicle`, `tag:vehi:path`), and ignores `halo 2`/`h2`. While words are typed, the
-menu offers **By thing**, **As a list** and **In folders**. The last two
+Tags menu offers **As a list** and **In folders**. Both
 use `TagsHome::search_tree` (the API's `results`). The list is the default.
 
 | Arranged | While words are typed |
 |---|---|
-| By thing | Matching things come first, then the ranked tag matches. Open a thing to see its parts |
+| Objects | Branches open to show matching objects and parts. Clearing the search restores the previous folds |
 | In folders | The tree keeps only the matching tags and counts them against the tags searched. Every folder on a match's path opens. A folder stays shut if you close it, until the search changes. Clearing the search restores the open folders (`ui/tag_tree.rs` `Folds`) |
 | As a list | A flat ranked list (By class gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its folder at the right, cut from its start. Up and Down move the selection from the search too, Enter opens it, and **Go to the open tag** opens its folders in the tree |
 

@@ -38,7 +38,7 @@ use tags::repo::{TagKey, TagRepo, hex, sha256};
 
 use super::App;
 
-pub(crate) mod things;
+pub(crate) mod objects;
 
 /// How the browser makes it.
 #[cfg(any(not(feature = "native"), test))]
@@ -250,7 +250,7 @@ pub struct Index {
     pub maps: BTreeMap<String, MapEntry>,
     names: Names,
     files: BTreeMap<FileId, Edges>,
-    slots: BTreeMap<FileId, things::Slots>,
+    slots: BTreeMap<FileId, objects::Slots>,
     /// Derived: the files that reference a key, the files that hold a raw,
     /// and each file's maps (map ids).
     used_by: BTreeMap<u32, Box<[FileId]>>,
@@ -334,7 +334,7 @@ struct Builder {
     maps: BTreeMap<String, MapEntry>,
     /// Each file's (uses, holds), until `finish` boxes them.
     uses: BTreeMap<FileId, (Vec<u32>, Vec<u32>)>,
-    slots: BTreeMap<FileId, things::Slots>,
+    slots: BTreeMap<FileId, objects::Slots>,
     /// (map name id, key id, hash id)
     assets: Vec<(u32, u32, u32)>,
     problems: Vec<String>,
@@ -1103,7 +1103,7 @@ fn build_while(root: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -
                         }
                     }
                     let references = tag.references();
-                    let slots = things::slots(&tag, &references);
+                    let slots = objects::slots(&tag, &references);
                     if !slots.is_empty() { b.slots.insert(id, slots); }
                     let uses = references.iter().map(|u| b.key(u)).collect();
                     (uses, holds)

@@ -1,4 +1,4 @@
-//! The Library's By thing arrangement. Walk one map at a time, then merge
+//! Objects in the Library. Walk one map at a time, then merge
 //! memberships by Library address. Joining edges before walking would let a
 //! weapon in one map pick up a different map's version of its projectile.
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -31,9 +31,23 @@ impl Kind {
             Self::Vehicles => "Vehicles",
             Self::Characters => "Characters",
             Self::Equipment => "Equipment",
-            Self::Scenery => "Scenery and machines",
+            Self::Scenery => "Scenery",
             Self::Levels => "Levels and skies",
             Self::Menus => "Menus and HUD",
+        }
+    }
+
+    /// Name the first child by what it edits. Its row keeps the root
+    /// address, so it opens the same settings even with duplicate names.
+    pub fn singular(self) -> &'static str {
+        match self {
+            Self::Weapons => "Weapon",
+            Self::Vehicles => "Vehicle",
+            Self::Characters => "Character",
+            Self::Equipment => "Equipment",
+            Self::Scenery => "Scenery",
+            Self::Levels => "Level",
+            Self::Menus => "Menu",
         }
     }
 
@@ -84,7 +98,7 @@ impl Part {
             Self::Hud => "HUD and text",
             Self::Structure => "Structure and weather",
             Self::Other => "Other parts",
-            Self::Links => "Other things",
+            Self::Links => "Other objects",
             Self::Shared => "Shared with others",
         }
     }
@@ -114,7 +128,7 @@ impl Part {
 pub(super) type Slots = Vec<(u32, u32, u32)>;
 
 #[derive(Clone, Debug)]
-pub(crate) struct Thing {
+pub(crate) struct Object {
     pub root: usize,
     pub name: String,
     pub kind: Kind,
@@ -124,7 +138,7 @@ pub(crate) struct Thing {
 #[derive(Default)]
 pub(crate) struct Book {
     pub addresses: Vec<String>,
-    pub things: Vec<Thing>,
+    pub objects: Vec<Object>,
     pub owners: Vec<usize>,
     pub incomplete: bool,
 }
@@ -253,12 +267,12 @@ impl Gather {
                 }
             }
         }
-        let mut things = Vec::new();
+        let mut objects = Vec::new();
         let mut names = HashMap::<String, Vec<usize>>::new();
         for (root, members) in self.parts {
             let Some(kind) = Kind::of(keys[root].group) else { continue };
             let name = self.names.get(&root).cloned().unwrap_or_else(|| clean(&keys[root].path));
-            names.entry(name.to_lowercase()).or_default().push(things.len());
+            names.entry(name.to_lowercase()).or_default().push(objects.len());
             let mut parts = BTreeMap::<Part, Vec<usize>>::new();
             for (id, part) in members {
                 let part = if owners[id] > 1 { Part::Shared } else { part };
@@ -267,32 +281,32 @@ impl Gather {
             for ids in parts.values_mut() {
                 ids.sort_unstable_by_key(|&id| (leaf(&keys[id].path), &keys[id]));
             }
-            things.push(Thing { root, name, kind, parts });
+            objects.push(Object { root, name, kind, parts });
         }
         // Shortest distinguishing suffix, including the class if necessary.
         for same in names.values().filter(|v| v.len() > 1) {
             for &i in same {
-                let key = &keys[things[i].root];
+                let key = &keys[objects[i].root];
                 let mut suffix = key.path.as_str();
                 for (start, _) in key.path.rmatch_indices(['\\', '/']) {
                     let candidate = &key.path[start + 1..];
-                    if same.iter().all(|&j| i == j || !keys[things[j].root].path.ends_with(candidate)) {
+                    if same.iter().all(|&j| i == j || !keys[objects[j].root].path.ends_with(candidate)) {
                         suffix = candidate;
                         break;
                     }
                 }
-                let class = same.iter().any(|&j| i != j && keys[things[j].root].path == key.path);
+                let class = same.iter().any(|&j| i != j && keys[objects[j].root].path == key.path);
                 let which = if class {
                     let label = crate::app::kinds::group_label(key.group);
-                    if same.iter().any(|&j| keys[things[j].root].path != key.path) { format!("{label}, {suffix}") } else { label }
+                    if same.iter().any(|&j| keys[objects[j].root].path != key.path) { format!("{label}, {suffix}") } else { label }
                 } else {
                     suffix.to_owned()
                 };
-                things[i].name.push_str(&format!(" ({which})"));
+                objects[i].name.push_str(&format!(" ({which})"));
             }
         }
-        things.sort_by_cached_key(|t| (t.kind, t.name.to_lowercase(), t.root));
-        Book { addresses: keys.iter().map(|k| Address::tag(k).to_string()).collect(), things, owners, incomplete: self.incomplete }
+        objects.sort_by_cached_key(|t| (t.kind, t.name.to_lowercase(), t.root));
+        Book { addresses: keys.iter().map(|k| Address::tag(k).to_string()).collect(), objects, owners, incomplete: self.incomplete }
     }
 }
 
@@ -312,7 +326,7 @@ fn clean(path: &str) -> String {
 impl Index {
     /// The Library needs no per-variant hashes or copies to filter its rows.
     #[cfg(feature = "native")]
-    pub(crate) fn thing_keys<'a>(&'a self, origin: Option<&'a str>) -> impl Iterator<Item = &'a TagKey> {
+    pub(crate) fn object_keys<'a>(&'a self, origin: Option<&'a str>) -> impl Iterator<Item = &'a TagKey> {
         let mut previous = None;
         self.reach.iter().filter_map(move |(&(key, _), maps)| {
             if previous == Some(key) {

@@ -300,7 +300,7 @@ fn the_default_attachment_and_marker_show_in_the_thumbnail() {
     let turret = markers.iter().find(|m| m.name == "turret").unwrap();
     assert_eq!(*mount, preview::marker_frame(body_piece, turret));
     let render = |map: &mut _, files: &mut _, pieces: &[_]| {
-        crate::app::thing_pictures::thumbnail_assembly(map, files, pieces, false, [64, 48]).unwrap()
+        crate::app::object_pictures::thumbnail_assembly(map, files, pieces, false, [64, 48]).unwrap()
     };
     assert_ne!(
         render(&mut map, &mut files, &pieces).rgba,

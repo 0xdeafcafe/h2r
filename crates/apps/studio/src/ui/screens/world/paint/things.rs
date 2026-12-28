@@ -226,7 +226,7 @@ impl Things {
             } else {
                 ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + GAP), y + GAP + (n / ACROSS) as f32 * (SMALL[1] + GAP)]);
                 // Only what is on screen is drawn off the disc.
-                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.thing_picture(&thing.id) } else { None };
+                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.object_picture(&thing.id) } else { None };
                 let picture = texture(cx, &thing.id, picture);
                 let tip = Tip::new(&thing.name, &thing.does);
                 Card { id: &thing.id, tip, note: &thing.from, picture, icon: thing.icon, selected: on, off }.small(ui, w, "").clicked

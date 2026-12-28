@@ -223,7 +223,7 @@ impl Cache {
         let mut state = std::mem::take(&mut self.state);
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new()
-            .name("library-things".into())
+            .name("library-objects".into())
             .spawn(move || {
                 let every = index.is_some();
                 state.start(&stamp, index);
@@ -310,7 +310,7 @@ impl Cache {
 
 impl App {
     /// The window never waits. A socket read can join the same worker.
-    pub(crate) fn library_things(&mut self, index: Option<Arc<Index>>, wait: bool) -> Result<Option<Arc<Book>>, String> {
+    pub(crate) fn library_objects(&mut self, index: Option<Arc<Index>>, wait: bool) -> Result<Option<Arc<Book>>, String> {
         let map = self.loaded_map().map(str::to_owned);
         let title = map.as_ref().map(|m| self.name_of_map(m)).filter(|n| Some(n) != map.as_ref());
         let stamp = Stamp { level: self.tags.for_rev, revision: self.tags.rev(), placement: self.session.placement_rev(), map, title };
@@ -319,8 +319,8 @@ impl App {
         let ready = {
             let mut titles = HashMap::new();
             if let Some(ix) = &index
-                && (wait || self.things.job.is_none())
-                && !self.things.state.current(&stamp, Some(ix))
+                && (wait || self.objects.job.is_none())
+                && !self.objects.state.current(&stamp, Some(ix))
             {
                 for (name, entry) in &ix.maps {
                     let Some(id) = entry.scenario.as_ref().and_then(|k| ix.key_id(k)) else { continue };
@@ -330,17 +330,17 @@ impl App {
                     }
                 }
             }
-            self.things.prepare(stamp, &self.tags, self.session.scenario(), index, wait, titles)?
+            self.objects.prepare(stamp, &self.tags, self.session.scenario(), index, wait, titles)?
         };
         #[cfg(not(feature = "native"))]
         let ready = {
             let _ = wait;
-            self.things.prepare(stamp, &self.tags, self.session.scenario(), index, self.start.links.as_ref())?
+            self.objects.prepare(stamp, &self.tags, self.session.scenario(), index, self.start.links.as_ref())?
         };
         if !ready {
             return Ok(None);
         }
-        Ok(if every { self.things.state.all.clone() } else { Some(self.things.state.here.clone()) })
+        Ok(if every { self.objects.state.all.clone() } else { Some(self.objects.state.here.clone()) })
     }
 }
 
@@ -350,7 +350,7 @@ fn only_the_worker_reads_links_and_only_the_changed_owner_is_read_again() {
     use crate::app::{Action, tag_tests};
     use serde_json::Value;
 
-    let temp = crate::play::testing::Temp::new("thing-worker");
+    let temp = crate::play::testing::Temp::new("object-worker");
     let (mut app, ..) = tag_tests::app(&temp.0);
     app.wait_loads();
     app.sync_tags();
@@ -358,22 +358,22 @@ fn only_the_worker_reads_links_and_only_the_changed_owner_is_read_again() {
     let count = app.tags.tags().len();
     let ui = std::thread::current().id();
     let parts = |app: &mut App| {
-        let book = app.library_things(None, true).unwrap().unwrap();
-        let weapon = book.things.iter().find(|t| t.kind == Kind::Weapons).unwrap();
+        let book = app.library_objects(None, true).unwrap().unwrap();
+        let weapon = book.objects.iter().find(|t| t.kind == Kind::Weapons).unwrap();
         weapon.parts.values().map(Vec::len).sum::<usize>()
     };
-    let _ = app.library_things(None, false).unwrap();
+    let _ = app.library_objects(None, false).unwrap();
     let before = parts(&mut app);
     assert!(before > 0);
     assert_eq!(parts(&mut app), before);
-    assert_eq!(app.things.state.live.reads.len(), count);
+    assert_eq!(app.objects.state.live.reads.len(), count);
     let change = tag_api::set_field(&app.tags, id, "parts[0].item", &Value::Null).unwrap();
     app.dispatch(Action::Tag(change));
     assert!(parts(&mut app) < before);
-    assert_eq!(app.things.state.live.reads.len(), count + 1);
+    assert_eq!(app.objects.state.live.reads.len(), count + 1);
     app.tags.undo().unwrap();
     assert_eq!(parts(&mut app), before);
-    let reads = &app.things.state.live.reads;
+    let reads = &app.objects.state.live.reads;
     assert_eq!(reads.len(), count + 2);
     assert!(reads[count..].iter().all(|&(_, tag)| tag == id));
     assert!(reads.iter().all(|&(thread, _)| thread != ui));

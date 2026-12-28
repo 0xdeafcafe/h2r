@@ -119,14 +119,14 @@ game on this machine is being played. In the [browser](../../studio-web/web-edit
 | Part | Does |
 |---|---|
 | [Larger pictures](upscale.md) | Check space and time, build a local 2x or 4x pack, stop a build or switch the pack on for the next level |
-| Pieces, Tags, Art | Things to place, the Library's tags, or the art bible's cards and articles where there are some |
+| Pieces, [Objects](#objects), Tags | Pieces to place, objects and their parts, or individual tags. The art bible's cards and articles are available where installed |
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
 | Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags. A class's name or code (`weapon`, `weap:`) narrows to it |
 | Follows | The tag in front. On this level's tags, also the tag of what is picked in the World (`LibraryUi::follow_placed`) |
-| Filter | Beside the search, arrange by folder, by class or [by thing](#by-thing). Choose classes, origins and levels or **Go to the open tag** |
+| Filter | In Objects choose **In this level** or **All levels**. In Tags arrange by folder or class, choose origins and levels, or **Go to the open tag** |
 | New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists everything else there is to make |
 
 ## Beside the form
@@ -284,46 +284,51 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | Lists | `tag.block.add`, `tag.block.insert`, `tag.block.duplicate`, `tag.block.move`, `tag.block.remove`, `tag.take` |
 | One level | `tag.level.choose`, `tag.level.list`, `tag.level.move`, `tag.level.clear` |
 | Only here | `tag.own.read`, `tag.own.list`, `tag.own.make`, `tag.own.share` |
-| Search | `tag.find`, `tag.search`, `library.list`, `library.thing` |
+| Search | `tag.find`, `tag.search`, `library.list`, `library.object` |
 | Names | `string_id.list`, `string_id.uses`, `string_id.rename`, `string_id.merge` |
 | The package | `tag.save`, `patches.picker`, `patches.rescope` |
 | Beside it | `tag.changes`, `tag.uses`, `tag.refs`, `tag.checkpoint.list`, `tag.checkpoint.restore`, `game.preview` |
 | In the game | `preview.try`, `preview.do`, `preview.stop`, `preview.state`, `model.damage.hit` |
 | Bytes | `tag.bytes`, `edit.raw.append` |
 
-## By thing
+## Objects
 
-In the Library choose **By thing** and open **Weapons**, then **Sniper
-rifle**. Its row opens the weapon and shows its picture on hover. The
-first child is the weapon tag. Open a part to see its tags. A mounted gun
-is a link to a weapon with its own parts.
+In the Library choose **Objects** and expand **Weapons**, then **Sniper
+rifle**. **Weapon** opens the rifle's settings. Its tooltip names the file.
+Open a part to see its tags. A mounted gun links to a weapon with its own parts.
+
+**Recent** keeps the last five objects opened, newest first. The list
+continues with Weapons, Vehicles, Characters, Equipment and Scenery.
+Object rows use a small model cut-out when available. Parts show their
+kind's icon. Hover over the object for its picture, name and levels.
+Enter opens it. Drag a placeable object into the level, or right-click
+for **Open**, **Place**, **Copy**, **Find uses** and **Add to package**.
 
 Membership follows tag references in the level or across the Library.
 The path supplies a fallback name only. Each walk visits a tag once and
-stops at another thing. Two or more distinct things using a part put it
+stops at another object. Two or more distinct objects using a part put it
 in **Shared with others** under each owner. This section starts closed
 and gives the number of owners on each row. A common effect and its
 pictures stay out of the way without losing the links. **Everything
 else** groups the remaining tags by class.
 
-Filters keep the parents of matching tags. Search puts matching things
-before individual tags. **Go to the open tag** prefers the thing itself
-over a link to it. The Library and the agent read the same parts from
-the reference index.
+Search opens the branches leading to matches. Clearing the search restores
+the folds. The Library and `library.object` read the same parts from the
+reference index.
 
-| Kind | Tags that start a thing |
+| Kind | Tags that start an object |
 |---|---|
 | Weapons, Vehicles, Equipment | `weap`, `vehi`, `eqip` |
 | Characters | A biped or creature (`bipd`, `crea`). The AI definitions that choose it belong with it |
-| Scenery and machines | Scenery, crates, machines, controls, light fixtures and sound scenery |
+| Scenery | Scenery, crates, machines, controls, light fixtures and sound scenery |
 | Levels and skies | A scenario (`scnr`) or sky (`sky`) |
 | Menus and HUD | Screens, screen collections, shared UI and HUD globals. A weapon's HUD interface belongs with the weapon |
 
-`app/graph/things.rs` groups parts by class. Models include collision and
+`app/graph/objects.rs` groups parts by class. Models include collision and
 physics. Animations, pictures and materials, shots and damage, effects,
 sounds, behaviour and variants, HUD and text, and structure and weather
 each have a section. Unclassified dependencies go in **Other parts**.
-**Other things** holds links. The menu acts on the selected tag. **Bring
+**Other objects** holds links. The menu acts on the selected tag. **Bring
 into** uses the existing copy operation with dependencies.
 
 Three relationships need more than the class of the target.
@@ -343,4 +348,4 @@ Three relationships need more than the class of the target.
 
 An explicit name or a level title takes precedence over a leaf name.
 A pickup message and a weapon's animation key are unsuitable as names.
-A path suffix or class distinguishes things with the same name.
+A path suffix or class distinguishes objects with the same name.

@@ -437,8 +437,8 @@ The same `tags` object sets how the Library arranges and narrows its tags
 |---|---|
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
-| `group_by` | `folders`, `type` or `thing`. The last groups the Library by owner and part, with remaining tags by class |
-| `results` | `list` (default) or `tree` for ordinary searches. With `group_by: "thing"`, matching things precede ranked tags |
+| `group_by` | `folders`, `type` or `objects`. Objects groups the Library by owner and part, with remaining tags by class |
+| `results` | `list` (default) or `tree` for ordinary searches. Objects opens branches that contain matches and restores the folds when the search clears |
 
 A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
@@ -548,29 +548,31 @@ These calls read the nodes above ([frame.md](../frame.md), "The test").
 The Index-backed calls answer `NOT_YET` while it builds. Node lookups
 report an absent node as `exists: false`.
 
-Use `library.thing` to read one [thing](../design/tags.md#by-thing)
+Use `library.object` to read one [object](../design/tags.md#objects)
 independently of the Library's filters. Supply one tag address or one
 exact name, ignoring ASCII case. A missing or ambiguous name gives
 `INVALID_PARAMS`. Use the distinguishing suffix or an address for a
 namesake. The scope defaults to `scenario` with a level open and `all`
-otherwise. An explicit `scenario` needs an open level.
+otherwise. An explicit `scenario` needs an open level. With `show: true`
+the Library opens to that object, clearing filters while keeping the page
+in front. The default read leaves the Library and its recent objects alone.
 
 ```sh
-h2 studio chain.layout '{"tags":{"group_by":"thing"}}'
-h2 studio library.thing '{"name":"Sniper rifle","scope":"scenario"}'
+h2 studio chain.layout '{"library":{"open":true},"tags":{"group_by":"objects"}}'
+h2 studio library.object '{"name":"Sniper rifle","scope":"scenario","show":true}'
 ```
 
-The answer gives the thing's own tag at the top. Each part lists its
-tags once. `owners` counts distinct things using a part before filters.
-A link to another thing has `link: true` and zero owners. Its address
-can be passed to another `library.thing` call. `incomplete` indicates a
+The answer gives the object's own tag at the top. Each part lists its
+tags once. `owners` counts distinct objects using a part before filters.
+A link to another object has `link: true` and zero owners. Its address
+can be passed to another `library.object` call. `incomplete` indicates a
 truncated reference walk or problems in the Index.
 
 | Method | Answers |
 |---|---|
 | `node.column {address, limit?}` | the Links column: `groups: [{edge, type?, count, items}]`, `items` being chips. Edges: `is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names` |
 | `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag path once (not a row per map), in key order: `address, mark, type, name, group, path, opens_in, maps, variants, copies, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `copies` is `[{label, variant, hash, count, maps}]`, each variant A, B, ... with the maps that share it; `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
-| `library.thing {address?, name?, scope?}` | `{address, name, kind, scope, incomplete, parts: [{name, count, tags: [{address, owners, link}]}]}` |
+| `library.object {address?, name?, scope?, show?}` | `{address, name, kind, scope, incomplete, parts: [{name, count, tags: [{address, owners, link}]}]}` |
 | `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
 | `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
 | `bench.stage {view, tool?, doc?, out?, preview?, draft?, compare?}` | the stage's Draft, Game and Diff switch ([benches.md](../benches.md), "One shape"). `view` is `draft`, `game` or `diff`; Game and Diff need `preview`, the `game.preview` params, and share one capture of it: the first press for a preview starts one `game.preview` job (`started`, `job`), later presses start none, other `preview` params start one again. `diff` with `draft` (a PNG) also answers `diff`, `bench.compare`'s result for `compare` (`out`, `noise`, `parts`). `tool` (`vr_grip`) draws that tool's Draft now (for the grip, `model.grip_draft` of its weapon: pass `map` and the model params it takes), from its open document (`doc`, a tab id; default the first open), edits not yet saved included, writes the PNG (`out`) and answers it as `draft` `{path, width, height, covered, tool, asset}`; with `diff` and no `draft` it is the Draft compared. NO_DOCUMENT when the tool has no open document. REFUSED with no game paired (Game and Diff only) |

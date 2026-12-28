@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::app::map_pack::Picture;
-use crate::app::thing_pictures::Stands;
+use crate::app::object_pictures::Stands;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::compare::{Compare, Sight, Way};
 use crate::ui::kit::tips::Tip;
