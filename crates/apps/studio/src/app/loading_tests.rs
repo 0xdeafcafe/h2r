@@ -193,8 +193,11 @@ fn cancelling_a_source_read_keeps_the_open_source_and_level() {
     let next = Temp::new("source-cancelled");
     next.map("gamma");
     let mut app = folder_app(&first);
+    app.loads.background = false;
+    app.loads.stream_details = true;
     app.dispatch(Action::SelectMap("alpha".into()));
-    app.wait_loads();
+    assert!(app.loads.details.is_some());
+    app.loads.background = true;
 
     app.dispatch(Action::OpenSource(next.0.clone()));
     assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
@@ -204,6 +207,7 @@ fn cancelling_a_source_read_keeps_the_open_source_and_level() {
     app.cancel_work(&task);
     app.wait_loads();
     assert!(app.opening_source().is_none());
+    assert!(app.session.collision().is_some() && app.session.scene().is_some());
     assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
     assert_eq!(app.loaded_map(), Some("alpha"));
     assert!(matches!(app.take_source_outcome(), Some(Err(why)) if why.contains("cancelled")));

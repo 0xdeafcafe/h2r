@@ -401,7 +401,6 @@ impl Loads {
     /// Stop the open in flight: its thread stops at its next stage and
     /// its result is dropped unread.
     pub(super) fn supersede(&mut self, why: &str) {
-        self.details = None;
         self.play_copy = None;
         if let Some(ready) = self.source_ready.take() {
             let msg = format!("{}: {why}", ready.path.display());
@@ -606,6 +605,7 @@ impl App {
         }
         // The level shows at once: the old one closes and the viewport
         // waits on the new one (docs/apps/studio/loading.md).
+        self.loads.details = None;
         self.session.close();
         self.forget_library_state();
         self.loaded = None;
@@ -807,10 +807,13 @@ impl App {
                 };
                 let before = self.session.world_rev();
                 let r = self.install_read(&open, landed, tool);
-                if let Some((name, details)) = details
-                    && self.session.world_rev() != before
-                {
-                    self.start_details(name, details);
+                // A failed inline read can leave the old level in use,
+                // just like a cancelled source open. Keep its worker too.
+                if self.session.world_rev() != before {
+                    self.loads.details = None;
+                    if let Some((name, details)) = details {
+                        self.start_details(name, details);
+                    }
                 }
                 // Of the revision just installed; Play checks the rest.
                 self.loads.play_copy = copy.filter(|_| r.is_ok()).map(|mut copy| {
