@@ -119,6 +119,7 @@ fn an_imported_level_opens_as_the_game_builds_it() {
     assert!(source.is_store() && source.bytes.is_none());
     assert_eq!(source.store_name(), Some("halo3_guardian"));
     assert!(app.session.is_derived());
+    assert!(app.xbox_export_off().unwrap().contains("another Halo"));
     let saved = app.session.save_package(&scenario_edit::PackageForm {
         name: "Guardian copy".into(),
         dir: "guardian-edit".into(),
@@ -221,6 +222,19 @@ fn only_the_extracted_disc_region_opens_from_the_archive() {
     ext.file = "0".repeat(64);
     std::fs::write(maps.join("alpha.extents"), ext.to_text()).unwrap();
     assert_eq!(open(source.clone()), source);
+}
+
+/// The disc's own levels are read from the store too once it is extracted,
+/// and they go to the original Xbox.
+#[test]
+fn a_level_of_the_disc_read_from_the_store_goes_to_the_original_xbox() {
+    let t = Temp::new("own-from-store");
+    let mut app = app(&t, Invented { held: vec![], fail: None });
+    let (skel, ext) = image();
+    let file = StoreFile::from_parts("alpha", skel, ext, PathBuf::new()).unwrap();
+    app.session.open(MapSource::file(t.0.join("alpha.map")).with_store(file)).unwrap();
+    assert!(app.session.source().unwrap().is_store());
+    assert_eq!(app.xbox_export_off(), None);
 }
 
 #[test]
