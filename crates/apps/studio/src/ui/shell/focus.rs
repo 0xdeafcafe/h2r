@@ -58,9 +58,16 @@ pub(super) fn holder() -> Holder {
     }
 }
 
-pub(super) fn window_id() -> u32 {
-    // SAFETY: called within a live window on the UI thread.
-    unsafe { (*sys::igGetCurrentWindow()).ID }
+/// Keep the drawer above the page without taking the keyboard from it.
+pub(super) fn drawer_window(raise: bool) -> u32 {
+    // SAFETY: called within the drawer's live window on the UI thread.
+    unsafe {
+        let window = sys::igGetCurrentWindow();
+        if raise {
+            sys::igBringWindowToDisplayFront(window);
+        }
+        (*window).ID
+    }
 }
 
 /// Whether the pointer is over a window of the frame: not over what floats

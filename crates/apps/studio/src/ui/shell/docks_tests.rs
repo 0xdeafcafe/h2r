@@ -319,6 +319,9 @@ fn an_outside_press_leaves_running_output_open_until_it_is_closed_explicitly() {
     rig.click("##edge-row>###edge-jobs");
     rig.click("win:###screen-shortcuts@700,100");
     assert!(rig.rect(jobs).is_some());
+    rig.app.dispatch(Action::ShowHome);
+    rig.wait();
+    assert!(rig.rect(jobs).is_some(), "running work stays in view across pages");
     rig.click("##jobs-Close");
     assert!(rig.rect(jobs).is_none());
     assert!(rig.app.jobs.running().next().is_some(), "closing the panel leaves the work running");

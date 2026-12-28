@@ -798,7 +798,7 @@ impl Shell {
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
             if over.is_some() {
-                *out_window = Some(focus::window_id());
+                *out_window = Some(focus::drawer_window(!popup_open(ui)));
             }
             let mut dock = Dock::new(ui, r);
             if let Look::Out { grip, .. } = look {
