@@ -36,6 +36,7 @@ hs = { path = "crates/formats/hs" }
 jma = { path = "crates/formats/jma" }
 tags = { path = "crates/formats/tags" }
 tag-repo-build = { path = "crates/formats/tag-repo-build" }
+tag-links = { path = "crates/tools/tag-links" }
 tag-writers = { path = "crates/formats/tag-writers" }
 tags-material = { path = "crates/formats/tags-material" }
 tag-defs-data = { path = "crates/formats/tag-defs-data" }

@@ -47,7 +47,7 @@ mod lists;
 pub use lists::Gathered;
 
 /// The Index file's first line.
-const MAGIC: &str = "h2 studio index 3";
+const MAGIC: &str = "h2 studio index 4";
 /// The file under `<data>/workspace/index/`.
 const FILE: &str = "index.txt";
 
@@ -197,6 +197,8 @@ struct Edges {
     uses: Box<[u32]>,
     /// The raw resources it holds (raw ids).
     holds: Box<[u32]>,
+    /// (field path id, position in uses), unique and in path order.
+    links: Box<[(u32, u32)]>,
 }
 
 /// What a map is.
@@ -219,6 +221,8 @@ struct Names {
     raws: Vec<String>,
     /// The map names, in the order of `Index::maps`.
     maps: Vec<String>,
+    /// Format code followed by the offsets through the lists to the datum.
+    paths: Vec<Vec<u32>>,
 }
 
 /// The asset hash of each (map, tag) the catalogue holds.
@@ -338,6 +342,8 @@ struct Builder {
     maps: BTreeMap<String, MapEntry>,
     /// Each file's (uses, holds), until `finish` boxes them.
     uses: BTreeMap<FileId, (Vec<u32>, Vec<u32>)>,
+    paths: Interner<Vec<u32>>,
+    links: BTreeMap<FileId, Vec<(u32, u32)>>,
     slots: BTreeMap<FileId, objects::Slots>,
     /// (map name id, key id, hash id)
     assets: Vec<(u32, u32, u32)>,
@@ -369,11 +375,44 @@ impl Builder {
         self.assets.push((m, k, h));
     }
 
+    fn link_paths(&mut self, file: FileId, tag: &tags::repo::LooseTag, references: &[TagKey]) {
+        use tags::repo::Value;
+        if references.is_empty() {
+            return;
+        }
+        let Some(tree) = tag.tree() else { return };
+        let positions: HashMap<_, _> = references.iter().enumerate()
+            .map(|(i, key)| (key, i as u32))
+            .collect();
+        let mut path = vec![u32::from(tree.format.code())];
+        let mut links = Vec::new();
+        tag_links::walk(
+            |i| tree.nodes.get(i as usize).map(|n| (n.size, n.fields.as_slice())),
+            |v| match v {
+                Value::Block(i) => Some(tag_links::Link::Block(*i)),
+                Value::Ref(key) => Some(tag_links::Link::Reference(key)),
+                _ => None,
+            },
+            |offsets, key| {
+                let Some(&position) = positions.get(key) else { return };
+                path.truncate(1);
+                path.extend_from_slice(offsets);
+                let id = self.paths.id(path.as_slice(), || path.clone());
+                links.push((id, position));
+            },
+        );
+        if !links.is_empty() {
+            self.links.insert(file, links);
+        }
+    }
+
     fn finish(self) -> Index {
         let (keys, kmap) = self.keys.sorted();
         let (variants, vmap) = self.variants.sorted();
         let (raws, rmap) = self.raws.sorted();
         let (hashes, hmap) = self.asset_hashes.sorted();
+        let (paths, pmap) = self.paths.sorted();
+        let mut links = self.links;
         let asset_maps = self.map_names.items;
         let map_names: Vec<String> = self.maps.keys().cloned().collect();
         let mut maps = self.maps;
@@ -389,11 +428,18 @@ impl Builder {
             .uses
             .into_iter()
             .map(|((k, v), (uses, holds))| {
+                let mut links = links.remove(&(k, v)).unwrap_or_default();
+                for (p, _) in &mut links {
+                    *p = pmap[*p as usize];
+                }
+                links.sort_unstable();
+                links.dedup();
                 (
                     (kmap[k as usize], v.map(|v| vmap[v as usize])),
                     Edges {
                         uses: uses.iter().map(|&u| kmap[u as usize]).collect(),
                         holds: holds.iter().map(|&h| rmap[h as usize]).collect(),
+                        links: links.into_boxed_slice(),
                     },
                 )
             })
@@ -423,6 +469,7 @@ impl Builder {
                 variants,
                 raws,
                 maps: map_names,
+                paths,
             },
             files,
             slots: self.slots.into_iter().map(|((k, v), slots)| {
@@ -846,6 +893,7 @@ impl Index {
     }
 
     fn write(&self, stamp: &str) -> String {
+        use std::fmt::Write as _;
         let mut s = format!("{MAGIC}\nstamp\t{stamp}\n");
         let n = &self.names;
         let key = |k: u32, v: Option<u32>| {
@@ -857,6 +905,13 @@ impl Index {
                 v.map_or("-", |v| n.variants[v as usize].as_str())
             )
         };
+        for path in &n.paths {
+            s.push('q');
+            for offset in path {
+                let _ = write!(s, "\t{offset}");
+            }
+            s.push('\n');
+        }
         for (name, m) in &self.maps {
             let scenario = m
                 .scenario
@@ -878,6 +933,13 @@ impl Index {
             for &u in e.uses.iter() {
                 let u = &n.keys[u as usize];
                 s.push_str(&format!("u\t{}\t{}\n", fourcc_text(u.group), u.path));
+            }
+            if !e.links.is_empty() {
+                s.push('l');
+                for &(path, position) in &e.links {
+                    let _ = write!(s, "\t{path}:{position}");
+                }
+                s.push('\n');
             }
             for &h in e.holds.iter() {
                 s.push_str(&format!("h\t{}\n", n.raws[h as usize]));
@@ -919,6 +981,24 @@ impl Index {
         for line in lines {
             let f: Vec<&str> = line.split('\t').collect();
             match (f[0], f.len()) {
+                ("q", 3..) => {
+                    let path: Vec<u32> = f[1..].iter().map(|s| s.parse().ok()).collect::<Option<_>>()?;
+                    b.paths.id(path.as_slice(), || path.clone());
+                }
+                ("l", 2..) => {
+                    let file = file?;
+                    let uses = b.uses.get(&file)?.0.len();
+                    let mut links = Vec::with_capacity(f.len() - 1);
+                    for pair in &f[1..] {
+                        let (path, position) = pair.split_once(':')?;
+                        let (path, position): (u32, u32) = (path.parse().ok()?, position.parse().ok()?);
+                        if path as usize >= b.paths.items.len() || position as usize >= uses {
+                            return None;
+                        }
+                        links.push((path, position));
+                    }
+                    b.links.insert(file, links);
+                }
                 ("map", 4) => {
                     let scenario = match f[3] {
                         "-" => None,
@@ -1138,6 +1218,7 @@ fn build_while(root: &Path, follow: &Follow<'_>) -> Result<Index, String> {
                         }
                     }
                     let references = tag.references();
+                    b.link_paths(id, &tag, &references);
                     let slots = objects::slots(&tag, &references);
                     if !slots.is_empty() { b.slots.insert(id, slots); }
                     let uses = references.iter().map(|u| b.key(u)).collect();
@@ -1258,6 +1339,16 @@ pub struct NotReady(pub Value);
 
 #[cfg(feature = "native")]
 impl App {
+    /// What other tags of this group use at the matching field, counted
+    /// once per source tag across its files and repeated list elements.
+    pub(crate) fn likely_links(&self, tag: map::TagId, path: &str) -> Option<Vec<(TagKey, usize)>> {
+        let doc = self.shown_tags();
+        let source = doc.tag(tag)?;
+        let path = super::tag_api::reference_path(doc, tag, path)?;
+        let ix = self.index_now()?;
+        Some(ix.likely_links(&TagKey::new(source.group, &source.name), &path))
+    }
+
     /// Start reading or building the Index of the tags tree, unless it is
     /// current or running. A tree that is not there is no Index.
     pub fn start_index(&mut self) {
@@ -1443,6 +1534,38 @@ impl App {
             ([only], _) => format!("only in {only}"),
             (many, _) => format!("shared by {} maps", many.len()),
         })
+    }
+}
+
+impl Index {
+    fn likely_links(&self, source: &TagKey, path: &[u32]) -> Vec<(TagKey, usize)> {
+        let names = &self.names.keys;
+        let Ok(path) = self.names.paths.binary_search_by(|p| p.as_slice().cmp(path)) else {
+            return Vec::new();
+        };
+        let first = names.partition_point(|k| k.group < source.group) as u32;
+        let path = path as u32;
+        let mut counts = HashMap::<u32, (u32, usize)>::new();
+        for (&(key, _), edges) in self.files.range((first, None)..) {
+            let peer = &names[key as usize];
+            if peer.group != source.group {
+                break;
+            }
+            if peer == source {
+                continue;
+            }
+            let start = edges.links.partition_point(|&(p, _)| p < path);
+            for &(_, pos) in edges.links[start..].iter().take_while(|&&(p, _)| p == path) {
+                let target = edges.uses[pos as usize];
+                let entry = counts.entry(target).or_insert((key, 0));
+                if entry.1 == 0 || entry.0 != key {
+                    *entry = (key, entry.1 + 1);
+                }
+            }
+        }
+        let mut counts: Vec<_> = counts.into_iter().map(|(key, (_, count))| (key, count)).collect();
+        counts.sort_unstable_by_key(|&(key, count)| (std::cmp::Reverse(count), key));
+        counts.into_iter().map(|(key, count)| (names[key as usize].clone(), count)).collect()
     }
 }
 

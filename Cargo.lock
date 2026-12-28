@@ -13717,6 +13717,7 @@ dependencies = [
  "studio-proto",
  "superbounce",
  "tag-defs-data",
+ "tag-links",
  "tag-repo-build",
  "tag-writers",
  "tags",
@@ -13934,6 +13935,10 @@ dependencies = [
  "tag-defs-data",
  "tags",
 ]
+
+[[package]]
+name = "tag-links"
+version = "0.1.0"
 
 [[package]]
 name = "tag-repo-build"

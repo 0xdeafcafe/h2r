@@ -476,3 +476,34 @@ fn invalidating_the_index_abandons_its_running_build() {
     assert!(job.abandoned.load(Ordering::Acquire));
     assert!(state.job.is_none());
 }
+
+#[test]
+fn likely_links_keep_field_paths_and_count_a_peer_once() {
+    let source = key(b"weap", "source");
+    let peer = key(b"weap", "peer");
+    let other = key(b"weap", "other");
+    let sound = key(b"snd!", "impact");
+    let another = key(b"snd!", "fire");
+    let mut builder = super::Builder::default();
+    let impact = builder.key(&sound);
+    let fire = builder.key(&another);
+    let a = builder.paths.id(&[0, 4, 12][..], || vec![0, 4, 12]);
+    let b = builder.paths.id(&[0, 8, 12][..], || vec![0, 8, 12]);
+    let alt = builder.variant(&Some("alt".into()));
+    for (peer, variant, links) in [
+        (&source, None, vec![(a, 1)]),
+        (&peer, None, vec![(a, 0), (a, 0), (b, 1)]),
+        (&peer, alt, vec![(a, 0), (b, 1)]),
+        (&other, None, vec![(a, 0), (a, 1)]),
+    ] {
+        let id = (builder.key(peer), variant);
+        builder.uses.insert(id, (vec![impact, fire], Vec::new()));
+        builder.links.insert(id, links);
+    }
+    let index = builder.finish();
+    let cached = super::Index::read(&index.write("test"), "test").unwrap();
+    assert_eq!(cached, index);
+    assert_eq!(cached.likely_links(&source, &[0, 4, 12]), [(sound, 2), (another.clone(), 1)]);
+    assert_eq!(cached.likely_links(&source, &[0, 8, 12]), [(another, 1)]);
+    assert!(cached.likely_links(&source, &[1, 4, 12]).is_empty());
+}
