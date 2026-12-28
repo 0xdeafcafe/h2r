@@ -246,6 +246,30 @@ pub(in crate::ui::screens) fn land(cx: &mut Cx<'_, '_>, front: &Front, over: Opt
 }
 
 impl Kit {
+    pub(super) fn icon_status(&self, app: &App, status: &mut super::Status) {
+        let dragging = drag::carries(ICONS);
+        if !dragging && (self.tab != Tab::Icons || !app.frame.panes.layout("menus-design")
+            .front.get(&super::Place::Left).is_some_and(|id| id == super::KIT)) {
+            return;
+        }
+        let trial = app.menus.icon_preview.as_ref().filter(|_| dragging);
+        let Some(icon) = trial.map(|p| p.icon.as_str()).or(self.icon.as_deref()).and_then(icons::named) else { return };
+        let [w, h] = icon.size;
+        status.cells.splice(..0, [
+            super::Cell { id: "menus-icon", words: icon.words.clone(), does: "The icon picked in Kit", acts: false },
+            super::Cell { id: "menus-icon-size", words: format!("{w} × {h} px"), does: "The whole image, including clear pixels", acts: false },
+        ]);
+        if let Some(p) = trial {
+            status.hint = match &p.target {
+                Ok(to) if to.to == IconTo::Header => "Drop to replace the header picture. Escape cancels the drag.".into(),
+                Ok(to) => format!("{}. Escape cancels the drag.", to.does()),
+                Err(why) => why.clone(),
+            };
+        } else if app.menus.header_trial.is_some() && self.try_header && app.ui_screens.edit.last_error.is_none() {
+            status.hint = "Use it to replace the header picture. Escape cancels the preview.".into();
+        }
+    }
+
     /// Goes to a view, a part or an icon by its name.
     pub(super) fn go(&mut self, tab: Tab, name: Option<&str>) {
         self.tab = tab;
@@ -623,7 +647,7 @@ impl Kit {
     fn tiles<'a>(&mut self, cx: &mut Cx<'_, '_>, glyphs: &Icons, front: Option<&Front>, piece: Option<&str>, all: &[&'a Entry], wanted: &mut Vec<&'a Entry>) {
         let ui = cx.ui;
         for icon in all {
-            let in_view = ui.is_rect_visible([ui.content_region_avail()[0], size::ROW]);
+            let in_view = ui.is_rect_visible([ui.content_region_avail()[0], size::ART_ROW]);
             let (shown, coming) = if in_view { self.picture(cx, glyphs, icon) } else { (None, false) };
             if coming {
                 wanted.push(icon);
@@ -638,7 +662,7 @@ impl Kit {
             };
             let does = format!("{} · {note}", icon.use_for);
             let image = shown.map(|(texture, size)| (texture, size.map(|n| n as f32)));
-            let row = row::Row::new(&id, &icon.words).list().icon(Icon::Picture).cutout(image)
+            let row = row::Row::new(&id, &icon.words).list().icon(Icon::Picture).artwork(image, size::ART_PREVIEW)
                 .selected(picked, cx.focused).note(&dimensions).does(&does).show(ui);
             let hit = row.at;
             if hit.clicked || hit.pressed || hit.focused {
@@ -672,7 +696,7 @@ impl Kit {
             if hit.key(ui, Key::Enter) || row.opened {
                 use_it(cx, front, piece, icon);
             }
-            drag::carry(ui, &hit, || Carried {
+            drag::carry_icon(ui, &hit, icon.size.map(f32::from), || Carried {
                 what: Cargo::Entry { of: ICONS.to_owned(), key: icon.name.clone() },
                 name: icon.words.clone(),
                 icon: Icon::Picture,

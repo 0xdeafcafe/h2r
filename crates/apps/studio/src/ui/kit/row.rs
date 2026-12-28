@@ -102,6 +102,7 @@ pub(crate) struct Row<'a> {
     picture: Option<TextureId>,
     picture_pixels: Option<[u32; 2]>,
     cutout: Option<(TextureId, [f32; 2])>,
+    art_side: Option<f32>,
     enlarge: bool,
     picture_slot: bool,
     picture_size: Option<[f32; 2]>,
@@ -197,6 +198,13 @@ impl<'a> Row<'a> {
         self.picture_slot = true;
         self.cutout = picture;
         self
+    }
+
+    /// Artwork is the subject of this row. Give it a larger, unframed
+    /// square and keep the selection outlined while another pane has focus.
+    pub(crate) fn artwork(mut self, picture: Option<(TextureId, [f32; 2])>, side: f32) -> Self {
+        self.art_side = Some(side);
+        self.cutout(picture).pitch(size::ART_ROW)
     }
 
     /// Keep a thumbnail in the row and show the picture at reading size on hover.
@@ -341,13 +349,15 @@ impl<'a> Row<'a> {
         let level = rows.level(self.depth, self.list) + usize::from(leading_tick);
         let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
         let mut grid = RowGrid::new(ui, x, w, level, action);
-        if self.landscape {
+        if self.landscape || self.art_side.is_some() {
             grid.icon = x + space::EDGE;
         }
         let photo = self.landscape && grid.value - grid.icon >= size::OPEN_PICTURE[0] + space::WORD + size::ICON;
         let plain = self.list && Rows::here(ui).is_none() && self.icon.is_none() && !self.picture_slot
             && self.swatch.is_none() && self.tick.is_none() && self.open.is_none();
-        if self.landscape {
+        if let Some(side) = self.art_side {
+            grid.name = grid.icon + side + space::WORD;
+        } else if self.landscape {
             let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
             grid.name = grid.icon + slot + space::WORD;
         } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size) {
@@ -388,8 +398,12 @@ impl<'a> Row<'a> {
         let dl = theme::paint();
         let _paint = crate::paint_probe::role("list-row");
         let face = Touch { hovered: on.hovered || (!disabled && trail && over(ui, [on.max[0], y], b)), ..on };
-        let lit = !disabled && row_lit(&on, self.selected, self.focused);
-        if !disabled {
+        let outlined = !disabled && self.art_side.is_some() && self.selected;
+        let lit = !disabled && !outlined && row_lit(&on, self.selected, self.focused);
+        if outlined {
+            fill(&dl, a, b, t::VALUE);
+            line(&dl, a, b, t::LINK);
+        } else if !disabled {
             fill(&dl, a, b, if picking && lit && !self.landscape { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
         }
         if self.landscape {
@@ -433,14 +447,15 @@ impl<'a> Row<'a> {
             || if photo && self.picture.is_some() { size::OPEN_PICTURE } else { self.picture_size.filter(|_| self.picture.is_some()).unwrap_or([size::ICON; 2]) },
             |(_, picture)| picture,
         );
-        let slot = if photo { size::OPEN_PICTURE[0] } else { self.picture_size.map_or(art[0], |size| size[0]) };
+        let art = self.art_side.filter(|_| self.cutout.is_some()).map_or(art, |side| [side; 2]);
+        let slot = self.art_side.unwrap_or_else(|| if photo { size::OPEN_PICTURE[0] } else { self.picture_size.map_or(art[0], |size| size[0]) });
         let a = [mid(grid.icon, slot, art[0]), mid(y, height, art[1])];
         let b_icon = [a[0] + art[0], a[1] + art[1]];
         if let Some((ink, _)) = self.swatch {
             super::touch::fill_value(&dl, a, b_icon, theme::faded(ink, icon_alpha));
             line(&dl, a, b_icon, t::LINE);
         } else if let Some((picture, pixels)) = self.cutout {
-            super::card::picture::fitted(ui, picture, pixels, [a, [size::ICON; 2]], f32::INFINITY,
+            super::card::picture::fitted(ui, picture, pixels, [a, art], f32::INFINITY,
                 theme::ink(theme::white(icon_alpha)));
         } else if let Some(picture) = self.picture {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };

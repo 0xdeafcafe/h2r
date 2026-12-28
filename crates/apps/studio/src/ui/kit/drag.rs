@@ -57,6 +57,8 @@ pub(crate) struct Carried {
 
 struct Live {
     carried: Carried,
+    /// An icon travels at its own aspect ratio, in a single line of glass.
+    icon_size: Option<[f32; 2]>,
     /// What a drop here does, or why it can't.
     said: Option<Result<String, String>>,
     /// The place the pointer rests on, and since when.
@@ -72,12 +74,20 @@ thread_local! {
 /// The part just drawn can be carried: past [`SLOP`] points a press on it
 /// picks up what `make` says.
 pub(crate) fn carry(ui: &Ui, on: &Touch, make: impl FnOnce() -> Carried) {
+    start(ui, on, None, make);
+}
+
+pub(crate) fn carry_icon(ui: &Ui, on: &Touch, size: [f32; 2], make: impl FnOnce() -> Carried) {
+    start(ui, on, Some(size), make);
+}
+
+fn start(ui: &Ui, on: &Touch, icon_size: Option<[f32; 2]>, make: impl FnOnce() -> Carried) {
     let past = || {
         let [x, y] = ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0);
         x.hypot(y) > SLOP
     };
     if on.held && crate::ui::kit::touch::posed().is_none() && !carrying() && !ENDED.get() && past() {
-        LIVE.with(|l| *l.borrow_mut() = Some(Live { carried: make(), said: None, rest: None }));
+        LIVE.with(|l| *l.borrow_mut() = Some(Live { carried: make(), icon_size, said: None, rest: None }));
     }
 }
 
@@ -153,7 +163,10 @@ pub(crate) fn land(ui: &Ui, a: [f32; 2], b: [f32; 2], takes: impl FnOnce(&Carrie
         return None;
     }
     let dl = theme::paint();
-    dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], crate::theme::ink(t::ACCENT_HOVER)).thickness(2.0).build();
+    // Icon drops have a more precise outline at the destination.
+    if !LIVE.with_borrow(|live| live.as_ref().is_some_and(|v| v.icon_size.is_some())) {
+        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], crate::theme::ink(t::ACCENT_HOVER)).thickness(2.0).build();
+    }
     ui.is_mouse_released(MouseButton::Left).then(taken).flatten()
 }
 
@@ -284,7 +297,7 @@ pub(super) fn draw(ui: &Ui) {
     if ui.is_key_pressed(Key::Escape) || !(ui.is_mouse_down(MouseButton::Left) || ui.is_mouse_released(MouseButton::Left)) {
         LIVE.with(|l| *l.borrow_mut() = None);
     }
-    let Some((carried, said)) = LIVE.with(|l| l.borrow_mut().as_mut().map(|v| (v.carried.clone(), v.said.take()))) else {
+    let Some((carried, said, icon_size)) = LIVE.with_borrow_mut(|v| v.as_mut().map(|v| (v.carried.clone(), v.said.take(), v.icon_size))) else {
         return;
     };
     if ui.is_mouse_released(MouseButton::Left) {
@@ -298,7 +311,8 @@ pub(super) fn draw(ui: &Ui) {
     let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_INPUTS | WindowFlags::NO_BACKGROUND
         | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_DOCKING;
     let [x, y] = ui.io().mouse_pos();
-    let _pad = ui.push_style_var(StyleVar::WindowPadding([CARD_INSET; 2]));
+    let pad = if icon_size.is_some() { [space::EDGE, (size::TOOL - size::ROW) * 0.5] } else { [CARD_INSET; 2] };
+    let _pad = ui.push_style_var(StyleVar::WindowPadding(pad));
     ui.window("##kit-carried")
         .flags(flags)
         .position([x + 14.0, y + 10.0], Condition::Always)
@@ -310,8 +324,39 @@ pub(super) fn draw(ui: &Ui) {
                 let _clip = dl.push_clip_rect_full_screen();
                 bar::glass_face(&theme::paint(), a, [a[0] + w, a[1] + h]);
             }
-            card(ui, &carried, said.as_ref(), copies);
+            if let Some(pixels) = icon_size {
+                chip(ui, &carried, pixels, said.as_ref());
+            } else {
+                card(ui, &carried, said.as_ref(), copies);
+            }
         });
+}
+
+fn chip(ui: &Ui, carried: &Carried, pixels: [f32; 2], said: Option<&Result<String, String>>) {
+    let [x, y] = ui.cursor_screen_pos();
+    let side = size::ROW;
+    if let Some(texture) = carried.picture {
+        icon::fitted(ui, texture, pixels, [side; 2]);
+    } else {
+        icon::draw_at(ui, carried.icon, [x, y], side, 1.0);
+    }
+    let dl = theme::paint();
+    let mut width = side + bar::CHIP_GAP;
+    let mut part = |words: &str, ink| {
+        let top = super::words::text_top(ui, y, side);
+        dl.add_text([x + width, top], theme::ink(ink), words);
+        width += ui.calc_text_size(words)[0].ceil() + bar::CHIP_GAP;
+    };
+    {
+        let _bold = super::words::push_bold(ui);
+        part(&carried.name, t::TEXT);
+    }
+    match said {
+        Some(Ok(does)) => part(does, t::OK),
+        Some(Err(why)) => part(why, t::ERROR),
+        None => {}
+    }
+    ui.dummy([width - bar::CHIP_GAP, side]);
 }
 
 /// The card: its picture or icon, its name, its count, and what a drop does.
