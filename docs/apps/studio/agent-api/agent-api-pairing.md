@@ -632,7 +632,12 @@ One game session per Studio instance, launched or connected locally or through a
   A volume with a parent object has `world: false` and a null `center`:
   its frame is relative to an object only a running game places, so the
   viewport does not draw or pick it. `{"kind": "kill"}` keeps the
-  volumes with that kind. `error` says why the volume blocks did not read;
+  volumes with that kind. `{"reach": true}` adds `reach: {answer, says}` to
+  each: whether a player on foot gets into it from the player starts, over
+  the bots' mesh of the level as it was opened. `answer` is `yes`,
+  `no_way_found`, `reading` or `cannot_tell`, which `says` gives the reason
+  for (ground changed since the level was built, no ground in the box, a
+  box that moves with an object). `wait` waits for the mesh. `error` says why the volume blocks did not read;
   the placements still open. `volume.select {"index": 1, "focus": true}`
   selects a volume, clears the placements and frames the box;
   `volume.select {}` clears it.

@@ -255,7 +255,13 @@ through the faces. Return keeps a drag and Escape cancels it.
 The plus beside **Used by** opens Events to link a trigger.
 **Open event** in **Used by** opens the matching trigger, condition or action in the open
 events script. **Other uses** lists kill and structure links by volume index,
-including both BSPs of a switch. **Checks** follows the links. A sound action
+including both BSPs of a switch. **Checks** says whether the box has a
+usable shape and whether a player can reach the trigger. That follows the
+bots' mesh of the level from the player starts, on foot: ground in the box
+that no start gets to is a warning. It says it can't tell, and why, when
+the ground has changed since the level was built, when no ground is in the
+box, when the box moves with an object and when no player start stands on
+known ground. Vehicles, superbounces and placed objects are not counted. A sound action
 can use a named area as its source. **Sound** opens placed sound scenery,
 whose reach is a sphere or a vertical cylinder. **Fog** opens the mist
 document. Neither shape is stored on the trigger. Background sound, reverb
