@@ -21,6 +21,8 @@ pub(crate) const STEP: f32 = 32.0;
 pub(crate) const TRIAL: f32 = 48.0;
 pub(crate) const FILM_FRAME: [f32; 2] = [176.0, 100.0];
 pub(crate) const EVIDENCE: f32 = 146.0;
+pub(crate) const PHYSICS_EVIDENCE: f32 = 216.0;
+pub(crate) const NOTE: f32 = 636.0;
 pub(crate) const SEARCH: f32 = 172.0;
 pub(crate) const RUN_PROGRESS: f32 = 280.0;
 
@@ -119,4 +121,97 @@ pub(crate) fn verdict(ui: &Ui, status: Level, label: &str) {
         Level::Info => t::DIM,
     };
     words::coloured(ui, ink, label);
+}
+
+/// Numbered observations on a real picture. Coordinates are fractions of
+/// that picture, from a camera projection, never authored screen points.
+pub(crate) struct Point<'a> {
+    pub id: &'a str,
+    pub at: [f32; 2],
+    pub label: &'a str,
+    pub caption: &'a str,
+    pub status: Level,
+    pub selected: bool,
+}
+
+pub(crate) fn points(ui: &Ui, area: Area, points: &[Point<'_>], connect: bool) -> Option<usize> {
+    let (a, b) = area.corners();
+    let at = |point: &Point<'_>| [a[0] + area.width() * point.at[0], a[1] + area.height() * point.at[1]];
+    let dl = theme::paint();
+    let _clip = dl.clip(a, b);
+    if connect {
+        for pair in points.windows(2) {
+            let from = at(&pair[0]);
+            let to = at(&pair[1]);
+            if pair[0].status == Level::Done && pair[1].status == Level::Done {
+                dl.add_line(from, to, theme::ink(t::LINK)).thickness(2.0).build();
+            } else {
+                for step in (0..10).step_by(2) {
+                    let part = |n: usize| std::array::from_fn(|i| from[i] + (to[i] - from[i]) * n as f32 / 10.0);
+                    dl.add_line(part(step), part(step + 1), theme::ink(t::DIM)).thickness(1.0).build();
+                }
+            }
+        }
+    }
+
+    let mut pressed = None;
+    for (n, point) in points.iter().enumerate() {
+        if point.at.iter().any(|side| !(0.0..=1.0).contains(side)) {
+            continue;
+        }
+        let [x, y] = at(point);
+        let side = size::BADGE;
+        let here = Area::new([x - side * 0.5, y - side * 0.5], [side; 2]);
+        here.overlay(ui, |_| {
+            let tip = super::tips::Tip::new(point.caption, "Shows this observed place and its check");
+            let on = super::touch::touch(ui, &super::touch::label(point.caption, point.id), here.size(), &tip);
+            let ink = match point.status {
+                Level::Done => t::ACCENT,
+                Level::Warning => t::WARN,
+                Level::Error => t::ERROR,
+                Level::Info => t::DIM,
+            };
+            dl.add_circle([x, y], side * 0.5, theme::ink(ink)).filled(true).build();
+            let w = ui.calc_text_size(point.label)[0];
+            line(ui, here.stick(Stick::Centre, [w, side]), t::TEXT, point.label);
+            on.ring(ui, &dl, false);
+            if on.clicked {
+                pressed = Some(n);
+            }
+        });
+        if point.selected {
+            let label = ui.calc_text_size(point.caption)[0].min(area.width() / 2.0) + 2.0 * space::EDGE;
+            let name = Area::new([x - label * 0.5, y - side * 1.65], [label, size::CHIP]).paint(t::WINDOW);
+            line(ui, name.pad(Pad::sides(space::EDGE, 0.0)), t::TEXT, point.caption);
+        }
+    }
+    pressed
+}
+
+/// A picture and its caption in a horizontal evidence strip.
+pub(crate) fn frame(ui: &Ui, id: &str, title: &str, picture: Option<Shown>, selected: bool) -> bool {
+    let tip = super::tips::Tip::new(title, "Shows this recorded picture");
+    let on = super::touch::touch(ui, &super::touch::label(title, id), FILM_FRAME, &tip);
+    let whole = Area::new(on.min, FILM_FRAME);
+    let mut frame = Dock::new(ui, whole);
+    let footer = frame.cut(Edge::Bottom, Len::Is(size::CAPTION_LINE));
+    image(ui, frame.rest(), picture, Icon::Film);
+    line(ui, footer.paint(if selected { t::ACCENT } else { t::WINDOW }).pad(Pad::sides(space::ICON, 0.0)), t::TEXT, title);
+    on.ring(ui, &theme::paint(), false);
+    on.clicked
+}
+
+/// Caption and commands on a report drawer's one band.
+pub(crate) fn actions(ui: &Ui, area: Area, title: &str, buttons: &[Button<'_>]) -> Option<usize> {
+    let mut dock = Dock::new(ui, area.paint(t::WINDOW).pad(Pad::sides(space::EDGE, 0.0)));
+    dock.gap(space::ICON);
+    let mut hit = None;
+    for (n, button) in buttons.iter().enumerate().rev() {
+        let w = button.natural(ui);
+        dock.cut(Edge::Right, Len::Is(w)).stick(Stick::Centre, [w, size::button()]).draw(ui, |_| {
+            if button.show(ui) { hit = Some(n); }
+        });
+    }
+    line(ui, dock.rest(), t::LABEL, title);
+    hit
 }

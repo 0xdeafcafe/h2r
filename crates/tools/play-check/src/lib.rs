@@ -136,6 +136,8 @@ pub struct CheckResult {
     pub message: String,
     pub position: Option<[f64; 3]>,
     pub thing: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
     pub tick: Option<u64>,
     #[serde(default)]
     pub log: Vec<String>,
@@ -169,6 +171,7 @@ impl CheckResult {
             message: message.into(),
             position: None,
             thing: None,
+            subject: None,
             tick: None,
             log: Vec::new(),
             picture: false,

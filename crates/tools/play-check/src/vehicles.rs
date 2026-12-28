@@ -209,7 +209,8 @@ struct Trial<'a> {
 }
 
 impl Trial<'_> {
-    fn emit<E>(&self, run: &mut Checks<'_, E>, row: CheckResult) -> Result<(), E> {
+    fn emit<E>(&self, run: &mut Checks<'_, E>, mut row: CheckResult) -> Result<(), E> {
+        row.subject = Some(self.name.to_owned());
         run.emit(row.at(run.tick, self.position, self.thing.clone()))
     }
 

@@ -8,14 +8,17 @@ use play_check::{Game, LevelReport, Status};
 use crate::app::map_pack::Picture;
 use crate::app::play_check::{Entry, Spec, View};
 use crate::app::shell::{LinkPage, Page};
-use crate::ui::kit::{card::Shown, feedback, icon::Icon, report};
+use crate::ui::kit::{card::Shown, feedback, report};
 use crate::ui::kit::layout::Area;
 use crate::ui::map_list::MapListUi;
 use crate::ui::shell::{Cx, Screen};
 use crate::viewport::Gpu;
 use crate::App;
 
+mod campaign;
+mod detail;
 mod levels;
+mod physics;
 
 #[derive(Default)]
 pub(super) struct LevelChecks {
@@ -24,12 +27,17 @@ pub(super) struct LevelChecks {
     filter: levels::Filter,
     pictures: MapListUi,
     art: BTreeMap<String, Option<Arc<Picture>>>,
+    evidence: detail::Evidence,
+    physics: physics::Physics,
 }
 
 enum Ask {
     Run(Spec),
     Stop,
     Show(View, Game, Option<String>, Option<String>),
+    Open { game: Game, name: String, check: String, play: bool },
+    Known { game: Game, name: String, check: String, known: bool },
+    Overview { game: Game, name: String },
 }
 
 impl Ask {
@@ -38,6 +46,9 @@ impl Ask {
             Self::Run(spec) => app.play_check_start(spec),
             Self::Stop => app.play_check.stop(),
             Self::Show(view, game, level, check) => app.show_play_checks(view, Some(game), level.as_deref(), check.as_deref()),
+            Self::Open { game, name, check, play } => app.play_check_open(game, &name, &check, play),
+            Self::Known { game, name, check, known } => app.play_check_mark(game, &name, &check, known),
+            Self::Overview { game, name } => app.play_check_preview(game, &name, None),
         }
     }
 }
@@ -54,7 +65,9 @@ impl Screen for LevelChecks {
         let (nav, body) = report::split(cx.ui, cx.room);
         let ask = match cx.app.play_check.page.view {
             View::Levels => self.levels(cx, nav, body),
-            view => self.saved(cx, nav, body, view),
+            View::Fault => self.fault(cx, nav, body),
+            View::Physics => self.physics(cx, nav, body),
+            View::Campaign => self.campaign(cx, nav, body),
         };
         if let Some(Err(why)) = ask.map(|ask| ask.perform(cx.app)) {
             cx.app.error(why);
@@ -63,16 +76,6 @@ impl Screen for LevelChecks {
 }
 
 impl LevelChecks {
-    fn saved(&mut self, cx: &mut Cx<'_, '_>, nav: Area, body: Area, _view: View) -> Option<Ask> {
-        let game = cx.app.play_check.page.game.unwrap_or(Game::Halo1);
-        let back = nav.draw(cx.ui, |_| back(cx.ui, game)).flatten();
-        body.draw(cx.ui, |area| {
-            feedback::empty(cx.ui, "checks-report", Icon::Level, "Level checks",
-                "Choose a level to see the last run.", None, area.size());
-        });
-        back
-    }
-
     fn picture(&mut self, app: &App, gpu: &mut Gpu<'_>, entry: &Entry) -> Option<Shown> {
         let level = &entry.level;
         let key = format!("check-level/{}", level.load_name);

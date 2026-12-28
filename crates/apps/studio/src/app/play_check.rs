@@ -88,14 +88,14 @@ impl PlayCheck {
     pub(crate) fn out(&self) -> &Path {
         &self.out
     }
-    
+
     pub(crate) fn saved_picture(&self, image: &play_check::Picture) -> Option<std::sync::Arc<crate::app::map_pack::Picture>> {
         let relative = content::manifest::relative(&image.path).ok()?;
         let root = self.out.canonicalize().ok()?;
         let file = root.join(relative).canonicalize().ok()?;
         file.starts_with(&root).then(|| super::map_cards::file_picture(&file)).flatten()
     }
-    
+
     pub(crate) fn report(&self) -> Option<&RunReport> {
         self.report.as_ref()
     }
