@@ -29,9 +29,9 @@ const READ: MethodDef = def(
 
 const SCENE: MethodDef = def(
     m::MENU_SCENE,
-    "The 3D scene of a main menu screen's picture (default the screen shown, else the main menu): on draws the menu scenario behind the shell from its flythrough camera at tick (30 a second, held to ticks, the script's length) and the screen's model scenes in their viewports; off lets it go. shown names the model scenes to draw by index, in place of the first of each set of alternatives (the menu keeps a Spartan and an Elite for each player). Waits for the load and the pictures, and answers what drew, why a part did not, the camera, each scene's names the scenario places no object for, and what the pictures leave out. Characters stand at rest in Studio's portrait light. Off when Studio opens. render writes the picture. REFUSED without a disc image open",
+    "The 3D scene of a main menu screen's picture (default the screen shown, else the main menu): on draws the menu scenario behind the shell from its flythrough camera at tick (30 a second, held to ticks, the script's length) and the screen's model scenes in their viewports; off lets it go. shown names the model scenes to draw by index, in place of the first of each set of alternatives (the menu keeps a Spartan and an Elite for each player). Waits some seconds for the load and the pictures; `drawing` true says it is not done, and the next call goes on with it. Answers what drew, why a part did not, the camera, each scene's names the scenario places no object for, and what the pictures leave out. Characters stand at rest in Studio's portrait light. Off when Studio opens. render writes the picture. REFUSED without a disc image open",
     r#"{"screen?":"string (a retail screen tag)","on?":"boolean","tick?":"integer","shown?":"[integer]","render?":"string (PNG path)"}"#,
-    r#"{"screen":"string","on":"boolean","error":"string|null","tick":"integer","ticks":"integer|null","camera":"{position,orientation}|null","backdrop":"{drawn,why}","models":"[{index,objects,missing,shown,drawn,why}]","gaps":"[string]","render?":"{path,width,height,findings}"}"#,
+    r#"{"screen":"string","on":"boolean","error":"string|null","tick":"integer","ticks":"integer|null","drawing":"boolean","camera":"{position,orientation}|null","backdrop":"{drawn,why}","models":"[{index,objects,missing,shown,drawn,why}]","gaps":"[string]","render?":"{path,width,height,findings}"}"#,
     r#"{"on":true,"tick":900}"#,
 );
 
@@ -147,7 +147,7 @@ fn read(app: &mut App, p: &P) -> Reply {
         let why = app.ui_screens.last.clone().unwrap_or_else(|| "the screen did not draw".into());
         return Err(err(code::FAILED, why));
     }
-    // Every 3D picture that is wanted, so the extras say what is drawn.
+    // The 3D pictures that are wanted, so the extras say what is drawn.
     app.menu_scene_settle();
     let extras = app.ui_screens.menu_extras().cloned();
     let extras = extras.map_or(Value::Null, |e| e.json(&app.ui_screens.scene));
@@ -203,8 +203,9 @@ fn scene(app: &mut App, p: &P) -> Reply {
             app.ui_screens.show_scene(i, shown.contains(&i));
         }
     }
-    app.menu_scene_settle();
+    let whole = app.menu_scene_settle();
     let mut reply = app.ui_screens.scene_json();
+    reply["drawing"] = json!(!whole);
     reply["screen"] = json!(tag);
     render(app, p, &mut reply)?;
     Ok(reply)
