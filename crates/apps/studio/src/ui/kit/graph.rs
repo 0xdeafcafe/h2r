@@ -1451,8 +1451,10 @@ impl Canvas<'_> {
     /// `words` half way along `curves`, with the sheet behind them.
     fn paint_wire_words(&self, ui: &Ui, dl: &Paint, place: &Place, curves: &[[[f32; 2]; 4]], ink: [f32; 4], words: &str) {
         let Some(c) = curves.get(curves.len() / 2) else { return };
-        let by = if curves.len() % 2 == 0 { [1.0, 0.0, 0.0, 0.0] } else { [0.125, 0.375, 0.375, 0.125] };
-        let at = place.to([0, 1].map(|k| (0..4).map(|j| by[j] * c[j][k]).sum()));
+        // An even run is half way where one curve joins the next, an odd one
+        // in the middle of its middle curve.
+        let halfway = |k: usize| if curves.len() % 2 == 0 { c[0][k] } else { (c[0][k] + 3.0 * (c[1][k] + c[2][k]) + c[3][k]) / 8.0 };
+        let at = place.to([0, 1].map(halfway));
         let size = ui.calc_text_size(words);
         let pad = 4.0 * place.zoom;
         let start = [0, 1].map(|k| at[k] - size[k] * 0.5);

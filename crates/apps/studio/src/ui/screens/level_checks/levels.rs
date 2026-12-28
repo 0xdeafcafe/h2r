@@ -443,14 +443,15 @@ fn summary(report: Option<&LevelReport>) -> String {
 
 fn mark<'a>(ui: &Ui, height: f32, checks: impl Iterator<Item = &'a CheckResult>, old: bool) {
     let (passed, failed, unmeasured) = tally(checks);
-    let (value, ink) = if failed != 0 {
-        (format!("● {failed}"), t::ERROR)
+    let now = |ink| if old { t::DIM } else { ink };
+    let area = Area::here(ui, [ui.content_region_avail()[0], height]);
+    if failed != 0 {
+        report::dot(ui, area, now(t::ERROR), &failed.to_string());
     } else if passed != 0 && unmeasured == 0 {
-        ("●".to_owned(), t::OK)
+        report::dot(ui, area, now(t::OK), "");
     } else {
-        ("–".to_owned(), t::DIM)
-    };
-    centre(ui, height, if old { t::DIM } else { ink }, &value);
+        report::line(ui, area, t::DIM, "–");
+    }
 }
 
 fn campaign_ink(status: Status) -> [f32; 4] {

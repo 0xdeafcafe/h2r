@@ -129,7 +129,7 @@ fn model(hand: &InRooms, mut own: Vec<(u16, [Corner; 3])>, names: &[&str], image
                 uv: c.uv,
                 normal: hand.frame.vector(c.normal),
                 nodes: [0; 4],
-                weights: [1.0, 0.0, 0.0, 0.0],
+                weights: std::array::from_fn(|n| f32::from(n == 0)),
             });
         }
         if let Some(draw) = out.draws.last_mut() {

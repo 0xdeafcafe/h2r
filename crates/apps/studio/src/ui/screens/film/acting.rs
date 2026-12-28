@@ -12,7 +12,7 @@ use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::choice::{Card, Line, cards};
 use crate::ui::kit::field::{self, Boxed, Change, Combo, Number, Search, Slider};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::Pad;
+use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
@@ -150,9 +150,12 @@ fn animations(cx: &mut Cx<'_, '_>, shared: &mut Shared, pictures: &mut Pictures,
     let names: Vec<String> = rows.iter().map(|m| m.name.replace([':', '_'], " ")).collect();
     let ids: Vec<String> = rows.iter().map(|m| format!("film-animation-{}", m.name)).collect();
     // Those out of sight are not drawn.
-    let top = ui.cursor_screen_pos()[1];
     let high = Card::height(ANIMATION_H) + space::EDGE;
-    let sight = |n: usize| ui.is_rect_visible_min_max([ui.cursor_screen_pos()[0], top + (n / 4) as f32 * high], [ui.cursor_screen_pos()[0] + 1.0, top + (n / 4 + 1) as f32 * high]);
+    let ([x, top], _) = Area::here(ui, [1.0, high]).corners();
+    let sight = |n: usize| {
+        let y = top + (n / 4) as f32 * high;
+        ui.is_rect_visible_min_max([x, y], [x + 1.0, y + high])
+    };
     let shots: Vec<_> = rows
         .iter()
         .enumerate()

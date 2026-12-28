@@ -169,14 +169,14 @@ impl PhysicsPage {
             return;
         };
         let whole = shape::whole(&loaded.shapes);
-        dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
+        dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| bar::document_tools(|| {
             let on = Shows::ALL.iter().position(|s| *s == self.shows).unwrap_or_default();
             let tips = ["Shows every mark", "Shows wheels and lift points", "Shows the balance mark", "Shows seats and their ways in"];
             if let Some(at) = tabs::segmented_tips(ui, &["All", "Wheels", "Weight", "Seats"], &tips, "asset-marks-shown", on) {
                 self.shows = Shows::ALL[at];
             }
             if asset.kind == Kind::Vehicle {
-                ui.same_line_with_spacing(0.0, space::EDGE);
+                bar::next(ui);
                 if let Ok(open) = cx.app.asset_docs.get_mut(id) {
                     bar::word(ui, "Truck");
                     let tip = Tip::new("Truck", "See through fades the truck to reveal the ground and its marks");
@@ -190,9 +190,9 @@ impl PhysicsPage {
             } else {
                 self.view.surface(Surface::Opaque);
             }
-            ui.same_line_with_spacing(0.0, space::EDGE);
+            bar::next(ui);
             projection(ui, cx.app, id, "asset-marks-perspective", None);
-            ui.same_line_with_spacing(0.0, space::EDGE);
+            bar::next(ui);
             if Button::new("asset-mark-add", "Add a mark", "Puts a wheel, a seat, a muzzle or another mark on the model").icon(Icon::Add).show(ui) {
                 menu::open_below(ui, ADD, false);
             }
@@ -212,7 +212,7 @@ impl PhysicsPage {
                     a.physics.marks.push(Mark { name, at: whole.middle(), facing: 0.0, on: None, what });
                 });
             }
-        }));
+        })));
         dock.fill(|area| {
             self.view.take(id, &loaded);
             let shown: Vec<Mark> = asset.physics.marks.iter().filter(|m| self.shows.has(&m.what)).cloned().collect();

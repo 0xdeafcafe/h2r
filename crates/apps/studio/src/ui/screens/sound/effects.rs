@@ -196,7 +196,7 @@ impl Effects {
         const ROW: f32 = 28.0;
         let apply = |op| Edit::Effect { on: stack.scope, op };
         let group = format!("sound-effects-{id}-{:?}", stack.scope);
-        let start = ui.cursor_screen_pos();
+        let (start, end) = Area::here(ui, [width, ROW * stack.chain.slots.len() as f32]).corners();
         for (n, slot) in stack.chain.slots.iter().enumerate() {
             let (name, does) = chain::words(&slot.effect);
             let note = if slot.on { summary(&slot.effect) } else { "off".to_owned() };
@@ -230,7 +230,6 @@ impl Effects {
                 }
             });
         }
-        let end = [start[0] + width, start[1] + ROW * stack.chain.slots.len() as f32];
         if let Some((gap, carry)) = drag::land_between(ui, start, end, ROW, |carried| {
             match &carried.what {
                 drag::Cargo::Entry { of, .. } if *of == group => Some(Ok("Move this effect".to_owned())),

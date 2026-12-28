@@ -300,7 +300,7 @@ fn words(app: &mut App, p: &P) -> Reply {
 }
 
 /// Three numbers of `p`, each up to `most`.
-fn rgb(p: &P, key: &str, most: f32) -> Result<Option<[f32; 3]>, agent_proto::RpcError> {
+fn three(p: &P, key: &str, most: f32) -> Result<Option<[f32; 3]>, agent_proto::RpcError> {
     let Some(given) = p.get(key) else { return Ok(None) };
     let parts: Vec<f32> = given.as_array().into_iter().flatten().filter_map(Value::as_f64).map(|v| v as f32).collect();
     let rgb: [f32; 3] = parts.try_into().map_err(|_| invalid(format!("{key}: three numbers")))?;
@@ -311,7 +311,7 @@ fn rgb(p: &P, key: &str, most: f32) -> Result<Option<[f32; 3]>, agent_proto::Rpc
 }
 
 fn adjust(app: &mut App, p: &P) -> Reply {
-    let (tint, lamps) = (rgb(p, "tint", 2.0)?, rgb(p, "lamps", 1.0)?);
+    let (tint, lamps) = (three(p, "tint", 2.0)?, three(p, "lamps", 1.0)?);
     let warmth = within(p, "temperature", [-100.0, 100.0])?;
     let bright = within(p, "brightness", [0.05, 3.0])?;
     let contrast = within(p, "contrast", sky_light::grade::CONTRAST)?;

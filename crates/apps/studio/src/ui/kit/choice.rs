@@ -217,7 +217,7 @@ impl Said<'_> {
         let dl = theme::paint();
         let b = [x + width, y + SAID];
         fill(&dl, [x, y], b, row.ease(if self.selected { t::SELECTED_CARD } else { t::PANE }, t::FIELD_HOVER, t::BUTTON_PRESS));
-        fill(&dl, button.min, button.max, button.ease([0.0; 4], t::OVER_ANY, t::HELD_ANY));
+        fill(&dl, button.min, button.max, button.ease(theme::FLAT_BUTTON, t::OVER_ANY, t::HELD_ANY));
         icon::draw(ui, if self.playing { Icon::Stop } else { Icon::Play }, [mid(x, play, size::ICON), mid(y, SAID, size::ICON)]);
         let mut right = b[0] - space::WORD;
         if self.selected {

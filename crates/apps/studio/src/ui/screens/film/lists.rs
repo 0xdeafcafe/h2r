@@ -76,8 +76,8 @@ pub(super) fn add(app: &mut App, who: &str, at: Option<[f64; 3]>) {
 fn pictures(cx: &mut Cx<'_, '_>, of: &str, icon: Icon, rows: &[Body]) -> Option<String> {
     let ui = cx.ui;
     // Only those in sight ask for their picture.
-    let [x, top] = ui.cursor_screen_pos();
     let tall = Card::height(PROP_H) + crate::ui::kit::tokens::space::EDGE;
+    let ([x, top], _) = Area::here(ui, [1.0, tall]).corners();
     let sight = |k: usize| {
         let y = top + (k / ACROSS) as f32 * tall;
         ui.is_rect_visible_min_max([x, y], [x + 1.0, y + tall])

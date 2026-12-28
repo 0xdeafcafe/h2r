@@ -135,17 +135,17 @@ fn monitor(map: &H1Map) -> Result<Him, String> {
     let [sorts, cube] = art::mirror_maps(map, shader).ok_or("his shader has no mirror")?;
     let sorts = flat(map, sorts).ok_or("the map of what shines on him does not read")?;
     let cube = map.tag(cube).ok().and_then(|tag| Bitmap::read(map, tag).ok()).and_then(|b| art::cube(map, &b));
-    let room = cube.ok_or("what he mirrors does not read")?.map(rgba);
+    let room = cube.ok_or("what he mirrors does not read")?.map(pixels);
     Ok(Him { vertices, indices, middle, base, sorts, room, mirror: METAL })
 }
 
-fn rgba(picture: H1Picture) -> Rgba {
+fn pixels(picture: H1Picture) -> Rgba {
     Rgba { size: [picture.width, picture.height], bytes: picture.rgba }
 }
 
 fn flat(map: &H1Map, tag: H1Tag) -> Option<Rgba> {
     let bitmap = Bitmap::read(map, map.tag(tag).ok()?).ok()?;
-    art::picture(map, &bitmap, 0).map(rgba)
+    art::picture(map, &bitmap, 0).map(pixels)
 }
 
 /// The best detail of each region's first look as one stiff model, and its

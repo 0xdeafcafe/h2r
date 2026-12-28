@@ -19,7 +19,7 @@ use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::layout::{self, Area, Dock, Len};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Act, Column, Rows};
 use crate::ui::kit::tips::Tip;
@@ -394,11 +394,13 @@ fn played_band(cx: &mut Cx<'_, '_>, played: &[Line]) -> bool {
         .off(off);
     let (mut kept, mut undone) = (false, false);
     let mut open = cx.studio.chrome.changes.played;
-    let width = keep.natural(ui) + bar::CHIP_GAP + back.natural(ui);
+    let wide = [keep.natural(ui), back.natural(ui)];
+    let width = wide[0] + bar::CHIP_GAP + wide[1];
     form::band_with(ui, "changes-played", "Changed during play", &played.len().to_string(), &mut open, width, || {
-        kept = keep.show(ui);
-        ui.same_line_with_spacing(0.0, bar::CHIP_GAP);
-        undone = back.show(ui);
+        layout::across(ui, [width, size::field()], &wide.map(Len::Is), bar::CHIP_GAP, |n, _| match n {
+            0 => kept = keep.show(ui),
+            _ => undone = back.show(ui),
+        });
     });
     cx.studio.chrome.changes.played = open;
     if kept {

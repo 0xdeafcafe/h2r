@@ -93,7 +93,7 @@ impl Plays {
             return (String::new(), String::new());
         }
         let count = draws.iter().filter(|(_, chosen)| *chosen == take).count();
-        let dots = draws.iter().map(|(_, chosen)| if *chosen == take { "●" } else { "○" }).collect::<Vec<_>>().join(" ");
+        let dots = draws.iter().map(|(_, chosen)| if *chosen == take { "•" } else { "·" }).collect::<Vec<_>>().join(" ");
         (format!("{:.0}%", 100.0 * count as f64 / draws.len() as f64), dots)
     }
 }

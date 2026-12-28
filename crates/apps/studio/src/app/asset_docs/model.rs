@@ -99,7 +99,7 @@ pub(super) fn stood(mut scene: Scene, take: &Take) -> Scene {
     // What has none is painted with one of its own, so it can be found.
     if scene.meshes.iter().flat_map(|m| &m.triangles).any(|t| t.material.is_none()) {
         let name = shape::name_from("plain", "plain", &taken);
-        scene.materials.push(Material { name, colour: [0.6, 0.6, 0.6, 1.0], picture: None, two_sided: false, cut_out: false });
+        scene.materials.push(Material { name, colour: crate::ui::kit::tokens::NO_MATERIAL, picture: None, two_sided: false, cut_out: false });
         let plain = scene.materials.len() as u32 - 1;
         for t in scene.meshes.iter_mut().flat_map(|m| &mut m.triangles) {
             t.material.get_or_insert(plain);

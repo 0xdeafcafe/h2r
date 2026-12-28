@@ -15,6 +15,8 @@ use super::words;
 use crate::theme;
 
 const NAV: f32 = 240.0;
+/// How far a verdict's dot reaches from its middle.
+const DOT: f32 = 4.0;
 const WIDE_NAV: f32 = 300.0;
 pub(crate) const BAR: f32 = 28.0;
 pub(crate) const GROUP: f32 = 24.0;
@@ -132,6 +134,16 @@ pub(crate) fn line(ui: &Ui, area: Area, colour: [f32; 4], value: &str) {
         let [x, y] = area.corners().0;
         text(ui, &theme::paint(), x, y, area.height(), area.width(), colour, value);
     }
+}
+
+/// A verdict as a dot, and how many beside it when there is something to count.
+pub(crate) fn dot(ui: &Ui, area: Area, ink: [f32; 4], value: &str) {
+    if area.is_empty() {
+        return;
+    }
+    let ([x, y], _) = area.corners();
+    feedback::badge::dot(&theme::paint(), [x + DOT, y + area.height() * 0.5], DOT, theme::ink(ink), true);
+    line(ui, area.columns(&[Len::Is(2.0 * DOT + space::ICON), Len::REST], 0.0)[1], ink, value);
 }
 
 pub(crate) fn image(ui: &Ui, area: Area, image: Option<Shown>, empty: Icon) {
