@@ -1,6 +1,6 @@
 # Forge and Firefight in the browser
 
-Status: Partly built. Map Pack bases are not built on the page; "What the desktop's game has and the browser's has not" lists the rest.
+Status: Partly built. "What the desktop's game has and the browser's has not" lists the rest.
 Code: `crates/apps/web-runtime/src/forge.rs` (`take_ask`, `answer`, `put_files`, `changed_files`, `prepare`, `start`), `crates/apps/web-runtime/src/forge_copy.rs` (`offer`, `keeps`, `install`), `crates/apps/web-runtime/src/placed.rs` (`Over`), `crates/apps/web-runtime/src/levels.rs` (`publish`), `crates/extensions/game-forge/src/forge_glue/elsewhere.rs` (`run`, `take_ask`, `answered`), `crates/extensions/forge/src/jobs.rs` (`Work`, `Made`), `crates/apps/h2-web/src/forge_jobs.rs` (`run`), `crates/extensions/game-core/src/map_variant/elsewhere.rs` (`Elsewhere`), `crates/apps/h2-web/src/forge_maps.rs` (`run`), `crates/apps/web-runtime/src/firefight.rs` (`take_ask`, `answer`), `crates/apps/h2-web/src/firefight_maps.rs` (`run`), `web/src/halo2/forgeMaker.ts` (`ForgeMaker`), `web/src/halo2/forgeKeep.ts`, `web/src/halo2/ForgeShelf.tsx`. Tests: the unit tests in those Rust files, `web/test/halo2/forge.test.ts`.
 Switches: `forge` and `firefight` (on), listed in [switches.md](../../runtime/switches.md).
 
@@ -43,6 +43,13 @@ stays for the next time.
 offer on the data partition and has the VFS read it (`map_select::publish_with`).
 The package's base is a region of the disc, which the data root's file system
 has at `/disc/halo2.iso`, read-only.
+
+When the visitor gave the Map Pack's disc, its maps are bases like the disc's
+own. The worker is given both discs' maps (`ForgeMaker.mapsOf`), and the
+runtime reads each at `/disc/mappack/<map>.map` (`ReaderDisc::map_file`),
+which is the same region of the visitor's file the game's own Map Pack listing
+streams. A map saved on one says at the next visit that it needs the map when
+that disc is not given.
 
 The cache slots are sized for a map larger than the disc's own while Forge is
 on (`Menu::configure_cache`).
@@ -140,6 +147,12 @@ makes each kit with the desktop's builder (`builtin::ensure_some`) and ends. The
 page keeps the kits and no tags. When the kits are in the map list the lobby
 lands on one, as on the desktop.
 
+The kits of the Map Pack's maps come after the built-in ones when its disc is
+given. They are no built-ins: the worker makes them as
+`h2 firefight kit MAP` does, with the generator's bases and drops
+(`firefight_maps::PackKits`). A map that has no room for one is named in the
+lobby and the others play.
+
 A kit that could not be made is named in the lobby and asked for again at the
 next visit.
 
@@ -157,6 +170,7 @@ the game never sees that press: the browser keeps it.
 
 - Any of it run in a browser: the build's time and memory in the worker, a
   start on the built map, a save and its return at the next visit.
+- A Map Pack map in either: whether each of the nine takes Forge's kit and a Firefight kit.
 - Firefight: how long the kits take, the worker's memory while it holds two campaign levels' tags, and a match.
 - The memory a built map takes while the data root is in memory (a game ick plays, or another tab holding the pack).
 - The builds of a session: how long the AI ground takes with its campaign levels read first, and the reload onto the page's file.
@@ -165,7 +179,7 @@ the game never sees that press: the browser keeps it.
 
 | Feature | Why |
 |---|---|
-| Forge and Firefight on Map Pack maps | the worker is given the Halo 2 disc's maps only |
+
 | Firefight with another game's cast | the rebuild (`test_maps`) and its recipes are `crates/apps/boot`'s |
 | Theater and films of each game | `theater: None` in the shared plan; recording, playback and Theater's screens are set up in `boot` and use threads and files |
 | Joining a game on a map the visitor has not got | no `MapGate`: it uses `std::fs` and downloads whole maps while it waits |

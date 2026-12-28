@@ -578,7 +578,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       post({ kind: "notice", text: `The Forge map was not kept in this browser: ${message(e)}` });
     });
   };
-  const maker = new ForgeMaker(q.disc, () => new SideWorker(), log);
+  const maker = new ForgeMaker(q.disc, q.extras?.mappack, () => new SideWorker(), log);
   if (q.studio?.forge && !playMap) {
     if (!m.h2rt_forge_prepare) throw new Error("This build of the game cannot start in Forge");
     let code = 0;

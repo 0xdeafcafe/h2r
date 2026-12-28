@@ -4,11 +4,16 @@
 //! build is the desktop's, `firefight_kit::builtin::ensure_some`; the ships,
 //! the pod and the Elite's rows it reads out of the tag tree come from the
 //! two levels that have them, extracted here and forgotten with the worker.
+//!
+//! A Map Pack map is no built-in: its kit is the one `h2 firefight kit MAP`
+//! makes, with the generator's bases and drops ([`PackKits`]).
 
 use std::path::{Path, PathBuf};
 
 use content::manifest::MANIFEST_FILE;
-use firefight_kit::builtin::{self, DiscMaps, SHIP_DONORS};
+use firefight_kit::builtin::{self, DiscMaps, HOVER_MAPS, SHIP_DONORS};
+use firefight_kit::ship::HoverSurvey;
+use firefight_kit::{Classes, Config, EliteRows, KIT_VERSION, Mode};
 use hostfs::PathExt as _;
 use serde::Serialize;
 use tag_repo_build::drive::{MapInfo, Run, SHARED_CACHES, extract};
@@ -55,8 +60,9 @@ pub fn run(wanted: &[String], maps: &Path, out: &Path, says: &dyn Fn(&str, usize
         // Every kit needs them, so there is one reason and no kit.
         return Made { failures: vec![why], ..Made::default() };
     }
-    let reports = builtin::ensure_some(wanted, &Folder(maps), &tree, &built, &|map, at, of| {
-        says(&format!("Making the {map} kit"), at, of);
+    let (own, pack): (Vec<String>, Vec<String>) = wanted.iter().cloned().partition(|map| !content::map_pack::is_map(map));
+    let reports = builtin::ensure_some(&own, &Folder(maps), &tree, &built, &|map, at, _| {
+        says(&format!("Making the {map} kit"), at, wanted.len());
     });
     let mut made = Made::default();
     for report in reports {
@@ -69,7 +75,62 @@ pub fn run(wanted: &[String], maps: &Path, out: &Path, says: &dyn Fn(&str, usize
             Err(why) => made.failures.push(format!("{}: {why}", report.map)),
         }
     }
+    let mut kits = None;
+    for (at, map) in pack.iter().enumerate() {
+        let title = content::map_pack::title(map).unwrap_or(map);
+        says(&format!("Making the {title} kit"), own.len() + at, wanted.len());
+        let kits = kits.get_or_insert_with(|| PackKits::read(maps, &tree));
+        let kit = kits.as_ref().map_err(|why| anyhow::anyhow!("{why}"))
+            .and_then(|kits| kits.build(map, &built))
+            .and_then(|()| Ok(take(map, &built, &mut made.bytes)?));
+        match kit {
+            Ok(kit) => made.kits.push(kit),
+            Err(why) => made.failures.push(builtin::refusal_line(title, &why)),
+        }
+    }
     made
+}
+
+/// What the kits of the Map Pack's maps share: what the built-in kits are
+/// given by `ensure_some`, which takes no other map.
+struct PackKits<'a> {
+    maps: Folder<'a>,
+    tree: &'a Path,
+    elite: EliteRows,
+    /// How high the campaign holds the ships.
+    hovers: &'static HoverSurvey,
+}
+
+impl<'a> PackKits<'a> {
+    fn read(maps: &'a Path, tree: &'a Path) -> Result<Self, String> {
+        let elite = EliteRows::from_tree(tree)?;
+        let maps = Folder(maps);
+        let mut hovers = HoverSurvey::default();
+        for name in HOVER_MAPS {
+            let Ok(bytes) = maps.read_map(name) else { continue };
+            let Ok(mut map) = map::Map::from_reader(std::io::Cursor::new(bytes)) else { continue };
+            // A level that does not read adds no sample, as on the desktop.
+            let _ = hovers.add_map(name, &mut map);
+        }
+        // Read once, and the worker ends with the kits.
+        Ok(Self { maps, tree, elite, hovers: Box::leak(Box::new(hovers)) })
+    }
+
+    /// The kit of `map` in the maps folder `built`, with its stamp.
+    fn build(&self, map: &str, built: &Path) -> anyhow::Result<()> {
+        let base = self.maps.read_map(map)?;
+        let classes = Classes { tree: self.tree, donors: SHIP_DONORS.to_vec(), specs: Vec::new(), cut_to_fit: false };
+        let config = Config { ship_hovers: Some(self.hovers), ..Config::default() };
+        let folder = builtin::package_dir(map);
+        firefight_kit::build_package_with(&base, map, Mode::Kit, &config, Some(&classes), &self.elite, built, &folder, true)?;
+        Ok(hostfs::write(builtin::stamp_path(built, map), pack_stamp())?)
+    }
+}
+
+/// The stamp of a kit with no layout of ours and with the ships, which is
+/// current while `builtin::pending_with` says so.
+fn pack_stamp() -> String {
+    format!("firefight kit {KIT_VERSION} layout {:016x} variant ships\n", 0)
 }
 
 /// The kit of `map` in `built`, its files' bytes put after `bytes`.
@@ -128,6 +189,18 @@ mod tests {
         let made = run(&["lockout".into()], maps.path(), out.path(), &|_, _, _| {});
         assert_eq!(made.failures, ["the campaign's ships were not read: the disc has no mainmenu.map"]);
         assert!(made.kits.is_empty() && made.bytes.is_empty());
+    }
+
+    #[test]
+    fn a_map_pack_kits_stamp_is_the_one_the_game_looks_for() {
+        let built = tempfile::tempdir().unwrap();
+        let target = builtin::Target { map: "turf", config: Config::default(), layout_hash: 0 };
+        assert_eq!(builtin::pending_with(&[target], built.path()), ["turf"]);
+        let dir = built.path().join(builtin::package_dir("turf"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), "name").unwrap();
+        std::fs::write(builtin::stamp_path(built.path(), "turf"), pack_stamp()).unwrap();
+        assert!(builtin::pending_with(&[target], built.path()).is_empty());
     }
 
     #[test]

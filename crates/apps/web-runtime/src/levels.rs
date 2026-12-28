@@ -20,13 +20,62 @@ use tag_repo_build::drive::{DiscEntry, disc_entries};
 /// read-only over the data root's file system ([`mount_disc`]).
 const DISC: &str = "/disc/halo2.iso";
 
+/// Where they read the Map Pack's maps: each a file of its own, read in place
+/// from the visitor's second disc.
+fn pack_path(map: &str) -> PathBuf {
+    PathBuf::from(format!("/disc/mappack/{}.map", map.to_ascii_lowercase()))
+}
+
+/// A map of the Map Pack on Partition1 ([`crate::map_pack`]).
+#[derive(Clone)]
+struct PackMap {
+    /// The file's stem (`turf`).
+    name: String,
+    /// Its row of the map list.
+    row: game::map_select::Map,
+    entry: content::map_list::Entry,
+    file: vfs::StreamFile,
+}
+
+/// The Map Pack's maps `volume` has, none without that disc.
+fn pack_maps(volume: &mut vfs::MemoryBackend) -> Vec<PackMap> {
+    use vfs::Backend;
+    let found: Vec<_> = volume.entries().into_iter().filter_map(|(path, bytes)| {
+        let mut parts = path.rsplit('\\');
+        if !parts.next()?.eq_ignore_ascii_case(mappack_layout::PATCH_V2) {
+            return None;
+        }
+        let offer = parts.next()?;
+        if !parts.next()?.eq_ignore_ascii_case(vfs::CONTENT_DIR) {
+            return None;
+        }
+        let bytes = bytes?;
+        let row = game::map_select::map_of_offer(offer, bytes)?;
+        if !game::map_select::is_map_pack(&row.path) {
+            return None;
+        }
+        let entry = content::map_list::Entry::from_v2(bytes.get(..content::patch_lvl::V2_LEN)?).ok()?;
+        let folder = path[..path.len() - mappack_layout::PATCH_V2.len()].to_owned();
+        Some((folder, row, entry))
+    }).collect();
+    found.into_iter().filter_map(|(folder, row, entry)| {
+        let name = row.short_name();
+        let vfs::FileSource::Stream(file) = volume.file_source(&format!("{folder}{name}.map"))? else {
+            return None;
+        };
+        Some(PackMap { name, row, entry, file })
+    }).collect()
+}
+
 /// Halo 2's disc as the map list install reads it: the map names from the
 /// disc's directory and `mainmenu.map`'s level list from its bytes.
 ///
 /// The disc is at [`DISC`] for a package that builds on one of its maps, and
-/// for the picture of the slot such a package is listed with.
+/// for the picture of the slot such a package is listed with. The Map Pack's
+/// maps, when the visitor gave that disc, are bases too ([`pack_path`]).
 pub struct ReaderDisc {
     maps: Vec<DiscEntry>,
+    pack: Vec<PackMap>,
     slots: Vec<Vec<u8>>,
     campaigns: Vec<u32>,
     campaign_maps: Vec<u32>,
@@ -45,7 +94,7 @@ impl ReaderDisc {
         let mut menu = map::Map::from_region(stream, e.base, e.len).context("parsing mainmenu.map")?;
         let slots = mainmenu_slots(&mut menu)?;
         let (campaigns, campaign_maps) = game::campaigns::mainmenu_ids(&mut menu)?;
-        Ok(Self { maps, slots, campaigns, campaign_maps, previews: HashMap::new() })
+        Ok(Self { maps, pack: Vec::new(), slots, campaigns, campaign_maps, previews: HashMap::new() })
     }
 
     fn entry(&self, name: &str) -> Option<&DiscEntry> {
@@ -59,7 +108,15 @@ impl Disc for ReaderDisc {
     }
 
     fn map_file(&mut self, name: &str) -> Result<Option<vfs::HostFile>> {
-        Ok(self.entry(name).map(|e| vfs::HostFile { generation: None, path: DISC.into(), offset: e.base, len: e.len }))
+        if let Some(e) = self.entry(name) {
+            return Ok(Some(vfs::HostFile { generation: None, path: DISC.into(), offset: e.base, len: e.len }));
+        }
+        let pack = self.pack.iter().find(|m| m.name.eq_ignore_ascii_case(name));
+        Ok(pack.map(|m| vfs::HostFile { generation: None, path: pack_path(&m.name), offset: 0, len: m.file.len() }))
+    }
+
+    fn mounted(&self) -> Vec<content::map_list::Entry> {
+        self.pack.iter().map(|m| m.entry.clone()).collect()
     }
 
     fn slots(&mut self) -> Result<Vec<Vec<u8>>> {
@@ -179,11 +236,16 @@ pub fn prepare(
     set: &crate::content::Packages,
     store: &crate::storage::Storage,
 ) -> Result<Option<Installed>> {
+    // Map Pack maps stream from the second disc. Their metadata lives in
+    // Partition1, outside the imported levels' hostfs directory.
+    let pack = store.volume(1, pack_maps);
     if let DiscRef::Reader { reader, .. } = &halo2 {
-        mount_disc(reader).context("Halo 2's disc in the data root's file system")?;
+        mount_discs(reader, &pack).context("the discs in the data root's file system")?;
     }
     crate::forge::install(data);
     let mut disc = ReaderDisc::open(halo2)?;
+    let mounted = pack.iter().map(|m| m.row.clone()).collect();
+    disc.pack = pack;
     let campaigns = Arc::new(campaigns(data, &disc)?);
     let serve = serve(data, set)?;
     let overflow = install_on(data, &mut disc)?;
@@ -192,22 +254,7 @@ pub fn prepare(
     log(&format!("Map list: {files} files put on the data partition"));
     LISTED.with(|l| *l.borrow_mut() = Some(Listed { disc, store: store.clone() }));
     let mut sources = game::map_select::Sources::new(data, move || Ok(slots.clone()));
-    // Map Pack maps stream from the second disc. Their metadata lives in
-    // Partition1, outside the imported levels' hostfs directory.
-    sources.mounted = store.volume(1, |volume| {
-        volume.entries().into_iter().filter_map(|(path, bytes)| {
-            let mut parts = path.rsplit('\\');
-            if !parts.next()?.eq_ignore_ascii_case(mappack_layout::PATCH_V2) {
-                return None;
-            }
-            let offer = parts.next()?;
-            if !parts.next()?.eq_ignore_ascii_case(vfs::CONTENT_DIR) {
-                return None;
-            }
-            let map = game::map_select::map_of_offer(offer, bytes?)?;
-            game::map_select::is_map_pack(&map.path).then_some(map)
-        }).collect()
-    });
+    sources.mounted = mounted;
     let selection = game::map_select::prepare_sources(sources, overflow);
     let catalogue = selection.catalogue();
     let categories = catalogue.categories().into_iter()
@@ -233,6 +280,11 @@ thread_local! {
     static LISTED: std::cell::RefCell<Option<Listed>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The Map Pack's maps the visitor's second disc has, by file stem.
+pub(crate) fn pack_names() -> Vec<String> {
+    LISTED.with(|l| l.borrow().as_ref().map_or_else(Vec::new, |l| l.disc.pack.iter().map(|m| m.name.to_ascii_lowercase()).collect()))
+}
+
 /// A package came under the maps folder while the game runs: the map list and
 /// the data partition have it from here on (`game::map_select::publish_with`).
 /// Nothing before the boot has made the list, which then reads the folder.
@@ -253,26 +305,40 @@ pub fn publish() {
     });
 }
 
-/// The disc as a file of the data root's file system.
-struct DiscFile(Arc<dyn vfs::ReadAt + Send + Sync>);
+/// A disc, or a map on one, as a file of the data root's file system.
+struct DiscFile(vfs::StreamFile);
 
 impl hostfs::ReadOnly for DiscFile {
     fn size(&self) -> u64 {
-        self.0.size()
+        self.0.len()
     }
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
         self.0.read_at(offset, buf)
     }
 }
 
-/// `disc` at [`DISC`]. The native host's file system is the machine's own, and
-/// takes no other file.
-fn mount_disc(disc: &Arc<dyn vfs::ReadAt + Send + Sync>) -> std::io::Result<()> {
-    let mut over = hostfs::Overlay::new(hostfs::installed());
-    over.add(Path::new(DISC), Arc::new(DiscFile(Arc::clone(disc))))?;
+/// `disc` at [`DISC`] and the Map Pack's maps at their [`pack_path`]s. The
+/// native host's file system is the machine's own, and takes no other file.
+fn mount_discs(disc: &Arc<dyn vfs::ReadAt + Send + Sync>, pack: &[PackMap]) -> std::io::Result<()> {
+    let over = discs_over(hostfs::installed(), disc, pack)?;
     #[cfg(target_arch = "wasm32")]
     hostfs::install(Arc::new(over));
+    #[cfg(not(target_arch = "wasm32"))]
+    drop(over);
     Ok(())
+}
+
+fn discs_over(
+    base: Arc<dyn hostfs::Fs>,
+    disc: &Arc<dyn vfs::ReadAt + Send + Sync>,
+    pack: &[PackMap],
+) -> std::io::Result<hostfs::Overlay> {
+    let mut over = hostfs::Overlay::new(base);
+    over.add(Path::new(DISC), Arc::new(DiscFile(vfs::StreamFile::whole(Arc::clone(disc)))))?;
+    for map in pack {
+        over.add(&pack_path(&map.name), Arc::new(DiscFile(map.file.clone())))?;
+    }
+    Ok(over)
 }
 
 /// The generated offers on the data partition that `kept` has not, removed:
@@ -475,6 +541,7 @@ mod tests {
         }
         let disc = ReaderDisc {
             maps: Vec::new(),
+            pack: Vec::new(),
             slots: Vec::new(),
             campaigns: vec![1],
             campaign_maps: vec![101],
@@ -508,6 +575,56 @@ mod tests {
             assert_eq!(paths.level(&format!("maps\\{name}.map")), None);
         }
         std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn the_map_packs_maps_are_read_in_place_as_bases() {
+        use std::io::{Read, Seek, SeekFrom};
+        let title = mappack_layout::HALO2_TITLE;
+        let entry = content::map_list::Entry {
+            scenario: "scenarios\\multi\\turf\\turf".into(),
+            map_id: 0x3e8,
+            names: std::array::from_fn(|_| "Turf".to_owned()),
+            descriptions: Default::default(),
+            sort: 100,
+            flags: 3,
+            teams: [2; 16],
+            preview: vec![0x56; content::map_list::PREVIEW_LEN],
+        };
+        let store = crate::storage::Storage::new(title).unwrap();
+        let disc: Arc<dyn vfs::ReadAt + Send + Sync> = Arc::new(b"..the map..".to_vec());
+        store.volume(1, |v| {
+            // An offer that is no Map Pack's is not one of its maps.
+            for offer in ["4d53006400000101", "4d53006400000004"] {
+                let at = format!("TDATA\\{title:08X}\\{}\\{offer}", vfs::CONTENT_DIR);
+                crate::map_pack::make_dirs(v, &at).unwrap();
+                crate::map_pack::put(v, &format!("{at}\\{}", mappack_layout::PATCH_V2), &entry.to_v2().unwrap()).unwrap();
+                v.mount_stream(&format!("{at}\\Turf.map"), vfs::StreamFile { reader: Arc::clone(&disc), offset: 2, len: 7 }).unwrap();
+            }
+        });
+        let pack = store.volume(1, pack_maps);
+        assert_eq!(pack.iter().map(|m| (m.name.as_str(), m.entry.map_id, m.file.len())).collect::<Vec<_>>(), [("turf", 0x3e8, 7)]);
+
+        let over = discs_over(Arc::new(hostfs::MemFs::new()), &disc, &pack).unwrap();
+        let mut reader = ReaderDisc {
+            maps: Vec::new(),
+            pack,
+            slots: Vec::new(),
+            campaigns: Vec::new(),
+            campaign_maps: Vec::new(),
+            previews: HashMap::new(),
+        };
+        let base = reader.map_file("TURF").unwrap().unwrap();
+        assert_eq!((base.offset, base.len), (0, 7));
+        assert!(!reader.has_map("turf").unwrap() && reader.map_file("lockout").unwrap().is_none());
+        assert_eq!(reader.mounted(), [entry]);
+        hostfs::scoped(Arc::new(over), || {
+            let mut file = hostfs::portable::File::open(&base.path).unwrap();
+            let mut text = String::new();
+            file.seek(SeekFrom::Start(4)).unwrap();
+            file.read_to_string(&mut text).unwrap();
+            assert_eq!(text, "map");
+        });
     }
 
     #[test]

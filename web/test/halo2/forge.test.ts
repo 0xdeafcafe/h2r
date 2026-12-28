@@ -3,6 +3,7 @@ import { FORGE_FILES, forgeRows, loadForge, merged, saveForge, withImport } from
 import { BuiltFiles, ForgeMaker, type ForgeWorker } from "../../src/halo2/forgeMaker";
 import { FOLDER_HANDLES } from "../../src/halo2/extraDiscs";
 import { FORGE_FILES_HELD, PLAY_MAP } from "../../src/halo2/studioPlay";
+import type { DiscFile } from "../../src/halo2/protocol";
 import type { Store } from "../../src/halo2/liftCache";
 
 const variant = (title: string, map = "lockout") => JSON.stringify({ title, base: { map, sha256: "00" } });
@@ -88,7 +89,7 @@ test("asks are done in turn over the disc's maps, and the worker ends with the l
       stop: () => void stopped++,
     };
   };
-  const maker = new ForgeMaker(new File(["disc"], "h2.iso"), worker);
+  const maker = new ForgeMaker(new File(["disc"], "h2.iso"), undefined, worker);
   maker.ask(JSON.stringify({ kind: "hash", map: "lockout" }));
   maker.ask(JSON.stringify({ kind: "build", id: "1", document: "{}" }));
   maker.ask(JSON.stringify({ kind: "build", id: "2", document: "bad" }));
@@ -120,6 +121,35 @@ test("asks are done in turn over the disc's maps, and the worker ends with the l
   expect(jobs[1]!.file).toBeNull();
   expect(stopped).toBeGreaterThan(0);
   expect(maker.take()).toEqual([]);
+});
+
+test("the Map Pack's maps are read from its own disc, and a bad one leaves Halo 2's", async () => {
+  const disc = new File(["disc"], "h2.iso"), pack = new File(["pack"], "pack.iso");
+  const lists = new Map([
+    [disc, ["maps/lockout.map", "maps/shared.map"]],
+    [pack, ["/demos/dlc/4D530064/Turf.map", "/demos/dlc/4D530064/shared.map", "/demos/other/cut.map"]],
+  ]);
+  let files: DiscFile[] = [];
+  const log: string[] = [];
+  const worker = (): ForgeWorker => ({
+    ask: async (q) => {
+      if (q.op === "isoList") {
+        const paths = lists.get(q.file);
+        if (!paths) throw new Error("not a disc");
+        return { report: { maps: paths.map((path) => ({ path })) } } as never;
+      }
+      files = q.files;
+      return { answer: { kind: "hash", map: "turf", hash: "ab" }, file: null } as never;
+    },
+    stop: () => {},
+  });
+  for (const given of [pack, new File(["?"], "x.iso")]) {
+    const maker = new ForgeMaker(disc, given, worker, (line) => log.push(line));
+    maker.ask(JSON.stringify({ kind: "hash", map: "turf" }));
+    await maker.idle();
+    expect(files.map((f) => [f.name, f.file === pack])).toEqual([["lockout.map", false], ["shared.map", false], ...(given === pack ? [["turf.map", true]] : [])]);
+  }
+  expect(log).toEqual(["Forge: the Map Pack was not read: not a disc"]);
 });
 
 test("a built map has its handle until the game has finished with it", () => {

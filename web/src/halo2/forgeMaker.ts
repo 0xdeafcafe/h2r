@@ -60,7 +60,8 @@ export class ForgeMaker {
   private worker: ForgeWorker | null = null;
   private maps: DiscFile[] | null = null;
 
-  constructor(private readonly disc: File, private readonly start: () => ForgeWorker, private readonly log: (line: string) => void = () => {}) {}
+  /** `pack` is the Map Pack's disc, when the visitor gave it. */
+  constructor(private readonly disc: File, private readonly pack: File | undefined, private readonly start: () => ForgeWorker, private readonly log: (line: string) => void = () => {}) {}
 
   /** Does `text` after what was asked before it. */
   ask(text: string) {
@@ -123,9 +124,26 @@ export class ForgeMaker {
     this.answers.push({ text: JSON.stringify(answer), file });
   }
 
-  /** The disc's maps, each by its file name, read inside the image. */
+  /** The discs' maps, each by its file name, read inside its image. */
   private async mapsOf(worker: ForgeWorker): Promise<DiscFile[]> {
-    const { report } = await worker.ask<{ report: { maps: { path: string }[] } }>({ op: "isoList", file: this.disc });
-    return report.maps.map(({ path }) => ({ name: path.slice(path.lastIndexOf("/") + 1).toLowerCase(), file: this.disc, inside: path }));
+    const disc = await mapsIn(worker, this.disc);
+    if (!this.pack) return disc;
+    try {
+      const own = new Set(disc.map((m) => m.name));
+      const pack = await mapsIn(worker, this.pack);
+      return [...disc, ...pack.filter((m) => PACK_MAP.test(m.inside!) && !own.has(m.name))];
+    } catch (e) {
+      // Halo 2's own maps are built without it.
+      this.log(`Forge: the Map Pack was not read: ${said(e)}`);
+      return disc;
+    }
   }
+}
+
+/** Where the Map Pack's disc has its maps (crates/formats/xiso/src/mappack.rs, `DLC_DIR`). */
+const PACK_MAP = /^\/?demos\/dlc\/[0-9a-f]{8}\/[^/]+\.map$/i;
+
+async function mapsIn(worker: ForgeWorker, file: File): Promise<DiscFile[]> {
+  const { report } = await worker.ask<{ report: { maps: { path: string }[] } }>({ op: "isoList", file });
+  return report.maps.map(({ path }) => ({ name: path.slice(path.lastIndexOf("/") + 1).toLowerCase(), file, inside: path }));
 }
