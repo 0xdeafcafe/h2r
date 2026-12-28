@@ -96,6 +96,9 @@ fn drag_number(w: &mut Walk<'_>, field: &str, dx: f32) -> Result<()> {
 fn typed_turn(w: &mut Walk<'_>, picture: &str) -> Result<()> {
     let cursor = at(w, picture, 0.78, 0.43)?;
     w.h.aim(&cursor)?;
+    // The pointer is there before the button goes down, or the picture
+    // slides by the whole way it came.
+    w.input(Step::Wait(2))?;
     w.h.button(dear_imgui_rs::MouseButton::Middle, true);
     let focused = w.input(Step::Wait(1));
     w.h.button(dear_imgui_rs::MouseButton::Middle, false);
