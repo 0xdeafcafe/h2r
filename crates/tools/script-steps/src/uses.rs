@@ -104,6 +104,13 @@ fn around<'a>(text: &'a str, list: &List, at: usize) -> Option<&'a str> {
     list.items.iter().filter_map(Node::list).find_map(|l| around(text, l, at)).or_else(|| head(text, list))
 }
 
+/// The call `at` is in, by its name: the innermost one, or the one it is the
+/// name of.
+pub fn call_at(text: &str, at: usize) -> Option<String> {
+    let tree = syntax::parse(text);
+    tree.items.iter().filter_map(Node::list).find_map(|l| around(text, l, at)).map(str::to_owned)
+}
+
 /// A call of `name` in `texts`: which text, where it is and what it says.
 /// The shortest of the first few, passing over the one at `not`.
 pub fn example<'a>(texts: impl IntoIterator<Item = &'a str>, name: &str, not: Option<(usize, usize)>) -> Option<(usize, Range<usize>, String)> {
@@ -172,6 +179,8 @@ mod tests {
         assert_eq!(find([A, B], "reds", Find { case: true, whole: true }).len(), 2);
         assert_eq!(find([A, B], "reds", Find::default()).len(), 5);
         assert_eq!(places([A, B], "reds"), 2);
+        assert_eq!(call_at(A, A.find("reds").unwrap()).as_deref(), Some("ai_place"));
+        assert_eq!(call_at(A, A.len()), None);
         assert!(find([A], "", Find::default()).is_empty());
     }
 

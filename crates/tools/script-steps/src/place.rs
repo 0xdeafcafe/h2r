@@ -3,6 +3,10 @@
 
 use std::ops::Range;
 
+use hs::ide::syntax::{self, Node};
+
+use crate::phrase::head;
+
 /// The first call that starts on `line` (0-based): where its name is, and
 /// which atom of the body that is, as the game's stops count them.
 pub fn call_on_line(text: &str, line: usize) -> Option<(usize, u32)> {
@@ -25,6 +29,25 @@ pub fn token_place(text: &str, token: u32) -> Option<(Range<usize>, usize)> {
     let at = hs::atom_span(text, token as usize)?;
     let line = text[..at.start].matches('\n').count();
     Some((at, line))
+}
+
+/// The lines of the statements a script at `byte` has done: those of its body
+/// that end before the one it is in. A body runs in order, so these are the
+/// lines that are sure.
+pub fn passed(text: &str, byte: usize) -> Range<usize> {
+    let line = |at: usize| text[..at].matches('\n').count();
+    let tree = syntax::parse(text);
+    let Some(mut list) = tree.items.iter().filter_map(Node::list).find(|l| (l.open..l.end).contains(&byte)) else { return 0..0 };
+    let first = line(list.open);
+    // A `begin` around the whole body is no statement of it.
+    if let Some(only) = list.items.last().and_then(Node::list)
+        && head(text, only) == Some("begin")
+        && (only.open..only.end).contains(&byte)
+    {
+        list = only;
+    }
+    let at = list.items.iter().find(|n| (n.span().0..n.span().1).contains(&byte)).map_or(byte, |n| n.span().0);
+    first..line(at)
 }
 
 /// Where `byte` of `old` is in `new`, when the change between them is not
@@ -56,6 +79,16 @@ mod tests {
         assert!(TEXT[byte..].starts_with("volume_test_objects"));
         assert_eq!(call_on_line(TEXT, 0), None, "the header is no place to stop");
         assert_eq!(call_on_line(TEXT, 9), None);
+    }
+
+    #[test]
+    fn a_script_has_done_the_statements_before_the_one_it_is_in() {
+        let at = |what: &str| passed(TEXT, TEXT.find(what).unwrap());
+        assert_eq!(at("volume_test_objects"), 0..3);
+        assert_eq!(at("(sleep 1)"), 0..2, "a line two statements share is not done");
+        assert_eq!(at("(ai_place"), 0..2);
+        assert_eq!(passed("", 0), 0..0);
+        assert_eq!(passed("(script dormant a\n (wake b)\n (wake c))", 34), 0..2);
     }
 
     #[test]

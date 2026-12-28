@@ -457,7 +457,11 @@ impl Editor {
             Command::Undo => { self.buffer.undo(); }
             Command::Redo => { self.buffer.redo(); }
             Command::Find => {
-                self.search.begin(&self.buffer, replace);
+                if self.finder {
+                    self.asked = Some(replace);
+                } else {
+                    self.search.begin(&self.buffer, replace);
+                }
                 return false;
             }
             Command::SelectAll => {

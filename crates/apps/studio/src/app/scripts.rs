@@ -158,6 +158,8 @@ pub struct ScriptsTool {
     /// What goes into the running level while it is written.
     #[cfg(feature = "native")]
     pub swap: super::script_swap::Swap,
+    /// The names and calls whose values the Running pane lists.
+    pub watch: Vec<String>,
     /// The stops in the scripts, and the steps past them.
     #[cfg(feature = "native")]
     pub debug: super::script_debug::Debug,

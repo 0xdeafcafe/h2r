@@ -394,7 +394,7 @@ fn completion_footer(
     action
 }
 
-fn name_icon(kind: Option<&str>) -> Icon {
+pub(crate) fn name_icon(kind: Option<&str>) -> Icon {
     match kind {
         None | Some("script" | "global" | "function" | "option") => Icon::Script,
         Some("squad" | "squad_group" | "squad_start" | "starting_location" | "ai_order" | "order" | "ai_line" | "ai_conversation" | "conversation") => Icon::Encounter,

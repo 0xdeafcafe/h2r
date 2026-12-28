@@ -33,8 +33,6 @@ pub struct Debug {
     /// Why a stop is not one in the game: its script, its token and the
     /// reason.
     refused: Vec<(String, u32, String)>,
-    /// What the watch list asks: globals and calls, as they were typed.
-    pub watch: Vec<String>,
 }
 
 impl Debug {

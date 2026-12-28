@@ -115,6 +115,11 @@ impl Language {
     }
 
     /// `text` with `ahead` (whole lines) declared before it.
+    /// What is known of the game's function `name`.
+    pub fn builtin(&self, name: &str) -> Option<&ide::BuiltinInfo> {
+        self.context.builtins.iter().find(|b| b.name.as_deref() == Some(name))
+    }
+
     pub fn source<'a>(&'a self, ahead: &'a str, text: &'a str) -> Source<'a> {
         Source {
             language: self,

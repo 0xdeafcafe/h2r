@@ -9,14 +9,16 @@
 
 mod phrase;
 mod place;
+mod says;
 mod steps;
 mod uses;
 mod wait;
 
 pub use phrase::{Piece, Slot, SlotKind};
-pub use place::{call_on_line, moved, token_at, token_place};
+pub use place::{call_on_line, moved, passed, token_at, token_place};
+pub use says::does;
 pub use steps::{Edit, New, Row, Script, Step, Verb, gaps, put, read};
-pub use uses::{Find, Use, example, find, line_starts, places};
+pub use uses::{Find, Use, call_at, example, find, line_starts, places};
 pub use wait::{Call, answer_words, calls, waits_for};
 
 /// Script ticks in a second.

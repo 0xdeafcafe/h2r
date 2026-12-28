@@ -24,6 +24,12 @@ fn press(h: &mut Headless, app: &mut App, part: &str) {
     frames(h, app, 3);
 }
 
+/// Runs `row` of the page's menu.
+fn command(h: &mut Headless, app: &mut App, row: &str) {
+    press(h, app, "tools-scripts>##script-actions");
+    press(h, app, row);
+}
+
 /// `test` on the page, with the game's executable beside the level or not.
 fn page(name: &str, executable: bool, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -58,23 +64,23 @@ fn the_page_has_its_list_its_text_and_its_panes() {
     page("scripts-page", true, |h, app| {
         for part in [
             "tools-scripts>##script-actions",
-            "tools-scripts>##script-check",
-            "tools-scripts>##script-revert",
-            "tools-scripts>##script-insert",
-            "tools-scripts>##script-open-in",
-            "tools-scripts>###script-path-crumb-0",
-            "tools-scripts>###script-path-crumb-1",
-            "tools-scripts>##script-test",
+            "tools-scripts>###script-view-0",
+            "tools-scripts>###script-view-1",
+            "tools-scripts>###script-name",
+            "tools-scripts>###script-problems",
+            "tools-scripts>###script-run",
+            "tools-scripts>##script-find-open",
+            "tools-scripts>##script-split",
             "screen-scripts>##script-text-true-count",
             "pane-scripts-scripts>##scripts-find",
             HELPER,
             MAIN,
-            "win:pane-scripts-running",
-            "win:pane-scripts-calls",
+            "win:pane-scripts-help",
+            "win:pane-scripts-problems",
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
-        assert!(h.scene.find("tools-scripts>###script-save").is_err());
+        assert!(h.scene.find("screen-scripts>###script-save").is_err());
         assert_eq!(on(app), "count", "the first one shows");
         let (band, _) = h.scene.find("pane-scripts-scripts>###scripts-group-start").unwrap();
         let (main, _) = h.scene.find(MAIN).unwrap();
@@ -90,8 +96,7 @@ fn a_press_in_the_list_shows_a_script_and_back_goes_back() {
         press(h, app, MAIN);
         assert_eq!(on(app), "main");
         assert!(h.scene.find("screen-scripts>##script-text-false-main").is_ok());
-        press(h, app, "tools-scripts>##script-actions");
-        press(h, app, "##script-back");
+        command(h, app, "##script-back");
         assert_eq!(on(app), "count");
     });
 }
@@ -100,6 +105,7 @@ fn a_press_in_the_list_shows_a_script_and_back_goes_back() {
 fn what_a_script_refers_to_and_what_uses_it_are_a_press_away() {
     page("scripts-links", true, |h, app| {
         press(h, app, HELPER);
+        press(h, app, "pane-scripts-help>Running");
         press(h, app, "pane-scripts-running>###script-properties");
         assert!(h.scene.find("pane-scripts-about>###script-free-name").is_ok());
         press(h, app, "pane-scripts-about>###script-use-Script(1)");
@@ -119,13 +125,13 @@ fn typing_is_kept_here_until_it_is_saved_to_the_level() {
         frames(h, app, 2);
         assert_eq!(unsaved(app), 1);
         assert_eq!(source(app, "count"), was, "the level does not have it yet");
-        press(h, app, "tools-scripts>##script-revert");
+        command(h, app, "##script-revert");
         assert_eq!(unsaved(app), 0);
         assert_eq!(shown(app, |_, _, d| d.text.clone()), Some(was));
 
         typed(app, COUNT);
         frames(h, app, 2);
-        press(h, app, "tools-scripts>###script-save");
+        press(h, app, "screen-scripts>###script-save");
         assert!(source(app, "count").contains('4'), "{}", source(app, "count"));
         assert_eq!(unsaved(app), 0);
         assert!(app.doc_can(crate::app::Doc::Map).0, "Undo takes it back");
@@ -139,8 +145,7 @@ fn a_change_stays_with_its_script_while_another_is_shown() {
         frames(h, app, 2);
         press(h, app, MAIN);
         assert_eq!(unsaved(app), 1);
-        press(h, app, "tools-scripts>##script-actions");
-        press(h, app, "##script-back");
+        command(h, app, "##script-back");
         assert_eq!(shown(app, |_, _, d| d.text.clone()).as_deref(), Some(COUNT));
         assert_eq!(app.scripts.drafts.borrow().len(), 1, "main was only read");
     });
@@ -151,7 +156,7 @@ fn a_check_says_what_is_wrong_and_a_press_goes_to_it() {
     page("scripts-check", true, |h, app| {
         typed(app, "(global short count nothing)");
         frames(h, app, 2);
-        press(h, app, "tools-scripts>##script-check");
+        command(h, app, "##script-check");
         assert!(matches!(shown(app, |_, _, d| said_of(app, d).cloned()).flatten(), Some(Outcome::Failed(_))));
         press(h, app, "pane-scripts-problems>###script-problem-0");
         assert!(shown(app, |_, _, d| d.caret.at).unwrap() > 0, "the cursor is at it");
@@ -159,7 +164,7 @@ fn a_check_says_what_is_wrong_and_a_press_goes_to_it() {
 
         typed(app, COUNT);
         frames(h, app, 2);
-        press(h, app, "tools-scripts>##script-check");
+        command(h, app, "##script-check");
         assert!(matches!(shown(app, |_, _, d| said_of(app, d).cloned()).flatten(), Some(Outcome::Done(r)) if !r.applied));
         assert!(!source(app, "count").contains('4'), "a check changes nothing");
     });
@@ -181,14 +186,14 @@ fn the_search_looks_in_the_text_and_says_when_nothing_has_it() {
 }
 
 #[test]
-fn the_path_reveals_the_current_definition_after_a_search() {
+fn the_name_reveals_the_current_definition_after_a_search() {
     page("scripts-path", true, |h, app| {
         press(h, app, MAIN);
         press(h, app, "pane-scripts-scripts>##scripts-find");
         h.step(app, &Step::Type("nothing_matches_this".into())).unwrap();
         frames(h, app, 2);
         assert!(h.scene.find(MAIN).is_err());
-        press(h, app, "tools-scripts>###script-path-crumb-0");
+        press(h, app, "tools-scripts>###script-name");
         assert!(h.scene.find(MAIN).is_ok());
         assert_eq!(on(app), "main");
     });
@@ -198,8 +203,7 @@ fn the_path_reveals_the_current_definition_after_a_search() {
 fn new_asks_a_name_and_shows_what_it_made() {
     page("scripts-new", true, |h, app| {
         app.session.set_allow_growth(true);
-        press(h, app, "tools-scripts>##script-actions");
-        press(h, app, "##script-new");
+        command(h, app, "##script-new");
         press(h, app, "##script-new-name");
         h.step(app, &Step::Type("door_opens".into())).unwrap();
         frames(h, app, 2);
@@ -213,7 +217,7 @@ fn new_asks_a_name_and_shows_what_it_made() {
 fn the_functions_are_found_and_put_in_at_the_cursor() {
     page("scripts-functions", true, |h, app| {
         press(h, app, HELPER);
-        press(h, app, "pane-scripts-running>Functions");
+        press(h, app, "pane-scripts-help>Functions");
         press(h, app, "pane-scripts-builtins>##builtins-find");
         h.step(app, &Step::Type("invented_watch".into())).unwrap();
         frames(h, app, 2);
@@ -227,7 +231,7 @@ fn the_functions_are_found_and_put_in_at_the_cursor() {
 #[test]
 fn the_functions_are_by_what_they_are_for_and_the_unnamed_are_folded() {
     page("scripts-groups", true, |h, app| {
-        press(h, app, "pane-scripts-running>Functions");
+        press(h, app, "pane-scripts-help>Functions");
         // The invented names say nothing of what they are for.
         for part in ["builtins-other", "builtin-2", "builtins-unnamed"] {
             let part = format!("pane-scripts-builtins>###{part}");
@@ -250,7 +254,7 @@ fn the_functions_are_by_what_they_are_for_and_the_unnamed_are_folded() {
 fn a_function_is_put_in_from_the_search_with_the_keys_alone() {
     page("scripts-functions-keys", true, |h, app| {
         press(h, app, HELPER);
-        press(h, app, "pane-scripts-running>Functions");
+        press(h, app, "pane-scripts-help>Functions");
         press(h, app, "pane-scripts-builtins>##builtins-find");
         h.step(app, &Step::Type("invented_".into())).unwrap();
         frames(h, app, 2);
@@ -267,7 +271,7 @@ fn a_function_is_put_in_from_the_search_with_the_keys_alone() {
 #[test]
 fn the_recordings_say_what_they_hold_and_which_one_does_not_read() {
     page("scripts-recordings", true, |h, app| {
-        press(h, app, "pane-scripts-calls>Recordings");
+        press(h, app, "pane-scripts-problems>Recordings");
         assert!(h.scene.find("pane-scripts-recordings>###recording-event-0").is_ok());
         press(h, app, "pane-scripts-recordings>###recording-1");
         assert!(h.scene.find("pane-scripts-recordings>###recording-event-0").is_err(), "it does not read");
@@ -278,6 +282,7 @@ fn the_recordings_say_what_they_hold_and_which_one_does_not_read() {
 fn the_game_is_asked_only_while_it_runs() {
     page("scripts-game", true, |h, app| {
         assert!(h.scene.items.iter().all(|i| !i.label.contains("script-hold")));
+        press(h, app, "pane-scripts-help>Running");
         press(h, app, "pane-scripts-running>###script-expression");
         press(h, app, "pane-scripts-game>##script-eval");
         h.step(app, &Step::Type("(+ 1 2)".into())).unwrap();
@@ -309,6 +314,60 @@ fn a_level_with_no_scripts_offers_a_first_one() {
         assert!(h.scene.find("win:pane-scripts-scripts").is_err());
         press(h, app, "screen-scripts>###scripts-none");
         assert!(h.scene.find("##script-new-name").is_ok());
+    });
+}
+
+#[test]
+fn a_split_page_shows_two_scripts_and_works_in_the_one_with_the_keyboard() {
+    page("scripts-split", true, |h, app| {
+        press(h, app, MAIN);
+        press(h, app, "tools-scripts>##script-split");
+        assert_eq!(on(app), "main");
+        for part in ["screen-scripts>##script-text-false-main", "screen-scripts>##script-text-true-count"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        press(h, app, "screen-scripts>##script-text-true-count");
+        assert_eq!(on(app), "count", "the other half is worked in");
+        assert!(h.scene.find("screen-scripts>##script-text-false-main").is_ok(), "and what was in front stays beside it");
+        press(h, app, "screen-scripts>##script-half-1-close");
+        assert_eq!(on(app), "main");
+        assert!(h.scene.find("screen-scripts>##script-text-true-count").is_err());
+    });
+}
+
+#[test]
+fn the_finder_goes_through_the_level_and_replaces_in_the_texts() {
+    page("scripts-finder", true, |h, app| {
+        press(h, app, "tools-scripts>##script-find-open");
+        press(h, app, "screen-scripts>##script-find");
+        h.step(app, &Step::Type("invented_watch".into())).unwrap();
+        frames(h, app, 2);
+        press(h, app, "screen-scripts>##script-find-next");
+        assert_eq!(on(app), "main", "it goes to the script that has it");
+        press(h, app, "screen-scripts>##script-find-into");
+        h.step(app, &Step::Type("invented_select".into())).unwrap();
+        frames(h, app, 2);
+        press(h, app, "screen-scripts>###script-replace-all");
+        let text = shown(app, |_, _, d| d.text.clone()).unwrap();
+        assert!(text.contains("(invented_select zone)") && !text.contains("invented_watch"), "{text}");
+        press(h, app, "screen-scripts>##script-find-close");
+        assert!(h.scene.find("screen-scripts>##script-find-into").is_err());
+    });
+}
+
+#[test]
+fn a_step_added_to_the_events_is_a_line_of_the_text_with_a_gap_to_fill() {
+    page("scripts-events", true, |h, app| {
+        press(h, app, MAIN);
+        press(h, app, "tools-scripts>###script-view-1");
+        press(h, app, "screen-scripts>###script-add-do");
+        press(h, app, "###script-add-start");
+        let text = shown(app, |_, _, d| d.text.clone()).unwrap();
+        assert!(text.contains("(wake "), "{text}");
+        assert_eq!(script_steps::gaps(&text).len(), 1);
+        assert_eq!(unsaved(app), 1);
+        press(h, app, "tools-scripts>###script-view-0");
+        assert!(h.scene.find("screen-scripts>###script-add-do").is_err());
     });
 }
 

@@ -15,7 +15,7 @@ use crate::app::scripts::{Entry, Loaded, Target};
 use crate::app::{App, rules_edit};
 use crate::theme::Fonts;
 use crate::ui::kit::button::Button;
-use crate::ui::kit::code::{Fault, View};
+use crate::ui::kit::code::{Fault, FaultAction, LineMark, View};
 use crate::ui::kit::field::{note, search};
 use crate::ui::kit::layout::Area;
 use crate::ui::kit::{menu, row::Row};
@@ -190,11 +190,47 @@ struct Insert {
     at: usize,
 }
 
+/// What the cursor is on, for Help, the finder and Rename.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Under {
+    /// The whole name, or nothing in a gap.
+    pub word: String,
+    /// The thing of the level it names.
+    pub name: Option<script_names::Name>,
+    /// The call it is in, or is the name of.
+    pub call: Option<String>,
+    /// The game's function of that name.
+    pub builtin: Option<hs::ide::BuiltinInfo>,
+}
+
+/// The definition, its revision, the language's turn and the cursor.
+type At = (DraftKey, u64, u64, usize);
+
+/// What the page draws in the text beside the text's own.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Extra<'a> {
+    /// What the running game says of the lines.
+    pub lines: &'a [LineMark],
+    /// What the page's finder found in it.
+    pub finds: &'a [Range<usize>],
+}
+
+/// The mistakes a fix is offered for in place.
+const FIXED: usize = 12;
+
+#[cfg(feature = "native")]
+const STOPS: Result<(), &str> = Ok(());
+#[cfg(not(feature = "native"))]
+const STOPS: Result<(), &str> = Err("Not in the browser: a page can't reach a running game");
+
 #[derive(Default)]
 pub(super) struct Text {
     code: Code,
     insert: Insert,
     fixes: Option<Fixes>,
+    /// The first fix of each mistake, and what they were worked out for.
+    mends: Option<((DraftKey, u64, u64, usize), Vec<Option<rules_edit::Choice>>)>,
+    under: Option<(At, Under)>,
     /// The call being typed, for the status bar.
     pub signature: Option<String>,
 }
@@ -220,6 +256,14 @@ pub(super) struct Said {
     pub wrong: Vec<Wrong>,
     /// Why an editor command could not run.
     pub notice: Option<String>,
+    /// It has the keyboard.
+    pub focused: bool,
+    /// The line a stop was asked for on.
+    pub stop: Option<usize>,
+    /// The page's finder was asked for, with its replacement or without.
+    pub find: Option<bool>,
+    /// Rename what the cursor is on, and where the cursor is on the screen.
+    pub rename: Option<[f32; 2]>,
 }
 
 /// Where a name goes, in words, or why nowhere.
@@ -253,25 +297,61 @@ pub(super) fn conflict_band(ui: &Ui, area: Area, e: &Entry, d: &mut Draft) {
 }
 
 impl Text {
-    pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e): (&Loaded, &Entry), d: &mut Draft, height: f32) -> Said {
+    pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e): (&Loaded, &Entry), d: &mut Draft, extra: Extra<'_>, height: f32) -> Said {
         let key = DraftKey::of(&l.map, e);
         let mut said = Said::default();
-        crate::ui::kit::pane::window::code(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d));
+        crate::ui::kit::pane::window::code(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d, extra));
         said
     }
 
-    fn editor(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e, key): (&Loaded, &Entry, &DraftKey), d: &mut Draft) -> Said {
+    /// What the cursor is on.
+    pub(super) fn under(&self) -> Option<&Under> {
+        self.under.as_ref().map(|(_, under)| under)
+    }
+
+    /// Works [`Self::under`] out again when the cursor or the text moved.
+    fn look(&mut self, app: &App, l: &Loaded, key: &DraftKey, d: &Draft) {
+        let generation = self.code.read(app, l, key, &d.text).1.generation;
+        let at = (key.clone(), d.revision, generation, d.caret.at);
+        if self.under.as_ref().is_some_and(|(was, _)| *was == at) {
+            return;
+        }
+        let (language, read) = self.code.read(app, l, key, &d.text);
+        let source = language.source(&read.ahead, &d.text);
+        let from = code::word_start(&d.text, d.caret.at);
+        let rest = d.text[from..].find(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '"' | ';')).map_or(d.text.len(), |n| from + n);
+        let call = script_steps::call_at(&d.text, d.caret.at);
+        let builtin = call.as_deref().and_then(|name| language.builtin(name)).cloned();
+        let under = Under { word: d.text[from..rest].to_owned(), name: source.level_name_at(d.caret.at), call, builtin };
+        self.under = Some((at, under));
+    }
+
+    fn editor(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e, key): (&Loaded, &Entry, &DraftKey), d: &mut Draft, extra: Extra<'_>) -> Said {
         let (language, read) = self.code.read(app, l, key, &d.text);
         let language = HaloScript { language, read, app, loaded: l, entry: e };
         let mut wrong = found(app, l, e, d, &read.analysis);
-        let faults: Vec<_> = wrong.iter().map(|w| Fault {
+        let of = (key.clone(), d.revision, read.generation, wrong.len());
+        if self.mends.as_ref().is_none_or(|(was, _)| *was != of) {
+            let first = |w: &Wrong| language.source(&d.text).fixes(w.from).into_iter().next().map(editor_choice);
+            self.mends = Some((of, wrong.iter().take(FIXED).map(first).collect()));
+        }
+        let mends = self.mends.as_ref().map_or(&[][..], |(_, all)| all.as_slice());
+        let keys = host_shell::words::keys("Cmd+.");
+        let ids: Vec<String> = (0..mends.len()).map(|n| format!("script-fix-{n}")).collect();
+        let faults: Vec<_> = wrong.iter().enumerate().map(|(n, w)| Fault {
             range: w.from..w.to,
             severity: w.severity,
             message: &w.words,
-            action: None,
+            action: mends.get(n).and_then(Option::as_ref).map(|fix| FaultAction {
+                id: &ids[n],
+                label: &fix.label,
+                preview: &keys,
+                help: "Puts it right in the text, as one step to undo",
+            }),
         }).collect();
         let edit = d.caret.edit.take();
         let reveal = std::mem::take(&mut d.caret.reveal);
+        let quiet = std::mem::take(&mut d.caret.quiet);
         if edit.is_some() || self.fixes.as_ref().is_some_and(|fixes| {
             fixes.key != *key || fixes.revision != d.revision || fixes.generation != read.generation
                 || fixes.cursor != d.caret.at
@@ -283,11 +363,17 @@ impl Text {
             cursor: (reveal && edit.is_none()).then_some(d.caret.at),
             edit,
             reveal,
+            quiet,
             faults: &faults,
             fixes: self.fixes.as_ref().map_or(&[], |fixes| fixes.choices.as_slice()),
             diagnostic_stamp: read.generation,
+            lines: extra.lines,
+            overview: true,
+            stops: Some(if key.global { Err("A global has no lines that run") } else { STOPS }),
+            finder: Some(extra.finds),
             ..Default::default()
         });
+        let mend = result.fault_action.and_then(|n| mends.get(n)?.clone());
         d.caret.at = result.cursor;
         if result.changed {
             d.revision += 1;
@@ -326,9 +412,10 @@ impl Text {
                 }
             }
         }
-        let notice = if result.rename {
-            Some("Renaming a definition requires updating the level's script table and its callers".into())
-        } else if result.format {
+        if let Some(fix) = mend {
+            d.apply(fix.edit);
+        }
+        let notice = if result.format {
             match hs::ide::format(&d.text) {
                 Ok(text) if text != d.text => {
                     let at = rules_edit::byte_at(&text, rules_edit::position_at(&d.text, d.caret.at));
@@ -350,7 +437,18 @@ impl Text {
             wrong = found(app, l, e, d, &read.analysis);
         }
         self.signature = result.signature;
-        Said { check: result.check, goes, target, wrong, notice }
+        self.look(app, l, key, d);
+        Said {
+            check: result.check,
+            goes,
+            target,
+            wrong,
+            notice,
+            focused: result.focused,
+            stop: result.stop,
+            find: result.find,
+            rename: result.rename.then_some(result.caret),
+        }
     }
 
     /// The list of what can go in at the cursor, under the button just

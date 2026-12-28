@@ -12,6 +12,7 @@ mod menus;
 mod mixer;
 mod playlists;
 mod rules;
+mod scripts;
 mod setup;
 
 const PACKAGE: &str = "scratch";
