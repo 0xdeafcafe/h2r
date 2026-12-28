@@ -9,7 +9,7 @@ use super::{App, assets, disc::open_map_name, tag_api, tag_doc::TagDoc};
 
 mod query;
 mod refs;
-pub use query::Query;
+pub use query::{Query, letters};
 use refs::{Graph, GraphJob};
 pub use refs::{Reference, Relations};
 
@@ -48,6 +48,8 @@ pub struct DiscTag {
     pub group: String,
     pub path: String,
     has_payload: bool,
+    /// Of all of it that is searched ([`query::letters`]).
+    pub letters: u64,
 }
 
 pub fn map_names(app: &App) -> Vec<String> {
@@ -127,16 +129,25 @@ pub fn with_doc<T>(app: &App, map: &str, visit: impl FnOnce(&TagDoc) -> T) -> Re
     Ok(visit(&doc))
 }
 
+/// The letters of all a search reads of a tag.
+pub(super) fn letters_of(name: &str, path: &str, group: &str) -> u64 {
+    [name, path, group].into_iter().fold(0, |bits, text| bits | letters(text))
+}
+
 fn live_rows(doc: &TagDoc, map: &str) -> Vec<DiscTag> {
     doc.tags()
         .iter()
-        .map(|t| DiscTag {
-            map: map.into(),
-            tag: t.id.0,
-            path: t.name.clone(),
-            has_payload: t.size > 0,
-            group: super::kinds::group_id(t.group),
-            name: tag_api::display_name(doc, t.id),
+        .map(|t| {
+            let (group, name) = (super::kinds::group_id(t.group), tag_api::display_name(doc, t.id));
+            DiscTag {
+                map: map.into(),
+                tag: t.id.0,
+                letters: letters_of(&name, &t.name, &group),
+                path: t.name.clone(),
+                has_payload: t.size > 0,
+                group,
+                name,
+            }
         })
         .collect()
 }
@@ -184,13 +195,15 @@ fn named_rows<R: std::io::Read + std::io::Seek>(opened: &mut map::Map<R>, map: &
         .iter()
         .map(|t| {
             let path = t.name.as_deref().unwrap_or_default();
+            let (group, name) = (super::kinds::group_id(t.group), tag_api::path_name(path, t.group));
             DiscTag {
                 map: map.into(),
                 tag: t.id.0,
+                letters: letters_of(&name, path, &group),
                 path: path.into(),
                 has_payload: t.location.is_some_and(|l| l.size > 0),
-                group: super::kinds::group_id(t.group),
-                name: tag_api::path_name(path, t.group),
+                group,
+                name,
             }
         })
         .collect())
@@ -275,6 +288,7 @@ impl DiscIndex {
             .rows
             .iter()
             .enumerate()
+            .filter(|(_, t)| q.may_find(t.letters))
             .filter_map(|(i, t)| {
                 q.score(&t.name, &t.path, &t.group, &t.map)
                     .map(|s| (std::cmp::Reverse(s), i))
@@ -423,7 +437,9 @@ impl DiscCache {
             {
                 for entry in doc.tags() {
                     if let Some(i) = self.index.row_for(map, entry.id.0) {
-                        self.index.rows[i].name = tag_api::display_name(doc, entry.id);
+                        let row = &mut self.index.rows[i];
+                        row.name = tag_api::display_name(doc, entry.id);
+                        row.letters = letters_of(&row.name, &row.path, &row.group);
                     }
                 }
             }

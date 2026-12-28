@@ -575,7 +575,7 @@ impl Film {
             self.fit();
         }
         self.keys(ui, length);
-        self.said(cx, area, away, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
+        self.said(cx, area, away, of, missing.as_deref(), refused);
         cx.studio.tags.keep_preview(RESTART, &Restart {
             turn: self.turn,
             away: self.away,
@@ -618,8 +618,9 @@ impl Film {
     }
 
     /// The time, the count and how far off it is, on glass at the foot; over
-    /// them what keeps something from being seen.
-    fn said(&mut self, cx: &mut Cx<'_, '_>, area: Area, away: f32, counts: bool, missing: Option<&str>, refused: Option<(TagId, String)>) {
+    /// them what keeps something from being seen. A decal and a light say how
+    /// big they are, since the picture is framed to them when it opens.
+    fn said(&mut self, cx: &mut Cx<'_, '_>, area: Area, away: f32, of: Of<'_>, missing: Option<&str>, refused: Option<(TagId, String)>) {
         let ui = cx.ui;
         let mut notes = Dock::new(ui, area.pad(Pad::all(space::EDGE)));
         notes.gap(space::ICON);
@@ -627,7 +628,18 @@ impl Film {
         let count = if self.count == 1 { "1 particle".to_owned() } else { format!("{} particles", self.count) };
         let from = format!("Seen from {away:.1} units");
         let ink = if self.count >= MAX_PARTICLES { t::GOLD } else { t::DIM };
+        let counts = matches!(of, Of::Effect { .. } | Of::Within(_));
+        let big = match of {
+            Of::Decal(d) => Some(d.radius[0].max(d.radius[1]))
+                .filter(|r| r.is_finite() && *r > 0.0)
+                .map(|r| format!("{:.2} units across", r * 2.0)),
+            Of::Light(l) => Some(format!("Reaches {:.1} units", lines::light_reach(l))),
+            _ => None,
+        };
         let mut parts = vec![(time.as_str(), t::TEXT)];
+        if let Some(big) = &big {
+            parts.push((big.as_str(), t::DIM));
+        }
         if counts {
             parts.extend([(count.as_str(), ink), (from.as_str(), t::DIM)]);
         }

@@ -18,8 +18,7 @@
 #[cfg(feature = "native")]
 use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap};
-#[cfg(feature = "native")]
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use serde_json::{Value, json};
@@ -90,6 +89,42 @@ struct PackageMarks {
     shipped: BTreeMap<String, String>,
 }
 
+/// The tags of a scope with its filters applied, before any words. Every
+/// level's run to tens of thousands and a search asks for them at each key,
+/// so they are listed again only when what they are of changes.
+#[derive(Clone)]
+struct Listed {
+    /// What was asked for, without the words and how they are arranged.
+    of: Value,
+    /// The library they were read from.
+    library: Option<Weak<crate::app::graph::Index>>,
+    tags: Arc<Vec<Tag>>,
+    /// How the Objects view names them.
+    known: Option<Arc<objects::Known>>,
+}
+
+impl Listed {
+    /// The part of `query` a list is of.
+    fn part(query: &Value) -> Value {
+        let mut of = query.clone();
+        if let Some(of) = of.as_object_mut() {
+            for typed in ["text", "search_tree", "by_type", "recent"] {
+                of.remove(typed);
+            }
+        }
+        of
+    }
+
+    fn is_of(&self, of: &Value, library: Option<&Weak<crate::app::graph::Index>>) -> bool {
+        let same = match (&self.library, library) {
+            (Some(a), Some(b)) => a.ptr_eq(b),
+            (None, None) => true,
+            _ => false,
+        };
+        same && self.of == *of
+    }
+}
+
 enum View {
     Reading,
     Objects(objects::Outline),
@@ -101,6 +136,20 @@ enum View {
         /// How many tags the words were matched against.
         total: usize,
     },
+}
+
+impl View {
+    /// What it lists, for `chain.layout`.
+    #[cfg(feature = "native")]
+    fn found(&self, words: &str, took: std::time::Duration) -> Option<crate::app::frame::LibraryFound> {
+        let (shown, total, first) = match self {
+            View::Reading => return None,
+            View::Objects(out) => (out.shown, out.total, out.first(10)),
+            View::Tree(tree, of) => (tree.total, of.unwrap_or(tree.total), Vec::new()),
+            View::Search { tags, total } => (tags.len(), *total, tags.iter().take(10).map(|t| t.address.clone()).collect()),
+        };
+        Some(crate::app::frame::LibraryFound { words: words.to_owned(), shown, total, first, took: took.as_secs_f64() * 1000.0 })
+    }
 }
 
 #[derive(Default)]
@@ -120,6 +169,8 @@ pub struct LibraryUi {
     origin: usize,
     /// The query the tree was read for, and the answer.
     read: Option<(Value, Result<View, String>)>,
+    /// The tags the words are matched against, as they were last listed.
+    listed: Option<Listed>,
     /// Addresses of tags in the open level, refreshed when its document changes.
     /// Only visible rows ask the live document about changed bytes.
     level_tags: HashMap<String, map::TagId>,
@@ -404,6 +455,63 @@ impl LibraryUi {
             self.reveal.clone_from(&self.selected);
         }
         self.object_cursor = None;
+        #[cfg(feature = "native")]
+        let began = std::time::Instant::now();
+        let of = Listed::part(&query);
+        let library = app.index_now().as_ref().map(Arc::downgrade);
+        let kept = self.listed.take().filter(|l| l.is_of(&of, library.as_ref()));
+        let listed = match kept {
+            Some(listed) => Ok(listed),
+            None => self.list_again(app, home, tk, scope, index, &query, own).map(|tags| {
+                let tags = Arc::new(tags);
+                let known = book.as_deref().map(|book| Arc::new(objects::Known::of(book, tags.clone())));
+                Listed { of, library, tags, known }
+            }),
+        };
+        let answer = listed.map(|listed| {
+            let tags = &listed.tags;
+            let total = tags.len();
+            let here = |a: &str| self.level_tags.contains_key(a);
+            let view = if let (Some(book), Some(known)) = (&book, &listed.known) {
+                View::Objects(objects::Outline::build(book, known.clone(), &tk.text, here, &home.recent_objects))
+            } else {
+                match query["text"].as_str() {
+                    // As a tree the words keep the matches in folder order.
+                    Some(text) if home.search_tree && !home.by_type && !changed => {
+                        View::Tree(Tree::build(&ranked(tags, text, |_| false)), Some(total))
+                    }
+                    Some(text) => View::Search { tags: ranked(tags, text, here), total },
+                    None if changed => View::Search { tags: tags.to_vec(), total },
+                    None if home.by_type => View::Tree(Tree::build(&by_type(tags)), None),
+                    None => View::Tree(Tree::build(tags.iter()), None),
+                }
+            };
+            self.listed = Some(listed);
+            view
+        });
+        #[cfg(feature = "native")]
+        {
+            app.frame.library_found = answer.as_ref().ok().and_then(|view| view.found(&self.text, began.elapsed()));
+        }
+        self.read = Some((query, answer));
+    }
+
+    /// Every tag of `scope` that passes the filters: `own` where it was
+    /// read already.
+    #[allow(clippy::too_many_arguments)]
+    fn list_again(
+        &self,
+        app: &mut App,
+        home: &TagsHome,
+        tk: &Tokens,
+        scope: LibraryScope,
+        index: Option<&crate::app::graph::Index>,
+        query: &Value,
+        mut own: Option<Vec<Tag>>,
+    ) -> Result<Vec<Tag>, String> {
+        #[cfg(not(feature = "native"))]
+        let _ = &app;
+        let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
         let tag_type = query["type"].as_str();
         match scope {
             LibraryScope::Changed => own = Some(self.changed.clone()),
@@ -413,7 +521,7 @@ impl LibraryUi {
                 own = Some(tags);
             }
             #[cfg(feature = "native")]
-            LibraryScope::Everything if book.is_some() => {
+            LibraryScope::Everything if home.objects => {
                 own = app.index_now().map(|ix| ix.object_keys(query["origin"].as_str()).map(|key| Tag {
                     address: Address::tag(key).to_string(),
                     group: kinds::normalise_group(&tags::defs::fourcc_text(key.group)),
@@ -446,24 +554,7 @@ impl LibraryUi {
             tk.maps.iter().all(|m| held.iter().any(|h| h.eq_ignore_ascii_case(m)))
                 && (home.maps.is_empty() || map_filter(&held, &home.maps, home.shared))
         };
-        let answer = tags.map(|tags| {
-            let tags: Vec<Tag> = tags.into_iter().filter(kept).collect();
-            let total = tags.len();
-            if let Some(book) = book {
-                return View::Objects(objects::Outline::build(&book, tags, &tk.text, &self.level_tags, &home.recent_objects));
-            }
-            match query["text"].as_str() {
-                // As a tree the words keep the matches in folder order.
-                Some(text) if home.search_tree && !home.by_type && !changed => {
-                    View::Tree(Tree::build(&ranked(tags, text, |_| false)), Some(total))
-                }
-                Some(text) => View::Search { tags: ranked(tags, text, |a| self.level_tags.contains_key(a)), total },
-                None if changed => View::Search { tags, total },
-                None if home.by_type => View::Tree(Tree::build(&by_type(&tags)), None),
-                None => View::Tree(Tree::build(&tags), None),
-            }
-        });
-        self.read = Some((query, answer));
+        tags.map(|tags| tags.into_iter().filter(kept).collect())
     }
 
     /// Why the art bible list beside shows no row, if it shows none.
@@ -686,71 +777,116 @@ fn by_type(tags: &[Tag]) -> Vec<Tag> {
         .collect()
 }
 
+/// The words a class answers to in a search, in lower case.
+struct ClassWords {
+    /// Its mark's word (`model`).
+    ty: String,
+    /// Its own word (`biped`).
+    kind: String,
+    extension: &'static str,
+    /// Its code (`bipd`).
+    group: String,
+    /// The level holds things of this class, so its tag is what a name of
+    /// one is most often typed for.
+    placed: bool,
+}
+
+impl ClassWords {
+    fn of(group: &str) -> Self {
+        let code = group_code(group);
+        Self {
+            ty: NodeType::of_group(group).name.to_ascii_lowercase(),
+            kind: kinds::group_word(code).unwrap_or("").to_ascii_lowercase(),
+            extension: kinds::extension_known(code).unwrap_or(""),
+            group: group.to_ascii_lowercase(),
+            placed: matches!(&code.0, b"weap" | b"vehi" | b"bipd" | b"eqip" | b"scen" | b"mach" | b"ctrl" | b"bloc" | b"crea"),
+        }
+    }
+}
+
+/// Whether `name` starts with `words`, a space standing for the `_` of a
+/// tag's name: `battle rifle` is `battle_rifle`.
+fn begins(name: &str, words: &str) -> bool {
+    name.len() >= words.len() && name.bytes().zip(words.bytes()).all(|(n, w)| n == w || n == b'_' && w == b' ')
+}
+
 /// Exact names lead, then exact paths and name prefixes; among equals a tag
 /// of the named type, then words in more specific parts of the path, then a
-/// tag the open level holds (`here`). Type words (`bitmap`, `vehi`) are not
-/// part of the name, and a pasted `path.vehicle` names its type.
-fn ranked(tags: Vec<Tag>, query: &str, here: impl Fn(&str) -> bool) -> Vec<Tag> {
+/// tag the open level holds (`here`), then one of a thing a level places.
+/// Type words (`bitmap`, `vehi`) are not part of the name, and a pasted
+/// `path.vehicle` names its type.
+fn ranked(tags: &[Tag], query: &str, here: impl Fn(&str) -> bool) -> Vec<Tag> {
+    ranked_at(tags, query, here).into_iter().map(|at| tags[at].clone()).collect()
+}
+
+/// [`ranked`], by their places in `tags`.
+fn ranked_at(tags: &[Tag], query: &str, here: impl Fn(&str) -> bool) -> Vec<usize> {
     let query = query.trim().to_ascii_lowercase().replace('/', "\\");
     let mut words: Vec<&str> = query.split_whitespace().collect();
+    // A class is read once, not once a tag.
+    let mut classes: HashMap<&str, ClassWords> = HashMap::new();
+    for tag in tags {
+        if !classes.contains_key(tag.group.as_str()) {
+            classes.insert(&tag.group, ClassWords::of(&tag.group));
+        }
+    }
     // Only an extension some searched tag has: a dot may be part of a name.
-    let extension_of = |tag: &Tag| crate::app::kinds::extension_known(group_code(&tag.group)).unwrap_or("");
     let mut typed = Vec::new();
     for word in &mut words {
         if let Some((path, ext)) = word.rsplit_once('.')
             && !ext.is_empty()
-            && tags.iter().any(|tag| extension_of(tag) == ext)
+            && classes.values().any(|class| class.extension == ext)
         {
             typed.push(ext);
             *word = path;
         }
     }
-    let mut hits: Vec<_> = tags
-        .into_iter()
-        .filter_map(|tag| {
-            let path = tag.path.to_ascii_lowercase().replace('/', "\\");
-            let name = path.rsplit('\\').next().unwrap_or(&path);
-            let code = group_code(&tag.group);
-            let ty = NodeType::of_group(&tag.group).name.to_ascii_lowercase();
-            let kind = crate::app::kinds::group_word(code).unwrap_or("").to_ascii_lowercase();
-            let extension = extension_of(&tag);
-            let group = tag.group.to_ascii_lowercase();
-            if typed.iter().any(|t| *t != extension) {
+    let every_word = words.join(" ");
+    let mut path = String::new();
+    let mut hits = Vec::new();
+    for (at, tag) in tags.iter().enumerate() {
+        let class = &classes[tag.group.as_str()];
+        if typed.iter().any(|t| *t != class.extension) {
+            continue;
+        }
+        path.clear();
+        path.push_str(&tag.path);
+        path.make_ascii_lowercase();
+        if path.contains('/') {
+            path = path.replace('/', "\\");
+        }
+        let name = path.rsplit('\\').next().unwrap_or(&path);
+        let is_type = |word: &str| word == class.group.trim() || word == class.kind || word == class.ty || word == class.extension;
+        let weigh = |word: &str| {
+            Some(if name.starts_with(word) {
+                4
+            } else if name.contains(word) {
+                3
+            } else if path.contains(word) {
+                2
+            } else if is_type(word) || class.ty.contains(word) || class.kind.contains(word) || class.group.contains(word) {
+                1
+            } else {
                 return None;
-            }
-            let (mut weight, mut of_type) = (0, false);
-            let mut naming = Vec::new();
-            for &word in &words {
-                let is_type = word == group.trim() || word == kind || word == ty || word == extension;
-                of_type |= is_type;
-                if !is_type {
-                    naming.push(word);
-                }
-                weight += if name.starts_with(word) {
-                    4
-                } else if name.contains(word) {
-                    3
-                } else if path.contains(word) {
-                    2
-                } else if is_type || ty.contains(word) || kind.contains(word) || group.contains(word) {
-                    1
-                } else {
-                    return None;
-                };
-            }
-            let naming = if naming.is_empty() { words.join(" ") } else { naming.join(" ") };
-            let priority = match (name == naming, path == naming, name.starts_with(naming.as_str())) {
-                (true, ..) => 3,
-                (_, true, _) => 2,
-                (_, _, true) => 1,
-                _ => 0,
-            };
-            let in_level = here(&tag.address);
-            Some(((priority, of_type, weight, in_level), tag))
-        })
-        .collect();
-    hits.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.path.cmp(&y.path)).then_with(|| x.group.cmp(&y.group)));
-    hits.into_iter().map(|(_, tag)| tag).collect()
+            })
+        };
+        let Some(weight) = words.iter().map(|word| weigh(word)).sum::<Option<i32>>() else { continue };
+        let of_type = words.iter().any(|word| is_type(word));
+        let naming = words.iter().copied().filter(|word| !is_type(word)).collect::<Vec<_>>().join(" ");
+        let naming = if naming.is_empty() { every_word.as_str() } else { naming.as_str() };
+        let begins = begins(name, naming);
+        let priority = match (begins && name.len() == naming.len(), path == naming) {
+            (true, _) => 3,
+            (_, true) => 2,
+            _ => i32::from(begins),
+        };
+        hits.push(((priority, of_type, weight, here(&tag.address), class.placed), at));
+    }
+    hits.sort_by(|(a, x), (b, y)| {
+        let (x, y) = (&tags[*x], &tags[*y]);
+        b.cmp(a).then_with(|| x.path.cmp(&y.path)).then_with(|| x.group.cmp(&y.group))
+    });
+    hits.into_iter().map(|(_, at)| at).collect()
 }
 
 /// Drop the source level and resource suffix. References resolve by class
@@ -772,6 +908,10 @@ pub(in crate::ui) fn pane(
     }
     let objects = app.frame.tags_home.objects;
     st.choose_objects(app, objects);
+    if let Some(words) = app.frame.library_find.take() {
+        st.text = words;
+        st.read = None;
+    }
     let focus = std::mem::take(&mut app.frame.library.focus);
     let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
     dock.search(|bar| {
@@ -869,6 +1009,8 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     }
     #[cfg(feature = "native")]
     let reading = reading_bar(ui, app);
+    #[cfg(feature = "native")]
+    let scope = if scope == LibraryScope::Everything && level_stands_in(ui, app, reading, actions) { LibraryScope::Scenario } else { scope };
     let index = app.index_now();
     #[cfg(not(feature = "native"))]
     if scope == LibraryScope::Everything && index.is_none() {
@@ -899,7 +1041,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         Some((_, Err(why))) => {
             let why = why.clone();
             #[cfg(feature = "native")]
-            return if reading { still_reading(ui, app, actions) } else { failed(ui, app, &why, actions) };
+            return if !reading { failed(ui, app, &why, actions) };
             #[cfg(not(feature = "native"))]
             return feedback::explain(ui, Level::Warning, &why, ui.content_region_avail()[0]);
         }
@@ -1014,6 +1156,7 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
     }
     if MenuRow::new("library-refresh", "Read the tags again").does("For tags changed outside the app").icon(Icon::Refresh).show(ui) {
         st.read = None;
+        st.listed = None;
         st.level_rev = None;
         app.objects = Default::default();
         #[cfg(feature = "native")]
@@ -1076,23 +1219,35 @@ fn reading_bar(ui: &Ui, app: &mut App) -> bool {
     true
 }
 
-/// Nothing to list until the disc is read, but the open level's own tags.
+/// Whether the open level's tags are listed in place of every level's:
+/// while those are read, and where there is no library of them, which can
+/// be set up from here. They are there at once, so a tag can be looked for
+/// before the disc is read.
 #[cfg(feature = "native")]
-fn still_reading(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
-    let Some(level) = app.session.is_open().then(|| app.loaded_map()).flatten() else { return };
-    let name = format!("Browse {level}'s tags");
-    let link = super::kit::start::Link::new("tags-browse-level", Icon::Level, Tip::new(&name, "The open level's tags are listed already"));
-    if link.show(ui, ui.content_region_avail()[0]) {
-        actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+fn level_stands_in(ui: &Ui, app: &mut App, reading: bool, actions: &mut Vec<Action>) -> bool {
+    // A list narrowed to some levels needs to know what each holds.
+    if !app.session.is_open() || app.tags.tags().is_empty() || !app.frame.tags_home.maps.is_empty() || app.index_now().is_some() {
+        return false;
     }
+    // Asking for the library is what has it read.
+    if app.index().is_ok() || app.index_error().is_some() {
+        return false;
+    }
+    if !reading && app.index_status()["state"] == "none" {
+        let tip = Tip::new(crate::app::tags_side::SET_UP_LIBRARY, "These are the open level's tags. The library adds every other level's");
+        if super::kit::start::Link::new("tags-setup", Icon::Package, tip).show(ui, ui.content_region_avail()[0]) {
+            app.frame.home_extract = true;
+            actions.push(Action::ShowHome);
+        }
+    }
+    true
 }
 
 /// The library cannot be listed: what is wrong and what to do about it.
 #[cfg(feature = "native")]
 fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     use crate::app::tags_side::{EmptyAction, Library, TagsEmpty};
-    let level = app.session.is_open().then(|| app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len()))).flatten();
-    let state = TagsEmpty::of(level.as_ref().map(|(m, n)| (m.as_str(), *n)), Library::of(Some(why)));
+    let state = TagsEmpty::of(Library::of(Some(why)));
     let options = state.actions();
     let labels: Vec<_> = options.iter().map(|(label, _)| label.as_str()).collect();
     let pressed = super::kit::feedback::empty_state_actions(
@@ -1103,7 +1258,6 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
             app.frame.home_extract = true;
             actions.push(Action::ShowHome);
         }
-        Some(EmptyAction::BrowseLevel) => actions.push(Action::Row(crate::ui::content_rows::Row::MapTags)),
         None => {}
     }
 }
@@ -1569,9 +1723,21 @@ mod tests {
         let tags = vec![tag("bipd", "characters\\elite"), tag("weap", "weapons\\rifle")];
         let none = |_: &str| false;
         for query in ["BIPD", "biped", ".biped"] {
-            let hits = ranked(tags.clone(), query, none);
+            let hits = ranked(&tags, query, none);
             assert_eq!(hits.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(), ["characters\\elite"], "{query}");
         }
+    }
+
+    #[test]
+    fn typing_keeps_the_list_and_a_filter_makes_another() {
+        let of = |query: Value| Listed::part(&query);
+        let all = of(json!({"scope": "all", "text": "a"}));
+        assert_eq!(all, of(json!({"scope": "all", "text": "ab", "search_tree": true, "recent": ["x"]})));
+        assert_ne!(all, of(json!({"scope": "all", "type": "B"})));
+        let list = Listed { of: all.clone(), library: None, tags: Arc::default(), known: None };
+        assert!(list.is_of(&all, None));
+        let library = Arc::new(crate::app::graph::Index::default());
+        assert!(!list.is_of(&all, Some(&Arc::downgrade(&library))), "a library read since is another list");
     }
 
     #[test]
@@ -1584,8 +1750,12 @@ mod tests {
         let tags = vec![bitmap("smoke/warthog/icon"), bitmap("warthog/smoke_trail"), bitmap("FX/Smoke")];
         let names = |tags: Vec<Tag>| tags.into_iter().map(|tag| tag.path).collect::<Vec<_>>();
         let none = |_: &str| false;
-        assert_eq!(names(ranked(tags.clone(), "smoke", none)), ["FX/Smoke", "warthog/smoke_trail", "smoke/warthog/icon"]);
-        assert_eq!(names(ranked(tags, "smoke warthog bitmap", none)), ["warthog/smoke_trail", "smoke/warthog/icon"]);
+        assert_eq!(names(ranked(&tags, "smoke", none)), ["FX/Smoke", "warthog/smoke_trail", "smoke/warthog/icon"]);
+        assert_eq!(names(ranked(&tags, "smoke warthog bitmap", none)), ["warthog/smoke_trail", "smoke/warthog/icon"]);
+        // A space is the `_` of a name, and the thing itself leads its parts.
+        let tag = |group: &str, path: &str| Tag { path: path.into(), group: group.into(), address: format!("tag:{group}:{path}") };
+        let tags = vec![tag("effe", "effects\\battle_rifle"), tag("bitm", "a\\battle_rifle_grip"), tag("weap", "objects\\battle_rifle")];
+        assert_eq!(names(ranked(&tags, "battle rifle", none)), ["objects\\battle_rifle", "effects\\battle_rifle", "a\\battle_rifle_grip"]);
     }
 
     #[test]
@@ -1594,11 +1764,11 @@ mod tests {
         let tags = vec![tag("mode", "a\\warthog"), tag("vehi", "a\\warthog"), tag("vehi", "b\\warthog"), tag("vehi", "b\\warthog_gun")];
         let ids = |tags: Vec<Tag>| tags.into_iter().map(|t| t.address).collect::<Vec<_>>();
         // The type word is not part of the name: the name stays exact, the type leads.
-        assert_eq!(ids(ranked(tags.clone(), "warthog vehi", |_| false))[..2], ["tag:vehi:a\\warthog", "tag:vehi:b\\warthog"]);
+        assert_eq!(ids(ranked(&tags, "warthog vehi", |_| false))[..2], ["tag:vehi:a\\warthog", "tag:vehi:b\\warthog"]);
         // A pasted `path.type` keeps that type only.
-        assert_eq!(ids(ranked(tags.clone(), "a/warthog.vehicle", |_| false)), ["tag:vehi:a\\warthog"]);
+        assert_eq!(ids(ranked(&tags, "a/warthog.vehicle", |_| false)), ["tag:vehi:a\\warthog"]);
         // Equal otherwise, the open level's tag leads.
-        assert_eq!(ids(ranked(tags, "warthog vehi", |a| a.ends_with("b\\warthog")))[0], "tag:vehi:b\\warthog");
+        assert_eq!(ids(ranked(&tags, "warthog vehi", |a| a.ends_with("b\\warthog")))[0], "tag:vehi:b\\warthog");
     }
 
     #[test]

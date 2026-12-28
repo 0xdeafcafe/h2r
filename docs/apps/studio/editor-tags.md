@@ -413,7 +413,8 @@ card's click dispatch the same action as the picker.
 The Library says when the tags are not set up or still being read
 (`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
 **Set up tag library**, which has Home ask for the disc.
-With a level open, **This level** lists its tags while the library builds.
+With a level open its tags are listed while the library is read, and where there
+is none, with **Set up tag library** above them.
 
 Over and in place of a tag's form:
 

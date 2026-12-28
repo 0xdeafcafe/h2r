@@ -1152,7 +1152,8 @@ primary sky. Other sky tags open their fields in **Form**. A card's picture of o
 For a decal, **Form → Preview** draws its bitmap at the larger radius,
 with the midpoint tint and initial opacity. Drag to orbit, scroll to
 zoom and press F to fit. The picture keeps the distance it opened at, so a
-decal or a light of another size is seen as larger or smaller. A loading or
+decal or a light of another size is seen as larger or smaller, and the glass says how wide a decal is and how
+far a light reaches. A loading or
 missing bitmap has its own message.
 
 The model of all six is `app::fx`: each group read from the document by

@@ -20,7 +20,7 @@ use crate::app::tag_doc::Access;
 use crate::app::tag_tree::leaf;
 use crate::app::{Action, App};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Combo, note, search};
+use crate::ui::kit::field::{Change, Combo, note, search};
 use crate::ui::kit::find::fits;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -174,6 +174,7 @@ pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: 
     Combo::new("tag-reach", tip, shown, width)
         .bar()
         .icon(at.icon())
+        .change(if at == For::Every { Change::None } else { Change::Level })
         .off(off)
         .open(std::mem::take(&mut st.reach.asked))
         .list(ui, || {

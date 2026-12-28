@@ -17,7 +17,7 @@ use crate::app::fx::way;
 use crate::app::tag_api;
 use crate::fields::row::is_angle;
 use crate::ui::kit::layout::{self, Len, Pad};
-use crate::ui::kit::button::{Button, Tool, check};
+use crate::ui::kit::button::{Button, Tool, check, tick};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Number, Vector, note};
 use crate::ui::kit::form::Property;
@@ -387,7 +387,8 @@ impl Side {
 
     fn effect(&mut self, cx: &mut Cx<'_, '_>, open: &Open, beside: &Panes) {
         let ui = cx.ui;
-        for note in open.notes.iter().filter(|n| n.item.is_none()) {
+        // The page itself says that nothing is in it, and what to do.
+        for note in open.notes.iter().filter(|n| n.item.is_none() && !open.line.items.is_empty()) {
             feedback::message(ui, Level::Warning, &note.what, ui.content_region_avail()[0]);
         }
         let path = open.doc.key().path.clone();
@@ -408,7 +409,7 @@ impl Side {
         let mut repeats = open.line.loops;
         let off = open.off.or(open.line.events.is_empty().then_some("There is nothing in it to repeat yet"));
         row(ui, false, &Property { id: "effect-repeat", tip, off, ..Property::default() }, |_| {
-            if check(ui, "effect-repeat-on", &tip, &mut repeats, false, off) {
+            if tick(ui, "effect-repeat-on", &tip, &mut repeats, off) {
                 cx.actions.push(edit(open.tag, if repeats { Edit::LoopTo { event: 0 } } else { Edit::PlayOnce }, None));
             }
         });

@@ -1,4 +1,5 @@
 //! The Disc tree and Quick Open use the same filters and ranking.
+use std::borrow::Cow;
 
 pub struct Query {
     terms: Vec<String>,
@@ -7,6 +8,41 @@ pub struct Query {
     /// The names of the fields a search of values keeps to.
     fields: Vec<String>,
     any: bool,
+    /// The letters a tag must have to be found ([`letters`]).
+    letters: u64,
+}
+
+/// Which letters `text` has, a bit for each. A tag without all of a word's
+/// is not found by it, and every map's tags run to hundreds of thousands,
+/// so a list keeps this beside each and most are passed over unread.
+pub fn letters(text: &str) -> u64 {
+    if !text.is_ascii() {
+        // Another case of one may be an ASCII letter: leave it to the read.
+        return u64::MAX;
+    }
+    text.bytes().fold(0, |bits, b| {
+        bits | 1 << match b.to_ascii_lowercase() {
+            c @ b'a'..=b'z' => c - b'a',
+            c @ b'0'..=b'9' => 26 + c - b'0',
+            b'_' => 36,
+            b'\\' | b'/' => 37,
+            _ => 38,
+        }
+    })
+}
+
+/// `text` in lower case with one kind of slash, as most names are already.
+fn plain(text: &str) -> Cow<'_, str> {
+    if text.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase() && b != b'/') {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(text.to_lowercase().replace('/', "\\"))
+    }
+}
+
+/// Whether `word` is one of the words of `name`: `rifle` of `battle_rifle`.
+fn has_word(word: &str, name: &str) -> bool {
+    name.split(|c: char| !c.is_alphanumeric()).any(|part| part == word)
 }
 
 impl Query {
@@ -17,6 +53,7 @@ impl Query {
             maps: Vec::new(),
             fields: Vec::new(),
             any,
+            letters: 0,
         };
         for word in text.split_whitespace() {
             let word = word.to_lowercase();
@@ -36,7 +73,16 @@ impl Query {
                 query.terms.push(word);
             }
         }
+        if !any {
+            // A letter outside ASCII is looked for by reading.
+            query.letters = query.terms.iter().filter(|term| term.is_ascii()).fold(0, |bits, term| bits | letters(term));
+        }
         query
+    }
+
+    /// Whether a tag of these [`letters`] can be found at all.
+    pub fn may_find(&self, letters: u64) -> bool {
+        self.letters & !letters == 0
     }
 
     pub fn terms(&self) -> &[String] {
@@ -77,14 +123,13 @@ impl Query {
         if self.terms.is_empty() {
             return Some(0);
         }
-        let name = name.to_lowercase();
-        let path = path.to_lowercase().replace('/', "\\");
-        let group = group.to_lowercase();
+        let (name, path, group) = (plain(name), plain(path), plain(group));
         let mut total = 0i32;
         let mut found = false;
         for term in &self.terms {
+            // A whole word of the name finds it as well as its start does.
             let score = fuzzy(term, &name)
-                .map(|s| s + 80)
+                .map(|s| 80 + if s < 400 && has_word(term, &name) { 400 } else { s })
                 .max(fuzzy(term, &path))
                 .max(fuzzy(term, &group));
             match score {
@@ -168,6 +213,28 @@ mod tests {
                 .score("brief", "", "", "")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_whole_word_of_a_name_finds_it_as_well_as_its_start() {
+        let q = Query::parse("rifle", false);
+        let score = |name: &str| q.score(name, "", "", "").unwrap();
+        assert_eq!(score("battle_rifle"), score("rifle_melee"));
+        assert!(score("rifle") > score("battle_rifle"));
+        assert!(score("battle_rifle") > score("trifles"));
+    }
+
+    #[test]
+    fn a_tag_passed_over_by_its_letters_is_never_one_that_is_found() {
+        let tags = ["battle_rifle", "Objects/Weapons\\Rifle", "FX 2", "caf\u{e9}", "\u{212a}elvin"];
+        for words in ["rifle", "brfl", "BRFL", "s/w", "2", "fx 2", "caf\u{e9}", "kelvin", "zz"] {
+            let q = Query::parse(words, false);
+            for tag in tags {
+                assert!(q.may_find(letters(tag)) || q.score(tag, tag, "", "").is_none(), "{words} in {tag}");
+            }
+        }
+        assert!(!Query::parse("warthog", false).may_find(letters("battle_rifle")));
+        assert!(Query::parse("warthog rifle", true).may_find(letters("battle_rifle")), "any of the words may be the one");
     }
 
     #[test]

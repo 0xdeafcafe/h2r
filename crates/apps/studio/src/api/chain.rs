@@ -258,6 +258,7 @@ fn tags_json(app: &App) -> Value {
     v["mode"] = json!(if home.shared { "shared_by" } else { "only_in" });
     v["group_by"] = json!(if home.objects { "objects" } else if home.by_type { "type" } else { "folders" });
     v["results"] = json!(if home.search_tree { "tree" } else { "list" });
+    v["found"] = app.frame.library_found.as_ref().map_or(Value::Null, |f| json!({"words": f.words, "shown": f.shown, "total": f.total, "first": f.first, "ms": f.took}));
     v
 }
 
@@ -300,10 +301,11 @@ fn layout(app: &mut App, p: &P) -> Reply {
     let library = p.0.get("library").map(|v| read_library(app, v)).transpose()?;
     let mut tags = app.frame.map_tags.clone();
     let mut home_tags = app.frame.tags_home.clone();
+    let mut find = None;
     if let Some(filter) = p.get("tags") {
         let filter = P(filter);
         if !filter.0.is_object() {
-            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, uses?, maps?, mode?, group_by?, results?}"));
+            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, uses?, maps?, mode?, group_by?, results?, find?}"));
         }
         if let Some(types) = filter.get("types") {
             let ids = types.as_array().and_then(|a| a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
@@ -340,6 +342,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
                 _ => return Err(err(code::INVALID_PARAMS, format!("tags.results: {results:?} is not list or tree"))),
             };
         }
+        find = filter.opt_str("find")?.map(str::to_owned);
         if let Some(text) = filter.opt_str("text")? {
             text.clone_into(&mut tags.text);
         }
@@ -387,6 +390,10 @@ fn layout(app: &mut App, p: &P) -> Reply {
     }
     app.frame.map_tags = tags;
     app.frame.tags_home = home_tags;
+    if find.is_some() {
+        app.frame.library_find = find;
+        app.frame.library_found = None;
+    }
     if app.session.is_open() {
         app.sync_tags();
     }
