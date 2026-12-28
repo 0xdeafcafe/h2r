@@ -37,7 +37,7 @@ fn switch(cx: &mut Cx<'_, '_>, mode: Mode, game: usize) {
 fn problem(cx: &Cx<'_, '_>) {
     if let Some(detail) = cx.app.sandbox_design.failure.as_ref() {
         bar::next(cx.ui);
-        crate::ui::kit::words::note(cx.ui, "HUD unavailable", Some(crate::theme::FAINT));
+        bar::said(cx.ui, "HUD unavailable");
         tips::says(cx.ui, detail);
     }
 }
@@ -47,6 +47,9 @@ pub(super) fn entry(cx: &mut Cx<'_, '_>) {
     // Halo 2 and its player still needs to open the resolved loadout.
     let off = (!cx.app.session.is_open()).then_some("Open a level from the imported games first");
     for (game, name) in NAMES.iter().enumerate() {
+        if game > 0 {
+            bar::next(cx.ui);
+        }
         if Button::new(&format!("hud-source-{game}"), name, HELP[game])
             .key(KEY)
             .off(off)
@@ -54,7 +57,6 @@ pub(super) fn entry(cx: &mut Cx<'_, '_>) {
         {
             switch(cx, Mode::Design, game);
         }
-        bar::next(cx.ui);
     }
     problem(cx);
 }

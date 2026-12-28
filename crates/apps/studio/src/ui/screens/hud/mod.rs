@@ -626,7 +626,10 @@ impl Hud {
         bar::tools(ui, "hud-more", room, right, |end, _| match end {
             bar::End::Left => {
                 lead(cx);
-                if f.front.is_hud() { crate::ui::sandbox::entry(cx); }
+                if f.front.is_hud() {
+                    crate::ui::sandbox::entry(cx);
+                    bar::gap(ui);
+                }
                 self.piece_tools(cx, f);
             }
             bar::End::Right => {
