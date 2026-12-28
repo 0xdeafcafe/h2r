@@ -332,7 +332,7 @@ fn bevel_refuses_what_it_cannot_cut() {
     let mut m = fixtures::grid(1, 1, 1.0);
     let e = edge(&m, 0, 1);
     select_edges(&mut m, &[e]);
-    refused(&mut m, MeshOp::Bevel { width: 0.1 }, MeshError::NotBoundary);
+    refused(&mut m, MeshOp::Bevel { width: 0.1 }, MeshError::OneFace);
 
     // A width of nothing, and no selection.
     let mut m = fixtures::cube(2.0);

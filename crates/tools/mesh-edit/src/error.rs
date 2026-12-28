@@ -19,6 +19,8 @@ pub enum MeshError {
     /// An edge has the wrong number of faces for the operation (extruding
     /// an edge with two faces, filling across a three-face edge).
     NotBoundary,
+    /// A side to round is not one that two faces share.
+    OneFace,
     /// There is no face on the edge to cut across.
     NothingToCut,
     /// Two loops to bridge share vertices, or are not
@@ -45,6 +47,7 @@ impl fmt::Display for MeshError {
             MeshError::DuplicateFace => write!(f, "there is a face with these corners already"),
             MeshError::NothingSelected => write!(f, "nothing is picked"),
             MeshError::NotBoundary => write!(f, "it needs open sides: ones with a face on one side only"),
+            MeshError::OneFace => write!(f, "a side is rounded between two faces, and one that is picked has a face on one side only: leave the open sides out"),
             MeshError::NothingToCut => write!(f, "there is no face there to cut across"),
             MeshError::LoopMismatch => write!(f, "the two do not join: each needs to be open all the way round, with no point in common"),
             MeshError::NoSharedFace => write!(f, "the two points are not across one face from each other"),
