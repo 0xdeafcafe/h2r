@@ -132,6 +132,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, area: Area, caption: bool) {
     let over = out.over.map(|(n, _)| words[n].id);
     let hit = out.hit.map(|(n, hit)| (words[n].id, hit));
     cx.app.game_says.lit = over;
+    if hit.is_some() {
+        // The World's keys go on after a press here.
+        crate::ui::interact::viewport(ui);
+    }
     match hit {
         Some((id, Hit::Go)) => cx.app.go_to_game_says(id),
         Some((id, Hit::Open)) => cx.app.open_game_says(id),

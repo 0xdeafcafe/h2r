@@ -489,7 +489,9 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
     if wanted(super::game_says::AREA) {
         let rows = app.game_says_rows();
         match app.game_says_off() {
-            Some(why) => out.skipped.push(json!({"source": super::game_says::AREA, "check": "game.log", "why": why})),
+            // With no game there is nothing to read, which is no check that failed.
+            Some(why) if source.is_some() => out.skipped.push(json!({"source": super::game_says::AREA, "check": "game.log", "why": why})),
+            Some(_) => {}
             None => out.ran.push(json!({"source": super::game_says::AREA, "check": "game.log", "findings": rows.len()})),
         }
         out.rows.extend(rows);

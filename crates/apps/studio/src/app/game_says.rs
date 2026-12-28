@@ -15,7 +15,6 @@ use agent_proto::discover::MapMatch;
 use agent_proto::{At, Client, Endpoint, Phase, Status, method};
 use game_errors::{Kind, Level, Now, Report, Reports, Said, Stop, Subject};
 use hs::Item;
-use map::FourCC;
 use scenario_edit::BlockKind;
 use serde_json::{Value, json};
 
@@ -268,7 +267,6 @@ fn follow(endpoint: &Endpoint, mut mark: Mark) -> std::io::Result<Reader> {
 pub(crate) struct Known {
     /// Its name as the level's pages write it.
     pub name: String,
-    pub group: Option<FourCC>,
     /// The tag, when it is one the level has.
     pub asset: Option<String>,
     /// Every placement of it.
@@ -374,7 +372,7 @@ impl GameSays {
             // The game says most things once however often a level is begun,
             // so what its log said of this level still stands. A script that
             // stopped has not stopped in this run.
-            Turn::Again => self.reports.keep(|r| !matches!(r.subject, Subject::Script(_)) && r.at.is_none()),
+            Turn::Again => self.reports.keep(|r| r.kind != Kind::Script || matches!(r.subject, Subject::Name(_))),
             Turn::Other => self.reports.clear(),
         }
         if reading.map.is_some() {
@@ -510,7 +508,6 @@ impl App {
             Subject::Tag(id) => match self.tags.tags().iter().find(|t| t.id.0 == *id) {
                 Some(tag) => {
                     known.name = tag_api::path_leaf(&tag.name).unwrap_or(&tag.name).to_owned();
-                    known.group = Some(tag.group);
                     known.asset = Some(format!("tag:{}:{}", ::tags::defs::fourcc_text(tag.group), tag.name));
                     known.placed = self.session.markers().iter().filter(|m| m.object == Some(tag.id)).map(|m| (m.block, m.index)).collect();
                 }
