@@ -393,7 +393,18 @@ A cluster whose triangles pass one retail section (65,535 vertices or indices) i
 
 The collision is not split: it stays in the guest (`sbsp+0x14`), in retail form.
 
-Refused, naming the cluster: more than 256 parts in its sections (a guest layer item names a part by a byte), and sections on two lightmap pages.
+Refused, naming the cluster: more than 256 materials in one cluster (a guest layer item names a part by a byte, and parts of two materials cannot join), and sections on two lightmap pages.
+
+### Joined parts
+
+A cluster has a part for each material of each instance baked into it, so most campaign levels have clusters past the 256 parts a guest layer item can name: up to 1,381 in the missions, of at most 169 materials ([measured](notes/2026-12-29-cluster-parts.md)). `structure::wide::parts::groups` joins parts of one material until 256 are left, and no further. A cluster of 256 parts or fewer is written as it is.
+
+| Rule | Why |
+|---|---|
+| the pair with the smallest joined box goes first | a small box keeps the visibility test useful |
+| opaque parts before decals, decals before see-through parts | an opaque part's place in the order does not show |
+| a decal or see-through part is not moved past one it overlaps, until nothing else is left to join | the order seen stays the same |
+| the joined part holds its members' triangles in their order, and its record their box and sphere | nothing is left out of the picture |
 
 Objects on a wide level read no lightmap under them: the leaf runs are empty, so the sample under an object (`engine::sim_lightmap::object::ray`) and the decal shade (`0x14ac60`) resolve no triangle. A converted Halo 3 `ltmp` names no lightmap bitmap, so that sample already reads the structure as unlit on every Halo 3 level, retail or wide. Halo 3 objects light from the native `h3_render::probe::Probes::at_sphere` stand-in, built from the native world's draws, which a wide level takes from the `wgeo` render block; Halo 2 and Halo 1 objects on Halo 3 levels take `h3_render::object_light`. A wide level loses nothing there that a retail one has.
 
@@ -419,7 +430,7 @@ The `sbsp` keeps no geometry, so a reader of `sbsp` sections (`level_geo::store:
 
 - One structure collision BSP per resource; more is `Error::Unsupported`.
 - Halo 3 part types are unmapped; a part's Halo 2 kind comes from its render method's group (`rmd ` decal, `rmhg` transparent, else opaque).
-- A wide section holds at most 256 parts (`level_geo::store::GUEST_PARTS`); a cluster past it is an error naming its count, never split.
+- A wide section holds at most 256 parts (`level_geo::store::GUEST_PARTS`); a cluster past it has parts of one material joined ([Joined parts](#joined-parts)).
 - The `ltmp` has every cluster unlit; SH is the lightmap bundle ([lighting.md](lighting.md)).
 
 ## Not verified

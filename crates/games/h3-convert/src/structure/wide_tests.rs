@@ -62,13 +62,85 @@ fn a_cluster_s_pieces_join_into_one_section_with_u32_ranges() {
     assert_eq!(h1s::part_sphere(p, &p.parts[1]).2, h1s::part_sphere(&b, &b.parts[0]).2);
 }
 
+/// Quads one after the other from `x`, `n` of them, each a part of its own
+/// drawn with `material(i)`.
+fn row(x: f32, n: u16, material: impl Fn(u16) -> u16) -> Section {
+    let mut out = Section::default();
+    for i in 0..n {
+        let q = quad(x + 2.0 * f32::from(i), material(i));
+        let (base, first) = (out.vertices.len() as u16, out.indices.len() as u16);
+        out.vertices.extend(q.vertices);
+        out.indices.extend(q.indices.iter().map(|v| base + v));
+        out.parts.push(Part { material: q.parts[0].material, first, count: 6 });
+    }
+    out
+}
+
+// The clusters of nearly every Halo 3 campaign level: 257 to 1,585 parts,
+// of at most 169 materials.
 #[test]
-fn a_cluster_past_256_parts_is_refused_by_its_count_and_never_split() {
-    let mut a = quad(0.0, 0);
-    a.parts = (0..200).map(|_| Part { material: 0, first: 0, count: 6 }).collect();
-    let b = a.clone();
+fn a_cluster_past_256_parts_joins_those_of_one_material_and_keeps_every_triangle() {
+    let (a, b) = (row(0.0, 200, |i| i % 7), row(1000.0, 200, |i| i % 11));
+    let c = cluster(&[&a, &b], opaque).unwrap();
+    let w = &c.wide;
+    assert_eq!((w.parts.len(), w.subparts.len(), c.proxy.parts.len()), (256, 256, 256));
+    assert_eq!(w.vertex_count, 1600);
+
+    // Every triangle once, still drawn with its own material.
+    let mut want: Vec<(u16, [u32; 3])> = Vec::new();
+    for (s, base) in [(&a, 0), (&b, 800)] {
+        for p in &s.parts {
+            let run = &s.indices[usize::from(p.first)..usize::from(p.first + p.count)];
+            want.extend(run.chunks(3).map(|t| (p.material, [t[0], t[1], t[2]].map(|v| base + u32::from(v)))));
+        }
+    }
+    let mut got: Vec<(u16, [u32; 3])> = Vec::new();
+    let mut next = 0;
+    for (n, p) in w.parts.iter().enumerate() {
+        assert_eq!((p.first_index, p.first_subpart, p.subpart_count), (next, n as u32, 1), "the parts tile the indices");
+        next += p.index_count;
+        let s = w.subparts[n];
+        assert_eq!((s.first_index, s.index_count, s.part), (p.first_index, p.index_count, n as u32));
+        let run = &w.indices[p.first_index as usize..next as usize];
+        got.extend(run.chunks(3).map(|t| (p.material, [t[0], t[1], t[2]])));
+
+        // The record's box holds what the part draws, and the guest's
+        // table keys the part by the same box.
+        let f = |at: usize| f32::from_le_bytes(p.raw[at..at + 4].try_into().unwrap());
+        let held: [f32; 6] = std::array::from_fn(|k| f(PART_BOX.start + 4 * k));
+        let position = |v: u32| if v < 800 { a.vertices[v as usize].position } else { b.vertices[v as usize - 800].position };
+        assert_eq!(held, h1s::bounds(run.iter().map(|&v| position(v))));
+        assert_eq!(held, h1s::part_sphere(&c.proxy, &c.proxy.parts[n]).2);
+        assert_eq!(c.proxy.parts[n].material, p.material);
+        let centre: [f32; 3] = std::array::from_fn(|k| f(PART_CENTRE.start + 4 * k));
+        let reach = run.iter().map(|&v| (0..3).map(|k| (position(v)[k] - centre[k]).powi(2)).sum::<f32>().sqrt());
+        assert!((f(PART_RADIUS.start) - reach.fold(0.001, f32::max)).abs() < 1e-3);
+    }
+    assert_eq!(next as usize, w.indices.len());
+    want.sort_unstable();
+    got.sort_unstable();
+    assert_eq!(got, want);
+
+    // The guest's table and the wide section name the same parts.
+    let e = cut(&c.proxy, w, opaque).unwrap().unwrap();
+    let table: Vec<[u8; 16]> = e.resources.iter().map(|r| r.encode()).collect();
+    let section = decode_section(loaded(e.block.clone(), &table).unwrap(), &STRUCTURE_SECTION, Some(0)).unwrap();
+    assert_eq!(section.parts.len(), 256);
+}
+
+#[test]
+fn a_cluster_of_256_parts_is_written_as_it_is() {
+    let (a, b) = (row(0.0, 128, |_| 0), row(1000.0, 128, |_| 0));
+    let c = cluster(&[&a, &b], opaque).unwrap();
+    assert_eq!(c.wide.parts.len(), 256);
+    assert!(c.wide.parts.iter().all(|p| p.index_count == 6));
+}
+
+#[test]
+fn a_cluster_of_more_than_256_materials_is_refused_by_their_count() {
+    let (a, b) = (row(0.0, 200, |i| i), row(1000.0, 200, |i| 100 + i));
     let e = cluster(&[&a, &b], opaque).unwrap_err();
-    assert!(e.starts_with("400 parts, past the 256"), "{e}");
+    assert_eq!(e, "it draws 300 different materials, and the game can draw at most 256 in one part of a level");
 }
 
 #[test]
