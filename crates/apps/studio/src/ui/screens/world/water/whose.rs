@@ -30,6 +30,7 @@ fn three(cx: &Cx<'_, '_>, id: &str, ids: [&str; 3], on: Option<Halo>, off: Optio
 /// On the options bar: water about to be made.
 pub(super) fn options(cx: &mut Cx<'_, '_>) {
     bar::said(cx.ui, NAME);
+    bar::next(cx.ui);
     let next = cx.app.water_next_of();
     let ids = ["water-of-halo1", "water-of-halo2", "water-of-halo3"];
     if let Some(of) = bar::centred(cx.ui, size::field(), || three(cx, "water-of", ids, Some(next), None, None)) {
