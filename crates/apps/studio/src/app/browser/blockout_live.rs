@@ -105,10 +105,12 @@ impl App {
         self.start_build_again(&map, For::Brushes).map_err(|e| e.to_string())
     }
 
-    /// Once a frame: another level that opened is not blocked out.
+    /// Once a frame: another level that opened is not blocked out, and what
+    /// was followed of the last one is not listed for it.
     pub(crate) fn poll_blockout(&mut self) {
-        if self.blockout.on && self.session.is_open() && self.blockout.map() != self.opened_package() {
-            self.blockout.turn_off();
+        if self.session.is_open() && self.blockout.map().is_some() && self.blockout.map() != self.opened_package() {
+            let package = self.opened_package().map(str::to_owned);
+            self.blockout_left(package.as_deref());
         }
     }
 }

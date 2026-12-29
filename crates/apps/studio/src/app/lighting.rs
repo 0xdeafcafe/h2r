@@ -347,6 +347,16 @@ impl Editor {
         self.switch_to(&before);
     }
 
+    /// Another level is about to be shown: its lights are not this one's, so
+    /// none is picked, dragged or off.
+    #[cfg(feature = "native")]
+    pub(super) fn level_left(&mut self) {
+        self.all_on();
+        (self.selected, self.followed, self.said) = (None, None, None);
+        (self.drag, self.grab, self.dragging) = (None, None, None);
+        self.rows.clear();
+    }
+
     pub fn json(&self) -> Value {
         json!({
             "selected": self.selected,

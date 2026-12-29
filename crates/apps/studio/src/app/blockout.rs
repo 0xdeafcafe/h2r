@@ -909,6 +909,16 @@ impl App {
         Ok(())
     }
 
+    /// The level of `package` is shown now, or one of none: a document that is
+    /// followed of another, and its plan, are neither drawn, listed nor edited
+    /// over it.
+    pub(super) fn blockout_left(&mut self, package: Option<&str>) {
+        let Some(map) = self.blockout.map().filter(|map| Some(*map) != package).map(str::to_owned) else { return };
+        self.blockout.turn_off();
+        self.blockout.forget(&map);
+        self.plan.left();
+    }
+
     /// Reads the gauges from the base once, when they have not been tried.
     pub fn blockout_read_gauges(&mut self) {
         if !self.blockout.wants_gauges() {

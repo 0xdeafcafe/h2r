@@ -2484,6 +2484,7 @@ impl App {
                 if self.forge_mode_on() && let Err(why) = self.forge_mode_set(false) {
                     self.error(why);
                 }
+                self.level_left(None);
                 self.session.close();
                 self.loaded = None;
                 self.saved_path = None;
