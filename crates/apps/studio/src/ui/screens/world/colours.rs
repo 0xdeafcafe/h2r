@@ -197,8 +197,13 @@ impl Together {
             if showing_environment {
                 return;
             }
-            cx.show_pane(SHEET);
-            cx.show_pane(CHANGES);
+            // A picture of the window is drawn by another shell than the
+            // window's own: the panes that were already there stay as they
+            // are, behind one asked for since.
+            if !cx.app.frame.panes.seen.iter().any(|p| p.id == SHEET) {
+                cx.show_pane(SHEET);
+                cx.show_pane(CHANGES);
+            }
         }
         #[cfg(feature = "native")]
         if !open {

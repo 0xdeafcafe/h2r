@@ -24,6 +24,9 @@ pub struct CasterSet {
     /// that places the definitions itself ([`host::HostObjects`]); `None`
     /// for the game's load, which reads its objects' records.
     pub rest: Option<HashMap<u32, Arc<host::RestModel>>>,
+    /// Why a definition's model was not built, for a host to say (with
+    /// `rest` kept).
+    pub refused: HashMap<u32, String>,
     /// Per render model, its materials' alpha tests ([`caster_cutouts`]).
     pub cutouts: HashMap<TagId, Arc<ModelCutouts>>,
     /// Each definition's model's alpha tests.
@@ -45,17 +48,35 @@ impl CasterSet {
                     Some(g) => Ok(g),
                     None => RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)),
                 };
+                let geo = geo.map_err(|e| e.to_string());
                 if let Ok(g) = &geo
                     && !self.cutouts.contains_key(&mode)
                 {
                     self.cutouts.insert(mode, Arc::new(caster_cutouts(o, g)));
                 }
                 let keep_rest = self.rest.is_some();
-                let shared = geo.ok().and_then(|g| {
-                    let built = native_render::model_load::default_model(&g, resolved).ok()?;
+                let shared = geo.and_then(|g| {
+                    // The game picks one of several permutations as it makes
+                    // an object (a marine's head). A host has no such object,
+                    // so it shows the first.
+                    let first = keep_rest.then(|| {
+                        let mut one = resolved.clone();
+                        first_of_each(&mut one.regions);
+                        one
+                    });
+                    let built = native_render::model_load::default_model(&g, first.as_ref().unwrap_or(resolved)).map_err(|e| e.to_string())?;
                     let rest = keep_rest.then(|| Arc::new(host::RestModel::of(&g, &built)));
-                    Some((Arc::new(built.model), rest))
+                    Ok((Arc::new(built.model), rest))
                 });
+                let shared = match shared {
+                    Ok(built) => Some(built),
+                    Err(why) => {
+                        if keep_rest {
+                            self.refused.insert(definition.0, why);
+                        }
+                        None
+                    }
+                };
                 seen.push((resolved.regions.clone(), shared.clone()));
                 shared
             }
@@ -93,6 +114,19 @@ impl CasterSet {
     /// publication's.
     pub fn snapshot(&self) -> SunModels {
         SunModels::of(self.by_definition.clone(), self.cutouts_by_definition.clone())
+    }
+}
+
+/// Leaves each region one permutation: the first that is drawn, else the
+/// first.
+fn first_of_each(regions: &mut [tags::object::RegionChoice]) {
+    for region in regions {
+        if region.permutations.len() < 2 {
+            continue;
+        }
+        let first = region.permutations.iter().position(|p| !p.hidden).unwrap_or(0);
+        region.permutations.swap(0, first);
+        region.permutations.truncate(1);
     }
 }
 
@@ -349,6 +383,30 @@ impl WorldReceivers for ShadowGround {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The game picks a marine's head as it makes him. A page that shows him
+    /// has no such moment, and must not show nobody.
+    #[test]
+    fn a_region_with_several_permutations_shows_the_first_that_is_drawn() {
+        use tags::object::{PermutationChoice, RegionChoice};
+        let pick = |name: Option<&str>| PermutationChoice {
+            name: name.map(str::to_owned),
+            probability: 0.5,
+            hidden: name.is_none(),
+            model_permutation: None,
+        };
+        let region = |name: &str, permutations| RegionChoice { region: Some(name.to_owned()), model_region: 0, permutations };
+        let mut regions = [
+            region("head", vec![pick(Some("bald")), pick(Some("cap"))]),
+            region("pack", vec![pick(None), pick(Some("radio"))]),
+            region("goggles", vec![pick(None)]),
+            region("body", Vec::new()),
+        ];
+        first_of_each(&mut regions);
+        let left: Vec<Vec<Option<&str>>> =
+            regions.iter().map(|r| r.permutations.iter().map(|p| p.name.as_deref()).collect()).collect();
+        assert_eq!(left, [vec![Some("bald")], vec![Some("radio")], vec![None], vec![]]);
+    }
 
     /// A BSP of one triangle on the ground, its cluster 3's part 0.
     fn bsp() -> World {

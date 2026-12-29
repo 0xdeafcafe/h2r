@@ -169,6 +169,9 @@ impl HostLoader {
         match load_definition(&mut self.o, &mut self.loaded, gpu, definition, read.resolved, &mut |_| read.model.take()) {
             Ok(Some((mode, _))) => {
                 self.pictures.extend(brought);
+                if let Some(why) = self.loaded.casters.refused.remove(&definition.0) {
+                    self.gaps.push(format!("object {:#010x}: {why}", definition.0));
+                }
                 self.index.insert(definition.0, mode);
                 if object {
                     if let Some(c) = change_colours_of(&self.o, definition) {
