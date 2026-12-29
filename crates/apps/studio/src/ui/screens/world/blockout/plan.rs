@@ -50,6 +50,7 @@ fn said(s: Status) -> (&'static str, &'static str) {
 /// Whose plan it is, and whether brushes may be made from it.
 fn whose(b: &Bench) -> (Level, &'static str) {
     match b.lineage {
+        None if b.proposal.is_some() => (Level::Info, "These brushes are proposed from the level's plan. Take them or leave them"),
         None => (Level::Info, "No plan yet. Pick what to draw, and draw it over the level"),
         Some(Lineage::Hand) => (Level::Info, "Drawn by hand"),
         Some(Lineage::Agent) if b.approved => (Level::Done, "Read from a sketch by an agent, and approved"),

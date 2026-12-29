@@ -673,9 +673,17 @@ impl App {
     /// What the Plan bench of `map` shows.
     pub fn plan_bench(&self, map: &str) -> Bench {
         let d = self.plan.draft_of(map);
-        let proposal = d.and_then(|d| {
-            let g = self.plan.result(None).filter(|g| g.map == map && g.draft.as_ref().is_some_and(|p| p.draft == d.id))?;
-            Some(match &g.outcome {
+        // One made from the level's own plan has no draft, and is on the
+        // picture until it is taken or left.
+        let shown = |g: &&super::blockout_plan::Generated| {
+            g.map == map
+                && match &g.draft {
+                    Some(from) => d.is_some_and(|d| d.id == from.draft),
+                    None => g.state == super::blockout_plan::State::Ready,
+                }
+        };
+        let proposal = self.plan.result(None).filter(shown).map(|g| {
+            match &g.outcome {
                 Err(why) => Proposal { id: g.id, state: g.state.name(), line: format!("Refused: {why}"), ready: false },
                 Ok(p) => {
                     let r = &p.receipt;
@@ -693,7 +701,7 @@ impl App {
                         ready: g.state == super::blockout_plan::State::Ready,
                     }
                 }
-            })
+            }
         });
         let generate_off = match d {
             None => Some("Draw a mark first"),
