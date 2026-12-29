@@ -148,6 +148,7 @@ pub mod method {
     pub const DEVICE_CRASHES: &str = "device.crashes";
     pub const DEVICE_FILES: &str = "device.files";
     pub const DEVICE_SETUP: &str = "device.setup";
+    pub const DEVICE_PAIR: &str = "device.pair";
     /// The Android debug key this Mac signs Quest APKs with.
     pub const DEVICE_SIGNING: &str = "device.signing";
 

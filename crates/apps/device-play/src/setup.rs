@@ -6,8 +6,9 @@ use std::fs;
 
 use device_link::pairing;
 
-use crate::apple;
-use crate::board::{Kind, Met, Need, Reach, Sends, SetUp, Trouble};
+use crate::apple::{self, Listed};
+use crate::apple_pair::PAGE;
+use crate::board::{Device, Kind, Met, Need, Reach, Sends, SetUp, Trouble};
 use crate::build::{DISC, Places};
 use crate::driver;
 use crate::find::{Found, address};
@@ -15,6 +16,10 @@ use crate::kept::Memory;
 use crate::quest::{self, Sdk};
 use crate::terminal::show;
 use crate::tools::{Call, Fail, Stop, Tools};
+
+/// Where macOS says which apps may see what is on the network. Nothing tells an
+/// app whether it may, so the page is only offered.
+const LOCAL_NETWORK: &str = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?privacy-localnetwork";
 
 const LICENCES: &str = "The licences of Android's tools are not accepted yet";
 
@@ -25,11 +30,14 @@ pub struct With<'a> {
     pub memory: &'a Memory,
     pub sends: &'a Sends,
     pub found: &'a Found,
+    /// The device that was picked to be set up, as Apple's tool calls it.
+    pub picked: Option<&'a str>,
 }
 
 /// How each need of `kind` stands. `trouble` is of the last thing done.
 pub fn look(with: &With, kind: Kind, trouble: Option<Trouble>) -> SetUp {
     let id = candidate(with, kind);
+    let about = id.clone().filter(|id| certain(with, kind, id));
     let mut needs: Vec<(Need, Met)> = Need::of(kind)
         .iter()
         .map(|need| (*need, met(with, kind, *need, id.as_deref())))
@@ -43,22 +51,53 @@ pub fn look(with: &With, kind: Kind, trouble: Option<Trouble>) -> SetUp {
     SetUp {
         kind,
         needs,
+        about,
         device: id.filter(|_| ready),
         trouble,
     }
 }
 
-/// The device the set-up is about: one that is not linked yet before one
-/// that is, and one that is here before one that was.
+/// The device the set-up is about: the one that was picked, or one that is
+/// not linked yet before one that is, and one that is here before one that
+/// was. An Apple TV that waits to be paired comes first of all: it is seen only
+/// while somebody has its page for that open.
 fn candidate(with: &With, kind: Kind) -> Option<String> {
+    let picked = with.picked.and_then(|own| with.found.apple.iter().find(|l| l.own == own));
+    if let Some(picked) = picked.filter(|l| l.device.kind == kind) {
+        return Some(picked.device.id.clone());
+    }
     let mut all: Vec<_> = with
         .found
         .devices
         .iter()
         .filter(|d| d.kind == kind && !matches!(d.reach, Reach::Away(_)))
         .collect();
-    all.sort_by_key(|d| with.memory.of(&d.id).pairing.is_some());
+    all.sort_by_key(|d| {
+        let offered = d.kind == Kind::AppleTv && d.reach == Reach::Untrusted;
+        (!offered, with.memory.of(&d.id).pairing.is_some())
+    });
     all.first().map(|d| d.id.clone())
+}
+
+/// Whether `id` is no guess between several that are here.
+fn certain(with: &With, kind: Kind, id: &str) -> bool {
+    let of = |l: &&Listed| l.device.id == id && Some(l.own.as_str()) == with.picked;
+    let here = |d: &&Device| d.kind == kind && !matches!(d.reach, Reach::Away(_));
+    with.found.apple.iter().any(|l| of(&l)) || with.found.devices.iter().filter(here).count() == 1
+}
+
+/// The Apple TV that is asked to pair when nobody said which: the only one
+/// that isn't paired.
+pub fn unpaired(with: &With) -> Result<Listed, Trouble> {
+    let mut all = with.found.apple.iter().filter(|l| l.device.kind == Kind::AppleTv && !l.paired);
+    if let Some(picked) = all.clone().find(|l| Some(l.own.as_str()) == with.picked) {
+        return Ok(picked.clone());
+    }
+    match (all.next(), all.next()) {
+        (Some(tv), None) => Ok(tv.clone()),
+        (None, _) => Err(need_trouble("No Apple TV that isn't paired is found", &format!("On the Apple TV, open {PAGE}, and leave that page open"), String::new())),
+        _ => Err(need_trouble("Several Apple TVs wait to be paired", "Pick which one", String::new())),
+    }
 }
 
 fn met(with: &With, kind: Kind, need: Need, id: Option<&str>) -> Met {
@@ -75,6 +114,7 @@ fn met(with: &With, kind: Kind, need: Need, id: Option<&str>) -> Met {
         },
         Need::Connect => match device {
             Some(d) if d.reach == Reach::Usb => Met::Yes(format!("{}, on a cable", d.name)),
+            Some(d) if !certain(with, kind, &d.id) => Met::Yes(format!("Several of them, {} is one", d.name)),
             Some(d) => Met::Yes(format!("{}, on the network", d.name)),
             None => Met::No,
         },
@@ -152,7 +192,7 @@ fn android_tools(with: &With) -> Met {
     Met::Yes(format!("Android tools {version}").trim_end().to_owned())
 }
 
-fn need_trouble(what: &str, todo: &str, said: String) -> Trouble {
+pub(crate) fn need_trouble(what: &str, todo: &str, said: String) -> Trouble {
     Trouble {
         what: what.to_owned(),
         todo: todo.to_owned(),
@@ -181,7 +221,10 @@ pub fn act(
             // It shows its licence and installs its parts when it is opened.
             _ => open("/Applications/Xcode.app"),
         },
-        Need::PairCode | Need::Trust => pair(with, kind, typed, doing),
+        // The machine does it, since it waits for the code (`apple_pair`).
+        Need::PairCode => unpaired(with).map(|_| ()),
+        Need::Trust => trust(with, kind, doing),
+        Need::Connect if kind == Kind::AppleTv => open(LOCAL_NETWORK),
         Need::DeveloperMode if kind == Kind::Quest => open(
             "https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/",
         ),
@@ -235,39 +278,23 @@ fn computer() -> String {
     "your computer".to_owned()
 }
 
-fn pair(with: &With, kind: Kind, typed: &str, doing: &dyn Fn(&str)) -> Result<(), Trouble> {
+fn trust(with: &With, kind: Kind, doing: &dyn Fn(&str)) -> Result<(), Trouble> {
     let id = candidate(with, kind).ok_or_else(|| {
         need_trouble(
             "No device of this kind is here to pair",
-            if kind == Kind::AppleTv {
-                "On the Apple TV, open Settings, Remotes and Devices, Remote App and Devices, and leave it there"
-            } else {
-                "Connect it with a cable and unlock it"
-            },
+            "Connect it with a cable and unlock it",
             String::new(),
         )
     })?;
-    doing(if kind == Kind::AppleTv {
-        "Pairing with the code"
-    } else {
-        "Waiting for Trust on the device"
-    });
+    doing("Waiting for Trust on the device");
     let call = apple::xcrun(with.tools, "devicectl")
         .map(|c| c.args(["manage", "pair", "--device", &id]))
-        .and_then(|c| {
-            let code = format!("{}\n", typed.trim());
-            with.tools
-                .run(&c.input(code.as_bytes()), with.stop, &mut |_| {})
-        });
+        .and_then(|c| with.tools.run(&c, with.stop, &mut |_| {}));
     match call {
         Ok(_) | Err(Fail::Stopped) => Ok(()),
         Err(fail) => Err(need_trouble(
             "It did not pair",
-            if kind == Kind::AppleTv {
-                "Pair it in Xcode instead: Window, Devices and Simulators, pick it and type the code it shows"
-            } else {
-                "Unlock it, connect it with a cable, tap Trust on it, then try again"
-            },
+            "Unlock it, connect it with a cable, tap Trust on it, then try again",
             fail.said(),
         )),
     }
@@ -382,8 +409,6 @@ fn percent(line: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::apple::Listed;
-    use crate::board::Device;
     use crate::build::tests::{device, places};
     use crate::temp::Temp;
     use crate::tools::acted::Acted;
@@ -400,6 +425,7 @@ mod tests {
         Found {
             devices: vec![device.clone()],
             apple: vec![Listed {
+                own: device.id.clone(),
                 device,
                 at: Vec::new(),
                 developer,
@@ -426,6 +452,7 @@ mod tests {
                 memory: &memory,
                 sends: &sends,
                 found,
+                picked: None,
             };
             super::look(&with, kind, None)
         };
@@ -445,6 +472,60 @@ mod tests {
     }
 
     #[test]
+    fn a_television_is_picked_by_the_person_when_there_are_several() {
+        let temp = Temp::new("setup-several");
+        let (places, memory) = (places(&temp), Memory::open(&temp.0));
+        let (tools, stop, sends) = (Acted::default(), Stop::default(), Sends::default());
+        let mut found = tv(false, None);
+        let ask = |found: &Found, picked: Option<&str>| {
+            let with = With {
+                tools: &tools,
+                stop: &stop,
+                places: &places,
+                memory: &memory,
+                sends: &sends,
+                found,
+                picked,
+            };
+            (super::look(&with, Kind::AppleTv, None), unpaired(&with))
+        };
+        let (up, one) = ask(&found, None);
+        assert_eq!((up.next(), up.about.as_deref()), (Some(Need::PairCode), Some("00008110-001")));
+        assert_eq!(one.unwrap().device.name, "Living Room");
+
+        let mut other = found.apple[0].clone();
+        (other.own, other.device.id, other.device.name) = ("two".into(), "two".into(), "Loft".into());
+        found.devices.push(other.device.clone());
+        found.apple.push(other);
+        let (up, which) = ask(&found, None);
+        assert!(up.about.is_none() && which.unwrap_err().what.contains("Several"));
+        let (up, which) = ask(&found, Some("two"));
+        assert_eq!((up.about.as_deref(), which.unwrap().device.name.as_str()), (Some("two"), "Loft"));
+
+        let (up, none) = ask(&Found::default(), None);
+        assert_eq!(up.next(), Some(Need::Connect));
+        assert!(none.unwrap_err().todo.contains("Remote App and Devices"));
+    }
+
+    #[test]
+    fn a_television_that_is_not_seen_may_be_kept_from_view_by_the_mac() {
+        let temp = Temp::new("setup-network");
+        let (places, memory) = (places(&temp), Memory::open(&temp.0));
+        let (tools, stop, sends) = (Acted::default(), Stop::default(), Sends::default());
+        let with = With {
+            tools: &tools,
+            stop: &stop,
+            places: &places,
+            memory: &memory,
+            sends: &sends,
+            found: &Found::default(),
+            picked: None,
+        };
+        act(&with, Kind::AppleTv, Need::Connect, "", &|_| {}).unwrap();
+        assert_eq!(tools.asked("privacy-localnetwork"), 1);
+    }
+
+    #[test]
     fn a_link_is_the_persons_and_reaches_only_as_far_as_it_has_to() {
         let temp = Temp::new("setup-link");
         let (places, memory) = (places(&temp), Memory::open(&temp.0));
@@ -460,6 +541,7 @@ mod tests {
             memory: &memory,
             sends: &sends,
             found: &found,
+            picked: None,
         };
         assert!(memory.of("00008110-001").pairing.is_none());
         act(&with, Kind::Quest, Need::Link, "", &|_| {}).unwrap();
@@ -481,6 +563,7 @@ mod tests {
             memory: &memory,
             sends: &sends,
             found: &Found::default(),
+            picked: None,
         };
         assert!(act(&with, Kind::Xbox, Need::Address, "me@x", &|_| {}).is_err());
         assert_eq!(memory.xbox(), None);

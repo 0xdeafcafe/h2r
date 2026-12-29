@@ -2,7 +2,8 @@
 //! where Play goes, playing there, the game that runs there and what is on
 //! the device. The Devices page and the toolbar read the same board and ask
 //! the same things (`App::ask_device`). What only the device's owner may say
-//! yes to, its set-up, is read here and done in the window.
+//! yes to, its set-up, is read here and done in the window. An Apple TV is
+//! paired from here too, with the code its owner reads on it.
 
 use std::path::PathBuf;
 
@@ -15,7 +16,7 @@ use crate::App;
 use crate::app::Action;
 use crate::app::device_hub::told;
 use crate::app::shell::LinkPage;
-use crate::devices::{Ask, Beside, Kind, Level, Play, Sort, Still};
+use crate::devices::{Ask, Beside, Code, Kind, Level, Met, Need, Play, Sort, Still};
 
 pub struct Devices;
 
@@ -107,9 +108,16 @@ impl Provider for Devices {
             ),
             def(
                 m::DEVICE_SETUP,
-                "What a kind of device needs before the game can be played on it, a step at a time, and which are seen to be done. `open` brings that set-up to the front of the Devices page, where the person does it: nothing is installed, paired or trusted from here",
+                "What a kind of device needs before the game can be played on it, a step at a time, and which are seen to be done. `open` brings that set-up to the front of the Devices page, where the person does it: nothing is installed or trusted from here, and only an Apple TV is paired from here (device.pair)",
                 r#"{"kind?":"iphone|ipad|apple-tv|quest|xbox (needed by open)","op?":"status (default)|open"}"#,
-                r#"{"set_up":"{kind,needs:[{need,state:looking|no|doing|unseen|yes|never,words,title,how,typed}],next,device,trouble}|null"}"#,
+                r#"{"set_up":"{kind,needs:[{need,state:looking|no|doing|asks|unseen|yes|never,words,title,how,typed}],next,about,device,trouble}|null"}"#,
+                r#"{"op":"status"}"#,
+            ),
+            def(
+                m::DEVICE_PAIR,
+                "Pair an Apple TV that no computer paired before, in three calls. `start` asks it to pair: `device` is one of devices.list (`yours`) with kind apple-tv and reach untrusted, and may be left out when there is only one. It is listed only while Settings > Remotes and Devices > Remote App and Devices is open on it. Once `status` has the need pair-code in state `asks`, the television shows a code: `code` sends the one a person reads there. After a wrong one it is in `asks` again, or `trouble` says why it ended. `stop` ends it; by itself it ends after three minutes. The code is in no answer, log or error. REFUSED while another pairing is under way, for a device that is paired or shows no code, and for a code nothing asked for",
+                r#"{"op?":"status (default)|start|code|stop","device?":"string: for start","code?":"string: for code"}"#,
+                r#"{"pairing":"boolean","asks":"boolean: it waits for the code","set_up":"object|null: as device.setup has it"}"#,
                 r#"{"op":"status"}"#,
             ),
         ]
@@ -130,6 +138,7 @@ impl Provider for Devices {
             m::DEVICE_CRASHES => crashes(app, &p),
             m::DEVICE_FILES => files(app, &p),
             m::DEVICE_SETUP => set_up(app, &p),
+            m::DEVICE_PAIR => pair(app, &p),
             _ => return None,
         })
     }
@@ -374,4 +383,29 @@ fn set_up(app: &mut App, p: &P) -> Reply {
     }
     let now = app.devices.board.set_up.as_ref().filter(|s| kind.is_none_or(|k| k == s.kind));
     Ok(json!({ "set_up": now.map(told::set_up_json) }))
+}
+
+fn pair(app: &mut App, p: &P) -> Reply {
+    let ask = match p.opt_str("op")?.unwrap_or("status") {
+        "status" => None,
+        "start" => Some(match p.opt_str("device")? {
+            Some(device) => Ask::Pair { device: device.to_owned() },
+            None => Ask::Need { kind: Kind::AppleTv, need: Need::PairCode, typed: String::new() },
+        }),
+        "code" => Some(Ask::Code { code: Code::typed(p.str("code")?).map_err(wrong)? }),
+        "stop" => Some(Ask::StopPair),
+        _ => return Err(wrong("op is status, start, code or stop")),
+    };
+    if let Some(why) = told::kind_off(Kind::AppleTv, host_shell::host()).filter(|_| ask.is_some()) {
+        return Err(refused(why));
+    }
+    if let Some(ask) = &ask {
+        app.ask_device(ask).map_err(refused)?;
+    }
+    let now = app.devices.board.set_up.as_ref().filter(|s| s.kind == Kind::AppleTv);
+    Ok(json!({
+        "pairing": now.is_some_and(crate::devices::SetUp::pairs),
+        "asks": now.is_some_and(|s| matches!(s.met(Need::PairCode), Some(Met::Asks(_)))),
+        "set_up": now.map(told::set_up_json),
+    }))
 }

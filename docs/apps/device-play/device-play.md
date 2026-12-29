@@ -175,6 +175,7 @@ and Linux too.
 cargo xtask device list
 cargo xtask device setup quest            # what is still to do, with the command for each
 cargo xtask device setup quest link       # pairs this computer with it
+cargo xtask device setup apple-tv pair-code  # has it show a code, and asks for it here
 cargo xtask device play quest level=lockout
 cargo xtask device crashes "Living Room"
 ```
@@ -187,6 +188,12 @@ self-contained app of [quest.md](../h2host/quest.md).
 
 - **Signing is the tools' own.** Xcode signs for Apple and `apksigner` for the
   Quest. No key, certificate password or Apple ID is read here.
+- **A new Apple TV** is listed by `devicectl list devices
+  --include-wireless-pairable-devices`, a switch its help leaves out; a tool
+  without it is asked plainly. `devicectl manage pair` gets the `identifier` of
+  that list, since with a UDID it can end well and pair nothing. The list has the
+  last word on whether it is paired. The tool asks `Enter pairing PIN:` and reads
+  a line of its standard input, which is a pipe (`Tools::talk`).
 - **Terms are the person's.** A licence is shown in a terminal and never
   answered.
 - **Disc content** goes only to a paired device, and the app keeps its mark.
@@ -208,7 +215,11 @@ self-contained app of [quest.md](../h2host/quest.md).
 - That `devicectl device process launch` brings an open app to the screen and
   does not start it again, and how long the tunnel stays up with nobody using
   the tool.
-- That `devicectl manage pair` takes an Apple TV's code on its input.
+- How a real Apple TV that was never paired is listed, that it shows its code for
+  `devicectl manage pair` with that `identifier`, and what the tool says and does
+  after a wrong code.
+- That a new Apple TV is listed to ick itself while macOS's Local Network
+  permission is off, and what the list says then.
 - That the module loads from the app's private folder on a Quest, and that
   `lldb-server` starts there through `run-as`.
 

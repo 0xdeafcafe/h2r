@@ -124,3 +124,28 @@ fn a_game_in_the_background_is_said_and_opened() {
     call(&mut api, &mut app, m::DEVICE_OPEN, json!({"device": "tv"}));
     assert_eq!(asked.borrow().last(), Some(&Ask::Open { device: "tv".into() }));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_apple_tv_is_paired_with_the_code_a_person_reads_on_it() {
+    let t = Temp::new("devices-pair");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = setup(&mut app);
+    let before = call(&mut api, &mut app, m::DEVICE_PAIR, json!({}));
+    assert_eq!((&before["pairing"], &before["asks"]), (&json!(false), &json!(false)));
+    call(&mut api, &mut app, m::DEVICE_PAIR, json!({"op": "start", "device": "tv"}));
+    assert_eq!(asked.borrow().last(), Some(&Ask::Pair { device: "tv".into() }));
+    app.poll_devices();
+    app.poll_devices();
+    let shows = call(&mut api, &mut app, m::DEVICE_PAIR, json!({"op": "status"}));
+    assert_eq!((&shows["pairing"], &shows["asks"]), (&json!(true), &json!(true)), "no page has to be open for it");
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_PAIR, json!({"op": "code", "code": "12;34"}))), code::INVALID_PARAMS);
+    let sent = call(&mut api, &mut app, m::DEVICE_PAIR, json!({"op": "code", "code": "987654"}));
+    assert!(!sent.to_string().contains("987654"));
+    assert!(!format!("{:?}", asked.borrow()).contains("987654"), "nor where it is written out");
+    app.poll_devices();
+    let done = call(&mut api, &mut app, m::DEVICE_PAIR, json!({}));
+    assert_eq!((&done["pairing"], &done["set_up"]["next"]), (&json!(false), &json!("developer-mode")));
+    call(&mut api, &mut app, m::DEVICE_PAIR, json!({"op": "start"}));
+    assert!(matches!(asked.borrow().last(), Some(Ask::Need { need: crate::devices::Need::PairCode, .. })));
+}

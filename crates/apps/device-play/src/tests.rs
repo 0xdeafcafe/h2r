@@ -3,13 +3,14 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use device_link::pairing::{Listens, new};
+use serde_json::json;
 
 use crate::board::{
-    Ask, Beside, Board, Joins, Kind, Live, Mend, Need, Play, Reach, Sends, Sort, Stage, Stands, Still, View,
+    Ask, Beside, Board, Code, Joins, Kind, Live, Mend, Met, Need, Play, Reach, Sends, SetUp, Sort, Stage, Stands, Still, View,
 };
 use crate::build::Places;
 use crate::build::tests::{device, places};
@@ -20,7 +21,7 @@ use crate::machine::{Config, Machine};
 use crate::run::{Front, Order, Progress, Reached, What, With, go};
 use crate::stand_in::{Drives, StandIn};
 use crate::temp::Temp;
-use crate::tools::acted::Acted;
+use crate::tools::acted::{Acted, Turn};
 
 struct Desk {
     temp: Temp,
@@ -498,4 +499,124 @@ fn a_game_that_runs_already_is_connected_to_whoever_started_it() {
     machine.ask(&Ask::Look, None, &sends).unwrap();
     until(&mut machine, &mut board, "looked", |b| b.looked && !b.looks && b.joins.is_empty());
     assert!(board.live.is_empty());
+}
+
+/// A Mac whose tools list one Apple TV that no computer paired, and have it
+/// paired once `turns` went well.
+fn pairs_a_tv(name: &str, turns: Vec<Turn>) -> (Desk, Machine, Arc<Acted>) {
+    let desk = desk(name);
+    *DEVICE.lock().unwrap() = Some(Arc::clone(&desk.device));
+    let pairs = !turns.iter().any(|t| matches!(t, Turn::Hangs | Turn::Fails(_)));
+    let asked = Arc::new(AtomicBool::new(false));
+    let was = Arc::clone(&asked);
+    let tools = Acted::default()
+        .says("xcode-select", "/Xcode")
+        .does(move |call| {
+            call.words().contains("list devices").then(|| {
+                // The list before the television was asked, and the one after.
+                let paired = was.load(Ordering::Relaxed) && pairs;
+                let tv = json!({
+                    "identifier": if paired { "NEW-1" } else { "OFFER-1" },
+                    "deviceProperties": { "name": "Loft" },
+                    "hardwareProperties": { "platform": "tvOS", "deviceType": "appleTV" },
+                    "connectionProperties": { "pairingState": if paired { "paired" } else { "unpaired" } },
+                });
+                let list = json!({ "result": { "devices": [tv] } });
+                fs::write(call.args.last().unwrap(), list.to_string()).unwrap();
+                Ok(Vec::new())
+            })
+        })
+        .when_talked(asked)
+        .talks(turns)
+        .fails("devices -l", "no");
+    let tools = Arc::new(tools);
+    let config = Config {
+        places: desk.places.clone(),
+        home: desk.temp.0.clone(),
+        agents: desk.temp.0.join("a"),
+        tools: tools.clone(),
+        drivers,
+        wake: Arc::new(|| {}),
+    };
+    (desk, Machine::new(config), tools)
+}
+
+fn asks(board: &Board) -> bool {
+    let met = board.set_up.as_ref().and_then(|s| s.met(Need::PairCode));
+    matches!(met, Some(Met::Asks(_)))
+}
+
+fn trouble(board: &Board) -> Option<&str> {
+    board.set_up.as_ref()?.trouble.as_ref().map(|t| t.what.as_str())
+}
+
+#[test]
+fn a_television_nobody_paired_is_paired_and_the_set_up_goes_on() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let turns = vec![Turn::Says("Enter pairing PIN:"), Turn::Hears("123456\n")];
+    let (_desk, mut machine, tools) = pairs_a_tv("pair-m", turns);
+    let sends = |_: Kind| Sends::default();
+    let mut board = Board::default();
+    let code = Ask::Code { code: Code::typed("123456").unwrap() };
+    machine.ask(&Ask::SetUp { kind: Kind::AppleTv }, None, &sends).unwrap();
+    until(&mut machine, &mut board, "found", |b| {
+        !b.devices.is_empty() && b.set_up.as_ref().and_then(SetUp::next) == Some(Need::PairCode)
+    });
+    assert_eq!((board.devices[0].name.as_str(), board.devices[0].reach), ("Loft", Reach::Untrusted));
+    assert!(machine.ask(&code, None, &sends).is_err(), "nothing asked for it");
+
+    let pair = Ask::Pair { device: board.devices[0].id.clone() };
+    machine.ask(&pair, None, &sends).unwrap();
+    machine.poll(&mut board, &sends);
+    assert!(board.set_up.as_ref().unwrap().pairs(), "it says so at once");
+    assert!(machine.ask(&pair, None, &sends).is_err(), "once");
+    until(&mut machine, &mut board, "asked", asks);
+    // A look on the way takes nothing back.
+    machine.ask(&Ask::Look, None, &sends).unwrap();
+    until(&mut machine, &mut board, "looked", |b| b.looked && !b.looks);
+    assert!(asks(&board));
+
+    machine.ask(&code, None, &sends).unwrap();
+    assert!(machine.ask(&code, None, &sends).is_err(), "one answer for one question");
+    until(&mut machine, &mut board, "paired", |b| {
+        b.set_up.as_ref().is_some_and(|s| matches!(s.met(Need::PairCode), Some(Met::Yes(_)))) && b.devices[0].id == "NEW-1"
+    });
+    let up = board.set_up.as_ref().unwrap();
+    assert_eq!((up.next(), up.about.as_deref()), (Some(Need::DeveloperMode), Some("NEW-1")));
+    assert!(up.trouble.is_none() && board.devices.len() == 1, "{:?}", board.devices);
+    assert_eq!(tools.asked("manage pair --device OFFER-1"), 1);
+    assert!(machine.ask(&Ask::StopPair, None, &sends).is_err(), "it is over");
+}
+
+#[test]
+fn a_pairing_is_ended_by_the_person_by_leaving_and_with_the_window() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let hangs = || vec![Turn::Says("Enter pairing PIN:"), Turn::Hangs];
+    let sends = |_: Kind| Sends::default();
+    for way in ["stop", "leave", "close"] {
+        let (_desk, mut machine, tools) = pairs_a_tv(&format!("pair-{way}"), hangs());
+        let mut board = Board::default();
+        machine.ask(&Ask::SetUp { kind: Kind::AppleTv }, None, &sends).unwrap();
+        until(&mut machine, &mut board, "found", |b| !b.devices.is_empty());
+        // The same as the button of the step, with one television here.
+        let need = Ask::Need { kind: Kind::AppleTv, need: Need::PairCode, typed: String::new() };
+        machine.ask(&need, None, &sends).unwrap();
+        until(&mut machine, &mut board, "asked", asks);
+        assert_eq!(tools.talking(), 1);
+        match way {
+            "stop" => {
+                machine.ask(&Ask::StopPair, None, &sends).unwrap();
+                until(&mut machine, &mut board, "stopped", |b| trouble(b).is_some());
+                assert_eq!(trouble(&board), Some("Pairing with Loft was stopped"));
+                assert_eq!(board.set_up.as_ref().unwrap().next(), Some(Need::PairCode), "another go");
+            }
+            "leave" => {
+                machine.ask(&Ask::LeaveSetUp, None, &sends).unwrap();
+                machine.poll(&mut board, &sends);
+                assert!(board.set_up.is_none());
+            }
+            _ => drop(machine),
+        }
+        assert_eq!(tools.talking(), 0, "{way}");
+    }
 }

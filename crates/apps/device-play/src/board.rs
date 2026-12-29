@@ -472,7 +472,8 @@ pub enum Need {
     Tools,
     /// The device is plugged in, or on the same network.
     Connect,
-    /// An Apple TV shows a code that is typed here.
+    /// An Apple TV is asked to pair. It shows a code then, which is typed
+    /// here.
     PairCode,
     /// Trust This Computer.
     Trust,
@@ -539,9 +540,10 @@ impl Need {
         }
     }
 
-    /// It is done by typing something here.
+    /// It is done by typing something here. An Apple TV's code is typed only
+    /// once it is asked for: [`Met::Asks`].
     pub fn typed(self) -> bool {
-        matches!(self, Self::PairCode | Self::Address)
+        self == Self::Address
     }
 }
 
@@ -555,6 +557,9 @@ pub enum Met {
     No,
     /// It is under way: `Installing the Android tools, 40%`.
     Doing(String),
+    /// It is under way and waits for what the device shows to be typed here
+    /// ([`Ask::Code`]): `Living Room shows a code`.
+    Asks(String),
     /// It can't be seen from here.
     Unseen,
     /// Seen to be done: `Xcode 27.1`.
@@ -568,12 +573,24 @@ pub enum Met {
 pub struct SetUp {
     pub kind: Kind,
     pub needs: Vec<(Need, Met)>,
+    /// The device it is about, when that is certain: the one that was picked,
+    /// or the only one there is.
+    pub about: Option<String>,
     /// The device that came of it, once it can be played on.
     pub device: Option<String>,
     pub trouble: Option<Trouble>,
 }
 
 impl SetUp {
+    pub fn met(&self, need: Need) -> Option<&Met> {
+        self.needs.iter().find(|(of, _)| *of == need).map(|(_, met)| met)
+    }
+
+    /// An Apple TV is being paired: it was asked for its code.
+    pub fn pairs(&self) -> bool {
+        matches!(self.met(Need::PairCode), Some(Met::Doing(_) | Met::Asks(_)))
+    }
+
     /// The first that is not done.
     pub fn next(&self) -> Option<Need> {
         self.needs.iter().find(|(_, met)| !matches!(met, Met::Yes(_))).map(|(need, _)| *need)
@@ -682,6 +699,35 @@ pub enum Play {
     Tag(u32),
 }
 
+/// A code to pair with. It is in no log and no error, so it is never written
+/// out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Code(String);
+
+impl Code {
+    /// What was typed, without the room between; or why it can't be one.
+    pub fn typed(typed: &str) -> Result<Self, String> {
+        let code: String = typed.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+        if code.is_empty() {
+            return Err("Type the code the Apple TV shows".to_owned());
+        }
+        if code.len() > 16 || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err("That is no code. Type it as the Apple TV shows it".to_owned());
+        }
+        Ok(Self(code))
+    }
+
+    pub fn secret(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Code(not shown)")
+    }
+}
+
 /// What is asked of the machinery. The answer is in the next [`Board`]; what
 /// can't be asked at all is refused at once, in words.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -713,8 +759,15 @@ pub enum Ask {
     /// Starts, or goes on with, the set-up of a kind.
     SetUp { kind: Kind },
     /// Does what this computer can do of a need: installs the tools, opens
-    /// the page that has it, sends the typed code or address.
+    /// the page that has it, sends the typed address.
     Need { kind: Kind, need: Need, typed: String },
+    /// Asks this Apple TV to pair, which has it show a code. It then waits
+    /// for [`Ask::Code`], and always ends by itself.
+    Pair { device: String },
+    /// The code that the Apple TV shows.
+    Code { code: Code },
+    /// Ends the pairing that is under way.
+    StopPair,
     /// The person says a need that can't be seen is done.
     Said { kind: Kind, need: Need },
     LeaveSetUp,

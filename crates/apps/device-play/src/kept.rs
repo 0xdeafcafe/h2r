@@ -154,6 +154,14 @@ impl Memory {
         let mut all = self.all();
         let before = serde_json::to_vec(&*all).unwrap_or_default();
         for device in &mut here {
+            // An Apple TV that was never paired is only being offered: it may
+            // be a neighbour's, and it is called something else once it is.
+            if device.kind == Kind::AppleTv
+                && device.reach == Reach::Untrusted
+                && !all.devices.contains_key(&device.id)
+            {
+                continue;
+            }
             let of = all.devices.entry(device.id.clone()).or_default();
             // One that a tool lists and can't reach was here when it was.
             let away = matches!(device.reach, Reach::Away(_));
@@ -284,6 +292,15 @@ mod tests {
         assert_eq!(memory.took("tv", Stage::Build), Some(80.0));
         assert_eq!(memory.took("tv", Stage::Install), None);
         memory.forget("tv").unwrap();
+        assert!(memory.with_away(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn an_apple_tv_that_is_only_offered_is_not_remembered() {
+        let temp = Temp::new("kept-offered");
+        let memory = Memory::open(&temp.0);
+        let offered = Device { reach: Reach::Untrusted, ..tv() };
+        assert_eq!(memory.with_away(vec![offered.clone()]), [offered]);
         assert!(memory.with_away(Vec::new()).is_empty());
     }
 

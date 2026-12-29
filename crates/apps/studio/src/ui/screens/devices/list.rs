@@ -38,11 +38,11 @@ fn model(device: &Device) -> &str {
     if device.model.is_empty() { device.kind.words() } else { &device.model }
 }
 
-fn connection(reach: Reach) -> String {
-    match reach {
+fn connection(device: &Device) -> String {
+    match device.reach {
         Reach::Usb => "USB".into(),
         Reach::Network => "Network".into(),
-        _ => told::reach(reach),
+        _ => told::here_is(device),
     }
 }
 
@@ -56,7 +56,7 @@ fn says(hub: &Hub, device: &Device) -> (String, Option<f32>) {
         _ if device.never.is_some() => ("Unavailable".into(), None),
         _ => {
             let joins = hub.board.joins(&device.id).and_then(|j| told::joins(j, device.reach));
-            (joins.map_or_else(|| connection(device.reach), str::to_owned), None)
+            (joins.map_or_else(|| connection(device), str::to_owned), None)
         }
     }
 }
@@ -257,7 +257,7 @@ impl Devices {
             return hub.shown();
         }
         let setup = hub.board.set_up.as_ref()?;
-        if let Some(id) = &setup.device {
+        if let Some(id) = setup.device.as_ref().or(setup.about.as_ref()) {
             return hub.board.device(id);
         }
         // Setup only confirms an ID at the last step. Never guess between
@@ -275,7 +275,7 @@ fn device_row(cx: &Cx<'_, '_>, hub: &Hub, device: &Device, shown: Option<&str>, 
         Some(live) => format!("{}. {} · {}", told::model(device), live.plays, told::clock(live.for_s)),
         None => match hub.board.joins(&device.id).and_then(told::joins_help) {
             Some(why) => format!("{}. {why}", told::model(device)),
-            None => format!("{}. {}. {}", told::model(device), told::reach(device.reach), told::holds(&device.holds)),
+            None => format!("{}. {}. {}", told::model(device), told::here_is(device), told::holds(&device.holds)),
         },
     };
     let tip = Tip::new(&device.name, "Shows the game and files on this device").note(&note);
@@ -443,7 +443,7 @@ fn facts_of(ui: &Ui, device: &Device, board: Option<&Board>) {
     if !device.os.is_empty() {
         edge_fact(ui, "System", &device.os);
     }
-    edge_fact(ui, "Connection", &connection(device.reach));
+    edge_fact(ui, "Connection", &connection(device));
     if let Some(setup) = board.and_then(|board| board.set_up.as_ref()) {
         let met = |need| setup.needs.iter().find(|(of, _)| *of == need).map(|(_, met)| met);
         for (need, label, value) in [(Need::Trust, "Trusted", "Yes"), (Need::DeveloperMode, "Developer Mode", "On")] {

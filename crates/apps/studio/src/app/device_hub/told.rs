@@ -65,6 +65,16 @@ pub fn reach(of: Reach) -> String {
     }
 }
 
+/// An Apple TV that is only offering itself to be paired.
+pub fn unpaired(device: &Device) -> bool {
+    (device.kind, device.reach) == (Kind::AppleTv, Reach::Untrusted) && device.never.is_none()
+}
+
+/// Whether this device is here, in a few words.
+pub fn here_is(device: &Device) -> String {
+    if unpaired(device) { "Not paired yet".to_owned() } else { reach(device.reach) }
+}
+
 /// What that means for playing on it.
 pub fn reach_does(of: Reach) -> String {
     match of {
@@ -199,7 +209,7 @@ pub fn need(of: Need, kind: Kind) -> &'static str {
         Need::Tools => "Get the Android tools",
         Need::Connect if kind == Kind::AppleTv => "Put it on this network",
         Need::Connect => "Connect it",
-        Need::PairCode => "Type the code it shows",
+        Need::PairCode => "Pair it",
         Need::Trust => "Trust this computer",
         Need::DeveloperMode => "Turn on Developer Mode",
         Need::Signing => "Pick who signs the game",
@@ -215,11 +225,11 @@ pub fn need_how(of: Need, kind: Kind) -> &'static str {
     match (of, kind) {
         (Need::Tools, k) if k.apple() => "Apple's Xcode builds and signs the game. It is free in the App Store, and large. Open it once when it is there.",
         (Need::Tools, _) => "The Android tools send the game to a headset. ick can install them; Google asks you to accept its terms.",
-        (Need::Connect, Kind::AppleTv) => "Turn the Apple TV on. It has to be on the same network as this computer.",
+        (Need::Connect, Kind::AppleTv) => "Turn the Apple TV on, on the same network as this Mac. If the two were never paired, open Settings > Remotes and Devices > Remote App and Devices on it and leave that page open: until it is paired it can be seen only from there. If it still doesn't come up, macOS may keep ick from the network. ick can't see whether it does, so look that ick is on under Local Network.",
         (Need::Connect, Kind::Quest) => "Plug the headset into this computer with its USB cable, and put it on.",
         (Need::Connect, _) => "Plug it into this computer with a cable, and unlock it. Later it can come over the network.",
-        (Need::PairCode, _) => "On the Apple TV, open Settings > Remotes and Devices > Remote App and Devices, and leave that page open. It then shows a six-digit code.",
         (Need::Trust, _) => "Unlock it. A question comes up on its screen: Trust This Computer? Tap Trust and type its passcode.",
+        (Need::PairCode, _) => "Leave Settings > Remotes and Devices > Remote App and Devices open on the Apple TV. It shows a code once ick asks it to pair, and the code is typed here.",
         (Need::DeveloperMode, Kind::Phone | Kind::Tablet) => "On the device, open Settings > Privacy & Security > Developer Mode and turn it on. It restarts.",
         (Need::DeveloperMode, Kind::AppleTv) => "On the Apple TV, open Settings > Privacy and Security > Developer Mode and turn it on. It restarts.",
         (Need::DeveloperMode, Kind::Quest) => "In the Meta Horizon app on your phone, pick the headset, then Headset settings > Developer Mode. Meta asks for a developer account, which is free.",
@@ -250,7 +260,8 @@ pub fn need_act(of: Need, kind: Kind) -> Option<(&'static str, &'static str)> {
     Some(match of {
         Need::Tools if kind.apple() => ("Open the App Store", "Shows Xcode in the App Store"),
         Need::Tools => ("Install them", "Downloads the Android tools and makes the key that signs the game"),
-        Need::PairCode => ("Pair", "Sends the code to the Apple TV"),
+        Need::PairCode => ("Pair…", "Asks the Apple TV to pair. It shows a code then, which is typed here"),
+        Need::Connect if kind == Kind::AppleTv => ("Local Network settings…", "Opens the page of macOS that says which apps may see what is on the network"),
         Need::Address => ("Connect", "Looks for the console at that address"),
         Need::Signing => ("Open Xcode", "Opens Xcode, where accounts are added under Settings"),
         Need::Link => ("Allow", "Makes a key that this computer alone has. Forget this device takes it back"),
@@ -265,7 +276,7 @@ pub fn met(of: &Met) -> String {
     match of {
         Met::Looking => "Looking".to_owned(),
         Met::No => "To do".to_owned(),
-        Met::Doing(words) | Met::Yes(words) | Met::Never(words) => words.clone(),
+        Met::Doing(words) | Met::Asks(words) | Met::Yes(words) | Met::Never(words) => words.clone(),
         Met::Unseen => "ick can't see this one. Say when it is done".to_owned(),
     }
 }
@@ -504,14 +515,15 @@ pub fn set_up_json(of: &SetUp) -> Value {
                 Met::Looking => "looking",
                 Met::No => "no",
                 Met::Doing(_) => "doing",
+                Met::Asks(_) => "asks",
                 Met::Unseen => "unseen",
                 Met::Yes(_) => "yes",
                 Met::Never(_) => "never",
             };
-            json!({ "need": need.key(), "state": key, "words": met(state), "title": self::need(*need, of.kind), "how": need_how(*need, of.kind), "typed": need.typed() })
+            json!({ "need": need.key(), "state": key, "words": met(state), "title": self::need(*need, of.kind), "how": need_how(*need, of.kind), "typed": need.typed() || matches!(state, Met::Asks(_)) })
         })
         .collect();
-    json!({ "kind": of.kind.key(), "needs": needs, "next": of.next().map(Need::key), "device": of.device, "trouble": of.trouble.as_ref().map(trouble) })
+    json!({ "kind": of.kind.key(), "needs": needs, "next": of.next().map(Need::key), "about": of.about, "device": of.device, "trouble": of.trouble.as_ref().map(trouble) })
 }
 
 #[cfg(test)]
@@ -552,6 +564,18 @@ mod tests {
         assert_eq!(super::joins(&away, Reach::Away(None)), None);
         assert_eq!(super::joins(&away, Reach::Network), Some("Can't be reached"));
         assert_eq!(joins_help(&Joins::Tries), None);
+    }
+
+    #[test]
+    fn a_television_nobody_paired_says_so_and_where_it_can_be_seen() {
+        let mut tv = stand_in::board().devices.into_iter().find(|d| d.kind == Kind::AppleTv).unwrap();
+        tv.reach = Reach::Untrusted;
+        assert_eq!(here_is(&tv), "Not paired yet");
+        tv.kind = Kind::Phone;
+        assert_eq!(here_is(&tv), "Not set up");
+        let how = need_how(Need::Connect, Kind::AppleTv);
+        assert!(how.contains("Remote App and Devices") && how.contains("leave that page open") && how.contains("Local Network"));
+        assert!(!Need::PairCode.typed(), "the television is asked first");
     }
 
     #[test]

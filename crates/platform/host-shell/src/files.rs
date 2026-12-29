@@ -11,6 +11,15 @@ pub fn open_link(url: &str) -> Result<(), String> {
     crate::sys::open(url)
 }
 
+/// Opens a page of macOS's own System Settings, by its address.
+pub fn open_settings(page: &str) -> Result<(), String> {
+    if !cfg!(target_os = "macos") || !page.starts_with("x-apple.systempreferences:") {
+        return Err(format!("{page} is not a page of this computer's settings"));
+    }
+    crate::outside_to(|| format!("open {page}"))?;
+    crate::sys::open(page)
+}
+
 /// Opens `path` in the app its kind belongs to, and waits for the answer: a
 /// file that is gone, or that no app opens, says so.
 pub fn open(path: &Path) -> Result<(), String> {

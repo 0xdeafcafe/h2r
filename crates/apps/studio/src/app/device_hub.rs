@@ -12,10 +12,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::app::kept::Kept;
+use crate::app::shell::{LinkPage, Page};
 pub(crate) mod stand_in;
 pub(crate) mod told;
 
-use crate::devices::{Ask, Board, Device, Kind, Live, Play, Reach, Run, Sends};
+use crate::devices::{Ask, Board, Device, Kind, Live, Play, Reach, Run, Sends, SetUp};
 
 /// What finds the devices, sends the game and follows it. It is taken out of
 /// the app while it works, so it can read and change the rest of it.
@@ -83,11 +84,13 @@ pub struct Hub {
     /// device was sent something else.
     pub(crate) mission: Option<(String, Box<LevelInfo>)>,
     pub(crate) walk: Option<Walk>,
+    /// An Apple TV is being paired with the Devices page in front.
+    pub(crate) pairs: bool,
 }
 
 impl Default for Hub {
     fn default() -> Self {
-        Self { tour: None, board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, performance: None, inspect: None, looked: None, mission: None, walk: None }
+        Self { tour: None, board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, performance: None, inspect: None, looked: None, mission: None, walk: None, pairs: false }
     }
 }
 
@@ -193,6 +196,7 @@ impl Hub {
             return Some(format!("The game is on its way to {}", device.name));
         }
         match device.reach {
+            Reach::Untrusted if told::unpaired(device) => Some(format!("{} is not paired yet. Pair it on the Devices page first", device.name)),
             Reach::Untrusted => Some(format!("{} has not agreed to {} yet. Set it up first", device.name, host_shell::words::this_computer())),
             Reach::Away(_) => Some(format!("{} is not here. Turn it on, and connect it to this network or with a cable", device.name)),
             _ => None,
@@ -234,6 +238,15 @@ impl App {
         let Some(mut machine) = self.devices.machine.take() else { return };
         let mut board = std::mem::take(&mut self.devices.board);
         machine.poll(self, &mut board);
+        // The code is typed on the Devices page. Whoever leaves that types
+        // none, so the Apple TV is told; one asked for by an agent goes on.
+        let pairs = board.set_up.as_ref().is_some_and(SetUp::pairs);
+        let there = self.front_page() == Page::Link(LinkPage::Devices);
+        if pairs && self.devices.pairs && !there {
+            // It is over already when it can't be ended.
+            let _ = machine.ask(self, &Ask::StopPair);
+        }
+        self.devices.pairs = pairs && there;
         // A run that failed may be tried again.
         self.devices.mission.take_if(|(on, _)| board.run(on).is_none() && board.live(on).is_none());
         self.devices.board = board;

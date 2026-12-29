@@ -17,7 +17,7 @@ var goesOut = map[string]bool{
 	"look.generate": true, "make.picture.start": true, "make.code.ask": true, "hud.design.picture": true,
 	"director.start": true, "codex.sign_in": true, "codex.sign_out": true, "live.sign_in": true, "live.sign_out": true,
 	"package.share": true, "map.share": true, "tag.own.share": true, "forge.upload": true, "playlist.live.publish": true,
-	"device.play": true, "device.files": true, "device.link": true, "device.signing": true,
+	"device.play": true, "device.files": true, "device.link": true, "device.pair": true, "device.signing": true,
 }
 
 // held says why a call is not made, or nothing when it may be.
