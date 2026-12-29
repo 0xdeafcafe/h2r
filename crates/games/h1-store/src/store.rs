@@ -1046,16 +1046,44 @@ impl Store {
     /// Lists `level` in `errors.txt` as not entered because its closure
     /// reaches `keys`, each an errored key (a level whose conversion
     /// failed names its scenario). An entry the level had from an earlier
-    /// import is removed.
+    /// import is removed ([`Store::withdraw_level`]).
     pub fn refuse_level(&mut self, level: &str, keys: &[TagKey]) -> Result<()> {
-        if self.levels.remove(level).is_some() {
-            let file = self.dir().join("levels").join(format!("{level}.toml"));
-            match hostfs::remove_file(file) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
+        self.withdraw_level(level)?;
+        self.refuse_conversion(level, keys)
+    }
+
+    /// Removes the entry of `level`, if it has one. Its tags stay.
+    pub fn withdraw_level(&mut self, level: &str) -> Result<()> {
+        if self.levels.remove(level).is_none() {
+            return Ok(());
         }
+        self.reached.remove(level);
+        let file = self.dir().join("levels").join(format!("{level}.toml"));
+        match hostfs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Puts back an entry this store held before, as it was: the level's
+    /// new conversion failed after its own entry was in. Not checked as
+    /// [`Store::add_level`] checks a new one, since an error recorded under a
+    /// key is of the new conversion's copy, not of the one `entry` names.
+    pub fn put_back_level(&mut self, entry: LevelEntry) -> Result<()> {
+        if self.levels.get(&entry.stem) == Some(&entry) {
+            return Ok(());
+        }
+        let file = self.dir().join("levels").join(format!("{}.toml", entry.stem));
+        write_atomic(&file, entry.to_toml().as_bytes())?;
+        self.reached.remove(&entry.stem);
+        self.levels.insert(entry.stem.clone(), entry);
+        Ok(())
+    }
+
+    /// Lists `level` in `errors.txt` as refused for `keys`, as
+    /// [`Store::refuse_level`] does, and leaves the entry an earlier import
+    /// gave it: the level still plays as it did.
+    pub fn refuse_conversion(&mut self, level: &str, keys: &[TagKey]) -> Result<()> {
         self.errors
             .retain(|e| !matches!(e, ErrLine::Refused { level: l, .. } if l == level));
         for k in keys {

@@ -552,7 +552,7 @@ A write that fails (a full disk, a blocked directory) names the tag, the file an
 | a composed slot's texture pack | `scenario refused: <stem>: <ltmp key>: texture pack of slot <n>: <file>: <OS error>` |
 | the refusal's own commit, after any of the above | the cause first, then `; refusing the level failed too: store I/O: <file>: ...` and `; recording its errors failed too: ...` |
 
-The campaign receipt stays strict: a level with any of these is refused and not stamped, so the next run converts it again. `each_map` prints an error's causes once each (`h3_store_import::error_text`). Tested by `campaign_receipt_tells_a_failed_write_from_a_wrong_checksum`, `a_failed_tag_write_and_a_failed_refusal_both_reach_the_map_report` (an injected failing tag write and a store whose commits fail) and `a_texture_pack_that_does_not_write_names_its_path_and_leaves_no_temporary`.
+The campaign receipt stays strict: a level with any of these is refused and not stamped, so the next run converts it again, and an earlier import of it stays ([below](#a-level-that-fails)). `each_map` prints an error's causes once each (`h3_store_import::error_text`). Tested by `campaign_receipt_tells_a_failed_write_from_a_wrong_checksum`, `a_failed_tag_write_and_a_failed_refusal_both_reach_the_map_report` (an injected failing tag write and a store whose commits fail) and `a_texture_pack_that_does_not_write_names_its_path_and_leaves_no_temporary`.
 
 ### Losses
 
@@ -614,22 +614,35 @@ start (import_cmd::at_start)          game process                     child, on
 | Part | Behaviour | Code |
 |---|---|---|
 | leave for later | a unit to convert with its `halo3/levels/<stem>.toml` in place is deferred: not converted, its stamp line left stale (`workspace::Converter::defers`, `Converted::deferred`) | `Defer::Stale` in `h3_import_package.rs` |
-| queue | the deferred stems, multiplayer maps first (`import_cmd::at_start`), each `waiting`, `converting`, `done` or `failed` with why | `game_core::level_imports` |
+| queue | the deferred stems, multiplayer maps first (`import_cmd::at_start`), each `waiting`, `converting`, `done`, or `kept` or `failed` with why | `game_core::level_imports` |
 | worker | one thread converts them one at a time, each in a child `h2 package prepare --disc <disc> --data <data> --level <stem>` under `taskpolicy -b` (macOS) or `nice -n 19` (other Unix systems); the child's lines are the level's progress and `import:` lines on stderr | `crates/apps/cli/src/import_later.rs` |
 | the child | the start's disc folder snapshot, so its input and stamp keys match the start's; converts the levels named and defers every other stale map (`Defer::AllBut`); rebuilds the store's levels index; holds `<data>/packages/stamps/halo3-later.lock` while it writes, so the workers of two games never write the store at once | `import_cmd::levels_later` |
 | loading a level not done | the VFS level builds wait for it before they build its image (`store_status::after_imports`); the level goes first in the queue, and the child converting it leaves the background (`taskpolicy -B -p`, macOS; elsewhere it keeps its nice value). A line every 10 seconds says how long and the conversion's last line; the corner notice names the level | `level_imports::Imports::wait_for`, `play_cmd::imports_banner` |
-| a failed level | refused with why, never served as it stood before the bump; the disc error screen shows, the next start tries it again | `wait_for` |
+| a failed level with its earlier import still in the store | `kept`: loads as it was imported before; the next start tries it again | `import_later::still_imported`, `Imports::kept` |
+| a failed level with none, or one the worker never reached | refused with why; the disc error screen shows, the next start tries it again | `wait_for` |
 | a worker that stops | every level it did not reach fails with the reason, so no load waits on nothing | `Imports::abandon` |
 | quitting | a child under way finishes its level on its own; the next start converts the rest | |
 | agent | `store.imports` lists the queue ([agent API](../../extensions/agent/agent-api-checks.md#the-tag-store)) | `store_status::imports_report` |
 
-A level converting is safe beside the running game. The store writes each file whole (`write_atomic`, the tag repository's renames), and raw resources live under `raw/` by hash, so the image of a level already open keeps reading its own bytes. The multiplayer maps converted before boot under the same converter, so a campaign level's shared tags are reused or stored as variants, never rewritten under a level being played. The level being converted is the one level whose entry and tags move, and it is not served until its stamp is written.
+A level converting is safe beside the running game. The store writes each file whole (`write_atomic`, the tag repository's renames), and raw resources live under `raw/` by hash, so the image of a level already open keeps reading its own bytes. The multiplayer maps converted before boot under the same converter, so a campaign level's shared tags are reused or stored as variants, never rewritten under a level being played. The level being converted is the one level whose entry and tags move, and it is not served until its conversion ends.
 
 While a load waits, the guest's file call for the level's map blocks in the VFS until the child is done: up to the rest of the level being converted, then its own 4 to 5 minutes.
 
 The campaign menu has no place for per-level state: its level list is the globals tag's lists (`game_core::campaigns::extend`) with each level's name and picture. A "converting" mark would go on the level's name there, read from `level_imports`; it is not drawn.
 
 Halo 1 is one unit for every source (`h1_import_package.rs`, `UNIT`), so its import has no level to leave for later and runs whole before boot. Its store records each source as it finishes under a version written as the run starts, so a start stopped part way keeps the levels it finished and the next one converts only the rest ([asset-store.md](../h1/asset-store.md), "Import CLI").
+
+### A level that fails
+
+A level whose conversion fails keeps the import it had, whatever failed: a structure, the scenario, a pack that did not write, a panic. The import says `<stem>: the new import failed; the level still plays as it was imported before`, and the failure is listed in `errors.txt` with its cause. A level with no earlier import is not entered.
+
+| Part of the earlier import | How it stays | Code |
+|---|---|---|
+| its tags | a conversion never writes over a tag file: a changed tag is stored as a variant beside it | `h1_store::Store::put` |
+| its entry (`levels/<stem>.toml`) | replaced only by a level that converted; put back when the new level's packs fail after its entry is in | `Store::refuse_conversion`, `Store::put_back_level` |
+| its texture packs, water packs and import lightmap bundles | linked into `<data>/h3/earlier/<stem>/` before the level converts and put back when it fails; the links go when it succeeds | `h3_store_earlier::Earlier` |
+
+A run that is stopped leaves the links. The next conversion of the level puts them back first when the level's entry is still the one they were held with, and drops them when it is a newer one. A level whose files cannot be held is not converted.
 
 ### Stale BSP folders
 

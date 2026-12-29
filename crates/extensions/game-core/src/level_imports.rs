@@ -9,9 +9,10 @@
 //! | [`State::Waiting`] | stale, queued; not loadable |
 //! | [`State::Converting`] | its child is converting it; not loadable |
 //! | [`State::Done`] | converted and stamped; loads as any other level |
+//! | [`State::Kept`] | its conversion failed, with why, and the store still has its earlier import: loads as it did before |
 //! | [`State::Failed`] | its conversion failed or never ran; not loadable, with why |
 //!
-//! A level that is not done is never served: opening its map waits for
+//! A level that is not done or kept is never served: opening its map waits for
 //! it ([`Imports::wait_for`], called by `boot::store_status`'s level
 //! builds), putting it first in the queue, and a failed one is refused
 //! with its reason. `store.imports` on the agent reads [`Imports::levels`].
@@ -29,6 +30,7 @@ pub enum State {
     Waiting,
     Converting,
     Done,
+    Kept(String),
     Failed(String),
 }
 
@@ -36,6 +38,11 @@ impl State {
     /// Whether the level still has to be converted or is being converted.
     pub fn pending(&self) -> bool {
         matches!(self, State::Waiting | State::Converting)
+    }
+
+    /// Whether the level loads as it stands in the store.
+    pub fn loads(&self) -> bool {
+        matches!(self, State::Done | State::Kept(_))
     }
 }
 
@@ -162,12 +169,22 @@ impl Imports {
 
     /// The conversion of `level` ended: done, or failed with why.
     pub fn finished(&self, game: &str, level: &str, result: Result<(), String>) {
+        self.ended(game, level, match result {
+            Ok(()) => State::Done,
+            Err(why) => State::Failed(why),
+        });
+    }
+
+    /// The conversion of `level` failed (`why`) and left the level's
+    /// earlier import in the store: it loads as it did before.
+    pub fn kept(&self, game: &str, level: &str, why: String) {
+        self.ended(game, level, State::Kept(why));
+    }
+
+    fn ended(&self, game: &str, level: &str, state: State) {
         let mut q = self.lock();
         if let Some(l) = q.levels.iter_mut().find(|l| l.game == game && l.level == level) {
-            l.state = match result {
-                Ok(()) => State::Done,
-                Err(why) => State::Failed(why),
-            };
+            l.state = state;
         }
         drop(q);
         self.changed.notify_all();
@@ -191,16 +208,17 @@ impl Imports {
     }
 
     /// The queued level of game `game` the map `name` opens, while it is
-    /// not done: `None` for any other map and for a level converted.
+    /// not loadable: `None` for any other map and for a level converted or
+    /// kept.
     pub fn not_done(&self, game: &str, name: &str) -> Option<Level> {
         let stem = stem_of(game, name);
         self.lock().levels.iter()
-            .find(|l| l.game == game && l.level.eq_ignore_ascii_case(stem) && l.state != State::Done)
+            .find(|l| l.game == game && l.level.eq_ignore_ascii_case(stem) && !l.state.loads())
             .cloned()
     }
 
     /// Wait until the level `name` of `game` is converted, putting it first
-    /// in the queue: `Ok` at once for a map that is not queued or is done,
+    /// in the queue: `Ok` at once for a map that is not queued, done or kept,
     /// `Err` with why when its conversion failed. `tick` is called every
     /// [`TICK`] with the time waited and the level as it stands, for the
     /// line the player sees.
@@ -223,7 +241,7 @@ impl Imports {
         loop {
             let Some(at) = find(&q) else { return Ok(()) };
             match &q.levels[at].state {
-                State::Done => return Ok(()),
+                State::Done | State::Kept(_) => return Ok(()),
                 State::Failed(why) => return Err(format!("{game} level {stem} did not convert: {why}")),
                 State::Waiting | State::Converting => {}
             }
@@ -341,6 +359,21 @@ mod tests {
         let e = q.wait_for("halo3", "020_base", &mut |_, _| {}).unwrap_err();
         assert!(e.contains("020_base") && e.contains("the worker stopped"), "{e}");
         assert_eq!(q.levels()[0].state, State::Done, "a done level stays done");
+    }
+
+    #[test]
+    fn a_level_whose_conversion_failed_loads_when_its_earlier_import_is_kept() {
+        let q = Imports::new();
+        q.start("halo3", &names(&["010_jungle"]));
+        q.next().unwrap();
+        q.kept("halo3", "010_jungle", "cluster 7".into());
+        assert!(q.not_done("halo3", "halo3_010_jungle").is_none(), "it loads");
+        assert_eq!(q.wait_for("halo3", "halo3_010_jungle", &mut |_, _| {}), Ok(()));
+        assert_eq!(notice_text(&q.levels()), None);
+        // The worker's end does not turn it into a failure.
+        q.abandon("the later conversion stopped");
+        let v = serde_json::to_value(&q.levels()[0]).unwrap();
+        assert_eq!((v["state"].as_str(), v["why"].as_str()), (Some("kept"), Some("cluster 7")));
     }
 
     #[test]

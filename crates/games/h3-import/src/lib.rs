@@ -30,6 +30,7 @@ pub mod fixtures;
 
 pub mod h3_store_bsp_dirs;
 pub mod h3_store_console;
+mod h3_store_earlier;
 pub mod h3_store_glyphs;
 pub mod h3_store_hud;
 pub mod h3_store_import;
