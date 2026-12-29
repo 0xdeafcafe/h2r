@@ -8,6 +8,7 @@ use std::time::Duration;
 use ::timeline::host_clock::Instant;
 
 use super::*;
+use crate::app::CinematicAction;
 use crate::app::cinematics::troupe::Acted;
 
 const BIPED: &str = r"bipd:invented\stickman";
@@ -105,6 +106,23 @@ fn the_animations_of_a_scene_are_read_off_the_windows_thread() {
     app.cinematics.troupe.forget_animations();
     let people = app.inline(|app| app.cinematic_people(5));
     assert!(!people.reading && people.cast[0].piece.is_some());
+}
+
+/// The picture has what the script calls of a cinematic do, as the level's
+/// own cutscenes have.
+#[test]
+fn whom_a_call_takes_away_is_gone_from_the_picture() {
+    let t = Temp::new("cine-called");
+    let (mut app, mut api) = arrival(&t);
+    let gone = json!({"kind": "event", "call": "(object_destroy stick)"});
+    change(&mut api, &mut app, json!({"do": "add_clip", "at": 30, "len": 1, "what": gone}));
+    assert!(him(&mut app, 29).piece.is_some());
+    let after = app.cinematic_people(30);
+    assert!(after.cast.is_empty(), "he is still there");
+    assert_eq!(after.notes, Vec::<String>::new());
+    // One step of Undo brings him back.
+    app.dispatch(Action::Cinematic(CinematicAction::Undo { redo: false }));
+    assert!(him(&mut app, 40).piece.is_some());
 }
 
 /// A key of a Face clip moves the mouth of whoever it is of, over what the

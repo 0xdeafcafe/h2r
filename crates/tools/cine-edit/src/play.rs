@@ -384,6 +384,11 @@ impl Player {
         &self.cast
     }
 
+    /// Whether a clip that plays is `actor`'s. A build makes them at the start.
+    pub fn acts(&self, actor: &str) -> bool {
+        self.flat.iter().any(|f| f.actor.as_deref() == Some(actor))
+    }
+
     /// The script calls that playing from `from` to `to` passes, in order:
     /// those after `from`, up to and including `to`. Start before nought to
     /// have the ones at tick 0.

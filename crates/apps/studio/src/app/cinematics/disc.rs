@@ -6,6 +6,10 @@
 //!
 //! It is made when it is first asked for, and again while a camera's clip
 //! is still read from the disc.
+//!
+//! A package cinematic that calls scripts has the picture of those calls in
+//! the same way ([`App::cinematic_calls`]): a level's own that was copied
+//! leaves its helpers and its scenery to them.
 
 use ::workspace::cinematic::play::View;
 use ::workspace::cinematic::{Cinematic, Player};
@@ -20,9 +24,23 @@ use crate::app::App;
 #[derive(Default)]
 pub(crate) struct Shown {
     of: Option<(String, Result<Disc, String>)>,
+    /// The package cinematic shown, and what its calls do.
+    called: Option<Called>,
 }
 
-/// What the picture has of a cutscene of the disc.
+/// A package cinematic and what its calls do.
+struct Called {
+    /// The document it was made of.
+    of: Cinematic,
+    /// Its calls and who the build makes ([`line::calls_of`]).
+    asked: Option<(Cinematic, Vec<String>)>,
+    /// What those do as clips, and the picture: its document is `of` with
+    /// them.
+    done: Option<Result<(Cinematic, Disc), String>>,
+}
+
+/// What the picture has of a cutscene of the disc, or of a package
+/// cinematic that calls scripts.
 pub(crate) struct Disc {
     pub doc: Cinematic,
     /// With its helpers' calls.
@@ -53,9 +71,20 @@ impl Shown {
         self.of.as_ref()?.1.as_ref().ok()
     }
 
-    /// Why the picture has nothing of it.
+    /// The shown package cinematic with what its calls do. None for one
+    /// that makes none.
+    pub fn called(&self) -> Option<&Disc> {
+        let done = self.called.as_ref()?.done.as_ref()?;
+        done.as_ref().ok().map(|(_, disc)| disc)
+    }
+
+    /// Why the picture has nothing of it, or of its calls.
     pub fn why(&self) -> Option<&str> {
-        self.of.as_ref()?.1.as_ref().err().map(String::as_str)
+        if let Some((_, disc)) = &self.of {
+            return disc.as_ref().err().map(String::as_str);
+        }
+        let done = self.called.as_ref()?.done.as_ref()?;
+        done.as_ref().err().map(String::as_str)
     }
 
     /// The camera of cutscene `name` at `tick`.
@@ -92,11 +121,16 @@ impl Disc {
 }
 
 impl App {
-    /// Makes the shown cutscene of the disc ready for the picture, if it is
-    /// not.
+    /// Makes the shown cutscene of the disc, or what the calls of the shown
+    /// package cinematic do, ready for the picture, if it is not.
     pub fn cinematic_tell(&mut self) {
-        let shown = self.cinematics.selected.clone().filter(|_| self.cinematics.shown_authored().is_none());
-        let Some(name) = shown else {
+        if let Some(i) = self.cinematics.shown_authored() {
+            self.cinematics.disc.forget();
+            self.cinematic_calls(i);
+            return;
+        }
+        self.cinematics.disc.called = None;
+        let Some(name) = self.cinematics.selected.clone() else {
             self.cinematics.disc.forget();
             return;
         };
@@ -117,17 +151,74 @@ impl App {
         self.cinematics.disc.of = Some((name, disc));
     }
 
+    /// Makes what the calls of document `i` do ready for the picture: read
+    /// again only when a call changed, for a drag asks in each frame.
+    fn cinematic_calls(&mut self, i: usize) {
+        let had = self.cinematics.disc.called.take();
+        let doc = &self.cinematics.authored.docs[i];
+        if had.as_ref().is_some_and(|h| h.of == *doc) {
+            self.cinematics.disc.called = had;
+            return;
+        }
+        let doc = doc.clone();
+        let asked = line::calls_of(&doc);
+        let done = match had.filter(|h| h.asked == asked) {
+            Some(had) => had.done,
+            None => asked.as_ref().map(|(calls, made)| self.cinematic_called(calls, made)),
+        };
+        let done = done.map(|done| {
+            done.map(|(theirs, mut disc)| {
+                disc.doc = line::doing(&doc, &theirs);
+                (theirs, disc)
+            })
+        });
+        self.cinematics.disc.called = Some(Called { of: doc, asked, done });
+    }
+
+    /// What the calls of a package cinematic do, their helpers' part
+    /// included, read from the script a build makes of `calls`. The build
+    /// makes the objects `made` before the first of them.
+    fn cinematic_called(&self, calls: &Cinematic, made: &[String]) -> Result<(Cinematic, Disc), String> {
+        let read = self.cinematic_piece_of(&calls.script, &calls.compiled().source);
+        let mut piece = read.map_err(|e| format!("What its script calls do is not shown: {}", e.message()))?;
+        piece.ticks = calls.ticks();
+        let (before, theirs) = self.cinematic_whole(&piece);
+        let makes = made.iter().map(|object| Call {
+            tick: 0,
+            track: "actor",
+            call: "object_create".into(),
+            args: vec![object.clone()],
+            ticks: None,
+            span: (0, 0),
+            after_open: false,
+            top: false,
+        });
+        let piece = self.cinematic_placed(piece.doing(makes.chain(theirs).collect()));
+        let level = self.cinematics.level().cloned().unwrap_or_default();
+        let mut doc = Cinematic { timeline: None, ..calls.clone() };
+        // The shots, with their lenses, are the document's own.
+        let cameras = Cameras::new();
+        let found = Found { level: &level, lenses: &[], cameras: &cameras, picture: true };
+        line::copied(&mut doc, &piece, "", &found).map_err(|e| e.message().to_owned())?;
+        let disc = Disc { doc: doc.clone(), piece, before, reading: false, notes: Vec::new() };
+        Ok((doc, disc))
+    }
+
+    /// `piece` with where the level has each of its actors.
+    fn cinematic_placed(&self, mut piece: SetPiece) -> SetPiece {
+        for a in piece.actors.iter_mut().filter(|a| a.named) {
+            a.placed = self.object_named(&a.name);
+        }
+        piece
+    }
+
     fn cinematic_disc(&mut self, name: &str, parts: Option<(SetPiece, Vec<Call>)>) -> Result<Disc, String> {
         let (piece, before) = match parts {
             Some(parts) => parts,
             None => {
                 let piece = self.cinematic_piece(name).map_err(|e| e.message().to_owned())?;
                 let (before, calls) = self.cinematic_whole(&piece);
-                let mut piece = piece.doing(calls);
-                for a in piece.actors.iter_mut().filter(|a| a.named) {
-                    a.placed = self.object_named(&a.name);
-                }
-                (piece, before)
+                (self.cinematic_placed(piece.doing(calls)), before)
             }
         };
         let Sampled { keys, reading, mut notes } = self.cinematic_cameras(&piece);

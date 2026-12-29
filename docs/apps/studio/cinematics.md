@@ -135,7 +135,23 @@ title (`opens_on`).
 same cameras, lenses, titles, bars and people. A fade with both of its
 halves becomes a clip. What a document has no clip for stays a call: the
 helper scripts, scenery animations with what makes and places that scenery,
-and a lens beside a shot that has no camera here. It asks to try again while a camera is still read from the disc.
+and a lens beside a shot that has no camera here. The calls are on a track over
+the actors': of what starts at one tick the build runs the upper rows first, so
+a helper that makes the actors runs before their animations. It asks to try
+again while a camera is still read from the disc.
+
+The picture has what those calls do as well. `App::cinematic_calls` reads the
+script a build makes of the calls alone (`line::calls_of`), with its helpers,
+and `line::doing` lays the result over the document: scenery that is animated,
+who is there, fades, titles, the mouths of lines and the light. This holds for
+every package cinematic with a script call. The page's rows and the files stay
+the document's.
+
+| The copy differs from the level's own | Why |
+|---|---|
+| An actor with a clip is there from tick 0 | the build makes it at the start |
+| What scenes before it left on, but for the lens and the bars, is not there | nothing in the copy makes it |
+| An actor whose animation has ended goes idle | its clip ends with the animation |
 
 ### Play and stop
 
@@ -652,7 +668,7 @@ actor of the selected track or clip.
 |---|---|
 | The model | the actor's tag, or the object he is in the level, read in the background |
 | The pose | the Body track's animations, blended by their fades. With none, or one that only comes in, the `idle` of his own animations is under it. While an animation is read he stands as he was drawn last ([loading.md](loading.md#what-a-click-may-cost)) |
-| The light | Studio's own, or what the disc's script has on at the tick (`ghost::lit`): the primary light with its direction, white and as bright as its colour is, and from all round the ambient light with a quarter of the secondary |
+| The light | Studio's own, or what the disc's script, or a call of the cinematic, has on at the tick (`ghost::lit`): the primary light with its direction, white and as bright as its colour is, and from all round the ambient light with a quarter of the secondary |
 | The mouth | `Player::mouths`: the Face clip, or else the mouth the line's sound has, as [the build](#a-mouth-on-the-timeline) has it. A Face clip lays its five shapes. A sound lays `talk` alone, as the game does |
 
 A line's sound moves the mouth as it is drawn in
@@ -666,7 +682,6 @@ A line's sound moves the mouth as it is drawn in
 | Each animation starts at the actor's own place, or at the object it is played from | it doesn't go on from where the last one's first bone got to, as [the build](#an-actor-on-its-way) does, nor does the movement in the animation carry him |
 | Recordings, weapons and expressions don't show | the game has them |
 | In a level's own, what is tied to somebody (`objects_attach`), an object's size and camera shakes don't show, and everybody has the light | the document has nothing for them |
-| The scenery of a level's own has no pose in the copy **Make it mine** makes | its animation stays a call. The copy shows it standing at its placement from the first tick |
 | While Studio's own game shows the cutscene | the game draws its own people |
 
 ### Playing here

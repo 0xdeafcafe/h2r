@@ -1703,7 +1703,12 @@ impl super::App {
     /// its animations' and recordings' lengths and its actors' placements
     /// from the map.
     pub fn cinematic_piece(&self, name: &str) -> Result<set_piece::SetPiece, Refusal> {
-        let source = self.cinematic_source(name)?;
+        self.cinematic_piece_of(name, &self.cinematic_source(name)?)
+    }
+
+    /// The script `name` of `source` as a set piece, as
+    /// [`Self::cinematic_piece`] has it.
+    fn cinematic_piece_of(&self, name: &str, source: &str) -> Result<set_piece::SetPiece, Refusal> {
         let row = match &self.cinematics.rows {
             Some(Ok(rows)) => rows.iter().find(|r| r.name.eq_ignore_ascii_case(name)),
             _ => None,
@@ -1714,7 +1719,7 @@ impl super::App {
         let mut piece = self
             .cinematics
             .facts
-            .with(&is_script, |l| set_piece::read_in(&source, name, l))
+            .with(&is_script, |l| set_piece::read_in(source, name, l))
             .map_err(Refusal::Refused)?;
         if let Ok(rows) = self.recordings_loaded() {
             piece.time_recordings(&|n: &str| {

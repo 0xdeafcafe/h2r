@@ -97,9 +97,9 @@ pub(super) struct Eye {
     pub lens: f32,
 }
 
-/// The document the picture shows: the package's, or the one made of the
-/// disc's own cutscene, which nobody changes.
-fn shown(app: &App) -> Option<&Document> {
+/// The document whose shots the picture shows: the package's, or the one
+/// made of the disc's own cutscene, which nobody changes.
+fn filmed(app: &App) -> Option<&Document> {
     let tool = &app.cinematics;
     match tool.shown_authored() {
         Some(i) => tool.authored.docs.get(i),
@@ -107,9 +107,15 @@ fn shown(app: &App) -> Option<&Document> {
     }
 }
 
+/// The document the picture shows: [`filmed`], the package's with what its
+/// calls do.
+fn shown(app: &App) -> Option<&Document> {
+    app.cinematics.disc.called().map(|d| &d.doc).or_else(|| filmed(app))
+}
+
 /// The camera of the shown cinematic at `tick`.
 pub(super) fn eye(app: &App, tick: u32) -> Option<Eye> {
-    if let Some(eye) = shown(app).and_then(|doc| eye_in(doc, tick)) {
+    if let Some(eye) = filmed(app).and_then(|doc| eye_in(doc, tick)) {
         return Some(eye);
     }
     if app.cinematics.shown_authored().is_some() {
@@ -217,7 +223,7 @@ fn chip(app: &App) -> Option<(String, String)> {
     } else {
         script::time_in(tick, tool.view.time)
     };
-    let (name, n, of) = match shown(app).map(Document::to_timeline) {
+    let (name, n, of) = match filmed(app).map(Document::to_timeline) {
         Some(line) => {
             let shot = line::shot_at(&line, tick)?;
             let shots = line::clips(&line, Kind::Camera);
