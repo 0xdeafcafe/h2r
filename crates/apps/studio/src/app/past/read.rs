@@ -178,6 +178,15 @@ pub(super) fn who(by: &str) -> (Who, String) {
     }
 }
 
+/// Whether `change` writes a field that `with` wrote already. One save writes
+/// a field once, so this is another save, however soon after it came: the
+/// value between the two can be gone back to.
+fn writes_again(with: &[&Change], change: &Change) -> bool {
+    let is_field = |row: &&journal::Row| matches!(row, journal::Row::Field(_));
+    let mut was = with.iter().flat_map(|c| &c.rows).filter(is_field);
+    was.any(|was| change.rows.iter().filter(is_field).any(|row| row.overlaps(was)))
+}
+
 /// The changes of a journal as entries: those of one save together. Each
 /// with the ids it is of, the oldest first. The oldest changes may be
 /// missing, where they are not read yet.
@@ -194,7 +203,7 @@ pub(super) fn entries<'a>(package: &str, name: &str, changes: impl Iterator<Item
             let first = with[0];
             let same = first.by == change.by && of(first) == of(change);
             let moved = first.moved_to == change.moved_to && first.moved_from == change.moved_from;
-            at.abs_diff(entry.at) <= TOGETHER && same && moved && (given(change).is_none() || given(change) == given(first))
+            at.abs_diff(entry.at) <= TOGETHER && same && moved && (given(change).is_none() || given(change) == given(first)) && !writes_again(with, change)
         });
         match out.last_mut().filter(|_| joins) {
             Some((_, with)) => with.push(change),
@@ -825,6 +834,14 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!((entries[0].0.words.as_str(), entries[0].1.len()), ("Battle rifle hits harder and is heavier", 2));
         assert_eq!((entries[0].0.key.as_str(), entries[0].0.edits), ("change:br/c-0001", 2));
+    }
+
+    #[test]
+    fn a_value_saved_again_at_once_is_an_entry_of_its_own() {
+        let list = [change(1, "10:00:00", "damage"), change(2, "10:00:01", "damage"), change(3, "10:00:02", "mass")];
+        let entries = entries("br", "BR", list.iter());
+        let keys: Vec<_> = entries.iter().map(|(e, with)| (e.key.as_str(), with.len())).collect();
+        assert_eq!(keys, [("change:br/c-0001", 1), ("change:br/c-0002", 2)]);
     }
 
     #[test]
