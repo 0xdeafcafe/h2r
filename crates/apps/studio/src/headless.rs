@@ -804,6 +804,9 @@ mod never_blocks;
 #[cfg(all(test, unix))]
 mod frame_shots;
 
+#[cfg(all(test, unix, feature = "native"))]
+mod assistant_layout;
+
 #[cfg(all(test, unix))]
 mod frame_sidebar_shots;
 
@@ -1803,6 +1806,7 @@ mod tests {
             "##pane-chat",
             "##assistant-list",
             "##assistant-said",
+            "##assistant-first",
             "##assistant-composer",
             "##assistant-connect",
             "##pane-console",

@@ -1020,6 +1020,44 @@ mod tests {
         assert!(app.spark.talk != Some(Talk::Meets) && !app.spark.choices().introduced);
     }
 
+    /// The page keeps a place for him while nothing was said, and has him only
+    /// for as long as nothing else wants him.
+    #[test]
+    fn he_visits_an_empty_conversation_and_goes_home_when_somebody_writes() {
+        use crate::api::tour_state::assistant::moments::{Moment, moment};
+        use crate::ui::kit::talk::placed;
+        let root = tempfile::tempdir().unwrap();
+        let (mut h, mut app) = window(true);
+        app.set_data_root(root.path().to_owned());
+        app.spark.choose(|_| ()).unwrap();
+        let (assistant, _files) = moment(&mut app, Moment::Empty, None).unwrap();
+        app.assistant = assistant;
+        app.frame.assistant.out = true;
+        crate::theme::motion::force_reduced(Some(true));
+        h.frames(&mut app, 30).unwrap();
+        placed::take();
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        let (_, at, size) = placed::take().into_iter().find(|p| p.0 == "his place").expect("the page has a place for him");
+        let middle = [at[0] + size[0] * 0.5, at[1] + size[1] * 0.5];
+        let (stands, tall) = drawn(&h);
+        assert!(near(stands, middle, 8.0), "he is at {stands:?}, and his place at {middle:?}");
+        assert!(tall > monitor::TALL[1], "he is {tall} tall on a visit");
+
+        app.assistant.draft.text = "make it night".into();
+        h.frames(&mut app, 30).unwrap();
+        assert!(!near(drawn(&h).0, middle, 100.0), "he stays while somebody writes");
+        app.assistant.draft.text.clear();
+        h.frames(&mut app, 30).unwrap();
+        assert!(near(drawn(&h).0, middle, 8.0), "and comes back to an empty box");
+        app.spark.says(WORDS);
+        h.frames(&mut app, 30).unwrap();
+        assert!(!near(drawn(&h).0, middle, 100.0), "he is there though he has something to say");
+        placed::take();
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        assert!(placed::take().iter().all(|p| p.0 != "his place"), "and leaves a hole");
+        crate::theme::motion::force_reduced(None);
+    }
+
     #[test]
     fn he_floats_on_after_a_minute_and_stops_behind_another_window() {
         let (mut h, mut app) = page([1440.0, 900.0]);

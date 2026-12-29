@@ -114,7 +114,7 @@ fn steps_of(n: usize, moved: &str, last: Went, pictures: [&Path; 2]) -> Vec<Entr
 }
 
 /// Moment `at` in a panel of its own, with the pictures it shows.
-pub(super) fn moment(app: &mut App, at: Moment, step: Option<u64>) -> Result<(Assistant, tempfile::TempDir), String> {
+pub(crate) fn moment(app: &mut App, at: Moment, step: Option<u64>) -> Result<(Assistant, tempfile::TempDir), String> {
     let files = super::folder(app)?;
     let comparison = super::comparison(files.path())?;
     let [a, b] = comparison.paths.clone();

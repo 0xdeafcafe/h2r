@@ -29,8 +29,9 @@ const HINT: &str = "Ask, or say what to change";
 /// While it works, what is typed waits for the answer.
 const MORE: &str = "Add something while it works";
 const LIVE: &str = "This draft only";
-/// Round the box, and the room round the labels and the row inside it.
-const ROUND: f32 = 8.0;
+/// Round the box, with the point the pane's own edge has where it is drawn,
+/// and the room round the labels and the row inside it.
+const ROUND: Pad = Pad { left: 9.0, top: 8.0, right: 9.0, bottom: 9.0 };
 const EDGE: f32 = 1.0;
 const LABELS: Pad = Pad { left: 6.0, top: 6.0, right: 6.0, bottom: 0.0 };
 const ROW: Pad = Pad { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 };
@@ -81,9 +82,9 @@ impl Foot {
 
     /// How tall it is within the pane's area.
     pub(super) fn height(&self, cx: &Cx<'_, '_>, room: Area) -> f32 {
-        let alone = 2.0 * (ROUND + EDGE) + LABELS.top + size::BUTTON + ROW.top + size::QUIET_CHOICE + ROW.bottom;
+        let alone = ROUND.top + ROUND.bottom + 2.0 * EDGE + LABELS.top + size::BUTTON + ROW.top + size::QUIET_CHOICE + ROW.bottom;
         let rest = if self.rest > 0.0 { self.rest } else { alone };
-        let width = room.pad(Pad::all(ROUND + EDGE)).width();
+        let width = room.pad(ROUND).pad(Pad::all(EDGE)).width();
         rest + Self::say(width, false, false).height(cx.ui, &cx.app.assistant.draft.text)
     }
 }
@@ -162,7 +163,7 @@ impl Assistant {
             column.put(|width| {
                 ui.group(|| {
                     layout::column_wide(ui, width, |body| {
-                        body.inset(Pad::all(ROUND), |body| {
+                        body.inset(ROUND, |body| {
                             field_height = self.composer(cx, id, body);
                         });
                     });

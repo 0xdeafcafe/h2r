@@ -45,7 +45,7 @@ const SPEED: (f32, f32) = (87.0, 1.0);
 /// How an answer is set: the size of its letters, and a line.
 const ANSWER: [f32; 2] = [12.5, 19.0];
 /// Round all that was said.
-const ROUND: Pad = Pad { left: 12.0, top: 16.0, right: 12.0, bottom: 12.0 };
+const ROUND: Pad = Pad { left: 13.0, top: 16.0, right: 13.0, bottom: 12.0 };
 /// The room over a message, over the steps, and over an answer to them.
 const OVER_YOU: f32 = 16.0;
 const OVER: f32 = 12.0;
@@ -412,7 +412,7 @@ impl Assistant {
                 });
                 page.moves.ways.keep_tall(&name, whole);
                 let mut max = max;
-                max[1] = ui.cursor_screen_pos()[1];
+                max[1] = Area::here(ui, [width, 0.0]).corners().0[1];
                 // One that is on its way is measured again wherever it is.
                 tall[n] = if page.moves.under_way { (0, max[1] - min[1]) } else { (look, max[1] - min[1]) };
                 if page.moves.under_way {

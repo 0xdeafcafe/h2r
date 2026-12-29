@@ -21,7 +21,7 @@ use crate::ui::shell::Cx;
 use super::Assistant;
 
 /// Beside all of it, where the panel has the room.
-const SIDES: (f32, f32) = (12.0, 40.0);
+const SIDES: (f32, f32) = (13.0, 41.0);
 /// The width the words want before the sides have any.
 const WANTS: f32 = 290.0;
 /// His place, and the room under it, under the words, and over each thing to
@@ -118,7 +118,7 @@ impl Assistant {
                 }
                 body.space(UNDER_HIM * him);
                 let from = body.put(|width| {
-                    let from = ui.cursor_screen_pos()[1];
+                    let from = Area::here(ui, [width, 0.0]).corners().0[1];
                     talk::welcome(ui, asks, says, seen(since, WORDS, still), width);
                     from
                 });
@@ -136,7 +136,7 @@ impl Assistant {
                     let words = format!("Show Guilty Spark's chats, {chats}");
                     body.put(|_| his = Button::new("assistant-spark", &words, super::HIS).tone(Tone::Link).show(ui));
                 }
-                let foot = body.put(|_| ui.cursor_screen_pos()[1]);
+                let foot = body.put(|width| Area::here(ui, [width, 0.0]).corners().0[1]);
                 foot - from + (PLACE + UNDER_HIM) * him
             });
             if (tall - was).abs() > 0.5 {
@@ -168,8 +168,8 @@ mod tests {
 
     #[test]
     fn the_sides_are_as_drawn_and_yield_in_a_narrow_panel() {
-        assert_eq!(sides(394.0), 40.0);
-        assert_eq!(sides(278.0), 12.0);
-        assert_eq!(sides(598.0), 40.0);
+        assert_eq!(sides(396.0), 41.0);
+        assert_eq!(sides(280.0), 13.0);
+        assert_eq!(sides(600.0), 41.0);
     }
 }

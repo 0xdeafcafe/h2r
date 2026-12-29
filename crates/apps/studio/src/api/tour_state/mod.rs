@@ -8,7 +8,7 @@ pub(super) mod playlists;
 pub(super) mod play_checks;
 pub(super) mod geometry;
 mod rig;
-mod assistant;
+pub(crate) mod assistant;
 mod captures;
 mod devices;
 mod dialogs;
