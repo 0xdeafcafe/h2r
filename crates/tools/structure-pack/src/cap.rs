@@ -269,7 +269,9 @@ fn sections(level: &Level, recipe: &Recipe, taken: &Taken, sheets: &Sheets, sett
     if planes.is_empty() {
         return;
     }
-    let borders: Vec<(Vec3, f32)> = shapes.concat();
+    // A half has no end but its line and its heights.
+    let mut borders: Vec<(Vec3, f32)> = shapes.concat();
+    borders.retain(|(_, far)| far.is_finite());
     let sections: Vec<Section> = planes
         .into_iter()
         .map(|(plane, on)| Section::new(plane, &on, edges, &borders, foot))
@@ -649,7 +651,11 @@ impl Section {
             let normal = add(scale(self.plane.u, out[0]), scale(self.plane.v, out[1]));
             sides.push((normal, out[0] * a[0] + out[1] * a[1]));
         }
-        Convex { sides, bounds }
+        Convex {
+            sides,
+            bounds,
+            open: Vec::new(),
+        }
     }
 }
 

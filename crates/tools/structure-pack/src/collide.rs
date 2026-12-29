@@ -4,7 +4,8 @@
 //! The level's own collision, never one made from the picture: a structure
 //! keeps its ramps over stairs, its ladders and its low walls. Only the
 //! pieces that close a hole are solid as they are drawn, since a piece has
-//! no collision of its own.
+//! no collision of its own. A half of a level keeps all that is solid in it,
+//! the walls nobody sees with the rest.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,6 +33,8 @@ pub const BREAKABLE: u8 = 0x08;
 const ITS_OWN: f32 = 0.5;
 /// A drawn face with nothing solid this near can be walked through.
 const BEHIND: f32 = 0.3;
+/// A part of a solid smaller than this stops nothing.
+const SLIVER: f32 = 1e-6;
 /// Such faces this near each other are at one place.
 const ONE_PLACE: f32 = 1.0;
 
@@ -126,6 +129,9 @@ pub fn collide(
     if level.collision.solids.is_empty() {
         return out;
     }
+    if recipe.is_half() {
+        return all_there(level, recipe, closed, words);
+    }
     let ground: Vec<bool> = level
         .collision
         .materials
@@ -169,7 +175,7 @@ pub fn collide(
         }
         let mut parts = 0;
         for part in &inside {
-            if area(part) < 1e-6 {
+            if area(part) < SLIVER {
                 continue;
             }
             if near(part, &its_own) {
@@ -185,22 +191,34 @@ pub fn collide(
         }
         out.split += usize::from(parts > 0 && inside.iter().flatten().any(|n| n.cut.is_some()));
     }
-    let patches = closed.closed.iter().flat_map(|(_, patches)| patches);
-    for patch in patches.flat_map(|p| &p.faces) {
-        let drawn = &level.structure.materials[usize::from(patch.face.material)];
-        if !matter(drawn, words).belongs() {
-            continue;
-        }
-        let material = Some(names.of(&drawn.name));
-        out.collision.solids.push(Solid {
-            ring: points(&patch.face).to_vec(),
-            material,
-            flags: 0,
-            placement: None,
-        });
-    }
+    out.add_patches(level, closed, words, &mut names);
     out.collision.materials = names.used;
     out.look_behind(level, taken, words);
+    out
+}
+
+/// All that is solid in a half of a level, split where it ends.
+fn all_there(level: &Level, recipe: &Recipe, closed: &Closed, words: &Words) -> Collided {
+    let mut out = Collided::default();
+    let cut = Volumes::new(level, &recipe.cut, false);
+    let leave = Volumes::new(level, &recipe.leave.volumes, true);
+    let mut names = Names::new(&level.collision.materials);
+    for solid in &level.collision.solids {
+        let behind = |number| recipe.leave.placements.contains(&number);
+        if solid.placement.is_some_and(behind) {
+            continue;
+        }
+        let inside = cut.split(ring(&solid.ring)).0;
+        let inside = inside.into_iter().flat_map(|p| leave.split(p).1);
+        let inside = inside.filter(|p| !leave.in_a_room(level, middle(p)) && area(p) >= SLIVER);
+        let inside: Vec<Vec<Node>> = inside.collect();
+        out.split += usize::from(inside.iter().flatten().any(|n| n.cut.is_some()));
+        for part in inside {
+            out.keep(solid, part.iter().map(|n| n.at).collect(), &mut names);
+        }
+    }
+    out.add_patches(level, closed, words, &mut names);
+    out.collision.materials = names.used;
     out
 }
 
@@ -216,6 +234,24 @@ fn near(part: &[Node], faces: &Near) -> bool {
 }
 
 impl Collided {
+    /// The pieces that close a hole are solid as they are drawn.
+    fn add_patches(&mut self, level: &Level, closed: &Closed, words: &Words, names: &mut Names) {
+        let patches = closed.closed.iter().flat_map(|(_, patches)| patches);
+        for patch in patches.flat_map(|p| &p.faces) {
+            let drawn = &level.structure.materials[usize::from(patch.face.material)];
+            if !matter(drawn, words).belongs() {
+                continue;
+            }
+            let material = Some(names.of(&drawn.name));
+            self.collision.solids.push(Solid {
+                ring: points(&patch.face).to_vec(),
+                material,
+                flags: 0,
+                placement: None,
+            });
+        }
+    }
+
     fn keep(&mut self, of: &Solid, ring: Vec<Vec3>, names: &mut Names) {
         self.ladders += usize::from(of.is(CLIMBABLE));
         self.breakable += usize::from(of.is(BREAKABLE));

@@ -9,7 +9,7 @@
 use mesh_edit::math::{Vec3, cross, dot, length, lerp, normalize, sub};
 
 use crate::level::{EMPTY, grow};
-use crate::recipe::Volume;
+use crate::recipe::{Keep, Volume};
 
 /// How far off a side still counts as on it.
 const ON: f32 = 1e-4;
@@ -22,7 +22,7 @@ pub struct Side {
     /// Which volume of that list.
     pub volume: u16,
     /// Which side of the volume: a prism's outline edges in order, then its
-    /// bottom and its top.
+    /// bottom and its top. A half has its line for an outline.
     pub plane: u16,
 }
 
@@ -32,6 +32,9 @@ pub struct Convex {
     /// Unit normals out of it and how far along them the side is.
     pub sides: Vec<(Vec3, f32)>,
     pub bounds: [Vec3; 2],
+    /// What lies in one of these sides, by number, is outside: it is in
+    /// what is on the other side of it.
+    pub open: Vec<u16>,
 }
 
 impl Convex {
@@ -50,6 +53,13 @@ impl Convex {
                     centre[2] + 0.5 * size[2],
                 ))
             }
+            Volume::Half {
+                line,
+                keep,
+                from,
+                to,
+                ..
+            } => Some(Convex::half(*line, *keep, *from, *to)),
             Volume::Rooms { .. } | Volume::Flats { .. } => None,
         }
     }
@@ -66,7 +76,59 @@ impl Convex {
         }
         sides.push(([0.0, 0.0, -1.0], -from));
         sides.push(([0.0, 0.0, 1.0], to));
-        Convex { sides, bounds }
+        Convex {
+            sides,
+            bounds,
+            open: Vec::new(),
+        }
+    }
+
+    /// One side of a line. The other side of it has the same line to the
+    /// last bit, whichever way round either is written, so a face across it
+    /// is split at the same points for both.
+    fn half(line: [[f32; 2]; 2], keep: Keep, from: Option<f32>, to: Option<f32>) -> Convex {
+        let [mut a, mut b] = line;
+        let mut left = keep == Keep::Left;
+        if a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])).is_gt() {
+            (a, b, left) = (b, a, !left);
+        }
+        let out = normalize([b[1] - a[1], a[0] - b[0], 0.0]);
+        let far = dot(out, [a[0], a[1], 0.0]);
+        let line = if left {
+            (out, far)
+        } else {
+            (out.map(|x| -x), -far)
+        };
+        let low = from.unwrap_or(f32::NEG_INFINITY);
+        let high = to.unwrap_or(f32::INFINITY);
+        let wide = f32::INFINITY;
+        // What lies in the line is the left one's, and what lies in a height
+        // is what is above it's.
+        let mut open = vec![2];
+        if !left {
+            open.push(0);
+        }
+        Convex {
+            sides: vec![line, ([0.0, 0.0, -1.0], -low), ([0.0, 0.0, 1.0], high)],
+            bounds: [[-wide, -wide, low], [wide, wide, high]],
+            open,
+        }
+    }
+
+    /// Whether `p` is this one's, where each place is one's only.
+    pub fn owns(&self, p: Vec3) -> bool {
+        self.sides.iter().enumerate().all(|(plane, (out, far))| {
+            let off = dot(*out, p) - far;
+            off < 0.0 || (off == 0.0 && !self.open.contains(&(plane as u16)))
+        })
+    }
+
+    /// Whether `polygon` lies in a side that is open.
+    fn is_beside(&self, polygon: &[Node]) -> bool {
+        self.open.iter().any(|plane| {
+            let (out, far) = self.sides[usize::from(*plane)];
+            polygon.iter().all(|n| (dot(out, n.at) - far).abs() <= ON)
+        })
     }
 
     pub fn holds(&self, p: Vec3) -> bool {
@@ -94,7 +156,7 @@ impl Convex {
         side: impl Fn(u16) -> Side,
     ) -> (Option<Vec<Node>>, Vec<Vec<Node>>) {
         let mut outside = Vec::new();
-        if !self.may_meet(&polygon) {
+        if !self.may_meet(&polygon) || self.is_beside(&polygon) {
             return (None, vec![polygon]);
         }
         let mut rest = polygon.clone();

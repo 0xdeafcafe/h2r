@@ -1,7 +1,8 @@
 //! A recipe's faces out of a level.
 //!
 //! A room's faces are split where the volume ends. A placed object comes
-//! whole or not at all. Ground, plants, water and sky stay behind. Every
+//! whole or not at all. Ground, plants, water and sky stay behind. A half of a
+//! level is all of it but the sky, objects split like the rest. Every
 //! edge a split made is kept with the side of the volume that made it, so
 //! closing the cut later never mistakes it for an edge that was open in the
 //! level already.
@@ -194,7 +195,12 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
         bounds: EMPTY,
         ..Taken::default()
     };
-    let objects = objects(level, recipe, &matters, &cut, &leave, &mut out.straddling);
+    let half = recipe.is_half();
+    let mut objects = if half {
+        BTreeSet::new()
+    } else {
+        objects(level, recipe, &matters, &cut, &leave, &mut out.straddling)
+    };
     // Edges made by a split, by where they run, to drop those with the
     // structure on both sides.
     let mut made: Vec<(CutEdge, [Vec3; 2])> = Vec::new();
@@ -205,6 +211,12 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
             continue;
         }
         let pieces = match face.part {
+            Part::Object(number) if half => {
+                if recipe.leave.placements.contains(&number) {
+                    continue;
+                }
+                cut.split(whole(points(face))).0
+            }
             Part::Object(number) => {
                 if objects.contains(&number) {
                     out.keep(TakenFace {
@@ -223,7 +235,10 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
         if pieces.is_empty() {
             continue;
         }
-        if !is.belongs() && !(recipe.keep_ground && is == Matter::Ground) {
+        if half && let Part::Object(number) = face.part {
+            objects.insert(number);
+        }
+        if !half && !is.belongs() && !(recipe.keep_ground && is == Matter::Ground) {
             out.ground += usize::from(is == Matter::Ground);
             continue;
         }
