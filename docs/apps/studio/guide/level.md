@@ -24,7 +24,8 @@ Make a level of your own, or change one from your disc. Your disc is never writt
 3. **Add something**: Drag a weapon from **Library > Objects** onto the ground. Or press `Shift+A` over the picture and pick from the list.
 4. **Copy it**: `Cmd+D` makes another. `End` drops it to the ground.
 5. **Change just this one**: Press **Only here** in **Properties**. It gets a copy of its own, and the others like it stay as they are.
-6. **Take it back**: `Cmd+Z` undoes. `Delete` removes what is picked.
+6. **Put two levels together**: Drag a whole level from **Library > Levels** into yours. Press `Shift+S` to cut it in two, and delete the part you do not want. **Bridge** in **Properties** joins the edge to the next one.
+7. **Take it back**: `Cmd+Z` undoes. `Delete` removes what is picked.
 
 ## Getting about
 
@@ -45,6 +46,7 @@ Your changes, in your package.
 
 - A level holds only so many of each thing: 255 weapons and vehicles that come back, and an Xbox only 100.
 - A full list grows to make room for one more. Turn **Tools > Write rules > Allow growing full blocks** off, and it stays as big as the disc made it.
+- A level holds 32,767 solid faces. Two whole levels are often more: nothing is refused, and it is built once it fits. **Limits** in **Properties** says how many are over.
 
 ## What ick can't do yet
 
@@ -72,6 +74,7 @@ Your changes, in your package.
 | `G` | Move with the pointer: X, Y or Z, a number, Return keeps |
 | `R` | Rotate with the pointer: X, Y or Z, degrees, Return keeps |
 | `S` | Scale with the pointer: X, Y or Z, a factor, Return keeps |
+| `Shift+S` | Slice: a flat cut through what is selected, Return slices |
 | `A` | Place |
 | `P` | Path |
 | `V` | Volume |
