@@ -23,6 +23,17 @@ fn press(h: &mut Headless, app: &mut App, part: &str) {
     frames(h, app, 3);
 }
 
+/// Presses a tool of the page's bar, there or behind the arrow that has what
+/// the bar has no room for.
+fn press_tool(h: &mut Headless, app: &mut App, id: &str) {
+    let part = format!("tools-sound>{id}");
+    if h.scene.find(&part).is_ok() {
+        return press(h, app, &part);
+    }
+    press(h, app, "tools-sound>##sound-edit-tools");
+    press(h, app, &format!("##Popup>{id}"));
+}
+
 fn key(h: &mut Headless, app: &mut App, key: Key) {
     h.step(app, &Step::Key(key, 1)).unwrap();
     frames(h, app, 3);
@@ -233,6 +244,21 @@ fn a_track_shows_its_spectrogram_and_is_cut_on_it() {
 }
 
 #[test]
+fn the_controls_beside_a_tracks_name_take_a_press() {
+    page("sound-rail", |h, app, id| {
+        let track = app.mixes.get(id).unwrap().project().tracks[0].id;
+        let set = |app: &App| {
+            let mix = app.mixes.get(id).unwrap();
+            (mix.project().tracks[0].mute, mix.project().tracks[0].solo)
+        };
+        press(h, app, &format!("screen-sound>###sound-track-{track}-mute"));
+        assert_eq!(set(app), (true, false));
+        press(h, app, &format!("screen-sound>###sound-track-{track}-solo"));
+        assert_eq!(set(app), (true, true));
+    });
+}
+
+#[test]
 fn the_part_that_goes_round_has_its_join_drawn_and_heard_with_a_key() {
     page("sound-round", |h, app, id| {
         assert!(h.scene.find("pane-sound-edit-properties>###sound-loop-hear").is_err(), "nothing goes round yet");
@@ -356,13 +382,13 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });
-        press(h, app, "tools-sound>###sound-change");
+        press_tool(h, app, "###sound-change");
         press(h, app, "###menu-sound-even");
         assert!(evened(app), "evened out as the panel opens");
         press(h, app, "###sound-asked-back");
         assert!(!evened(app));
         assert!(h.scene.find("###sound-asked-back").is_err(), "and the panel is gone");
-        press(h, app, "tools-sound>###sound-change");
+        press_tool(h, app, "###sound-change");
         press(h, app, "###menu-sound-even");
         press(h, app, "###sound-asked-keep");
         assert!(evened(app));
