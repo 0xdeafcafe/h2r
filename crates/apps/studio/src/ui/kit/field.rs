@@ -975,6 +975,7 @@ pub(super) fn search_button(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width:
     if w > 0.0 && end - left >= w + space::icon() + 64.0 {
         let top = mid(on.min[1], HEIGHT, cap::HEIGHT);
         cap::draw(ui, &dl, [[end - w, top], [end, top + cap::HEIGHT]], &chord);
+        super::keys::wrote(&chord);
         end -= w + space::icon();
     }
     let ink = if well.disabled { t::DISABLED } else if focused { t::TEXT } else { t::DIM };

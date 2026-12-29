@@ -212,6 +212,7 @@ fn way_link(ui: &dear_imgui_rs::Ui, link: Link<'_>, area: Area) -> bool {
     }
     let ([x, y], _) = keys.corners();
     text(ui, &dl, x, y, keys.height(), keys.width(), t::DIM, &chord);
+    crate::ui::kit::keys::wrote(&chord);
     on.ring(ui, &dl, false);
     on.clicked
 }

@@ -590,6 +590,7 @@ impl<'a> MenuRow<'a> {
             text(ui, &dl, right - chord_w, y, height, chord_w + 1.0, dim, &chord);
             right
         };
+        super::keys::wrote(&chord);
         if self.more {
             icon::on_face(ui, Icon::Closed, [right, mid(y, height, more)], more, icon_alpha, lit);
         }

@@ -518,8 +518,13 @@ the selection at the start, and restores that selection on Escape.
 ### Hold ⌥ for shortcuts
 
 Holding **⌥** alone for 300 ms puts a small label on every control in view that
-has a shortcut. A toolbar's plate is under its icon, a tool strip's and a
-pane title's beside it, and none covers an icon. Letting go, or pressing anything else, hides them. The labels
+has a shortcut. A toolbar's label is under its icon, a tool strip's beside
+it, and a row's at its right. None covers an icon, a word or another label
+(`ui/kit/keys/under.rs` reads the words from what the frame has drawn): one that
+has no room there moves along or over its part, and one that has none at all is
+on the card below instead. A part that writes its own keys, as a row of Home
+does, gets no label (`keys::wrote`), and the tabs of a strip show their key once,
+on the last. The menus' letters are underlined. Letting go, or pressing anything else, hides them. The labels
 come from the shortcut table, so they are right after a key is changed. Keys a
 part answers only while it has the ring (`Bound::Focused`: Return, Space, the
 arrows) are shown on that part alone.

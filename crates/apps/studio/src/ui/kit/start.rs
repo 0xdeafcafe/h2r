@@ -131,6 +131,7 @@ impl Quick {
         if cap > 0.0 && right - left > cap + space::WORD + 36.0 {
             let y = mid(on.min[1], h, cap::HEIGHT);
             cap::draw(ui, &dl, [[right - cap, y], [right, y + cap::HEIGHT]], &chord);
+            super::keys::wrote(&chord);
             right -= cap + space::WORD;
         }
         let _font = search.then(|| ui.push_font_with_size(None, 14.0));
@@ -189,6 +190,9 @@ impl<'a> Link<'a> {
             fill(&dl, [grid.name, y + LINK - 5.0], [grid.name + w, y + LINK - 4.0], ink);
         }
         text(ui, &dl, fit.x, y, LINK, fit.width, t::DIM, fit.value);
+        if fit.value == chord {
+            super::keys::wrote(&chord);
+        }
         on.ring(ui, &dl, false);
         on.clicked
     }
