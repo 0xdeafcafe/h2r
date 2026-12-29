@@ -57,7 +57,7 @@ fn in_game(app: &mut App) -> Value {
 
 fn view(app: &mut App) -> Reply {
     let solved = app.mocap_solved();
-    let unmatched: Vec<&str> = app.mocap_rig().map(|rig| rig.map.missing.iter().map(|p| part_words(*p)).collect()).unwrap_or_default();
+    let unmatched: Vec<&str> = app.mocap_rig().map(|rig| rig.map.lacks().map(part_words).collect()).unwrap_or_default();
     let off = app.mocap_put_off();
     let in_game = in_game(app);
     let over = app.mocap_replaced().map(|c| c.index);

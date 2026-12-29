@@ -241,7 +241,8 @@ pub struct Graph {
 }
 
 /// The users of `bitmap` in `graph`, objects first (as [`comes`] has them,
-/// then those of the open level before the rest, each by path), then the
+/// then those of the open level before the rest, then those in the picture's
+/// own folder, each by path), then the
 /// render models no object draws, then the level's surfaces, one for each
 /// shader in a BSP.
 pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
@@ -284,10 +285,14 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
         .iter()
         .filter_map(|&(o, m)| row(o, m))
         .collect();
+    // The object the picture was made for is in the picture's own folder.
+    let made = name(bitmap).map(|(_, path)| path).unwrap_or_default();
+    let shared = |user: &User| made.split('\\').zip(user.name.split('\\')).take_while(|(a, b)| a == b).count();
     objects.sort_by(|a, b| {
         comes(a.group)
             .cmp(&comes(b.group))
             .then_with(|| b.in_scenario.cmp(&a.in_scenario))
+            .then_with(|| shared(b).cmp(&shared(a)))
             .then_with(|| a.name.cmp(&b.name))
             .then(a.group.0.cmp(&b.group.0))
     });
@@ -1505,6 +1510,16 @@ mod tests {
             choose(None, &from, None, &users).0,
             Subject::User(floor.key())
         );
+    }
+
+    /// A picture opens on the object it was made for, not on the first by name.
+    #[test]
+    fn what_shares_the_pictures_folder_comes_first() {
+        let mut g = graph();
+        g.names.insert(id(33), (FourCC(*b"bloc"), "objects\\a_barrel\\barrel".to_owned()));
+        g.objects.push((id(33), id(20)));
+        let keys: Vec<String> = users_of(id(1), &g).iter().map(User::key).collect();
+        assert_eq!(keys[..3], ["bloc:objects\\crate\\crate_a", "bloc:objects\\crate\\crate_b", "bloc:objects\\a_barrel\\barrel"]);
     }
 
     #[test]

@@ -24,6 +24,13 @@ impl Map {
         map
     }
 
+    /// The missing parts he is the worse for. The crown of the head goes with
+    /// the head: no character of the game has a bone for it.
+    pub fn lacks(&self) -> impl Iterator<Item = Part> + '_ {
+        let head = self.bones.contains_key(&Joint::CenterHead);
+        self.missing.iter().copied().filter(move |part| *part != Joint::TopHead || !head)
+    }
+
     /// Edit one assignment and keep the list of missing parts in joint order.
     /// A node previously assigned to another part moves to this one.
     pub fn set(&mut self, part: Part, node: Option<usize>) {

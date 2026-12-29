@@ -301,8 +301,8 @@ fn checks(ui: &Ui, app: &mut App) {
     for why in [joining.before.as_ref().err(), joining.after.as_ref().err(), joining.stance.as_ref().err()].into_iter().flatten().take(1) {
         says(ui, Level::Warning, why);
     }
-    if !rig.map.missing.is_empty() {
-        let none: Vec<_> = rig.map.missing.iter().map(|p| part_words(*p)).collect();
+    let none: Vec<_> = rig.map.lacks().map(part_words).collect();
+    if !none.is_empty() {
         says(ui, Level::Warning, &format!("He has no bone for these: {}", none.join(", ")));
     }
     if let Some(done) = &app.mocap.put.done {
