@@ -114,6 +114,7 @@ map is left alone, and names its copy in `sources/<map>/shared.json`
 |---|---|
 | scripts, AI and cutscenes changed in the scenario | a line each (`Shared::left_out`). A recipe whose level has scripts or recordings is refused with why (`MapRecipe`) |
 | a package picture with the disc mark | a line |
+| faces made by hand in the Geometry tool ([whole-levels.md](whole-levels.md#joining-by-hand)) | a line |
 | light baked in Studio, when the map as saved is lit with it (`has_baked_light`) | a line: the shared map has New map's own |
 
 Tests: `starter_map::shared::tests`, `level_read::cutter::tests`, and on a disc

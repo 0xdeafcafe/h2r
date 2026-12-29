@@ -581,6 +581,7 @@ its doors, lights and the like ─► rows of the map's scenario
 | `structure.pack` | Lists the pack: key, name, tags, size, triangles, holes left, what comes along, a picture |
 | `structure.placed` | Lists what stands in a map, buildings of [the Building tool](building-tool.md#in-studio) with their `file`, and what the last build left out |
 | `structure.place` | Adds, moves and removes any number of them in one build. The ground follows a building that is moved or removed. `renew` takes the pack's cut of those that stand there |
+| `structure.levels`, `structure.slice`, `structure.limits` | [Whole levels, slicing and what fits](whole-levels.md) |
 
 `placing.toml`, beside it, has the same form. It is there while the structures
 are to stand another way than the map is built with, so that closing the map
@@ -590,7 +591,8 @@ loses nothing, and goes once the map is built. `structure.placed` gives it as
 `placed.toml` has a `[[placed]]` row for each one (`id`, `key`, `at`, `turn`
 and the things it brought) and the `[[structure]]` recipe of each key. `at` is
 the middle of the structure at the height of the ground, in world units; `turn`
-is the way its front faces, in degrees from +x towards +y.
+is the way its front faces, in degrees from +x towards +y. A part of a sliced
+one has its cuts there too ([whole-levels.md](whole-levels.md#slicing)).
 
 | In the built map | How |
 |---|---|
@@ -716,5 +718,6 @@ word.
 
 [Buildings from the game's own pieces](building-tool.md),
 [Structure import and export](structure-import.md),
+[Whole levels, slicing and what fits](whole-levels.md),
 [Retail interiors](../studio-director/retail-interiors.md),
 [Retail ground](../studio-director/retail-ground.md).

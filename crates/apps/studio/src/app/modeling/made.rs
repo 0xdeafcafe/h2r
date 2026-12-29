@@ -90,7 +90,9 @@ impl App {
             };
             meshes.push(changed(was, now, &shader));
         }
-        let made = self.modeling.made_was.as_ref().map(|had| had.after(&meshes)).unwrap_or_default();
+        let mut made = self.modeling.made_was.as_ref().map(|had| had.after(&meshes)).unwrap_or_default();
+        let stands = self.structures_placed(&package).map_err(|e| e.to_string())?;
+        made.of_the_disc |= !stands.placed.is_empty();
         Ok(Some(Keeps { package, made }))
     }
 

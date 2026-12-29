@@ -1443,7 +1443,7 @@ fn rebuild<D: Disc>(
     let timings = run_timings(rows, imported.as_ref(), &floor.report, started);
 
     let mesh_is = matches!(&own, Own::Mesh(mesh) if mesh.of_the_disc);
-    let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
+    let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is || made.of_the_disc;
     let (floor_bytes, fog_notes) = crate::fog::lay(floor.bytes, &template, name, &base.scenario.path)?;
     let floor_bytes = crate::sky::lay_clouds(floor_bytes, &template, name)?;
     let (floor_bytes, plant_notes) = crate::plants::lay(floor_bytes, plants.as_ref())?;

@@ -142,7 +142,7 @@ A picture is drawn whole, whatever alpha it has: the game keeps masks for shine 
 
 Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` when a room is still over the cap after six rounds of automatic portals, and `Build` when the scale is not finite and positive, the collision does not compile, or the rooms pass a limit.
 
-The collision is compiled from the colliding faces with `collision_build::Limits::STRUCTURE`: 32,767 surfaces, and 2D references up to the 23 bits a leaf holds. A dense mesh passes the surface limit before it passes the room cap: give it a `collision` mesh, or name detail materials with `!` and add simpler faces named with `@`. The error says so.
+The collision is compiled from the colliding faces with `collision_build::Limits::STRUCTURE`: 32,767 surfaces, and 2D references up to the 23 bits a leaf holds. A dense mesh passes the surface limit before it passes the room cap: give it a `collision` mesh, or name detail materials with `!` and add simpler faces named with `@`. The error says so. A map with a whole level or a sliced thing in it is counted against this and the other limits before it is built ([whole-levels.md](whole-levels.md#what-fits)).
 
 ### Rooms and portals
 

@@ -24,7 +24,7 @@ fn only_what_a_person_made_is_kept() {
 
 #[test]
 fn one_kept_before_stays_goes_or_moves_with_the_mesh_it_is_in() {
-    let made = Made { faces: vec![face(0.0, "rock"), face(10.0, "rock")] };
+    let made = Made { faces: vec![face(0.0, "rock"), face(10.0, "rock")], ..Made::default() };
     let was = vec![face(10.0, "rock"), face(30.0, "rock")];
     let unchanged = Changed { was: was.clone(), now: same(&was) };
     assert_eq!(made.after(&[unchanged]), made, "nothing happened to it");
@@ -52,7 +52,7 @@ fn a_face_is_known_by_its_parts() {
     above.corners.iter_mut().for_each(|c| c[2] += 0.5);
     assert!(!whole.holds(&above));
 
-    let made = Made { faces: vec![whole.clone()] };
+    let made = Made { faces: vec![whole.clone()], ..Made::default() };
     let was = vec![part.clone()];
     assert_eq!(made.after(&[Changed { now: same(&was), was: was.clone() }]), made);
     assert!(made.after(&[Changed { was, now: Vec::new() }]).is_empty());
@@ -63,7 +63,7 @@ fn they_stand_in_the_next_build_drawn_and_solid_with_the_look_they_had() {
     let wall = |name: &str, colour: [f32; 4]| Material { name: name.into(), colour, picture: None, two_sided: false, cut_out: false };
     let mut base = crate::takes::empty();
     base.materials = vec![wall(r"scenarios\shaders\Old Rock%", [0.5; 4]), wall("grass", [1.0; 4])];
-    let made = Made { faces: vec![face(0.0, r"scenarios\custom\yard\shaders\import\old_rock_2"), face(4.0, r"shaders\none")] };
+    let made = Made { faces: vec![face(0.0, r"scenarios\custom\yard\shaders\import\old_rock_2"), face(4.0, r"shaders\none")], ..Made::default() };
     let scene = made.stand_in(base.clone(), &Options::default()).unwrap();
     let [drawn, solid] = scene.meshes.as_slice() else { panic!("{:?}", scene.meshes) };
     assert_eq!((drawn.name.as_str(), solid.name.as_str()), ("made by hand", structure_import::level::COLLISION_MESH));
@@ -79,7 +79,7 @@ fn they_stand_in_the_next_build_drawn_and_solid_with_the_look_they_had() {
 fn a_map_keeps_them_beside_its_ground() {
     let dir = tempfile::tempdir().unwrap();
     assert!(read(dir.path()).unwrap().is_empty());
-    let made = Made { faces: vec![face(0.0, "rock")] };
+    let made = Made { faces: vec![face(0.0, "rock")], ..Made::default() };
     write(dir.path(), &made).unwrap();
     assert_eq!(read(dir.path()).unwrap(), made);
     write(dir.path(), &Made::default()).unwrap();

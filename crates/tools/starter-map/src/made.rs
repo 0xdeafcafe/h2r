@@ -42,6 +42,11 @@ pub struct Face {
 #[serde(deny_unknown_fields)]
 pub struct Made {
     pub faces: Vec<Face>,
+    /// Whether they were made on something of the player's disc: their corners
+    /// are where its are, so a map with them has the disc's mark even when
+    /// that is gone from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub of_the_disc: bool,
 }
 
 /// One mesh of the map that was changed.
@@ -148,7 +153,7 @@ impl Made {
                 }
             }
         }
-        Made { faces }
+        Made { faces, of_the_disc: self.of_the_disc }
     }
 
     /// `base`, built with `options`, with them in it, drawn and solid.
