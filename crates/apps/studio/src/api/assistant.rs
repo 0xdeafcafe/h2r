@@ -36,9 +36,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         LIST,
-        "The assistant's conversations: those about the open package or map, or `all` of them, the latest used first. `others` counts the rest. `loading` while they are read from disk",
+        "The assistant's conversations: those about the open package or map, or `all` of them, the latest used first. `others` counts the rest. `spark` is one Guilty Spark asked for somebody. `loading` while they are read from disk",
         r#"{"all?":"boolean"}"#,
-        r#"{"conversations":"[{id,name,package,map,tag,with,used,working,shown}]","others":"integer","loading":"boolean"}"#,
+        r#"{"conversations":"[{id,name,package,map,tag,spark,with,used,working,shown}]","others":"integer","loading":"boolean"}"#,
         "{}",
     ),
     def(
@@ -121,7 +121,7 @@ impl Held {
 fn one(app: &App, c: &Conversation) -> Value {
     json!({
         "id": c.id, "name": c.name(), "package": c.about.package, "map": c.about.map, "tag": c.about.tag,
-        "with": c.choice.id(), "used": c.used, "working": app.assistant.working(&c.id),
+        "spark": c.spark, "with": c.choice.id(), "used": c.used, "working": app.assistant.working(&c.id),
         "shown": app.assistant.shown.as_ref() == Some(&c.id),
     })
 }

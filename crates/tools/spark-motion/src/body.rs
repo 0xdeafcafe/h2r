@@ -5,6 +5,8 @@
 pub const FRAME: f32 = 1.0 / 30.0;
 
 const STEP: f32 = 1.0 / 120.0;
+/// How long one beat of his light takes, in seconds.
+const BEAT: f64 = 1.6;
 /// The longest a single call moves him: after a stall he does not race.
 const LONGEST: f32 = 0.25;
 /// He may look round once in each stretch of this many seconds.
@@ -37,6 +39,8 @@ pub struct Want {
     pub mood: Mood,
     /// The pointer is on him: his light comes up.
     pub met: bool,
+    /// He hovers beside a control and means it: his light beats.
+    pub points: bool,
     /// The system's Reduce Motion: he is where he belongs, and still.
     pub still: bool,
     /// His window is behind another, or put away: he stops as he is.
@@ -135,6 +139,15 @@ impl Body {
         (self.time % 3600.0) as f32
     }
 
+    /// How far up his light is in its beat, 0 to 1, for the line round what
+    /// he means. Held still it stays up.
+    pub fn beat(&self) -> f32 {
+        if self.want.is_some_and(|w| w.still) {
+            return 1.0;
+        }
+        (0.5 - 0.5 * (self.time * std::f64::consts::TAU / BEAT).cos()) as f32
+    }
+
     /// Let him come in from `from`, instead of being there at once.
     pub fn enter(&mut self, from: [f32; 2], want: Want) {
         self.want = Some(want);
@@ -223,12 +236,15 @@ impl Body {
             sway * (2.7 * wave(1.31, 0.0) + 1.3 * wave(0.83, 0.0) + 0.6 * wave(2.17, 0.0)),
         ];
         let round = if self.want.is_some_and(|w| w.look.is_none()) { self.glance() } else { [0.0; 2] };
+        // It goes under his rest as well as over it, or it would not be seen
+        // on an eye that is wide awake.
+        let beats = if self.want.is_some_and(|w| w.points) { 0.5 * self.beat() - 0.18 } else { 0.0 };
         Pose {
             at: [self.at[0].x + float[0], self.at[1].x + float[1]],
             yaw: self.yaw.x + sway * (0.08 * wave(0.37, 0.0) + 0.05 * wave(0.61, 0.0) + round[0]),
             pitch: self.pitch.x + sway * (0.05 * wave(0.73, 0.0) + 0.03 * wave(1.31, 0.9) + round[1]),
             roll: self.roll.x + sway * (0.055 * wave(0.67, 0.0) + 0.03 * wave(1.07, 0.0)),
-            glow: (self.glow.x + flicker * if speaking { 0.2 } else { 0.05 * sway }).clamp(0.0, 1.3),
+            glow: (self.glow.x + beats + flicker * if speaking { 0.2 } else { 0.05 * sway }).clamp(0.0, 1.3),
             open: self.open.x.clamp(0.0, 1.0),
             red: self.red.x.clamp(0.0, 1.0),
             float,
@@ -241,7 +257,7 @@ mod tests {
     use super::*;
 
     fn want(at: [f32; 2]) -> Want {
-        Want { at, look: None, mood: Mood::Calm, met: false, still: false, away: false }
+        Want { at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false }
     }
 
     #[test]
@@ -295,6 +311,21 @@ mod tests {
         let mut after = |want| (0..60).map(|_| b.step(want, FRAME).glow).last().unwrap();
         let [rest, met, again] = [after(here), after(Want { met: true, ..here }), after(here)];
         assert!(met > rest + 0.15 && again < met - 0.15, "{rest} {met} {again}");
+    }
+
+    #[test]
+    fn his_light_beats_while_he_means_something() {
+        let mut b = Body::default();
+        let here = want([10.0, 10.0]);
+        let mut range = |want| {
+            let all: Vec<f32> = (0..30 * 4).map(|_| b.step(want, FRAME).glow).skip(40).collect();
+            all.iter().fold(f32::MIN, |a, b| a.max(*b)) - all.iter().fold(f32::MAX, |a, b| a.min(*b))
+        };
+        assert!(range(here) < 0.15, "it beats with nothing to mean");
+        assert!(range(Want { points: true, ..here }) > 0.35, "nobody would see it");
+        let still = Want { points: true, still: true, ..here };
+        let one = b.step(still, FRAME).glow;
+        assert_eq!((one, b.beat()), (b.step(still, 0.7).glow, 1.0), "Reduce Motion holds it");
     }
 
     /// How far his place goes, up and down, in two seconds of frames.

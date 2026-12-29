@@ -67,8 +67,8 @@ impl SparkForm {
                 choose(app, |c| c.often = OFTEN[n].0);
             }
         });
-        let tip = Tip::new("Pointing", "His light goes to the control he means, and a line goes round it");
-        if let Some(on) = switch(ui, "spark-points", tip, "Shine on what he means", now.points) {
+        let tip = Tip::new("Pointing", "He flies to the control he means and hovers beside it, and a blue light comes and goes round it");
+        if let Some(on) = switch(ui, "spark-points", tip, "Go to what he means", now.points) {
             choose(app, |c| c.points = on);
         }
         let tip = Tip::new("His sound", "The sound he flies with in Halo, softly, when you go to him, press him or he moves. Never while he only hangs there");
@@ -79,6 +79,10 @@ impl SparkForm {
         let tip = Tip::new("Questions", "Your own assistant answers what he is asked. It gets the names of what is on the page, never a picture or a sound");
         if let Some(on) = switch(ui, "spark-asks", tip, "Pass questions to my assistant", now.asks) {
             choose(app, |c| c.asks = on);
+        }
+        let tip = Tip::new("His conversations", "What he is asked is kept as a conversation. Go to chat in his box opens it, listed or not");
+        if let Some(on) = switch(ui, "spark-chats", tip, "List them in the Assistant with the others", now.chats) {
+            choose(app, |c| c.chats = on);
         }
         let tip = Tip::new("Always quiet", "No setting changes this");
         Property { id: "spark-quiet", tip, fixed: true, ..Property::default() }.form(ui, |width, _| {

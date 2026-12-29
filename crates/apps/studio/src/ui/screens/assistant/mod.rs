@@ -227,12 +227,19 @@ impl Assistant {
         if self.all || own == 0 {
             rows.extend(others);
         }
+        let his = cx.app.assistant.list.iter().filter(|c| c.spark && !c.said_nothing()).count();
+        let shows = cx.app.spark.choices().chats;
+        let his_words = if shows { "Hide Guilty Spark's chats".to_owned() } else { format!("Show Guilty Spark's chats, {his}") };
+        const HIS: &str = "What he was asked, and what he answered";
         if rows.is_empty() {
             let (words, hint) = match cx.app.assistant.loading() {
                 true => ("Reading the conversations", ""),
                 false => ("Ask about what is open, or say what to change", ""),
             };
-            feedback::empty(ui, "assistant-none", Icon::Chat, words, hint, None, room.size());
+            let act = (his > 0).then_some((his_words.as_str(), HIS));
+            if feedback::empty(ui, "assistant-none", Icon::Chat, words, hint, act, room.size()) {
+                self.list_his(cx.app, !shows);
+            }
             return;
         }
         let about = [now.package.as_deref().map(|p| cx.app.package_name(p)), now.map.as_deref().map(|m| cx.app.name_of_map(m))];
@@ -256,7 +263,21 @@ impl Assistant {
                     });
                 });
             }
+            if his > 0 {
+                column.inset(Pad { top: space::ICON, ..Pad::sides(space::EDGE, 0.0) }, |tail| {
+                    tail.put(|_| {
+                        if Button::new("assistant-spark", &his_words, HIS).tone(Tone::Link).show(ui) {
+                            self.list_his(cx.app, !shows);
+                        }
+                    });
+                });
+            }
         });
+    }
+
+    /// Whether Guilty Spark's conversations are listed.
+    fn list_his(&mut self, app: &mut App, on: bool) {
+        self.wrong = app.spark.choose(|c| c.chats = on).err().map(|why| format!("The setting was not kept: {why}")).unwrap_or_default();
     }
 
     fn listed(&mut self, cx: &mut Cx<'_, '_>, one: &Listed, width: f32) {
@@ -333,10 +354,12 @@ struct Listed {
     note: String,
 }
 
-/// Those something was said in, the last used first.
+/// Those something was said in, the last used first. Guilty Spark's are left
+/// out until they are asked for.
 fn listed(app: &App) -> Vec<Listed> {
     let now = dates::now();
-    let mut all: Vec<&Conversation> = app.assistant.list.iter().filter(|c| !c.said_nothing()).collect();
+    let his = app.spark.choices().chats;
+    let mut all: Vec<&Conversation> = app.assistant.list.iter().filter(|c| !c.said_nothing() && (his || !c.spark)).collect();
     all.sort_by_key(|c| std::cmp::Reverse(c.used));
     let note = |c: &Conversation| [of(app, c), dates::ago(now, c.used)].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", ");
     all.into_iter().map(|c| Listed { id: c.id.clone(), name: c.name(), note: note(c) }).collect()

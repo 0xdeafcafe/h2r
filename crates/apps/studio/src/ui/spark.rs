@@ -62,8 +62,11 @@ pub(super) struct SparkUi {
     /// Where he and his box are, and how tall that box is.
     stand: Option<Stand>,
     words_tall: f32,
-    /// The page he keeps to, and how large he is drawn in it.
+    /// What he keeps to, and how large he is drawn in it: the page, or the
+    /// window while he is beside something round the page.
     room: Rect,
+    /// He went off the page, and is not back on it.
+    out_there: bool,
     size: Option<Size>,
     /// The window draws him itself ([`Studio::floats_spark`]).
     floats: bool,
@@ -144,7 +147,7 @@ impl Studio {
         }
         pointed::forget_windows();
 
-        let guides = matches!(app.spark.talk, Some(Talk::Step | Talk::Words(_)));
+        let guides = matches!(app.spark.talk, Some(Talk::Step | Talk::Next | Talk::Words(_)));
         if !app.spark.is_here() {
             self.spark.sound.gone();
         }
@@ -254,12 +257,22 @@ impl Studio {
             w.words_tall = BOX_TALL;
         }
         let words = (talks && wide >= 160.0).then_some([wide + 2.0 * PAD[0], w.words_tall]);
-        let Some(stand) = place::stand(room, tall, words, on, w.stand.as_ref()) else {
+        // He goes to what a step means, wherever in the window that is. A
+        // hint nobody asked for, and a thing with no room beside it, are
+        // shone on from the corner.
+        let window = place::room([0.0, 0.0, f32::MAX, f32::MAX], ui.io().display_size(), size::STATUS);
+        let beside = on.filter(|_| app.spark.guides()).and_then(|on| {
+            let others: Vec<Rect> = app.spark.screen.iter().filter(|c| !c.hidden && c.rect != on).map(|c| c.rect).collect();
+            place::beside(window, tall, words, on, &others, w.stand.as_ref())
+        });
+        let by = beside.is_some();
+        let Some(stand) = beside.or_else(|| place::stand(room, tall, words, on, w.stand.as_ref())) else {
             w.here = false;
             return;
         };
         w.stand = Some(stand);
-        w.room = room;
+        w.out_there |= by;
+        w.room = if w.out_there { window } else { room };
         let home = stand.at;
 
         // What he means, else the person while they ask him, else the
@@ -274,7 +287,7 @@ impl Studio {
             None if app.spark.talk == Some(Talk::Ask) => None,
             None => near.then_some(pointer),
         };
-        let want = Want { at: home, look, mood: app.spark.mood(w.speaks > 0.0), met, still, away: busy.away };
+        let want = Want { at: home, look, mood: app.spark.mood(w.speaks > 0.0), met, points: by, still, away: busy.away };
         if let Some(swell) = hums.filter(|_| !busy.away) {
             app.spark_hums(swell);
         }
@@ -294,7 +307,8 @@ impl Studio {
 
         // His light goes out once he is there, and never through his box.
         let there = (pose.at[0] - home[0]).hypot(pose.at[1] - home[1]) < 24.0;
-        let free = on.is_some_and(|on| stand.clear && there && stand.words.is_none_or(|words| place::lights(pose.at, tall, on, words)));
+        w.out_there &= by || !there;
+        let free = !by && on.is_some_and(|on| stand.clear && there && stand.words.is_none_or(|words| place::lights(pose.at, tall, on, words)));
         let id = meant.as_ref().map(|c| c.id.clone());
         if w.on != id {
             (w.on, w.out) = (id, 0.0);
@@ -312,7 +326,9 @@ impl Studio {
                 crate::perf::keep_animating("spark");
             }
         }
-        if let Some(on) = on {
+        if let Some(on) = on.filter(|_| by) {
+            monitor::halo(on, w.body.beat());
+        } else if let Some(on) = on {
             if w.out > 0.0 {
                 monitor::shine(&pose, tall, on, w.body.time(), w.out, still);
             }
@@ -329,6 +345,7 @@ impl Studio {
         }
         self.spark_press(ui, app, home, tall);
         if let Some(words) = stand.words {
+            let room = if by { window } else { room };
             self.spark_box(ui, app, words, room);
         }
     }
@@ -448,96 +465,109 @@ fn ask_field(ui: &Ui, app: &mut App, width: f32) {
 /// What can be pressed under his words.
 fn buttons(ui: &Ui, app: &mut App) {
     let Some(talk) = app.spark.talk.clone() else { return };
-    bar::action_group_spaced(ui, space::WORD, |row| match talk {
-        Talk::Hint(hint) => {
-            let off = app.spark_can(hint).err();
-            let does = match hint.act {
-                Act::Show(_) => "He shines on it, and you press it",
-                Act::Command(_) => "Does it now",
-            };
-            if row.show(Button::new("spark-do", hint.button, does).tone(Tone::Primary).off(off.as_deref())) {
-                app.spark_had(hint, hint.button);
-                match hint.act {
-                    Act::Command(id) => {
-                        app.spark.hush();
-                        app.spark.runs = Some(id.to_owned());
-                    }
-                    // His light is on it already: he says no more.
-                    Act::Show(name) => {
-                        if let Err((why, _)) = app.spark_show(name, hint.words, None, Some("press")) {
-                            app.info(why);
+    // Not under a hint, which is no answer.
+    let chats = app.spark.asked.in_chat() && matches!(talk, Talk::Ask | Talk::Step | Talk::Next | Talk::Words(_));
+    bar::action_group_spaced(ui, space::WORD, |row| {
+        match talk {
+            Talk::Hint(hint) => {
+                let off = app.spark_can(hint).err();
+                let does = match hint.act {
+                    Act::Show(_) => "He goes to it, and you press it",
+                    Act::Command(_) => "Does it now",
+                };
+                if row.show(Button::new("spark-do", hint.button, does).tone(Tone::Primary).off(off.as_deref())) {
+                    app.spark_had(hint, hint.button);
+                    match hint.act {
+                        Act::Command(id) => {
+                            app.spark.hush();
+                            app.spark.runs = Some(id.to_owned());
+                        }
+                        // His light is on it already: he says no more.
+                        Act::Show(name) => {
+                            if let Err((why, _)) = app.spark_show(name, hint.words, None, Some("press")) {
+                                app.info(why);
+                            }
                         }
                     }
                 }
-            }
-            if row.show(Button::new("spark-not-now", "Not now", "Puts the hint away. It does not come again").key(Bound::Own("Esc"))) {
-                app.spark_had(hint, "Not now");
-                app.spark.hush();
-            }
-        }
-        Talk::Fault { log, .. } => {
-            if log && row.show(Button::new("spark-log", "Show me", "Opens the Console, where all of it is written").tone(Tone::Primary)) {
-                app.spark.hush();
-                app.frame.drawer = Some(crate::app::frame::Drawer::Console);
-            }
-            if row.show(Button::new("spark-not-now", "Not now", "Puts this away").key(Bound::Own("Esc"))) {
-                app.spark.hush();
-            }
-        }
-        Talk::Step => {
-            let command = app.spark.tour.as_ref().and_then(|t| t.now()).and_then(|step| step.command.clone());
-            let off = match &command {
-                Some(id) => app.spark_command_off(id),
-                None => Some(lines::NO_COMMAND.to_owned()),
-            };
-            let first = app.spark.tour.as_ref().is_none_or(|t| t.place()[0] == 1);
-            if row.show(Button::new("spark-for-me", "Do it for me", "Runs the command this step is about").tone(Tone::Primary).off(off.as_deref())) {
-                app.spark.runs = command;
-                if let Some(tour) = &mut app.spark.tour {
-                    tour.skip();
+                if row.show(Button::new("spark-not-now", "Not now", "Puts the hint away. It does not come again").key(Bound::Own("Esc"))) {
+                    app.spark_had(hint, "Not now");
+                    app.spark.hush();
                 }
-                app.spark.bring = true;
             }
-            if row.show(Button::new("spark-back", "Back", "The step before").off(first.then_some("This is the first step"))) {
-                if let Some(tour) = &mut app.spark.tour {
-                    tour.back();
+            Talk::Fault { log, .. } => {
+                if log && row.show(Button::new("spark-log", "Show me", "Opens the Console, where all of it is written").tone(Tone::Primary)) {
+                    app.spark.hush();
+                    app.frame.drawer = Some(crate::app::frame::Drawer::Console);
                 }
-                app.spark.bring = true;
-            }
-            if row.show(Button::new("spark-skip", "Skip", "Goes on without this step")) {
-                if let Some(tour) = &mut app.spark.tour {
-                    tour.skip();
+                if row.show(Button::new("spark-not-now", "Not now", "Puts this away").key(Bound::Own("Esc"))) {
+                    app.spark.hush();
                 }
-                app.spark.bring = true;
             }
-            if row.show(Button::new("spark-stop", "Stop", "Ends the walk. What you did stays").key(Bound::Own("Esc"))) {
-                app.spark.hush();
-                app.spark.says(lines::STOPPED);
+            Talk::Step => {
+                let command = app.spark.tour.as_ref().and_then(|t| t.now()).and_then(|step| step.command.clone());
+                let off = match &command {
+                    Some(id) => app.spark_command_off(id),
+                    None => Some(lines::NO_COMMAND.to_owned()),
+                };
+                let first = app.spark.tour.as_ref().is_none_or(|t| t.place()[0] == 1);
+                if row.show(Button::new("spark-for-me", "Do it for me", "Runs the command this step is about").tone(Tone::Primary).off(off.as_deref())) {
+                    app.spark.runs = command;
+                    if let Some(tour) = &mut app.spark.tour {
+                        tour.skip();
+                    }
+                    app.spark.bring = true;
+                }
+                if row.show(Button::new("spark-back", "Back", "The step before").off(first.then_some("This is the first step"))) {
+                    if let Some(tour) = &mut app.spark.tour {
+                        tour.back();
+                    }
+                    app.spark.bring = true;
+                }
+                if row.show(Button::new("spark-skip", "Skip", "Goes on without this step")) {
+                    if let Some(tour) = &mut app.spark.tour {
+                        tour.skip();
+                    }
+                    app.spark.bring = true;
+                }
+                if row.show(Button::new("spark-stop", "Stop", "Ends the walk. What you did stays").key(Bound::Own("Esc"))) {
+                    app.spark.hush();
+                    app.spark.says(lines::STOPPED);
+                }
+            }
+            Talk::Ask => {
+                let empty = app.spark.asked.typed.trim().is_empty();
+                let off = if app.spark.thinks() { Some("He is thinking about the last one") } else { empty.then_some("Type a question first") };
+                if row.show(Button::new("spark-go", "Ask", "He answers, and shows you").tone(Tone::Primary).off(off)) {
+                    let question = app.spark.asked.typed.clone();
+                    app.spark_ask(&question);
+                }
+                if let Some(page) = app.spark.asked.page
+                    && row.show(Button::new("spark-guide", "Open the guide", "The guide's page about it").tone(Tone::Link))
+                    && let Err(why) = app.open_guide(page)
+                {
+                    app.error(why);
+                }
+                let answered = !app.spark.asked.answer.is_empty() && !app.spark.asked.by_assistant;
+                if answered && row.show(Button::new("spark-connect", "Connect an assistant", "Your own Claude or Codex can answer him anything").tone(Tone::Link)) {
+                    app.frame.assistant.front = true;
+                    app.assistant.connect = true;
+                }
+            }
+            Talk::Next => {
+                if row.show(Button::new("spark-stop", "Stop", "Ends the walk. What you did stays").key(Bound::Own("Esc"))) {
+                    app.spark.hush();
+                    app.spark.says(lines::STOPPED);
+                }
+            }
+            Talk::Words(_) => {
+                if row.show(Button::new("spark-fine", "Very well", "Puts this away").key(Bound::Own("Esc"))) {
+                    app.spark.hush();
+                }
             }
         }
-        Talk::Ask => {
-            let empty = app.spark.asked.typed.trim().is_empty();
-            let off = if app.spark.thinks() { Some("He is thinking about the last one") } else { empty.then_some("Type a question first") };
-            if row.show(Button::new("spark-go", "Ask", "He answers, and shows you").tone(Tone::Primary).off(off)) {
-                let question = app.spark.asked.typed.clone();
-                app.spark_ask(&question);
-            }
-            if let Some(page) = app.spark.asked.page
-                && row.show(Button::new("spark-guide", "Open the guide", "The guide's page about it").tone(Tone::Link))
-                && let Err(why) = app.open_guide(page)
-            {
-                app.error(why);
-            }
-            let answered = !app.spark.asked.answer.is_empty();
-            if answered && row.show(Button::new("spark-connect", "Connect an assistant", "Your own Claude or Codex can answer him anything").tone(Tone::Link)) {
-                app.frame.assistant.front = true;
-                app.assistant.connect = true;
-            }
-        }
-        Talk::Words(_) => {
-            if row.show(Button::new("spark-fine", "Very well", "Puts this away").key(Bound::Own("Esc"))) {
-                app.spark.hush();
-            }
+        if chats && row.show(Button::new("spark-chat", "Go to chat", "Opens the whole conversation in the Assistant").tone(Tone::Link)) {
+            app.spark_goes_to_chat();
         }
     });
 }

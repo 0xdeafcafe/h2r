@@ -144,12 +144,40 @@ struct Written {
     command: Option<String>,
 }
 
-/// An assistant's answer cut into its words and what is in its `steps`
-/// block.
-pub fn cut(answer: &str) -> (String, Option<&str>) {
-    let Some((before, rest)) = answer.split_once("```steps") else { return (answer.trim().to_owned(), None) };
+/// How the block of an assistant's steps opens.
+const OPENS: &str = "```steps";
+
+/// An assistant's answer, cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cut<'a> {
+    pub words: String,
+    /// What is in its `steps` block.
+    pub block: Option<&'a str>,
+    /// These steps are the end of it: nothing more is asked after them.
+    pub last: bool,
+}
+
+pub fn cut(answer: &str) -> Cut<'_> {
+    let Some((before, rest)) = answer.split_once(OPENS) else {
+        return Cut { words: answer.trim().to_owned(), block: None, last: true };
+    };
     let (block, after) = rest.split_once("```").unwrap_or((rest, ""));
-    (format!("{}\n{}", before.trim(), after.trim()).trim().to_owned(), Some(block.trim()))
+    let block = block.trim();
+    let list = block.strip_prefix("last").map(str::trim_start);
+    let words = format!("{}\n{}", before.trim(), after.trim()).trim().to_owned();
+    Cut { words, block: Some(list.unwrap_or(block)), last: list.is_some() }
+}
+
+/// An answer as it is read in a conversation: the block is a list in plain
+/// words, and nothing of it shows while it is still being written.
+pub fn shown<E>(answer: &str, read: impl FnOnce(&str) -> Result<Vec<WrittenStep>, E>) -> std::borrow::Cow<'_, str> {
+    if !answer.contains(OPENS) {
+        return answer.into();
+    }
+    let Cut { words, block, .. } = cut(answer);
+    let steps = block.and_then(|block| read(block).ok()).unwrap_or_default();
+    let list: Vec<String> = steps.iter().enumerate().map(|(n, WrittenStep(w))| format!("{}. {}", n + 1, w.words)).collect();
+    [words, list.join("\n")].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n").into()
 }
 
 /// The steps an assistant wrote, `read` from its JSON list by the caller.
@@ -229,9 +257,25 @@ mod tests {
 
     #[test]
     fn the_answer_is_cut_from_its_steps() {
-        assert_eq!(cut("Just words."), ("Just words.".to_owned(), None));
-        assert_eq!(cut("Here.\n```steps\n[1]\n```\nBye."), ("Here.\nBye.".to_owned(), Some("[1]")));
-        assert_eq!(cut("```steps [1]").1, Some("[1]"));
+        let of = |words: &str, block, last| Cut { words: words.to_owned(), block, last };
+        assert_eq!(cut("Just words."), of("Just words.", None, true));
+        assert_eq!(cut("Here.\n```steps\n[1]\n```\nBye."), of("Here.\nBye.", Some("[1]"), false));
+        assert_eq!(cut("```steps [1]"), of("", Some("[1]"), false));
+        assert_eq!(cut("```steps last\n[1]\n```"), of("", Some("[1]"), true));
+    }
+
+    #[test]
+    fn a_conversation_reads_as_plain_steps() {
+        let one = |words: &str| WrittenStep(Written {
+            control: "a/b".into(), words: words.into(), done_when: None, page: String::new(), command: None,
+        });
+        let read = |block: &str| match block {
+            "[2]" => Ok(vec![one("Open it."), one("Press it.")]),
+            _ => Err("not whole yet"),
+        };
+        assert_eq!(shown("Just words.", read), "Just words.");
+        assert_eq!(shown("There.\n```steps\n[2]\n```", read), "There.\n\n1. Open it.\n2. Press it.");
+        assert_eq!(shown("There.\n```steps\n[", read), "There.", "half a block shows");
     }
 
     #[test]

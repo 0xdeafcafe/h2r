@@ -684,17 +684,15 @@ impl Drop for Headless {
     }
 }
 
-/// Write tightly packed RGBA8 rows as a PNG.
+/// Write tightly packed RGBA8 rows as a PNG, with fast compression: at the
+/// usual one a window's picture keeps the calling thread busy far longer than
+/// drawing it did.
 pub fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut enc = png::Encoder::new(file, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header()?;
-    writer.write_image_data(rgba)?;
+    assets::png::write_rgba_fast(file, w, h, rgba)?;
     Ok(())
 }
 

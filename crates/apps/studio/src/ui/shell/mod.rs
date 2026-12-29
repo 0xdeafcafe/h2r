@@ -366,6 +366,9 @@ pub(crate) struct Shell {
     docked: Vec<Place>,
     /// The pane that fills the window.
     filled: Option<&'static str>,
+    /// The pane that was in front on each page where the assistant was
+    /// carried over it.
+    covered: std::collections::HashMap<&'static str, Option<String>>,
     /// Every pane is at the window's edge until one is asked for, on every
     /// page.
     folded: bool,
@@ -432,6 +435,7 @@ impl Shell {
             stepped: false,
             docked: Vec::new(),
             filled: None,
+            covered: Default::default(),
             folded: false,
             told: false,
             foot: None,

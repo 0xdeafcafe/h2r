@@ -116,11 +116,16 @@ fn rows(id: &str) -> String {
     format!("{id}/rows")
 }
 
+/// `text` as it is read: the steps Guilty Spark follows are a plain list.
+fn read(text: &str) -> std::borrow::Cow<'_, str> {
+    spark_guide::steps::shown(text, |block| serde_json::from_str(block))
+}
+
 /// The words of the answer that ends at entry `n`.
 fn answer(entries: &[Entry], n: usize) -> String {
     let from = entries[..=n].iter().rposition(|e| matches!(e, Entry::You { .. })).map_or(0, |at| at + 1);
     let said = entries[from..=n].iter().filter_map(|e| match e {
-        Entry::Said { text, .. } => Some(text.trim()),
+        Entry::Said { text, .. } => Some(read(text.trim())),
         _ => None,
     });
     said.collect::<Vec<_>>().join("\n\n")
@@ -366,7 +371,7 @@ impl Page<'_, '_> {
                 });
             }
             Entry::Said { text, .. } => {
-                if let Some(code) = markdown::show(ui, &format!("assistant-said-{n}"), first(text, part), width) {
+                if let Some(code) = markdown::show(ui, &format!("assistant-said-{n}"), first(&read(text), part), width) {
                     self.todo.push(Do::Copy(code));
                 }
             }

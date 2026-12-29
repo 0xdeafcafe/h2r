@@ -113,6 +113,16 @@ pub(crate) fn shine(pose: &Pose, tall: f32, on: Rect, time: f32, out: f32, still
     }
 }
 
+/// The light round control `on` while he hovers beside it, `beat` 0 to 1 of
+/// the way up, with the line.
+pub(crate) fn halo(on: Rect, beat: f32) {
+    let dl = over_all();
+    for shape in beam::halo(on, beat) {
+        dl.shaded(&shape.points, &shape.inks);
+    }
+    outline(on);
+}
+
 /// The line round control `on`, which he means.
 pub(crate) fn outline([l, top, r, b]: Rect) {
     over_all().add_rect([l - 1.0, top - 1.0], [r + 1.0, b + 1.0], theme::ink(t::LINK)).thickness(2.0).build();

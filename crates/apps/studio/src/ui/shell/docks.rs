@@ -386,7 +386,16 @@ impl Shell {
     /// Follow a selection into its pane without taking the keyboard from
     /// the picture. Honour the user's dock, including a move to the foot.
     pub(in crate::ui) fn reveal(&mut self, app: &mut App, pane: &'static str) {
-        self.bring(app, pane, false);
+        if !self.under_assistant(app, pane) {
+            self.bring(app, pane, false);
+        }
+    }
+
+    /// Whether `pane` would cover the assistant somebody has in front.
+    fn under_assistant(&self, app: &App, pane: &str) -> bool {
+        let seen = &app.frame.panes.seen;
+        let place = seen.iter().find(|p| p.id == ASSISTANT && p.rect.is_some()).map(|p| p.place);
+        pane != ASSISTANT && place.is_some() && seen.iter().find(|p| p.id == pane).map(|p| p.place) == place
     }
 
     pub(in crate::ui) fn focus_pane(&mut self, app: &mut App, pane: &'static str) {
@@ -399,7 +408,8 @@ impl Shell {
         let page = app.front_page();
         let items = self.items(self.screen_of(app, page), app, page, empty::shows(app, page));
         if let Some(item) = items.iter().find(|i| i.pane.words.eq_ignore_ascii_case(words)) {
-            self.reveal(app, item.pane.id);
+            // Guilty Spark's step is about it.
+            self.bring(app, item.pane.id, false);
         }
     }
 
@@ -418,6 +428,31 @@ impl Shell {
         self.out = None;
         if focus {
             self.want = Some((Part::Pane(place), TRIES));
+        }
+    }
+
+    /// Another page came: the assistant stays in front beside it if it was
+    /// in sight, so that opening a tag does not put its preview over the
+    /// conversation. A page it was only carried to gets its own pane back
+    /// once another was picked somewhere.
+    fn carry_assistant(&mut self, app: &mut App, id: &'static str, items: &[Item]) {
+        let Some(item) = items.iter().find(|i| i.pane.id == ASSISTANT) else { return };
+        let panes = &mut app.frame.panes;
+        let layout = panes.layout(id);
+        let place = place_of(&layout, item);
+        let kept = layout.front.get(&place).cloned();
+        let there = kept.as_deref() == Some(ASSISTANT);
+        if panes.rect(ASSISTANT).is_some() {
+            if !there {
+                self.covered.insert(id, kept);
+            }
+            panes.show(id, ASSISTANT, place);
+        } else if there && let Some(own) = self.covered.remove(id) {
+            let front = &mut panes.edit(id).front;
+            match own {
+                Some(own) => front.insert(place, own),
+                None => front.remove(&place),
+            };
         }
     }
 
@@ -463,6 +498,9 @@ impl Shell {
         cx.app.frame.assistant.keys = false;
         let empty = empty::shows(cx.app, cx.page);
         let items = self.items(n, cx.app, cx.page, empty);
+        if self.page.is_some_and(|was| was != (id, cx.page)) {
+            self.carry_assistant(cx.app, id, &items);
+        }
         if cx.app.frame.assistant.front {
             match items.iter().find(|i| i.pane.id == ASSISTANT) {
                 Some(item) => {

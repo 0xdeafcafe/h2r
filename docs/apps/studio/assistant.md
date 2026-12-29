@@ -25,6 +25,11 @@ right; dock it elsewhere from its title and each page remembers the place.
 Press the shortcut in the message box to put the pane away and keep the
 draft. The pane shows the conversation list, one conversation, or Connections.
 
+What Studio tells the assistant along with a message (the page in front, how to
+answer Guilty Spark) is kept apart from the person's words and is never shown
+(`Message::behind`). Conversations [Guilty Spark](spark.md) asked for are out of
+the list until **Show Guilty Spark's chats** at its foot is pressed.
+
 | Part | What it does |
 |---|---|
 | Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). Right-click the last part of a reply for **Copy the answer**. |
