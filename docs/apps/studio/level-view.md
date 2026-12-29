@@ -561,6 +561,7 @@ not drawn have a line for each reason, with one part and how many it holds for.
 
 | Missing at rest | Cause | What closes it |
 |---|---|---|
+| A level none of whose materials the renderer draws, as a converted Halo 3 one | the material's family is installed by the game; the open fails with that reason (`read.rs`, `NO_MATERIAL`), so the World says nothing draws the level and offers the game | the family's stage in `level-view` |
 | Halo 3 parts of a sky model, and the texture packs of Halo 3 objects | the family's sky stage and the player's data folder are the game's | the family's stage in `level-objects`, the folder in `level.open` |
 | A player's emblem on an object | the profile is the game's: the emblem's layer draws with no emblem names answered | a profile in `level.open` |
 | Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | functions at rest values |
