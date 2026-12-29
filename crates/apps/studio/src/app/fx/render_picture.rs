@@ -322,7 +322,7 @@ impl App {
             map: self.open_shown_map_edited()?,
             files: self.shown_raw_files()?,
             name: self.shown_map_name().unwrap_or("the open map").to_owned(),
-            edited: !self.shown_tags().patches().is_empty(),
+            edited: !self.shown_map()?.is_bare(),
         })
     }
 

@@ -14,7 +14,7 @@ use tags::repo::TagKey;
 
 use super::{App, tag_api};
 use super::art_reads::MapKey;
-use super::edited_map::{AnyMap, Reader, edited_reader, open_reader, with_moved};
+use super::edited_map::{AnyMap, Longer, Reader, edited_reader, open_reader, with_moved};
 use super::mesh_model::{with_models, with_resources};
 use super::model_view::Painting;
 use super::tag_doc::BroughtMap;
@@ -25,6 +25,7 @@ pub(crate) struct ShownMap {
     /// The files its raw pointers select.
     files: Vec<(ResourceFile, PathBuf)>,
     patches: Vec<(u32, Vec<u8>)>,
+    longer: Longer,
     /// What is painted on its pictures.
     painting: Painting,
     /// It with the models brought in from files.
@@ -51,7 +52,7 @@ impl ShownMap {
 
     /// The same to be opened once more, without what is painted on it.
     pub(crate) fn unpainted(&self) -> Self {
-        Self { path: self.path.clone(), files: self.files.clone(), patches: self.patches.clone(), painting: Painting::default(), models: self.models.clone(), strings: self.strings.clone() }
+        Self { path: self.path.clone(), files: self.files.clone(), patches: self.patches.clone(), longer: self.longer.clone(), painting: Painting::default(), models: self.models.clone(), strings: self.strings.clone() }
     }
 
     /// The map, and the files its raw pointers select.
@@ -95,7 +96,7 @@ impl ShownMap {
         let mut files = self.files()?;
         let moved = self.painting.lay(&mut files)?;
         let reader = || with_models(reader_at(&self.path)?, self.models.as_ref());
-        Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &moved)?, files))
+        Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &self.longer, &moved)?, files))
     }
 }
 
@@ -109,7 +110,7 @@ impl App {
             files.extend(shared.filter(|(_, name)| disc.has(name)).map(|(which, name)| (which, maps_path(&name))));
         }
         let strings = self.tags.strings_from();
-        Ok(ShownMap { path, files, patches: self.tags.patches(), painting: Painting::default(), models: self.tags.brought().cloned(), strings })
+        Ok(ShownMap { path, files, patches: self.tags.patches(), longer: Longer::of(&self.tags), painting: Painting::default(), models: self.tags.brought().cloned(), strings })
     }
 
     /// The reader of the open map's file, the only one there is.
@@ -123,7 +124,7 @@ impl App {
 
     /// The same as it is in its file, without the edits.
     pub fn open_shown_map(&self) -> Result<AnyMap, String> {
-        let map = ShownMap { patches: Vec::new(), models: None, strings: Default::default(), ..self.shown_map()? };
+        let map = ShownMap { patches: Vec::new(), longer: Longer::default(), models: None, strings: Default::default(), ..self.shown_map()? };
         Ok(map.open()?.0)
     }
 

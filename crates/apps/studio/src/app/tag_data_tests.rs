@@ -75,6 +75,29 @@ fn open(t: &Temp) -> (App, Vec<u8>) {
     (app, src)
 }
 
+/// What reads the map before the save finds longer data where the tag names
+/// it, and the disc's own once the step is undone.
+#[test]
+fn a_preview_reads_longer_data_before_it_is_saved() {
+    let t = Temp::new("preview-longer");
+    let (mut app, _) = open(&t);
+    let blob = |app: &App| {
+        let mut map = app.open_shown_map_edited().unwrap();
+        let mut read = |address: u32, len: u32| {
+            let at = map.file_offset(address, len).unwrap();
+            map.read_file_range(at, u64::from(len)).unwrap()
+        };
+        let pair = read(PAIR, 8);
+        read(word(&pair, 4), word(&pair, 0))
+    };
+    let longer: Vec<u8> = (0..40).collect();
+    resize(&mut app, &longer);
+    assert!(!app.tags.grown().is_empty());
+    assert_eq!(blob(&app), longer);
+    app.dispatch(Action::Undo);
+    assert_eq!(blob(&app), PAYLOAD);
+}
+
 /// A shorter payload is written in place and only the size changes
 /// besides; the tail stays as it was, dead. Undo restores the pair.
 #[test]

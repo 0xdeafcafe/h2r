@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use ::content::patch::{self, Overlay};
 use map::Map;
-use scenario_edit::TagMove;
-use scenario_edit::save::move_tag;
+use scenario_edit::save::{move_tag, put_grown};
+use scenario_edit::{TagGrown, TagMove, TreeGrown};
+
+use super::tag_doc::TagDoc;
 
 /// A map reader of any kind. A worker can have it.
 pub trait ReadSeek: Read + Seek + Send {}
@@ -96,13 +98,31 @@ impl<R: Read + Seek> Seek for Patched<R> {
 /// What opens a map: its reader, its region in it, a name for its errors.
 pub(super) type Reader = (Box<dyn ReadSeek>, Option<(u64, u64)>, String);
 
-/// The map `reader` opens with `patches` laid over it, by address.
-pub(super) fn open_edited(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>) -> Result<AnyMap, String> {
-    let (r, region, name) = edited_reader(reader, patches)?;
+/// A document's lists and data that outgrew their room in the map.
+#[derive(Clone, Default)]
+pub(super) struct Longer {
+    grown: Vec<TagGrown>,
+    trees: Vec<TreeGrown>,
+}
+
+impl Longer {
+    pub(super) fn of(doc: &TagDoc) -> Self {
+        Self { grown: doc.grown(), trees: doc.grown_trees() }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.grown.is_empty() && self.trees.is_empty()
+    }
+}
+
+/// The map `reader` opens with `patches` laid over it, by address, and what
+/// is `longer` after everything else.
+pub(super) fn open_edited(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>, longer: &Longer) -> Result<AnyMap, String> {
+    let (r, region, name) = with_moved(|| edited_reader(&reader, patches.clone()), longer, &[])?;
     open_reader(r, region, &name)
 }
 
-/// The reader [`open_edited`] opens the map from.
+/// The map `reader` opens with `patches` laid over it.
 pub(super) fn edited_reader(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>) -> Result<Reader, String> {
     let (r, region, name) = reader()?;
     if patches.is_empty() {
@@ -179,16 +199,17 @@ impl patch::Source for Built {
     }
 }
 
-/// The map `reader` opens with `moved` in it: tags written whole after
-/// everything else, where a save writes them ([`move_tag`]). They name raw
-/// data that is there already.
-pub(super) fn with_moved(reader: impl Fn() -> Result<Reader, String>, moved: &[TagMove]) -> Result<Reader, String> {
-    if moved.is_empty() {
+/// The map `reader` opens with what is `longer` ([`put_grown`]) and the tags
+/// `moved` whole ([`move_tag`]) in it, after everything else, where a save
+/// writes them. They name raw data that is there already.
+pub(super) fn with_moved(reader: impl Fn() -> Result<Reader, String>, longer: &Longer, moved: &[TagMove]) -> Result<Reader, String> {
+    if longer.is_empty() && moved.is_empty() {
         return reader();
     }
     let (from, region, name) = reader()?;
     let mut map = open_reader(from, region, &name)?;
     let mut editor = map.edit();
+    put_grown(&mut editor, &longer.grown, &longer.trees).map_err(|e| format!("{name}: {e}"))?;
     for tag in moved {
         move_tag(&mut editor, tag).map_err(|e| format!("{name}: {e}"))?;
     }

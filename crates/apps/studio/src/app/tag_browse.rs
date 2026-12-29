@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 use super::edit_target::TagsOf;
 pub(super) use super::edited_map::open_reader;
 pub use super::edited_map::{AnyMap, Patched, ReadSeek};
-use super::edited_map::{Reader, edited_reader, open_edited, with_moved};
+use super::edited_map::{Longer, Reader, edited_reader, open_edited, with_moved};
 use super::mesh_model::{with_models, with_resources};
 use super::model_view::Painting;
 use super::side_reads::{Kind, Then, Want};
@@ -119,6 +119,7 @@ enum At {
 pub(crate) struct ShownMap {
     at: At,
     patches: Vec<(u32, Vec<u8>)>,
+    longer: Longer,
     /// The names the edits added, and the index of the first
     /// ([`TagDoc::strings_from`]).
     strings: (usize, Vec<String>),
@@ -133,7 +134,7 @@ pub(crate) struct ShownMap {
 impl ShownMap {
     /// The map of `source`, as it is there.
     pub(crate) fn of(source: scenario_edit::MapSource) -> Self {
-        Self { at: At::Open(source), patches: Vec::new(), strings: Default::default(), models: None, shapes: None, painting: Painting::default() }
+        Self { at: At::Open(source), patches: Vec::new(), longer: Longer::default(), strings: Default::default(), models: None, shapes: None, painting: Painting::default() }
     }
 
     /// The same with what is painted on its pictures, and with the pictures
@@ -150,7 +151,7 @@ impl ShownMap {
 
     /// Whether nothing is laid over the map as it is on the disc.
     pub(crate) fn is_bare(&self) -> bool {
-        self.patches.is_empty() && self.models.is_none() && self.shapes.is_none() && self.painting.is_empty()
+        self.patches.is_empty() && self.longer.is_empty() && self.models.is_none() && self.shapes.is_none() && self.painting.is_empty()
     }
 
     /// The map, and the files its raw pointers select.
@@ -183,7 +184,7 @@ impl ShownMap {
                 let mut files = with_resources(files, models);
                 let moved = self.painting.lay(&mut files)?;
                 let reader = || with_models((file_reader(&path)?, region, path.display().to_string()), models);
-                Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &moved)?, files))
+                Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &self.longer, &moved)?, files))
             }
             At::Open(source) => {
                 let source = match &self.shapes {
@@ -202,7 +203,7 @@ impl ShownMap {
                 let mut files = with_resources(files, models);
                 let moved = self.painting.lay(&mut files)?;
                 let reader = || with_models(session_reader(&source)?, models);
-                Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &moved)?, files))
+                Ok((with_moved(|| edited_reader(reader, self.patches.clone()), &self.longer, &moved)?, files))
             }
         }
     }
@@ -497,11 +498,11 @@ impl App {
     /// The map the Tags tool shows with its document's metadata edits laid
     /// over its bytes ([`TagDoc::patches`], placed by the map's own
     /// address space): what a reader of the map sees once the edits save.
-    /// A grown block's new room is not in it (it has no place in the
-    /// file until the save appends it). The Shader tab's read and preview
+    /// What outgrew its room lies after everything else, as the save has it.
+    /// The Shader tab's read and preview
     /// read through it (docs/apps/studio/rich-editors.md, "Shaders").
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
-        let mut map = open_edited(|| self.drawn_reader(), self.shown_tags().patches())?;
+        let mut map = open_edited(|| self.drawn_reader(), self.shown_tags().patches(), &Longer::of(self.shown_tags()))?;
         let (first, names) = self.shown_tags().strings_from();
         map.add_strings(first, &names);
         Ok(map)
@@ -528,7 +529,7 @@ impl App {
     /// laid over it as [`Self::open_shown_map_edited`] has them.
     pub(crate) fn shown_map(&self) -> Result<ShownMap, String> {
         let doc = self.shown_tags();
-        Ok(ShownMap { patches: doc.patches(), strings: doc.strings_from(), models: doc.brought().cloned(), ..self.shown_disc_map()? })
+        Ok(ShownMap { patches: doc.patches(), longer: Longer::of(doc), strings: doc.strings_from(), models: doc.brought().cloned(), ..self.shown_disc_map()? })
     }
 
     /// The map [`Self::open_shown_map`] opens, for a worker to open.
@@ -542,7 +543,7 @@ impl App {
         let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
         let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
         let at = At::File { path, region, files: source_raw_files(src, &b.map) };
-        Ok(ShownMap { at, patches: Vec::new(), strings: Default::default(), models: None, shapes: None, painting: Painting::default() })
+        Ok(ShownMap { at, patches: Vec::new(), longer: Longer::default(), strings: Default::default(), models: None, shapes: None, painting: Painting::default() })
     }
 
     /// The map of the open level for a worker, as it is on the disc.

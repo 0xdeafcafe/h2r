@@ -10,7 +10,7 @@
 use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
 use crate::layout::BlockKind;
 use crate::scenario::play_tags::PlayTags;
-use crate::scenario::{Changes, GeometryChanges, Scenario, TagMove};
+use crate::scenario::{Changes, GeometryChanges, Scenario, TagGrown, TagMove, TreeGrown};
 use crate::{Error, Result};
 use map::Map;
 use map::writer::MapEditor;
@@ -524,6 +524,40 @@ pub fn move_tag<R: Read + Seek>(editor: &mut MapEditor<'_, R>, m: &TagMove) -> R
     Ok(())
 }
 
+/// Puts blocks that outgrew their source at the end of the metadata, their
+/// root pairs pointed there. One of `trees` is written whole with its nested
+/// blocks (the encounter editor's squads or zones, another tag's block that
+/// holds blocks): laid out where it will land, its nested pairs rebased to
+/// there.
+pub fn put_grown<R: Read + Seek>(editor: &mut MapEditor<'_, R>, grown: &[TagGrown], trees: &[TreeGrown]) -> Result<()> {
+    for g in grown {
+        let at = editor.append_metadata(&g.bytes, 16)?;
+        let mut pair = g.count.to_le_bytes().to_vec();
+        pair.extend_from_slice(&at.to_le_bytes());
+        editor.patch_metadata(g.root, &pair)?;
+    }
+    for g in trees {
+        let address = editor.next_metadata_address(16)?;
+        let mut bytes = g.bytes.clone();
+        for &o in &g.rebase {
+            let at = o as usize;
+            let w = bytes
+                .get_mut(at..at + 4)
+                .ok_or(Error::Save("a grown block's nested pointer is past its bytes"))?;
+            let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+            w.copy_from_slice(&v.wrapping_add(address).to_le_bytes());
+        }
+        let at = editor.append_metadata(&bytes, 16)?;
+        if at != address {
+            return Err(Error::Save("a grown block did not land where it was laid out"));
+        }
+        let mut pair = g.count.to_le_bytes().to_vec();
+        pair.extend_from_slice(&at.to_le_bytes());
+        editor.patch_metadata(g.root, &pair)?;
+    }
+    Ok(())
+}
+
 /// Stream `map` with the scenario's patches applied into `out` (at its
 /// current position), with the checksum repaired. Returns the bytes written.
 pub fn write_patched<R: Read + Seek>(
@@ -638,35 +672,7 @@ fn write_snapshot<R: Read + Seek>(
         pair.extend_from_slice(&at.to_le_bytes());
         editor.patch_metadata(g.root, &pair)?;
     }
-    for g in &changes.tag_grown {
-        let at = editor.append_metadata(&g.bytes, 16)?;
-        let mut pair = g.count.to_le_bytes().to_vec();
-        pair.extend_from_slice(&at.to_le_bytes());
-        editor.patch_metadata(g.root, &pair)?;
-    }
-    // A top block written whole with its nested blocks (the encounter
-    // editor's squads or zones, another tag's block that holds blocks):
-    // laid out where it will land, its nested
-    // pairs rebased to there, then the root pair pointed at it.
-    for g in &changes.tree_grown {
-        let address = editor.next_metadata_address(16)?;
-        let mut bytes = g.bytes.clone();
-        for &o in &g.rebase {
-            let at = o as usize;
-            let w = bytes
-                .get_mut(at..at + 4)
-                .ok_or(Error::Save("a grown block's nested pointer is past its bytes"))?;
-            let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
-            w.copy_from_slice(&v.wrapping_add(address).to_le_bytes());
-        }
-        let at = editor.append_metadata(&bytes, 16)?;
-        if at != address {
-            return Err(Error::Save("a grown block did not land where it was laid out"));
-        }
-        let mut pair = g.count.to_le_bytes().to_vec();
-        pair.extend_from_slice(&at.to_le_bytes());
-        editor.patch_metadata(g.root, &pair)?;
-    }
+    put_grown(&mut editor, &changes.tag_grown, &changes.tree_grown)?;
     // The Modeling tool's grown blocks (a level's collision with a solid
     // added): the copy in the ordinary metadata, the pair wherever its tag
     // is, a structure BSP's region included.

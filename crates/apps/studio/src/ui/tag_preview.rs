@@ -152,25 +152,6 @@ impl Visual {
         thumbnail: bool,
     ) {
         self.thumbnail = thumbnail;
-        // The picture follows the draft but for a list grown since the last
-        // save: a Stale band says so over it.
-        let doc = app.shown_tags();
-        let behind = tag_api::find_tag(doc, &key_text(key))
-            .filter(|&id| doc.is_changed(id))
-            .and_then(|id| doc.tag(id))
-            .is_some_and(|t| {
-                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).chain(doc.grown_trees().iter().map(|g| g.root)).collect();
-                behind_draft(&grown, t.address, t.size)
-            });
-        if behind {
-            crate::ui::kit::view_head::view_state(
-                ui,
-                crate::ui::kit::view_head::ViewState::Stale,
-                "Behind the draft",
-                "A list grown since the last save is drawn once it is saved.",
-                None,
-            );
-        }
         self.well = Some(height);
         let well = Area::here(ui, [ui.content_region_avail()[0], height]);
         let scale = ui.io().display_framebuffer_scale();
@@ -384,14 +365,6 @@ pub(crate) fn coverage(group: map::FourCC, draft: bool) -> &'static str {
         b"hlmt" => "Shows the model, default variant. The others are in Preview.",
         _ => "Shows the object's model, default variant. The others are in Preview.",
     }
-}
-
-/// Whether a preview is behind the draft: it reads the map with the
-/// draft's edits laid over (`App::open_shown_map_edited`), all but a list
-/// grown since the last save, which has no place in the file yet. `grown`
-/// are the grown lists' pairs; the tag spans `address` for `size` bytes.
-pub(crate) fn behind_draft(grown: &[u32], address: u32, size: u32) -> bool {
-    grown.iter().any(|&pair| pair >= address && pair - address < size)
 }
 
 /// An unavailable preview's title and its reason as a sentence: a reason
@@ -785,13 +758,5 @@ mod tests {
         assert_eq!(no_preview("this model has no visible bounds"), ("No preview", "This model has no visible bounds.".to_owned()));
         assert_eq!(no_preview("Layer 3 uses object animation.").1, "Layer 3 uses object animation.");
         assert_eq!(no_preview("  ").1, "The preview could not be drawn.");
-    }
-
-    /// A preview is behind the draft only for a list grown in its own tag.
-    #[test]
-    fn a_grown_list_makes_the_preview_stale() {
-        assert!(behind_draft(&[0x1010], 0x1000, 0x40));
-        assert!(!behind_draft(&[0x1040], 0x1000, 0x40), "the next tag's");
-        assert!(!behind_draft(&[], 0x1000, 0x40));
     }
 }

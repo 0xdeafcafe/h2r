@@ -434,10 +434,10 @@ first image at its full size, a model its default variant, and where the
 rest is. A preview that cannot draw shows **No preview** and the reason
 as a sentence inside the well, never an empty box (`tag_preview::no_preview`). A count of what draws the tag names its
 scope (`tag_preview::drawn_by`: **Drawn by 3 objects in ascension**), so
-it is not read as a count of placements or references. While the draft
-holds a list grown since the last save, which the edited map cannot place
-yet, a Stale band **Behind the draft** stands over the picture
-(`tag_preview::behind_draft`); every other edit is drawn at once.
+it is not read as a count of placements or references. Every edit
+is drawn at once: a list or data longer than its room in the map lies after
+everything else in what the preview reads, as a save writes it
+(`edited_map::Longer`).
 
 ### The windows and the panel
 
