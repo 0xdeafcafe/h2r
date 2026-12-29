@@ -54,7 +54,7 @@ impl Default for Side {
 
 /// A name and what it is, on a line.
 fn fact(ui: &Ui, id: &str, name: &str, value: &str, does: &str) {
-    row::Row::new(&format!("profiler-fact-{id}"), name).list().pitch(size::PROPERTY).note(value).does(does).show(ui);
+    row::Row::new(&format!("profiler-fact-{id}"), name).list().pitch(size::PROPERTY).note(value).does(does).says(ui);
 }
 
 pub(super) fn legible(name: &str) -> String {

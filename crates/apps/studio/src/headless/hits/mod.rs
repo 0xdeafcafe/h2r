@@ -396,6 +396,8 @@ impl<'p> Hand<'p> {
                     if let Some(window) = (*ctx.Windows.Data.add(i)).as_mut() {
                         window.Scroll.x = 0.0;
                         window.Scroll.y = 0.0;
+                        // And no section folded or opened by hand.
+                        sys::ImGuiStorage_Clear(&raw mut window.StateStorage);
                     }
                 }
             }
@@ -478,6 +480,15 @@ impl<'p> Hand<'p> {
         now(self).filter(|c| !c.hidden).with_context(|| format!("{id} cannot be scrolled into sight"))
     }
 
+    /// Where every part of each window is.
+    fn parts(&self) -> BTreeMap<String, Vec<(String, [i32; 4], bool)>> {
+        let mut all = BTreeMap::<_, Vec<_>>::new();
+        for c in &self.app.spark.screen {
+            all.entry(c.window.clone()).or_default().push((c.id.clone(), c.rect.map(|v| v as i32), c.off.is_empty()));
+        }
+        all
+    }
+
     fn button(&mut self, button: MouseButton, down: bool) -> Result<()> {
         self.h().button(button, down);
         self.frame()
@@ -497,10 +508,13 @@ impl<'p> Hand<'p> {
         self.frame()?;
         self.frames.clear();
         let mut pictures = Vec::new();
+        let parts = self.parts();
         for _ in 0..3 {
             self.frame()?;
             pictures.push(picture());
         }
+        // The windows that move, and whose parts stay where they are.
+        let still: Vec<_> = self.parts().into_iter().filter(|(window, all)| parts.get(window) == Some(all)).collect();
         let resting = Idle::of(&std::mem::take(&mut self.frames), &pictures);
         let before = pictures.pop().unwrap_or_default();
         let lists = crate::probe::popups();
@@ -531,6 +545,10 @@ impl<'p> Hand<'p> {
         came.said.extend(wrote(&kept, &files(&self.room.0)));
         came.shows = changed(&before, &picture());
         came.shows.retain(|name| !self.idle.moving.contains(name) && !resting.moving.contains(name));
+        // A window with a picture coming in it shows what was done by its
+        // parts: a section that opened moves those under it.
+        let now = self.parts();
+        came.shows.extend(still.into_iter().filter(|(window, all)| now.get(window) != Some(all)).map(|(window, _)| window));
         // SAFETY: reads the one context's state between two frames.
         came.types = unsafe { (*sys::igGetIO_Nil()).WantTextInput };
         let open: Vec<_> = crate::probe::popups().into_iter().filter(|name| !lists.contains(name)).collect();
@@ -572,6 +590,13 @@ impl<'p> Hand<'p> {
             }
             self.frames(2)?;
         }
+        let control = self.find(id)?;
+        let at = point(&control, &self.app.spark.screen);
+        if pointed::in_sight(&control, at) {
+            return Ok(at);
+        }
+        pointed::bring_again(&control);
+        self.frames(3)?;
         Ok(point(&self.find(id)?, &self.app.spark.screen))
     }
 
@@ -639,10 +664,12 @@ impl<'p> Hand<'p> {
         row.came("press", &press);
         if !control.off.is_empty() {
             if !press.sent.is_empty() || !press.said.is_empty() {
-                row.fault("is off, and still sends");
+                let all: Vec<_> = press.sent.iter().map(ToString::to_string).chain(press.said.iter().cloned()).collect();
+                row.fault(&format!("is off, and still sends {}", all.join(", ")));
             }
             if !press.shows.is_empty() || !press.opened.is_empty() {
-                row.fault("is off, and still changes what is shown");
+                let all: Vec<_> = press.shows.iter().map(String::as_str).chain(press.opened.iter().map(Thing::words)).collect();
+                row.fault(&format!("is off, and still changes what is shown in {}", all.join(", ")));
             }
             return Ok(());
         }

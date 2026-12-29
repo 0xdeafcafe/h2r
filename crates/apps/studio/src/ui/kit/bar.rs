@@ -554,7 +554,7 @@ pub(crate) fn word(ui: &Ui, words: &str) {
 /// no box. What comes next goes beside it.
 pub(crate) fn stated(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
     let w = ui.calc_text_size(words)[0].ceil();
-    let on = touch(ui, &label(words, id), [w + 2.0 * space::icon(), size::TOOL], tip);
+    let on = touch(ui, &label(words, id), [w + 2.0 * space::icon(), size::TOOL], &tip.only_says());
     let dl = theme::paint();
     text(ui, &dl, on.min[0], on.min[1], size::TOOL, w + 1.0, t::DIM, words);
     on.ring(ui, &dl, false);

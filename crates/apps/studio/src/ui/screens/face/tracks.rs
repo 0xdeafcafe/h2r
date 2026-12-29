@@ -79,6 +79,8 @@ pub(super) struct Tracks {
     trim: Option<Trim>,
     /// Where every bar shown is, for one that is pressed.
     ends: BTreeMap<u32, [f32; 2]>,
+    /// How tall the tracks are that were dragged taller or lower.
+    high: BTreeMap<u32, f32>,
     /// The loudness of the voice of the take in front.
     loud: Arc<[f32]>,
     /// The words shown, for the title of Properties.
@@ -94,6 +96,7 @@ impl Default for Tracks {
             held: false,
             trim: None,
             ends: BTreeMap::new(),
+            high: BTreeMap::new(),
             loud: Arc::from([]),
             words: Arc::from([]),
         }
@@ -438,6 +441,11 @@ impl Tracks {
                 Track { id: CURVES + 3, icon: Some(Icon::Curve), name: "Blinks", does: "Up is shut", note: &blinks, lines: both(&blink), inks, ..Track::default() },
             ]);
         }
+        for track in &mut tracks {
+            if let Some(&high) = self.high.get(&track.id) {
+                track.high = high;
+            }
+        }
         self.ends = tracks.iter().flat_map(|t| &t.clips).map(|c| (c.id, [c.from, c.to])).collect();
         let timeline = Timeline {
             id: "face-timeline",
@@ -458,6 +466,7 @@ impl Tracks {
         match hit {
             Hit::Head { at, .. } => go(app, at),
             Hit::Play => act(app, &Act::Play {}),
+            Hit::High { track, high } => { self.high.insert(track, high); }
             Hit::Range(range) => app.faces.set_range(range.filter(|[a, b]| b - a >= TICK && !(*a <= 0.0 && *b >= long))),
             Hit::Trimmed { clip, from, to, .. } => {
                 let Some(settings) = app.faces.settings().cloned() else { return };

@@ -195,7 +195,7 @@ impl Takes {
                     wave: Some(clip.wave(rate)), trims: [true; 2], ..time::Clip::default()
                 })
             }).collect();
-            lanes.push(Track { id: BEST, name: "Best parts", under: &total, icon: Some(Icon::Star), high: best_high,
+            lanes.push(Track { id: BEST, name: "Best parts", under: &total, icon: Some(Icon::Star), high: best_high, fitted: true,
                 does: "The parts that will play when they go on the track", clips: parts,
                 switch: (!running && !self.parts.is_empty()).then(|| time::Switch {
                     icon: if previewing { Icon::Stop } else { Icon::Play }, on: previewing,
@@ -361,7 +361,7 @@ impl Row {
     fn lane(&self, rate: u32, height: f32, icon: Icon) -> Track<'_> {
         let wave = self.wave(rate);
         Track {
-            id: self.id, name: &self.clip.name, icon: Some(icon), high: height, under: &self.under,
+            id: self.id, name: &self.clip.name, icon: Some(icon), high: height, fitted: true, under: &self.under,
             does: if self.clip.take { "Drag across to choose part of the take" } else { "Plays along while you record" },
             switch: self.clip.take.then(|| time::Switch {
                 icon: Icon::Play, on: false, tip: Tip::new("Hear this take", "Plays this take only").key(Bound::Focused("Return")),

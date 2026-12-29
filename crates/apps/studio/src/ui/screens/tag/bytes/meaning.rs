@@ -283,7 +283,7 @@ fn head(ui: &Ui, app: &App, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>, ac
     let tip = Tip::new("Length", "How many bytes are picked");
     let long = format!("{count} {unit}");
     Property { id: "tag-bytes-length", tip, value: &long, fixed: true, ..Property::default() }.show(ui, |width, _| {
-        Boxed { tip, width, ..Boxed::default() }.show(ui, |w| {
+        Boxed { tip: tip.only_says(), width, ..Boxed::default() }.show(ui, |w| {
             let well = Area::here(ui, [w, size::field()]);
             let inner = well.pad(Pad::sides(space::FIELD, 0.0));
             let unit_w = ui.calc_text_size(unit)[0].ceil();

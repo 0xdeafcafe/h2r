@@ -554,7 +554,7 @@ impl Hand for Paint {
                 bar::next(ui);
             }
             let (icon, name, does, key) = coat_tool(coat);
-            if Tool::new(coat.id(), icon, name, does).key(Bound::Panel(key)).switch(tool.coat == coat).show(ui) {
+            if Tool::new(coat.id(), icon, name, does).key(Bound::Panel(key)).one_of(tool.coat == coat).show(ui) {
                 tool.coat = coat;
             }
         }

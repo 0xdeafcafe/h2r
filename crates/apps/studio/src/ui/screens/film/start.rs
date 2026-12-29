@@ -169,7 +169,7 @@ impl Start {
                     None => String::new(),
                 },
             };
-            let tip = Tip::new("How it starts", "The film these three make, before anything is changed");
+            let tip = Tip::new("How it starts", "The film these three make, before anything is changed").only_says();
             Picture { id: "film-start-picture", tip, picture: shown.map(|(id, _)| id), icon: Icon::Film, words: &words, busy: reading }.show_as(ui, area.size(), &[], None);
             let inside = area.pad(Pad::all(space::EDGE));
             let what = WHAT.iter().find(|w| w.0 == draft.what).map_or("", |w| w.1);

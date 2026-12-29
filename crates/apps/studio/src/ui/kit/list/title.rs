@@ -142,6 +142,17 @@ impl BlockList<'_> {
             tools_w: w - widths.title, ..Head::default()
         };
         let over = touch::over(ui, bar.min, bar.max);
+        // A press on a tool that is off is no press on the list either.
+        let ends = if self.count == 0 { SIDE } else { 2.0 * SIDE };
+        let arrows = x + widths.title + widths.choice;
+        let off_tool = [
+            (self.why(ADD, None).is_some(), bar.max[0] - ends, SIDE),
+            (n == 0, arrows, widths.arrows),
+            (n + 1 >= self.count, arrows + widths.arrows + widths.count, widths.arrows),
+        ]
+        .into_iter()
+        .any(|(off, left, wide)| off && wide > 0.0 && touch::over(ui, [left, bar.min[1]], [left + wide, bar.max[1]]));
+        let on_list = over && !(off_tool && ui.is_mouse_clicked(MouseButton::Left));
         let context = title.open_menu || (over && ui.is_mouse_clicked(MouseButton::Right));
         let state = RefCell::new((picked, None));
         let header = std::cell::Cell::new(Touch::default());
@@ -149,7 +160,7 @@ impl BlockList<'_> {
         head.list(ui, &current, open, |on| {
             header.set(*on);
             if let Some(head) = self.head {
-                head(&Touch { max: bar.max, hovered: over, ..*on });
+                head(&Touch { max: bar.max, hovered: on_list, ..*on });
             }
         }, || {
             let (picked, result) = &mut *state.borrow_mut();

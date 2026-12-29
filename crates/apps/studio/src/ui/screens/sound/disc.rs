@@ -582,8 +582,8 @@ impl Disc {
             if info.max_play_time_ms > 0 {
                 sound_fact(ui, "sound-disc-play-time", "Longest play", &format!("{:.2} s", info.max_play_time_ms as f64 * 0.001));
             }
-            sound_fact(ui, "sound-disc-flags", "Flags", &sound::flag_words(info.flags));
-            tips::says(ui, format!("{:#06x}", info.flags));
+            let flags = sound::flag_words(info.flags);
+            super::super::parts::fact(ui, "sound-disc-flags", "Flags", &format!("{flags} ({:#06x})", info.flags), &flags);
         }
     }
 

@@ -179,7 +179,7 @@ pub(crate) fn ass_error(ui: &Ui, height: f32) {
 /// window's is [`COLUMN_H`]).
 fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<&Arc<Picture>>) {
     let picture = texture.zip(picture).map(|(tex, pic)| (tex, [pic.width, pic.height]));
-    let tip = Tip::new("About photo", "After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format");
+    let tip = Tip::new("About photo", "After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format").only_says();
     PHOTO_CARD.show(ui, height, picture, CAPTION, &tip);
 }
 
@@ -218,6 +218,9 @@ fn version_text() -> String {
 /// (`WindowItem::About`) and `shell.dialog {id: "about"}` queue it.
 pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let asked = app.dialogs.take_want("about");
+    if asked == Some(true) {
+        COPIED_AT.with(|t| t.set(f64::NEG_INFINITY));
+    }
     let mut want = asked.unwrap_or_else(|| ui.is_popup_open(POPUP));
     crate::ui::kit::dialog::Dialog::new(POPUP).preview().show(ui, &mut want, |d| {
         use super::kit::dialog::Foot;

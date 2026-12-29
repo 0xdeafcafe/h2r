@@ -274,7 +274,7 @@ impl NewPicture {
                 }
                 begun
             }
-            Way::BringIn => match cx.studio.dialogs.then(|| bring::ask(cx.app, For::New)).flatten() {
+            Way::BringIn => match bring::ask(cx.app, For::New) {
                 Some(path) => self.begin_with(cx.app, &path),
                 None => Ok(()),
             },

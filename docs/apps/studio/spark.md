@@ -364,7 +364,7 @@ command, where it has one.
 
 Every part of the kit offers a tooltip, and `kit::tips::offer` is where its
 name, place and state are recorded. A control's id is its window and its name,
-such as `strip/ground`. The level's picture is `level/the-level`.
+such as `strip/ground`. The level's picture is `level/the-level`, once there is one.
 
 ## The API
 

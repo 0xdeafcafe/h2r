@@ -744,6 +744,7 @@ fn every_undo_button_runs_undo_doc() {
     // The header's keys run the command of the Edit menu, which steps the
     // document in front.
     assert!(window.contains("| C::Undo | C::Redo |") && window.contains("catalogue::keyed(command)"), "the header's keys");
+    use super::commands::{MenuCommand, catalogue};
     let commands = include_str!("commands.rs");
     for (word, key, menu) in [("Undo", shortcuts::Command::Undo, MenuCommand::Undo), ("Redo", shortcuts::Command::Redo, MenuCommand::Redo)] {
         let run = catalogue::keyed(key).map(|d| d.run);

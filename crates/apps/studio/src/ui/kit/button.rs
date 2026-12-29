@@ -57,6 +57,7 @@ pub(crate) struct Button<'a> {
     tone: Tone,
     kind: Option<ButtonKind>,
     switched: bool,
+    taken: bool,
     width: Option<f32>,
     key: Bound,
     height: Option<f32>,
@@ -109,6 +110,13 @@ impl<'a> Button<'a> {
     /// One that stays on until it is pressed again, and whether it is on.
     pub(crate) fn switched(mut self, on: bool) -> Self {
         self.switched = on;
+        self
+    }
+
+    /// One of a few that are all in view, and whether it is the one that is
+    /// taken: a press on that one changes nothing.
+    pub(crate) fn one_of(mut self, on: bool) -> Self {
+        self.taken = on;
         self
     }
 
@@ -244,7 +252,7 @@ impl<'a> Button<'a> {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let off = super::touch::disabled::active() || ui.clone_style().alpha() < 1.0;
             let written = !self.words.is_empty() && content + 2.0 * side_room(w, content, self.inset()) <= w + 0.5;
-            let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key).written(written).taken(self.switched));
+            let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key).written(written).taken(self.switched || self.taken));
             (on, off)
         };
         if on.id == 0 {
@@ -442,6 +450,7 @@ pub(crate) struct Tool<'a> {
     key: Bound,
     on: bool,
     lit: bool,
+    taken: bool,
     more: bool,
     quiet: bool,
     side: f32,
@@ -456,7 +465,7 @@ thread_local! {
 
 impl<'a> Tool<'a> {
     pub(crate) fn new(id: &'a str, icon: Icon, name: &'a str, does: &'a str) -> Self {
-        Self { id, icon, name, does, key: Bound::None, on: false, lit: false, more: false, quiet: false, side: size::TOOL, accent: false, off: None }
+        Self { id, icon, name, does, key: Bound::None, on: false, lit: false, taken: false, more: false, quiet: false, side: size::TOOL, accent: false, off: None }
     }
 
     pub(crate) fn key(mut self, key: Bound) -> Self {
@@ -474,6 +483,13 @@ impl<'a> Tool<'a> {
     /// never reads as the tool in hand.
     pub(crate) fn switch(mut self, on: bool) -> Self {
         self.lit = on;
+        self
+    }
+
+    /// One of a few of which one is always in hand, drawn as [`Self::switch`]
+    /// draws one: a press on the one that is changes nothing.
+    pub(crate) fn one_of(mut self, on: bool) -> Self {
+        (self.lit, self.taken) = (on, on);
         self
     }
 
@@ -535,7 +551,7 @@ impl<'a> Tool<'a> {
         item_label: &str,
         paint_icon: impl FnOnce(&Paint, [f32; 2], f32, bool),
     ) -> Option<ToolHit> {
-        let tip = Tip::new(self.name, self.does).key(self.key).taken(self.on);
+        let tip = Tip::new(self.name, self.does).key(self.key).taken(self.on || self.taken);
         let pane = super::bar::pane_commands();
         let menu = pane && self.more && !self.quiet;
         let width = if menu { self.side + size::PANE_MENU - size::TOOL } else { self.side };

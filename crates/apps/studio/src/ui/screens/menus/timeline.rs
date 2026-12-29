@@ -4,6 +4,8 @@
 
 use dear_imgui_rs::Ui;
 
+use std::collections::BTreeMap;
+
 use crate::app::menus::moments::{Line, Moment, Motion, SPEEDS};
 use crate::app::pieces::Front;
 use crate::app::screen_kit::ui_kit::animation::{TICKS_PER_SECOND, Transition};
@@ -37,6 +39,8 @@ pub(super) struct Moving {
     span: Span,
     /// What the span is of.
     of: Option<(Front, Moment)>,
+    /// How tall the tracks are that were dragged taller or lower.
+    high: BTreeMap<u32, f32>,
     /// A number is being changed: letting go of it ends the step.
     changing: bool,
 }
@@ -151,6 +155,7 @@ impl Moving {
         };
         if self.of.as_ref().is_none_or(|(at, was)| at != front || *was != moment) {
             self.of = Some((front.clone(), moment));
+            self.high.clear();
             self.span.picked.clear();
             self.span.fit();
         }
@@ -318,7 +323,7 @@ impl Moving {
                     does,
                     note: takes,
                     under,
-                    high: if line.curve.is_empty() { 0.0 } else { HIGH },
+                    high: if line.curve.is_empty() { 0.0 } else { self.high.get(&id).copied().unwrap_or(HIGH) },
                     clips: vec![clip],
                     keys,
                     lines: if line.curve.is_empty() { Vec::new() } else { vec![line.curve.clone()] },
@@ -345,6 +350,7 @@ impl Moving {
                     }
                 }
                 Hit::Picked => self.pick(cx, front, motion),
+                Hit::High { track, high } => { self.high.insert(track, high); }
                 Hit::Trimmed { clip, to, .. } => {
                     if let Some(line) = motion.lines.get(clip as usize) {
                         self.changing = true;

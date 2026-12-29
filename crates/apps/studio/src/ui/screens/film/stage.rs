@@ -98,7 +98,7 @@ impl Stage {
             ("film-move", Icon::Move, "Move", "A drag moves a person, a prop or a light over the floor", Mode::Move),
             ("film-rotate", Icon::Rotate, "Rotate", "A drag to the side turns a person or a prop", Mode::Rotate),
         ] {
-            if Tool::new(id, icon, name, does).switch(shared.mode == mode).show(ui) {
+            if Tool::new(id, icon, name, does).one_of(shared.mode == mode).show(ui) {
                 shared.mode = mode;
             }
             bar::next(ui);

@@ -261,6 +261,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32
     let words: Vec<_> = list.iter().map(|c| (c.text.as_str(), k::LINK)).collect();
     if let Some(form::CrumbHit { step, at, menu }) = form::crumb_row(ui, "tag-path", &words, Some("lists what stands beside it"), room) {
         let kind = &list[step].kind;
+        if !menu {
+            // The form may stand there already.
+            crate::ui::kit::touch::acted_on("go_to_step", &list[step].text);
+        }
         match kind {
             _ if menu || matches!(kind, CrumbKind::Element { .. }) => {
                 let rows = beside(app.shown_tags(), id, &list[step], &path, own_first);

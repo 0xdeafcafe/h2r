@@ -211,7 +211,7 @@ fn tracks<'a>(spans: &[VrSpan], labels: &'a [String], totals: &'a [String; 4]) -
             colour: colour(lane),
             ..Clip::default()
         });
-        Track { id: lane as u32 + 1, name: lane.name(), note, does: "Time spent in this stage. Open its menu to locate a related setting", clips: clips.collect(), high: size::PANE_TOOLS, ..Track::default() }
+        Track { id: lane as u32 + 1, name: lane.name(), note, does: "Time spent in this stage. Open its menu to locate a related setting", clips: clips.collect(), high: size::PANE_TOOLS, fitted: true, ..Track::default() }
     };
     VrLane::ALL.into_iter().zip(totals).map(of).collect()
 }
