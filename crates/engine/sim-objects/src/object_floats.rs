@@ -40,8 +40,8 @@
 //! [`ObjectKind::Machine`] ([`FloaterSource::kinds`]); the water phase then
 //! asks it for the weapons, equipment, garbage, scenery and machines of the
 //! definitions it claims (a machine only when it has a physics body: a
-//! device moved by its position alone is not a candidate). No other
-//! format's items are put through the phase.
+//! device moved by its position alone is not a candidate). Halo 2's lists
+//! items ([`crate::phmo_floats`]): a dropped weapon is a loose body.
 //!
 //! No game is named here: a game registers its source
 //! ([`register`]) and the host asks [`resolve`].

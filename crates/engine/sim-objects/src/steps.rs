@@ -433,6 +433,10 @@ pub struct StructureView<'a> {
     pub world_bounds: ([f32; 3], [f32; 3]),
     /// The structure's vehicle floor and ceiling, 0 for none.
     pub vehicle_limits: (f32, f32),
+    /// The level's bodies of water and the game tick to read them at, for a
+    /// step that floats its objects itself ([`MovementStep::reads_water`]);
+    /// `None` where the host lends none.
+    pub water: Option<(&'a sim_core::water::Bodies, u32)>,
 }
 
 /// Something a step asks the host's own systems to do for its object
@@ -725,6 +729,13 @@ pub trait MovementStep: Send + Sync {
     /// can opt out. The host still checks its move against objects.
     fn needs_biped_ground(&self) -> bool {
         true
+    }
+    /// Whether the step floats an object of `kind` itself, on the water its
+    /// structure view lends ([`StructureView::water`]): the host's water
+    /// phase then leaves those objects alone.
+    fn reads_water(&self, kind: Kind) -> bool {
+        let _ = kind;
+        false
     }
     /// Whether the step moves the biped `object` by its playing
     /// animation's root motion this tick (`player`: a player drives it),

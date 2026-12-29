@@ -12,8 +12,13 @@
 //!
 //! Eligible: an object of header type biped, vehicle or crate
 //! ([`ObjectKind::of_header`]), or an item, scenery or machine whose
-//! definition's source lists it ([`FloaterSource::kinds`], Halo 1's and Halo 3's), with a physics body and no parent (a rider
-//! or a carried crate moves with what holds it). With no body of water
+//! definition's source lists it ([`FloaterSource::kinds`]), with a physics
+//! body and no parent (a rider or a carried crate moves with what holds
+//! it). The lift is weighed against the gravity the match's physics gives
+//! every object ([`sim_objects::gravity`]). A vehicle whose physics floats it
+//! itself is left out ([`MovementStep::reads_water`], Halo 1's: its step
+//! places the vehicle, so a push from here would be undone the next tick).
+//! With no body of water
 //! registered the phase returns before it touches the table, so a level
 //! without waves is bit-identical.
 
@@ -23,6 +28,7 @@ use guest_layout::entry::{Cx, EntryError};
 use sim_core::water::Bodies;
 use sim_objects::{ObjectCore, ObjectTable};
 use sim_objects::defs::GuestTags;
+use sim_objects::movement::{self, Kind};
 use sim_objects::object_floats::{self, Definition, FloaterSources, ObjectKind};
 use sim_objects::vehicle::VehicleHost;
 use sim_objects::vehicle_behaviour::Motion;
@@ -31,8 +37,29 @@ use sim_objects::vehicle_leaves::{self, ImpulseHost, VecRef};
 use super::{GRAVITY, K_WAKE, NONE, VECTOR, VehicleCalls};
 use crate::object_writes::ObjectReads;
 
+/// Whether the match's physics floats its vehicles itself.
+fn vehicles_float_themselves() -> bool {
+    let steps = sim_objects::steps::registered();
+    steps.for_model(movement::physics()).is_some_and(|step| step.reads_water(Kind::Vehicle))
+}
+
+/// Whether an item at `position` with a bounding `radius` can touch the water.
+/// A level holds many items and few are wet, so a dry one costs two height
+/// queries and its physics model is not read. The lower one is for an item
+/// that rides over the surface, whose origin is out of the water's volume.
+fn near_water(waves: &Bodies, position: [f32; 3], radius: f32, tick: u32) -> bool {
+    let radius = if radius.is_finite() { radius.max(0.0) } else { 0.0 };
+    let [x, y, z] = position;
+    let wet = |z: f32| waves.depth([x, y, z], tick).is_some_and(|depth| depth > 0.0);
+    wet(z) || wet(z - radius - ITEM_REACH)
+}
+
+/// How far over the water an item's origin may be, past its bounding radius,
+/// and still be asked for its floater, world units.
+const ITEM_REACH: f32 = 0.5;
+
 /// The objects the phase works on: handle and kind.
-fn candidates(objects: &Mutex<ObjectTable>, sources: &FloaterSources) -> Vec<(u32, ObjectKind)> {
+fn candidates(objects: &Mutex<ObjectTable>, sources: &FloaterSources, vehicles: bool) -> Vec<(u32, ObjectKind)> {
     sim_objects::store::lock_objects(objects)
         .iter()
         .filter_map(|(handle, record)| {
@@ -42,7 +69,7 @@ fn candidates(objects: &Mutex<ObjectTable>, sources: &FloaterSources) -> Vec<(u3
                 let data = sim_objects::bridge::model_of(sim_objects::bridge::Capability::Floating, datum);
                 sources.claiming(data, datum)?.kinds().contains(&kind).then_some(kind)
             })?;
-            if record.body_addr == 0 {
+            if record.body_addr == 0 || (kind == ObjectKind::Vehicle && !vehicles) {
                 return None;
             }
             let physics = record.field(ObjectCore::PHYSICS);
@@ -68,17 +95,23 @@ pub(super) async fn phase_in(
         return Ok(0);
     }
     let sources = object_floats::registered();
-    let found = candidates(objects, &sources);
+    let found = candidates(objects, &sources, !vehicles_float_themselves());
     if found.is_empty() {
         return Ok(0);
     }
     cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    let gravity = sim_objects::gravity::scaled(GRAVITY);
     let mut moved = 0;
     for (handle, kind) in found {
         let (body_addr, mut body) = VehicleCalls::record(cx, handle);
         let mut host = VehicleCalls::new(cx.clone(), body_addr, &body);
         let datum = body.field(ObjectCore::DEFINITION).raw();
         let address = host.definition_address(datum);
+        let clock = host.clock();
+        let position = body.field(ObjectCore::POSITION);
+        if kind == ObjectKind::Item && !near_water(waves, position, host.f32_at(address.wrapping_add(4)), clock.tick) {
+            continue;
+        }
         let resolved = cx.read(|m| {
             let word = |at: u32| m.u32(address.wrapping_add(at)).unwrap_or(0);
             let tags = GuestTags(m);
@@ -93,15 +126,14 @@ pub(super) async fn phase_in(
             forward: body.field(ObjectCore::FORWARD),
             up: body.field(ObjectCore::UP),
         };
-        let clock = host.clock();
         let after = sim_objects::buoyancy::step_in(
             waves,
             clock.tick,
             &resolved.floater,
-            body.field(ObjectCore::POSITION),
+            position,
             before,
             clock.step,
-            GRAVITY,
+            gravity,
         );
         if after == before {
             continue;

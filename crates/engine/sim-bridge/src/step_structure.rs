@@ -116,6 +116,15 @@ impl GuestRead for Memory<'_> {
 /// Runs `f` over the active structure in `m`; `false` (and `f` not run)
 /// when there is no structure, or its BSP or tables do not read.
 pub fn lend(m: &dyn GuestMemory, f: &mut dyn FnMut(&StructureView<'_>)) -> bool {
+    lend_with(m, None, f)
+}
+
+/// [`lend`] with the level's bodies of water and the game tick.
+pub fn lend_with(
+    m: &dyn GuestMemory,
+    water: Option<(&sim_core::water::Bodies, u32)>,
+    f: &mut dyn FnMut(&StructureView<'_>),
+) -> bool {
     let g = Memory(m);
     let Some(tables) = tables(&g, || map_name(m)) else {
         return false;
@@ -131,6 +140,7 @@ pub fn lend(m: &dyn GuestMemory, f: &mut dyn FnMut(&StructureView<'_>)) -> bool 
         intact: mask.as_ref().map(|m| &m[..]),
         world_bounds: tables.world_bounds,
         vehicle_limits: tables.vehicle_limits,
+        water,
     });
     true
 }

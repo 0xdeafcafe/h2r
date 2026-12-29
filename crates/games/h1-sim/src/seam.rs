@@ -164,6 +164,12 @@ impl MovementStep for Halo1Movement {
         }
     }
 
+    /// The vehicle step lifts each mass point by its depth (`0x83970`). A
+    /// biped's walk reads no water.
+    fn reads_water(&self, kind: Kind) -> bool {
+        kind == Kind::Vehicle
+    }
+
     /// Halo 1's biped update turns the biped itself (`0x478d0`, `0x48090`).
     fn owns_facing(&self, kind: Kind) -> bool {
         kind == Kind::Biped
@@ -291,6 +297,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
         world.intact = view.intact;
         world.include_instances(view.generation);
         world.vehicle_limits = view.vehicle_limits;
+        world.water = view.water;
         answer = Some(tick(&mut h1o, &read, &head, &control, &markers, &jet, &mut world));
         if let Some(e) = world.take_error() {
             errors.push(structure_gap(e));

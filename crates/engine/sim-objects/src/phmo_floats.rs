@@ -11,7 +11,7 @@
 //! | `density` | `mass / (volume * WATER_PER_WU3)`, the bodies' mass over the volume of their shapes, against water's 1 (floor [`MIN_DENSITY`]) |
 //! | `min`, `max` | the bounds of the heaviest body's shapes, with every body on the same node |
 //! | `center_of_mass` | the heaviest body's (`+0x40`) |
-//! | drag | the kind's neutral drag ([`crate::object_floats::neutral`]) |
+//! | drag | the kind's neutral drag ([`crate::object_floats::neutral`]); an item's is a crate's ([`CRATE_DRAG`]) |
 //!
 //! Units. The tag's lengths are world units, 1 wu = [`METRES_PER_WU`]
 //! (3.048 m); its masses are kilograms; water is [`WATER_KG_PER_M3`]
@@ -42,7 +42,7 @@ use sim_tags::read::{MAX_ELEMENTS, bytes, f32_at, i16_at, i32_at, u16_at, u32_at
 use sim_tags::{Fault, TagBytes};
 
 use crate::buoyancy::Floater;
-use crate::object_floats::{Definition, FloaterSource, ObjectKind, neutral};
+use crate::object_floats::{CRATE_DRAG, Definition, FloaterSource, ObjectKind, neutral};
 
 /// A world unit in metres.
 pub const METRES_PER_WU: f32 = 3.048;
@@ -421,6 +421,12 @@ impl FloaterSource for Halo2Floats {
         crate::movement::MovementModel::Halo2
     }
 
+    /// A weapon, equipment or garbage lies as a loose body, so it floats as
+    /// a crate does. Scenery and machines are fixed.
+    fn kinds(&self) -> &'static [ObjectKind] {
+        &[ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Item]
+    }
+
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater> {
         let default = neutral(kind, def);
         // A biped's physics model is its ragdoll: it keeps the biped default.
@@ -428,7 +434,9 @@ impl FloaterSource for Halo2Floats {
             return Some(default);
         }
         let model = physics_model_of(def).and_then(|at| read(def.tags, at).ok());
-        let from_model = model.and_then(|m| floater(&m, default.drag));
+        // A lift with no drag would bob for ever.
+        let drag = if kind == ObjectKind::Item { CRATE_DRAG } else { default.drag };
+        let from_model = model.and_then(|m| floater(&m, drag));
         if from_model.is_none() {
             logging::log_once!(
                 warn,

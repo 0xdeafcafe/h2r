@@ -1175,8 +1175,12 @@ impl VehicleHost for VehicleCalls {
 
     fn step_structure(&mut self, f: &mut dyn FnMut(&sim_objects::steps::StructureView<'_>)) -> bool {
         // The active structure, its tables read once per structure
-        // (crate::step_structure); the step borrows them for the call.
-        self.cx.read(|m| crate::step_structure::lend(m, f))
+        // (crate::step_structure); the step borrows them for the call. The
+        // water is taken before the memory is, so neither lock waits on the
+        // other.
+        let waves = crate::level_water::current().filter(|w| !w.is_empty());
+        let tick = self.clock().tick;
+        self.cx.read(|m| crate::step_structure::lend_with(m, waves.as_deref().map(|w| (w, tick)), f))
     }
 
     async fn step_velocity(&mut self, body: &mut ObjectRecord, object: u32, linear: [f32; 3], angular: [f32; 3]) {
