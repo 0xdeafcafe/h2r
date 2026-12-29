@@ -2348,7 +2348,7 @@ fn character_step<R: Read + Seek>(
 /// them. The missions' own, once in the store, serve it: the loss is named
 /// and the level goes on. A mission must convert its own.
 fn stand_in(
-    store: &Store,
+    store: &mut Store,
     source: &Source,
     out: &mut Objects,
     key: TagKey,
