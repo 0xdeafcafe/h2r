@@ -78,6 +78,13 @@ fn skills_of(folder: &Path) -> Vec<Value> {
     all.map(|e| e.path().join("SKILL.md")).filter(|f| f.is_file()).map(|f| json!({"path": f, "enabled": false})).collect()
 }
 
+/// What Codex brings along that a quick answer has no use for. Each is told to
+/// the model, or started, before it answers.
+const UNUSED: [&str; 14] = [
+    "apps", "browser_use", "computer_use", "goals", "hooks", "image_generation", "in_app_browser", "memories", "multi_agent", "plugins",
+    "shell_tool", "skill_mcp_dependency_install", "tool_suggest", "unified_exec",
+];
+
 /// What a conversation is started with.
 fn options(setup: &Setup) -> Value {
     let mut config = serde_json::Map::new();
@@ -97,6 +104,12 @@ fn options(setup: &Setup) -> Value {
             let started = json!({"command": server.program, "args": server.args, "default_tools_approval_mode": "prompt"});
             config.insert(format!("mcp_servers.{name}"), started);
         }
+    }
+    if setup.quick {
+        config.extend(UNUSED.map(|name| (format!("features.{name}"), json!(false))));
+        config.insert("model_reasoning_effort".to_owned(), json!("low"));
+        config.insert("web_search".to_owned(), json!("disabled"));
+        config.insert("skills.include_instructions".to_owned(), json!(false));
     }
     if setup.strange {
         // The folder can be a package from somebody else: its AGENTS.md, its
@@ -130,7 +143,7 @@ fn options(setup: &Setup) -> Value {
         options["config"] = Value::Object(config);
     }
     if !setup.rules.is_empty() {
-        options["developerInstructions"] = json!(setup.rules);
+        options[if setup.quick { "baseInstructions" } else { "developerInstructions" }] = json!(setup.rules);
     }
     if let Some(model) = &setup.model {
         options["model"] = json!(model);
@@ -486,6 +499,17 @@ mod tests {
         let (events, _) = w.read(&json!({"id": thread["id"], "result": {"thread": {"id": "th1"}}}).to_string());
         assert_eq!(events, [Event::Session("th1".into())]);
         w
+    }
+
+    #[test]
+    fn a_quick_one_thinks_little_and_is_told_only_what_ick_tells_it() {
+        let options = options(&Setup { quick: true, ..setup() });
+        assert_eq!((options["baseInstructions"].as_str(), options["config"]["model_reasoning_effort"].as_str()), (Some("Be brief."), Some("low")));
+        assert!(options["developerInstructions"].is_null());
+        assert_eq!((&options["config"]["features.shell_tool"], &options["config"]["features.plugins"]), (&json!(false), &json!(false)));
+        assert_eq!(options["config"]["mcp_servers.studio"]["env"]["H2_STUDIO"], "/tmp/chat.sock", "it has no way to ick's guide");
+        let whole = super::options(&setup());
+        assert!(whole["baseInstructions"].is_null() && whole["config"]["model_reasoning_effort"].is_null(), "the owner's own setting is gone");
     }
 
     #[test]

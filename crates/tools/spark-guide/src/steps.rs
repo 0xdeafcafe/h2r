@@ -87,6 +87,14 @@ impl Tour {
         self.steps.get(self.at)
     }
 
+    /// The walk as far as it is written now: `steps` begins with the ones
+    /// there were. The step now stays the step now.
+    pub fn grow(&mut self, steps: Vec<Step>) {
+        if steps.len() > self.steps.len() {
+            self.steps = steps;
+        }
+    }
+
     /// Which step it is, from 1, and of how many.
     pub fn place(&self) -> [usize; 2] {
         [(self.at + 1).min(self.steps.len()), self.steps.len()]
@@ -197,6 +205,36 @@ pub fn written<E: std::fmt::Display>(read: impl FnOnce() -> Result<Vec<WrittenSt
     }).collect()
 }
 
+/// The steps that are whole in a block still being written, each as its JSON.
+pub fn whole(answer: &str) -> Vec<&str> {
+    let Some(block) = cut(answer).block else { return Vec::new() };
+    let (mut out, mut deep, mut from) = (Vec::new(), 0usize, 0);
+    let (mut quoted, mut escaped) = (false, false);
+    for (at, c) in block.char_indices() {
+        if quoted {
+            (quoted, escaped) = (escaped || c != '"', !escaped && c == '\\');
+            continue;
+        }
+        match c {
+            '"' => quoted = true,
+            '{' => {
+                if deep == 0 {
+                    from = at;
+                }
+                deep += 1;
+            }
+            '}' if deep > 0 => {
+                deep -= 1;
+                if deep == 0 {
+                    out.push(&block[from..=at]);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// One step as an assistant writes it.
 #[derive(Deserialize)]
 #[serde(transparent)]
@@ -211,6 +249,30 @@ mod tests {
             page: String::new(), control: "strip/ground".into(), words: "x".into(), done: Done::parse(d, "strip/ground").unwrap(), command: None,
         }).collect();
         Tour::new("t", steps).unwrap()
+    }
+
+    #[test]
+    fn a_step_is_there_as_soon_as_it_is_written() {
+        let all = "Well.\n```steps last\n[{\"words\":\"Press \\\"{\\\".\"}, {\"words\":\"Then \\\\\"}]\n```";
+        let first = "{\"words\":\"Press \\\"{\\\".\"}";
+        assert_eq!(whole(all), [first, "{\"words\":\"Then \\\\\"}"]);
+        let ends = all.find("}, ").unwrap() + 1;
+        for n in 0..all.len() {
+            let wanted = if n < ends { 0 } else if n < all.rfind('}').unwrap() + 1 { 1 } else { 2 };
+            assert_eq!(whole(&all[..n]).len(), wanted, "{:?}", &all[..n]);
+        }
+        assert!(whole("In words {alone}.").is_empty());
+    }
+
+    #[test]
+    fn a_walk_grows_and_stays_where_it_is() {
+        let mut t = tour(&["press"]);
+        t.skip();
+        assert!(t.now().is_none());
+        t.grow(tour(&["press", "change"]).steps);
+        assert_eq!((t.place(), &t.now().unwrap().done), ([2, 2], &Done::Change));
+        t.grow(tour(&["press"]).steps);
+        assert_eq!(t.place(), [2, 2], "a step was taken away");
     }
 
     #[test]

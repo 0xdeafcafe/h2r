@@ -353,6 +353,9 @@ pub(super) struct Ollama {
     /// Which model answers, and whether it can use tools.
     model: Option<(String, bool)>,
     asked: bool,
+    /// It answers without thinking first, and its model is loaded before it is
+    /// asked ([`Setup::quick`]).
+    quick: bool,
     /// The owner waits for an answer.
     waits: bool,
     /// All that was said, as Ollama is told it each time.
@@ -376,6 +379,7 @@ impl Ollama {
             schema: setup.schema.clone(),
             model: None,
             asked: false,
+            quick: setup.quick,
             waits: false,
             said: vec![json!({"role": "system", "content": setup.rules})],
             text: String::new(),
@@ -392,10 +396,27 @@ impl Ollama {
 
     /// Asks for the next answer, or first which model it is of.
     fn ask(&mut self) -> Vec<String> {
-        let Some((model, uses)) = &self.model else {
+        let Some(body) = self.body() else {
             let again = std::mem::replace(&mut self.asked, true);
             return if again { Vec::new() } else { vec![json!({"do": "model", "wanted": self.wanted}).to_string()] };
         };
+        self.next += 1;
+        self.rounds += 1;
+        (self.text, self.calls, self.done) = (String::new(), Vec::new(), false);
+        vec![json!({"do": "chat", "body": body}).to_string()]
+    }
+
+    /// Loads the model and has it read what every question begins with. What
+    /// it says to that is thrown away.
+    fn load(&self) -> Vec<String> {
+        let Some(mut body) = self.body() else { return Vec::new() };
+        body["options"]["num_predict"] = json!(1);
+        vec![json!({"do": "load", "body": body}).to_string()]
+    }
+
+    /// The request for the next answer, once it is known which model it is of.
+    fn body(&self) -> Option<Value> {
+        let (model, uses) = self.model.as_ref()?;
         let mut body = json!({"model": model, "messages": self.said, "stream": true, "options": {"num_ctx": HOLDS}});
         if let Some(schema) = &self.schema {
             body["format"] = schema.clone();
@@ -405,10 +426,10 @@ impl Ollama {
         if *uses && self.has_tools && self.rounds < ROUNDS {
             body["tools"] = tools();
         }
-        self.next += 1;
-        self.rounds += 1;
-        (self.text, self.calls, self.done) = (String::new(), Vec::new(), false);
-        vec![json!({"do": "chat", "body": body}).to_string()]
+        if self.quick {
+            body["think"] = json!(false);
+        }
+        Some(body)
     }
 
     fn fails(&mut self, why: &str) -> Vec<Event> {
@@ -460,7 +481,7 @@ impl Ollama {
 
 impl Wire for Ollama {
     fn open(&mut self) -> Vec<String> {
-        Vec::new()
+        if self.quick { self.ask() } else { Vec::new() }
     }
 
     fn say(&mut self, message: &Message) -> Result<Vec<String>, String> {
@@ -494,7 +515,13 @@ impl Wire for Ollama {
                     events.push(Event::Note(format!("{name} runs on Ollama's servers, not on this computer")));
                 }
                 (self.model, self.asked) = (Some((name, line["tools"] == true)), false);
-                (events, if self.waits { self.ask() } else { Vec::new() })
+                let next = match (self.waits, self.quick) {
+                    (true, _) => self.ask(),
+                    // One of Ollama's own servers has nothing to load.
+                    (false, true) if line["away"] != true => self.load(),
+                    _ => Vec::new(),
+                };
+                (events, next)
             }
             Some("said") => {
                 let said = &line["line"];
@@ -514,6 +541,11 @@ impl Wire for Ollama {
                 self.said.push(json!({"role": "tool", "tool_name": name, "content": text}));
                 let did = Event::Did { id, ok: line["ok"] == true, text, pictures: Vec::new() };
                 (vec![did], if self.uses.is_empty() { self.ask() } else { Vec::new() })
+            }
+            // Nobody asked anything yet: the question says it again.
+            Some("failed") if !self.waits => {
+                self.asked = false;
+                Default::default()
             }
             Some("failed") => {
                 self.asked = false;
@@ -560,6 +592,10 @@ fn serve(asked: &Value, server: &dyn Server, tool: &mut dyn FnMut(&str, &Value) 
                 Ok(()) => json!({"is": "over"}),
                 Err(why) => failed(why),
             });
+        }
+        Some("load") => {
+            // A question says what is wrong, if it still is.
+            let _ = server.chat(&asked["body"], &mut |_| true);
         }
         Some("tool") => {
             let (ok, text) = match read_only(asked["name"].as_str().unwrap_or_default(), &asked["with"]) {

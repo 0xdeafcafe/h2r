@@ -248,3 +248,21 @@ fn an_answer_of_a_shape_is_asked_for_with_it_and_no_tools() {
     assert_eq!(body["format"], schema);
     assert!(body["tools"].is_null());
 }
+
+#[test]
+fn a_quick_one_loads_its_model_before_it_is_asked() {
+    let mut w = Ollama::new(&Setup { quick: true, ..super::super::tests::setup() });
+    let first: Value = serde_json::from_str(&w.open()[0]).unwrap();
+    assert_eq!(first["do"], "model");
+    let (_, next) = w.read(&json!({"is": "model", "name": "qwen3:8b", "tools": true, "away": false}).to_string());
+    let load: Value = serde_json::from_str(&next[0]).unwrap();
+    assert_eq!((&load["do"], &load["body"]["options"]["num_predict"], &load["body"]["think"]), (&json!("load"), &json!(1), &json!(false)));
+    let chat: Value = serde_json::from_str(&w.say(&Message::text("Where is the sky?")).unwrap()[0]).unwrap();
+    assert_eq!(chat["do"], "chat");
+    assert!(chat["body"]["options"]["num_predict"].is_null(), "its answer is cut to a word");
+    // What is wrong before a question is said to the question.
+    let mut w = Ollama::new(&Setup { quick: true, ..super::super::tests::setup() });
+    w.open();
+    assert!(w.read(&json!({"is": "failed", "why": "Ollama does not answer"}).to_string()).0.is_empty());
+    assert_eq!(w.say(&Message::text("Where is the sky?")).unwrap().len(), 1, "it isn't looked for again");
+}

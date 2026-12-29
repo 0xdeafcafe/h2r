@@ -29,10 +29,16 @@ fn args(setup: &Setup) -> Vec<String> {
         "--include-partial-messages",
         "--permission-mode=default",
         "--strict-mcp-config",
-        "--setting-sources=user",
     ]
     .map(str::to_owned)
     .into();
+    if setup.quick {
+        // No settings, hooks, skills or tools of its own to read: what it is
+        // told is ick's alone, and its sign-in is as ever.
+        args.extend(["--setting-sources=", "--tools=", "--disable-slash-commands", "--effort=low"].map(str::to_owned));
+    } else {
+        args.push("--setting-sources=user".to_owned());
+    }
     if let Some(schema) = &setup.schema {
         // One answer with nothing to do on the way, which is no conversation.
         args.extend([format!("--json-schema={schema}"), "--tools=".to_owned(), "--no-session-persistence".to_owned()]);
@@ -56,7 +62,8 @@ fn args(setup: &Setup) -> Vec<String> {
     }
     args.extend(setup.folders.iter().map(|f| format!("--add-dir={}", f.display())));
     if !setup.rules.is_empty() {
-        args.push(format!("--append-system-prompt={}", setup.rules));
+        let how = if setup.quick { "--system-prompt" } else { "--append-system-prompt" };
+        args.push(format!("{how}={}", setup.rules));
     }
     if let Some(model) = &setup.model {
         args.push(format!("--model={model}"));
@@ -344,6 +351,16 @@ mod tests {
         assert!(!start.args.iter().any(|a| a.contains("sk-invented")), "a key is never on the command line");
         assert!(start.env.contains(&("ANTHROPIC_API_KEY".into(), "sk-invented".into())));
         assert!(!format!("{start:?}").contains("sk-invented"), "nor in a log");
+    }
+
+    #[test]
+    fn a_quick_one_is_told_only_what_ick_tells_it() {
+        let args = start(&Setup { quick: true, ..setup() }).args;
+        for arg in ["--setting-sources=", "--tools=", "--disable-slash-commands", "--effort=low", "--system-prompt=Be brief.", "--strict-mcp-config"] {
+            assert!(args.iter().any(|a| a == arg), "{arg} in {args:?}");
+        }
+        assert!(args.iter().any(|a| a.starts_with("--mcp-config=") && a.contains("chat.sock")), "it has no way to ick's guide");
+        assert!(!args.iter().any(|a| a.starts_with("--append-system-prompt") || a == "--setting-sources=user"));
     }
 
     #[test]

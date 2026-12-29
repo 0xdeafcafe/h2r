@@ -25,6 +25,7 @@ pub fn setup() -> Setup {
         back_to: None,
         key: None,
         schema: None,
+        quick: false,
         pictures: std::env::temp_dir(),
     }
 }
@@ -107,6 +108,11 @@ impl Fakes {
     /// The program says `lines` at the next look.
     pub fn say(&self, lines: &[Value]) {
         self.0.lock().unwrap().says.extend(lines.iter().map(|l| Came::Line(l.to_string())));
+    }
+
+    /// How many programs were started.
+    pub fn started(&self) -> usize {
+        self.0.lock().unwrap().started.len()
     }
 
     /// The texts they were sent, with what went along.

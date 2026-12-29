@@ -195,6 +195,7 @@ impl App {
             back_to: None,
             key: key_of(&machine, &settings, choice)?,
             schema: Some(schema),
+            quick: false,
         };
         Ok(Once { machine, choice, setup })
     }

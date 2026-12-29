@@ -376,8 +376,8 @@ the browser too.
 
 - With `Choices::answers` on an AI, the question goes to the person's own
   Claude, Codex or Ollama ([assistant.md](assistant.md)), to a conversation of its
-  own with his manner, six examples and the names of the controls on the page.
-  No picture or sound goes. A question asked before ick knows whether one is
+  own. What the guide has on it and the names of the controls on the page go
+  with it. No picture or sound goes. A question asked before ick knows whether one is
   connected waits until it does. An answer that ends in a `steps` block is followed
   as a walk.
 - The steps are for what is on screen. When they are done he waits until the
@@ -386,9 +386,27 @@ the browser too.
   times. A block opened with `steps last`, or an answer in words, ends it.
 - What the assistant points at itself with `spark.show` does not end its turn:
   its answer is still followed.
+- A step is followed as soon as it is written, while the assistant writes the
+  next (`steps::whole`, `Tour::grow`). How many there are shows once all are.
 - Where it is signed out, gone or gives no answer, he says which
   (`lines::without`) and lists what the guide has on the same question, with
   **Sign in** or **Use another AI**. The choice stays as it is.
+
+#### How he answers at once
+
+His conversations are started as quick ones (`Setup::quick`).
+
+| What | How |
+|---|---|
+| The program | Started when his box opens (`App::spark_warms`), so a question doesn't wait for it. Nothing is said to it before a question. It ends with the box |
+| What it is told | `lines::rules` once, in place of the program's own prompt: his manner, six examples and how to write steps. The person's settings, hooks, skills, added servers and the program's own tools stay out. ick's tools stay |
+| The guide | The best three sections or walks for the question go with it (`index::told`, at most 3,600 letters), so it needn't look them up |
+| The screen | At most 150 controls. When the walk goes on and most of them are still there, only what came and went |
+| How hard it thinks | Little: `--effort=low`, `model_reasoning_effort` `low`, and `think` off in Ollama. The model stays the person's choice |
+| Ollama | The model is loaded, and has read what every question begins with, when his box opens |
+
+A message typed into one of his conversations in the Assistant's panel has the
+whole assistant: the program starts again, with everything it has there.
 
 **Go to chat** in his box opens the whole conversation in the Assistant. It
 shows the person's own words and the steps as a plain list, never what ick

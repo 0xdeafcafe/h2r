@@ -601,12 +601,14 @@ mod tests {
     #[test]
     fn a_brief_kept_with_the_question_is_parted_from_it() {
         use spark_guide::lines;
-        let mut c = Conversation { entries: vec![you(&format!("{}Where is the ground?", lines::brief("strip/ground")), None)], ..Conversation::default() };
+        // As it was kept when his manner went with every question.
+        let brief = format!("{}\n\nstrip/ground{}", lines::MANNER, lines::QUESTION);
+        let mut c = Conversation { entries: vec![you(&format!("{brief}Where is the ground?"), None)], ..Conversation::default() };
         assert!(c.name().starts_with(lines::BRIEF));
         c.part_brief();
         assert_eq!((c.name().as_str(), c.spark), ("Where is the ground?", true));
         let Entry::You { message, .. } = &c.entries[0] else { unreachable!() };
-        assert_eq!(message.words(), format!("{}Where is the ground?", lines::brief("strip/ground")), "the assistant is told the same");
+        assert_eq!(message.words(), format!("{brief}Where is the ground?"), "the assistant is told the same");
         let mut plain = Conversation { entries: vec![you("You answer me", None)], ..Conversation::default() };
         plain.part_brief();
         assert!(!plain.spark);

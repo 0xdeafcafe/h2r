@@ -58,6 +58,64 @@ pub(crate) fn answers(question: &str) -> Vec<Hit> {
     found.into_iter().map(|e| Hit { title: e.title.clone(), said: super::search::short(&e.line, LINE), does: e.does }).collect()
 }
 
+/// The letters of the guide that go with a question to an AI.
+#[cfg(feature = "native")]
+const TOLD: usize = 3600;
+
+/// What the guide has on `question`, in full, for an AI that answers from it:
+/// the sections and walks [`answers`] lists, the best first.
+#[cfg(feature = "native")]
+pub(crate) fn told(question: &str) -> String {
+    let mut out = String::new();
+    let mut had = Vec::new();
+    for hit in answers(question).into_iter().take(3) {
+        if had.contains(&hit.does) {
+            continue;
+        }
+        let part = match hit.does {
+            Does::Walk(id) => spark_guide::lines::walk(id).map(|walk| {
+                let steps = walk.steps.iter().map(|s| format!("- {} | {} | done_when {}", s.control, s.words, s.done));
+                format!("Steps for: {}\n{}", walk.title, steps.collect::<Vec<_>>().join("\n"))
+            }),
+            Does::Page { page, section } => super::read(page).map(|text| match section.and_then(|n| text.sections.get(n)) {
+                Some(section) => format!("{} > {}\n{}", text.title, section.title, words(section)),
+                None => format!("{}\n{}", text.title, text.lead),
+            }),
+        };
+        had.push(hit.does);
+        let Some(part) = part else { continue };
+        if out.len() + part.len() > TOLD {
+            // A long one is cut only when there is nothing else.
+            if out.is_empty() {
+                out = super::search::short(&part, TOLD);
+            }
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(&part);
+    }
+    out
+}
+
+/// `line`, cut at a word when it is longer than `most` letters.
+#[cfg(feature = "native")]
+pub(crate) fn short(line: &str, most: usize) -> String {
+    super::search::short(line, most)
+}
+
+/// A section as plain lines.
+#[cfg(feature = "native")]
+fn words(section: &Section) -> String {
+    let line = |l: &Line| match l {
+        Line::Words(words) => (*words).to_owned(),
+        Line::Point(words) => format!("- {words}"),
+        Line::Named { name, about } | Line::Step { name, about } => format!("- {name}: {about}"),
+    };
+    section.lines.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// A section's part of an address: `what-a-weapon-fires`.
 fn slug(title: &str) -> String {
     let words: Vec<String> = title.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
