@@ -148,7 +148,7 @@ impl Play {
     fn kept_by(&self, app: &App, now: Instant) -> Option<&'static str> {
         let p = &app.pairing;
         let on_level = self.own_document.as_deref().zip(app.session.map_name()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
-        let rests = p.play_state == PlayState::Warm || (p.play_state == PlayState::Idle && p.held);
+        let rests = p.at_rest();
         let why = [
             (!self.own_game() || !self.is_paired(), "It is starting, or ick did not start it"),
             (!on_level || !rests || self.waiting != Waiting::Idle, "It is being played"),

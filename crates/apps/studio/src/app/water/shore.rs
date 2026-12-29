@@ -50,9 +50,9 @@ impl Water {
 
 impl App {
     /// What the shore of one of the level's own waters can be, or why it has
-    /// none, as it is drawn now.
+    /// none.
     pub fn water_own_bank(&self, own: &BuiltIn) -> Result<Bank, &'static str> {
-        Bank::of(self.water_drawn_as(own), &own.look)
+        Bank::of(self.water.style_of(&own.id), &own.look)
     }
 
     /// The same of placed water, which never has a painted one.

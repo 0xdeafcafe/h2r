@@ -52,13 +52,11 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, whole: bool) {
     let on = cx.app.water_picked_of();
     let mut to = None;
     if let Some(key) = cx.app.water.selected_key() {
-        // It can be as it was made too, and water that came with the level as
-        // nobody chose.
-        let style = cx.app.water.style_of(&key).to_owned();
-        let own = cx.app.water.builtin_selected.as_ref().and_then(|id| cx.app.water.built_in.iter().find(|b| b.id == *id));
-        let picked = match own {
-            Some(own) => placed::own_style(cx, &own.look, &style),
-            None => placed::style(cx, &style),
+        // It can be as it was made too.
+        let picked = if cx.app.water.builtin_selected.is_some() {
+            placed::own_style(cx, cx.app.water.doc().styles.get(&key).map(String::as_str))
+        } else {
+            placed::style(cx, cx.app.water.style_of(&key))
         };
         if let Some(picked) = picked {
             to = Halo::known(picked);

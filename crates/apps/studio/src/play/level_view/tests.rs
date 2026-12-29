@@ -426,6 +426,19 @@ fn a_waiting_play_is_of_its_level_and_ends_with_its_start() {
     assert_eq!(app.pairing.play_due, Some((world, Request::Play)), "no game yet: it waits");
     assert!(app.pairing.requests.is_empty());
 
+    // The game that starts at rest for it is what it waits for.
+    app.pairing.held = true;
+    for state in [PlayState::Booting, PlayState::Playing] {
+        app.pairing.play_state = state;
+        play.drive_play_due(&mut app, now);
+        assert_eq!(app.pairing.play_due, Some((world, Request::Play)), "{state:?}, at rest: it waits");
+    }
+    app.pairing.held = false;
+    play.drive_play_due(&mut app, now);
+    assert_eq!(app.pairing.play_due, None, "somebody plays");
+    app.pairing.play_state = PlayState::Idle;
+    app.pairing.play_due = Some((world, Request::Play));
+
     app.pairing.start_failure = Some("no h2".into());
     play.drive_play_due(&mut app, now);
     assert_eq!(app.pairing.play_due, None);

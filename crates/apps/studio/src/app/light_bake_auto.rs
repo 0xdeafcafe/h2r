@@ -461,7 +461,7 @@ impl App {
                 Err(e) => auto.scan_error = Some(e),
             }
         }
-        let playing = matches!(self.pairing.play_state, crate::play::warm::PlayState::Booting | crate::play::warm::PlayState::Playing);
+        let playing = matches!(self.pairing.play_state, crate::play::warm::PlayState::Booting | crate::play::warm::PlayState::Playing) && !self.pairing.at_rest();
         if playing && !auto.playing {
             // Play: nothing starts while the game runs; a piece under way is
             // stopped and stays dirty, to come back as the chip after Stop.

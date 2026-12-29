@@ -38,13 +38,13 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let shadow = (0.46 * (1.0 - smoothstep(0.86, 1.30, round)) + 0.34 * exp(-pow(under / 0.62, 2.0))) * fades;
 
     let off = length(p - f.eye.xy);
-    let ink = mix(vec3<f32>(0.05, 0.36, 1.0), vec3<f32>(1.0, 0.09, 0.04), f.eye.w);
+    let ink = mix(vec3<f32>(0.05, 0.36, 1.0), vec3<f32>(1.0, 0.087, 0.087), f.eye.w);
     // Tight round the eye, and thin over the rest of his face.
     let glow = (0.46 * exp(-pow(off / 0.17, 2.0)) + 0.09 * exp(-pow(off / 0.50, 2.0))) * f.eye.z;
     // The blue air he hangs in: strongest at his shell, gone before the
-    // picture ends.
+    // picture ends. In Penitent Tangent's colours there is a third of it.
     let from_him = max(length(p - f.shade.xy - vec2<f32>(0.0, 0.08)) - 0.70, 0.0);
-    let aura = 0.56 * exp(-from_him / 0.27) * f.shade.z * f.shade.z * fades * (1.0 - him.a);
+    let aura = mix(0.56, 0.20, f.eye.w) * exp(-from_him / 0.27) * f.shade.z * f.shade.z * fades * (1.0 - him.a);
 
     let dark = him.a + shadow * (1.0 - him.a) * (1.0 - aura);
     let a = clamp(max(dark + aura * (1.0 - dark), glow), 0.0, 1.0);

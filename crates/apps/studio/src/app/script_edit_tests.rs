@@ -385,3 +385,13 @@ fn the_tools_compile_action_reports_in_the_tab_and_undoes() {
     assert!(app.session.is_dirty());
     assert_eq!(app.doc_can(Doc::Map), (true, false));
 }
+
+#[test]
+fn problems_are_told_by_their_first_line() {
+    use crate::app::script_edit::Refusal;
+    let at = |line, text: &str| hs::Message { start: 0, end: 1, line, column: 1, code: "syntax.open", text: text.to_owned() };
+    let two = Refusal::Problems(vec![at(3, "this ( is never closed"), at(4, "this ( is never closed")]);
+    assert_eq!(two.spoken(), "on line 3, this ( is never closed, and 1 more after it");
+    assert_eq!(Refusal::Problems(vec![at(2, "no such script")]).spoken(), "on line 2, no such script");
+    assert_eq!(Refusal::Refused("The level is read only".to_owned()).spoken(), "The level is read only");
+}

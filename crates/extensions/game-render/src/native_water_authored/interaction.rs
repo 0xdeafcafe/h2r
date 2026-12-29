@@ -285,7 +285,7 @@ mod tests {
             doc.styles
                 .insert("bsp:00000000:0".into(), "freshwater".into());
         }
-        let (_, rows, _) = surfaces::apply(&mut built.pack, &doc, &plain_look, surfaces::Unchosen::AsMade, None);
+        let (_, rows, _) = surfaces::apply(&mut built.pack, &doc, &plain_look, None);
         let interactions = Interactions::bind(&mut built, rows.into());
         (built, interactions)
     }
@@ -325,7 +325,7 @@ mod tests {
         }
         let mut doc = Doc::default();
         doc.styles.insert("bsp:00000000:0".into(), "halo3".into());
-        let (_, rows, extra) = surfaces::apply(&mut built.pack, &doc, &plain_look, surfaces::Unchosen::AsMade, None);
+        let (_, rows, extra) = surfaces::apply(&mut built.pack, &doc, &plain_look, None);
         built.textures.textures.extend(extra);
         let key = built.pack.ripples.as_ref().expect("Halo 3's ripples").pattern.key;
         let sea = Interactions::bind(&mut built, rows.into()).expect("water to touch");

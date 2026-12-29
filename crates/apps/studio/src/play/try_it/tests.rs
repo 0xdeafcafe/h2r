@@ -162,6 +162,32 @@ fn a_failed_level_start_leaves_the_reason_with_the_still() {
     assert_eq!(app.pairing.trying.ended(Kind::Drive, TAG), Some("No disc"));
 }
 
+/// Whatever ends the wait for the game, the pane has a reason to show.
+#[test]
+fn a_trial_let_go_before_the_game_is_ready_says_why() {
+    let mut app = App::new();
+    let mut play = Play::new();
+    let world = app.session.world_rev();
+    let fire = Request::Try(Op::Try { kind: Kind::Fire, tag: TAG, seat: None });
+
+    app.pairing.play_due = Some((world, fire.clone()));
+    app.pairing.held = true;
+    app.pairing.play_state = PlayState::Booting;
+    play.drive_play_due(&mut app, Instant::now());
+    assert_eq!(wire(&app)["phase"], "starting", "its game is on its way");
+
+    app.pairing.held = false;
+    play.drive_play_due(&mut app, Instant::now());
+    assert_eq!(wire(&app)["phase"], "still");
+    assert!(app.pairing.trying.ended(Kind::Fire, TAG).is_some(), "played by something else");
+
+    app.pairing.play_state = PlayState::Idle;
+    app.pairing.trying = Default::default();
+    app.pairing.play_due = Some((world + 1, fire));
+    play.drive_play_due(&mut app, Instant::now());
+    assert!(app.pairing.trying.ended(Kind::Fire, TAG).is_some_and(|why| why.contains("Another level")));
+}
+
 #[test]
 fn a_stage_that_holds_nothing_gives_way_to_the_ground() {
     let (_t, _game, mut app, mut play, log) = playing("try-ground", false);

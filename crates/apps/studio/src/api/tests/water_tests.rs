@@ -186,8 +186,8 @@ fn picking_water_of_a_map_with_none_placed_writes_nothing() {
     let on = call(&mut api, &mut app, m::WATER_TOOL, json!({"on": true}));
     app.water_take_state(&game_state(&on["map"]));
     app.water.reload_outbox = false;
-    let picked = call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN, "style": "default"}));
-    assert_eq!((picked["source"].clone(), picked["style"].clone()), (json!("built_in"), json!("default")));
+    let picked = call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN}));
+    assert_eq!((picked["source"].clone(), picked["style"].clone()), (json!("built_in"), json!("original")));
     assert_eq!(picked["built_in"][0]["centre"], json!([1.0, 2.0, 3.0]));
     assert_eq!(picked["selected"], Value::Null);
     assert!(!app.water.reload_outbox && !app.water.can_undo());
@@ -219,11 +219,11 @@ fn a_built_in_waters_style_is_saved_undone_and_read_back() {
     app.water_take_state(&game_state(&listed["map"]));
     assert_eq!(call(&mut api, &mut app, m::WATER_LIST, json!({}))["built_in"][0]["style"], json!("halo3"));
 
-    // Original is a choice of its own; the default is no entry.
+    // Original is an entry too: it goes over another package's style.
     call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN, "style": "original"}));
     assert_eq!(on_disk(&file).styles.get(BUILTIN).map(String::as_str), Some("original"));
-    call(&mut api, &mut app, m::WATER_TOOL, json!({"style": "default"}));
-    assert!(on_disk(&file).styles.is_empty());
+    assert!(app.desk_mut().water_undo_redo(true));
+    assert_eq!(on_disk(&file).styles.get(BUILTIN).map(String::as_str), Some("halo3"), "one step");
 }
 
 #[test]
@@ -360,9 +360,10 @@ fn all_built_in_water_changes_only_the_loaded_area_in_one_step() {
     app.water_take_state(&area);
     let reopened = call(&mut api, &mut app, m::WATER_LIST, json!({}));
     assert_eq!(reopened["built_in"][0]["style"], "halo3");
-    call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"default"}));
-    expected.styles.remove(BUILTIN);
-    expected.styles.remove(second);
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"original"}));
+    for id in [BUILTIN, second] {
+        expected.styles.insert(id.into(), "original".into());
+    }
     assert_eq!(on_disk(&file), expected);
 }
 
@@ -376,6 +377,7 @@ fn unlisted_or_ambiguous_water_style_targets_do_not_write() {
         json!({"built_in_style":"halo3"}),
         json!({"new_style":"halo4"}),
         json!({"new_style":"default"}),
+        json!({"built_in_style":"default"}),
         json!({"built_in_style":"halo3","new_style":"halo1"}),
         json!({"built_in_style":"halo3","style":"halo2"}),
         json!({"on":false,"new_style":"halo3"}),
@@ -479,35 +481,55 @@ fn a_level_whose_water_is_not_all_known_says_why() {
 }
 
 /// New rectangles are whose water was picked last, on this level or another,
-/// and Halo 3's before; the level's own water keeps "nobody chose" and
-/// "original" apart.
+/// and Halo 3's before.
 #[test]
-fn new_water_is_the_remembered_halo_s_and_the_level_s_own_has_a_default() {
+fn new_water_is_the_remembered_halo_s() {
     use crate::app::water_of::Halo;
-    use crate::play::engine::Lighting;
-    let t = Temp::new("water-default");
+    let t = Temp::new("water-remembered");
     let mut app = app(&t);
     let mut api = Api::new();
-    app.session.set_water_for_tests(Ok(own_water()));
-    app.pairing.engine.lighting = Some(Lighting::Dynamic);
     let first = call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[0,0,2,2],"height":1}));
     assert_eq!(first["surface"]["style"], "halo3");
     app.water_next_is(Halo::Halo1).unwrap();
     app.water = Default::default();
     let second = call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[3,0,5,2],"height":1}));
     assert_eq!(second["surface"]["style"], "halo1", "it is remembered for a level opened later");
-    assert_eq!(api.call(&mut app, m::WATER_TOOL, json!({"style":"default"})).unwrap_err().code, code::INVALID_PARAMS, "a placed one has none");
+}
 
-    let own = |app: &mut App, api: &mut Api| {
-        let row = call(api, app, m::WATER_LIST, json!({}))["built_in"][1].clone();
-        (row["style"].clone(), row["drawn_as"].clone())
+/// Halo 3's water is a choice of the map: the level's own is as it was made
+/// under every lighting until somebody picks, and then as picked under all.
+#[test]
+fn no_lighting_changes_whose_the_levels_own_water_is() {
+    use crate::app::water_of::Halo;
+    use crate::play::engine::Lighting;
+    let t = Temp::new("water-lighting");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.session.set_water_for_tests(Ok(own_water()));
+    let mut under_each = |app: &mut App| {
+        [Lighting::Retail, Lighting::Dynamic].map(|lighting| {
+            app.pairing.engine.lighting = Some(lighting);
+            let row = call(&mut api, app, m::WATER_LIST, json!({}))["built_in"][1].clone();
+            (row["style"].clone(), row["shore"]["off"].is_null())
+        })
     };
-    assert_eq!(own(&mut app, &mut api), (json!("default"), json!("halo3")));
-    app.pairing.engine.lighting = Some(Lighting::Retail);
-    assert_eq!(own(&mut app, &mut api), (json!("default"), json!("original")));
-    app.pairing.engine.lighting = Some(Lighting::Dynamic);
-    call(&mut api, &mut app, m::WATER_TOOL, json!({"select":BUILTIN,"style":"original"}));
-    assert_eq!(own(&mut app, &mut api), (json!("original"), json!("original")));
+    assert_eq!(under_each(&mut app), [(json!("original"), false), (json!("original"), false)]);
+    app.water_select_builtin(BUILTIN).unwrap();
+    assert_eq!(app.water_picked_of(), None);
+
+    // Original with no entry is written: another package may have a style.
+    app.desk_mut().water_set_style("original").unwrap();
+    assert_eq!(app.water.own_doc().styles.get(BUILTIN).map(String::as_str), Some("original"));
+    app.water.reload_outbox = false;
+    app.desk_mut().water_set_style("original").unwrap();
+    assert!(!app.water.reload_outbox, "a second time writes nothing");
+    assert!(app.desk_mut().water_undo_redo(true));
+    assert!(app.water.own_doc().styles.is_empty(), "one step");
+
+    app.desk_mut().water_set_style("halo3").unwrap();
+    assert_eq!(under_each(&mut app), [(json!("halo3"), true), (json!("halo3"), true)]);
+    assert_eq!(app.water_picked_of(), Some(Halo::Halo3));
+    assert!(app.desk_mut().water_set_style("default").is_err());
 }
 
 #[test]

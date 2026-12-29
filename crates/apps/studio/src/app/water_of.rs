@@ -81,7 +81,7 @@ impl App {
         let level = self.water_everywhere().then(|| self.level_water().map_or_else(Halo::default, |w| w.level.of));
         let bodies = self.level_water().map_or(&[][..], |w| &w.bodies);
         let placed = self.water.doc().surfaces.iter().map(|s| style(&placed_key(&s.id)));
-        let came = self.water.built_in.iter().map(|b| Halo::known(self.water_drawn_as(b)));
+        let came = self.water.built_in.iter().map(|b| style(&b.id));
         level.into_iter().chain(bodies.iter().map(|b| b.of)).map(Some).chain(placed).chain(came).collect()
     }
 
@@ -153,10 +153,6 @@ impl App {
     /// Whose the picked water is, or the next one's; none for water drawn as
     /// it was made.
     pub fn water_picked_of(&self) -> Option<Halo> {
-        let own = self.water.builtin_selected.as_ref();
-        if let Some(own) = own.and_then(|id| self.water.built_in.iter().find(|b| b.id == *id)) {
-            return Halo::known(self.water_drawn_as(own));
-        }
         if let Some(key) = self.water.selected_key() {
             return Halo::known(self.water.style_of(&key));
         }

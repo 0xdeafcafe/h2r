@@ -141,7 +141,6 @@ impl Stage for H3WaterStage {
         if !native_render::passes::drawn(native_render::passes::Pass::Water) {
             return nothing();
         }
-        self.ready.own_water.keep_up();
         // Draw and sample the waves at the same sealed frame tick.
         let tick = native_render::sun_live::noted_tick();
         let time = native_render::water::sim::game_seconds(tick);

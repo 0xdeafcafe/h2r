@@ -17,7 +17,7 @@ impl Play {
     /// rest is not: nobody is at it, and it gives way to the rounds.
     pub(super) fn training_gate(&self, app: &App) -> Gate {
         let state = app.pairing.play_state;
-        if matches!(state, PlayState::Booting | PlayState::Playing) {
+        if matches!(state, PlayState::Booting | PlayState::Playing) && !app.pairing.at_rest() {
             return Gate::Game("The level is being played");
         }
         if !self.finder.scanned {

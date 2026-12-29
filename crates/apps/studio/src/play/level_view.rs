@@ -1642,7 +1642,7 @@ impl Play {
         self.drive_upkeep(app, now);
 
         let start = Start {
-            idle: app.pairing.held && app.pairing.play_state == PlayState::Idle,
+            idle: app.pairing.at_rest(),
             drawn: app.pairing.level_view.shows(app.session.world_rev()),
             asked: app.pairing.play_due.is_some(),
             // The level is up in the game: its first picture is next.
@@ -1668,7 +1668,7 @@ impl Play {
             return false;
         }
         let runs = match p.play_state {
-            PlayState::Playing => true,
+            PlayState::Playing => !p.held,
             PlayState::Booting | PlayState::Warm => false,
             PlayState::Idle => !p.held && self.is_paired(),
         };
@@ -1689,8 +1689,8 @@ impl Play {
         let p = &app.pairing;
         if p.game_start() == GameStart::Never
             || !p.level_view.shows(app.session.world_rev())
-            || p.play_state != PlayState::Idle
-            || self.waiting != Waiting::Idle
+            || !(p.play_state == PlayState::Idle || p.unplayed())
+            || !(self.waiting == Waiting::Idle || self.waiting == Waiting::Launch && p.held)
             || p.walkthrough
             || p.mission.is_some()
         {
@@ -1705,7 +1705,7 @@ impl Play {
 
     /// The game at rest shows the open level: Play can mount it.
     fn rest_ready(&self, app: &App) -> bool {
-        app.pairing.held && self.is_paired() && self.own_game() && self.map_match(app) == MapMatch::Same && self.picture_shown(app)
+        app.pairing.held && self.waiting == Waiting::Idle && self.is_paired() && self.own_game() && self.map_match(app) == MapMatch::Same && self.picture_shown(app)
     }
 
     /// Something that needs the game before it is up: kept, and the game
@@ -1721,20 +1721,32 @@ impl Play {
         app.pairing.play_due = Some((world, request));
     }
 
+    /// Why what waits for the game will not be served.
+    fn play_due_off(&self, app: &App, world: u64) -> Option<String> {
+        let p = &app.pairing;
+        if world != app.session.world_rev() {
+            return Some("Another level was opened before the game was ready".into());
+        }
+        if let Some(why) = &p.start_failure {
+            return Some(why.clone());
+        }
+        if p.game_start() == GameStart::Never {
+            return Some(super::pair::GAME_NEVER.into());
+        }
+        if p.run.is_stopped(app.session.map_name()) {
+            return Some("The game was stopped before it was ready".into());
+        }
+        let on_its_way = p.play_state == PlayState::Idle || p.unplayed();
+        (!on_its_way).then(|| "Something else was started in the game first".into())
+    }
+
     /// What waits is asked for again once the game shows the level, and
-    /// dropped when the start fails, is stopped or another level opens.
+    /// dropped, with the reason, when the start fails, is stopped or another
+    /// level opens. The game it waits for starts at rest.
     pub(super) fn drive_play_due(&mut self, app: &mut App, now: Instant) {
-        let Some((world, request)) = &app.pairing.play_due else { return };
-        if *world != app.session.world_rev()
-            || app.pairing.start_failure.is_some()
-            || app.pairing.play_state != PlayState::Idle
-            || app.pairing.game_start() == GameStart::Never
-            || app.pairing.run.is_stopped(app.session.map_name())
-        {
-            if let Some(why) = &app.pairing.start_failure {
-                app.pairing.trying.refused(request, why);
-            }
-            app.pairing.play_due = None;
+        let Some((world, _)) = &app.pairing.play_due else { return };
+        if let Some(why) = self.play_due_off(app, *world) {
+            app.pairing.drop_play_due(&why);
             return;
         }
         // Whatever page is in front, the game's first picture is what the

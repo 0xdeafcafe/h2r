@@ -10,7 +10,7 @@ somebody through it one step at a time, hovering beside the real control.
 | How he looks, the stand-in ball, the layer he floats on | `crates/tools/spark-portrait` |
 | All his words, the hints, the ready-made walks, when a hint may come | `crates/tools/spark-guide` |
 | What he says now, the walk under way, the person's choices | `crates/apps/studio/src/app/spark.rs` |
-| His model, read from the person's Halo 1 | `crates/apps/studio/src/app/spark_model.rs` |
+| His model, read from the person's Halo 1, else from Halo 2 | `crates/apps/studio/src/app/spark_model.rs`, `spark_model/halo2.rs` |
 | His sound, from there too | `crates/apps/studio/src/app/spark_sound.rs` |
 | His box and its buttons, when he is drawn | `crates/apps/studio/src/ui/spark.rs` |
 | His picture and the beam on the window | `crates/apps/studio/src/ui/kit/spark.rs` |
@@ -19,14 +19,32 @@ somebody through it one step at a time, hovering beside the real control.
 
 ## His model
 
-`App::spark_model` reads the render model `characters\monitor\monitor` and
-its skin, its multipurpose map and its reflection cube from the Halo 1 that is open, else one ick found, else
-`$H1_ISO` or `$H1_MAP_DIR`, on a thread of its own the first time he is
-drawn. The levels looked in are c10, c20, c40, d20 and d40. It stays in
-memory: no model, texture or picture of him is written, bundled or sent.
+`App::spark_model` reads him from the person's own disc, on a thread of its
+own the first time he is drawn. The first that has him is taken.
 
-With no Halo 1, or none that has him, he is a plain ball with an eye made of
-numbers (`spark_portrait::ball`), and Settings says why.
+| Order | Which disc or folder | Levels looked in |
+|---|---|---|
+| 1, Halo 1 | The one open, one ick found, `$H1_ISO`, `$H1_MAP_DIR` | c10, c20, c40, d20, d40 |
+| 2, Halo 2 | The one open, the one kept for its shared maps (`App::halo2_sources`), those ick found, else `$H2_DISC` | 07a_highcharity, 08b_deltacontrol, then every other |
+| 3, neither | The plain ball with an eye (`spark_portrait::ball`), made of numbers. Settings says why | |
+
+| What | Halo 1 (`spark_model.rs`) | Halo 2 (`spark_model/halo2.rs`) |
+|---|---|---|
+| Model | `characters\monitor\monitor` | `objects\characters\monitor\monitor`, the best detail of each region's first look |
+| Skin | The base map of the shader most of him has | The base map of the shader `monitor` |
+| How much of a mirror he is | The red of his multipurpose map | The alpha of the skin |
+| What glows | The green of that map | The parts with the shader `monitor_illum`, painted from a strip below the skin |
+| Left out | His see-through parts | The glass over his eye, `monitor_lens` |
+| What he mirrors | His shader's reflection cube | `chrome_reflections`, turned from the game's axes to the window's |
+
+- Both have the axes and the size the poses are made for. In Halo 2 the glass
+  over his eye has to lie at `spark_motion::monitor::EYE`, or the model is
+  refused.
+- While he is the ball he is read again when another disc is opened. While he
+  is Halo 2's he is read again when a Halo 1 comes, and stays as he is where
+  that one does not have him.
+- He stays in memory: no model, texture, picture or sound of him is written,
+  bundled or sent.
 
 ## How he looks
 
@@ -36,11 +54,12 @@ numbers (`spark_portrait::ball`), and Settings says why.
 |---|---|
 | Key light | Warm white from over the left shoulder; his underside is nearly black |
 | Rim | Cold blue on the edge away from the key |
-| Metal | The red of his multipurpose map mirrors his own reflection cube, a soft window and a glint |
+| Metal | As much of a mirror as `Him::sorts` says in red: of his own reflection cube, a soft window and a glint |
 | Sockets | Dark: what lies deep in him or faces inwards gets little light |
-| Lights on him | The green of the multipurpose map |
-| Eye | A small white core, one crisp ring and blue glass. It narrows as he thinks and is red when something is wrong |
+| Lights on him | The green of `Him::sorts` |
+| Eye | A small white core, one crisp ring and blue glass. It narrows as he thinks |
 | Light in him | Blue: on the metal round the eye, through every opening, and in the air round him, gone before his picture ends. It comes up while he talks or the pointer is on him, and has the eye's red |
+| Something is wrong | He keeps his own shape and wears 2401 Penitent Tangent's colours: that monitor's red eye, a third of that red in and round him, duller metal with rust in patches, and no blue edge light. The values are measured from the `lens` tags and the metal of his model in Halo 2 |
 | Shadow | A soft dark round behind him. It goes against the float |
 
 The numbers are in `body.wgsl` and `finish.wgsl`. He is drawn at twice the
@@ -82,9 +101,10 @@ half a second. `ui.spark` in the profiler is what he costs a whole frame, and
 
 ## His sound
 
-The sound he flies with in the game, `sound\sfx\vehicles\monitor_move`, is read
-from the person's Halo 1 with his model and kept in memory, as he is. The ball
-has none. `spark_motion::sound` says when a swell of it is heard, and
+The sound he flies with in the game is read with his model, from the same disc,
+and kept in memory, as he is: `sound\sfx\vehicles\monitor_move` in Halo 1, the
+loop below `sound\vehicles\monitor\monitor_move` in Halo 2. The ball has none.
+Where the disc has none, or it does not read, he is silent and Settings says why. `spark_motion::sound` says when a swell of it is heard, and
 `crates/apps/studio/src/app/spark_sound.rs` cuts and plays it.
 
 | When | How loud | How long |

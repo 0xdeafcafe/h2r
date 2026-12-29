@@ -1,5 +1,5 @@
-//! The plain ball with an eye that stands in for him on a computer with no
-//! Halo 1: turned on a lathe about the way he looks, all of it numbers.
+//! The plain ball with an eye that stands in for him on a computer with
+//! neither Halo 1 nor Halo 2: turned on a lathe about the way he looks, all of it numbers.
 
 use std::f32::consts::TAU;
 
