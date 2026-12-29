@@ -19,6 +19,7 @@ mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
 mod structure_tests;
+mod join_tests;
 mod building_tests;
 mod blockout_edit_tests;
 mod past_tests;

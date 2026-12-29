@@ -235,6 +235,7 @@ impl App {
             return Err(AiError::BadRequest(format!("Say it in {WORDS} letters or fewer")));
         }
         self.assistant_open();
+        self.ai.default_root(self.data_root().join("ai"));
         let choice = asked.choice.unwrap_or_else(|| self.assistant.settings().choice);
         let looked = self.join_looked(&asked.sides).map_err(|why| AiError::BadRequest(why.to_string()))?;
         let picture = asked.picture.filter(|_| asked.ticked.picture && picture_off(choice).is_none());

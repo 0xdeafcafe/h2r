@@ -89,6 +89,9 @@ is refused (`asset_maker::references::access`). A picture made from one carries
 the Model page authorises using that generated concept and sheet for a
 recipe.
 
+The points of a [join](whole-levels.md#join) and its picture go the same way,
+with Make in the Join window alone.
+
 The agent API refuses the same upload with `ai.disc_upload`. Local YAML
 recipes build without a provider.
 

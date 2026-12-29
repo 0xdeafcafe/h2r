@@ -454,6 +454,21 @@ The scope, the journal's author and the socket are named `chat` on the wire.
 The socket is the fence for the program Studio starts. It is not a fence
 against a process that finds the ordinary socket: that is the owner's API.
 
+## One answer
+
+A tool of Studio can ask for one answer of a given shape, with no conversation
+(`assistant/once.rs`, `App::once`). [Join](whole-levels.md#join) does.
+
+| | |
+|---|---|
+| Runs | the same program with the same sign-in as a conversation. The program holds the sign-in; Studio reads and keeps none of it |
+| Given | the question, its pictures, and a JSON Schema: `--json-schema` for Claude, `outputSchema` for Codex, `format` for Ollama |
+| Not given | tools, servers, skills, folders, or a place in the conversations |
+| Checked | by the tool that asked. One that does not pass is asked for once more, with why |
+| Ends | with the answer, at Stop, or after 10 minutes |
+
+Ollama is given no picture.
+
 ## The API
 
 | Method | Who | Does |

@@ -102,4 +102,4 @@ impl App {
 
 #[cfg(test)]
 #[path = "join/tests.rs"]
-mod tests;
+pub(crate) mod tests;
