@@ -261,8 +261,8 @@ func TestAPackageMadeBeforeAResetIsStillThere(t *testing.T) {
 
 func TestAPressThatDidPartOfItsWorkIsNotDoneAgain(t *testing.T) {
 	for said, again := range map[string]bool{
-		`step 1: the level is still being read`: true,
-		`step 6: the level is still being read`: false,
+		`step 1: the level is still being read`:                           true,
+		`step 6: the level is still being read`:                           false,
 		`step 1: no widget "x" drawn. On screen: Lockout | still opening`: false,
 	} {
 		if waits("shell.press", said) != again {
