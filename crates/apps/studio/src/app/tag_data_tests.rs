@@ -81,6 +81,7 @@ fn open(t: &Temp) -> (App, Vec<u8>) {
 fn a_preview_reads_longer_data_before_it_is_saved() {
     let t = Temp::new("preview-longer");
     let (mut app, _) = open(&t);
+    app.dispatch(Action::SetAllowGrowth(true));
     let blob = |app: &App| {
         let mut map = app.open_shown_map_edited().unwrap();
         let mut read = |address: u32, len: u32| {

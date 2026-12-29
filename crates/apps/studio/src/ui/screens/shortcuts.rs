@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 mod words;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{ListClipper, Ui};
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::{self, Chord, Context, bindings::{self, Layout}};
@@ -643,6 +643,49 @@ impl Shortcuts {
         if cancel { self.cancel() }
     }
 
+    /// Row `n`, just drawn, comes to the middle of the list if it was asked
+    /// for.
+    fn revealed(&mut self, ui: &Ui, n: usize) {
+        if self.reveal == Some(n) {
+            ui.set_scroll_here_y(0.5);
+            self.reveal = None;
+        }
+    }
+
+    /// The commands `of` the list, one to a row. There are over a thousand,
+    /// so only those in sight are drawn, and one that is to come in sight.
+    fn rows(&mut self, cx: &Cx<'_, '_>, of: &[usize], column: &mut Column<'_>, columns: &[row::Column<'_>; 4]) {
+        if of.is_empty() {
+            return;
+        }
+        let ui = cx.ui;
+        column.put(|_| {
+            let mut seen = ListClipper::new(of.len()).items_height(TableRow::Binding.height()).begin(ui);
+            if let Some(at) = of.iter().position(|n| self.reveal == Some(*n)) {
+                seen.include_item_by_index(at);
+            }
+            for at in seen.iter() {
+                self.row(cx, of[at], columns);
+            }
+        });
+    }
+
+    fn row(&mut self, cx: &Cx<'_, '_>, n: usize, columns: &[row::Column<'_>; 4]) {
+        let ui = cx.ui;
+        let on = TableRow::Binding.show(ui, &format!("shortcut-{n}"), columns, &self.cells(n), self.picked == Some(n), cx.focused, None);
+        self.revealed(ui, n);
+        if on.clicked { self.start(n) }
+        if let Some(_menu) = menu::context(ui, &format!("shortcut-menu-{n}"), &on) {
+            let fixed = (!bindings::editable(n)).then_some("This control reads its own keys");
+            if MenuRow::new("change-key", "Change").does("Records a new key").off(fixed).show(ui) { self.start(n) }
+            let unchanged = (self.key(n) == self.lines[n].original).then_some("Already at its default");
+            if MenuRow::new("restore-key", "Reset").does("Restores this command’s original key").off(unchanged).show(ui) {
+                if let Some(original) = self.lines[n].original { self.offer(n, original) }
+            }
+            if MenuRow::new("copy-keys", "Copy list").does("Copies the visible commands and keys").show(ui) { self.copy(ui) }
+        }
+    }
+
     fn record(&mut self, ui: &Ui, n: usize) {
         if let Some(chord) = interact::recorded(ui) {
             if self.clash.is_some() && chord.key == "Enter" {
@@ -818,45 +861,22 @@ impl Screen for Shortcuts {
             });
             return;
         }
+        let group_of = |n: usize| binding_group(self.lines[n].place);
+        let groups: Vec<_> = found.chunk_by(|a, b| group_of(*a) == group_of(*b)).map(|of| (group_of(of[0]), of)).collect();
         rest.scroll(ui, "##shortcut-rows", |column| {
-            let mut group = None;
-            for n in found {
-                let name = binding_group(self.lines[n].place);
-                if group != Some(name) {
-                    column.band(size::BAND, |area| row::binding_group(ui, area, name));
-                    group = Some(name);
-                }
-                let on = if self.editing == Some(n) {
+            for (name, group) in groups {
+                column.band(size::BAND, |area| row::binding_group(ui, area, name));
+                // The row whose key is changed is taller than the others.
+                let edited = group.iter().position(|n| self.editing == Some(*n)).unwrap_or(group.len());
+                self.rows(cx, &group[..edited], column, &columns);
+                let Some((&n, after)) = group[edited..].split_first() else { continue };
+                if self.editing == Some(n) {
                     self.edit_row(ui, n, column, &columns);
-                    None
+                    self.revealed(ui, n);
                 } else {
-                    Some(column.put(|_| {
-                        TableRow::Binding.show(
-                            ui,
-                            &format!("shortcut-{n}"),
-                            &columns,
-                            &self.cells(n),
-                            self.picked == Some(n),
-                            cx.focused,
-                            None,
-                        )
-                    }))
-                };
-                if self.reveal == Some(n) {
-                    ui.set_scroll_here_y(0.5);
-                    self.reveal = None;
+                    self.rows(cx, &[n], column, &columns);
                 }
-                let Some(on) = on else { continue };
-                if on.clicked { self.start(n) }
-                if let Some(_menu) = menu::context(ui, &format!("shortcut-menu-{n}"), &on) {
-                    let fixed = (!bindings::editable(n)).then_some("This control reads its own keys");
-                    if MenuRow::new("change-key", "Change").does("Records a new key").off(fixed).show(ui) { self.start(n) }
-                    let unchanged = (self.key(n) == self.lines[n].original).then_some("Already at its default");
-                    if MenuRow::new("restore-key", "Reset").does("Restores this command’s original key").off(unchanged).show(ui) {
-                        if let Some(original) = self.lines[n].original { self.offer(n, original) }
-                    }
-                    if MenuRow::new("copy-keys", "Copy list").does("Copies the visible commands and keys").show(ui) { self.copy(ui) }
-                }
+                self.rows(cx, after, column, &columns);
             }
         });
         if cx.focused && self.editing.is_some() && !interact::text_active(ui) && !interact::recording() { interact::arm(ui) }

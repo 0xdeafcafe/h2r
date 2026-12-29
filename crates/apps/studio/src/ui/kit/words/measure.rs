@@ -1,6 +1,6 @@
 //! Measure, trim and wrap the kit's words in the current font.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Ui, sys};
 
 use crate::theme::ELLIPSIS;
 
@@ -8,6 +8,21 @@ use crate::theme::ELLIPSIS;
 pub(crate) fn text_top(ui: &Ui, y: f32, h: f32) -> f32 {
     // The glyph pass rounds the baseline in device pixels.
     y + (h - ui.text_line_height()) * 0.5
+}
+
+/// How wide `text` is on one line of the current font, to the fraction of a
+/// point. `Ui::calc_text_size` goes up to the next whole point, which is too
+/// much for words that are set one by one: each would add up to one more.
+pub(crate) fn wide(ui: &Ui, text: &str) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let ends = text.as_bytes().as_ptr_range();
+    // SAFETY: the font of the window's own context, on its thread, and the
+    // two ends of a text that outlives the call.
+    ui.with_bound_context(|| unsafe {
+        sys::ImFont_CalcTextSizeA(sys::igGetFont(), sys::igGetFontSize(), f32::MAX, 0.0, ends.start.cast(), ends.end.cast(), std::ptr::null_mut()).x
+    })
 }
 
 /// `text` cut to fit `max` points of the current font, ending in

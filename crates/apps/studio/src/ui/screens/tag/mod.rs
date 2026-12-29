@@ -97,6 +97,10 @@ pub(in crate::ui) struct Tag {
     curve_shown: bool,
     /// The frame and the tag last made ready.
     ready: Option<(usize, TagId)>,
+    /// The view the frame began on. The bar over the page is drawn first, and
+    /// a press there shows another from the next frame on, which may be another
+    /// screen's.
+    began: Option<View>,
     #[cfg(feature = "native")]
     values: values::Values,
     #[cfg(feature = "native")]
@@ -135,6 +139,7 @@ impl Tag {
             }
             self.bytes.sync(cx.app.shown_tags(), t.id, &mut cx.studio.tags.panel);
         }
+        self.began = view_of(cx.app);
         Some(t)
     }
 }
@@ -345,7 +350,8 @@ impl Screen for Tag {
             cx.app.frame.aside_folded = false;
             cx.show_pane("changes");
         }
-        match view_of(cx.app).unwrap_or(View::Form) {
+        let view = view_of(cx.app).filter(|v| *v != View::Kind || self.began == Some(View::Kind)).or(self.began);
+        match view.unwrap_or(View::Form) {
             View::Form if self.panes.enlarged => preview::draw(cx, &mut self.panes.preview, &t),
             View::Form => {
                 form::draw(cx, &t);

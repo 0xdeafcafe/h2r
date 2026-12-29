@@ -59,6 +59,7 @@ pub(super) struct Known {
     all: Vec<(Arc<Loaded>, Option<PathBuf>)>,
 }
 
+#[track_caller]
 pub(super) fn known(data: &Path) -> Known {
     crate::perf::reads_files("every package, one by one");
     let mut all: Vec<(Arc<Loaded>, Option<PathBuf>)> = kept::baked().iter().map(|l| (Arc::clone(l), None)).collect();
@@ -94,6 +95,17 @@ pub(super) fn alone(data: &Path, id: &str) -> Option<Known> {
         dir.join(MANIFEST_FILE).fs_is_file().then(|| kept::folder(&dir).ok()).flatten().map(|l| (l, Some(dir)))
     });
     one.filter(|(l, _)| l.package.name() == id).map(|one| Known { data: data.to_owned(), all: vec![one] })
+}
+
+/// What there is to know of package `id`: it [`alone`], or every package
+/// where another folder may have it. For what asks after one package, so that
+/// asking after each of them does not go through all of them each time.
+#[track_caller]
+pub(super) fn one(data: &Path, id: &str) -> Known {
+    match alone(data, id) {
+        Some(k) => k,
+        None => known(data),
+    }
 }
 
 impl Known {
@@ -407,8 +419,9 @@ impl<'a> Wrote<'a> {
 }
 
 /// The folder of local package `id`.
+#[track_caller]
 pub fn local_dir(data: &Path, id: &str) -> Res<PathBuf> {
-    known(data).local(id).map(|(_, d)| d)
+    one(data, id).local(id).map(|(_, d)| d)
 }
 
 /// The folder of local package `id`, for a write. Unsorted is made by its

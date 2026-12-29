@@ -9,11 +9,12 @@ use hostfs as fs;
 use serde_json::{Value, json};
 
 use super::files::Refusal::{Failed, Params, Refused};
-use super::files::{Res, Sides, Wrote, changed, commit, known, put_files, safe_path};
+use super::files::{Res, Sides, Wrote, changed, commit, known, one, put_files, safe_path};
 
 /// The manifest of local package `id`.
+#[track_caller]
 pub(in crate::app) fn manifest_of(data: &Path, id: &str) -> Res<Manifest> {
-    Ok(known(data).local(id)?.0.package.manifest.clone())
+    Ok(one(data, id).local(id)?.0.package.manifest.clone())
 }
 
 /// A revert's files and manifest (`App::change_revert`), as one change: each

@@ -422,7 +422,7 @@ whose it is when all of it is one's.
 
 **Sky** in the World's strip. Its pane is **Sky and weather**. The options bar runs the day, sets the time and
 says what a drag turns; the sun has its handle in the picture. The pane has
-five tabs:
+five tabs, or one list of them, **Show**, where it is too narrow for all five:
 
 | Tab | Has |
 |---|---|

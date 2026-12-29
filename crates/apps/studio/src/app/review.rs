@@ -616,11 +616,13 @@ impl App {
     /// Where the review list is saved: `review.json` in the edit target's
     /// package (the project), else under `<data>/workspace/`.
     pub fn review_file(&self) -> PathBuf {
-        let data = self.data_root();
+        // The foot of the window asks each frame: the set that is kept.
+        let set = self.package_set();
+        let folder = |id: String| set.listed.iter().find(|l| l.id == id)?.dir.as_ref().map(PathBuf::from);
         self.edit_target()
-            .and_then(|id| super::sound_import::package_dir(&data, &id).ok())
-            .map(|dir| dir.join(FILE))
-            .unwrap_or_else(|| data.join("workspace").join(FILE))
+            .and_then(folder)
+            .unwrap_or_else(|| self.data_root().join("workspace"))
+            .join(FILE)
     }
 
     /// Reads the list of the project now (another edit target, or none,

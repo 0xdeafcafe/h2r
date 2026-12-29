@@ -459,7 +459,10 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
             let (recent, _) = h.scene.find("###home-was-tag:vehi:rover||").unwrap();
             assert_eq!([recent[0], recent[1], recent[3]], [x, y + 193.0, y + 233.0]);
             let (after, _) = h.scene.find("###home-topic-level").unwrap();
-            assert_eq!(after, [card[0], card[1] + 80.0, card[2], card[3] + 80.0]);
+            assert_eq!([after[0], after[1], after[3]], [card[0], card[1] + 80.0, card[3] + 80.0]);
+            // At the narrowest what waits is under the cards, so the page may
+            // be long enough now for a bar, and the cards stand beside that.
+            assert!(after[2] == card[2] || width == 1000.0, "{after:?} {card:?}");
         }
     }
 }

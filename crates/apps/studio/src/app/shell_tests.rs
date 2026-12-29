@@ -719,6 +719,9 @@ fn every_undo_button_runs_undo_doc() {
                 // hand it takes that tool's step (`App::edit_run`).
                 ("\"sky-undo\"", "cx.actions.push(crate::app::Action::Undo);"),
                 ("\"water-undo\"", "cx.actions.push(Action::Undo);"),
+                // A message of the assistant takes back what that message
+                // changed, whichever document is in front.
+                ("\"Put every value back as it was\"", "Do::Undo(id.to_owned())"),
             ];
             if let Some((id, step)) = local.into_iter().find(|(id, _)| line.contains(*id)) {
                 assert!(rest.contains(step), "{} must step its local history", id);

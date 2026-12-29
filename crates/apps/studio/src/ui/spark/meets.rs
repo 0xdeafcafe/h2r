@@ -336,6 +336,9 @@ mod tests {
     #[test]
     fn what_the_guide_has_is_followed_from_his_box() {
         let mut h = Headless::blind([1440.0, 900.0]).unwrap();
+        // The walk takes him across the window: he is there at once, and not on
+        // his way over where his box goes.
+        h.studio.spark.held_still = Some(true);
         let mut app = posed("results");
         h.frames(&mut app, 4).unwrap();
         h.scene.find("###spark-fine").unwrap();

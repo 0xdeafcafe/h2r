@@ -121,6 +121,8 @@ impl Headless {
         // And every control at rest or fully hovered, never mid-ease: a test
         // of the motion itself turns it back on (`theme::motion::force_reduced`).
         crate::theme::motion::force_reduced(Some(true));
+        #[cfg(test)]
+        crate::ui::kit::keys::afresh();
         // Menu requests are serviced by the ImGui frame, just as in the window.
         let mut api = crate::api::Api::new();
         api.window = true;
@@ -1749,6 +1751,7 @@ mod tests {
             "##globals-damages",
             "##globals-armour",
             "##globals-comes-to",
+            "##pane-comes-to",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
