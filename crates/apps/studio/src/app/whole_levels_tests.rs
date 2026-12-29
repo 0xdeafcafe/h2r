@@ -37,7 +37,7 @@ fn the_levels_of_each_game_are_there_by_the_name_a_recipe_has_them_by() {
 }
 
 #[test]
-fn only_a_level_of_several_parts_is_opened_to_be_listed() {
+fn no_level_is_opened_to_be_listed() {
     let t = tempfile::tempdir().unwrap();
     import(t.path(), StoreGame::Halo3, "guardian", "multiplayer");
     import(t.path(), StoreGame::Halo3, "005_intro", "campaign");
@@ -49,7 +49,7 @@ fn only_a_level_of_several_parts_is_opened_to_be_listed() {
     };
     assert_eq!(own.parts("halo3_guardian").unwrap(), ["guardian"]);
     let why = own.parts("halo3_005_intro").unwrap_err().to_string();
-    assert_eq!(why, "005_intro was opened");
+    assert!(!why.contains("was opened"), "{why}");
     assert!(own.open("halo3_nowhere").is_err());
 }
 

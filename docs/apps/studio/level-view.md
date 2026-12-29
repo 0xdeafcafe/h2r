@@ -353,6 +353,11 @@ the crate the game draws them with
 game's world leaves those structures out. `level.open` names the data folder
 (`data`) that holds the level's light, pictures and water.
 
+The structures are read and uploaded one after the other, each let go of
+before the next. They share the level's pictures (`level_imported::Pictures`):
+a mission's dozen structures name mostly the same ones, so each is read and
+uploaded once.
+
 | Layer | Slot | Draws |
 |---|---|---|
 | `Imported` | Opaque, before the objects | the solid parts, and the debug views |

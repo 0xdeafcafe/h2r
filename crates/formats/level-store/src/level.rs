@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use hostfs::PathExt as _;
 use map::FourCC;
 use serde::{Deserialize, Serialize};
-use tags::repo::TagKey;
+use tags::repo::{Node, TagKey, TagRepo, TagSource as _, Value};
 
 use crate::key::Game;
 use crate::Error;
@@ -239,7 +239,38 @@ fn parse_key(s: &str) -> Option<TagKey> {
     Some(TagKey::new(parse_group(g)?, p))
 }
 
+/// The scenario's structure BSP block, its elements and where one names its
+/// `sbsp` (the datum of the reference).
+const STRUCTURES: (u32, u32, u32) = (0x210, 0x44, 0x14);
+
 impl LevelEntry {
+    /// The level's structure BSPs in the scenario's order, read out of the
+    /// scenario's tag alone: the level is not built. One the scenario names no
+    /// tag for is `None`.
+    pub fn structures(&self, root: &std::path::Path) -> Result<Vec<Option<TagKey>>, Error> {
+        let corrupt = |why: String| Error::Corrupt {
+            file: key_text(&self.scenario),
+            why,
+        };
+        let mut repo = TagRepo::open(root).map_err(|e| corrupt(e.to_string()))?;
+        let read = crate::View::new(&mut repo, &self.variants).read(&self.scenario);
+        let tag = read.map_err(|e| corrupt(e.to_string()))?;
+        let tag = tag.ok_or_else(|| corrupt("the store does not hold it".into()))?;
+        let tree = tag.tree().ok_or_else(|| corrupt("it is another tag's".into()))?;
+        let (block, size, named) = STRUCTURES;
+        let field = |node: &Node, at: u32| node.fields.iter().find(|(o, _)| *o == at).map(|(_, v)| v.clone());
+        let Some(Value::Block(child)) = tree.nodes.first().and_then(|root| field(root, block)) else {
+            return Ok(Vec::new());
+        };
+        let child = tree.nodes.get(child as usize).filter(|n| n.size == size);
+        let child = child.ok_or_else(|| corrupt("its structure BSPs do not read".into()))?;
+        let bsp = |i: u32| match field(child, i * size + named) {
+            Some(Value::Ref(key)) => Some(key),
+            _ => None,
+        };
+        Ok((0..child.count).map(bsp).collect())
+    }
+
     /// The entry of level `stem` in the store at `root`, in any game's
     /// folder ([`Game::all()`] order), read with nothing opened or created;
     /// `None` when the store has no such level.

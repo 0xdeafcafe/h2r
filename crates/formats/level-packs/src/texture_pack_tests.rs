@@ -91,6 +91,23 @@ fn two_packs_sharing_a_texture_store_its_pixels_once() {
 }
 
 #[test]
+fn the_packs_of_a_level_join_with_each_texture_once() {
+    let data = Data::new("joined");
+    let a = sample();
+    let mut b = sample();
+    b.structure_checksum = 0x0bad_cafe;
+    b.textures.push(Texture { key: 9, width: 1, height: 1, format: Format::Rgba8, curve: Curve::Srgb, levels: vec![vec![9; 4]] });
+    a.write(&path_for(&data.0, "m", 0)).unwrap();
+    b.write(&path_for(&data.0, "m", 1)).unwrap();
+    let all = |structures: &[(u16, u32)]| crate::imported_structure::textures_of_all(&data.0, structures, |path, why| panic!("{}: {why}", path.display()));
+    let both = all(&[(0, a.structure_checksum), (1, b.structure_checksum)]).unwrap();
+    assert_eq!(both.textures, b.textures);
+    // One with no pack of its own leaves what the others have.
+    assert_eq!(all(&[(0, a.structure_checksum), (1, 1), (2, 2)]).unwrap(), a);
+    assert!(all(&[(0, 1)]).is_none() && all(&[]).is_none());
+}
+
+#[test]
 fn an_index_reads_individual_textures_through_their_hashes() {
     let data = Data::new("index");
     let pack = sample();

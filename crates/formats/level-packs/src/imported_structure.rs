@@ -67,3 +67,25 @@ pub fn textures(
             },
         )
 }
+
+/// The textures of all of a level's structures in one pack, each once: the
+/// first readable pack of each (its index, its checksum). None when no
+/// structure has one.
+pub fn textures_of_all(
+    root: &Path,
+    structures: &[(u16, u32)],
+    mut rejected: impl FnMut(&Path, &dyn Display),
+) -> Option<texture_pack::Pack> {
+    let (_, first) = *structures.first()?;
+    let mut all = texture_pack::Pack { structure_checksum: first, textures: Vec::new() };
+    let mut found = false;
+    for &(bsp, checksum) in structures {
+        found |= candidates(root, bsp, texture_pack::FILE).into_iter().any(|path| {
+            all.join_structure(&path, checksum).unwrap_or_else(|error| {
+                rejected(&path, &error);
+                false
+            })
+        });
+    }
+    found.then_some(all)
+}

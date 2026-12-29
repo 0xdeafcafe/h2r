@@ -160,10 +160,15 @@ fn parts<R: std::io::Read + std::io::Seek>(map: &mut Map<R>) -> Result<Vec<Strin
     let bsps = scenario_bsps(map)?;
     let name = |(i, id): (usize, &map::TagId)| {
         let path = map.tag(*id).ok().and_then(|t| t.name.as_deref());
-        let last = path.and_then(|p| p.rsplit('\\').next());
-        last.map_or_else(|| format!("part {}", i + 1), |n| n.replace('_', " "))
+        part_name(i, path)
     };
     Ok(bsps.iter().enumerate().map(name).collect())
+}
+
+/// What a person reads for the level's structure BSP `i`, by its tag's path.
+pub fn part_name(i: usize, path: Option<&str>) -> String {
+    let last = path.and_then(|p| p.rsplit('\\').next());
+    last.map_or_else(|| format!("part {}", i + 1), |n| n.replace('_', " "))
 }
 
 fn known() -> Result<Recipes> {

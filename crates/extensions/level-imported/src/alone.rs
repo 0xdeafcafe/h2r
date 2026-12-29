@@ -35,9 +35,10 @@ use native_render::{Stage, StageWork, debug_mode, layers_load, options, passes};
 use tags::collision::Bsp;
 use tags::geometry::{RawSource, TagView};
 use tags::pathfinding::SBSP_COLLISION_FIELD;
+use tags::structure::StructureRender;
 use tags_material::H1Group;
 
-use crate::halo3::{Halo3, InLevel, SourceFog};
+use crate::halo3::{Halo3, InLevel, Pictures, SourceFog};
 use crate::looks::Looks;
 use crate::packs::Structure;
 
@@ -87,11 +88,33 @@ pub struct Read {
     gaps: Vec<String>,
 }
 
+impl Pictures {
+    /// The pictures of every structure of `map` its import wrote under `data`.
+    pub fn of<R: io::Read + Seek>(map: &mut Map<R>, data: Option<&Path>) -> Result<Self, String> {
+        let bsps = load::scenario_bsps(map).map_err(|e| e.to_string())?;
+        let mut structures = Vec::new();
+        for (index, &(bsp, _)) in bsps.iter().enumerate() {
+            let shaders = load::bsp_shaders(map, bsp).map_err(|e| e.to_string())?;
+            if !shaders.iter().any(|&shader| is_imported(map, shader)) {
+                continue;
+            }
+            // One that does not read is told of when it is itself read.
+            if let Ok(checksum) = StructureRender::read_checksum(map, bsp) {
+                structures.push((index as u16, checksum));
+            }
+        }
+        Ok(match data {
+            Some(data) if !structures.is_empty() => Self::read(&map.header().name.clone(), &structures, data),
+            _ => Self::default(),
+        })
+    }
+}
+
 impl Read {
     /// Scenario BSP `index` of `map`, whose sections `raw` holds, with what its
-    /// import wrote under the data folder `data`. None when every material of
-    /// it is Halo 2's.
-    pub fn of<R: io::Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource, index: usize, data: Option<&Path>) -> Result<Option<Self>, String> {
+    /// import wrote under the data folder `data` and the `pictures` of the
+    /// level. None when every material of it is Halo 2's.
+    pub fn of<R: io::Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource, index: usize, data: Option<&Path>, pictures: &Pictures) -> Result<Option<Self>, String> {
         let said = |e: load::Error| e.to_string();
         let bsps = load::scenario_bsps(map).map_err(said)?;
         let &(bsp, _) = bsps.get(index).ok_or_else(|| format!("the scenario has no BSP {index}"))?;
@@ -124,13 +147,17 @@ impl Read {
         }
         let structure = Structure { map: &name, bsp: index as u16, checksum };
         let Looks { h3, parts, .. } = looks;
-        let halo3 = Halo3::read(h3, fog, &structure, data);
+        let halo3 = Halo3::read_with(h3, fog, &structure, data, Some(pictures));
         gaps.extend(missing(&halo3, data, &named));
         let names = halo3.looks.keys().map(|&material| (material, named(material))).collect();
 
         let mut world = keep_draws(world, &|d| d.index_count > 0 && halo3.looks.contains_key(&d.material) && parts.contains(&(d.owner, d.part)));
         split_lighting_clusters(&mut world, |_| false);
         let reflections = halo3.split_reflections(&mut world);
+        // It stands as long as the level is open, and was made by doubling.
+        world.vertices.shrink_to_fit();
+        world.program_vertices.shrink_to_fit();
+        world.indices.shrink_to_fit();
         let base = |look: &H3Look| look.shader.layers.first().and_then(|layer| layer.maps[Picture::Base as usize]);
         let bases = halo3.looks.iter().filter_map(|(&material, look)| Some((material, base(look)?))).collect();
         let leaves = map.tag(bsp).ok().and_then(|tag| tag.location).and_then(|at| {

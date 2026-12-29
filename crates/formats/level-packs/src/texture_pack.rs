@@ -465,6 +465,21 @@ impl Pack {
         self.textures.iter().try_for_each(Texture::check)
     }
 
+    /// Adds the textures of the pack at `path` that this one does not hold,
+    /// when it is the pack of the structure `checksum`. A key names the same
+    /// map in every pack of a level, so one that is held is not read again.
+    pub(crate) fn join_structure(&mut self, path: &Path, checksum: u32) -> Result<bool, PackError> {
+        let raws = raws_of(path)?;
+        let (structure_checksum, mut entries) = parse_index(&read_index(path)?)?;
+        if structure_checksum != checksum {
+            return Ok(false);
+        }
+        let held: BTreeSet<u64> = self.textures.iter().map(|t| t.key).collect();
+        entries.retain(|entry| !held.contains(&entry.key));
+        self.textures.extend(Self::read_textures(&raws, checksum, entries, None)?.textures);
+        Ok(true)
+    }
+
     /// The index file of this pack, and each texture's hash in order.
     pub fn index_bytes(&self) -> Result<(Vec<u8>, Vec<Sha256>), PackError> {
         self.check()?;

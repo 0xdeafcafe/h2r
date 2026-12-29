@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use h3_render::camera_atmosphere::{self, LevelCamera};
-use h3_render::objects::{self, Level};
+use h3_render::objects::{self, Level, SharedMaps};
 use h3_render::world::{H3Look, LevelFog, Reflections};
 use h3_render::{probe::Probes, water, world as family};
 use h3_tags::shader::Atmosphere;
@@ -49,6 +49,27 @@ impl SourceFog {
     }
 }
 
+/// The pictures of all the structures of a level that are up together. They
+/// name mostly the same ones (docs/apps/studio/level-view.md, "An imported
+/// level"), so each is read and uploaded once.
+#[derive(Clone, Default)]
+pub struct Pictures {
+    pack: Option<Arc<Pack>>,
+    maps: SharedMaps,
+}
+
+impl Pictures {
+    /// What the import wrote under `data` for these structures of `map`, each
+    /// its scenario index and checksum.
+    pub fn read(map: &str, structures: &[(u16, u32)], data: &Path) -> Self {
+        let pack = level_packs::imported_structure::textures_of_all(data, structures, |path, error| {
+            logging::info!(target: "native_world", "{}: {error}", path.display());
+        });
+        logging::info!(target: "native_world", "{map}: {} pictures for its {} structures", pack.as_ref().map_or(0, |p| p.textures.len()), structures.len());
+        Self { pack: pack.map(Arc::new), maps: SharedMaps::default() }
+    }
+}
+
 /// The Halo 3 materials of a BSP and what they draw with. With no material it
 /// is empty and holds nothing.
 pub struct Halo3 {
@@ -58,12 +79,20 @@ pub struct Halo3 {
     /// Their pictures; with none they draw their family's default maps.
     pub textures: Option<Arc<Pack>>,
     pub fog: SourceFog,
+    /// The pictures on the device.
+    maps: SharedMaps,
 }
 
 impl Halo3 {
     /// `looks` with what the import of `structure` wrote under `data`.
     pub fn read(looks: HashMap<u16, H3Look>, fog: SourceFog, structure: &Structure<'_>, data: Option<&Path>) -> Self {
-        let mut own = Self { looks, light: None, textures: None, fog };
+        Self::read_with(looks, fog, structure, data, None)
+    }
+
+    /// [`Halo3::read`], with the pictures its level's structures share.
+    pub fn read_with(looks: HashMap<u16, H3Look>, fog: SourceFog, structure: &Structure<'_>, data: Option<&Path>, pictures: Option<&Pictures>) -> Self {
+        let maps = pictures.map(|p| p.maps.clone()).unwrap_or_default();
+        let mut own = Self { looks, light: None, textures: None, fog, maps };
         if own.is_empty() {
             return own;
         }
@@ -77,7 +106,10 @@ impl Halo3 {
         if own.light.is_none() {
             logging::info!(target: "native_world", "{map} BSP {bsp}: no halo 3 lightmap bundle for structure {:#010x}; halo 3 materials draw in white light", structure.checksum);
         }
-        own.textures = data.and_then(|data| structure.textures(data)).map(Arc::new);
+        own.textures = match pictures {
+            Some(pictures) => pictures.pack.clone(),
+            None => data.and_then(|data| structure.textures(data)).map(Arc::new),
+        };
         own
     }
 
@@ -116,7 +148,7 @@ impl Halo3 {
             LevelFog::Halo2 => "halo 2's authored fog",
             LevelFog::Halo3 => "their materials' halo 3 atmosphere",
         });
-        InLevel { level: objects::make_level(self.textures.clone(), self.light.clone(), probes, None, fog), camera }
+        InLevel { level: objects::make_level(self.textures.clone(), self.light.clone(), probes, None, fog, &self.maps), camera }
     }
 
     /// Binds its materials to the batches of `world` in `set`, with the maps of

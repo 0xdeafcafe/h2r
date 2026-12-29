@@ -370,7 +370,7 @@ pub struct Level {
     /// The level's map textures, shared by the world's install and the
     /// object parts' material groups: a map is uploaded once, and the cache
     /// goes with the level.
-    pub(crate) maps: Mutex<MapCache>,
+    pub(crate) maps: Arc<Mutex<MapCache>>,
     /// Local lights for each view of this BSP, shared by world and object draws.
     pub(crate) lights: super::lights::Offers,
     reflections: Vec<reflections::Probe>,
@@ -394,15 +394,21 @@ impl Level {
     }
 }
 
+/// The map textures on the device of levels that are up together, each once
+/// whichever of them draws it: the structures of one map.
+#[derive(Clone, Default)]
+pub struct SharedMaps(Arc<Mutex<MapCache>>);
+
 static LEVEL: RwLock<Option<Arc<Level>>> = RwLock::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// The loaded BSP's level: its pack, its own bundle and probes, ours when
-/// baked, and its fog. It draws once it is shown ([`show_level`]).
-pub fn make_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) -> Arc<Level> {
+/// baked, and its fog, with its map textures in `maps`. It draws once it is
+/// shown ([`show_level`]).
+pub fn make_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog, maps: &SharedMaps) -> Arc<Level> {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let reflections = reflections::install(bundle.as_deref(), pack.as_deref());
-    Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default(), lights: Default::default(), reflections })
+    Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Arc::clone(&maps.0), lights: Default::default(), reflections })
 }
 
 /// Makes `level` the one every object part draws in. A host that keeps
@@ -417,7 +423,7 @@ pub fn show_level(level: &Arc<Level>) {
 
 /// Makes the loaded BSP's level ([`make_level`]) and shows it.
 pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) {
-    show_level(&make_level(pack, bundle, own_probes, ours, fog));
+    show_level(&make_level(pack, bundle, own_probes, ours, fog, &SharedMaps::default()));
 }
 
 /// Removes the installed level.
@@ -1298,7 +1304,7 @@ mod tests {
             own_probes: crate::probe::lit_floor(1.0),
             ours: None,
             fog: world::LevelFog::Halo2,
-            maps: Mutex::default(),
+            maps: Arc::default(),
             lights: Default::default(),
         };
         let light = |handle| Light {
@@ -1488,7 +1494,7 @@ mod tests {
                 (Arc::new(Bundle { manifest, pages: Vec::new(), sh_pages: Vec::new(), streams: Vec::new() }), p)
             }),
             fog: world::LevelFog::Halo2,
-            maps: Mutex::default(),
+            maps: Arc::default(),
             lights: Default::default(),
         };
         let at = [0.2, 0.3, 1.0];

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_imported::alone::{self, Drawn, Read, SeenThrough, Shared};
+use level_imported::Pictures;
 use level_packs::water_authored::{Doc, ORIGINAL};
 use map::TagId;
 use native_render::Stage;
@@ -47,22 +48,26 @@ impl Imported {
     /// level's light, pictures and water. A level of Halo 2 has none.
     pub fn of(ctx: &gfx::GfxContext, (mut map, mut files): Files, data: Option<&Path>) -> Result<Self, String> {
         let count = load::scenario_bsps(&mut map).map_err(|e| e.to_string())?.len();
+        let pictures = Pictures::of(&mut map, data)?;
         let mut unread = Vec::new();
         let mut bsps = Vec::new();
+        // Each is on the device before the next is read: a mission has a dozen,
+        // and together they take more memory than there is.
         for index in 0..count {
-            match Read::of(&mut map, &mut native_view::Files(&mut files), index, data) {
-                Ok(Some(read)) => bsps.push(read),
+            match Read::of(&mut map, &mut native_view::Files(&mut files), index, data, &pictures) {
+                Ok(Some(read)) => {
+                    let mut drawn = Drawn::new(read, &ctx.device, &ctx.queue);
+                    drawn.compile(&ctx.device, COLOUR_FORMAT, DEPTH_FORMAT);
+                    // The queue keeps a copy of what is written until it is submitted.
+                    ctx.queue.submit([]);
+                    bsps.push(drawn);
+                }
                 Ok(None) => {}
                 Err(why) => unread.push(format!("imported world: BSP {index}: {why}")),
             }
         }
-        let upload = |read| {
-            let mut drawn = Drawn::new(read, &ctx.device, &ctx.queue);
-            drawn.compile(&ctx.device, COLOUR_FORMAT, DEPTH_FORMAT);
-            drawn
-        };
         Ok(Self {
-            bsps: Arc::new(Mutex::new(bsps.into_iter().map(upload).collect())),
+            bsps: Arc::new(Mutex::new(bsps)),
             pool: gfx::ring::UploadPool::default(),
             shown: Vec::new(),
             unread,

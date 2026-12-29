@@ -13,9 +13,10 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use editor_core::MapSource;
+use h1_store::LevelEntry;
 use h1_store::key::Game as StoreGame;
 use h3_tags::shader::{Halo3Shader, Map};
-use level_read::elsewhere::{Brought, Elsewhere, Paint, Painted, Sources, Stood};
+use level_read::elsewhere::{Brought, Elsewhere, Paint, Painted, Sources, Stood, part_name};
 use level_read::pack::{self, Watch};
 use level_read::wholes;
 use level_sources::Mode;
@@ -145,11 +146,15 @@ impl Elsewhere for Imported {
 
     fn parts(&self, level: &str) -> anyhow::Result<Vec<String>> {
         let (game, stem) = self.find(level)?;
-        // A multiplayer level is one, so it need not be opened to say so.
+        // Opening one builds its whole map, so its parts are read from the
+        // store: a multiplayer level is one, a mission's scenario names them.
         if is_multiplayer(&entry(&self.data, game, stem)) {
             return Ok(vec![stem.replace('_', " ")]);
         }
-        Sources::parts_of(&self.open(level)?)
+        let root = content::store::tags_root(&self.data);
+        let level = LevelEntry::read_in(game, &root, stem)?.ok_or_else(|| anyhow::anyhow!("{level} is not imported"))?;
+        let named = level.structures(&root)?;
+        Ok(named.iter().enumerate().map(|(i, bsp)| part_name(i, bsp.as_ref().map(|key| key.path.as_str()))).collect())
     }
 }
 

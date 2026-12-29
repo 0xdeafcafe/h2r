@@ -21,6 +21,6 @@ pub mod looks;
 pub mod packs;
 
 pub use alone::{Drawn, Read, Shared};
-pub use halo3::{Halo3, InLevel, SourceFog, hide};
+pub use halo3::{Halo3, InLevel, Pictures, SourceFog, hide};
 pub use looks::{Left, Looks};
 pub use packs::Structure;

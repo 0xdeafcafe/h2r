@@ -78,8 +78,9 @@ off the store on this machine, and needs the player's Halo 2 disc for the
 shared maps. A Halo 3 shader is drawn with its first layer's base picture
 (`Halo3Paint`): its blends, bumps and tints are not brought.
 
-An imported campaign level has to be opened once to tell its parts apart, so
-the list takes longer over those.
+The parts of an imported mission are named by its scenario's tag in the store
+(`LevelEntry::structures`). Opening it would build its whole map, so that waits
+until one of its parts is dragged in.
 
 ## Slicing
 

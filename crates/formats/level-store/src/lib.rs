@@ -143,6 +143,44 @@ scenario = 'scnr:fixture\levels\stage'
         }
     }
 
+    /// An invented mission of `bsps` in the store at `root`.
+    fn mission(root: &Path, bsps: &[Option<&str>]) -> LevelEntry {
+        use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagRepo, Tree, Value};
+        let node = |bytes: Vec<u8>, count: u32, size: u32, fields: Vec<(u32, Value)>| Node { bytes, count, size, align: 4, fields };
+        let mut first = vec![0; 0x400];
+        first[0x210..0x214].copy_from_slice(&(bsps.len() as u32).to_le_bytes());
+        let named = |(i, name): (usize, &Option<&str>)| {
+            let key = TagKey::new(map::FourCC(*b"sbsp"), (*name)?);
+            Some((i as u32 * 0x44 + 0x14, Value::Ref(key)))
+        };
+        let tree = Tree {
+            region: Region::Metadata,
+            nodes: vec![
+                node(first, 1, 0x400, vec![(0x210, Value::Block(1))]),
+                node(vec![0; bsps.len() * 0x44], bsps.len() as u32, 0x44, bsps.iter().enumerate().filter_map(named).collect()),
+            ],
+            raws: Vec::new(),
+            losses: Vec::new(),
+            format: tags::repo::TagFormat::Halo2,
+        };
+        let key = TagKey::new(map::FourCC(*b"scnr"), r"halo3\levels\stage");
+        TagRepo::create(root).unwrap().put(&LooseTag { key, body: Body::Tree(tree) }).unwrap();
+        let entry = "stem = \"stage\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo3\"\nscenario = 'scnr:halo3\\levels\\stage'\n";
+        LevelEntry::from_toml("stage", entry).unwrap()
+    }
+
+    #[test]
+    fn a_mission_s_structures_are_read_in_order_without_building_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let entry = mission(temp.path(), &[Some(r"halo3\b_two"), None, Some(r"halo3\a_one")]);
+        let read = entry.structures(temp.path()).unwrap();
+        let paths: Vec<_> = read.iter().map(|k| k.as_ref().map(|k| k.path.as_str())).collect();
+        assert_eq!(paths, [Some(r"halo3\b_two"), None, Some(r"halo3\a_one")]);
+        let other = tempfile::tempdir().unwrap();
+        tags::repo::TagRepo::create(other.path()).unwrap();
+        assert!(entry.structures(other.path()).unwrap_err().to_string().contains("does not hold it"));
+    }
+
     #[test]
     fn the_games_own_menu_picture_comes_before_a_rendered_card() {
         let temp = tempfile::tempdir().unwrap();

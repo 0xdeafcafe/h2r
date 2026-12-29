@@ -101,6 +101,8 @@ impl Probes {
         };
         let mut tris = Vec::new();
         if bundle.is_some() {
+            // A large level has millions: no more room than they can take.
+            tris.reserve_exact(world.draws.iter().map(|d| d.index_count as usize / 3).sum());
             for d in &world.draws {
                 if !matches!(d.owner, Owner::Cluster(_) | Owner::Instance(_)) {
                     continue;
