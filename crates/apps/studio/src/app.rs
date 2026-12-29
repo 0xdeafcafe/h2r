@@ -2470,6 +2470,7 @@ impl App {
     pub(crate) fn close_tool(&mut self, tool: ToolKind) {
         match tool {
             ToolKind::Scenario => {
+                self.drop_level_draft();
                 // The mode is of the open level. The variant stays open when
                 // it holds edits, and shows again over the level's next open.
                 if self.forge_mode_on() && let Err(why) = self.forge_mode_set(false) {

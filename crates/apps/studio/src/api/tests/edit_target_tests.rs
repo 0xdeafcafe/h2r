@@ -376,6 +376,66 @@ fn a_draft_left_by_a_run_is_restored() {
     assert!(app.recovered_draft().is_none());
 }
 
+/// Whoever let the level's changes go has answered: its next open offers
+/// nothing, whether a call or the question in the window said so.
+#[test]
+fn changes_let_go_are_not_offered_when_the_level_opens_again() {
+    use crate::app::{Answer, Doc};
+
+    let t = Temp::new("edit-let-go");
+    let mut app = open(&t, true);
+    let map = t.0.join("example.map");
+    let file = crate::app::edit_target::draft_file(&app.data_root(), "example");
+    let none_offered = |app: &mut App| {
+        assert!(!file.exists(), "the draft's file went with the level");
+        app.dispatch(Action::OpenSource(map.clone()));
+        app.sync_tags();
+        assert!(app.session.is_open() && app.recovered_draft().is_none());
+        assert_eq!(unsaved(app), 0);
+    };
+    let change = |app: &mut App| {
+        api_set_speed(app, 4.0).unwrap();
+        assert!(file.is_file());
+    };
+
+    change(&mut app);
+    Api::new().call(&mut app, m::DOC_CLOSE, json!({"doc": "map", "discard": true})).unwrap();
+    none_offered(&mut app);
+
+    change(&mut app);
+    Api::new().call(&mut app, m::DOC_OPEN, json!({"path": map, "discard": true})).unwrap();
+    app.sync_tags();
+    assert!(!file.exists() && app.recovered_draft().is_none());
+
+    // Don't save, in the window; Cancel lets go of nothing.
+    change(&mut app);
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    app.resolve(Answer::Cancel);
+    assert!(file.is_file());
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    app.resolve(Answer::Discard);
+    none_offered(&mut app);
+
+    change(&mut app);
+    app.dispatch(Action::Quit);
+    assert!(!app.should_quit() && file.is_file(), "it asks first, and an end without an answer keeps them");
+    app.resolve(Answer::Discard);
+    assert!(app.should_quit() && !file.exists());
+}
+
+/// A draft of a run before that a level's tags were not read over yet is not
+/// this level's to remove.
+#[test]
+fn a_draft_not_offered_yet_outlives_a_close() {
+    let t = Temp::new("edit-not-offered");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    let file = crate::app::edit_target::draft_file(&app.data_root(), "example");
+    app.tags.for_rev = None;
+    app.close_tool(crate::ToolKind::Scenario);
+    assert!(file.is_file());
+}
+
 /// Copy changes: the Saved lines of a tag go to another package, verified
 /// there; the first keeps them.
 #[test]

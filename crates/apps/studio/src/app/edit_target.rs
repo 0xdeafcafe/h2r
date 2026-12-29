@@ -11,7 +11,8 @@
 //! the draft's lines ([`edit_lines`]) go to the recovery file
 //! `<data>/drafts/<map>.yaml` (the same line format as a patch), which the
 //! next open of the map sets aside to restore or discard when the run did
-//! not end ([`App::restore_draft`], [`App::discard_draft`]).
+//! not end ([`App::restore_draft`], [`App::discard_draft`]). A level closed
+//! without its changes takes the file along ([`App::drop_level_draft`]).
 //!
 //! Save ([`App::save_tags`]) files the draft's lines in the package
 //! (`workspace::patch_layers`): each tag's `block` lines as one new patch, each
@@ -1098,6 +1099,27 @@ impl App {
                 self.edits.recovered = Some(to);
             }
             Err(e) => self.error(format!("setting aside {}: {e}", path.display())),
+        }
+    }
+
+    /// Removes the open level's recovery file, as the level closes: what was
+    /// not saved was saved or let go, so there is nothing to ask about at its
+    /// next open. A crash, a kill and an end with no answer never come here.
+    #[cfg(feature = "native")]
+    pub(super) fn drop_level_draft(&mut self) {
+        // Until its tags are read the file is of a run before this one, which
+        // is still to be asked about.
+        if !self.edits.armed || !self.tags.is_open() || self.tags.for_rev != Some(self.session.world_rev()) {
+            return;
+        }
+        let Some(map) = self.map_of(TagsOf::Open) else {
+            return;
+        };
+        let path = draft_file(&self.data_root(), &map);
+        if let Err(why) = fs::remove_file(&path)
+            && why.kind() != std::io::ErrorKind::NotFound
+        {
+            self.error(format!("{map} will offer the changes you let go when it is opened again: {} could not be removed: {why}", path.display()));
         }
     }
 
