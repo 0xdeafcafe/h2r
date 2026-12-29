@@ -38,7 +38,7 @@ impl Part {
         match self {
             General => ("general", "General", "Restart when built, get things ready in the background"),
             Appearance => ("appearance", "Appearance", "Theme, dark, light, as the computer is set, reduce motion"),
-            Assistant => ("assistant", "Assistant", "Work in a copy or edit the draft"),
+            Assistant => ("assistant", "Assistant", "Work in a copy or edit the draft, OpenAI spending, cost, most a month"),
             Connections => ("connections", "Connections", "Who answers: Claude, Codex or Ollama"),
             Skills => ("skills", "Skills", "Add from a folder or link"),
             Tools => ("servers", "Tools from other programs", "Add a server or test it"),

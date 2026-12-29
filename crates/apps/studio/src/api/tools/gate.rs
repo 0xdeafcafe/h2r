@@ -77,7 +77,7 @@ pub(crate) const GATED: &[(&str, Why, &str)] = &[
     ("live.sign_in", Why::Publishing, "Tools > Live account"),
     ("live.sign_out", Why::Publishing, "Tools > Live account"),
     ("ai.generate", Why::Paid, "press Make on the page it is for"),
-    ("ai.budget.set", Why::Paid, "set the budget where pictures and voices are made"),
+    ("ai.budget.set", Why::Paid, "Settings > Assistant, OpenAI, most a month"),
     ("asset.new", Why::Paid, "File > New picture"),
     ("asset.pictures", Why::Paid, "press Make on the asset's Concept page"),
     ("asset.sheet", Why::Paid, "press Make the sheet on the asset's Concept page"),
