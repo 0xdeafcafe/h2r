@@ -30,7 +30,9 @@ use structure_pack::{Field, Packed, Recipe, Thing, ThingKind};
 use crate::{Error, Result};
 
 pub use structure_pack::pack::{Row, Summary};
+pub use structure_pack::handmade::{HandFace, Handmade, Wear};
 pub use structure_pack::placed::{Add, Building, Change, Move, Placements};
+pub use structure_pack::played::{Played, Share};
 pub use structure_pack::{Cut, Index, Keep, Placed, Plane, Sketch, Stand};
 
 /// What a multiplayer game puts about a level: collections of items and of
@@ -261,7 +263,7 @@ pub fn keep_waiting(package_dir: &Path, name: &str, placed: Option<&Placements>)
 pub fn in_the_pack(data_root: &Path, placed: &Placements) -> Result<()> {
     let mut others = placed.clone();
     let is_whole = |p: &Placed| placed.recipe(&p.key).is_some_and(Recipe::is_whole);
-    others.placed.retain(|p| !is_whole(p));
+    others.placed.retain(|p| !is_whole(p) && placed.made_by_hand(&p.key).is_none());
     read_all(data_root, &others).map(drop)
 }
 
@@ -308,6 +310,10 @@ pub(crate) fn read_with(
             read.insert(&p.key, own);
             continue;
         }
+        if let Some(made) = placed.made_by_hand(&p.key) {
+            read.insert(&p.key, made.packed());
+            continue;
+        }
         let pack = match &mut pack {
             Some(pack) => pack,
             none => none.insert(Pack::open(data_root)?),
@@ -338,9 +344,13 @@ pub(crate) fn stand_in(
     // Of the pack's structures, and of the player's own buildings.
     let mut pictures = [BTreeMap::new(), BTreeMap::new()];
     let is_own = |p: &structure_pack::Placed| placed.building(&p.key).is_some();
-    let of_pack = placed.placed.iter().any(|p| !is_own(p));
+    let by_hand = |p: &structure_pack::Placed| placed.made_by_hand(&p.key);
+    let of_pack = placed.placed.iter().any(|p| !is_own(p) && by_hand(p).is_none());
     let pack = of_pack.then(|| Pack::open(data_root)).transpose()?;
     for (p, s) in placed.placed.iter().zip(structures) {
+        if by_hand(p).is_some() {
+            continue;
+        }
         let from = if is_own(p) { Some(&own) } else { pack.as_ref() };
         let Some(from) = from else { continue };
         let read = &mut pictures[usize::from(is_own(p))];
@@ -352,12 +362,28 @@ pub(crate) fn stand_in(
     }
     let mut out = base;
     for (p, packed) in placed.placed.iter().zip(structures) {
-        let read = &pictures[usize::from(is_own(p))];
-        let scene = scene_of(packed, &p.stand(), &|file| read.get(file).cloned());
+        let scene = if let Some(made) = by_hand(p) {
+            scene_of(packed, &p.stand(), &|file| worn(data_root, &own, made, file))
+        } else {
+            let read = &pictures[usize::from(is_own(p))];
+            scene_of(packed, &p.stand(), &|file| read.get(file).cloned())
+        };
         out =
             join(&out, options, &scene).map_err(|e| Error::Structure(format!("{}: {e}", p.key)))?;
     }
     Ok(out)
+}
+
+/// The picture `file` of a face made by hand, from where the thing it was
+/// joined to had it. Without it, as when that structure is in the pack no
+/// longer, the face wears its shader where the map has that, and is said to
+/// miss its material where it has not.
+fn worn(data_root: &Path, own: &Pack, made: &Handmade, file: &str) -> Option<structure_import::Picture> {
+    let is_own = made.looks.iter().any(|w| w.own && w.picture.as_deref() == Some(file));
+    if is_own {
+        return own.picture(file).ok();
+    }
+    Pack::open(data_root).ok()?.picture(file).ok()
 }
 
 /// `base` with every one of `standing` in it, their pictures left out: enough
@@ -560,7 +586,7 @@ fn take_away(session: &mut Session, block: BlockKind, index: usize) -> Result<()
 fn newly(p: &Placed, before: &Placed, things: &[Thing]) -> Vec<Thing> {
     let had = Left::new(&before.cuts);
     let own = |at: [f32; 3]| std::array::from_fn(|k| at[k] + p.middle[k]);
-    let was = |t: &Thing| had.owns(own(t.at)) && (before.played || !t.kind.is_played());
+    let was = |t: &Thing| had.owns(own(t.at)) && before.played.brings(t.kind);
     things.iter().filter(|t| !was(t)).cloned().collect()
 }
 

@@ -650,7 +650,7 @@ fn what_a_game_is_played_with_comes_where_it_is_asked_for() {
 
     // It is asked for later, and then it is not wanted after all.
     let mut want = without.clone();
-    want.get_mut(1).unwrap().played = true;
+    want.get_mut(1).unwrap().played = true.into();
     let all = [want.placed[0].of(&whole)];
     bring(&mut s, &without, &mut want, &all, &mut report).unwrap();
     let after = blocks.map(|(_, block)| s.scenario().unwrap().block(block).len());

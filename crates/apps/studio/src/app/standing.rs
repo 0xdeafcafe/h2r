@@ -577,7 +577,7 @@ impl App {
         let turn = super::structure_shelf::facing(at, self.session.camera().eye());
         let seam = self.structure_seam(&pack, key, at, turn);
         let Stand { at, turn } = seam.as_ref().map_or(Stand { at, turn }, |seam| seam.stand);
-        let change = Change { add: vec![Add { key: key.to_owned(), at, turn, played: false }], ..Change::default() };
+        let change = Change { add: vec![Add { key: key.to_owned(), at, turn, played: false.into() }], ..Change::default() };
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&pack.index, &change))?;
         self.structure_shelf.picked = None;
         self.pick_structure(ids.first().copied());
@@ -598,7 +598,7 @@ impl App {
     #[cfg(feature = "native")]
     fn stand_whole(&mut self, recipe: Recipe, at: Vec3) -> Result<(), String> {
         let name = recipe.name.clone();
-        let add = Add { key: recipe.key.clone(), at, turn: 0.0, played: false };
+        let add = Add { key: recipe.key.clone(), at, turn: 0.0, played: false.into() };
         let change = Change { add: vec![add], wholes: vec![recipe], ..Change::default() };
         let nothing = starter_map::placed::Index::default();
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&nothing, &change))?;
