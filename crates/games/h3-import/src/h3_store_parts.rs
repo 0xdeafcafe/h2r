@@ -68,7 +68,8 @@ pub const STRUCTURE: u32 = 265;
 /// and an object with an unnamed material keeps the rest of its model.
 /// Avalanche's snow vehicles and light Hornet convert as their plain ones.
 /// A level lists its plant sets, each stored as a `DECR` with its shader.
-pub const LEVEL: u32 = 267;
+/// A campaign level keeps the unseen walls that stop the player.
+pub const LEVEL: u32 = 268;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A
