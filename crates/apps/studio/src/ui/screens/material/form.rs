@@ -693,7 +693,6 @@ impl Form {
         let mut to = None;
         let id = format!("material-{at}");
         let hit = row(ui, of.wide, &Property { id: at, tip, change: stands.change, was: &stands.was, off: of.off, ..Property::default() }, |w| {
-            let x = ui.cursor_screen_pos()[0];
             match &setting.value {
                 Plain::Number(v) => {
                     let mut v = *v;
@@ -739,8 +738,10 @@ impl Form {
             }
             // Changed, and the picture beside it is as it was: say why.
             if stands.change != Change::None && let Some(why) = not_seen(at) {
-                ui.set_cursor_screen_pos([x, ui.item_rect_max()[1] + space::icon()]);
-                crate::ui::kit::words::paragraph(ui, why, t::DIM, w);
+                layout::column_wide(ui, w, |under| {
+                    under.space(space::icon());
+                    under.put(|w| crate::ui::kit::words::paragraph(ui, why, t::DIM, w));
+                });
             }
         });
         self.end(cx, at, &hit, to.map(|value| Edit::Setting { path: at.to_owned(), value }), of);

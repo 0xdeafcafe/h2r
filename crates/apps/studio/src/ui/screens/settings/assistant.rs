@@ -123,9 +123,10 @@ fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str, summa
     table.text_beside(&name, t::DIM, summary.unwrap_or(source));
     // How its test went, under where it comes from: the row grows to say it whole.
     if let Some((ink, words)) = tested {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y + size::field()]);
-        words::paragraph(ui, words, ink, ui.content_region_avail()[0].max(1.0));
+        layout::column(ui, |under| {
+            under.space(size::field());
+            under.put(|w| words::paragraph(ui, words, ink, w));
+        });
     }
     table.cell(2);
     name
