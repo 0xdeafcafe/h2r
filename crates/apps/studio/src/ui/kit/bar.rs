@@ -384,6 +384,13 @@ impl Mode {
     }
 }
 
+/// The widest an error's words are drawn in a status bar `width` wide: what
+/// the other cells leave of it. The whole of it is in the Console.
+pub(crate) fn error_room(width: f32) -> f32 {
+    const LEAST: f32 = size::LIST_SIDE_MIN * 2.0;
+    (width - 3.0 * LEAST).clamp(LEAST, 2.0 * LEAST)
+}
+
 /// Beside a cell's words: 24 lie between those of two cells.
 const CELL: f32 = 12.0;
 

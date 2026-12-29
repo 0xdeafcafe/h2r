@@ -304,7 +304,8 @@ mod tests {
         assert!(editor.link_bsp(volumes::BspSwitch { to: 2, ..link }).is_err());
         assert_eq!(editor.link_bsp(link).unwrap(), 1);
         assert_eq!(editor.volumes().unwrap().switches[1], link);
-        assert!(editor.link_bsp(link).is_err(), "one destination per trigger and source");
+        let again = editor.link_bsp(link).unwrap_err().to_string();
+        assert!(again.contains("this volume already leads on from that part of the level"), "one destination per trigger and source: {again}");
         assert!(editor.undo());
         assert_eq!(editor.volumes().unwrap().switches.len(), 1);
         assert!(editor.redo());

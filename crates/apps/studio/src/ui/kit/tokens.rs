@@ -313,7 +313,6 @@ pub(crate) mod size {
     // World, browser and document tools.
     pub(crate) const WORLD_SIDE: f32 = 400.0;
     pub(crate) const DOC_MIN: f32 = 352.0;
-    pub(crate) const BROWSER_ERROR: f32 = 320.0;
     pub(crate) const SCENE_SEARCH: f32 = 220.0;
     pub(crate) const CONCEPT_PREVIEW: f32 = 112.0;
     pub(crate) const LOOK_PREVIEW: f32 = 140.0;

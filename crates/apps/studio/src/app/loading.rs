@@ -944,6 +944,8 @@ impl App {
             Open::Map { name } => {
                 self.session.install(read);
                 self.loaded = Some(name.clone());
+                // An error of the level before is not of this one.
+                self.error_seen();
                 let msg = format!("opened {name}: {}", self.session.status());
                 self.info(msg);
                 match laid {
@@ -997,6 +999,7 @@ impl App {
                 }
                 self.loaded = Some(entry.map.clone());
                 self.opened_package = Some(key.clone());
+                self.error_seen();
                 let msg = format!("opened {}: {}", entry.label(), self.session.status());
                 self.info(msg);
                 if let Some(origin) = entry.halo1.clone() {

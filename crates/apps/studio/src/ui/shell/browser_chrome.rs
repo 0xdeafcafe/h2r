@@ -15,7 +15,6 @@ use crate::ui::kit::bar::{self, Mode};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::Area;
 use crate::ui::kit::lines;
-use crate::ui::kit::tokens::size;
 
 /// What the frame keeps between frames.
 #[derive(Default)]
@@ -55,7 +54,7 @@ impl Studio {
         let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
         let game = app.pairing.game.step().map(|(words, share)| (words.to_owned(), share));
         let error = app.unseen_error().map(plain::said);
-        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), size::BROWSER_ERROR));
+        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), bar::error_room(width)));
         let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
         if let Some(words) = &reading {
             let cell = bar::Status { id: "status-work", words, does: "Its bytes come from your disc, on this computer", acts: false, icon: None, work: Some(None) };

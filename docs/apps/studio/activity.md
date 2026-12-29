@@ -67,9 +67,12 @@ first three are `work_cells` and `error_cells`:
    listing games, extracting a disc and converting content each supply
    a tooltip for their Cancel button. `App::cancel_work` routes it to
    the task it describes.
-3. An error nobody has seen (`App::unseen_error`). It stays until a press
-   opens the Console, the cross beside it puts it away, or the Console is in
-   front (`App::error_seen`). The same error logged again shows again.
+3. An error nobody has seen (`App::unseen_error`), in up to 640 points of a
+   wide window and 320 of a narrow one (`bar::error_room`). It leaves when a
+   press opens the Console, the cross beside it puts it away, the Console is
+   in front (`App::error_seen`), a level opens, or after 30 seconds
+   (`log::STATUS_ERROR_SECS`). The Console keeps it. The same error logged
+   again shows again.
 
 4. The screen's own cells, then the game's ([frame.md](frame.md#the-status-bar)).
 5. Last, against the window's edge, Guilty Spark's place
