@@ -1018,6 +1018,7 @@ mod tests {
         let (mut app, _dir) = app();
         let fake = Fakes::install(&mut app);
         saw(&mut app, &["Ground"], None);
+        app.spark.choose(|c| c.answers = Source::Ai).unwrap();
         // The first question of the day: nobody has looked for the assistant yet.
         app.spark_ask("Where is the ground?");
         assert!(app.spark.thinks(), "it is not answered before he knows who can");

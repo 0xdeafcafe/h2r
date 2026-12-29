@@ -449,6 +449,8 @@ mod tests {
         app.spark_ask(QUESTION);
         until(&mut app, |app| app.spark.asked.waits.is_some());
         assert_eq!(app.assistant.get(app.spark.chat.as_ref().unwrap()).unwrap().choice, choice(Mind::Codex));
+        // Its page is gone with the next frame, and so is the wait.
+        frame(&mut app, "settings");
         assert_eq!(app.assistant.links.awaited, None);
     }
 
