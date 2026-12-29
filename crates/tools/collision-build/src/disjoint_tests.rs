@@ -3,7 +3,7 @@
 use crate::disjoint::{Shape, conflict};
 use crate::fixtures::cube;
 use crate::geom;
-use crate::{Error, Polygon, build, disjoint};
+use crate::{DEFAULT_WELD, Error, Polygon, build, disjoint, disjoint_welded};
 
 /// A rectangle on `z`, facing +z.
 fn rect(x0: f32, y0: f32, x1: f32, y1: f32, z: f32) -> Polygon {
@@ -156,4 +156,30 @@ fn what_the_build_refuses_as_an_overlap_compiles_once_disjoint() {
         build(&d.polygons).expect("compiles once disjoint");
         no_pair_conflicts(&d.polygons);
     }
+}
+
+#[test]
+fn a_small_face_a_little_out_of_true_is_on_the_wall_it_lies_on() {
+    // Its own plane is a hand off the wall by the wall's far corner.
+    let wall = rect(0.0, 0.0, 40.0, 40.0, 0.0);
+    let mut tab = rect(1.0, 1.0, 1.3, 1.3, 0.0);
+    (tab.points[1][2], tab.points[2][2]) = (0.0004, 0.0004);
+    let input = [wall.clone(), tab];
+    assert!(matches!(build(&input).unwrap_err(), Error::Overlap { .. }));
+    let d = disjoint(&input);
+    assert_eq!((d.polygons.as_slice(), d.covered.as_slice()), ([wall].as_slice(), [1].as_slice()));
+}
+
+#[test]
+fn what_welding_moves_over_its_neighbour_is_cut() {
+    let post = Polygon::new(vec![[1.0009, 0.0, 0.0], [1.0009, 1.0, 0.0], [1.0009, 1.0, -1.0], [1.0009, 0.0, -1.0]], 0);
+    // They meet at 1, until the first is welded to the post.
+    let input = [post, rect(0.0, 0.0, 1.0, 1.0, 0.0), rect(1.0, -1.0, 2.0, 2.0, 0.0)];
+    let before = disjoint(&input);
+    assert_eq!(before.polygons, input);
+    assert!(matches!(build(&before.polygons).unwrap_err(), Error::Overlap { .. }));
+    let d = disjoint_welded(&input, DEFAULT_WELD);
+    build(&d.polygons).expect("compiles");
+    no_pair_conflicts(&d.polygons);
+    assert!(d.covered.is_empty() && (total(&d.polygons) - total(&input)).abs() < 0.01, "{d:?}");
 }

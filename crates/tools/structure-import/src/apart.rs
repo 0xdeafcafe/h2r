@@ -71,7 +71,7 @@ const FLOOR: f32 = 0.7;
 
 /// Whether one structure BSP holds the solid faces of `tris`.
 fn is_held(tris: &[&Tri], resolved: &[Resolved]) -> bool {
-    let apart = collision_build::disjoint(&polygons(tris, resolved));
+    let apart = collision_build::disjoint_welded(&polygons(tris, resolved), collision_build::DEFAULT_WELD);
     let most = collision_build::Limits::STRUCTURE;
     collision_build::counts(&apart.polygons, collision_build::DEFAULT_WELD).is_ok_and(|n| {
         let counted = [(n.surfaces, most.surfaces), (n.planes, most.planes), (n.edges, most.edges), (n.vertices, most.vertices)];
@@ -126,7 +126,7 @@ impl Apart {
         }
         for (number, of) in numbers {
             let own: Vec<&Tri> = of.iter().map(|&t| &tris[t]).collect();
-            let apart = collision_build::disjoint(&polygons(&own, resolved));
+            let apart = collision_build::disjoint_welded(&polygons(&own, resolved), collision_build::DEFAULT_WELD);
             match parts_of(apart.polygons) {
                 Ok(parts) => out.objects.push(Object {
                     number,

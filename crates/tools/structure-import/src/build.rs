@@ -1022,13 +1022,13 @@ struct Collider {
 
 impl Collider {
     /// The colliding triangles that are no placed object's as polygons, those
-    /// that overlap on one plane cut apart (`collision_build::disjoint`).
+    /// that overlap on one plane cut apart (`collision_build::disjoint_welded`).
     fn new(tris: &[Tri], resolved: &[Resolved]) -> Result<Self> {
         let own = own(tris);
         if own.is_empty() {
             return Err(Error::Build("no triangle collides".into()));
         }
-        let apart = collision_build::disjoint(&polygons(&own, resolved));
+        let apart = collision_build::disjoint_welded(&polygons(&own, resolved), collision_build::DEFAULT_WELD);
         Ok(Self {
             polys: apart.polygons,
             cut: apart.cut.len(),

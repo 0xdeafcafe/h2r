@@ -4,9 +4,11 @@
 //! [`crate::Error::Overlap`].
 //!
 //! Two polygons conflict when their normals agree (either way when one is
-//! [`TWO_SIDED`]), every vertex of each lies within `PLANAR` of the
+//! [`TWO_SIDED`]), every vertex of one lies within `PLANAR` of the
 //! other's plane, and no edge line of either separates them in the plane
-//! by the 2D tree's own rule (`tree2d::separable`).
+//! by the 2D tree's own rule (`tree2d::separable`). A small face on a large
+//! one is enough: its own plane, drawn on across the large one, may well
+//! leave it.
 //!
 //! Inputs are visited largest area first, ties by index. Each is cut by
 //! every polygon already kept that it conflicts with: for each edge of the
@@ -22,7 +24,10 @@
 //! depends only on the input. Every point covered before is covered after
 //! (bar the line slack), and no two outputs conflict.
 
+use std::collections::BTreeSet;
+
 use crate::geom::{self, V3};
+use crate::prep::Welder;
 use crate::tree2d::{self, LINE_EPS, P2};
 use crate::{Polygon, TWO_SIDED};
 
@@ -125,7 +130,7 @@ pub(crate) fn conflict(a: &Shape, b: &Shape) -> bool {
             .iter()
             .any(|&p| (geom::dot(t.n, p) - t.d).abs() > PLANAR)
     };
-    if off(a, b) || off(b, a) {
+    if off(a, b) && off(b, a) {
         return false;
     }
     let axes = b.axes();
@@ -160,6 +165,38 @@ pub(crate) fn cut(p: &[V3], k: &Shape) -> Vec<Vec<V3>> {
         rest = inside;
     }
     pieces
+}
+
+/// Rounds of [`disjoint_welded`]: what is moved over its neighbour is a
+/// weld wide, and gone in one or two.
+const ROUNDS: usize = 6;
+
+/// [`disjoint`] of what the build makes of `polygons`: it welds corners
+/// within `weld`, which moves a face over its neighbour by as much, and those
+/// of the pieces too. So corners are welded first, and what was cut is welded
+/// and looked at again until nothing overlaps.
+pub fn disjoint_welded(polygons: &[Polygon], weld: f32) -> Disjoint {
+    let mut out = Disjoint { polygons: polygons.to_vec(), source: (0..polygons.len()).collect(), ..Disjoint::default() };
+    let mut cut = BTreeSet::new();
+    for _ in 0..ROUNDS {
+        let mut welder = Welder::new(weld);
+        for p in out.polygons.iter_mut().flat_map(|p| &mut p.points).filter(|p| p.iter().all(|c| c.is_finite())) {
+            let at = welder.add(*p);
+            *p = welder.points[at as usize];
+        }
+        let next = disjoint(&out.polygons);
+        let is_done = next.cut.is_empty() && next.covered.is_empty();
+        cut.extend(next.cut.iter().map(|&i| out.source[i]));
+        out.source = next.source.iter().map(|&i| out.source[i]).collect();
+        out.polygons = next.polygons;
+        if is_done {
+            break;
+        }
+    }
+    let left: BTreeSet<usize> = out.source.iter().copied().collect();
+    out.covered = (0..polygons.len()).filter(|i| !left.contains(i)).collect();
+    out.cut = cut.into_iter().filter(|i| left.contains(i)).collect();
+    out
 }
 
 /// `polygons` with every overlap on one plane cut apart.
