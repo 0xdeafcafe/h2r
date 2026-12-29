@@ -285,6 +285,9 @@ impl Loaded {
     /// Lays the water in the styles and with the shores `wanted` has, and has the worlds leave it
     /// to its layer.
     fn lay_water(&mut self, wanted: &Wanted) {
+        if let Some(Ok(imported)) = &self.imported {
+            self.told &= !lock(imported).choose(&wanted.water);
+        }
         let (Some(Ok(water)), Some(worlds)) = (&self.water, &self.worlds) else {
             return;
         };

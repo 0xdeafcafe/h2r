@@ -1,11 +1,16 @@
 //! The water a level came with (docs/apps/studio/water.md, "The level's own
-//! water"): read from the open level's tags with the level, under the IDs the
-//! game gives it, until a running game lists what it has.
+//! water"): read from the open level's tags with the level, or for a Halo 3
+//! level from the packs its import wrote, under the IDs the game gives it,
+//! until a running game lists what it has.
 
+use std::path::Path;
+
+use level_packs::imported_structure;
 use level_packs::water_authored::Doc;
+use level_packs::water_pack::Pack;
 use scenario_edit::Session;
-use scenario_edit::geometry::{Ray, dot, sub};
-use scenario_edit::water::LevelWater;
+use scenario_edit::geometry::{Ray, Tri, cross, dot, normalize, sub};
+use scenario_edit::water::{Body, InPack, LevelWater};
 
 use super::{BuiltIn, Water};
 use crate::app::App;
@@ -13,7 +18,7 @@ use crate::app::App;
 /// The keys of the level's own water in the document begin with this.
 const OWN: &str = "bsp:";
 /// Why the list is short of a Halo 3 level's water.
-const IN_PACK: &str = "A Halo 3 level's own water is in its pack: a running game lists it";
+const NO_PACK: &str = "The water this Halo 3 level was imported with is not in the data folder, so it is not listed";
 /// Why there is no list.
 const UNREAD: &str = "This level's own water could not be read";
 
@@ -23,7 +28,8 @@ pub(super) enum Lister {
     /// Nothing has listed it.
     #[default]
     Nobody,
-    /// The level's tags, all of it or none of what its pack has.
+    /// The level's tags and packs, all of it or without a pack that is not
+    /// there.
     Tags { all: bool },
     Game,
 }
@@ -39,7 +45,7 @@ impl Water {
     pub fn short(&self) -> Option<&'static str> {
         match self.own_from {
             Lister::Nobody => Some(UNREAD),
-            Lister::Tags { all: false } => Some(IN_PACK),
+            Lister::Tags { all: false } => Some(NO_PACK),
             Lister::Tags { all: true } | Lister::Game => None,
         }
     }
@@ -67,12 +73,13 @@ impl Water {
             return;
         }
         self.own_level = level;
-        self.take_own(session.water());
+        self.take_own(session.water(), session.data_root());
     }
 
-    fn take_own(&mut self, own: Result<Option<&LevelWater>, &str>) {
+    fn take_own(&mut self, own: Result<Option<&LevelWater>, &str>, data: &Path) {
+        self.own_packed = LevelWater::default();
         let from = match own {
-            Ok(Some(water)) => Lister::Tags { all: water.in_pack == 0 },
+            Ok(Some(water)) => Lister::Tags { all: self.take_packs(&water.in_packs, data) },
             Ok(None) => Lister::Nobody,
             Err(why) => {
                 self.own_why = Some(format!("{UNREAD}: {why}"));
@@ -80,13 +87,33 @@ impl Water {
             }
         };
         let bodies = own.ok().flatten().map_or(&[][..], |water| &water.bodies);
-        let rows = bodies.iter().map(|body| BuiltIn {
+        let rows = bodies.iter().chain(&self.own_packed.bodies).map(|body| BuiltIn {
             id: body.id.clone(),
             look: body.look.clone(),
             loaded_style: None,
             centre: body.centre,
         });
-        self.list_own(rows.collect(), from);
+        let rows = rows.collect();
+        self.list_own(rows, from);
+    }
+
+    /// Reads the water an import wrote for the BSPs `wanted` under the data
+    /// folder `data`. Answers whether each has its pack.
+    fn take_packs(&mut self, wanted: &[InPack], data: &Path) -> bool {
+        let mut all = true;
+        for bsp in wanted {
+            let mut why = None;
+            let pack = imported_structure::water(data, bsp.index, bsp.checksum, |path, e| {
+                why = Some(format!("{UNREAD}: {}: {e}", path.display()));
+            });
+            if let Some((_, pack)) = pack {
+                self.own_packed.bodies.extend(packed(&pack));
+                continue;
+            }
+            all = false;
+            self.own_why = why.or(self.own_why.take());
+        }
+        all
     }
 
     /// The level's own water is `list`; a pick that is not in it is let go.
@@ -102,6 +129,7 @@ impl Water {
     pub(super) fn forget_own(&mut self) {
         self.built_in.clear();
         self.builtin_selected = None;
+        self.own_packed = LevelWater::default();
         (self.own_from, self.own_level, self.own_why) = (Lister::Nobody, None, None);
     }
 
@@ -114,6 +142,27 @@ impl Water {
         (self.own_from, self.own_level, self.looks_asked) = (Lister::Nobody, None, false);
         self.follow_own(session);
     }
+}
+
+/// The waters of `pack`, each under the ID the game gives it
+/// (`level_water::surfaces`): its place among the pack's surfaces.
+fn packed(pack: &Pack) -> impl Iterator<Item = Body> {
+    pack.surfaces.iter().enumerate().filter_map(|(at, surface)| {
+        let look = pack.looks.get(usize::from(surface.look))?;
+        let (lo, hi) = surface.bounds()?;
+        let corner = |i: u32| surface.vertices.get(i as usize).map(|v| v.position);
+        let tris = surface.triangles.iter().filter_map(|&[a, b, c]| {
+            let p = [corner(a)?, corner(b)?, corner(c)?];
+            Some(Tri { p, n: normalize(cross(sub(p[1], p[0]), sub(p[2], p[0]))) })
+        });
+        Some(Body {
+            id: format!("{OWN}{:08x}:{at}", pack.structure_checksum),
+            look: look.name.clone(),
+            centre: std::array::from_fn(|n| (lo[n] + hi[n]) / 2.0),
+            tris: tris.collect(),
+            part: Some(at),
+        })
+    })
 }
 
 impl App {
@@ -132,7 +181,8 @@ impl App {
             return;
         }
         let limit = self.water_pick_limit(&ray);
-        let hit = self.session.water().ok().flatten().and_then(|own| own.hit(&ray, limit));
+        let own = self.session.water().ok().flatten();
+        let hit = own.and_then(|own| own.hit(&ray, limit)).or_else(|| self.water.own_packed.hit(&ray, limit));
         if let Some(id) = hit.map(|body| body.id.clone())
             && let Err(why) = self.water_select_builtin(&id)
         {

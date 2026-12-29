@@ -479,6 +479,11 @@ impl Session {
     pub fn set_data_root(&mut self, root: impl Into<PathBuf>) {
         self.data_root = root.into();
     }
+
+    /// The data folder, where an import writes a level's light and water.
+    pub fn data_root(&self) -> &Path {
+        &self.data_root
+    }
     pub fn maps_dir(&self) -> PathBuf {
         content::store::maps_dir(&self.data_root)
     }

@@ -508,15 +508,50 @@ fn a_levels_open_sea_is_listed_picked_styled_and_among_all_of_its_water() {
     assert!(app.water.own_doc().styles.is_empty(), "one step");
 }
 
+/// An imported level's water is in the pack its import wrote for each of its
+/// BSPs, and the game numbers it there.
+#[test]
+fn a_halo_3_levels_water_is_listed_from_its_packs() {
+    use level_packs::water_pack::{self, Look, MAPS, Pack, Surface, Vertex};
+    let t = Temp::new("water-own-packed");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let look = |name: &str| Look { name: name.into(), options: Default::default(), params: [0.0; water_pack::param::COUNT], maps: [Default::default(); MAPS] };
+    let sheet = |look: u16, z: f32| Surface {
+        look,
+        vertices: [[-4.0, -4.0, z], [4.0, -4.0, z], [0.0, 4.0, z]].map(|position| Vertex { position, ..Default::default() }).to_vec(),
+        triangles: vec![[0, 1, 2]],
+        ..Default::default()
+    };
+    let pack = Pack { structure_checksum: 0xb0, looks: vec![look("levels\\sea"), look("levels\\pond")], surfaces: vec![sheet(0, 1.0), sheet(1, 2.0)], ..Default::default() };
+    pack.write(&water_pack::path_for(&t.path("data"), "example", 1)).unwrap();
+    let in_packs = vec![scenario_edit::water::InPack { index: 1, checksum: 0xb0 }];
+    app.session.set_water_for_tests(Ok(scenario_edit::water::LevelWater { in_packs, ..Default::default() }));
+
+    let listed = call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    let row = |n: usize| (listed["built_in"][n]["id"].clone(), listed["built_in"][n]["look"].clone(), listed["built_in"][n]["centre"].clone());
+    assert_eq!(listed["built_in"].as_array().unwrap().len(), 2);
+    assert_eq!(row(0), (json!("bsp:000000b0:0"), json!("levels\\sea"), json!([0.0, 0.0, 1.0])));
+    assert_eq!(row(1), (json!("bsp:000000b0:1"), json!("levels\\pond"), json!([0.0, 0.0, 2.0])));
+    assert!(app.water.listed() && app.water.short().is_none());
+
+    app.desk_mut().water_set_tool(true).unwrap();
+    app.session.set_world_for_tests(Vec::new());
+    app.water.pick_ray = Some(scenario_edit::geometry::Ray { origin: [0.0, 0.0, 5.0], dir: [0.0, 0.0, -1.0] });
+    app.water_keep_up();
+    assert_eq!(app.water.builtin_selected.as_deref(), Some("bsp:000000b0:1"), "the upper of the two");
+}
+
 #[test]
 fn a_level_whose_water_is_not_all_known_says_why() {
     let t = Temp::new("water-own-short");
     let mut app = app(&t);
     let mut api = Api::new();
-    app.session.set_water_for_tests(Ok(scenario_edit::water::LevelWater { in_pack: 2, ..Default::default() }));
+    let in_packs = vec![scenario_edit::water::InPack { index: 0, checksum: 0xaf }];
+    app.session.set_water_for_tests(Ok(scenario_edit::water::LevelWater { in_packs, ..Default::default() }));
     call(&mut api, &mut app, m::WATER_LIST, json!({}));
     assert!(!app.water.listed());
-    assert!(app.water.short().is_some_and(|why| why.contains("running game")));
+    assert!(app.water.short().is_some_and(|why| why.contains("not in the data folder")));
     app.session.set_water_for_tests(Err("a block runs past its tag".into()));
     app.water_keep_up();
     assert!(app.water.short().is_some_and(|why| why.contains("could not be read")));

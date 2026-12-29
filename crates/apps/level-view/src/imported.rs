@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_imported::alone::{self, Drawn, Read, SeenThrough, Shared};
+use level_packs::water_authored::{Doc, ORIGINAL};
 use map::TagId;
 use native_render::Stage;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
@@ -33,6 +34,8 @@ pub struct Imported {
     shown: Vec<usize>,
     /// The BSPs that did not read.
     unread: Vec<String>,
+    /// Its waters somebody chose a style for, by ID.
+    styled: Vec<String>,
     started: Instant,
     /// The clock of its materials and waves, in place of the time since then.
     clock: Option<f64>,
@@ -63,6 +66,7 @@ impl Imported {
             pool: gfx::ring::UploadPool::default(),
             shown: Vec::new(),
             unread,
+            styled: Vec::new(),
             started: Instant::now(),
             clock: None,
         })
@@ -89,12 +93,31 @@ impl Imported {
         self.clock = seconds;
     }
 
+    /// Its water is drawn as it was made whatever style `doc` chooses for it:
+    /// notes which that is of. Answers whether that is another answer than last.
+    pub fn choose(&mut self, doc: &Doc) -> bool {
+        let checksums: Vec<u32> = alone::lock(&self.bsps).iter().filter(|b| b.has_water()).map(|b| b.checksum).collect();
+        let styled = restyled(doc, &checksums);
+        let is_new = styled != self.styled;
+        self.styled = styled;
+        is_new
+    }
+
     /// What of it is not drawn, or drawn by something standing in, each named.
     pub fn gaps(&self) -> Vec<String> {
         let bsps = alone::lock(&self.bsps);
         let told = bsps.iter().flat_map(Drawn::gaps).map(|gap| format!("imported world: {gap}"));
-        self.unread.iter().cloned().chain(told).collect()
+        let styled = self.styled.iter().map(|id| format!("imported water: {id} is drawn as it was made: the style chosen for it is drawn in the game only"));
+        self.unread.iter().cloned().chain(told).chain(styled).collect()
     }
+}
+
+/// The waters of the BSPs `checksums` that `doc` has another style for than
+/// they were made in, by ID.
+fn restyled(doc: &Doc, checksums: &[u32]) -> Vec<String> {
+    let is_theirs = |id: &str| checksums.iter().any(|checksum| id.starts_with(&format!("bsp:{checksum:08x}:")));
+    let chosen = doc.styles.iter().filter(|(id, style)| *style != ORIGINAL && is_theirs(id));
+    chosen.map(|(id, _)| id.clone()).collect()
 }
 
 /// The order the BSPs of `shown` are drawn in, of `all` (each its scenario
@@ -181,6 +204,16 @@ mod tests {
         assert_eq!(order(&all, &[0]), [0]);
         assert_eq!(order(&[(0, false), (1, false)], &[]), [1, 0], "outside every one of them");
         assert!(order(&[], &[]).is_empty() && order(&all, &[7]).is_empty());
+    }
+
+    /// A style is told of where it is not drawn, and not for another water or
+    /// for the one it was made in.
+    #[test]
+    fn a_style_chosen_for_imported_water_is_named() {
+        let styles = [("bsp:000000af:0", "halo2"), ("bsp:000000af:1", ORIGINAL), ("bsp:000000b0:0", "halo2"), ("placed:1", "halo2")];
+        let doc = Doc { styles: styles.map(|(id, style)| (id.to_owned(), style.to_owned())).into(), ..Doc::default() };
+        assert_eq!(restyled(&doc, &[0xaf]), ["bsp:000000af:0"]);
+        assert!(restyled(&doc, &[]).is_empty());
     }
 
     /// A Halo 2 level has none of it, and nothing is missing from it.

@@ -203,6 +203,7 @@ fn missing(halo3: &Halo3, data: Option<&Path>, named: &dyn Fn(u16) -> String) ->
 pub struct Drawn {
     pub index: usize,
     pub bsp: TagId,
+    pub checksum: u32,
     gpu: GpuWorld,
     parts: Vec<(Owner, u32)>,
     seen_through: Vec<((Owner, u32), Aabb)>,
@@ -235,7 +236,7 @@ impl Drawn {
         let mut base = |material: u16| h3_render::world::pack_image(pack?, *bases.get(&material)?, bc).map(|(image, _)| image);
         let mut gpu = GpuWorld::with_programs_and_debug_maps(device, queue, world, set, &mut base, &mut |_| None, &cutouts);
         gpu.attach_sun(device, queue, &cutouts);
-        Self { index, bsp, has_water: gpu.level_water().is_some(), gpu, parts, seen_through, level, leaves, gaps, refused: Vec::new() }
+        Self { index, bsp, checksum, has_water: gpu.level_water().is_some(), gpu, parts, seen_through, level, leaves, gaps, refused: Vec::new() }
     }
 
     /// Makes the programs its solid parts need on targets of these formats,

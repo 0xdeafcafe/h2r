@@ -23,6 +23,7 @@
 use level_packs::water_authored::{self as wa, Doc, Placed};
 use scenario_edit::Session;
 use scenario_edit::geometry::{Ray, Vec3};
+use scenario_edit::water::LevelWater;
 
 mod own;
 mod shore;
@@ -136,6 +137,8 @@ pub struct Water {
     own_level: Option<u64>,
     /// Why those did not read, until it is said.
     own_why: Option<String>,
+    /// Those an import wrote to the level's packs, which its tags do not have.
+    own_packed: LevelWater,
     /// The pointer's ray of a click that hit no placed water, for
     /// [`App::water_keep_up`] to find the built-in water it meets, or for
     /// `play::water` to ask the game that listed them. Another pick, the tool or another map drops it.
