@@ -15,6 +15,24 @@ use crate::{Error, FourCc, H3Map, Result};
 use crate::bitmap::{Bitmap, Image, Level, Location, Span, same_picture, span_slice};
 use crate::sound::{Codec, Gestalt, PitchRange, Sound};
 
+/// A chunk flag that differs between two maps' rows of one take. 005_intro
+/// leaves it clear on 15 marine sounds whose every other field, down to each
+/// chunk's offset, size and sample span, is the other missions'.
+const MAP_LOCAL_CHUNK_FLAG: u8 = 0x08;
+
+/// Whether two maps' rows describe the same takes: every field but
+/// [`MAP_LOCAL_CHUNK_FLAG`].
+fn same_takes(a: &[PitchRange], b: &[PitchRange]) -> bool {
+    fn shared(ranges: &[PitchRange]) -> Vec<PitchRange> {
+        let mut out = ranges.to_vec();
+        for chunk in out.iter_mut().flat_map(|r| &mut r.permutations).flat_map(|p| &mut p.chunks) {
+            chunk.flags &= !MAP_LOCAL_CHUNK_FLAG;
+        }
+        out
+    }
+    a == b || shared(a) == shared(b)
+}
+
 #[derive(PartialEq, Eq)]
 struct SourceSpan {
     file: String,
@@ -192,14 +210,15 @@ impl<R: Read + Seek> ResourceIndex<R> {
     }
 
     /// A matching tag name alone is insufficient. Permutation layout,
-    /// encoded sizes, sample counts and codec must agree as well.
+    /// encoded sizes, sample counts and codec must agree as well
+    /// ([`same_takes`]).
     pub(crate) fn sound(&self, sound: &Sound) -> Result<Option<Vec<u8>>> {
         let Some(rows) = self.samples.get(&sound.name) else {
             return Ok(None);
         };
         let mut matching = rows
             .iter()
-            .filter(|r| r.codec == sound.codec && r.ranges == sound.ranges);
+            .filter(|r| r.codec == sound.codec && same_takes(&r.ranges, &sound.ranges));
         let Some(first) = matching.next() else {
             return Err(Error::NoSamples(format!(
                 "{}: populated resources have a different codec or permutation layout",
@@ -438,6 +457,20 @@ mod tests {
             .samples
             .insert(sound.name.clone(), vec![wrong, row(0, 3), row(1, 3)]);
         assert_eq!(index.sound(&sound).unwrap().unwrap(), [0, 1, 2]);
+        // The one flag that is the map's own does not hide a populated copy.
+        // Any other difference in a chunk does.
+        let chunk = |change: fn(&mut Chunk)| {
+            let mut r = row(0, 3);
+            change(&mut r.ranges[0].permutations[0].chunks[0]);
+            r
+        };
+        index.samples.insert(sound.name.clone(), vec![chunk(|c| c.flags ^= 0x08)]);
+        assert_eq!(index.sound(&sound).unwrap().unwrap(), [0, 1, 2]);
+        let others: [fn(&mut Chunk); 3] = [|c| c.flags ^= 0x20, |c| c.size -= 1, |c| c.buffer_end += 1];
+        for change in others {
+            index.samples.insert(sound.name.clone(), vec![chunk(change)]);
+            assert!(matches!(index.sound(&sound), Err(Error::NoSamples(_))));
+        }
         for rows in [vec![row(0, 3), row(2, 3)], vec![row(2, 3), row(0, 3)]] {
             index.samples.insert(sound.name.clone(), rows);
             assert!(
