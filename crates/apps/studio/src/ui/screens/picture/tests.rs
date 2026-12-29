@@ -961,8 +961,13 @@ fn a_weapon_with_no_arms_says_so_and_goes_to_where_they_are_set_up() {
     };
     let before = |a: [f32; 2], b: [f32; 2]| a[1] < b[1] || (a[1] == b[1] && a[0] < b[0]);
     assert!(before(card("held"), card("ground")) && before(card("ground"), card("hands")));
+    // Nothing of who holds it reads, so his card is off and brings nothing.
+    assert!(ways.way(Way::Held).is_err());
     click(&mut h, &mut app, "pane-picture-seen>###picture-seen-held");
-    for (key, expected) in [(Key::Key2, Way::Ground), (Key::Key3, Way::Hands), (Key::Key1, Way::Held)] {
+    assert!(h.scene.find(WORN).is_err());
+    click(&mut h, &mut app, "pane-picture-seen>###picture-seen-ground");
+    // The numbers follow the cards: 1 is his, which is refused.
+    for (key, expected) in [(Key::Key3, Way::Hands), (Key::Key2, Way::Ground), (Key::Key1, Way::Ground)] {
         step(&mut h, &mut app, &Step::Move(WORN.into()));
         frames(&mut h, &mut app, 2);
         step(&mut h, &mut app, &Step::Key(key, 1));

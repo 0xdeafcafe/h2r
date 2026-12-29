@@ -547,6 +547,10 @@ mod tests {
                 h.step(app, &Step::Key(key, 1)).unwrap();
                 assert_eq!(app.menus_picked().as_ref(), Some(want));
             }
+            // Guilty Spark's hint about this page comes by itself, in the corner
+            // where the strip's button is. It comes once.
+            app.spark.hush();
+            frames(h, app, 2);
             let (_, [x, y]) = h.scene.find("###menus-strip-all").unwrap();
             press(h, app, "###menus-strip-all", Button::Left);
             let over = |w: &&crate::probe::Window| w.rect[0] <= x && x <= w.rect[2] && w.rect[1] <= y && y <= w.rect[3];

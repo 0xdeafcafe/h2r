@@ -393,7 +393,11 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
             assert!(!crate::probe::says("status-row", "Nothing open"));
             assert!(crate::probe::says("home-page", "You had it open"));
             assert!(!crate::probe::says("home-page", "No changes recorded"));
-            assert!(crate::probe::says("home-page", "Ground, bases"));
+            // A card's line breaks where its room ends, so no two words of it
+            // are sure to stand on one line.
+            for word in ["Ground,", "bases", "starts"] {
+                assert!(crate::probe::says("home-page", word), "{word} at {width}");
+            }
             assert_eq!(hero, [x + 12.0, y + 40.0, x + 260.0, y + 180.0]);
             let carry = rect("###get-started-pick-up");
             assert_eq!([carry[0], carry[1], carry[3]], [x + 276.0, y + 160.0, hero[3]]);
