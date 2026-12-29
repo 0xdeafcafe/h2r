@@ -685,12 +685,19 @@ impl App {
         let front = front.min(detail.things.len().saturating_sub(1));
         let Some(n) = std::iter::once(front).chain(0..detail.things.len().min(CARDS)).find(waits) else { return };
         let thing = detail.things[n].clone();
-        let dir = dir_of(&self.data_root(), &thing.package).ok().flatten();
+        let data = self.data_root();
         // What a journal kept goes by what is in it.
         let of = (thing.package.clone(), thing.id.clone(), thing.file.clone());
         let aside = self.reads_kept_aside();
         let slot = &mut self.past.reading.sides;
-        let read = slot.get(&of, aside, || move || sides_read(dir.as_deref(), thing)).filter(|(at, _)| **at == of).map(|(_, read)| Arc::clone(read));
+        // The folder is looked up there too: that goes through every package.
+        let start = || {
+            move || {
+                let dir = dir_of(&data, &thing.package).ok().flatten();
+                sides_read(dir.as_deref(), thing)
+            }
+        };
+        let read = slot.get(&of, aside, start).filter(|(at, _)| **at == of).map(|(_, read)| Arc::clone(read));
         if read.is_none() && !slot.stopped(&of) {
             return;
         }
