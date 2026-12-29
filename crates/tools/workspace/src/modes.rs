@@ -90,16 +90,24 @@ pub fn check_variant(job: &Job<'_>) -> Result<(), Failure> {
         .map_err(|e| format!("the script makes no record: {e}").into())
 }
 
+#[cfg(not(feature = "game"))]
+use crate::without_game::check as check_hopper_image;
+
+#[cfg(feature = "game")]
+fn check_hopper_image(job: &Job<'_>) -> Result<(), Failure> {
+    use live_proto::hopper::{HopperFile, INFLATED_SIZE};
+    let file = if job.source.len() == INFLATED_SIZE {
+        HopperFile::from_image(job.source)
+    } else {
+        HopperFile::parse_legacy(job.source)
+    };
+    file.map(drop).map_err(|e| e.to_string().into())
+}
+
 pub fn check_playlist(job: &Job<'_>) -> Result<(), Failure> {
     no_tag(job)?;
     if job.item.source.as_deref().is_some_and(|name| name.ends_with(".dat")) {
-        use live_proto::hopper::{HopperFile, INFLATED_SIZE};
-        let file = if job.source.len() == INFLATED_SIZE {
-            HopperFile::from_image(job.source)
-        } else {
-            HopperFile::parse_legacy(job.source)
-        };
-        return file.map(drop).map_err(|e| e.to_string().into());
+        return check_hopper_image(job);
     }
     Fragment::parse(&text(job)?)
         .map(drop)

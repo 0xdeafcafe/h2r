@@ -174,7 +174,8 @@ guest-boundary glue).
 the game. Boot supplies the high-resolution picture callback. The package
 builder in `tools/workspace` still uses `game-core` for UI compilation,
 font transforms, preview overrides, the campaign size check and font
-capture. See [the dependency cuts](project-architecture.md).
+capture, all under its feature `game` (on by default). The importers take it
+without ([import-check.md](../tools/import-check/import-check.md)). See [the dependency cuts](project-architecture.md).
 
 `scene-extract`, `hot-tags`, `bots` and `h1-campaign` use `engine`
 for a few constants and layouts; `engine` is 22,000 lines, so they are

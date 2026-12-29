@@ -5,7 +5,7 @@
 //! [`assemble`] takes a level of the store (its skeleton and extent table,
 //! `tags::repo::skeleton`) and the game's set in load order. The packages
 //! with an item for the level are chosen as the game's rewrite chooses
-//! them ([`crate::rewrite::applied_to`]). With none, the level is the
+//! them ([`crate::served::applied_to`]). With none, the level is the
 //! disc's bytes: no image, its retail [`MapId`]. Otherwise the level's
 //! [`LevelId`] names its image under `<data>/store/images/`: a hit is used
 //! as it is; a miss runs [`build_map_laid_out`] on the map the store gives
@@ -60,7 +60,7 @@ use tags::repo::skeleton::{Extent, Extents, Skeleton};
 use crate::build::{Loaded, Report, Target, cache_key};
 use crate::builders::BUILDERS_VERSION;
 use crate::onto::{BuiltMap, build_map_settled, scope_of};
-use crate::rewrite::{Served, ServedMap, applied_to, merge};
+use crate::served::{Served, ServedMap, applied_to, merge};
 
 /// The images' folder under the data root.
 pub const IMAGES_DIR: &str = tags::repo::prune::LEVEL_IMAGES_DIR;

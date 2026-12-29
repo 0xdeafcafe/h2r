@@ -354,7 +354,7 @@ impl GameSet {
     /// The `packages.list` result: every package in order with on or off
     /// and why, the problems, the content hash, the refusal a networked
     /// session would meet, and what `served` says each map read got.
-    pub fn list(&self, served: &crate::rewrite::Served) -> serde_json::Value {
+    pub fn list(&self, served: &crate::Served) -> serde_json::Value {
         let maps = served.lock().unwrap_or_else(|e| e.into_inner()).clone();
         serde_json::json!({
             "packages": self.listed,

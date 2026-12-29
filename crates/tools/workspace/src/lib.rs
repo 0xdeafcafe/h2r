@@ -76,6 +76,12 @@
 //!   once into an image under `<data>/store/images/` and kept by its
 //!   `LevelId` (docs/tools/workspace/asset-store.md, "Runtime assembly").
 //!
+//! The feature `game`, on by default, holds what only the game's own code can
+//! do: the UI items (`screens`, `screen-edits`, `settings`, `skin`, `links`),
+//! a hopper image, the rewrite of the game's files and the kits' steps. A
+//! program built without it, as the importers' tests are, refuses such an
+//! item by name.
+//!
 //! Nothing here reads a disc: the base map is the caller's (the VFS's, for
 //! the rewrite), and the tests build their own.
 
@@ -116,6 +122,7 @@ pub mod edits;
 mod firefight_sets;
 pub mod fit;
 mod game;
+#[cfg(feature = "game")]
 pub mod game_links;
 mod ground;
 mod hash;
@@ -191,11 +198,16 @@ mod structures;
 pub mod level_sandbox;
 pub mod level_recordings;
 pub mod level_scripts;
+#[cfg(feature = "game")]
 mod rewrite;
+mod served;
 mod sound;
 pub mod stage;
+#[cfg(feature = "game")]
 mod screens;
+#[cfg(feature = "game")]
 pub mod serve;
+#[cfg(feature = "game")]
 mod skins;
 pub mod strings;
 pub mod slot_art;
@@ -204,6 +216,13 @@ pub mod take;
 mod take_sounds;
 mod unpin;
 mod vehicle_files;
+// The items only the game's code can build, refused by name without it.
+#[cfg(not(feature = "game"))]
+mod without_game;
+#[cfg(not(feature = "game"))]
+use without_game::{self as game_links, screens};
+#[cfg(not(feature = "game"))]
+use without_game as skins;
 pub mod xbox;
 
 #[cfg(test)]
@@ -327,9 +346,10 @@ pub use onto::{
     scope_of, scope_of_bytes,
 };
 pub use recipe::{TestMap, records_edits, scenario_edits, test_map_package};
+#[cfg(feature = "game")]
 pub use rewrite::{
-    FontObserver, KitInputs, Observer, PackageRewrite, Rebuilt, RebuiltOver, Served, ServedMap,
-    stem_of,
+    FontObserver, KitInputs, Observer, PackageRewrite, Rebuilt, RebuiltOver,
 };
+pub use served::{Served, ServedMap, stem_of};
 pub use tagitem::group_of_source;
 pub use unpin::MapUnpin;
