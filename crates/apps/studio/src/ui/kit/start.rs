@@ -583,8 +583,11 @@ pub(crate) fn step_outcome(ui: &Ui, n: usize, stage: Stage, title: &str, about: 
 
     let mut foot = y + STEP_HEIGHT;
     if !about.is_empty() {
-        foot += INSET;
-        foot += flow(ui, &dl, [x + STEP_WORDS, foot], room, LINE, t::DIM, about);
+        // The next one stands on a band, which the words keep off.
+        if stage == Stage::Next {
+            foot += INSET;
+        }
+        foot += flow(ui, &dl, [x + STEP_WORDS, foot], room, LINE, t::DIM, about) + INSET;
     }
     end_at(ui, [x, foot]);
 }

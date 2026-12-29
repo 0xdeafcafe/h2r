@@ -547,6 +547,16 @@ impl PlantGrid {
         self.leaves.values().map(of).sum()
     }
 
+    /// Reads every cell's record once, whatever comes of it. Where a read may
+    /// come up short and be asked for ([`Self::positions`] stops at the first
+    /// that does), this asks for them all.
+    pub fn touch(&mut self, raw: &mut dyn RawSource) {
+        let records: Vec<usize> = self.leaves.values().filter_map(|leaf| leaf.record).collect();
+        for record in records {
+            let _ = self.section(record, raw);
+        }
+    }
+
     /// Where every plant stands, with its set, for a view of the level.
     pub fn positions(&mut self, raw: &mut dyn RawSource) -> Result<Vec<(i8, [f32; 3])>> {
         let mut out = Vec::new();

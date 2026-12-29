@@ -180,6 +180,31 @@ fn a_cell_nobody_adds_to_keeps_its_record_and_its_raw_block() {
     assert!(now.instances(r, &mut files).unwrap().starts_with(&old));
 }
 
+/// Raw blocks none of which are here yet: where each asked for starts.
+struct Coming(Vec<u32>);
+
+impl RawSource for Coming {
+    fn read_raw(&mut self, pointer: RawPointer, _: u32) -> Result<Vec<u8>> {
+        self.0.push(pointer.offset);
+        bad("not here yet")
+    }
+}
+
+#[test]
+fn a_touch_asks_for_every_cell_where_a_read_stops_at_the_first() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let plants = [-30.0, -10.0, 10.0, 30.0].map(|x| plant(x, 5.0, 5.0, 0));
+    grid.add(0, &look(), &plants, &mut files).unwrap();
+    let bytes = bsp(&grid, &mut files);
+    let (mut read_all, mut touched) = (Coming(Vec::new()), Coming(Vec::new()));
+    assert!(read(&bytes).positions(&mut read_all).is_err());
+    read(&bytes).touch(&mut touched);
+    assert_eq!(read_all.0.len(), 1);
+    assert_eq!(touched.0.len(), files.0.len());
+    assert!(touched.0.len() > 1);
+}
+
 #[test]
 fn a_grid_grows_about_its_middle_and_no_plant_moves() {
     let mut files = Files::default();

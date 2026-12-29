@@ -23,6 +23,11 @@ impl Plants {
         Self::of(ctx, files(source)?, tables)
     }
 
+    /// Reads what [`Self::of`] reads of the structures ([`HostPlants::touch`]).
+    pub fn touch((map, files): Files) -> Result<(), String> {
+        HostPlants::touch(map, files)
+    }
+
     /// The plants of the open map `map`, whose raw pointers select `files`.
     pub fn of(
         ctx: &gfx::GfxContext,

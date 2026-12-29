@@ -151,7 +151,15 @@ impl App {
                 self.level_scenery.made.decals = shared(decals);
             }
             Step::Plants => {
-                let plants = self.disc().read(("level plants", self.level), || Plants::of(ctx, self.level_files()?, &tables))?;
+                let disc = self.disc();
+                let plants = disc.read(("level plants", self.level), || {
+                    Plants::touch(self.level_files()?)?;
+                    // Each cell they stand in is a read of its own.
+                    if disc.lacks() {
+                        return Err(READING.to_owned());
+                    }
+                    Plants::of(ctx, self.level_files()?, &tables)
+                })?;
                 self.level_scenery.made.plants = shared(plants);
             }
             Step::Done => {}

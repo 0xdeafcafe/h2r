@@ -55,7 +55,7 @@ use tags::geometry::{RawSource, TagView};
 use timeline::host_clock::Instant;
 use wgpu::util::DeviceExt;
 
-use crate::{Opened, Seams, Target, object_lightmap, opened};
+use crate::{Opened, Raw, Seams, Target, object_lightmap, opened};
 
 /// `scnr`: its decorator palette, a `DECR` reference an entry.
 const PALETTE: usize = 0x378;
@@ -565,6 +565,21 @@ impl Loader<'_> {
 }
 
 impl HostPlants {
+    /// Reads the plants of every structure of `map`, and makes nothing of them:
+    /// a host whose reads may come up short does this first.
+    pub fn touch(mut map: NativeMap, files: assets::ResourceFiles) -> Result<(), String> {
+        let mut raw = Raw(files);
+        let bsps = native_render::load::scenario_bsps(&mut map).map_err(|e| e.to_string())?;
+        for (bsp, _) in bsps {
+            let Some(address) = map.tag(bsp).ok().and_then(|tag| Some(tag.location.as_ref()?.address)) else { continue };
+            let Ok(bytes) = read_bsp(&mut map, bsp) else { continue };
+            if let Ok(Some(mut grid)) = PlantGrid::read(&TagView::new(&bytes, address)) {
+                grid.touch(&mut raw);
+            }
+        }
+        Ok(())
+    }
+
     /// Reads every decorator set of `map` and the plants its structures
     /// ship with, and compiles what draws them for `target`. `files` are
     /// the map's resource files, `palettes` the stage palettes the scene
