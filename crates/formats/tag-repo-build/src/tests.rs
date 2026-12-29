@@ -2705,3 +2705,50 @@ fn locale_keys_follow_the_built_string_table_without_a_source_map() {
         }
     }
 }
+
+/// The sound gestalt's equal lists are laid out apart, each at the place it
+/// has in the tag; another tag's are placed once.
+#[test]
+fn a_gestalts_equal_lists_are_each_their_own() {
+    let node = |bytes: Vec<u8>, count: u32, fields: Vec<(u32, Value)>| Node {
+        size: bytes.len() as u32 / count,
+        bytes,
+        count,
+        align: 4,
+        fields,
+    };
+    let mut root = vec![0u8; 0x58];
+    root[0x48] = 2;
+    let mut promotions = vec![0u8; 2 * 0x1c];
+    promotions[8] = 1;
+    promotions[0x1c + 8] = 1;
+    let tree = Tree {
+        region: Region::Metadata,
+        format: Default::default(),
+        nodes: vec![
+            node(root, 1, vec![(0x48, Value::Block(1))]),
+            node(promotions, 2, vec![(8, Value::Block(2)), (0x1c + 8, Value::Block(3))]),
+            node(vec![0; 4], 1, Vec::new()),
+            node(vec![0; 4], 1, Vec::new()),
+        ],
+        raws: Vec::new(),
+        losses: Vec::new(),
+    };
+    let timers = |group: &[u8; 4]| -> Vec<u64> {
+        use crate::laid::LaidField;
+        let laid = lay(&TagKey::new(g(group), "sound\\gestalt"), &tree).unwrap();
+        let LaidField::Block { child, .. } = &laid.fields[0].1 else {
+            panic!("the promotions are a block");
+        };
+        let share = |f: &(u32, LaidField)| match &f.1 {
+            LaidField::Block { child, .. } => child.share,
+            other => panic!("{other:?}"),
+        };
+        child.fields.iter().map(share).collect()
+    };
+    let own = timers(b"ugh!");
+    assert_ne!(own[0], own[1]);
+    assert_eq!(own, timers(b"ugh!"), "the same tag lays out the same");
+    let shared = timers(b"jpt!");
+    assert_eq!(shared[0], shared[1]);
+}

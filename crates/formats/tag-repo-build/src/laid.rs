@@ -7,8 +7,9 @@
 //!
 //! Its sharing keys are salted with the tag's key where a block must not
 //! be shared with another tag's ([`crate::build::IN_PLACE`] and
-//! [`crate::build::OWN_BLOCKS`] groups, BSP descriptors), never with the
-//! tag's place in the set.
+//! [`crate::build::OWN_BLOCKS`] groups, BSP descriptors), and with its
+//! place in the tag too where each list is its own
+//! ([`crate::build::APART`]), never with the tag's place in the set.
 //!
 //! The file form ([`Laid::encode`]): `LAID`, [`LAID_VERSION`] (u32), then
 //! the root block. A block is its bytes (u32 length, bytes), its
@@ -20,13 +21,13 @@ use std::hash::{Hash, Hasher};
 
 use map::FourCC;
 
-use crate::build::{IN_PLACE, OWN_BLOCKS};
+use crate::build::{APART, IN_PLACE, OWN_BLOCKS};
 use tags::repo::format::{file_code, file_of};
 use tags::repo::{Error, Origin, RawRes, Result, TagKey, Tree, Value};
 
 /// Raised when a laid tree of the same tag would differ, or its file form
 /// changes.
-pub const LAID_VERSION: u32 = 2;
+pub const LAID_VERSION: u32 = 3;
 const MAGIC: &[u8; 4] = b"LAID";
 
 /// One block of a laid tree.
@@ -68,7 +69,7 @@ pub fn lay(key: &TagKey, tree: &Tree) -> Result<Laid> {
         tree,
         hashes: HashMap::new(),
     }
-    .block(0, 0)
+    .block(0, 0, 0)
 }
 
 struct Layer<'a> {
@@ -109,7 +110,9 @@ impl<'a> Layer<'a> {
         h
     }
 
-    fn block(&mut self, n: u32, depth: u32) -> Result<Laid> {
+    /// Node `n` laid out. `place` names where the tree has it: the field
+    /// offsets down to it from the root.
+    fn block(&mut self, n: u32, depth: u32, place: u64) -> Result<Laid> {
         if depth > 64 {
             return Err(Error::Invalid(format!(
                 "{}: blocks nested too deep (a cycle?)",
@@ -127,11 +130,20 @@ impl<'a> Layer<'a> {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (share, b"inside its own tag", self.key).hash(&mut h);
             share = h.finish();
+        } else if APART.contains(&&self.key.group.0) {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (share, b"one list of its own", self.key, place).hash(&mut h);
+            share = h.finish();
         }
         let size = node.size.max(1);
         let mut fields = Vec::with_capacity(node.fields.len());
         for (o, v) in &node.fields {
             let o = *o;
+            let below = || {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (place, o).hash(&mut h);
+                h.finish()
+            };
             let field = match v {
                 Value::Block(c) => {
                     let count = u32::from_le_bytes(
@@ -141,10 +153,10 @@ impl<'a> Layer<'a> {
                     );
                     LaidField::Block {
                         count,
-                        child: self.block(*c, depth + 1)?,
+                        child: self.block(*c, depth + 1, below())?,
                     }
                 }
-                Value::Data(c) => LaidField::Data(self.block(*c, depth + 1)?),
+                Value::Data(c) => LaidField::Data(self.block(*c, depth + 1, below())?),
                 Value::Ref(k) => LaidField::Ref(k.clone()),
                 Value::String(s) => LaidField::String(s.clone()),
                 Value::Raw(r) => LaidField::Raw(tree.raws[*r as usize].clone()),
