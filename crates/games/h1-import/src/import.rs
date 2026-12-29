@@ -48,6 +48,7 @@ mod cast;
 mod elite_hands;
 mod memo;
 mod recipe;
+pub mod unstored;
 
 use memo::{StepReader, TagReader, asset_step, memoised};
 

@@ -6288,10 +6288,14 @@ dependencies = [
  "h1-assets",
  "h1-campaign",
  "h1-convert",
+ "h1-game",
  "h1-map",
  "h1-objects",
  "h1-store",
+ "h2-game",
+ "h3-game",
  "hostfs",
+ "import-check",
  "map",
  "sha2 0.10.9",
  "tag-defs-data",
@@ -6300,6 +6304,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "vfs",
+ "workspace",
  "xiso",
 ]
 

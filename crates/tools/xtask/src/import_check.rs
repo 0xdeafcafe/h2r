@@ -69,12 +69,26 @@ impl Layer {
     }
 }
 
-const GAMES: &[Game] = &[Game {
-    key: "halo3",
-    package: "h3-import",
-    discs: &[Disc { var: "H3_ISO", name: "halo3.iso" }, Disc { var: "H3X", name: "h3x" }],
-    layers: &[Layer::Parts, Layer::Whole],
-}];
+const GAMES: &[Game] = &[
+    Game {
+        key: "halo1",
+        package: "h1-import",
+        // Halo 2's disc has the campaign's script tables.
+        discs: &[
+            Disc { var: "H1_ISO", name: "halo1.iso" },
+            Disc { var: "H1PC", name: "h1pc" },
+            Disc { var: "H1PCCE", name: "h1pcce" },
+            Disc { var: "H2_DISC", name: "halo2.iso" },
+        ],
+        layers: &[Layer::Parts, Layer::Whole],
+    },
+    Game {
+        key: "halo3",
+        package: "h3-import",
+        discs: &[Disc { var: "H3_ISO", name: "halo3.iso" }, Disc { var: "H3X", name: "h3x" }],
+        layers: &[Layer::Parts, Layer::Whole],
+    },
+];
 
 #[derive(Debug, Default, PartialEq)]
 struct Options {
