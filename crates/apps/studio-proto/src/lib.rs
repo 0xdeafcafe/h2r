@@ -1286,6 +1286,8 @@ pub mod method {
     pub const STRUCTURE_PLACE: &str = "structure.place";
     pub const STRUCTURE_LEVELS: &str = "structure.levels";
     pub const STRUCTURE_SLICE: &str = "structure.slice";
+    pub const STRUCTURE_EDGES: &str = "structure.edges";
+    pub const STRUCTURE_JOIN: &str = "structure.join";
     pub const STRUCTURE_LIMITS: &str = "structure.limits";
     // Buildings made of whole structures (docs/apps/studio/building-tool.md, "In Studio").
     pub const BUILDING_STYLES: &str = "building.styles";
