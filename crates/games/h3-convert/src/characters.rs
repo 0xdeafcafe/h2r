@@ -427,6 +427,26 @@ pub const CONTROL_ROOM_ACTORS: [Character<'static>; 5] = [
     ARBITER_ACTOR,
 ];
 
+/// The bodies a mission may place by hand, outside any squad: the dead of a
+/// battlefield, a cutscene's extras, the Monitor. Each needs a Halo 2 unit
+/// of its own kind to be written over.
+const PLACED_ACTORS: [Character<'static>; 7] = [
+    MARINE_ACTOR,
+    FEMALE_MARINE_ACTOR,
+    JUNGLE_ACTORS[0],
+    JUNGLE_ACTORS[1],
+    JACKAL_ACTOR,
+    ELITE_ACTOR,
+    CONTROL_ROOM_ACTORS[2],
+];
+
+/// The units a mission places as `bodies` (their tag paths), each once.
+/// One with no Halo 2 unit of its kind is left out: its placement names it.
+pub fn placed_actors<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Vec<Character<'static>> {
+    let bodies: std::collections::BTreeSet<String> = bodies.into_iter().map(str::to_ascii_lowercase).collect();
+    PLACED_ACTORS.into_iter().filter(|a| bodies.contains(a.biped())).collect()
+}
+
 /// Additional Workertown Marine biped for the second encounter. The
 /// sergeant uses the same biped as the initial Marines.
 pub const WORKERTOWN_REINFORCEMENTS: [Character<'static>; 1] = [FEMALE_MARINE_ACTOR];

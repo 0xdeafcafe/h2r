@@ -49,6 +49,9 @@ pub struct Dropped {
     pub slip: usize,
     /// Surfaces with [`SURFACE_PLANE_NEGATED`].
     pub plane_negated: usize,
+    /// Breakable panes that share their set's bit, for a structure with more
+    /// panes than Halo 2's mask has bits ([`decode_structure`]).
+    pub joined_panes: usize,
 }
 
 impl Dropped {
@@ -56,6 +59,7 @@ impl Dropped {
     pub fn add(&mut self, other: Dropped) {
         self.slip += other.slip;
         self.plane_negated += other.plane_negated;
+        self.joined_panes += other.joined_panes;
     }
 }
 
@@ -97,17 +101,25 @@ fn narrow<T: TryFrom<u32>>(what: &str, v: u32) -> Result<T> {
     T::try_from(v).map_err(|_| invalid(format!("collision {what} {v} does not fit Halo 2's field")))
 }
 
+/// The bits of a structure's breakable mask: `0xff` marks a surface with no
+/// pane.
+const PANE_BITS: usize = u8::MAX as usize;
+
 /// A structure can contain several sets with the same local bit numbers.
 /// Flatten the pair before partitioning. Object and instance collision
 /// have their own masks.
+///
+/// Each pane has its own bit while they all fit. A structure with more
+/// (020_bsp_070 tiles its walls with 4,032 panes in 168 sets) gives each set
+/// one bit, so the tiles of one set break together.
 pub(crate) fn decode_structure(
     blocks: &[Vec<u8>; 8],
     material: impl FnMut(i16) -> Result<u16>,
     dropped: &mut Dropped,
 ) -> Result<Bsp> {
     let mut bsp = decode_counted(blocks, material, dropped)?;
-    let mut bits = std::collections::BTreeMap::new();
-    for (surface, bytes) in bsp.surfaces.iter_mut().zip(blocks[5].chunks_exact(STRIDES[5])) {
+    let mut panes = Vec::new();
+    for (index, (surface, bytes)) in bsp.surfaces.iter().zip(blocks[5].chunks_exact(STRIDES[5])).enumerate() {
         if surface.flags & 8 == 0 {
             continue;
         }
@@ -116,14 +128,37 @@ pub(crate) fn decode_structure(
         if set < 0 || local > u8::MAX as u16 {
             return Err(invalid("breakable structure surface without a set or bit"));
         }
-        let next = bits.len();
-        let bit = *bits.entry((set, local)).or_insert(next);
-        if bit >= usize::from(u8::MAX) {
-            return Err(invalid("structure exceeds Halo 2's breakable surface mask"));
+        panes.push((index, (set, local)));
+    }
+    let bits = numbered(panes.iter().map(|&(_, pane)| pane));
+    if bits.len() <= PANE_BITS {
+        for (index, pane) in panes {
+            bsp.surfaces[index].breakable_surface = bits[&pane] as u8;
         }
-        surface.breakable_surface = bit as u8;
+        return Ok(bsp);
+    }
+    let sets = numbered(panes.iter().map(|&(_, (set, _))| set));
+    if sets.len() > PANE_BITS {
+        return Err(invalid(format!(
+            "{} sets of breakable panes exceed the {PANE_BITS} of Halo 2's structure mask",
+            sets.len()
+        )));
+    }
+    dropped.joined_panes += bits.len();
+    for (index, (set, _)) in panes {
+        bsp.surfaces[index].breakable_surface = sets[&set] as u8;
     }
     Ok(bsp)
+}
+
+/// A number for each different value, in the order they come.
+fn numbered<T: Ord>(values: impl Iterator<Item = T>) -> std::collections::BTreeMap<T, usize> {
+    let mut out = std::collections::BTreeMap::new();
+    for v in values {
+        let next = out.len();
+        out.entry(v).or_insert(next);
+    }
+    out
 }
 
 /// The BSP of `blocks` ([`read_blocks`]) in Halo 2's layout. `material`

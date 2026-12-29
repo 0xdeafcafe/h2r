@@ -845,7 +845,7 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
     scenario::read_flock_params(m, &mut src);
-    step.unmapped.extend(environment_objects(set, &mut src));
+    step.unmapped.extend(environment_objects(set, &mut src, &scenario::placed_ids(&scnr.root)));
     let mut env_losses = Vec::new();
 
     let (content, bsps) = if let Some(campaign) = inputs.campaign {
@@ -876,7 +876,7 @@ fn convert_and_enter<R: Read + Seek>(
     let mut objects = object_step(store, source, set, inputs, &src, &children, content.sky_fallback, variants, step);
     src.bound_sky_scenery = std::mem::take(&mut objects.bound_sky_scenery);
     objects.losses.extend(env_losses);
-    character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
+    character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &src.placements, &mut objects, variants, step)?;
     if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
             "campaign AI orders, dialogue and music are not installed".into()));
@@ -1960,9 +1960,14 @@ impl Objects {
 /// Reads each structure BSP's `environment_objects`
 /// ([`scenario::read_environment_objects`]) into `src`'s placements, after
 /// the scenario's own, so the object step converts what they name and the
-/// scenario places them (docs/games/h3/objects.md, "Placements"). A BSP that
-/// cannot be read is a loss under its key; its objects are not placed.
-pub fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenario::Source) -> Vec<(TagKey, String)> {
+/// scenario places them (docs/games/h3/objects.md, "Placements"). An object
+/// whose `unique_id` is in `placed` is the scenario's own. A BSP that cannot
+/// be read is a loss under its key; its objects are not placed.
+pub fn environment_objects<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    src: &mut scenario::Source,
+    placed: &BTreeSet<u32>,
+) -> Vec<(TagKey, String)> {
     use h3_convert::structure;
     let prefix = Game::Halo3.prefix();
     let sbsp = h3_map::FourCc::new("sbsp").expect("fourcc");
@@ -1981,7 +1986,7 @@ pub fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenar
             .find_tag(name, sbsp)
             .ok_or_else(|| "not in the map".to_owned())
             .and_then(|id| set.main.read_typed(id).map_err(|e| e.to_string()))
-            .and_then(|tag| scenario::read_environment_objects(&set.main, &tag.root, n as i16).map_err(|e| e.to_string()));
+            .and_then(|tag| scenario::read_environment_objects(&set.main, &tag.root, n as i16, placed).map_err(|e| e.to_string()));
         match read {
             Ok(placements) => src.placements.extend(placements),
             Err(why) => {
@@ -2278,7 +2283,8 @@ fn effect_scenery_step<R: Read + Seek>(
 /// graph and the first-person weapon graphs), put like an object's chain
 /// into `out`: their keys join [`Objects::written`], so their losses go
 /// under the scenario's `objects` key, and their material keys join the
-/// placeholders. The `halo3` sandbox's player rows name the `bipd`s.
+/// placeholders. The `halo3` sandbox's player rows name the `bipd`s. A
+/// mission gets the Chief, its squads' units and the bodies it places.
 #[allow(clippy::too_many_arguments)]
 fn character_step<R: Read + Seek>(
     store: &mut Store,
@@ -2287,6 +2293,7 @@ fn character_step<R: Read + Seek>(
     halo2: &[String],
     particles: Option<&[h1_objects::particles::ParticleShader]>,
     sounds: &BTreeSet<TagKey>,
+    placements: &[scenario::Placement],
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
@@ -2336,6 +2343,10 @@ fn character_step<R: Read + Seek>(
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }
             }
+            // A body that does not convert costs its placements alone.
+            for actor in placed_only(placements, &out.losses) {
+                let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
+            }
             Ok(())
         }
         LevelKind::Multiplayer => {
@@ -2353,6 +2364,24 @@ fn character_step<R: Read + Seek>(
         player.and(stand_in(store, source, out, key, globals))?;
     }
     Ok(())
+}
+
+/// The units a mission places by hand that its squads did not bring. Every
+/// unit tried, converted or not, has a line in `losses` under its biped.
+fn placed_only(
+    placements: &[scenario::Placement],
+    losses: &[(TagKey, String)],
+) -> Vec<h3_convert::characters::Character<'static>> {
+    let bodies = placements.iter()
+        .filter(|p| p.block == "bipeds")
+        .filter_map(|p| p.object.as_ref())
+        .map(|o| o.path.as_str());
+    let mut actors = h3_convert::characters::placed_actors(bodies);
+    actors.retain(|a| {
+        let key = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), a.biped()));
+        !losses.iter().any(|(k, _)| *k == key)
+    });
+    actors
 }
 
 /// A film level need not hold the player's body or sheet, or hold all of

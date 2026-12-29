@@ -448,6 +448,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 | tag store | maps commit in order. One sound worker per core converts samples, up to 64 sounds read ahead (`SOUNDS_AHEAD`, `h1_import::workers::ordered_ahead`) so a long sound does not idle the others, and the importer writes the results in source order |
 | vacant animation groups | The [graph reader](animation.md#the-graph) accepts matching members from the disc index for a wholly stripped graph. Missing or conflicting copies remain errors. |
 | missing model geometry | The disc index keeps [buffer records](objects.md#render-models) for vacant model slots and explicitly empty geometry segments. Workers share the requested page slices and read each matching layout once. |
+| a structure BSP another mission stores | 010_jungle lists `010_bsp_intro`, the cliff of the opening, but puts it in no zone set and keeps no page for it. 005_intro.map has the pages. `MapSet::read_resource` takes them from the disc index when the resource type, the `sbsp` path, and every byte of the definition and its fixups agree (`resource_index::structures`). A lighting tag has a different path in each map, so its definition alone decides. A resource no map stores remains an error. |
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
@@ -482,7 +483,7 @@ A change that touches two parts raises both. A HUD change that alters which HUDs
 
 | File | Holds |
 |---|---|
-| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.263 level.264 bitmaps.1 sounds.1 hud.264 strings.262 water.263 cast.262`. The `halo3` package's stamp keys on the same text |
+| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.264 level.265 bitmaps.1 sounds.1 hud.264 strings.262 water.263 cast.262`. The `halo3` package's stamp keys on the same text |
 | `<store>/halo3/parts` | per map, the version text its output was made under: `<stem><TAB><text>`, written as the map's receipt is |
 | `<store>/halo3/jobs` | per multiplayer map, what its packs read beyond the map set: `<stem><TAB><BSP count><TAB><render method>…`, written as the map's receipt is ([Packs alone](#packs-alone)) |
 

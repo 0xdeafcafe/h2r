@@ -41,6 +41,7 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 
 | Piece | Rule |
 |---|---|
+| No render method | a material naming none is the placeholder, as a structure's is; the rest of the model draws (`model::unnamed_material`) |
 | Part | a part whose material is a stored Halo 3 shader leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
 | Material families | Standard, halogram, decal and terrain share the fragment stage. Terrain on a model uses the blend map and layers from its material and the SH rows from the object's light probe. Invalid geometry is reported when the model loads. |
 | Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
@@ -157,7 +158,7 @@ The maps sit outside the built map, one pack per BSP (`level_packs::texture_pack
 | Object lookup | The model loader searches extra packs by map stem and numeric BSP index. `texture_pack::Index` reads the index on first use and the requested image's raw file, its mips with it. The loader caches hits and misses. All animation frames come from the pack supplying image 0. |
 | Keys | `map_key` of the bitmap path; image `i` of a framed bitmap ("Map frames") `frame_key(map_key, i)` |
 | Formats | `dxt1`, `dxt3`, `dxt5`, `dxn` keep blocks as BC1, BC2, BC3, BC5; others decode to RGBA8 |
-| Levels | contiguous from 0 as the bitmap reader gives |
+| Levels | contiguous from 0 as the bitmap reader gives; a 2D map naming a cube takes the cube's first face (`textures::image`) |
 | Curve | gamma 2 (`xrgb_gamma_about_2_0`, `gamma_2_0`, `unknown`), linear (`linear`; `offset_log` a named loss), sRGB |
 | In the game | `h3::world::pack_image(pack, key, bc)`: with `bc` (`takes_bc`, the device samples BC) a BC1 to BC3 map whose size is a whole block is kept as its blocks alone, no RGBA decoded (about four times the blocks, on the CPU and, were it uploaded, on the GPU); any other map decodes to RGBA with mips (`texture_pack::decode`) |
 | Uploaded once | Materials covered by the BSP pack share the world's `MapCache` (`objects::Level::maps`). The object loader keeps a separate GPU cache for materials using extra images and clears it when the level changes. Both caches survive a reset of part groups at the group cap. |

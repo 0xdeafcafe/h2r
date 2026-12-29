@@ -110,7 +110,7 @@ pub fn scenario_source(set: &mut Set) -> h3_convert::Result<(scenario::Source, V
     let tag = set.main.read_typed(id)?;
     let mut src = scenario::read(&set.main, &tag.root, &path)?;
     scenario::read_flock_params(&mut set.main, &mut src);
-    let lost = h3_import::h3_store_level::environment_objects(set, &mut src);
+    let lost = h3_import::h3_store_level::environment_objects(set, &mut src, &scenario::placed_ids(&tag.root));
     Ok((src, lost))
 }
 

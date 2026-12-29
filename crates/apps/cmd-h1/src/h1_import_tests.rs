@@ -218,7 +218,7 @@ mod store_import {
                 LevelResult::Entered => assert!(store.level(&s.stem).is_some(), "{}", s.stem),
                 LevelResult::Refused(why) => {
                     assert!(!why.is_empty(), "{}: refused with no error named", s.stem);
-                    assert!(store.level(&s.stem).is_none(), "{}", s.stem);
+                    assert_eq!(store.level(&s.stem).is_some(), s.kept, "{}", s.stem);
                     assert!(
                         store.refused_levels().contains_key(&s.stem)
                             || errors_text(&store).contains(&s.stem),

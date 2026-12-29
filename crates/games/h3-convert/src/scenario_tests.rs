@@ -1242,15 +1242,17 @@ fn disc_isolation_and_snowbound_structure_objects_and_characters() {
         h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap()
     };
     // Both maps' environment object palette entries name no definition in
-    // retail (a null reference), so the objects are placed as nothing.
+    // retail (a null reference), so the objects are not placed from here.
     for (map, want, named) in [("isolation", 1, 0), ("snowbound", 9, 0)] {
         let mut set = open(map);
+        // Read as if the scenario placed none of them.
+        let placed = std::collections::BTreeSet::new();
         let sbsp = h3_map::FourCc::new("sbsp").unwrap();
         let mut found = Vec::new();
         for (n, name) in crate::structure::bsp_names(&mut set).unwrap().iter().enumerate() {
             let id = set.main.find_tag(name, sbsp).unwrap();
             let tag = set.main.read_typed(id).unwrap();
-            found.extend(read_environment_objects(&set.main, &tag.root, n as i16).unwrap());
+            found.extend(read_environment_objects(&set.main, &tag.root, n as i16, &placed).unwrap());
         }
         for p in &found {
             eprintln!(
@@ -1325,6 +1327,56 @@ fn tag_ref_bytes(group: &str, index: u16) -> [u8; 16] {
     r[..4].copy_from_slice(group.as_bytes());
     r[12..].copy_from_slice(&h3_map::TagId::new(index, 0).0.to_be_bytes());
     r
+}
+
+/// The object an artist places with the structure has the scenario
+/// placement the editor made of it, under the same `unique_id`: only one
+/// without a placement is the structure's to place.
+#[test]
+fn a_structure_object_the_scenario_places_is_not_read_again() {
+    let group = |code: &str| h3_map::def::group(h3_map::FourCc::new(code).unwrap()).unwrap();
+    let (scnr, sbsp) = (group("scnr"), group("sbsp"));
+    let mut mem = Mem::default();
+    let mut r = vec![0u8; scnr.root.size as usize];
+    for (block, ids, at) in [("scenery", &[0x11u32, 0][..], 0x4100_0000u32), ("machines", &[0x22][..], 0x4200_0000)] {
+        let def = child_def(&scnr.root, block);
+        block_header(&mut r, &scnr.root, block, ids.len() as u32, at);
+        for (i, id) in ids.iter().enumerate() {
+            let mut e = vec![0u8; def.size as usize];
+            set(&mut e, def, "unique_id", &id.to_be_bytes());
+            mem.0.insert(at + i as u32 * def.size, e);
+        }
+    }
+    mem.0.insert(0x4000_0000, r);
+    let scenario = h3_map::tag::read_root(&mut mem, h3_map::TagId::new(0, 0), 0x4000_0000, scnr).unwrap();
+    let placed = placed_ids(&scenario.root);
+    assert_eq!(placed, BTreeSet::from([0x11, 0x22]), "an empty id is no object's");
+
+    let mut mem = Mem::default();
+    let mut r = vec![0u8; sbsp.root.size as usize];
+    let (palette, objects) =
+        (child_def(&sbsp.root, "environment_object_palette"), child_def(&sbsp.root, "environment_objects"));
+    block_header(&mut r, &sbsp.root, "environment_object_palette", 2, 0x4100_0000);
+    block_header(&mut r, &sbsp.root, "environment_objects", 4, 0x4200_0000);
+    mem.0.insert(0x4000_0000, r);
+    let mut null = tag_ref_bytes("scen", 0);
+    null[12..].copy_from_slice(&u32::MAX.to_be_bytes());
+    for (i, reference) in [null, tag_ref_bytes("mach", 5)].iter().enumerate() {
+        let mut e = vec![0u8; palette.size as usize];
+        set(&mut e, palette, "definition", reference);
+        mem.0.insert(0x4100_0000 + i as u32 * palette.size, e);
+    }
+    for (i, (entry, id)) in [(0u16, 0x11u32), (0, 0x22), (0, 0x33), (1, 0)].into_iter().enumerate() {
+        let mut e = vec![0u8; objects.size as usize];
+        set(&mut e, objects, "palette_index", &entry.to_be_bytes());
+        set(&mut e, objects, "unique_id", &id.to_be_bytes());
+        mem.0.insert(0x4200_0000 + i as u32 * objects.size, e);
+    }
+    let structure = h3_map::tag::read_root(&mut mem, h3_map::TagId::new(1, 0), 0x4000_0000, sbsp).unwrap();
+    let door = || obj("mach", "objects\\levels\\door\\door");
+    let found = environment_placements(&structure.root, 3, &placed, &|_| door()).unwrap();
+    let found: Vec<_> = found.into_iter().map(|p| (p.block, p.index, p.bsp, p.object)).collect();
+    assert_eq!(found, [(BSP_OTHER, 2, 3, None), (BSP_MACHINES, 3, 3, door())]);
 }
 
 const CREATURE_TAGS: [&str; 2] = ["objects\\characters\\sentinel\\sentinel", "objects\\characters\\bird\\bird"];

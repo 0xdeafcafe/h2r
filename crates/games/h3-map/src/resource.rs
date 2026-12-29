@@ -13,6 +13,7 @@ use std::sync::Arc;
 use flate2::read::DeflateDecoder;
 
 use crate::map::{FourCc, H3Map, TagId};
+use crate::resource_index::structures;
 use crate::{Error, Result};
 
 /// A page larger than this is refused: no retail page comes near it.
@@ -683,6 +684,17 @@ impl<R: Read + Seek> MapSet<R> {
                 }
                 *slot = Some((bytes, offset as usize));
             }
+        }
+        // A BSP another mission's map stores: its definition is here whole.
+        if primary.is_none()
+            && let Some(resources) = &self.resources
+            && structures::page_left_out(&e, play, &data)
+            && let Some(owner) = structures::Owner::of(&self.main, zone, &e)
+        {
+            let bytes = resources.structure(&owner, &data)?.ok_or_else(|| {
+                Error::Page(format!("resource {index}: it names no page, and no map of the disc has its data"))
+            })?;
+            primary = Some((Arc::new(bytes), 0));
         }
         data.primary = primary;
         data.secondary = secondary;

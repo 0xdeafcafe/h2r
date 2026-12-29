@@ -875,11 +875,11 @@ fn surface_flag_bits_halo_2_has_no_field_for_are_counted() {
     // The floor's flags are two-sided | slip.
     let bsp = collision::decode_counted(&floor_blocks(0), |m| Ok(m as u16), &mut d).unwrap();
     assert_eq!(bsp.surfaces[0].flags, 0x01);
-    assert_eq!(d, collision::Dropped { slip: 1, plane_negated: 0 });
+    assert_eq!(d, collision::Dropped { slip: 1, plane_negated: 0, joined_panes: 0 });
     let mut b = floor_blocks(0);
     b[5][10] = 0xc1;
     collision::decode_counted(&b, |m| Ok(m as u16), &mut d).unwrap();
-    assert_eq!(d, collision::Dropped { slip: 2, plane_negated: 1 });
+    assert_eq!(d, collision::Dropped { slip: 2, plane_negated: 1, joined_panes: 0 });
     b[5][10] = 0x3f;
     let mut none = collision::Dropped::default();
     let bsp = collision::decode_counted(&b, |m| Ok(m as u16), &mut none).unwrap();

@@ -15,7 +15,7 @@
 //! | `water` | [`WATER`] | the volumes in the water packs | the volumes of each map's packs, alone |
 //! | `cast` | [`CAST`] | the shared campaign characters' own export | the cast |
 //!
-//! The version text is the parts in that order, `h3.262 structure.263 …`
+//! The version text is the parts in that order, `h3.262 structure.264 …`
 //! (one short line: `<store>/halo3/converter` and the `halo3` package's
 //! stamp, [`converter_version`]). A text with a part missing reads it as
 //! the `h3` number, or as the current output version for `bitmaps` and
@@ -43,7 +43,10 @@ use crate::h3_store_import::CONVERTER;
 /// `lightmaps`). Raise when their bytes change for the same map.
 /// A level past one retail section per cluster also writes its `wgeo`
 /// (`h3_convert::structure::wide`).
-pub const STRUCTURE: u32 = 263;
+/// A structure whose page its map leaves out is read from the map that has
+/// it, and one with more than 255 breakable panes breaks them a set at a
+/// time.
+pub const STRUCTURE: u32 = 264;
 
 /// The level step (`h3_store_level::level`): the placed objects, the
 /// Halo 3 weapons, equipment, projectiles and damage effects, the
@@ -59,7 +62,9 @@ pub const STRUCTURE: u32 = 263;
 /// Each multiplayer biped requests its `default` variant with every region's
 /// `base` permutation, and a local Gravity Hammer collection is kept only
 /// while its Halo 3 melee effects are complete.
-pub const LEVEL: u32 = 264;
+/// A mission exports the bodies it places by hand with its squads' units,
+/// and an object with an unnamed material keeps the rest of its model.
+pub const LEVEL: u32 = 265;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

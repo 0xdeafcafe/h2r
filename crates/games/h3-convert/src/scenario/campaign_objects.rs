@@ -90,12 +90,44 @@ fn active(row: &Struct, mask: u32) -> Result<bool> {
 /// "By-design differences"): the environment locks (4, 5, 7) tie the
 /// editor's copy to a BSP environment object, whose type, transform and
 /// name the placement already holds; `store_orientations` (9) only says to
-/// apply `node_orientations`, named on their own when present; `pvs_bound`
+/// apply `node_orientations`, named on their own when they turn a joint; `pvs_bound`
 /// (10) lists the object in its cluster's `pvs_bound_object_references`,
 /// where Halo 2 activates and draws every object by its own cluster.
 const BY_DESIGN_BITS: u32 = (1 << 4) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 10);
 /// What [`BY_DESIGN_BITS`]' loss says, so the import keeps it out of the errors.
 const BY_DESIGN_WHY: &str = "(by design: editor locks, an orientation switch and a cluster activation list, where Halo 2 activates each object by its cluster)";
+
+/// What a stored pose loses in Halo 2 ([`posed_nodes`]).
+const POSE_WHY: &str = "(by design: Halo 2's placement holds a place and a turn and no joint pose. A body lies as its own ragdoll falls, and a jointed crate starts in its model's pose)";
+
+/// How many nodes a placement's stored pose (`node_orientations`) turns.
+/// Halo 3's editor stores one rotation for each flagged node of an object
+/// its physics moved: of the disc's 1,863 stored poses 413 are dead bodies, and
+/// 1,290 hold only the first node, turned by nothing. The placement's
+/// own rotation already says that, so such a pose loses nothing.
+fn posed_nodes(records: &[Struct]) -> usize {
+    // 0.1 degrees of a 16-bit quaternion.
+    const STILL: i64 = 32;
+    let mut posed = 0;
+    for record in records {
+        let flags = record.block("node_flags").unwrap_or_default();
+        let set = |node: usize| {
+            flags.get(node / 8).and_then(|f| f.int("flags")).is_some_and(|f| f & (1 << (node % 8)) != 0)
+        };
+        let stored = (0..flags.len() * 8).filter(|&n| set(n)).count();
+        // The rotations follow the flagged nodes in order: `i, j, k, w`.
+        let first: Vec<i64> = record
+            .block("orientations")
+            .unwrap_or_default()
+            .iter()
+            .take(3)
+            .filter_map(|e| e.int("rotation_i_j_k_w"))
+            .collect();
+        let first_still = set(0) && first.len() == 3 && first.iter().all(|v| v.abs() <= STILL);
+        posed += stored - usize::from(first_still);
+    }
+    posed
+}
 
 // The source key stays on the loss. A crate without a solid body can be
 // written as scenery, so also name the group that received the placement.
@@ -142,12 +174,9 @@ fn placement_flags(
     }
     // A flag alone does not establish that the row contains node data.
     if let Some(records) = row.and_then(|r| r.block("node_orientations"))
-        && !records.is_empty()
+        && let posed @ 1.. = posed_nodes(records)
     {
-        losses.push(format!(
-            "node_orientations on {group} (record count {})",
-            records.len()
-        ));
+        losses.push(format!("node_orientations on {group}: {posed} node(s) posed {POSE_WHY}"));
     }
     flags & SHARED
 }
@@ -451,27 +480,41 @@ mod tests {
             ]
         );
         losses.clear();
-        let Value::Block(block) = &mut row.values[i] else {
-            panic!()
+        let pose = |flags: &[u8], turns: &[i64]| {
+            let def = child(def, "node_orientations");
+            let rows = |name: &str, values: Vec<Value>| {
+                let def = child(def, name);
+                let elements = values.into_iter().map(|v| Struct { def, values: vec![v] }).collect();
+                Value::Block(h3_map::tag::Block { addr: 0, extra: 0, elements })
+            };
+            let mut pose = Struct { def, values: vec![Value::Int(0); def.fields.len()] };
+            pose.values[def.index("node_flags").unwrap()] =
+                rows("node_flags", flags.iter().map(|&f| Value::Flags(f.into())).collect());
+            pose.values[def.index("orientations").unwrap()] =
+                rows("orientations", turns.iter().map(|&t| Value::Int(t)).collect());
+            pose
         };
-        block.elements.push(Struct {
-            def: child(def, "node_orientations"),
-            values: vec![],
-        });
-        assert_eq!(
-            placement_flags(0x301, Some(&row), group, &mut losses),
-            0x101
-        );
-        assert_eq!(
-            losses,
-            [
-                format!("campaign placement flags 0x200 (store_orientations) on scen {BY_DESIGN_WHY}"),
-                "node_orientations on scen (record count 1)".to_owned(),
-            ]
-        );
-        losses.clear();
-        assert_eq!(placement_flags(0, Some(&row), group, &mut losses), 0);
-        assert_eq!(losses, ["node_orientations on scen (record count 1)"]);
+        let mut losses_of = |pose: Struct| {
+            let Value::Block(block) = &mut row.values[i] else {
+                panic!()
+            };
+            block.elements = vec![pose];
+            let mut losses = Vec::new();
+            assert_eq!(placement_flags(1, Some(&row), group, &mut losses), 1);
+            losses
+        };
+        // A crate its physics left as it was placed: its one node turns by nothing.
+        assert!(losses_of(pose(&[1, 0], &[0, 0, 0, 32767])).is_empty());
+        assert!(losses_of(pose(&[1], &[-3, 0, 2, 32767])).is_empty());
+        assert!(losses_of(pose(&[0], &[])).is_empty());
+        let named = |posed: usize| vec![format!("node_orientations on scen: {posed} node(s) posed {POSE_WHY}")];
+        assert_eq!(losses_of(pose(&[1], &[0, 9000, 0, 31507])), named(1));
+        // A body: node 0 left out, nodes 1, 3 and 9 turned.
+        assert_eq!(losses_of(pose(&[0b1010, 0b10], &[0; 12])), named(3));
+        assert_eq!(losses_of(pose(&[0b1011], &[0; 12])), named(2));
+        // A flag with no rotation behind it is not taken as still.
+        assert_eq!(losses_of(pose(&[1], &[])), named(1));
+        assert!(POSE_WHY.starts_with("(by design:"));
         losses.clear();
         assert_eq!(placement_flags(0x8000, None, group, &mut losses), 0);
         assert_eq!(losses, ["campaign placement flags 0x8000 on scen"]);

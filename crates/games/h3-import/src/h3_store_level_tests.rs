@@ -33,6 +33,30 @@ fn campaign_item_requires_the_direct_tag_exported_from_this_mission() {
 }
 
 #[test]
+fn a_mission_exports_the_bodies_it_places_that_its_squads_did_not_bring() {
+    let place = |block: &'static str, group: &str, path: &str| scenario::Placement {
+        block,
+        object: Some(Object { group: group.into(), path: path.into() }),
+        ..Default::default()
+    };
+    let placements = [
+        place("bipeds", "bipd", r"objects\characters\marine\marine"),
+        place("bipeds", "bipd", r"objects\characters\marine\marine"),
+        place("bipeds", "bipd", r"objects\characters\grunt\grunt"),
+        place("bipeds", "bipd", r"objects\characters\made_up\made_up"),
+        place("scenery", "scen", r"objects\characters\brute\brute"),
+        scenario::Placement { block: "bipeds", ..Default::default() },
+    ];
+    let names = |losses: &[(TagKey, String)]| -> Vec<&str> {
+        placed_only(&placements, losses).into_iter().map(|a| a.biped()).collect()
+    };
+    assert_eq!(names(&[]), [r"objects\characters\marine\marine", r"objects\characters\grunt\grunt"]);
+    // A unit a squad brought is not converted twice.
+    let grunt = key(b"bipd", r"halo3\objects\characters\grunt\grunt");
+    assert_eq!(names(&[(grunt, "a line".into())]), [r"objects\characters\marine\marine"]);
+}
+
+#[test]
 fn guardian_authors_its_fog_and_sky() {
     let c = content_of(&content(), "guardian").unwrap();
     let fog = c.fog.expect("Guardian authors its Halo 2 fog");

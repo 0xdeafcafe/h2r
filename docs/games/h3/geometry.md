@@ -304,6 +304,8 @@ a unique opposite ring for each face. Composition rejects a 2D search tree
 mixing a seam with a solid face, incompatible atmosphere tables and counts outside Halo 2's limits.
 
 Each structure maps a breakable set and local surface index to one Halo 2 bit.
+A structure with more than 255 panes gives each set one bit, so the panes of a
+set break together (`structure::PANES_JOINED`). 020_bsp_070 has 4,032 panes in 168 sets.
 The join allocates independent bits to retained panes of each member.
 Both faces share a bit, with 255 reserved for surfaces without a pane.
 The collision mask preserves standing panes.

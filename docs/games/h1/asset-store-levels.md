@@ -76,7 +76,11 @@ The closure is the scenario's references through the Halo 1 map, each tag as
 the key its converter gives it. A level whose closure holds an errored key is
 listed in `errors.txt` with the keys, the report names each error, and the
 conversion does not run. Past that test a failed conversion records its error
-on the scenario's key (`Store::record_error`, `Store::refuse_level`).
+on the scenario's key (`Store::record_error`, `Store::refuse_conversion`).
+
+No file in the store is written over, so a level an earlier import entered
+stays listed and plays as it did; the report and `h2 h1 store errors` say the
+new import failed. A level with no earlier import is not listed.
 
 | Case | Result |
 |---|---|
