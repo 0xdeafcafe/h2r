@@ -378,6 +378,18 @@ The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the c
 
 The disc test `disc_sierra_linked_encounter_starts_once_and_restores_past_the_save` runs the converted scenario’s four threads together with delayed player availability and simulated trigger occupancy. It checks three distinct save requests, one set of placements and one camera release across VM restore. Live checkpoint acceptance and slot selection require a game check.
 
+## Checking a change to the importer
+
+A change to the importer or a converter it uses runs `cargo xtask
+import-check` before any ick build: first the parts of a map it touches,
+then all of them, then the whole imports
+([import-check.md](../../tools/import-check/import-check.md)).
+
+```sh
+cargo xtask import-check --game halo3 --parts --map guardian
+cargo xtask import-check --game halo3
+```
+
 ## Import CLI
 
 ```sh

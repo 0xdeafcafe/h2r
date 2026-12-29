@@ -2,6 +2,8 @@
 
 Halo 1 multiplayer maps converted to Halo 2 tags: collision, structure BSP and lightmap, shaders and textures, sky, sandbox items and placements.
 
+A change here runs `cargo xtask import-check --game halo1` before any ick build ([import-check.md](../../../docs/tools/import-check/import-check.md)).
+
 ## Where it sits
 
 `tools` domain. Depends on `h1-map`, `h1-assets`, `h1-contract`, `scenario-edit`, `shaders`, `content`, `map`, `tags` and `mopp`. Used by `h1-objects`, `h1-campaign`, `studio` and `cli`.

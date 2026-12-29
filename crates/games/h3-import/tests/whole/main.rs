@@ -46,7 +46,7 @@ fn check(source: &Source, stem: &str, faults: &mut Faults) {
     if h3_map::campaign::cutscene_level(stem) {
         maps.insert(0, LEADS_THE_FILMS.to_owned());
     }
-    let Some(sum) = faults.ok("the import did not start", imported(source, &data, &maps, false)) else { return };
+    let Some(sum) = faults.ok("the import did not start", imported(source, &data, &maps)) else { return };
     let Some(map) = report(&sum, stem, faults) else { return };
     if let Some(why) = &map.failed {
         faults.add(format!("not imported: {why}"));
@@ -60,7 +60,7 @@ fn check(source: &Source, stem: &str, faults: &mut Faults) {
     let Some(before) = read_back::level(&data, stem, faults) else { return };
     read_back::sandboxes(&data, stem, faults);
 
-    let Some(again) = faults.ok("the second import did not start", imported(source, &data, &maps, false)) else { return };
+    let Some(again) = faults.ok("the second import did not start", imported(source, &data, &maps)) else { return };
     for m in again.maps.iter().filter(|m| !m.skipped || !m.refreshed.is_empty() || m.failed.is_some()) {
         faults.add(format!("a second import converted again: {}", m.line()));
     }
@@ -68,14 +68,14 @@ fn check(source: &Source, stem: &str, faults: &mut Faults) {
 }
 
 /// The import of `maps` into `data`, what it said in the log.
-fn imported(source: &Source, data: &Data, maps: &[String], force: bool) -> Result<Summary, String> {
-    imported_with(source, data, maps, force, source.loose())
+fn imported(source: &Source, data: &Data, maps: &[String]) -> Result<Summary, String> {
+    imported_with(source, data, maps, source.loose())
 }
 
 /// [`imported`] with `loose` the map packs' files.
-fn imported_with(source: &Source, data: &Data, maps: &[String], force: bool, loose: &[std::path::PathBuf]) -> Result<Summary, String> {
+fn imported_with(source: &Source, data: &Data, maps: &[String], loose: &[std::path::PathBuf]) -> Result<Summary, String> {
     let content = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).expect("the repository").join("content");
-    let request = Request { iso: source.disc(), data: data.path(), maps, content: &content, force, dry_run: false, verbose: false, loose };
+    let request = Request { iso: source.disc(), data: data.path(), maps, content: &content, force: false, dry_run: false, verbose: false, loose };
     import(&request, &mut |line| println!("{line}")).map_err(|e| format!("{e:#}"))
 }
 

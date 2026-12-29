@@ -1,6 +1,9 @@
 //! Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store
 //! (docs/games/h3/import.md, docs/games/h3/geometry.md).
 //!
+//! A change here runs `cargo xtask import-check --game halo3` before any
+//! ick build (docs/tools/import-check/import-check.md).
+//!
 //! - [`geometry`]: a `render_geometry` resource's vertex and index buffers,
 //!   and its meshes decoded to positions, frames, texture and lightmap
 //!   coordinates and triangles.

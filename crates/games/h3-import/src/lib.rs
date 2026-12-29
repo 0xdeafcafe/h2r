@@ -1,5 +1,9 @@
 //! Convert a Halo 3 disc to shared scenario, tag and material stores.
 //! Hosts supply an independently seekable disc reader and the data root.
+//!
+//! A change here or in a converter it uses runs `cargo xtask import-check
+//! --game halo3` before any ick build
+//! (docs/tools/import-check/import-check.md).
 
 pub use h1_import::disc::DiscRef;
 

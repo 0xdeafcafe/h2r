@@ -29,7 +29,7 @@ fn check(source: &Source, stem: &str, faults: &mut Faults) {
     // The copy in the map's place, so the import reads the one it can break.
     let loose: Vec<PathBuf> = source.loose().iter().map(|p| if p == whole { file.clone() } else { p.clone() }).collect();
     let maps = [stem.to_owned()];
-    let Some(sum) = faults.ok("the import did not start", imported_with(source, &data, &maps, false, &loose)) else { return };
+    let Some(sum) = faults.ok("the import did not start", imported_with(source, &data, &maps, &loose)) else { return };
     if let Some(why) = report(&sum, stem, faults).and_then(|m| m.failed.as_ref()) {
         faults.add(format!("not imported: {why}"));
         return;
@@ -41,7 +41,7 @@ fn check(source: &Source, stem: &str, faults: &mut Faults) {
         if faults.ok("cutting the copy", cut).is_none() {
             return;
         }
-        let Some(sum) = faults.ok(format!("{what} stopped the import"), imported_with(source, &data, &maps, false, &loose)) else {
+        let Some(sum) = faults.ok(format!("{what} stopped the import"), imported_with(source, &data, &maps, &loose)) else {
             before.still_there(what, &data, faults);
             continue;
         };
