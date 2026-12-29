@@ -204,10 +204,13 @@ does not take that lock, so nothing may convert meanwhile.
 The store is `<data>/tags` to everything that reads it. Kept in another
 folder, `<data>/tags` is a link to `<folder>/ick converted levels` (a junction
 on Windows), so no path in the code or in the store's files changes.
-`ark_install::keep` moves it:
+`ark_install::keep` moves it. On the disk it is on already, the folder itself
+is moved, which takes no time and no room. To another disk the files are
+copied:
 
 | Stage | Does | Stopped here |
 |---|---|---|
+| `carry` | on one disk only: moves the folder, then makes the link. A folder another disk is asked to take goes to `copy` | is done again |
 | `copy` | copies each file to `<name>.ick-part`, compares its SHA-256 as read back, sets its time and renames it. A file that is there with the same length and time was copied before | goes on with the rest |
 | `switch` | under the store's lock, copies what changed and removes copies of what has gone; then renames the old store to `<data>/tags-leaving` and makes the link | is done again |
 | `clear` | copies what was written in the moment before the switch, then removes the old files | removes the rest |

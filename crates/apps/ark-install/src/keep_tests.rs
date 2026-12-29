@@ -28,14 +28,19 @@ fn whole(data: &Path) -> bool {
     ALL.iter().all(|(file, text)| read(data, file).as_deref() == Some(*text))
 }
 
+/// As it is done to another disk, which copies.
+fn far_away(data: &Path, stop: &AtomicBool, say: &mut dyn FnMut(Far)) -> Result<End, String> {
+    copies(data, unfinished(data).ok_or("Nothing is being moved")?, stop, say)
+}
+
 fn go(data: &Path) -> Result<End, String> {
-    run(data, &AtomicBool::new(false), &mut |_| {})
+    far_away(data, &AtomicBool::new(false), &mut |_| {})
 }
 
 /// Go on until `files` more were done, then stop.
 fn part(data: &Path, files: usize) -> End {
     let (stop, mut said) = (AtomicBool::new(false), 0);
-    run(data, &stop, &mut |_| {
+    far_away(data, &stop, &mut |_| {
         said += 1;
         stop.store(said > files, Ordering::Relaxed);
     })
@@ -48,7 +53,7 @@ fn it_is_read_from_the_new_folder_and_nothing_stays_at_the_old_one() {
     assert_eq!(place(&data), Place { path: data.join("tags"), elsewhere: false, there: true });
     let mut far = Vec::new();
     begin(&data, Some(&big)).unwrap();
-    assert_eq!(run(&data, &AtomicBool::new(false), &mut |f| far.push(f)).unwrap(), End::Done);
+    assert_eq!(far_away(&data, &AtomicBool::new(false), &mut |f| far.push(f)).unwrap(), End::Done);
     assert_eq!(place(&data), Place { path: big.join(FOLDER), elsewhere: true, there: true });
     assert!(whole(&data) && unfinished(&data).is_none());
     assert!(!data.join(LEAVING).exists() && !data.join(RECEIPT).exists());
@@ -57,6 +62,50 @@ fn it_is_read_from_the_new_folder_and_nothing_stays_at_the_old_one() {
     // What is written through the data root is in the new folder.
     put(&data.join("tags/halo1/index"), "new");
     assert_eq!(fs::read_to_string(big.join(FOLDER).join("halo1/index")).unwrap(), "new");
+}
+
+#[test]
+fn on_one_disk_the_folder_itself_goes_and_nothing_is_copied() {
+    let (_t, data, big) = store();
+    let other = big.with_file_name("other");
+    fs::create_dir_all(&other).unwrap();
+    for to in [Some(&big), Some(&other), None] {
+        begin(&data, to.map(PathBuf::as_path)).unwrap();
+        let ended = run(&data, &AtomicBool::new(false), &mut |f| panic!("{f:?} was copied"));
+        assert_eq!(ended.unwrap(), End::Done);
+        let goes = to.map_or(data.join("tags"), |to| to.join(FOLDER));
+        assert_eq!(place(&data), Place { path: goes, elsewhere: to.is_some(), there: true });
+        assert!(whole(&data) && unfinished(&data).is_none());
+    }
+    assert!(!big.join(FOLDER).exists() && !other.join(FOLDER).exists() && !data.join(COMING).exists());
+}
+
+#[test]
+fn one_that_ended_between_the_folder_and_its_link_is_gone_on_from() {
+    let (_t, data, big) = store();
+    begin(&data, Some(&big)).unwrap();
+    Move { stage: Stage::Carry, ..unfinished(&data).unwrap() }.write(&data).unwrap();
+    fs::remove_dir(big.join(FOLDER)).unwrap();
+    fs::rename(data.join("tags"), big.join(FOLDER)).unwrap();
+    let on = || run(&data, &AtomicBool::new(false), &mut |f| panic!("{f:?} was copied"));
+    assert_eq!(on().unwrap(), End::Done);
+    assert!(whole(&data) && place(&data).elsewhere);
+
+    // On the way back: the link is gone, and then the folder is there too.
+    for moved in [false, true] {
+        begin(&data, None).unwrap();
+        Move { stage: Stage::Carry, ..unfinished(&data).unwrap() }.write(&data).unwrap();
+        unlink(&data.join("tags")).unwrap();
+        if moved {
+            fs::rename(big.join(FOLDER), data.join("tags")).unwrap();
+        }
+        assert_eq!(on().unwrap(), End::Done);
+        assert!(whole(&data) && !place(&data).elsewhere && !data.join(COMING).exists());
+        if !moved {
+            begin(&data, Some(&big)).unwrap();
+            assert_eq!(on().unwrap(), End::Done);
+        }
+    }
 }
 
 #[test]
@@ -86,7 +135,7 @@ fn one_that_was_stopped_goes_on_and_takes_what_changed_with_it() {
     put(&data.join("tags/raw/ab/abcd"), "more pixels");
     put(&big.join(FOLDER).join("mine.txt"), "mine");
     let mut far = Vec::new();
-    assert_eq!(run(&data, &AtomicBool::new(false), &mut |f| far.push(f)).unwrap(), End::Done);
+    assert_eq!(far_away(&data, &AtomicBool::new(false), &mut |f| far.push(f)).unwrap(), End::Done);
     assert_eq!(far[0].done, 3, "`one` is there, and is not copied twice");
     assert!(big.join(FOLDER).join("mine.txt").exists(), "only what ick copied goes from there");
     assert_eq!(read(&data, "halo3/levels/guardian.toml"), None);

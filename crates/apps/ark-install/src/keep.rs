@@ -4,8 +4,12 @@
 //! The store is `<data>/tags` to everything that reads it. Kept elsewhere,
 //! that is a link to the folder it is in, so nothing else has to know.
 //!
+//! On one disk the folder itself is moved, which takes no time and no room.
+//! On another the files are copied:
+//!
 //! | Stage | Does | Stopped here |
 //! |---|---|---|
+//! | carry | moves the folder on its own disk, then turns `<data>/tags` to it | is done again |
 //! | copy | copies each file under another name, reads it back, then gives it its own | goes on with the files that are not there yet |
 //! | switch | copies what changed meanwhile, then turns `<data>/tags` to the new folder | is done again |
 //! | clear | removes the files that were copied from where they were | removes the rest |
@@ -65,13 +69,14 @@ pub fn place(data: &Path) -> Place {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
+    Carry,
     Copy,
     Switch,
     Clear,
 }
 
 impl Stage {
-    const ALL: [(Self, &'static str); 3] = [(Self::Copy, "copy"), (Self::Switch, "switch"), (Self::Clear, "clear")];
+    const ALL: [(Self, &'static str); 4] = [(Self::Carry, "carry"), (Self::Copy, "copy"), (Self::Switch, "switch"), (Self::Clear, "clear")];
 }
 
 /// A move that is not done.
@@ -168,6 +173,65 @@ pub enum End {
 /// Go on with the move that was begun until it is done or `stop` is set.
 pub fn run(data: &Path, stop: &AtomicBool, say: &mut dyn FnMut(Far)) -> Result<End, String> {
     let mut m = unfinished(data).ok_or("Nothing is being moved")?;
+    // Nothing is in the new folder yet, so the old one may go there whole.
+    let fresh = m.stage == Stage::Copy && fs::read_dir(&m.to).is_ok_and(|mut d| d.next().is_none());
+    if fresh || m.stage == Stage::Carry {
+        m.stage = Stage::Carry;
+        m.write(data)?;
+        if carry(data, &m)? {
+            end(data)?;
+            return Ok(End::Done);
+        }
+        m.stage = Stage::Copy;
+        m.write(data)?;
+    }
+    copies(data, m, stop, say)
+}
+
+/// Move the folder itself and turn `<data>/tags` to it, from wherever this
+/// got to. Whether it went: a disk can't give a folder to another.
+fn carry(data: &Path, m: &Move) -> Result<bool, String> {
+    let tags = tags_root(data);
+    let wrong = |e: io::Error| format!("ick could not be turned to {}: {e}", m.goes_to(data).display());
+    let linked = fs::read_link(&tags).is_ok();
+    if m.home(data) {
+        if m.old.join(MARK).is_file() {
+            if linked {
+                unlink(&tags).map_err(wrong)?;
+            }
+            if fs::rename(&m.old, &tags).is_err() {
+                link(&m.old, &tags).map_err(wrong)?;
+                return Ok(false);
+            }
+        }
+        if !tags.join(MARK).is_file() {
+            return Err(format!("{} can't be reached now. Go on when it is there again", m.old.display()));
+        }
+        let _ = fs::remove_dir(&m.to);
+        return Ok(true);
+    }
+    let from = if m.old == data.join(LEAVING) { &tags } else { &m.old };
+    if !m.to.join(MARK).is_file() {
+        // Not every system puts a folder in the place of an empty one.
+        let gone = fs::remove_dir(&m.to);
+        if gone.is_err() || fs::rename(from, &m.to).is_err() {
+            fs::create_dir_all(&m.to).map_err(wrong)?;
+            return Ok(false);
+        }
+    }
+    if fs::read_link(&tags).is_ok() {
+        unlink(&tags).map_err(wrong)?;
+    }
+    if let Err(e) = link(&m.to, &tags) {
+        // Back to how it was, which is whole.
+        let back = fs::rename(&m.to, from).and_then(|()| if linked { link(from, &tags) } else { Ok(()) });
+        return Err(wrong(back.err().unwrap_or(e)));
+    }
+    Ok(true)
+}
+
+/// Move them by copying each file.
+fn copies(data: &Path, mut m: Move, stop: &AtomicBool, say: &mut dyn FnMut(Far)) -> Result<End, String> {
     if !m.to.is_dir() && !(m.home(data) && m.stage != Stage::Copy) {
         return Err(format!("{} can't be reached now. What was copied is kept: go on when it is there again", m.to.display()));
     }
