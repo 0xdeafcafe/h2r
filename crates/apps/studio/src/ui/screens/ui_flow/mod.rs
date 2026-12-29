@@ -594,6 +594,7 @@ impl FlowView {
                 }
                 bar::gap(ui);
                 if Tool::new("menu-flow-fit", Icon::Fit, "Fit", "Brings what is picked into sight, or the whole map").key(Bound::Focused("F")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.view.fit(true);
                 }
                 bar::next(ui);

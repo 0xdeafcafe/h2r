@@ -1499,7 +1499,7 @@ fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus, form: &mut Form, 
                 } else {
                     let why = "Saving puts each copy into its room. The game cannot load new shared copies yet";
                     Row::new("geometry-shared", "Shared copies").icon(Icon::Lock).pitch(size::MESSAGE_ROW)
-                        .note("Unavailable").does(why).off(Some(why)).show(ui);
+                        .note("Unavailable").does(why).off(Some(why)).says(ui);
                 }
             }
         });

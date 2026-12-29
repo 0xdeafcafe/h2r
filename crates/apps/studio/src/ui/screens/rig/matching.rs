@@ -191,6 +191,7 @@ impl Table {
         let frames = m.frames().max(1);
         let play = &mut m.play;
         if Tool::new("rig-match-start", Icon::ToStart, "To the start", "Holds the clip at its first frame").off(off).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             play.scrub(0.0, frames);
         }
         bar::next(ui);

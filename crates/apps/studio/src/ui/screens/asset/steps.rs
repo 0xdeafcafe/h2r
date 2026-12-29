@@ -150,7 +150,7 @@ impl Steps {
         dock.rest().scroll(ui, "##asset-steps", |column| {
             column.put(|_| {
                 let count = format!("{done} of {}", steps.len());
-                Row::new("asset-root", &name).icon(Icon::Vehicle).tree(0, Some(true)).strong().note(&count).show(ui);
+                Row::new("asset-root", &name).icon(Icon::Vehicle).tree(0, Some(true)).strong().note(&count).says(ui);
                 for step in all.iter().filter(|s| !only || s.state == State::Missing) {
                     let key = (id, step.id);
                     let unfolded = (step.id == now) != self.turned.contains(&key);

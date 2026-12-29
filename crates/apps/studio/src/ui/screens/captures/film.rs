@@ -613,6 +613,7 @@ impl Film {
         let ui = cx.ui;
         let now = Now::of(cx.app, f);
         if Tool::new("captures-start", Icon::ToStart, "To the start", "Goes to the start of the film").key(Bound::Own("Home")).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             self.go(cx.app, f, 0.0);
         }
         bar::next(ui);

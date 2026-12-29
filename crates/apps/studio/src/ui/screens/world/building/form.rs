@@ -279,7 +279,7 @@ impl Form {
             let floors: Vec<_> = hand.parts.iter().filter(|p| p.kind == Kind::Storey).collect();
             let fitting = cx.app.building.fitting().map(|f| f.handle.clone());
             if floors.is_empty() {
-                Row::new("building-outline-floors", "Floors").tree(1, None).icon(Icon::Layers).note("none").dim(true).show(ui);
+                Row::new("building-outline-floors", "Floors").tree(1, None).icon(Icon::Layers).note("none").dim(true).says(ui);
             } else {
                 branch(ui, "building-outline-floors", "Floors", &floors.len().to_string(), Icon::Layers, 1, &mut self.floor_rows);
             }

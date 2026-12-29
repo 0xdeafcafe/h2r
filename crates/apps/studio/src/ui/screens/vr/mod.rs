@@ -259,14 +259,19 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
             Ok(())
         }
         Does::Centre => {
+            crate::ui::kit::touch::acted("centre");
             cx.app.vr_desk.wear.centre();
             Ok(())
         }
         Does::Rest => {
+            crate::ui::kit::touch::acted("rest");
             cx.app.vr_desk.wear.rest();
             Ok(())
         }
-        Does::Stand => cx.app.vr_stand(),
+        Does::Stand => {
+            crate::ui::kit::touch::acted("stand");
+            cx.app.vr_stand()
+        }
         Does::Weapon => {
             let desk = &mut cx.app.vr_desk;
             let names = &desk.hold.names;
@@ -484,7 +489,7 @@ fn note(ui: &Ui, words: &str) {
 
 /// A name and what it is, on a line.
 fn fact(ui: &Ui, id: &str, name: &str, value: &str, does: &str) {
-    row::Row::new(&format!("vr-fact-{id}"), name).list().pitch(size::PROPERTY).note(value).does(does).show(ui);
+    row::Row::new(&format!("vr-fact-{id}"), name).list().pitch(size::PROPERTY).note(value).does(does).says(ui);
 }
 
 /// A number of a pane: its name, its field and the mark that says it was
@@ -807,6 +812,7 @@ fn hold_actions(cx: &mut Cx<'_, '_>) {
     }
     bar::next(ui);
     if Tool::new("vr-fit", Icon::Fit, "Fit", "Frame the whole weapon at rest").key(Bound::Own("F")).off(none).show(ui) {
+        crate::ui::kit::touch::acted("fit");
         asked = Some(Does::Fit);
     }
     if let Some(does) = asked {

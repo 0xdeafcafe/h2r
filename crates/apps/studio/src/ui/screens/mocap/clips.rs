@@ -430,7 +430,7 @@ impl Clips {
                 }
                 Line::Yours { depth } => {
                     let does = "Yours, beside his. Nothing plays it until something names it";
-                    Row::new("mocap-clip-yours", &name).tree(*depth, None).icon(Icon::Record).of("yours").note(&long).selected(true, true).does(does).show(ui);
+                    Row::new("mocap-clip-yours", &name).tree(*depth, None).icon(Icon::Record).of("yours").note(&long).selected(true, true).does(does).says(ui);
                 }
                 Line::All { key, count, depth } => {
                     let (id, words) = (format!("mocap-all-{key}"), format!("Show all {count}"));

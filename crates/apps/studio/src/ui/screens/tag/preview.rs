@@ -413,6 +413,7 @@ fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows) {
     bar::action_group_spaced(ui, 0.0, |row| {
         if what == Shows::Model {
             if row.item(size::TOOL, |ui| Tool::new("tag-preview-fit", Icon::Fit, "See it whole", "Looks at the model from where it started").show(ui)) {
+                crate::ui::kit::touch::acted("fit");
                 cx.app.model_view.state_for(id).orbit = Default::default();
             }
         }

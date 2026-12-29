@@ -434,6 +434,7 @@ pub(super) fn transport(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st:
     bar::pane_tools(ui, width, 4.0 * size::TOOL + 3.0 * bar::NEXT, |side| match side {
         bar::End::Left => {
             if Tool::new("sound-start", Icon::ToStart, "To the start", "Puts the playhead at the start of the take").key(Bound::Panel("To the start")).show(ui) || key(Key::Home) {
+                crate::ui::kit::touch::acted("to_the_start");
                 st.span.head = 0.0;
                 if heard { play(cx.app, bank, id, st, false); }
             }
@@ -512,6 +513,7 @@ pub(super) fn transport(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st:
             }
             bar::next(ui);
             if Tool::new("sound-fit", Icon::Fit, "Fit", "Shows the whole take").key(Bound::Panel("Fit what is picked, or all of it")).show(ui) || key(Key::F) {
+                crate::ui::kit::touch::acted("fit");
                 st.span.fit();
             }
         }

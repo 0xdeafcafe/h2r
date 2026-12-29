@@ -452,6 +452,9 @@ pub(super) struct Picture {
     seen: Option<[[f32; 3]; 2]>,
     /// What was not drawn, once somebody read it.
     read: Vec<String>,
+    /// The level whose sky was said to be the one it was made with, once
+    /// somebody put that away. The list of its pieces still offers to change it.
+    made_with_read: Option<String>,
     /// The picture of a sky that is only looked at.
     worn: Kept<(String, Option<u8>, Camera, [usize; 2]), crate::app::map_pack::Picture>,
 }
@@ -1024,6 +1027,10 @@ impl Picture {
             feedback::message(ui, Level::Info, "Reading the sky from your disc", width);
             return;
         }
+        let map = cx.app.loaded_map().map(str::to_owned);
+        if map.is_some() && self.made_with_read == map {
+            return;
+        }
         // The page's picture has none of the level's own models, its sky among
         // them, until that is in pieces.
         let words = if cfg!(feature = "native") {
@@ -1032,8 +1039,10 @@ impl Picture {
             "The sky the level was made with is not drawn in the browser until you change it"
         };
         let does = "Takes the sky the level was made with apart: each part of it is a piece to move, hide, tint or take out. The game's own stays on your disc";
-        if let Some(ToastHit::Act) = feedback::toast(ui, "skybox-mine", Level::Info, words, "Change this sky", does) {
-            act(cx.app, &SkyAction::Take { map: None, path: None });
+        match feedback::toast(ui, "skybox-mine", Level::Info, words, "Change this sky", does) {
+            Some(ToastHit::Act) => act(cx.app, &SkyAction::Take { map: None, path: None }),
+            Some(ToastHit::Close) => self.made_with_read = map,
+            None => {}
         }
     }
 

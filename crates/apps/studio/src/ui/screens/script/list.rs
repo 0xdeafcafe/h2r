@@ -402,7 +402,7 @@ impl List {
                     }
                     At::GoneHead => {
                         let does = "Drafts of what the level no longer has: another version of it was opened";
-                        Row::new("scripts-gone", "Not in the level").tree(0, None).icon(Icon::Warning).does(does).show(ui);
+                        Row::new("scripts-gone", "Not in the level").tree(0, None).icon(Icon::Warning).does(does).says(ui);
                     }
                     At::Gone(key) => {
                         let id = format!("script-gone-{}-{}", key.global, key.name);

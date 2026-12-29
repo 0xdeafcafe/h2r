@@ -886,7 +886,10 @@ impl Screen for Clip {
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            "clip-frame" => cx.app.anim.bench.head.scrub(0.0, 1),
+            "clip-frame" => {
+                crate::ui::kit::touch::acted("to_the_start");
+                cx.app.anim.bench.head.scrub(0.0, 1);
+            }
             "live" => tag::show(cx.app, "live"),
             "problems" => cx.app.frame.drawer = Some(frame::Drawer::Problems),
             _ => {}

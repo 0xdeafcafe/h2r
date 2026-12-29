@@ -835,7 +835,7 @@ impl Tree<'_> {
         }
         let stage = app.stage();
         if stage != Stage::Built && !self.finding() {
-            Row::new("structures-stage", &stage.words()).icon(Icon::Info).tree(2, None).dim(true).does("The structures and the map").show(ui);
+            Row::new("structures-stage", &stage.words()).icon(Icon::Info).tree(2, None).dim(true).does("The structures and the map").says(ui);
         }
     }
 

@@ -204,18 +204,18 @@ impl Poses {
         pane.rest().scroll(ui, "##rig-poses", |column| column.put(|width| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             if let Err(why) = &saved {
-                Row::new("poses-unread", "Saved poses could not be read").icon(Icon::Warning).does(why).list().show(ui);
+                Row::new("poses-unread", "Saved poses could not be read").icon(Icon::Warning).does(why).list().says(ui);
             }
             if let Err(why) = &clips {
                 let title = if is_reading(why) { "Reading clip starts" } else { "Clip starts could not be read" };
-                Row::new("poses-clips-unread", title).icon(Icon::Clip).does(why).list().show(ui);
+                Row::new("poses-clips-unread", title).icon(Icon::Clip).does(why).list().says(ui);
                 if is_reading(why) {
                     crate::perf::keep_drawing("pose clip list");
                 }
             }
             if !self.unmatched.is_empty() {
                 let words = format!("{} could not be matched", frame::plural(self.unmatched.len(), "bone", "bones"));
-                Row::new("poses-unmatched", &words).icon(Icon::Warning).does(&self.unmatched.join(", ")).list().show(ui);
+                Row::new("poses-unmatched", &words).icon(Icon::Warning).does(&self.unmatched.join(", ")).list().says(ui);
             }
             let pictures = width >= size::DIALOG_WIDTH;
             let (cell, least, gap, height) = if pictures {

@@ -412,7 +412,7 @@ impl Open {
         form::band(ui, "skybox-mine-made", &name, &things(sky.layers.len()), &mut true);
         for layer in sky.layers.iter().rev() {
             let id = format!("skybox-mine-layer-{}", layer.id);
-            Row::new(&id, &pools::words(&layer.id)).icon(layers::icon(&layer.kind)).list().note(crate::app::sky_list::kind_name(&layer.kind)).does("What it is made of").show(ui);
+            Row::new(&id, &pools::words(&layer.id)).icon(layers::icon(&layer.kind)).list().note(crate::app::sky_list::kind_name(&layer.kind)).does("What it is made of").says(ui);
         }
         let files = sky_place::files(&sky);
         if !files.is_empty() {

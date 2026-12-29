@@ -107,6 +107,7 @@ impl Shot {
                 let (before, after) = cx.app.films.shot_neighbours(&s.path);
                 let first = before.is_none().then_some("It is the first one");
                 if Tool::new("captures-before", Icon::ToStart, "The one before", "In the order the captures stand in").key(Bound::Panel("The capture before")).off(first).show(ui) {
+                    crate::ui::kit::touch::acted("to_the_start");
                     self.beside(cx, s, false);
                 }
                 bar::next(ui);
@@ -126,6 +127,7 @@ impl Shot {
             }
             bar::End::Right => {
                 if Tool::new("captures-fit", Icon::Fit, "All of it", "Puts the whole picture in sight").key(Bound::Panel("The whole picture in sight")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.view.fit();
                 }
                 bar::next(ui);

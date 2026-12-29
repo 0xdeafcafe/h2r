@@ -230,6 +230,7 @@ impl Tracks {
                     bar::word(ui, &long_words);
                     bar::next(ui);
                     if Tool::new("mocap-fit", Icon::Fit, "Show all of it", "Puts the whole take in sight").show(ui) {
+                        crate::ui::kit::touch::acted("fit");
                         self.span.fit();
                     }
                 }
@@ -260,6 +261,7 @@ impl Tracks {
 
     fn left(&mut self, ui: &Ui, app: &mut App, long: f32) {
         if Tool::new("mocap-start", Icon::ToStart, "To the start", "Puts the playhead on the first frame").key(Bound::Panel("To the start of the take")).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             go(app, 0.0);
         }
         bar::next(ui);

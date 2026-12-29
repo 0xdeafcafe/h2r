@@ -355,7 +355,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
             row::group(ui, "The script");
         }
         if let Some((level, words, why)) = &last {
-            Row::new("rules-last-reload", words).list().icon(level.icon()).does("How the last reload went").show(ui);
+            Row::new("rules-last-reload", words).list().icon(level.icon()).does("How the last reload went").says(ui);
             if !why.is_empty() {
                 words_in(ui, why);
             }

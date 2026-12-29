@@ -310,6 +310,7 @@ impl Tracks {
                 bar::End::Left => left(ui, app, &taken),
                 bar::End::Right => {
                     if Tool::new("face-fit", Icon::Fit, "Show all of it", "Puts the whole take in sight").show(ui) {
+                        crate::ui::kit::touch::acted("fit");
                         self.span.fit();
                     }
                 }
@@ -529,6 +530,7 @@ fn press(ui: &Ui, app: &mut App, area: Area, busy: bool) {
 /// The tools of the take's timeline.
 fn left(ui: &Ui, app: &mut App, taken: &Taken) {
     if Tool::new("face-start", Icon::ToStart, "To the start", "Puts the playhead where the take starts").key(Bound::Panel("To the start of the take")).show(ui) {
+        crate::ui::kit::touch::acted("to_the_start");
         go(app, 0.0);
     }
     bar::next(ui);

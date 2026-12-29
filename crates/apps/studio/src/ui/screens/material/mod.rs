@@ -231,6 +231,7 @@ impl Material {
                 sheet.group_tool(cx, id, away);
                 bar::gap(ui);
                 if Tool::new("material-fit", Icon::Fit, "Fit", "Shows what is picked, or everything").key(Bound::Own("F")).off(away).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     sheet.view.fit(true);
                 }
                 bar::next(ui);

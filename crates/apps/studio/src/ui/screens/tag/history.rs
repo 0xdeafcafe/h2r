@@ -245,7 +245,7 @@ fn line(ui: &Ui, app: &App, tag: TagId, line: &Line<'_>, open: Option<&str>, now
             (hit.clicked || hit.fold.is_some()).then(|| Did::Compare(p.name.clone()))
         }
         Line::Same => {
-            Row::new("tag-point-same", "Nothing differs from it").tree(1, None).dim(true).does("The tag is as it was then").show(ui);
+            Row::new("tag-point-same", "Nothing differs from it").tree(1, None).dim(true).does("The tag is as it was then").says(ui);
             None
         }
         Line::Field(d) => {

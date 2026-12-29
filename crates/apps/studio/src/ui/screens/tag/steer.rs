@@ -419,6 +419,7 @@ fn corners(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mu
                 }
                 let off = looks.then_some("It is looked through");
                 if row.item(size::TOOL, |ui| Tool::new("tag-steer-fit", Icon::Fit, "See it whole", "Looks at the model and at it from where this opened").off(off).show(ui)) {
+                    crate::ui::kit::touch::acted("fit");
                     took = true;
                     open.orbit = Orbit { on: Some(round(posed.bounds, stand.position)), ..Orbit::default() };
                 }

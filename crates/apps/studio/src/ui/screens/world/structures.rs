@@ -146,7 +146,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, shelf: &mut Shelf, find: &str, alone: bo
 
 fn none(ui: &Ui, find: &str, alone: bool, note: &str, why: &str) {
     if alone || find.is_empty() {
-        Row::new(KEY, NAME).icon(Icon::Building).note(note).tree(0, None).dim(true).does(why).show(ui);
+        Row::new(KEY, NAME).icon(Icon::Building).note(note).tree(0, None).dim(true).does(why).says(ui);
         if alone {
             says(ui, Level::Info, why);
         }
@@ -399,7 +399,7 @@ fn band(cx: &mut Cx<'_, '_>, id: &'static str, title: &str, note: &str) -> bool 
 }
 
 fn fact(ui: &Ui, id: &str, icon: Icon, words: &str, note: &str, tip: &str) {
-    Row::new(id, words).list().icon(icon).note(note).pitch(density::MESSAGE_ROW).does(tip).show(ui);
+    Row::new(id, words).list().icon(icon).note(note).pitch(density::MESSAGE_ROW).does(tip).says(ui);
 }
 
 fn photo(cx: &mut Cx<'_, '_>, pack: &Pack, s: &Summary, source: bool, note: &str) {

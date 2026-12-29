@@ -175,7 +175,7 @@ pub(super) fn log(cx: &mut Cx<'_, '_>) {
         words_in(ui, path);
         for c in commits {
             let (id, note) = (format!("versions-log-{}", c.id), format!("{}  {}", c.short, day(&c.date)));
-            Row::new(&id, &c.subject).list().icon(Icon::Save).note(&note).does(&commit_does(c)).show(ui);
+            Row::new(&id, &c.subject).list().icon(Icon::Save).note(&note).does(&commit_does(c)).says(ui);
         }
     });
 }

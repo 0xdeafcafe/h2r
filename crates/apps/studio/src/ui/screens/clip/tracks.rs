@@ -471,6 +471,7 @@ impl Tracks {
             bar::End::Left => self.left(ui, cx.app, s),
             bar::End::Right => {
                 if Tool::new("clip-fit", Icon::Fit, "Show all of it", "Puts the whole clip in sight").key(Bound::Panel("Show what is picked, or all of it")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.span.fit();
                 }
             }
@@ -480,6 +481,7 @@ impl Tracks {
     fn left(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
         let off = s.why.as_deref();
         if Tool::new("clip-start", Icon::ToStart, "To the start", "Puts the playhead on the first frame").key(Bound::Panel("To the start")).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             go(app, s, 0);
         }
         bar::next(ui);

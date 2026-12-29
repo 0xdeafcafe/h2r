@@ -64,6 +64,7 @@ impl Screen for SourceModel {
         bar::tools(cx.ui, "authored-model-tools", cx.room[0], 0.0, |end, _| {
             if end != End::Left { return }
             if Tool::new("authored-model-fit", Icon::Fit, "Fit", "Shows the whole model").show(cx.ui) {
+                crate::ui::kit::touch::acted("fit");
                 self.camera = None;
             }
             bar::next(cx.ui);

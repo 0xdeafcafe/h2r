@@ -228,7 +228,7 @@ impl FlowView {
         if link.site.is_some() && graph.screens[link.from].tag.is_some() {
             let package = cx.app.package_name(&cx.app.write_target_name());
             Row::new("flow-package", &package).icon(Icon::Package).note("Applies next game")
-                .does("The game reads the saved route when it next starts").show(ui);
+                .does("The game reads the saved route when it next starts").says(ui);
         }
     }
 

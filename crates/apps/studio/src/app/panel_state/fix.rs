@@ -9,7 +9,7 @@ use crate::app::shortcuts::Command;
 /// fixes an error. The window runs it (`ui::Studio::run_fix`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fix {
-    /// File > Open disc or map.
+    /// The page that opens a disc image, a map or a folder of maps.
     OpenSource,
     /// File > Open maps folder: offered beside [`Fix::OpenSource`] where a
     /// folder of maps fills the page as well.

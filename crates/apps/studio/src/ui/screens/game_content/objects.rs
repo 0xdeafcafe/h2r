@@ -149,6 +149,7 @@ impl Objects {
                 }
                 bar::next(ui);
                 if Tool::new("content-view-fit", Icon::Fit, "Fit", "Shows the whole model from this angle").key(Bound::Panel("Fit the preview")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.preview.fit(row.id);
                     self.framed = None;
                 }

@@ -309,7 +309,7 @@ impl Presets {
                 let id = format!("{}-change", line.id);
                 let current = line.words(line.value);
                 let words = line.own.map_or(current.clone(), |value| format!("{} → {current}", line.words(value)));
-                Row::new(&id, &line.name).icon(Icon::Settings).subtitle(&words).does(&line.help).show(ui);
+                Row::new(&id, &line.name).icon(Icon::Settings).subtitle(&words).does(&line.help).says(ui);
                 shown = true;
             }
             if let Some(rest) = count.rest() {

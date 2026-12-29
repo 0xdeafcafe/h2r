@@ -120,6 +120,7 @@ impl Model {
         }
         bar::next(ui);
         if Tool::new("changes-model-fit", Icon::Fit, "All of it", "Fits both models into their room").key(Bound::Focused("0")).off(far).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             self.sight.fit();
         }
     }

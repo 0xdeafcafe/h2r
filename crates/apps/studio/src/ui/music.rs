@@ -322,6 +322,7 @@ impl MusicUi {
         }
         bar::next(ui);
         if Tool::new("music-fit", Icon::Fit, "Fit the rehearsal", "Shows the whole plan on the timeline").off(empty).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             view.span.fit();
         }
         for (undo, name, tool, icon) in [(true, "Undo remix", "music-undo", Icon::Undo), (false, "Redo remix", "music-redo", Icon::Redo)] {
@@ -344,6 +345,7 @@ impl MusicUi {
         bar::pane_tools(ui, width, size::TOOL, |side| match side {
             bar::End::Left => {
                 if Tool::new("music-start", Icon::ToStart, "To the start", "Puts the playhead at the start of the rehearsal").show(ui) {
+                    crate::ui::kit::touch::acted("to_the_start");
                     to = Some(0.0);
                 }
                 bar::next(ui);
@@ -364,6 +366,7 @@ impl MusicUi {
             }
             bar::End::Right => {
                 if Tool::new("music-whole", Icon::Fit, "Show all of it", "Shows the whole rehearsal").show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     view.span.fit();
                 }
             }

@@ -195,6 +195,7 @@ impl Tracks {
                 bar::End::Left => self.left(ui, cx.app),
                 bar::End::Right => {
                     if Tool::new("film-fit", Icon::Fit, "Show all of it", "Puts the whole film in sight").show(ui) {
+                        crate::ui::kit::touch::acted("fit");
                         self.span.fit();
                     }
                 }
@@ -246,6 +247,7 @@ impl Tracks {
         let (part, playing, looping, snap, speed, head) = (desk.part, desk.playing, desk.looping, desk.snap, desk.speed, desk.head);
         let (on_words, person) = (desk.film().cuts_on_words, desk.talker(head).or(desk.person()).map(|p| p.id));
         if Tool::new("film-to-start", Icon::ToStart, "To the start", "Puts the playhead on the first frame").key(Bound::Panel("To the start of the film")).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             act(app, &Act::Go { at: 0.0 });
         }
         bar::next(ui);
