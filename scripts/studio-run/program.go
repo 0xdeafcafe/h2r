@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -133,6 +134,31 @@ func ick(o *Options, dir string) *Program {
 		return cmd, nil
 	}
 	return p
+}
+
+// structure cuts one structure of the disc into the pack in ick's data folder,
+// as a person does with `h2 structures pack`. An ick with no window makes none
+// by itself.
+func (o *Options) structure(key string, limit time.Duration) error {
+	h2 := filepath.Join(filepath.Dir(o.studio), "h2")
+	if !isFile(h2) {
+		h2 = o.game
+	}
+	if h2 == "" {
+		return errors.New("a structure is cut by h2: there is none beside --studio, and no --game")
+	}
+	ctx, end := context.WithTimeout(context.Background(), limit)
+	defer end()
+	cmd := exec.CommandContext(ctx, h2, "structures", "pack", "--only", key, "--data", o.data, "--disc", o.disc)
+	cmd.Env = append(clean(os.Environ()), "H2_DATA="+o.data, "H2_DISC="+o.disc)
+	said, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return fmt.Errorf("h2 structures pack was not done inside its limit (%v)", limit)
+	}
+	if err != nil {
+		return fmt.Errorf("h2 structures pack: %v: %s", err, short(strings.TrimSpace(string(said)), 400))
+	}
+	return nil
 }
 
 // game is one game with no window, drawn on the GPU, for the `g` lines.

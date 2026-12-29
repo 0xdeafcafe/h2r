@@ -73,6 +73,7 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 | `pic NAME like DRAWING` | a picture, and the drawing it goes beside |
 | `see WORDS` | what a person looks for in it, never a pass by itself |
 | `left "WHY"` | a step no program can do |
+| `structure KEY` | cut one structure of the disc into the pack in ick's data folder, by `h2 structures pack --only KEY` (the `h2` beside `--studio`, else `--game`); `limit` stands before it as before a call |
 | `reset`, `reset all` | nothing open and nothing unsaved, and the disc read from again; `all` turns the packages of earlier areas off |
 | `restart` | stop the program and start it with the same data. The lines before the first `feature` are done again but for `map.new`, so what was saved in the level is there |
 

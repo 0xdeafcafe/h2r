@@ -119,8 +119,9 @@ pub struct LevelPicture {
     pools: Option<bsps::Pools>,
     tick: u32,
     /// The collision stage, kept while the level's collision is the same
-    /// (its address and its surface count) so its upload is made once.
-    collision: Option<((usize, usize, Vec<usize>), Shared)>,
+    /// (its address, its surface count and its changes) so its upload is made
+    /// once.
+    collision: Option<((usize, usize, u64, Vec<usize>), Shared)>,
     /// The dressing's stage, whose pipelines outlive a dressing.
     dress: Option<Arc<Mutex<DressStage>>>,
     /// The dressing whose sky the clouds are lit by.
@@ -344,7 +345,7 @@ impl LevelPicture {
         if surfaces == 0 {
             gaps.push(NO_COLLISION_GAP.to_owned());
         }
-        let key = (collision.map_or(0, |c| std::ptr::from_ref(c) as usize), surfaces, subset.to_owned());
+        let key = (collision.map_or(0, |c| std::ptr::from_ref(c) as usize), surfaces, collision.map_or(0, LevelCollision::changes), subset.to_owned());
         if let Some((held, stage)) = &self.collision
             && *held == key
         {

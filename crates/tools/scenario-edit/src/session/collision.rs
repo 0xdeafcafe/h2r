@@ -2,7 +2,7 @@
 //! ([`crate::collision_view`]; docs/apps/studio/editor.md): the
 //! surfaces, a surface pick and a surface selection. Read only: a
 //! collision surface is edited through the barrier edits, which rebuild
-//! the BSP.
+//! the BSP; [`Session::set_added_collision`] shows what they add.
 use super::*;
 use crate::collision_view::{CollisionSurface, LevelCollision, SurfaceClass};
 use crate::object_collision::{ObjectCollisions, PlacedShape};
@@ -24,6 +24,18 @@ impl Session {
     /// The open map's level collision, classified.
     pub fn collision(&self) -> Option<&LevelCollision> {
         self.doc.as_ref()?.collision.as_ref()
+    }
+
+    /// Shows the surfaces the geometry edits add to the file's collision,
+    /// and no others that were added before. Says whether that changed it.
+    pub fn set_added_collision(&mut self, added: Vec<CollisionSurface>) -> bool {
+        let Some(level) = self.doc.as_mut().and_then(|d| d.collision.as_mut()) else { return false };
+        if !level.set_added(added) {
+            return false;
+        }
+        self.surface = self.selected_surface();
+        self.markers_rev += 1;
+        true
     }
 
     /// The selected collision surface's index.

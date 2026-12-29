@@ -53,6 +53,9 @@ pub struct Modeling {
     pub tool: super::mesh_tool::MeshTool,
     /// The map the session is over (`Session::world_rev`).
     pub(super) for_rev: Option<u64>,
+    /// The level, the edits and whether its collision was read, when what
+    /// they add was last shown ([`App::show_added_collision`]).
+    collision_shown: Option<(u64, u64, bool)>,
     /// What is saved of the models made of files ([`own`]).
     own_saved: own::Saved,
 }
@@ -266,6 +269,32 @@ impl App {
         if self.modeling.session.set_collision_boxes(tag, edit) {
             self.modeling.level_collision_rev += 1;
         }
+    }
+
+    /// The solids the edits add to the level's collision, among the surfaces
+    /// the collision view draws and `collision.at` meets. Says whether they
+    /// changed.
+    pub(crate) fn show_added_collision(&mut self) -> bool {
+        let world = self.session.world_rev();
+        let key = (world, self.modeling.session.rev(), self.session.collision().is_some());
+        if self.modeling.collision_shown == Some(key) {
+            return false;
+        }
+        self.modeling.collision_shown = Some(key);
+        let Some(level) = self.session.collision() else { return false };
+        let boxes = self.modeling.session.collision_boxes().iter().filter(|_| self.modeling.for_rev == Some(world));
+        let added = boxes
+            .filter_map(|(tag, edit)| Some((level.bsps.iter().position(|bsp| bsp == tag)?, edit)))
+            .flat_map(|(bsp, edit)| {
+                let file = edit.source.level.bsp.surfaces.len();
+                scenario_edit::collision_view::surfaces_of(bsp, &edit.added.level.bsp).into_iter().filter(move |s| s.surface >= file)
+            })
+            .map(|mut s| {
+                s.class = scenario_edit::collision_view::SurfaceClass::CollisionOnly;
+                s
+            })
+            .collect();
+        self.session.set_added_collision(added)
     }
 
     /// The open map's structure targets, and a render model's sections

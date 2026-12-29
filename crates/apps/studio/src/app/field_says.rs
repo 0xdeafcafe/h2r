@@ -1,15 +1,16 @@
 //! A field and its value as the tag form writes them, from its tag's group
 //! and its path alone: no map has to be open. An angle, which the file has
 //! in radians, is in degrees; a number has its unit after it; a choice, a
-//! flag and a tag have the names their pickers list
+//! flag and a tag have the names their pickers list, and a packed colour is
+//! `#aarrggbb`
 //! (docs/apps/studio/tag-fields.md, "Units, sliders and drags").
 
 use serde_json::Value;
-use tags::registry::{Field, Hint, Kind, Registry};
+use tags::registry::{Field, FieldView, Hint, Kind, Registry};
 
 use super::field_addr::FieldPath;
 use super::{field_units, tag_api};
-use crate::fields::row;
+use crate::fields::{colour, row};
 
 /// What an angle's number is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +57,7 @@ impl Says {
                 let shown = if row::is_angle(&self.field) && angles == Angles::Stored { row::degrees_json(value) } else { value.clone() };
                 self.numbers(&shown, if *hint == Hint::Bounds { " to " } else { ", " })
             }
-            Kind::Int { .. } => self.numbers(value, ", "),
+            Kind::Int { .. } => packed(&self.field, value).unwrap_or_else(|| self.numbers(value, ", ")),
             _ => named(&self.field, value).unwrap_or_else(|| plain(value)),
         }
     }
@@ -82,6 +83,9 @@ impl Says {
 /// `value` of `field` by the names its pickers list: a choice, switches and
 /// a tag. None for a field that has no names.
 pub fn named(field: &Field, value: &Value) -> Option<String> {
+    if let Some(colour) = packed(field, value) {
+        return Some(colour);
+    }
     Some(match &field.kind {
         Kind::Enum { values, .. } => choice(values, value),
         Kind::Flags { .. } => match value.as_array()? {
@@ -91,6 +95,13 @@ pub fn named(field: &Field, value: &Value) -> Option<String> {
         Kind::TagRef { .. } | Kind::Datum { .. } => tag_name(value.as_str()?),
         _ => return None,
     })
+}
+
+/// A colour packed in a whole number as its box writes it, `#aarrggbb`.
+fn packed(field: &Field, value: &Value) -> Option<String> {
+    let form = field.view.filter(|v| matches!(v, FieldView::Rgb8 | FieldView::Argb8 | FieldView::Xrgb8))?;
+    let word = u32::try_from(value.as_u64()?).ok()?;
+    Some(colour::hex(colour::decode(form, &word.to_le_bytes())))
 }
 
 /// A choice by the name its list has, whether it is kept by name or number.
@@ -173,6 +184,18 @@ mod tests {
         let stored = row::radians_json(&json!(45.0));
         assert_eq!(value(&key, &path, &stored, Angles::Stored), "45\u{b0}");
         assert_eq!(value(&key, &path, &json!(45.0), Angles::Shown), "45\u{b0}");
+    }
+
+    /// A material's colour is one whole number in the tag.
+    #[test]
+    fn a_packed_colour_reads_as_its_box_writes_it() {
+        let path = "postprocess[0].colors[0].color";
+        let says = |v| value("shad:a\\b", path, &v, Angles::Stored);
+        assert_eq!(says(json!(0xffff_0000u32)), "#ffff0000");
+        assert_eq!(says(json!(0x00b6_995fu32)), "#00b6995f");
+        let field = Says::of("shad:a\\b", path).unwrap().field;
+        assert_eq!(named(&field, &json!(0xffff_0000u32)).as_deref(), Some("#ffff0000"));
+        assert_eq!(value("shad:a\\b", "postprocess[0].bitmaps[0].image", &json!(4), Angles::Stored), "4");
     }
 
     #[test]

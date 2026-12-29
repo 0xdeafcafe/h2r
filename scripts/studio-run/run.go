@@ -505,6 +505,8 @@ func (r *Run) blank(f *File, ft *Feature, s *Step) *Result {
 		res.Call = s.Method + " " + s.Params
 	case "left":
 		res.State, res.OK, res.Why = "left", false, s.Why
+	case "structure":
+		res.Call = "structure " + s.Method
 	default:
 		res.Call = s.Kind
 	}
@@ -555,6 +557,10 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 				r.keeps = true
 				r.setup(f)
 				r.keeps = false
+			}
+		case "structure":
+			if why := r.o.structure(s.Method, s.Limit); why != nil {
+				res.State, res.OK, res.Why = "failed", false, why.Error()
 			}
 		case "c", "g":
 			good = r.one(res, r.pictured(f, ft, s))
