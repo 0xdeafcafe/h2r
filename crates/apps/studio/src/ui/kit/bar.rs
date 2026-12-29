@@ -475,6 +475,8 @@ pub(crate) fn seat(ui: &Ui, mode: Mode, id: &str, icon: Icon, tip: &Tip<'_>) -> 
     let dl = theme::paint();
     fill(&dl, [x, y], [x + SEAT, y + size::STATUS], mode.face());
     let on = tight(ui, || touch(ui, &label(tip.name, id), [SEAT, size::STATUS], tip));
+    // A picture with no words: the tooltip has them.
+    super::touch::cut_to(tip.name, "");
     fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::OVER_ANY, t::HELD_ANY));
     on.ring(ui, &dl, true);
     icon::on_face(ui, icon, [x + mid(0.0, SEAT, size::ICON), mid(y, size::STATUS, size::ICON)], size::ICON, 1.0, true);

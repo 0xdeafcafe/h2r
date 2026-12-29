@@ -109,7 +109,7 @@ pub(crate) struct Cx<'a, 'g> {
 impl Cx<'_, '_> {
     /// Bring the screen's pane `id` in front, opening it if it is closed.
     pub(crate) fn show_pane(&mut self, id: &'static str) {
-        crate::ui::kit::touch::acted("show_pane");
+        crate::ui::kit::touch::acted_on("show_pane", id);
         self.asked.push(id);
     }
 }

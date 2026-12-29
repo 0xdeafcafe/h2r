@@ -21,10 +21,17 @@ use crate::theme::{self, Paint, motion};
 /// drawn. The shipped program has nothing of it.
 #[inline]
 pub(crate) fn acted(what: &str) {
+    acted_on(what, "");
+}
+
+/// [`acted`], saying which of several it was done to: two panes brought to the
+/// front by one press are not one thing done twice.
+#[inline]
+pub(crate) fn acted_on(what: &str, which: &str) {
     #[cfg(test)]
-    drop(heard::enter(what, String::new));
+    drop(heard::enter(what, || which.to_owned()));
     #[cfg(not(test))]
-    let _ = what;
+    let _ = (what, which);
 }
 
 /// One part's state this frame, and where it lies.

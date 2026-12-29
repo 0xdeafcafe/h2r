@@ -84,6 +84,19 @@ pub(crate) fn editing_input(ui: &Ui, id: &str) -> bool {
     active == ui.get_id(id).raw()
 }
 
+/// The words of the input `id` were changed from outside it. One that is being
+/// typed in keeps its own and would put them back: it reads the new ones.
+pub(crate) fn read_again(ui: &Ui, id: &str) {
+    if !editing_input(ui, id) {
+        return;
+    }
+    // SAFETY: the text state of the active input, on the UI thread's context.
+    unsafe {
+        let state = &raw mut (*dear_imgui_rs::sys::igGetCurrentContext()).InputTextState;
+        dear_imgui_rs::sys::ImGuiInputTextState_ReloadUserBufAndMoveToEnd(state);
+    }
+}
+
 thread_local! {
     /// The box under the input being drawn is the kit's.
     static BOXED: Cell<bool> = const { Cell::new(false) };
