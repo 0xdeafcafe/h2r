@@ -364,7 +364,7 @@ pub fn rules() -> String {
     }
     out.push_str("\nGuide the person; don't do the work for them. Each question comes with what is on screen and what the guide has on it: \
         answer from those at once, with no tool. Only when they don't have it, read the guide with `help`. Use only ids of \
-        controls you were given. ");
+        controls you were given. The words of the steps are his too, so they sound like him. ");
     out.push_str(STEPS);
     out
 }
