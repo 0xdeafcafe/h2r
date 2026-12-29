@@ -120,12 +120,12 @@ impl State {
         }
         let game = self.built.iter().find(|g| g.campaign_id == campaign)?;
         let p = self.progress.get(profile, &game.key)?;
-        let level = p.level(game)?;
+        let (level, same) = p.resumed(game)?;
         Some(SavedRun {
             map: level.map_id,
             level: level.names[0].clone(),
             difficulty: p.difficulty.filter(|&d| d <= 3),
-            checkpoint: p.checkpoint,
+            checkpoint: p.checkpoint && same,
             skulls: p.skulls,
             sandbox: p.sandbox,
         })

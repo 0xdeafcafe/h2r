@@ -1092,3 +1092,46 @@ fn campaign_halo3_discovers_sierra_without_registering_guardian_or_shared_assets
     assert_eq!(request.map, built[0].levels[1].map_id);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Arrival and Epilogue hold a film that does not play. They are listed
+/// first and last, and nothing that moves through the campaign stops in
+/// one: not a new game, the next mission, or Resume.
+#[test]
+fn the_film_levels_of_halo3_do_not_break_the_missions_order() {
+    let built = built(&[cl::HALO3]);
+    let game = &built[0];
+    let ids: Vec<u32> = game.levels.iter().map(|l| l.map_id).collect();
+    let films: Vec<&str> = game.levels.iter().filter(|l| l.film).map(|l| l.map.as_str()).collect();
+    assert_eq!(films, ["005_intro", "130_epilogue"]);
+    assert_eq!((game.levels[0].names[0].as_str(), game.levels[10].names[0].as_str()), ("Arrival", "Epilogue"));
+    assert_eq!(game.missions().len(), 9);
+    assert_eq!(game.missions()[0].map, "010_jungle");
+
+    let state = State {
+        built: built.clone(),
+        selection: Selection::default(),
+        progress: Progress::memory(),
+        cards: Default::default(),
+    };
+    let mut g = globals(4, 3, true);
+    extend(&mut g, &built, &REGION).unwrap();
+    let start = start_list(&g);
+    let next = |map: u32| next_level(&start, game.campaign_id, state.next_from(map).unwrap_or(map));
+    // Arrival goes on to Sierra 117, and Halo ends the campaign.
+    assert_eq!(next(ids[0]), Some(ids[1]));
+    assert_eq!(next(ids[1]), Some(ids[2]));
+    assert_eq!(next(ids[8]), Some(ids[9]));
+    assert_eq!(next(ids[9]), None);
+    assert_eq!(next(ids[10]), None);
+    assert_eq!(state.next_from(0x65), None, "a retail map");
+
+    let last = |map: &str| CampaignProgress {
+        last_map: Some(map.into()),
+        checkpoint: true,
+        ..CampaignProgress::default()
+    };
+    let resumed = |map: &str| last(map).resumed(game).map(|(l, same)| (l.map.clone(), same));
+    assert_eq!(resumed("005_intro"), Some(("010_jungle".into(), false)));
+    assert_eq!(resumed("020_base"), Some(("020_base".into(), true)));
+    assert_eq!(resumed("130_epilogue"), Some(("130_epilogue".into(), true)));
+}

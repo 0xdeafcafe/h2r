@@ -365,3 +365,28 @@ fn a_settings_identity_changes_with_each_setting() {
     let distinct: BTreeSet<&String> = seen.iter().collect();
     assert_eq!(distinct.len(), seen.len(), "{seen:?}");
 }
+
+/// Halo 3's list holds the two film levels in their places, marked, and a
+/// campaign file keeps the mark. No film is asked for as a mission.
+#[test]
+fn films_are_listed_in_place_and_passed_over() {
+    let m = CampaignManifest::builtin("halo3").unwrap();
+    let films: Vec<_> = m.levels.iter().map(|l| l.film).collect();
+    assert_eq!(films.iter().filter(|f| **f).count(), 2);
+    assert!(films[0] && films[10] && films.len() == 11);
+    assert_eq!(CampaignManifest::parse(&m.to_text().unwrap()).unwrap(), m);
+    assert!(!halo1().to_text().unwrap().contains("film"));
+
+    let (c, ids) = retail();
+    let built = build(&[m], &c, &ids).unwrap().remove(0);
+    let id = |i: usize| built.levels[i].map_id;
+    assert_eq!(built.past_films(id(0)), None);
+    assert_eq!(built.past_films(id(9)), Some(id(10)));
+    assert_eq!(built.mission_after(id(0)).unwrap().map, "010_jungle");
+    assert!(built.mission_after(id(9)).is_none());
+    assert_eq!(built.missions().len(), 9);
+    // With only a film installed there is still a level to start.
+    let mut one = built.clone();
+    one.levels.truncate(1);
+    assert_eq!(one.missions()[0].map, "005_intro");
+}

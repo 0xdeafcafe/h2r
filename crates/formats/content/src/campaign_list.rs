@@ -165,6 +165,11 @@ pub struct LevelInfo {
     /// the level's own ending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<String>,
+    /// The level holds only a film, which does not play here: it is listed
+    /// in its place and can be walked, and it has no ending. A new game,
+    /// the next mission and the campaign's progress pass it over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub film: bool,
 }
 
 /// The games a level may be from.
@@ -322,6 +327,7 @@ impl LevelInfo {
             coop: None,
             start: None,
             end: None,
+            film: false,
         }
     }
 
@@ -406,8 +412,8 @@ impl LevelInfo {
     }
 }
 
-/// Halo 3 missions in disc order. The store determines which
-/// entries are playable. An authored campaign.toml takes precedence.
+/// Halo 3's levels in disc order: Arrival, nine missions and Epilogue. The
+/// store determines which entries are playable. An authored campaign.toml takes precedence.
 pub const HALO3: &str = r#"format = 1
 
 [campaign]
@@ -415,6 +421,13 @@ key = "halo3"
 name = "Halo 3"
 description = "Back on Earth, the Chief rejoins the fight."
 order = 30
+
+[[level]]
+map = "005_intro"
+name = "Arrival"
+game = "halo3"
+film = true
+description = "The opening film's place. Walk around it. The film does not play."
 
 [[level]]
 map = "010_jungle"
@@ -469,6 +482,13 @@ map = "120_halo"
 name = "Halo"
 game = "halo3"
 description = "Leave the crash site. Experimental opening."
+
+[[level]]
+map = "130_epilogue"
+name = "Epilogue"
+game = "halo3"
+film = true
+description = "The closing film's place. Walk around it. The film does not play."
 "#;
 
 /// The Halo 1 campaign (`h2 import halo1` writes the levels' maps beside
@@ -589,6 +609,32 @@ pub struct BuiltLevel {
     pub picture: Option<String>,
     /// What the campaign sets for the level.
     pub setup: Setup,
+    /// It holds only a film ([`LevelInfo::film`]).
+    pub film: bool,
+}
+
+impl Built {
+    /// The levels to play through, in order: every one but the films. With
+    /// nothing but films installed, those.
+    pub fn missions(&self) -> Vec<&BuiltLevel> {
+        let played: Vec<_> = self.levels.iter().filter(|l| !l.film).collect();
+        if played.is_empty() {
+            return self.levels.iter().collect();
+        }
+        played
+    }
+
+    /// The mission that follows the level `map_id`.
+    pub fn mission_after(&self, map_id: u32) -> Option<&BuiltLevel> {
+        self.levels.iter().find(|l| l.map_id > map_id && !l.film)
+    }
+
+    /// The last of the films that come straight after `map_id`: the id to
+    /// ask the engine's next level of, so that its answer is a mission.
+    pub fn past_films(&self, map_id: u32) -> Option<u32> {
+        let after = self.levels.iter().filter(|l| l.map_id > map_id);
+        after.take_while(|l| l.film).last().map(|l| l.map_id)
+    }
 }
 
 /// The settings a campaign gives one of its levels ([`LevelInfo`]), as the
@@ -708,6 +754,7 @@ pub fn build(
                 descriptions: all_languages(l.description.as_deref().unwrap_or("")),
                 picture: l.picture.clone(),
                 setup: l.setup(),
+                film: l.film,
             });
         }
         out.push(Built {

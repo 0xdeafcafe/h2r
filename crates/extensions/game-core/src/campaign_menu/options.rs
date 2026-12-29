@@ -55,11 +55,11 @@ struct Resume {
 }
 
 fn resume(game: &Built, progress: &CampaignProgress) -> Option<Resume> {
-    let level = progress.level(game)?;
+    let (level, same) = progress.resumed(game)?;
     Some(Resume {
         map: level.map_id,
         difficulty: progress.difficulty.unwrap_or(1).min(3),
-        checkpoint: progress.checkpoint,
+        checkpoint: progress.checkpoint && same,
     })
 }
 
@@ -231,7 +231,7 @@ fn solo_route(
                 built
                     .iter()
                     .find(|g| g.campaign_id == game)?
-                    .levels
+                    .missions()
                     .first()?
                     .map_id
             };
@@ -502,7 +502,7 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
                 s.built
                     .iter()
                     .find(|b| b.campaign_id == game)?
-                    .levels
+                    .missions()
                     .first()
                     .map(|l| l.map_id)
             });

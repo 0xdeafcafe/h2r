@@ -1596,6 +1596,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 descriptions: names(""),
                 picture: None,
                 setup: Default::default(),
+                film: false,
             },
             content::campaign_list::BuiltLevel {
                 map: "a30".into(),
@@ -1605,6 +1606,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 descriptions: names(""),
                 picture: None,
                 setup: Default::default(),
+                film: false,
             },
         ],
     }]
