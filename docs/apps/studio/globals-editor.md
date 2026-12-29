@@ -28,8 +28,8 @@ its heading says so, and an edit is of that tag.
 |---|---|---|
 | `Globals` | `matg` | running, crouching, falling, difficulty, materials |
 | `Multiplayer` | the `mulg` the globals name | what a multiplayer game adds |
-| `Biped` | the body a player spawns as | the jump |
-| `Model` | that body's model | shield and health |
+| `Biped` | the body a player spawns as: the campaign's Chief or Arbiter, or on a multiplayer level its Chief and its Elite. The first is shown and a change goes into each | the jump |
+| `Model` | that body's model, each one's on a multiplayer level | shield and health |
 | `Fall` | the damage the globals name for a fall | how much a fall does |
 
 ## The page

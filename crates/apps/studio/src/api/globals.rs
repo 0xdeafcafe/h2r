@@ -29,7 +29,7 @@ const AREAS: MethodDef = def(
 
 const READ: MethodDef = def(
     m::GLOBALS_READ,
-    "The values of one area in the page's words. `home` is the tag that holds a value: globals, multiplayer, biped (the jump), model (the shield) or fall. `was` is what a changed value was, with `level` when it is this level's own and `disc` when `was` is the disc's; null for one that is not changed. `element` is which of each list's elements to read, the first by default. `why` says what is not in this level's file. `show` turns the open Globals page to the area",
+    "The values of one area in the page's words. `home` is the tag that holds a value: globals, multiplayer, biped (the jump), model (the shield) or fall. A multiplayer level has two bodies, the Chief's and the Elite's: the first is read and globals.set writes both. `was` is what a changed value was, with `level` when it is this level's own and `disc` when `was` is the disc's; null for one that is not changed. `element` is which of each list's elements to read, the first by default. `why` says what is not in this level's file. `show` turns the open Globals page to the area",
     r#"{"area":"string (a globals.areas id)","element?":"integer","show?":"boolean (false)"}"#,
     r#"{"area":"string","name":"string","rows":"[{group,name,does,home,path,part,unit,value,why,was}]"}"#,
     r#"{"area":"movement"}"#,

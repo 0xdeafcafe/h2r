@@ -106,21 +106,50 @@ impl App {
         doc.tag(id).map(|t| t.id)
     }
 
-    /// The tag `home` is, or why it is not here.
-    pub fn globals_home(&self, home: Home) -> Result<TagId, String> {
-        let globals = self.globals_tag()?;
-        let biped = || {
-            self.globals_named(globals, "player_representations[0].unit")
-                .or_else(|| self.globals_named(globals, "player_information[0].player_biped"))
-        };
-        match home {
-            Home::Globals => Some(globals),
-            Home::Multiplayer => self.globals_named(globals, "multiplayer_globals"),
-            Home::Biped => biped(),
-            Home::Model => biped().and_then(|b| self.globals_named(b, "model")),
-            Home::Fall => self.globals_named(globals, "falling_damage[0].falling_damage"),
+    /// The bodies players have on this level. The globals list one for each
+    /// kind of player and name only those of the level: the campaign's Chief
+    /// or Arbiter, or multiplayer's Chief and Elite.
+    fn globals_bodies(&self, globals: TagId) -> Vec<TagId> {
+        const LIST: &str = "player_representations";
+        let kinds = tag_structure::list(self.shown_tags(), globals, LIST).map_or(0, |l| l.count);
+        let mut bodies: Vec<TagId> = Vec::new();
+        for body in (0..kinds).filter_map(|n| self.globals_named(globals, &format!("{LIST}[{n}].unit"))) {
+            if !bodies.contains(&body) {
+                bodies.push(body);
+            }
         }
-        .ok_or_else(|| {
+        if bodies.is_empty() {
+            bodies.extend(self.globals_named(globals, "player_information[0].player_biped"));
+        }
+        bodies
+    }
+
+    /// The tag `home` is, or why it is not here. Of several it is the one
+    /// whose values are shown.
+    pub fn globals_home(&self, home: Home) -> Result<TagId, String> {
+        Ok(self.globals_homes(home)?[0])
+    }
+
+    /// Every tag `home` is, at least one: a value of the players' body is
+    /// written into each body they may have.
+    pub fn globals_homes(&self, home: Home) -> Result<Vec<TagId>, String> {
+        let globals = self.globals_tag()?;
+        let tags: Vec<TagId> = match home {
+            Home::Globals => vec![globals],
+            Home::Multiplayer => self.globals_named(globals, "multiplayer_globals").into_iter().collect(),
+            Home::Biped => self.globals_bodies(globals),
+            Home::Model => {
+                let mut models: Vec<TagId> = Vec::new();
+                for model in self.globals_bodies(globals).into_iter().filter_map(|b| self.globals_named(b, "model")) {
+                    if !models.contains(&model) {
+                        models.push(model);
+                    }
+                }
+                models
+            }
+            Home::Fall => self.globals_named(globals, "falling_damage[0].falling_damage").into_iter().collect(),
+        };
+        (!tags.is_empty()).then_some(tags).ok_or_else(|| {
             match home {
                 Home::Globals => "This level has no globals",
                 Home::Multiplayer => "This level has no multiplayer globals",
@@ -178,23 +207,32 @@ impl App {
         if home == Home::Globals
             && let Some(which) = landing(path, part)
         {
-            return fall_edit(which, value).iter().map(|w| self.globals_write(home, w.path, w.part.map(|p| p as u8), &json!(w.value))).collect();
+            let mut writes = Vec::new();
+            for w in fall_edit(which, value).iter() {
+                writes.extend(self.globals_write(home, w.path, w.part.map(|p| p as u8), &json!(w.value))?);
+            }
+            return Ok(writes);
         }
         let whole = matches!(self.globals_field(home, path)?.2.kind, Kind::Int { .. });
         let value = if whole { json!(value.round() as i64) } else { json!(value) };
-        Ok(vec![self.globals_write(home, path, part, &value)?])
+        self.globals_write(home, path, part, &value)
     }
 
-    /// The bytes of `value` at `path`, part `part` of it.
-    pub fn globals_write(&self, home: Home, path: &str, part: Option<u8>, value: &Value) -> Result<TagWrite, String> {
-        let tag = self.globals_home(home)?;
+    /// The bytes of `value` at `path`, part `part` of it, for each tag
+    /// `home` is.
+    fn globals_write(&self, home: Home, path: &str, part: Option<u8>, value: &Value) -> Result<Vec<TagWrite>, String> {
+        self.globals_homes(home)?.into_iter().map(|tag| self.globals_write_in(tag, path, part, value)).collect()
+    }
+
+    fn globals_write_in(&self, tag: TagId, path: &str, part: Option<u8>, value: &Value) -> Result<TagWrite, String> {
         let doc = self.shown_tags();
         if let Some(why) = doc.refusal(tag) {
             return Err(why.to_owned());
         }
         let mut whole = value.clone();
         if let Some(part) = part {
-            whole = self.globals_value(home, path, None)?;
+            let (at, _, field) = tag_api::resolve(doc, tag, path)?;
+            whole = tag_api::value(doc, tag, at, &field);
             let at = whole.get_mut(usize::from(part)).ok_or_else(|| format!("{path} has no part {part}"))?;
             *at = value.clone();
         }
@@ -208,7 +246,7 @@ impl App {
     pub fn globals_set(&mut self, home: Home, path: &str, part: Option<u8>, value: &Value) -> Result<(), String> {
         let writes = match value.as_f64() {
             Some(v) => self.globals_writes(home, path, part, v as f32)?,
-            None => vec![self.globals_write(home, path, part, value)?],
+            None => self.globals_write(home, path, part, value)?,
         };
         let label = writes.first().map(|w| w.label.clone()).unwrap_or_default();
         self.tag_step(label, |app| writes.into_iter().try_for_each(|w| app.tag_edit(TagAction::Write(w))))
@@ -217,7 +255,7 @@ impl App {
     /// Put the value there back: as it is everywhere when it is the level's
     /// own, else as the disc has it. One undo step.
     pub fn globals_back(&mut self, home: Home, path: &str, part: Option<u8>) -> Result<(), String> {
-        let tag = self.globals_home(home)?;
+        let tags = self.globals_homes(home)?;
         let mark = self.shown_tags().undo_len();
         let mut paths = vec![path.to_owned()];
         if home == Home::Globals
@@ -225,11 +263,13 @@ impl App {
         {
             paths = fall_edit(which, 0.0).iter().map(|w| w.path.to_owned()).collect();
         }
-        for path in &paths {
-            if self.globals_own(tag, path).is_some() {
-                self.level_clear(tag, path)?;
-            } else if let Some(action) = tag_api::reset_to(self.shown_tags(), tag, path, true)? {
-                self.tag_step(format!("{path} as the disc has it"), |app| app.tag_edit(action))?;
+        for tag in tags {
+            for path in &paths {
+                if self.globals_own(tag, path).is_some() {
+                    self.level_clear(tag, path)?;
+                } else if let Some(action) = tag_api::reset_to(self.shown_tags(), tag, path, true)? {
+                    self.tag_step(format!("{path} as the disc has it"), |app| app.tag_edit(action))?;
+                }
             }
         }
         if self.shown_tags().undo_len() > mark + 1 {

@@ -167,12 +167,20 @@ impl Values {
         let mut open = before;
         let note = if folded { count.to_string() } else { String::new() };
         let key = format!("globals-band-{id}");
-        let kept = (home != Home::Globals).then(|| cx.app.globals_home(home).ok()).flatten();
-        let kept = kept.and_then(|tag| cx.app.shown_tags().tag(tag)).map(|t| (t.group, t.name.clone()));
-        if let Some((group, path)) = kept {
-            let words = format!("{}.{}", path.rsplit('\\').next().unwrap_or(&path), class_word(group));
+        let homes = (home != Home::Globals).then(|| cx.app.globals_homes(home).ok()).flatten().unwrap_or_default();
+        let mut kept = homes.into_iter().filter_map(|tag| cx.app.shown_tags().tag(tag)).map(|t| (t.group, t.name.clone()));
+        let first = kept.next();
+        let called = |group, path: &str| format!("{}.{}", path.rsplit('\\').next().unwrap_or(path), class_word(group));
+        // Multiplayer has a Chief and an Elite, and a value here is both's.
+        let others: Vec<String> = kept.map(|(group, path)| called(group, &path)).collect();
+        if let Some((group, path)) = first {
+            let words = called(group, &path);
             let link = format!("{key}-home");
-            let link = Button::new(&link, &words, "Opens the tag these values are kept in").icon(class::icon(group)).tone(Tone::Link).beside_field();
+            let does = match others.is_empty() {
+                true => "Opens the tag these values are kept in".to_owned(),
+                false => format!("Opens the tag these values are kept in. A change goes into {} too", others.join(" and ")),
+            };
+            let link = Button::new(&link, &words, &does).icon(class::icon(group)).tone(Tone::Link).beside_field();
             let room = ui.calc_text_size("Kept in")[0].ceil() + space::WORD + link.natural(ui);
             let mut hit = false;
             form::band_with(ui, &key, name, &note, &mut open, room, || {
@@ -563,9 +571,8 @@ fn four_head(ui: &Ui, head: Area) {
 }
 
 fn write_value(cx: &mut Cx<'_, '_>, line: &Line<'_>, value: &Value) {
-    match cx.app.globals_write(line.home, &line.path, line.part, value) {
-        Ok(w) => cx.actions.push(write_action(w.tag, w.address, w.bytes, line.name)),
-        Err(why) => cx.app.error(why),
+    if let Err(why) = cx.app.globals_set(line.home, &line.path, line.part, value) {
+        cx.app.error(why);
     }
 }
 

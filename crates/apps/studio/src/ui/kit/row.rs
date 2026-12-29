@@ -572,8 +572,12 @@ impl<'a> Row<'a> {
             let line = self.words.lines().next().unwrap_or_default();
             let shown = if self.changed { format!("{line} *") } else { line.to_owned() };
             if !natural {
-                super::audit::row(ui, self.id, grid, y, height);
-                super::audit::list_row(self.words, [x, y, b[0], b[1]], grid, self.open.is_some(),
+                // A weapon's picture is wider than an icon, so its name starts
+                // that much later than the names beside it.
+                let wider = self.mark.map_or(0.0, |(_, slot)| slot[0] - size::ICON);
+                let shared = RowGrid { name: grid.name - wider, ..grid };
+                super::audit::row(ui, self.id, shared, y, height);
+                super::audit::list_row(self.words, [x, y, b[0], b[1]], shared, self.open.is_some(),
                     self.icon.is_some() || self.picture_slot || self.swatch.is_some() || self.tick.is_some());
             }
             // Tree notes share one right edge. Tools take that slot while visible.
