@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use import_check::Report;
 
-use crate::{git, load_workspace, proc};
+use crate::{git, proc};
 
 const USAGE: &str = "\
 cargo xtask import-check [--game halo1|halo3] [--map NAME] [--part NAME]
@@ -38,7 +38,7 @@ const JOBS: usize = 6;
 const TEMP_PREFIX: &str = "h2-import-check-";
 /// Packages no importer may pull in: this command is there so that nobody
 /// builds them to test an import.
-const NOT_BUILT: [&str; 3] = ["cli", "studio", "boot"];
+const NOT_BUILT: [&str; 6] = ["cli", "studio", "boot", "game-core", "live-hle", "live-proto"];
 
 /// A file or folder of `disc/`, and the variable that names it to a test.
 struct Disc {
@@ -176,7 +176,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
                 continue;
             }
         };
-        closed(game)?;
+        closed(root, game)?;
         let layers: Vec<Layer> = game.layers.iter().copied().filter(|l| o.layers.contains(l)).collect();
         let built = Instant::now();
         let exes = build(root, game, &layers)?;
@@ -229,15 +229,28 @@ fn sources(root: &Path, game: &Game) -> std::result::Result<Vec<(&'static str, O
     if missing.is_empty() { Ok(vars) } else { Err(missing) }
 }
 
-/// Refuses a game whose importer has come to build the game or ick.
-fn closed(game: &Game) -> Result<()> {
-    let built = load_workspace()?.closure(game.package);
-    let heavy: Vec<&str> = built.iter().map(String::as_str).filter(|p| NOT_BUILT.contains(p) || p.starts_with("studio-")).collect();
+/// Refuses a game whose importer has come to build the game, Live or ick.
+/// Cargo answers, with the features the tests are built with: a crate can
+/// name another it takes only under a feature.
+fn closed(root: &Path, game: &Game) -> Result<()> {
+    let mut c = proc::cargo(root);
+    c.args(["tree", "--offline", "--locked", "-p", game.package, "-e", "normal,build,dev", "--prefix", "none", "--format", "{p}"]);
+    let (ok, out) = proc::output(&mut c)?;
+    if !ok {
+        bail!("cargo tree of {} failed", game.package);
+    }
+    let built = crates_of(&out);
+    let heavy: Vec<&str> = built.iter().copied().filter(|p| NOT_BUILT.contains(p) || p.starts_with("studio-")).collect();
     if heavy.is_empty() {
-        println!("{}: {} of the workspace's crates, neither ick nor h2 among them", game.key, built.len());
+        println!("{}: {} crates, neither ick nor the game nor Live among them", game.key, built.len());
         return Ok(());
     }
     bail!("{} builds {}: an importer must not", game.package, heavy.join(", "))
+}
+
+/// The crates `cargo tree` lists as `name version`, one to a line, each once.
+fn crates_of(tree: &str) -> BTreeSet<&str> {
+    tree.lines().filter_map(|l| l.split_whitespace().next()).collect()
 }
 
 /// Builds the test executables of `layers`, optimised: a conversion at
@@ -515,6 +528,12 @@ mod tests {
         for wrong in ["--game halo9", "--jobs 0", "--map", "--fast"] {
             assert!(parse(&args(wrong)).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_crate_of_the_tree_counts_once() {
+        let tree = "h3-import v0.1.0 (/r/crates/games/h3-import)\nserde v1.0.1\nserde v1.0.1 (*)\n\nserde_derive v1.0.1 (proc-macro)\n";
+        assert_eq!(crates_of(tree).into_iter().collect::<Vec<_>>(), ["h3-import", "serde", "serde_derive"]);
     }
 
     #[test]

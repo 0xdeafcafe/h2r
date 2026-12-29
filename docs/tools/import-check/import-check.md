@@ -8,6 +8,14 @@ A change to an importer, or to a converter it uses, is checked with `cargo
 xtask import-check` before any ick build. It builds only the importer
 crates' tests and runs them over every map of the discs in `disc/`.
 
+The tests hold the converters, the tag store and the build of a level under a
+sandbox. The game, Halo 2 Live, the network and the GPU are not in them: the
+importers take the crate `workspace` without its feature `game`, which every
+other program has. A package item that only the game's code can build (a
+screen, a skin, a settings page, a menu link, a hopper image) is refused by
+name there, and the level's build stops. The command asks `cargo tree` before
+it builds, and stops if ick, `h2`, `game-core` or a Live crate is back.
+
 ```bash
 cargo xtask import-check                                  # everything
 cargo xtask import-check --game halo3 --parts             # the converters, nothing written
