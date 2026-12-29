@@ -198,20 +198,39 @@ fn the_checks_find_the_stray_and_a_spilling_number() {
         .filter(|f| f.severity == Severity::Warning)
         .collect();
     assert_eq!(warnings.len(), 1, "{found:#?}");
-    assert!(warnings[0].text.starts_with("panel and stray overlap (192 opaque"), "{}", warnings[0].text);
+    assert!(warnings[0].text.starts_with("Panel and Stray overlap (192 pixels"), "{}", warnings[0].text);
     // The number moved onto the panel's right edge spills out of it.
     s.set(TEXT0, "anchor", Value::Int(2), false).unwrap();
     s.set(TEXT0, "justify", Value::Int(0), false).unwrap();
     s.move_to(TEXT0, Mode::Full, (60, -38), false).unwrap();
     let found = checks::check(&s.draw(&st).unwrap());
     assert!(
-        found.iter().any(|f| f.text.starts_with("count") && f.text.contains("spills out of panel")),
+        found.iter().any(|f| f.text.starts_with("Count") && f.text.contains("spills out of Panel")),
         "{found:#?}"
     );
     // Off the screen.
     s.move_to(bitmap(2), Mode::Full, (560, -48), false).unwrap();
     let found = checks::check(&s.draw(&st).unwrap());
-    assert!(found.iter().any(|f| f.text.starts_with("stray runs off the screen")));
+    assert!(found.iter().any(|f| f.text.starts_with("Stray runs off the screen")));
+}
+
+#[test]
+fn a_piece_is_called_in_words() {
+    use crate::render::called;
+    assert_eq!(called("motion_tracker_background"), "Motion tracker");
+    assert_eq!(called("ammo_total-left.0"), "Ammo total left 0");
+    let (_t, _, mut s, player, _) = open();
+    s.select(player).unwrap();
+    let mut p = s.draw(&HudState::default()).unwrap();
+    for w in &mut p.placed {
+        w.name = match w.name.as_str() {
+            "panel" => "frag_grenade_default".into(),
+            "stray" => String::new(),
+            other => other.into(),
+        };
+    }
+    let found = checks::check(&p);
+    assert!(found.iter().any(|f| f.text.starts_with("Frag grenade and Picture 3 overlap")), "{found:#?}");
 }
 
 #[test]

@@ -157,7 +157,7 @@ pub fn check(p: &Picture) -> Vec<Finding> {
             out.push(Finding {
                 severity: Severity::Warning,
                 code: "off_screen",
-                text: format!("{} runs off the screen ({})", w.name, show(&r)),
+                text: format!("{} runs off the screen ({})", w.called(), show(&r)),
                 widgets: id,
                 at: Some(r),
                 past: past(&r, &screen),
@@ -174,7 +174,7 @@ pub fn check(p: &Picture) -> Vec<Finding> {
             out.push(Finding {
                 severity: Severity::Note,
                 code: "outside_frame",
-                text: format!("{} leaves the HUD frame ({})", w.name, show(&r)),
+                text: format!("{} leaves the HUD frame ({})", w.called(), show(&r)),
                 widgets: id,
                 at: Some(r),
                 past: past(&r, &frame),
@@ -200,7 +200,7 @@ pub fn check(p: &Picture) -> Vec<Finding> {
                         out.push(Finding {
                             severity: Severity::Warning,
                             code: "art_overlap",
-                            text: format!("{} and {} overlap ({n} opaque pixels)", a.name, b.name),
+                            text: format!("{} and {} overlap ({n} pixels)", a.called(), b.called()),
                             widgets: ids,
                             at: Some(both),
                             past: into(&ra, &rb),
@@ -217,7 +217,7 @@ pub fn check(p: &Picture) -> Vec<Finding> {
                         out.push(Finding {
                             severity: Severity::Warning,
                             code: "text_overlap",
-                            text: format!("texts {} and {} overlap", a.name, b.name),
+                            text: format!("The texts {} and {} overlap", a.called(), b.called()),
                             widgets: ids,
                             at: Some(both),
                             past: into(&ra, &rb),
@@ -256,13 +256,13 @@ pub fn check(p: &Picture) -> Vec<Finding> {
         let mut ids = vec![(t.hud, t.key)];
         ids.extend(crossed.iter().map(|b| (b.hud, b.key)));
         let (first, on) = (crossed[0], crossed[0].rect.unwrap());
-        let names: Vec<_> = crossed.iter().map(|b| b.name.as_str()).collect();
+        let names: Vec<_> = crossed.iter().map(|b| b.called()).collect();
         out.push(Finding {
             severity: Severity::Warning,
             code: "text_spills",
             text: format!(
                 "{} ({}) spills out of {} ({})",
-                t.name,
+                t.called(),
                 show(&rt),
                 names.join(", "),
                 crossed.iter().map(|b| show(&b.rect.unwrap())).collect::<Vec<_>>().join(", ")
@@ -304,7 +304,7 @@ pub fn meets(p: &Picture, by: &dyn Fn(&Placed) -> [i32; 2]) -> Vec<Finding> {
                 out.push(Finding {
                     severity: Severity::Warning,
                     code: "wide_overlap",
-                    text: format!("{} and {} meet on this window ({n} opaque pixels)", a.name, b.name),
+                    text: format!("{} and {} meet on this window ({n} pixels)", a.called(), b.called()),
                     widgets: vec![(a.hud, a.key), (b.hud, b.key)],
                     at: both,
                     past: into(&ra, &rb),
