@@ -170,6 +170,7 @@ const CALLS: &[Call] = &[
     (46, "object_create", VOID, Some(&[names::OBJECT_NAME])),
     (48, "object_create_anew", VOID, Some(&[names::OBJECT_NAME])),
     (52, "object_destroy", VOID, Some(&[OBJECT])),
+    (57, "object_hide", VOID, Some(&[OBJECT, BOOL])),
     (
         74,
         "objects_attach",

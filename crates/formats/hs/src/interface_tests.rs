@@ -32,6 +32,9 @@ fn a_map_with_no_scripts_takes_a_cutscene() {
     let source = "(script static void scene
         (cinematic_start)
         (camera_control true)
+        (cinematic_show_letterbox true)
+        (player_enable_input false)
+        (object_hide (list_get (players) 0) true)
         (fade_in 0 0 0 30)
         (camera_set_field_of_view 40.5 15)
         (sleep 30)
