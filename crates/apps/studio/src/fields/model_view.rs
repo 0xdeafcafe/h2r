@@ -159,7 +159,7 @@ impl Texture {
     fn forget(self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, name: &str) {
         match self {
             Texture::Gpu { id, .. } => {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             Texture::Cpu(_) => pictures.forget(gpu, name),
         }

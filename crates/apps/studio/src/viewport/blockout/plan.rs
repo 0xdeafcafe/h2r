@@ -150,13 +150,13 @@ impl UnderlayTexture {
             .and_then(|d| d.underlay.as_ref());
         let Some(u) = want else {
             if let Some((_, _, id)) = self.shown.take() {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             return None;
         };
         if self.shown.as_ref().is_none_or(|(digest, _, _)| *digest != u.digest) {
             if let Some((_, _, id)) = self.shown.take() {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             let [w, h] = u.transform.size;
             let extent = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };

@@ -118,7 +118,7 @@ pub(super) fn game_picture(
     let size = drawn.size;
     if st.game_target.as_ref().is_none_or(|t| t.size != size) {
         if let Some(old) = st.game_target.take() {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
+            gpu.retire(old.id);
         }
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("pose stage (game)"),

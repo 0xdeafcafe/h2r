@@ -277,7 +277,7 @@ impl Gun {
             let texture = preview::render_posed(cx.gpu.device, cx.gpu.queue, &posed, camera, texels, model_view::BACKGROUND, lit);
             let id = cx.gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
             if let Some(old) = self.drawn[n].replace(Drawn { of, id, _texture: texture }) {
-                let _ = cx.gpu.renderer.unregister_external_texture(old.id);
+                cx.gpu.retire(old.id);
             }
         }
         self.drawn[n].as_ref().map(|d| d.id.texture_id())

@@ -72,7 +72,7 @@ impl Looks {
     pub(super) fn forget(&mut self, gpu: &mut Gpu<'_>) {
         for (_, ball) in self.all.drain() {
             if let Some(ball) = ball {
-                let _ = gpu.renderer.unregister_external_texture(ball.id);
+                gpu.retire(ball.id);
             }
         }
         self.of = None;

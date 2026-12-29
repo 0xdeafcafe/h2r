@@ -101,7 +101,7 @@ impl FxUi {
         let size = picture_size(area.size());
         if self.rendered.as_ref().is_none_or(|r| r.stage.size() != size) {
             if let Some(old) = self.rendered.take() {
-                let _ = gpu.renderer.unregister_external_texture(old.id);
+                gpu.retire(old.id);
             }
             let stage = render::Stage::new(gpu.device, size);
             match gpu.renderer.register_external_texture(stage.colour_view()) {

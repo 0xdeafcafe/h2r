@@ -115,7 +115,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
-use dear_imgui_wgpu::WgpuRenderer;
+use dear_imgui_wgpu::{ExternalTextureId, WgpuRenderer};
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
 use move_teach::Footing;
 use scenario_edit::gameplay_view::Projected;
@@ -430,6 +430,27 @@ pub struct Gpu<'a> {
     /// (the World viewport's [`level::LevelView`]), the main window's in
     /// the popped-out Game window too. `None` draws no level.
     pub ctx: Option<&'a gfx::GfxContext>,
+}
+
+thread_local! {
+    /// The pictures let go of since the last frame began ([`Gpu::retire`]).
+    static RETIRED: std::cell::RefCell<Vec<ExternalTextureId>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl Gpu<'_> {
+    /// Lets go of a picture. What was drawn before in this frame may show it
+    /// still, and a frame that shows a picture that is gone is not drawn at
+    /// all: it goes when the next one begins.
+    pub fn retire(&mut self, id: ExternalTextureId) {
+        RETIRED.with_borrow_mut(|gone| gone.push(id));
+    }
+
+    /// Once as a frame begins: the frame before is on its way.
+    pub(crate) fn free_retired(&mut self) {
+        for id in RETIRED.take() {
+            let _ = self.renderer.unregister_external_texture(id);
+        }
+    }
 }
 
 /// The World's picture this frame, for [`ViewportView::draw`]: where the

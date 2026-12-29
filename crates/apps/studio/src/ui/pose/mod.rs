@@ -169,11 +169,11 @@ pub(super) enum Who {
 impl PoseUi {
     fn clear(&mut self, gpu: &mut Gpu<'_>) {
         if let Some(stage) = self.stage.take() {
-            let _ = gpu.renderer.unregister_external_texture(stage.id);
+            gpu.retire(stage.id);
         }
         #[cfg(feature = "native")]
         if let Some(target) = self.game_target.take() {
-            let _ = gpu.renderer.unregister_external_texture(target.id);
+            gpu.retire(target.id);
         }
         #[cfg(not(feature = "native"))]
         std::mem::take(&mut self.whole).free(gpu);

@@ -130,7 +130,7 @@ impl Lists {
         let gone: Vec<u32> = self.small.iter().filter(|(id, s)| !takes.iter().any(|t| t.id == **id && s.of == (bench.name.clone(), !t.pictures.is_empty()))).map(|(id, _)| *id).collect();
         for id in gone {
             if let Some(was) = self.small.remove(&id) {
-                let _ = cx.gpu.renderer.unregister_external_texture(was.id);
+                cx.gpu.retire(was.id);
             }
         }
         for taken in &takes {

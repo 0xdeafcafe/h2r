@@ -425,7 +425,7 @@ impl Film {
         if self.flat.as_ref().is_none_or(|f| f.path != path) {
             let got = if mark { app.art_mark(&path)? } else { app.art_image(&path)? };
             if let Some(id) = self.flat.take().and_then(|f| f.id) {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             let view = got.ok().map(|image| native_render::gpu::texture(gpu.device, gpu.queue, &image, "studio effect bitmap"));
             let id = view.as_ref().and_then(|v| gpu.renderer.register_external_texture(v).ok());

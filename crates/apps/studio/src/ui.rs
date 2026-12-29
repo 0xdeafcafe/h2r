@@ -597,6 +597,7 @@ impl Studio {
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
         self.log_imgui_errors(app);
+        gpu.free_retired();
         states::begin(self.fonts);
         // The system's Reduce Motion snaps every transition (theme::motion).
         theme::motion::set_reduced(host_shell::look().reduced_motion);

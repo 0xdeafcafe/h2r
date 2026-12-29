@@ -109,7 +109,7 @@ impl Texture {
     pub(in crate::ui::screens) fn free(self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, key: &str) {
         match self {
             Self::Gpu { id, .. } => {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             Self::Cpu(_) => pictures.forget(gpu, key),
         }

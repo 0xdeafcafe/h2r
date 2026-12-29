@@ -110,20 +110,20 @@ impl GameViewUi {
             && let Some(old) = self.surface.take()
         {
             for id in old.ids {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             self.uploaded = None;
         }
         if self.texture.as_ref().is_some_and(|t| Some(t.serial) != serial || surface_frame == Some(true))
             && let Some(old) = self.texture.take()
         {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
+            gpu.retire(old.id);
             self.uploaded = None;
         }
         if self.own.as_ref().is_some_and(|t| Some(t.serial) != serial)
             && let Some(old) = self.own.take()
         {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
+            gpu.retire(old.id);
             self.uploaded = None;
         }
     }
@@ -515,7 +515,7 @@ impl GameViewUi {
                         // A partially updated set must leave no IDs behind.
                         let registered = old.as_ref().map_or(ids.as_slice(), |a| a.as_slice());
                         for &registered_id in registered {
-                            let _ = gpu.renderer.unregister_external_texture(registered_id);
+                            gpu.retire(registered_id);
                         }
                         picture.import_failed(format!("registering the game's surface: {e}"));
                         return None;

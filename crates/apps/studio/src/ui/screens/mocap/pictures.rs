@@ -179,7 +179,7 @@ impl Pictures {
         };
         let Some(shot) = shot else {
             if let Some(held) = self.person.take() {
-                let _ = gpu.renderer.unregister_external_texture(held.id);
+                gpu.retire(held.id);
             }
             return None;
         };
@@ -204,7 +204,7 @@ impl Pictures {
         if self.person.as_ref().is_none_or(|p| [p.texture.width(), p.texture.height()] != [w, h]) {
             let (texture, id) = texture(gpu, [w, h], rgba)?;
             if let Some(was) = self.person.replace(Held { shot, texture, id }) {
-                let _ = gpu.renderer.unregister_external_texture(was.id);
+                gpu.retire(was.id);
             }
             return Some(());
         }
@@ -222,7 +222,7 @@ impl Pictures {
         let held = gun.map(|g| &g.piece);
         if self.over.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece) || s.size != size || !same(s.gun.as_ref(), held)) {
             if let Some(was) = self.over.take() {
-                let _ = gpu.renderer.unregister_external_texture(was.id);
+                gpu.retire(was.id);
             }
             let pieces: Vec<&Piece> = std::iter::once(&*model.piece).chain(held.map(|p| &**p)).collect();
             let ghost = Ghost::new(gpu.device, gpu.queue, &pieces, size);

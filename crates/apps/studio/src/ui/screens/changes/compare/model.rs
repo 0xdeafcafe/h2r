@@ -64,7 +64,7 @@ impl Model {
     fn free(&mut self, gpu: &mut Gpu<'_>) {
         if let Some(pictures) = self.pictures.take() {
             for id in pictures.ids {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
         }
     }
@@ -89,7 +89,7 @@ impl Model {
             let after = match up(&right) {
                 Ok(after) => after,
                 Err(_) => {
-                    let _ = gpu.renderer.unregister_external_texture(before);
+                    gpu.retire(before);
                     return Err(FAILED);
                 }
             };

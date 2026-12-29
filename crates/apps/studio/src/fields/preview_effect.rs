@@ -78,13 +78,13 @@ impl EffectUi {
 
     fn free_bitmap(&mut self, gpu: &mut Gpu<'_>) {
         if let Some(Bitmap { image: Ok((id, _)), .. }) = self.bitmap.take() {
-            let _ = gpu.renderer.unregister_external_texture(id);
+            gpu.retire(id);
         }
     }
 
     fn free_stage(&mut self, gpu: &mut Gpu<'_>) {
         if let Some((_, id)) = self.frame.take() {
-            let _ = gpu.renderer.unregister_external_texture(id);
+            gpu.retire(id);
         }
     }
 

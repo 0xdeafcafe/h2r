@@ -34,7 +34,7 @@ impl<K: PartialEq> LivePicture<K> {
 
     pub(super) fn clear(&mut self, gpu: &mut Gpu<'_>) {
         if let Some(held) = self.0.take() {
-            let _ = gpu.renderer.unregister_external_texture(held.id);
+            gpu.retire(held.id);
         }
     }
 
@@ -99,7 +99,7 @@ impl Alone {
     pub(super) fn draw(&mut self, gpu: &mut Gpu<'_>, model: &PoseModel, mark: u64, camera: &Camera) -> Option<TextureId> {
         if self.0.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece)) {
             if let Some(was) = self.0.take() {
-                let _ = gpu.renderer.unregister_external_texture(was.id);
+                gpu.retire(was.id);
             }
             let ghost = Ghost::new(gpu.device, gpu.queue, &[&*model.piece], [Self::SIDE; 2]);
             let id = gpu.renderer.register_external_texture(&ghost.texture().create_view(&Default::default())).ok()?;

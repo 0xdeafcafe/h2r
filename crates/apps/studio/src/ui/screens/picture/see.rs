@@ -223,7 +223,7 @@ impl Shown {
     /// Takes it off the GPU.
     pub(super) fn forget(&mut self, gpu: &mut Gpu<'_>) {
         if let Some(old) = self.up.take() {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
+            gpu.retire(old.id);
         }
     }
 }

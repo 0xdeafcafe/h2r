@@ -79,14 +79,14 @@ impl Pictures {
         let source = app.film_source();
         if source != self.source {
             for (_, slot) in std::mem::take(&mut self.slots) {
-                let _ = gpu.renderer.unregister_external_texture(slot.id);
+                gpu.retire(slot.id);
             }
             (self.view, self.kept, self.source, self.why) = (None, None, source, None);
         }
         let now = self.frame;
         let gone: Vec<String> = self.slots.iter().filter(|(_, s)| now.saturating_sub(s.seen) > KEPT).map(|(key, _)| key.clone()).collect();
         for slot in gone.iter().filter_map(|key| self.slots.remove(key)) {
-            let _ = gpu.renderer.unregister_external_texture(slot.id);
+            gpu.retire(slot.id);
         }
         if self.view.is_none() && self.why.is_none() {
             match (gpu.ctx, app.film_discs()) {
@@ -135,7 +135,7 @@ impl Pictures {
         (self.reading, self.missing) = (picture.reading, picture.missing);
         let Ok(id) = gpu.renderer.register_external_texture(&picture.texture.create_view(&Default::default())) else { return was };
         if let Some(old) = self.slots.insert(key.to_owned(), Slot { id, size, of, whole, seen: now }) {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
+            gpu.retire(old.id);
         }
         Some((id.texture_id(), size))
     }

@@ -52,7 +52,7 @@ impl Portrait {
         };
         if self.0.as_ref().is_none_or(|s| !same(&s.of)) {
             if let Some(id) = self.0.take().and_then(|s| s.id) {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             let picture = match &him {
                 Some(him) => spark_portrait::Portrait::new(gpu.device, gpu.queue, him),

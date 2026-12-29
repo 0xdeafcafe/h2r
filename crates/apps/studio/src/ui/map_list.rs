@@ -72,7 +72,7 @@ impl MapListUi {
             .collect();
         for key in keys {
             if let Some(old) = self.textures.remove(&key) {
-                let _ = gpu.renderer.unregister_external_texture(old.id);
+                gpu.retire(old.id);
             }
         }
     }
@@ -85,7 +85,7 @@ impl MapListUi {
             return Some(t.id.texture_id());
         }
         if let Some(old) = self.textures.remove(key) {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
+            gpu.retire(old.id);
         }
         if pic.width == 0
             || pic.height == 0

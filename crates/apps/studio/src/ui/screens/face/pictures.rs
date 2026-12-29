@@ -182,7 +182,7 @@ impl Pictures {
     fn large(&mut self, gpu: &mut Gpu<'_>, model: &PoseModel, mark: u64, size: [u32; 2], lit: bool) -> Option<TextureId> {
         if self.large.as_ref().is_none_or(|l| !l.renderer.matches(model, size)) {
             if let Some(was) = self.large.take() {
-                let _ = gpu.renderer.unregister_external_texture(was.id);
+                gpu.retire(was.id);
             }
             let renderer = FaceRenderer::new(gpu.device, gpu.queue, model, size);
             let id = gpu.renderer.register_external_texture(&renderer.texture().create_view(&Default::default())).ok()?;

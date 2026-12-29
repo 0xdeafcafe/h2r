@@ -35,7 +35,7 @@ impl GamePicture {
                 frame.close();
             }
             if let Some(shown) = self.shown.take() {
-                let _ = gpu.renderer.unregister_external_texture(shown.id);
+                gpu.retire(shown.id);
             }
             *self = Self::default();
             return None;

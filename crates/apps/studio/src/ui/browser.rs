@@ -190,6 +190,7 @@ impl Studio {
     /// One frame of the page in front, over `r`. The commands it asked for
     /// run after it.
     pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: kit::layout::Area) {
+        gpu.free_retired();
         // The system's Reduce Motion snaps every transition.
         crate::theme::motion::set_reduced(host_shell::look().reduced_motion);
         kit::icon::upload(gpu, &mut self.map_list);

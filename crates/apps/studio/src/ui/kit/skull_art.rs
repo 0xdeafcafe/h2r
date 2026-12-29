@@ -61,7 +61,7 @@ impl Art {
             if self.source.as_ref() != Some(&from) {
                 for slot in &mut self.coins {
                     if let Some(texture) = slot.take() {
-                        let _ = cx.gpu.renderer.unregister_external_texture(texture);
+                        cx.gpu.retire(texture);
                     }
                 }
                 self.source = Some(from);

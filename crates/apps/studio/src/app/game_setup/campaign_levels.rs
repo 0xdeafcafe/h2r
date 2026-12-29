@@ -237,11 +237,11 @@ impl MatchView {
     pub(crate) fn close(&mut self, gpu: &mut crate::viewport::Gpu<'_>) {
         self.open = None;
         if let Some(texture) = self.texture.take() {
-            let _ = gpu.renderer.unregister_external_texture(texture);
+            gpu.retire(texture);
         }
         for still in &mut self.stills {
             if let Some(still) = still.take() {
-                let _ = gpu.renderer.unregister_external_texture(still.id);
+                gpu.retire(still.id);
             }
         }
         self.still_subject = None;

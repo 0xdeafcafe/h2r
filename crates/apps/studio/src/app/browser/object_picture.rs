@@ -680,7 +680,7 @@ impl ObjectPicture {
     /// Lets go of the picture's texture.
     pub(crate) fn free(self, gpu: &mut Gpu<'_>) {
         if let Some(id) = self.id {
-            let _ = gpu.renderer.unregister_external_texture(id);
+            gpu.retire(id);
         }
     }
 

@@ -294,7 +294,7 @@ fn library(app: &mut App, p: &P) -> Reply {
     let offset = p.opt_usize("offset")?.unwrap_or(0);
     let here = places::here_map(app);
     let all = ix.library();
-    let matches: Vec<_> = all
+    let mut matches: Vec<_> = all
         .iter()
         .filter(|r| {
             row_matches(r, text.as_deref(), ty, origin)
@@ -303,6 +303,10 @@ fn library(app: &mut App, p: &P) -> Reply {
                 && changed != Some("any")
         })
         .collect();
+    // What is called just that comes first.
+    if let Some(text) = &text {
+        matches.sort_by_key(|r| !r.key.path.rsplit('\\').next().is_some_and(|name| name.eq_ignore_ascii_case(text)));
+    }
     let rows: Vec<Value> = matches
         .iter()
         .skip(offset)

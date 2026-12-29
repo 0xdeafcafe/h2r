@@ -42,7 +42,7 @@ impl Preview {
         let old = std::mem::take(self);
         old.picture.free(cx.gpu);
         for id in old.small.into_values().flatten() {
-            let _ = cx.gpu.renderer.unregister_external_texture(id);
+            cx.gpu.retire(id);
         }
     }
 

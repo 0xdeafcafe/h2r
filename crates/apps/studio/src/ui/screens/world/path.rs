@@ -73,7 +73,7 @@ impl Pictures {
         self.held.retain(|tag, picture| {
             let keep = same_world && wanted.contains(tag.as_str());
             if !keep && let Some(picture) = picture {
-                let _ = cx.gpu.renderer.unregister_external_texture(picture.id);
+                cx.gpu.retire(picture.id);
             }
             keep
         });

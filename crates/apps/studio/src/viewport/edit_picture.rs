@@ -232,7 +232,7 @@ impl EditPicture {
         self.open = None;
         self.gaps.clear();
         if let Some(id) = self.texture.take() {
-            let _ = gpu.renderer.unregister_external_texture(id);
+            gpu.retire(id);
         }
     }
 }

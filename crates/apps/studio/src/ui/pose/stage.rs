@@ -142,7 +142,7 @@ impl PoseUi {
         let grid = drawn.background.kind == crate::app::pose_background::Kind::Grid;
         if self.stage.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece) || s.size != size || s.grid.is_some() != grid) {
             if let Some(old) = self.stage.take() {
-                let _ = gpu.renderer.unregister_external_texture(old.id);
+                gpu.retire(old.id);
             }
             let portrait = preview::Portrait::new(gpu.device, gpu.queue, &model.piece, size);
             let colour = portrait.texture();

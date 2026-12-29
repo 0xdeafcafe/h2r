@@ -189,7 +189,7 @@ impl<T: PartialEq> Shown<T> {
 
     fn put_away(held: &mut Option<Self>, gpu: &mut Gpu<'_>) {
         if let Some(shown) = held.take() {
-            let _ = gpu.renderer.unregister_external_texture(shown.id);
+            gpu.retire(shown.id);
         }
     }
 }

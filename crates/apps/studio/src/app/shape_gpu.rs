@@ -491,7 +491,7 @@ impl ShapeGpu {
     /// Lets go of everything on the device.
     pub(crate) fn free(&mut self, gpu: &mut Gpu<'_>) {
         if let Some(id) = self.id.take() {
-            let _ = gpu.renderer.unregister_external_texture(id);
+            gpu.retire(id);
         }
         *self = Self { drawn: self.drawn, ..Self::default() };
     }

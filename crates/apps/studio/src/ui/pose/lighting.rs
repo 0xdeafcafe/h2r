@@ -332,7 +332,7 @@ fn sphere_textures(gpu: &mut Gpu<'_>, tiles: &mut Vec<SphereTile>, rigs: &[Rig],
     }
     while tiles.len() > rigs.len() {
         if let Some(t) = tiles.pop() {
-            let _ = gpu.renderer.unregister_external_texture(t.id);
+            gpu.retire(t.id);
         }
     }
     let mut ids = Vec::with_capacity(rigs.len());
@@ -378,7 +378,7 @@ fn sphere_textures(gpu: &mut Gpu<'_>, tiles: &mut Vec<SphereTile>, rigs: &[Rig],
 /// Lets go of the tiles' textures.
 pub(super) fn drop_spheres(gpu: &mut Gpu<'_>, tiles: &mut Vec<SphereTile>) {
     for t in tiles.drain(..) {
-        let _ = gpu.renderer.unregister_external_texture(t.id);
+        gpu.retire(t.id);
     }
 }
 

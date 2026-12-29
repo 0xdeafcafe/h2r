@@ -67,7 +67,7 @@ impl Portrait {
 
     fn clear(&mut self, gpu: &mut Gpu<'_>) {
         if let Some(old) = self.upload.take() {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
+            gpu.retire(old.id);
         }
         self.shown = None;
     }

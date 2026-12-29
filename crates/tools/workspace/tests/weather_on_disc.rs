@@ -23,7 +23,7 @@ use workspace::{Loaded, Target};
 
 /// The levels looked at: small and large, with roofs and without, one with
 /// rain of its own (warlock) and one with snow (lockout).
-const LEVELS: [&str; 6] = ["ascension", "zanzibar", "headlong", "warlock", "lockout", "03b_newmombasa"];
+const LEVELS: [&str; 7] = ["coagulation", "ascension", "zanzibar", "headlong", "warlock", "lockout", "03b_newmombasa"];
 
 /// What a built level has.
 #[derive(Debug, Default)]

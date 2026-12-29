@@ -208,12 +208,12 @@ impl Visual {
     /// the one held. A render takes a moment: the frame it runs in stalls.
     fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2], lit: bool) {
         if let Some(id) = self.retired.take() {
-            let _ = gpu.renderer.unregister_external_texture(id);
+            gpu.retire(id);
         }
         let cache_key = preview_key(app, key, lit);
         if self.current.as_ref().is_none_or(|(old, _)| old != &cache_key) {
             if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
-                let _ = gpu.renderer.unregister_external_texture(id);
+                gpu.retire(id);
             }
             pictures.forget(gpu, slot);
             self.resize = None;
