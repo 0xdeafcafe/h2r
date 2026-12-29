@@ -4,8 +4,10 @@
 //! luminance back from what the family wrote, and the GPU reduction of a
 //! frame to the grid. Invented values only.
 
-use level_packs::lightmap_bundle::{Exposure, Feedback};
-use h3_render::exposure::{EPSILON, GRID, Law, Reducer, luminance, measure};
+use std::sync::Arc;
+
+use level_packs::lightmap_bundle::{Bundle, Exposure, Feedback, Manifest};
+use h3_render::exposure::{Driver, EPSILON, GRID, Law, Reducer, luminance, measure};
 use h3_render::reference::to_screen;
 
 /// Guardian's settings (`levels\multi\guardian\guardian`'s `cfxs`): the
@@ -282,4 +284,22 @@ fn the_reduction_wgsl_validates() {
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+}
+
+/// The BSPs of a level are a world each and the frame is measured once: they
+/// have one exposure. Before they shared it only the last BSP made followed
+/// the frame, and the rest of a mission stayed at its lowest stops.
+#[test]
+fn the_bsps_of_a_level_share_one_exposure() {
+    let bsp = |index: u16, exposure: Exposure| {
+        let mut manifest = Manifest::new("mission", 1, u32::from(index), index, content_hash::Sha256([0; 32]), "import", 1, Vec::new());
+        manifest.exposure = Some(exposure);
+        Bundle::halo2(manifest, Vec::new())
+    };
+    let first = Driver::shared(Some(&bsp(0, GUARDIAN))).unwrap();
+    let last = Driver::shared(Some(&bsp(1, GUARDIAN))).unwrap();
+    assert!(Arc::ptr_eq(&first, &last));
+    let other = Driver::shared(Some(&bsp(0, Exposure { minimum: 0.5, ..GUARDIAN }))).unwrap();
+    assert!(!Arc::ptr_eq(&first, &other), "another level's settings");
+    assert!(Driver::shared(None).is_none());
 }

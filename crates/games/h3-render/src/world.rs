@@ -1364,7 +1364,7 @@ pub struct H3World {
     /// gives the level its luminance feedback, then the feedback's.
     camera: wgpu::Buffer,
     start: Camera,
-    driver: Option<std::sync::Mutex<crate::exposure::Driver>>,
+    driver: Option<std::sync::Arc<std::sync::Mutex<crate::exposure::Driver>>>,
     /// Each of [`WRAP_CLAMPS`]' samplers, which the view groups bind.
     wraps: Vec<wgpu::Sampler>,
     lights: WorldLights,
@@ -1633,7 +1633,7 @@ impl H3World {
     /// from its first stops; the frame graph measures the frames drawn
     /// for it. Nothing without a camera exposure: the start camera holds.
     pub fn drive(&mut self, bundle: Option<&Bundle>) {
-        self.driver = crate::exposure::Driver::of(bundle).map(std::sync::Mutex::new);
+        self.driver = crate::exposure::Driver::shared(bundle);
         if let Some(d) = &self.driver {
             self.start = d.lock().unwrap_or_else(|e| e.into_inner()).camera();
         }

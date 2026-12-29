@@ -16,7 +16,7 @@
 //!   engine's measure stage share.
 
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
 use level_packs::lightmap_bundle::{Bundle, Exposure, ExposureWeights, Feedback};
 use native_render::exposure::{Clock, Constants, Settings};
@@ -163,7 +163,13 @@ pub struct Driver {
     pub live: Arc<Live>,
     alt: Option<level_packs::lightmap_bundle::AltExposure>,
     clock: Clock,
+    /// What it was made from: the settings, the feedback and the size of the
+    /// weight map ([`Live::weights`] holds the map).
+    made_of: (Exposure, Feedback, (u32, u32)),
 }
+
+/// The driver the worlds of one level share.
+static SHARED: Mutex<Weak<Mutex<Driver>>> = Mutex::new(Weak::new());
 
 impl Driver {
     /// The steps a frame catches up at most, after a stall.
@@ -181,7 +187,35 @@ impl Driver {
         let (gw, gh, weights) = weights_of(b.manifest.exposure_weights.as_ref());
         let live = Arc::new(Live::new((gw, gh), weights, feedback.blend, EPSILON, DECODE_WGSL));
         native_render::exposure::install(&live);
-        Some(Self { law: Law::new(e, feedback), live, alt: e.alt, clock: Clock::default() })
+        Some(Self { law: Law::new(e, feedback), live, alt: e.alt, clock: Clock::default(), made_of: (e, feedback, (gw, gh)) })
+    }
+
+    /// The driver of a world with `bundle`: the one another world drives
+    /// already when it was made from the same settings, else a new one. A
+    /// level's BSPs are each a world, and the frame is measured once: with a
+    /// driver each, only the last made would follow it, and a view across two
+    /// BSPs would have two exposures.
+    pub fn shared(bundle: Option<&Bundle>) -> Option<Arc<Mutex<Self>>> {
+        let m = &bundle?.manifest;
+        let e = m.exposure?;
+        let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(driver) = shared.upgrade() {
+            let same = {
+                let d = driver.lock().unwrap_or_else(PoisonError::into_inner);
+                let (gw, gh, weights) = weights_of(m.exposure_weights.as_ref());
+                let same = d.made_of == (e, e.feedback.unwrap_or(GLOBALS_FEEDBACK), (gw, gh)) && d.live.weights == weights;
+                if same {
+                    native_render::exposure::install(&d.live);
+                }
+                same
+            };
+            if same {
+                return Some(driver);
+            }
+        }
+        let driver = Arc::new(Mutex::new(Self::of(bundle)?));
+        *shared = Arc::downgrade(&driver);
+        Some(driver)
     }
 
     /// The camera at the law's stops.
