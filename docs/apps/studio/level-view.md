@@ -552,7 +552,7 @@ What the renderer holds, and when it lets go:
 | Held | Let go |
 |---|---|
 | The sketches' textures | when picture 6 is on show |
-| The decoded levels: the open one and the one before | 30 s after picture 6 is on show; at once when memory is short |
+| The decoded levels: the open one and the one before | 30 s after picture 6 is on show; at once when memory is short; before another level is read when the process holds over 4 GiB (`read::ROOM`), as it does after a mission of Halo 3 |
 | The open level's textures, meshes and programs | when another level opens |
 | The render targets, two sets | with the device |
 

@@ -344,6 +344,9 @@ impl Job {
         if let Some(level) = key.as_ref().and_then(|key| self.kept.get(key)) {
             return self.again(source, &level);
         }
+        if self.kept.make_room(mem_watch::footprint(std::process::id())) {
+            mem_watch::relieve();
+        }
         std::thread::scope(|threads| {
             let facts = threads.spawn(move || {
                 background::load_current();
@@ -703,6 +706,10 @@ pub struct Kept(Mutex<Vec<(Key, Arc<KeptLevel>)>>);
 /// The open level and the one before it.
 const KEPT: usize = 2;
 
+/// The most this process holds with levels kept while it reads another one. A
+/// mission of Halo 3 takes as much by itself.
+const ROOM: u64 = 4 << 30;
+
 impl Kept {
     pub fn count(&self) -> usize {
         lock(&self.0).len()
@@ -713,6 +720,16 @@ impl Kept {
         let levels = std::mem::take(&mut *lock(&self.0));
         // Dropped with the list open to the next read.
         drop(levels);
+    }
+
+    /// Lets go of every level before another is read, when this process holds
+    /// more than [`ROOM`]. Whether it did.
+    fn make_room(&self, holds: Option<u64>) -> bool {
+        let is_full = holds.is_some_and(|bytes| bytes > ROOM) && self.count() > 0;
+        if is_full {
+            self.clear();
+        }
+        is_full
     }
 
     fn get(&self, key: &Key) -> Option<Arc<KeptLevel>> {
@@ -981,6 +998,7 @@ mod tests {
         assert!((2..=3).contains(&sketches), "{first:?}");
 
         let again = without_imported(steps(&ctx, &shared, &kept, &open));
+        assert!(!kept.make_room(None) && !kept.make_room(Some(ROOM)) && kept.count() == 1, "there is room beside it");
         let drawn = [
             "sketch", "objects", "sky", "lit", "decals", "plants", "water", "world",
         ];
@@ -989,6 +1007,7 @@ mod tests {
         let copy = OpenParams { keep: true, ..open };
         let mut edited = without_imported(steps(&ctx, &shared, &kept, &copy));
         assert_eq!(edited.len(), 10, "{edited:?}");
+        assert!(kept.make_room(Some(ROOM + 1)) && kept.count() == 0, "a large one goes before another is read");
         // All of it is there before the world is.
         assert_eq!((edited[0], edited[9]), ("facts", "world"), "{edited:?}");
         edited[1..9].sort_unstable();
