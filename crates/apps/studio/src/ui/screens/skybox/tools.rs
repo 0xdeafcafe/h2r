@@ -61,7 +61,7 @@ fn left(cx: &mut Cx<'_, '_>) {
             bar::next(ui);
         }
         let id = format!("skybox-{}", name.to_ascii_lowercase());
-        if Tool::new(&id, icon, name, does).switch(cx.app.sky_screen.hand == hand).key(Bound::Panel(row)).show(ui) {
+        if Tool::new(&id, icon, name, does).one_of(cx.app.sky_screen.hand == hand).key(Bound::Panel(row)).show(ui) {
             cx.app.sky_screen.hand = hand;
         }
     }

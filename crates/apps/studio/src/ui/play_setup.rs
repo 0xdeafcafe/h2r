@@ -275,7 +275,8 @@ fn loadout_buttons(ui: &Ui, app: &mut App, draft: &mut Draft, unchanged: Option<
     let buttons = [
         Button::new("play-setup-apply", "Apply", "Keeps the set-up and restarts the game").tone(Tone::Primary).off(unchanged),
         Button::new("play-setup-cancel", "Cancel", "Closes without changing the set-up"),
-        Button::new("play-setup-defaults", "Defaults", "Goes back to the game's own choices").tone(Tone::Ghost),
+        Button::new("play-setup-defaults", "Defaults", "Goes back to the game's own choices").tone(Tone::Ghost)
+            .off((draft.staged == Setup::default()).then_some("These are the game's own choices")),
     ];
     let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
     let mut keep = true;

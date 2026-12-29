@@ -15,7 +15,7 @@ values, once.
 | --- | --- |
 | Build | `Headless::blind` builds real frames for a wgpu device that draws nothing, so no graphics card is needed. A page opens on an invented level, tag or package |
 | List | Guilty Spark's list of the screen (`App::spark`, what `spark.look` answers) is every part that has a tip, with its reason where it is off |
-| Act | Each part is pressed, typed in if it takes the keyboard, dragged, picked from if it opens a list, and pressed with the right button. A drag is tried right, left, down and up until something comes of it, since a splitter at the end of its way moves only back. The page is built again whenever something came of the last one, and a dialog that was opened is put away |
+| Act | Each part is pressed, typed in if it takes the keyboard, dragged, picked from if it opens a list, and pressed with the right button. A drag is tried right, left, down and up until something comes of it, since a splitter at the end of its way moves only back. The page is built again whenever something came of the last one, a dialog that was opened is put away, and every section is folded or open as a new window has it. A part that is half hidden is brought into sight first |
 | Hear | `heard` writes down what was asked for, less what the page asks for by itself: the methods called in every frame with no hand on it, and those a block names in `heard(looks(...))` because they only read |
 | Keep | The page's table is `headless/hits/tables/<page>.txt`, in words. A page in parts keeps one for each: `strings-1.txt`, `strings-2.txt` |
 
@@ -29,8 +29,9 @@ What is heard, in one line each:
 | `pools_do: ops=[...]` | A method of `App` or `DeskMut`, the outermost only, in the forty `impl` blocks that have `heard_macro::heard`. Carried out, since the page needs its answer |
 | `outside: open https://...`, `outside: copy "..."` | A link, a file picker, the file manager or the clipboard was asked for. Turned away |
 | `fit` | `kit::touch::acted`: the press was acted on, and may leave the page as it was (Fit on a picture that fits). Called where the press is acted on, never where the part is drawn |
+| `show_pane sculpt` | `kit::touch::acted_on`: the same, and what it was done to. One press may bring two panes, and only the name tells them from one brought twice |
 | `says "..."`, `writes FILE: ...` | The log and the page's own folder, read by the test before and after. Only where nothing above was heard |
-| `shows in PANE` | The picture of that pane is another. Only where nothing else came of it |
+| `shows in PANE` | The picture of that pane is another, or its parts moved where its picture never rests (a sky that drifts). Only where nothing else came of it |
 
 The attribute is there in the test build alone (`#[cfg_attr(test, ...)]`), on the
 blocks whose edits the interface asks for most. Put it on one more block when a
@@ -47,7 +48,7 @@ may start no program, and the test stops if it still can.
 
 - One that is on sends something or changes what is shown, unless its tip says
   it is not there to be pressed ([below](#parts-that-may-rest)).
-- One that is off does neither, and says why.
+- One that is off does neither, and says why. The fault says what was sent, or which pane changed.
 - Nothing is sent twice by one press, and nothing panics.
 - A command's key sends what its menu item sends.
 
@@ -63,8 +64,8 @@ page needs no list of names.
 | --- | --- | --- |
 | `Acts` | Everything else: a press that does nothing is a fault | |
 | `Names` | The name beside a field or a switch. The field answers | `Tip::names` |
-| `Says` | A value, a state, a mark or a row that is read | `Tip::only_says`, `Row::says` |
-| `Taken` | The choice, tab or tool that is already taken | `Tip::taken` |
+| `Says` | A value, a state, a mark or a row that is read | `Tip::only_says`, `Row::says`, `Row::holds_nothing`, a tip on plain words |
+| `Taken` | The choice, tab or tool that is already taken | `Tip::taken`, `Tool::one_of`, `Button::one_of` |
 
 A part that rests may still act, and what it does is in the table.
 `Row::says` drops the row's answer, so a row marked with it cannot hide a press

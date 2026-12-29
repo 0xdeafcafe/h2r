@@ -402,7 +402,7 @@ impl Tree<'_> {
             (n, true) => format!("{} of {}", g.found, crate::ui::kit::words::thousands(n)),
         };
         let count = note.map_or(count, str::to_owned);
-        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(depth, some.then_some(open)).dim(!some || g.shown == Some(false));
+        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(depth, some.then_some(open)).dim(!some || g.shown == Some(false)).holds_nothing(!some);
         let row = match g.shown.filter(|_| some) {
             Some(true) => row.eye(true, "Hide", "Leaves these out of the picture"),
             Some(false) => row.eye(false, "Show again", "Puts these back in the picture"),

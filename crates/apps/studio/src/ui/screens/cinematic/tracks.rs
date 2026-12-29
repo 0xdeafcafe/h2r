@@ -679,7 +679,7 @@ impl Tracks {
     fn bar(&mut self, cx: &mut Cx<'_, '_>, w: f32) {
         let ui = cx.ui;
         let right = 2.0 * size::TOOL + bar::NEXT;
-        bar::ends(ui, w, right, |end| match end {
+        bar::tools(ui, "cine-more", w, right, |end, _| match end {
             bar::End::Left => self.left(cx),
             bar::End::Right => {
                 record(cx);

@@ -147,6 +147,7 @@ fn waiting(cx: &mut Cx<'_, '_>, state: &mut Pieces) {
     let room = [w, 5.0 * size::ROW + size::BUTTON + space::WORD];
     if feedback::empty(ui, "pieces-broken", Icon::Warning, "The disc's pieces are not here", why, Some(("Try again", "Reads the disc again")), room) {
         state.why = None;
+        crate::ui::kit::touch::acted("read_the_disc_again");
     }
 }
 
@@ -157,7 +158,7 @@ pub(super) fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, word
     }
     let open = count > 0 && (finding || state.open.contains(key));
     let note = if count == 0 { "none".to_owned() } else { crate::ui::kit::words::thousands(count) };
-    let hit = Row::new(key, words).icon(icon).note(&note).tree(0, (count > 0).then_some(open)).dim(count == 0).show(cx.ui);
+    let hit = Row::new(key, words).icon(icon).note(&note).tree(0, (count > 0).then_some(open)).dim(count == 0).holds_nothing(count == 0).show(cx.ui);
     if count > 0 && !finding && (hit.clicked || hit.fold.is_some()) {
         if hit.fold.unwrap_or(!open) {
             state.open.insert(key);

@@ -475,6 +475,8 @@ pub(crate) fn seat(ui: &Ui, mode: Mode, id: &str, icon: Icon, tip: &Tip<'_>) -> 
     let dl = theme::paint();
     fill(&dl, [x, y], [x + SEAT, y + size::STATUS], mode.face());
     let on = tight(ui, || touch(ui, &label(tip.name, id), [SEAT, size::STATUS], tip));
+    // A picture with no words: the tooltip has them.
+    super::touch::cut_to(tip.name, "");
     fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::OVER_ANY, t::HELD_ANY));
     on.ring(ui, &dl, true);
     icon::on_face(ui, icon, [x + mid(0.0, SEAT, size::ICON), mid(y, size::STATUS, size::ICON)], size::ICON, 1.0, true);
@@ -552,7 +554,7 @@ pub(crate) fn word(ui: &Ui, words: &str) {
 /// no box. What comes next goes beside it.
 pub(crate) fn stated(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
     let w = ui.calc_text_size(words)[0].ceil();
-    let on = touch(ui, &label(words, id), [w + 2.0 * space::icon(), size::TOOL], tip);
+    let on = touch(ui, &label(words, id), [w + 2.0 * space::icon(), size::TOOL], &tip.only_says());
     let dl = theme::paint();
     text(ui, &dl, on.min[0], on.min[1], size::TOOL, w + 1.0, t::DIM, words);
     on.ring(ui, &dl, false);
@@ -659,7 +661,9 @@ fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32;
         parts(ui, 0, Room::To(end), || ui.with_clip_rect([x, y - space::icon()], clip, true, || draw(End::Left, room)))
     });
     ENDED.with_borrow_mut(|all| all.insert(key, drawn.ends.into_iter().map(|at| at - x).collect()));
-    if let Some(cut) = cut.filter(|_| room >= size::TOOL) {
+    // Where nothing stands whole the arrow may take the space before the right
+    // end: without it no tool of a narrow window is to be reached.
+    if let Some(cut) = cut.filter(|_| from - x >= size::TOOL) {
         ui.set_cursor_screen_pos([if cut > 0.0 { x + cut + gap } else { x }, y]);
         let open = Tool::new(id, Icon::Down, "The other tools", "Shows what has no room in this bar").on(drawn.lit).show(ui);
         fly_out(ui, id, open, || draw(End::Left, ui.io().display_size()[0]));

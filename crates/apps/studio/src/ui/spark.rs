@@ -194,8 +194,9 @@ impl Studio {
         };
         let mut screen = pointed::take();
         let page = self.shell.front_id(app);
-        // The picture of the level is pressed like a control, and offers no tip.
-        if page == "world" && let Some(area) = self.shell.document_area() {
+        // The picture of the level, once there is one, is pressed like a
+        // control, and offers no tip.
+        if page == "world" && app.frame.world.drawn.is_some() && let Some(area) = self.shell.document_area() {
             let ([x, y], [x1, y1]) = area.corners();
             screen.controls.push(Control {
                 id: "level/the-level".to_owned(),

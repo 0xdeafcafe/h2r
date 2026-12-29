@@ -129,7 +129,7 @@ pub(super) fn comfort(cx: &mut Cx<'_, '_>, open: &mut [bool; 4]) {
                 for s in &STARTS {
                     let on = s.is(&cx.app.vr_desk.tuning.now);
                     let id = format!("vr-from-{}", s.id);
-                    let button = Button::new(&id, s.name, s.does).tone(if on { Tone::Primary } else { Tone::Plain });
+                    let button = Button::new(&id, s.name, s.does).tone(if on { Tone::Primary } else { Tone::Plain }).one_of(on);
                     if row.show(button) && !on {
                         from = Some(s.id);
                     }

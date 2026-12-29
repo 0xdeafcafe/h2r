@@ -255,6 +255,8 @@ pub(crate) struct CommandPane {
     pub(super) typing: bool,
     pub(super) wants: bool,
     pub(super) caret: bool,
+    /// `typed` was not typed: the search has not read it yet.
+    pub(super) unread: bool,
 }
 
 pub(crate) const SIZE: [f32; 2] = [860.0, 520.0];
@@ -295,7 +297,7 @@ fn claim(keys: &[Key]) {
 
 impl CommandPane {
     pub(crate) fn with(typed: String) -> Self {
-        Self { typed, wants: true, caret: true, ..Self::default() }
+        Self { typed, wants: true, caret: true, unread: true, ..Self::default() }
     }
 
     pub(crate) fn type_on(&mut self) {
@@ -440,6 +442,9 @@ impl CommandPane {
         // Inside a tag it is another box: one that is being typed in keeps
         // its own words, and would put the last ones back over these.
         let inside = (!self.within.is_empty()).then(|| ui.push_id("inside"));
+        if std::mem::take(&mut self.unread) {
+            super::field::state::read_again(ui, &theme::hidden(search.id));
+        }
         let (typed, typing) = search.show(ui, &mut self.typed, &mut self.caret);
         drop(inside);
         // A window still finding its size drops the request: it is asked

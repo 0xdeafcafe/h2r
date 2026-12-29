@@ -333,6 +333,12 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// With `nothing` under it, a press on it has nothing to open.
+    pub(crate) fn holds_nothing(mut self, nothing: bool) -> Self {
+        self.only_says |= nothing;
+        self
+    }
+
     /// Shows a row that only says something: a press on it is nobody's.
     pub(crate) fn says(mut self, ui: &Ui) {
         self.only_says = true;
@@ -830,7 +836,7 @@ impl<'ui> Table<'ui> {
         let _hover = ui.push_style_color(StyleColor::HeaderHovered, theme::look_colour(t::ROW_LIT));
         let _active = ui.push_style_color(StyleColor::HeaderActive, theme::look_colour(active));
         let flags = SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP;
-        let on = selectable(ui, label, selected || hovered || pressed, [0.0, height], flags, &tip.key(Bound::Focused("Return")));
+        let on = selectable(ui, label, selected || hovered || pressed, [0.0, height], flags, &tip.key(Bound::Focused("Return")).taken(selected));
         ui.with_table_background_channel(|| on.ring(ui, &theme::paint(), false));
         on.clicked
     }

@@ -161,6 +161,8 @@ fn pane_runs_the_row_that_is_pressed(menus: &[Menu]) {
             let items = &hand.h.as_ref().expect("a window").scene.items;
             items.iter().find(|i| i.label.starts_with(&format!("{}###command-pane-", d.label))).map(|i| i.rect)
         };
+        // The frame that opens it: the rows before that are of the words before.
+        hand.frame().unwrap();
         let started = Instant::now();
         while row(&hand).is_none() && started.elapsed() < Duration::from_secs(5) {
             hand.frame().unwrap();
@@ -186,8 +188,8 @@ fn pane_runs_the_row_that_is_pressed(menus: &[Menu]) {
         }
     }
     heard::stop();
+    assert!(wrong.is_empty(), "{} wrong, {asked} pressed:\n{}", wrong.len(), wrong.join("\n"));
     assert!(asked > 10, "only {asked} commands were on");
-    assert!(wrong.is_empty(), "{} of {asked}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 #[test]

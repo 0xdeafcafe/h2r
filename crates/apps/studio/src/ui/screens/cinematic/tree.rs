@@ -85,6 +85,8 @@ pub(super) struct Tree {
     find: String,
     /// The groups folded away.
     shut: BTreeSet<&'static str>,
+    /// Whether a cinematic was shown in the last frame.
+    shown: Option<bool>,
     /// Leaves out the groups with nothing in them.
     short: bool,
     naming: Option<Draft<(String, Of)>>,
@@ -92,7 +94,7 @@ pub(super) struct Tree {
 
 impl Default for Tree {
     fn default() -> Self {
-        Self { find: String::new(), shut: BTreeSet::from(["points", "level", "helpers"]), short: false, naming: None }
+        Self { find: String::new(), shut: BTreeSet::from(["points", "level", "helpers"]), shown: None, short: false, naming: None }
     }
 }
 
@@ -332,7 +334,11 @@ impl Tree {
         let mut groups = if own(app).is_some() { mine(app) } else { scripted(app) };
         // Camera points and named moments get groups once there are any.
         groups.retain(|g| !g.entries.is_empty() || (!self.short && !matches!(g.key, "points" | "moments")));
-        let level = groups.len();
+        // With nothing shown, the list to pick from opens.
+        if self.shown != Some(shown) {
+            if shown { self.shut.insert("level"); } else { self.shut.remove("level"); }
+            self.shown = Some(shown);
+        }
         groups.extend(scenes(app));
         if let Some(why) = &app.cinematics.scripts_why {
             feedback::message(ui, Level::Warning, &format!("The level's scripts do not read: {why}"), room[0]);
@@ -342,7 +348,7 @@ impl Tree {
         }
         let find = self.find.trim().to_owned();
         let mut any = false;
-        for (n, group) in groups.into_iter().enumerate() {
+        for group in groups {
             let Group { key, words, icon, does, none, mut entries } = group;
             if !find.is_empty() {
                 entries.retain(|e| fits(&e.words, &find).is_some());
@@ -351,10 +357,9 @@ impl Tree {
                 }
             }
             any = true;
-            // With nothing shown, the list to pick from is open.
-            let open = !find.is_empty() || !self.shut.contains(key) || (!shown && n == level);
+            let open = !find.is_empty() || !self.shut.contains(key);
             let note = if entries.is_empty() { none.to_owned() } else { entries.len().to_string() };
-            let hit = Row::new(&format!("cine-group-{key}"), words).icon(icon).note(&note).tree(0, (!entries.is_empty()).then_some(open)).dim(entries.is_empty() && key != "people").does(does).show(ui);
+            let hit = Row::new(&format!("cine-group-{key}"), words).icon(icon).note(&note).tree(0, (!entries.is_empty()).then_some(open)).dim(entries.is_empty() && key != "people").holds_nothing(entries.is_empty()).does(does).show(ui);
             if hit.fold.is_some() || hit.clicked {
                 if open {
                     self.shut.insert(key);

@@ -112,6 +112,8 @@ impl Title<'_> {
             (false, false) => "Goes to the pane",
         };
         let tip = Tip::new(self.words, does).key(self.key);
+        // One that stays where it is only names its pane.
+        let tip = if self.moves || self.fills { tip } else { tip.only_says() };
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::PANE_TITLE], &tip));
         let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
         let text_x = x + space::edge();

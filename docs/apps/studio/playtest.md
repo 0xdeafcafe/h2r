@@ -48,7 +48,7 @@ with its stock tag path where Studio knows it. **Use it** stages the
 choice. A script can replace these choices on spawn.
 
 **Apply** ends Studio's game for that map. With live World on, Studio
-prepares the new setup at rest. **Defaults** stages a reset and **Cancel**
+prepares the new setup at rest. **Defaults** stages a reset, and is off when the choices are the game's own, and **Cancel**
 leaves the current setup alone. The source variant and player settings
 stay unchanged.
 

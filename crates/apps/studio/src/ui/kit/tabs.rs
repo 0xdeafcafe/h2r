@@ -189,7 +189,15 @@ impl DocTab<'_> {
         }
         if tools > 0.0 {
             let mut left = x + tool_start;
-            let pin = self.pinned.filter(|_| pins).map(|p| (Icon::Pin, if p { "Unpin" } else { "Pin" }, "Keeps it open and first in the strip", TabHit::Pin));
+            let pin = self.pinned.filter(|_| pins).map(|p| {
+                // One that is not pinned has its pin on its side.
+                let (icon, name, says) = if p {
+                    (Icon::Pin, "Unpin", "Closes it when another takes its place")
+                } else {
+                    (Icon::PinSideways, "Pin", "Keeps it open")
+                };
+                (icon, name, says, TabHit::Pin)
+            });
             let close = closes.then_some((Icon::Close, "Close", "Closes the tab. A middle click does too", TabHit::Close));
             for (icon, name, says, does) in pin.into_iter().chain(close) {
                 ui.set_cursor_screen_pos([left, mid(y, size::TAB, TAB_TOOL)]);

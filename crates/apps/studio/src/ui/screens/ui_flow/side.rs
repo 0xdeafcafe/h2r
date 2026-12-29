@@ -313,7 +313,7 @@ pub(in crate::ui) fn goes_to(cx: &mut Cx<'_, '_>, screen: &Front) {
             }
         }
         if graph.goes_back(n) {
-            row(ui, "flow-goes-back", "B  Back", "", "Goes back to the screen that opened it", Icon::Back);
+            Row::new("flow-goes-back", "B  Back").icon(Icon::Back).does("Goes back to the screen that opened it").list().says(ui);
         }
     }
     if band(ui, "flow-opened", "Opened by", &into.len().to_string()) {

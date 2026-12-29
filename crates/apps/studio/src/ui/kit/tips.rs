@@ -495,7 +495,9 @@ pub(crate) fn says_key(ui: &Ui, does: impl AsRef<str>, key: Bound) {
         if old.id == id { (old.name.clone(), old.note.clone()) } else { Default::default() }
     });
     let (name, does) = named(&name, does);
-    last(ui, &Tip { name, does, note: &note, key, ..Tip::default() });
+    // Drawn words and pictures have no id: nothing can be pressed there.
+    let part = if id == 0 { Part::Says } else { Part::Acts };
+    last(ui, &Tip { name, does, note: &note, key, part, ..Tip::default() });
 }
 
 /// `drawn`, the answer of the control of the old panels just drawn, which

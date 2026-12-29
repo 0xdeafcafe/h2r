@@ -3,7 +3,7 @@
 //! curve for each part of the body before and after it is cleaned, with the
 //! buttons that play it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dear_imgui_rs::Ui;
 use mocap::{Clean, Curve, FPS, Foot, Group, Plant, Solved};
@@ -64,13 +64,15 @@ pub(super) struct Tracks {
     menu: (Option<Item>, f32),
     /// The curves that are drawn tall.
     tall: BTreeSet<u32>,
+    /// How tall those are that were dragged taller or lower.
+    high: BTreeMap<u32, f32>,
     curves: Option<(Clean, Vec<Curve>)>,
 }
 
 impl Default for Tracks {
     fn default() -> Self {
         let span = Span::editor_ruler(size::LEFT.0);
-        Self { of: None, span: span.clone(), seen: span, held: false, menu: (None, 0.0), tall: BTreeSet::from([FIRST + 2]), curves: None }
+        Self { of: None, span: span.clone(), seen: span, held: false, menu: (None, 0.0), tall: BTreeSet::from([FIRST + 2]), high: BTreeMap::new(), curves: None }
     }
 }
 
@@ -365,7 +367,7 @@ impl Tracks {
                 Show::Before => vec![curve.before.clone()],
             };
             let (icon, note) = if *group == Group::Travel { (Icon::Move, far.as_str()) } else { (Icon::Bone, "") };
-            tracks.push(Track { id, icon: Some(icon), name, does, note, under: of, folds: Some(tall), high: if tall { CURVE } else { 0.0 }, lines, inks, ..Track::default() });
+            tracks.push(Track { id, icon: Some(icon), name, does, note, under: of, folds: Some(tall), high: if tall { self.high.get(&id).copied().unwrap_or(CURVE) } else { 0.0 }, lines, inks, ..Track::default() });
         }
         let timeline = Timeline {
             id: "mocap-timeline",
@@ -386,6 +388,7 @@ impl Tracks {
         match hit {
             Hit::Head { at, .. } => go(app, at),
             Hit::Play => toggle(app),
+            Hit::High { track, high } => { self.high.insert(track, high); }
             Hit::Folded(id) => {
                 if !self.tall.remove(&id) {
                     self.tall.insert(id);

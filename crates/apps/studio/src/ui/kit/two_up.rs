@@ -197,7 +197,7 @@ impl TwoUp {
                 bar::next(ui);
             }
             let key = Bound::Own(Stand::KEYS[n].1);
-            if Tool::new(&format!("{id}-{n}"), to.icon(), name, does).switch(self.stand == to).key(key).show(ui) {
+            if Tool::new(&format!("{id}-{n}"), to.icon(), name, does).one_of(self.stand == to).key(key).show(ui) {
                 changed |= self.turn(to);
             }
         }

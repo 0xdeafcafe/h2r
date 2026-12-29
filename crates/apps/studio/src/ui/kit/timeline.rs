@@ -151,6 +151,8 @@ pub(crate) struct Track<'a> {
     pub folds: Option<bool>,
     /// Its height, for one with a curve; 0 is a plain track.
     pub high: f32,
+    /// Its page fits it to the room there is: it has no edge to drag.
+    pub fitted: bool,
     pub clips: Vec<Clip<'a>>,
     pub keys: Vec<Key>,
     /// Its curve as times and heights, 0 to 1. With two, the space between
@@ -898,7 +900,7 @@ impl Timeline<'_> {
         let track = &self.tracks[row.track];
         let line_h = row.high.min(span.ruler_height());
         aside(ui, || {
-            if track.high > 0.0 {
+            if track.high > 0.0 && !track.fitted {
                 ui.set_cursor_screen_pos([x, row.top + row.high - 3.0]);
                 let foot = touch(ui, &format!("##{}-high-{}", self.id, track.id), [names, 4.0], &Tip::new("Height", "Drag to make it taller"));
                 if foot.hovered || foot.held {

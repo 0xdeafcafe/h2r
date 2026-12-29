@@ -613,7 +613,7 @@ impl Drawing {
         let tracks: Vec<_> = self.channels.iter().enumerate().map(|(i, columns)| {
             let label = match (c.channels, i) { (1, _) => "Mono", (2, 0) => "Left", (2, _) => "Right", _ => "Channel" };
             Track {
-                id: i as u32 + 1, name: label, high: height, icon: Some(Icon::Sound),
+                id: i as u32 + 1, name: label, high: height, fitted: true, icon: Some(Icon::Sound),
                 does: "Both channels are edited together",
                 clips: vec![timeline::Clip {
                     id: i as u32 + 1, name: &name, from: 0.0, to: length,

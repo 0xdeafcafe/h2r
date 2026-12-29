@@ -202,7 +202,7 @@ impl Shot<'_> {
     pub(crate) fn pick_as(&self, ui: &Ui, width: f32, selected: bool, tag: &str, format: ShotSize) -> Touch {
         if width <= 0.0 { return Touch::default(); }
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::pick_height_as(width, format)], &self.tip);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::pick_height_as(width, format)], &self.tip.taken(selected));
         super::focus::row(ui);
         let dl = theme::paint();
         if selected {

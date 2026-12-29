@@ -39,7 +39,7 @@ impl Checklist<'_> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, width: f32, height: f32) -> bool {
-        let tip = self.tip.key(Bound::Focused("Return"));
+        let tip = self.tip.key(Bound::Focused("Return")).taken(self.selected);
         let on = touch(ui, &label(tip.name, self.id), [width, height], &tip);
         focus::row(ui);
 

@@ -12,8 +12,9 @@ use timeline::host_clock::Instant;
 
 use super::{App, clouds};
 
-/// How long one stays in the picture after it was last asked for: a few
-/// frames, so a pane that closes leaves none behind.
+/// How long one stays in the picture after it was last asked for, so a pane
+/// that closes leaves none behind. Where a frame takes longer than this it
+/// still has the next one ([`Looks::unread`]).
 const STAYS: Duration = Duration::from_millis(250);
 
 /// The sky that is to be in the picture: a look's, or a weather's
@@ -28,12 +29,15 @@ pub(super) struct Asked {
 #[derive(Debug, Default)]
 pub struct Looks {
     asked: Option<(Asked, Instant)>,
+    /// The picture has not read it since it was last asked for.
+    unread: bool,
 }
 
 impl App {
     /// Shows `look` in the level's picture. Asked for each frame, and gone
     /// soon after the last.
     pub fn look_show(&mut self, look: &'static Look) {
+        self.looks.unread = true;
         if let Some((asked, at)) = &mut self.looks.asked
             && asked.look == Some(look)
         {
@@ -45,6 +49,7 @@ impl App {
 
     /// Shows the level under `sky` instead, as [`Self::look_show`] does.
     pub(super) fn sky_show(&mut self, sky: Sky) {
+        self.looks.unread = true;
         let sky = match self.looks.asked.take() {
             Some((had, _)) if had.look.is_none() && *had.sky == sky => had.sky,
             _ => Arc::new(sky),
@@ -60,7 +65,14 @@ impl App {
     /// The sky the picture is to have now.
     pub(super) fn look_asked(&self) -> Option<Asked> {
         let (asked, at) = self.looks.asked.as_ref()?;
-        (Instant::now().duration_since(*at) <= STAYS).then(|| asked.clone())
+        (self.looks.unread || Instant::now().duration_since(*at) <= STAYS).then(|| asked.clone())
+    }
+
+    /// [`Self::look_asked`] for the picture, once a frame.
+    pub(super) fn look_read(&mut self) -> Option<Asked> {
+        let asked = self.look_asked();
+        self.looks.unread = false;
+        asked
     }
 
     /// The sky the picture is to have now, for a test of what asks for it.

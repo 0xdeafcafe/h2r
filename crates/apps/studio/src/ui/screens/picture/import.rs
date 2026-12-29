@@ -50,7 +50,7 @@ impl Import {
         if self.key(cx) {
             return true;
         }
-        if self.preview.draw(cx) && cx.studio.dialogs
+        if self.preview.draw(cx)
             && let Some(path) = bring::ask(cx.app, For::New)
         {
             self.why = cx.app.stage_picture(&path).err();

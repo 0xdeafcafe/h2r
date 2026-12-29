@@ -1173,7 +1173,10 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
         _ => Ask::PutAway(place),
     };
     match title.show(ui, cx.room[0]) {
-        Some(PaneHit::Focus) => asks.push(Ask::Keys(me)),
+        Some(PaneHit::Focus) => {
+            touch::acted_on("focus_pane", p.id);
+            asks.push(Ask::Keys(me));
+        }
         Some(PaneHit::Fill) => asks.push(Ask::Fill(i)),
         Some(PaneHit::Menu) => menu::open_below(ui, &list, false),
         Some(PaneHit::Pin) => asks.push(pin),

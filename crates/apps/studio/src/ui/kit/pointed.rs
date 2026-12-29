@@ -150,6 +150,16 @@ pub(crate) fn mute() -> Vec<String> {
     SEEN.with_borrow_mut(|s| std::mem::take(&mut s.mute))
 }
 
+/// Whether `at` is in what shows of the window `control` is in: the middle of
+/// one that is half scrolled away is not.
+#[cfg(test)]
+pub(crate) fn in_sight(control: &Control, at: [f32; 2]) -> bool {
+    let Some(name) = window_of(control).and_then(|name| CString::new(name).ok()) else { return true };
+    // SAFETY: between two frames of the one context.
+    let clip = unsafe { sys::igFindWindowByName(name.as_ptr()).as_ref() }.map(|w| w.InnerClipRect);
+    clip.is_none_or(|c| (c.Min.x..=c.Max.x).contains(&at[0]) && (c.Min.y..=c.Max.y).contains(&at[1]))
+}
+
 /// [`bring`] between two frames, when the last one's windows are let go.
 #[cfg(test)]
 pub(crate) fn bring_again(control: &Control) {

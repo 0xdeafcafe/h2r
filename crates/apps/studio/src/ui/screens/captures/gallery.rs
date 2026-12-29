@@ -22,6 +22,7 @@ use crate::ui::kit::menu;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tabs;
+use crate::ui::kit::touch;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::model::parts::words_in;
@@ -390,6 +391,7 @@ impl Gallery {
                 if Tool::new("captures-refresh", Icon::Refresh, "Look again", "Reads every folder of films and screenshots again").off(reading).show(ui) {
                     let root = cx.app.data_root();
                     cx.app.films.rescan(&root);
+                    touch::acted("rescan");
                 }
             }
         });

@@ -741,8 +741,15 @@ fn every_undo_button_runs_undo_doc() {
     }
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let window = std::fs::read_to_string(src.join("ui.rs")).unwrap();
-    for word in ["Undo", "Redo"] {
-        assert!(window.contains(&format!("C::{word} => actions.push(Action::{word})")), "the header's {word}");
+    // The header's keys run the command of the Edit menu, which steps the
+    // document in front.
+    assert!(window.contains("| C::Undo | C::Redo |") && window.contains("catalogue::keyed(command)"), "the header's keys");
+    use super::commands::{MenuCommand, catalogue};
+    let commands = include_str!("commands.rs");
+    for (word, key, menu) in [("Undo", shortcuts::Command::Undo, MenuCommand::Undo), ("Redo", shortcuts::Command::Redo, MenuCommand::Redo)] {
+        let run = catalogue::keyed(key).map(|d| d.run);
+        assert!(matches!(run, Some(catalogue::Run::Command(m)) if m == menu), "the header's {word}");
+        assert!(commands.contains(&format!("Self::{word} => (Action::{word}, ")), "the menu's {word}");
     }
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
