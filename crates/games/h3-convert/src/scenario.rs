@@ -1490,6 +1490,15 @@ pub fn is_object(p: &Placement) -> bool {
     becomes(p) == Becomes::Object
 }
 
+/// Whether `p` is an `objects\multi\box_*` or `wall_*` crate: a solid
+/// box that draws nothing. A multiplayer map keeps one or two of each for
+/// its game types ([`area_marker`]); a campaign level places them to stop
+/// the player, so there they are objects like any other.
+pub fn is_unseen_wall(p: &Placement) -> bool {
+    p.block == "crates"
+        && p.object.as_ref().is_some_and(|o| o.path.to_ascii_lowercase().starts_with("objects\\multi\\") && area_marker(&o.name()).is_some())
+}
+
 /// Whether `p` is an effect scenery placement: placed as Halo 2 scenery on
 /// the `scen` its own step makes ([`crate::effect_scenery`]), not the object
 /// step's.

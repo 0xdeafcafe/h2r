@@ -1870,6 +1870,13 @@ fn the_boundary_boxes_and_walls_are_named_area_markers_not_missing_flags() {
 }
 
 #[test]
+fn a_campaign_level_s_unseen_walls_are_told_from_the_markers_beside_them() {
+    let at = |block: &'static str, name: &str| place(block, obj("crate", &format!("objects\\multi\\{name}\\{name}")), [0.0; 3], None);
+    assert!(is_unseen_wall(&at("crates", "wall_l")) && is_unseen_wall(&at("crates", "box_xxxl")));
+    assert!(!is_unseen_wall(&at("crates", "territory_static")) && !is_unseen_wall(&at("scenery", "wall_l")));
+}
+
+#[test]
 fn flock_flags_map_to_halo_2_s_two_and_name_the_rest() {
     let mut src = flock_source();
     // hard boundaries (bit 1), initially stopped (bit 2), perched (bit 3), scared by AI (bit 5).

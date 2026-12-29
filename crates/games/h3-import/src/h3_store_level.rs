@@ -2032,6 +2032,9 @@ fn object_step<R: Read + Seek>(
     let mut out = Objects::default();
     let mut wanted: BTreeSet<Object> =
         src.placements.iter().filter(|p| scenario::is_object(p) && !scenario::is_effect_scenery(p)).filter_map(|p| p.object.clone()).collect();
+    if inputs.campaign.is_some() {
+        wanted.extend(src.placements.iter().filter(|p| scenario::is_unseen_wall(p)).filter_map(|p| p.object.clone()));
+    }
     // The creatures the scenario's flocks release (`h3_convert::flocks`).
     wanted.extend(
         src.flocks
