@@ -1188,6 +1188,12 @@ impl LevelView {
             && (!self.shows(world) || self.sizing.is_some() || self.reading(world) || !self.said.status.settled)
     }
 
+    /// An edit waits for the copy of the map it is written to, with a
+    /// renderer to show it.
+    pub fn copying_edits(&self) -> bool {
+        self.renderer.is_some() && self.failure().is_none() && self.edits.waiting()
+    }
+
     /// The picture is of the level at `world` with every edit there is.
     pub fn rests(&self, world: u64) -> bool {
         self.sketch_ready(world) && !self.catching_up(world)

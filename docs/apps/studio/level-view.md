@@ -369,7 +369,7 @@ has a frame of that one.
 | Reader | When |
 |---|---|
 | The World | while it shows the picture |
-| `shell.capture` under `--serve` | it accepts a sketch of the current edit at the pane’s size, with a 5 s preview limit. `settle: true` allows up to 20 s for a first picture and 10 s more to settle. Both draw what is available at the limit |
+| `shell.capture` under `--serve` | it accepts a sketch of the current edit at the pane’s size, with a 5 s preview limit. It waits for a copy of the map that an edit is written to and for a picture being recoloured. `settle: true` allows up to 20 s for a first picture and 10 s more to settle. Both draw what is available at the limit |
 | `render.capture` | until it is answered |
 
 ### Who draws

@@ -62,7 +62,10 @@ fn wait_for_level(h: &mut Headless, app: &mut App, settle: bool) -> anyhow::Resu
         if !settle && now.saturating_duration_since(started) >= PREVIEW {
             return Ok(());
         }
-        if view.catching_up(world) && (settle || !view.sketch_ready(world)) {
+        // An edit on its way to the picture is waited for as well: its copy
+        // of the map, and a picture that is being recoloured.
+        let behind = view.copying_edits() || app.colours.pictures.behind();
+        if behind || view.catching_up(world) && (settle || !view.sketch_ready(world)) {
             still = None;
         } else {
             still.get_or_insert(now);

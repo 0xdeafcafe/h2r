@@ -167,7 +167,7 @@ impl Pictures {
     }
 
     /// The World does not wear all it was asked to yet.
-    pub(super) fn behind(&self) -> bool {
+    pub(crate) fn behind(&self) -> bool {
         self.waits.is_some()
     }
 
