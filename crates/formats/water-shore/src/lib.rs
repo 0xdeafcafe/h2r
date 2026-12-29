@@ -16,6 +16,7 @@
 //! The same faces give the same bytes on every run.
 
 mod field;
+pub mod sea;
 
 pub use field::{Field, Frame};
 
@@ -78,7 +79,7 @@ pub const LINE_SHARE: f32 = 0.75;
 /// How much of its foam is gone right where it runs out on sand.
 pub const RUNS_OUT: f32 = 0.7;
 /// A face this near the surface all over is the water again, not its bed.
-const SAME: f32 = 0.02;
+const SAME: f32 = 0.03;
 
 /// 0 at 0 and below, 1 at 1 and above, and level at both.
 pub fn smooth(t: f64) -> f64 {

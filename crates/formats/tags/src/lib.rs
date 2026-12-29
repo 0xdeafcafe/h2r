@@ -131,6 +131,8 @@ pub mod vista_mcc_geometry;
 pub mod model;
 /// A loose `mode` tag of a store read into triangles and markers, with no map open.
 pub mod model_loose;
+/// The open water of a structure BSP (docs/engine/native-render/water.md, "The open sea").
+pub mod ocean;
 pub mod structure;
 #[cfg(test)]
 mod structure_tests;
