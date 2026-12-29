@@ -19,6 +19,7 @@ use crate::app::changes_rows::{ItemRow, RowKey};
 use crate::app::changes_view::Held;
 use crate::app::frame::plural;
 use crate::app::kept_read::Kept;
+use crate::app::package_follow::Gave;
 use crate::app::package_journal::dir_of;
 use crate::app::patch_store::{block_words, what_words};
 
@@ -392,7 +393,10 @@ impl App {
     /// again. The rest of its change stays.
     pub fn value_out(&mut self, package: &str, id: &str) -> Result<(), String> {
         let (patch, line) = id.rsplit_once('/').and_then(|(patch, n)| Some((patch, n.parse::<usize>().ok()?))).ok_or("There is no such value")?;
-        self.patches_edit(package, |list| take_line(list, patch, line)).map(drop)
+        let gave = self.packages_gave();
+        self.patches_edit(package, |list| take_line(list, patch, line))?;
+        self.follow_packages(gave.map(Gave::of_tags), "take a value out of a package");
+        Ok(())
     }
 
     /// Plays the sound in front from `along` it, a share of its length, or

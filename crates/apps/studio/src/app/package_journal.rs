@@ -207,6 +207,7 @@ impl App {
             let held = package_doc::manifest_of(&data, pkg).map_err(|e| e.to_string())?;
             Some(journal::undo_manifest(id, &plan.manifest, &held)?)
         };
+        let gave = self.packages_gave();
         let mut undo = Vec::new();
         for f in &plan.files {
             let bytes = f.sha.as_deref().map(|s| journal::blob(&dir, s)).transpose()?;
@@ -236,6 +237,7 @@ impl App {
             self.sound_files_back(pkg, &names)?;
         }
         self.cinematic_files_back(pkg, &names);
+        self.follow_packages(gave, name.unwrap_or(&plan.name));
         let after = journal::read(&dir)?;
         after
             .changes

@@ -278,6 +278,10 @@ back** has it wait again. What is not saved goes back by Undo, so Redo has it
 again. Where an editor has its own Undo, the page brings that editor to the
 front.
 
+An open level shows what went back at once. An unsaved edit of the same value
+stays, and a notice says what the package has there now
+([editor-tags.md](../editor-tags.md), "The document").
+
 **Open it** brings what the entry changed to the front, where it is edited.
 
 A save point is a moment with a name, such as "Before the new base". `S`

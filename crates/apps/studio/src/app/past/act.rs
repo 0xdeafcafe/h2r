@@ -449,6 +449,8 @@ impl App {
             }
             were.push((file, held));
         }
+        let gave = self.packages_gave();
+        let label = note.name.clone().unwrap_or_else(|| "go back in History".to_owned());
         let had = self.past_changes(package).changes().len();
         if !rows.is_empty() {
             package_doc::restore(&data, package, &puts, Some(&after.manifest)).map_err(|e| e.to_string())?;
@@ -466,6 +468,8 @@ impl App {
         }
         let names: Vec<String> = files.iter().map(|f| f.file.clone()).collect();
         self.sound_files_back(package, &names)?;
+        self.cinematic_files_back(package, &names);
+        self.follow_packages(gave, &label);
         if let Some(made) = self.past_changes(package).changes().nth(had).map(|c| c.id.clone()) {
             self.past_made(package, &made);
         }
