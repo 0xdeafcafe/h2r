@@ -648,32 +648,11 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// A temporary store over an extracted one: its top files copied, every
-/// other file a symbolic link in a folder tree of its own, and no Halo 3
-/// folder. The import writes only new files (`tags/halo3/`, `halo3/`, new
-/// raw hashes) and replaces files by rename, so the extracted store is
-/// never written.
+/// A temporary store over an extracted one, which is never written, with no
+/// Halo 3 in it.
 #[cfg(unix)]
 fn linked_store(from: &Path, to: &Path) {
-    fn mirror(from: &Path, to: &Path, top: bool) {
-        std::fs::create_dir_all(to).unwrap();
-        for e in std::fs::read_dir(from).unwrap() {
-            let e = e.unwrap();
-            let name = e.file_name();
-            if (top || from.ends_with("tags")) && name == "halo3" {
-                continue;
-            }
-            let (src, dst) = (e.path(), to.join(&name));
-            if e.file_type().unwrap().is_dir() {
-                mirror(&src, &dst, false);
-            } else if top {
-                std::fs::copy(&src, &dst).unwrap();
-            } else {
-                std::os::unix::fs::symlink(&src, &dst).unwrap();
-            }
-        }
-    }
-    mirror(from, to, true);
+    import_check::store::linked(from, to, &["halo3"]).unwrap();
 }
 
 /// The disc tier with Halo 2: Guardian imported into a temporary store over
@@ -871,87 +850,6 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         assert!(names.iter().any(|n| n == scoreboard), "{sandbox}: no scoreboard HUD {scoreboard}");
         eprintln!("{sandbox}: {} tags, {} swapped, {} dropped", built.tags, built.applied.swapped, built.applied.dropped);
     }
-}
-
-/// The disc tier over every multiplayer map: each imports, is entered,
-/// and builds under every sandbox the store offers (halo2 always). The
-/// failures are gathered and printed as one table before the test fails,
-/// so one run names every map's state.
-#[test]
-#[cfg(unix)]
-#[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted ($H2_TAGS); imports all eleven maps"]
-fn disc_every_map_enters_and_builds_under_each_sandbox() {
-    use workspace::level_sandbox::{build_file, level_ref};
-    use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
-    let Some(iso) = iso() else {
-        eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
-        return;
-    };
-    let extracted = std::env::var_os("H2_TAGS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
-    if !h1_import::import::halo2_extracted(&extracted) {
-        eprintln!("skipped: no Halo 2 extracted at {} (set H2_TAGS)", extracted.display());
-        return;
-    }
-    let data = tempfile::tempdir().unwrap();
-    let root = content::store::tags_root(data.path());
-    linked_store(&extracted, &root);
-    let maps = s(&RETAIL_MULTIPLAYER);
-    let content = crate::repo_root().join("content");
-    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false, loose: &[] };
-    let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
-    // A level can build while the install unit and the explicit command
-    // still report failure. Check both, including shared cast diagnostics.
-    for m in sum.maps.iter().chain(&sum.shared) {
-        for (k, why) in m.errors.iter().chain(&m.level.unmapped) {
-            eprintln!("{}: {k}: {why}", m.stem);
-        }
-    }
-    sum.check_complete().unwrap();
-    for stem in &maps {
-        unit_result(&sum, stem).unwrap();
-    }
-    let cached = import(&req, &mut |_| {}).unwrap();
-    cached.check_complete().unwrap();
-    assert!(cached.maps.iter().all(|m| m.skipped));
-    for stem in &maps {
-        unit_result(&cached, stem).unwrap();
-    }
-    let dirs = checkout_dirs(&crate::repo_root()).unwrap();
-    let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
-    let mut rows = Vec::new();
-    let mut bad = 0;
-    for m in &sum.maps {
-        if let Some(why) = &m.failed {
-            rows.push(format!("{:<10} import FAILED: {why}", m.stem));
-            bad += 1;
-            continue;
-        }
-        if !m.level.entered {
-            rows.push(format!("{:<10} REFUSED: {:?}", m.stem, m.level.refused));
-            bad += 1;
-            continue;
-        }
-        let level = level_ref(&root, &m.stem).unwrap();
-        let mut cells = vec![format!("{:<10} entered, {} losses", m.stem, m.losses.len())];
-        for sandbox in ["halo2", "halo1", "halo3"] {
-            if set.get(sandbox).is_none() {
-                cells.push(format!("{sandbox} not offered"));
-                continue;
-            }
-            match build_file(&root, &set, &level, sandbox) {
-                Ok(b) => cells.push(format!("{sandbox} {:.1} MiB {} tags {} swapped {} dropped", b.bytes.len() as f64 / f64::from(1 << 20), b.tags, b.applied.swapped, b.applied.dropped)),
-                Err(e) => {
-                    cells.push(format!("{sandbox} FAILED: {e}"));
-                    bad += 1;
-                }
-            }
-        }
-        rows.push(cells.join(" | "));
-    }
-    eprintln!("\n{}", rows.join("\n"));
-    assert_eq!(bad, 0, "{bad} map or sandbox failures:\n{}", rows.join("\n"));
 }
 
 use crate::fixtures::*;

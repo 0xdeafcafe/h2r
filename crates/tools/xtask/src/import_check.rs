@@ -73,7 +73,7 @@ const GAMES: &[Game] = &[Game {
     key: "halo3",
     package: "h3-import",
     discs: &[Disc { var: "H3_ISO", name: "halo3.iso" }, Disc { var: "H3X", name: "h3x" }],
-    layers: &[Layer::Parts],
+    layers: &[Layer::Parts, Layer::Whole],
 }];
 
 #[derive(Debug, Default, PartialEq)]
@@ -120,16 +120,16 @@ struct Test {
     map: String,
 }
 
-/// The tests an executable of `layer` lists. `structure::map_010_jungle` is
-/// the part `structure` of `010_jungle`, `map_010_jungle` a whole import of
-/// it, and a test of any other name looks at the list of maps.
-fn tests(layer: Layer, listing: &str) -> Vec<Test> {
+/// The tests an executable lists. `structure::map_010_jungle` is the part
+/// `structure` of `010_jungle`, `map_010_jungle` with no module a whole import
+/// of it, and a test of any other name looks at the list of maps.
+fn tests(listing: &str) -> Vec<Test> {
     let named = |name: &str| {
         let (module, function) = name.rsplit_once("::").unwrap_or(("", name));
         let Some(map) = function.strip_prefix("map_") else {
             return Test { name: name.to_owned(), part: "maps".into(), map: "all".into() };
         };
-        let part = if layer == Layer::Whole { "whole" } else { module };
+        let part = if module.is_empty() { "whole" } else { module };
         Test { name: name.to_owned(), part: part.to_owned(), map: map.to_owned() }
     };
     listing.lines().filter_map(|l| l.strip_suffix(": test")).map(named).collect()
@@ -171,7 +171,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
             let exe = exes.get(layer.target()).with_context(|| format!("cargo built no {} test of {}", layer.target(), game.package))?;
             let (ok, listing) = list(exe)?;
             anyhow::ensure!(ok, "{} lists no tests", exe.display());
-            let tests: Vec<Test> = tests(layer, &listing).into_iter().filter(|t| wanted(&o, layer, t)).collect();
+            let tests: Vec<Test> = tests(&listing).into_iter().filter(|t| wanted(&o, layer, t)).collect();
             tests.iter().for_each(|t| {
                 unknown.remove(&t.map);
             });
@@ -491,10 +491,11 @@ mod tests {
         let o = parse(&args("--game halo3 --map Guardian,010_jungle --part structure --parts --jobs 2")).unwrap();
         assert_eq!((o.game.as_deref(), o.jobs, o.layers.clone()), (Some("halo3"), 2, vec![Layer::Parts]));
         let listing = "structure::map_guardian: test\nsounds::map_guardian: test\nstructure::map_chill: test\nevery_map_of_the_disc_has_a_test: test\n\n4 tests, 0 benchmarks\n";
-        let picked: Vec<_> = tests(Layer::Parts, listing).into_iter().filter(|t| wanted(&o, Layer::Parts, t)).collect();
+        let picked: Vec<_> = tests(listing).into_iter().filter(|t| wanted(&o, Layer::Parts, t)).collect();
         assert_eq!(picked, [Test { name: "structure::map_guardian".into(), part: "structure".into(), map: "guardian".into() }]);
-        let whole = tests(Layer::Whole, "map_010_jungle: test\n");
+        let whole = tests("map_010_jungle: test\nkept::map_chillout: test\n");
         assert_eq!((whole[0].part.as_str(), whole[0].map.as_str()), ("whole", "010_jungle"));
+        assert_eq!((whole[1].part.as_str(), whole[1].map.as_str()), ("kept", "chillout"));
         assert!(wanted(&o, Layer::Whole, &whole[0]));
         assert_eq!(parse(&[]).unwrap().layers, [Layer::Parts, Layer::Whole]);
         for wrong in ["--game halo9", "--jobs 0", "--map", "--fast"] {
@@ -524,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_test_with_no_report_is_named() {
-        let all = tests(Layer::Parts, "structure::map_a: test\nstructure::map_b: test\n");
+        let all = tests("structure::map_a: test\nstructure::map_b: test\n");
         let done = Report { part: "structure".into(), map: "a".into(), ..Report::default() };
         assert_eq!(missing(&all, &[done]), all[1..]);
     }
