@@ -81,7 +81,7 @@ mod tests {
     const FRAME: f32 = 1.0 / 60.0;
 
     fn hovers() -> Pose {
-        let want = Want { at: HOME, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false };
+        let want = Want { at: HOME, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false, carried: false };
         Body::default().step(want, 0.0)
     }
 

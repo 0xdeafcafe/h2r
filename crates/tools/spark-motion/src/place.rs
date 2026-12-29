@@ -219,6 +219,53 @@ pub fn visit(window: Rect, tall: f32, on: Rect) -> Option<Stand> {
     holds(window, him).then_some(Stand { at, words: None, clear: true, pick: VISIT })
 }
 
+/// The places of [`put`] are counted from here, past that of [`visit`].
+const PUT: usize = 4000;
+
+/// How far across and down `room` a middle `at` is, 0 to 1: what is kept of
+/// where somebody put him, so that he has it in a window of another size.
+pub fn part(room: Rect, at: [f32; 2]) -> [f32; 2] {
+    [0, 1].map(|n| ((at[n] - room[n]) / (room[n + 2] - room[n]).max(1.0)).clamp(0.0, 1.0))
+}
+
+/// Where he is once somebody put him `part` of the way across and down
+/// `room`, whole in it, with his box on a side that has room: one his light
+/// reaches `on` from, and the one it is on already while that will do. None
+/// where the room does not hold him.
+pub fn put(room: Rect, tall: f32, part: [f32; 2], words: Option<[f32; 2]>, on: Option<Rect>, was: Option<&Stand>) -> Option<Stand> {
+    let half = reach(tall);
+    if (0..2).any(|n| room[n + 2] - room[n] < 2.0 * half[n]) {
+        return None;
+    }
+    let at = [0, 1].map(|n| (room[n] + part[n] * (room[n + 2] - room[n])).clamp(room[n] + half[n], room[n + 2] - half[n]));
+    let him = [at[0] - half[0], at[1] - half[1], at[0] + half[0], at[1] + half[1]];
+    let Some([w, h]) = words else {
+        return Some(Stand { at, words: None, clear: true, pick: PUT });
+    };
+    let inner = [room[0] + CORNER, room[1] + CORNER, room[2] - CORNER, room[3] - CORNER];
+    // Inside the room as far as it is wide enough for the box.
+    let within = |x: f32, y: f32| {
+        let [x, y] = [x.min(inner[2] - w).max(inner[0]), y.min(inner[3] - h).max(inner[1])];
+        [x, y, x + w, y + h]
+    };
+    // Left and right of him, his foot level with its own, and then over and
+    // under him.
+    let one = |pick: usize| {
+        let words = match pick {
+            0 => within(him[0] - GAP - w, him[3] - h),
+            1 => within(him[2] + GAP, him[3] - h),
+            2 => within(at[0] - w * 0.5, him[1] - GAP - h),
+            _ => within(at[0] - w * 0.5, him[3] + GAP),
+        };
+        let clear = !meet(words, him) && on.is_none_or(|on| !meet(on, words) && !meet(on, him) && lights(at, tall, on, words));
+        Stand { at, words: Some(words), clear, pick: PUT + pick }
+    };
+    let kept = was.and_then(|w| w.pick.checked_sub(PUT)).filter(|pick| *pick < 4).map(one);
+    let all = || kept.into_iter().chain((0..4).map(one));
+    let off_him = |s: &Stand| s.words.is_some_and(|words| !meet(words, him));
+    Some(all().find(|s| s.clear).or_else(|| all().find(off_him)).unwrap_or_else(|| one(0)))
+}
+
 fn holds(a: Rect, b: Rect) -> bool {
     a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]
 }
@@ -307,7 +354,7 @@ mod tests {
                 assert!(inside([cx - x, cy - y, cx + x, cy + y], window) || words.is_some_and(|w| room[2] - room[0] < w[0] + 200.0), "{window:?} {stand:?}");
                 // As he flies in, and for a while after.
                 let mut body = Body::default();
-                let want = Want { at: stand.at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false };
+                let want = Want { at: stand.at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false, carried: false };
                 body.enter([cx + 300.0, cy + 300.0], want);
                 for _ in 0..90 {
                     let mut pose = body.step(want, FRAME);
@@ -457,6 +504,31 @@ mod tests {
         // Beside the button, and over what is pressed elsewhere, it is his.
         assert!(!gives_way(him, [925.0, 655.0], [picture, button].into_iter()));
         assert!(!gives_way(him, [925.0, 634.0], [picture, row].into_iter()));
+    }
+
+    #[test]
+    fn he_stays_where_he_was_put_whole_and_beside_his_box() {
+        for (window, _) in rooms().step_by(3).filter(|(w, _)| w[0] > 800.0 && w[1] > 400.0) {
+            let room = room([0.0, 0.0, f32::MAX, f32::MAX], window, STATUS);
+            for i in 0..=10 {
+                for j in 0..=10 {
+                    let share = [i as f32 / 10.0, j as f32 / 10.0];
+                    let quiet = put(room, 60.0, share, None, None, None).unwrap();
+                    let talks = put(room, TALL, share, Some(WORDS), None, None).unwrap();
+                    let [rx, ry] = reach(TALL);
+                    let him = [talks.at[0] - rx, talks.at[1] - ry, talks.at[0] + rx, talks.at[1] + ry];
+                    assert!(inside(him, window) && inside(talks.words.unwrap(), window), "{window:?} {talks:?}");
+                    assert!(!meet(him, talks.words.unwrap()), "{window:?} {talks:?}");
+                    // Kept as it is written down, he is there again.
+                    let again = put(room, 60.0, part(room, quiet.at), None, None, None).unwrap();
+                    assert!((again.at[0] - quiet.at[0]).hypot(again.at[1] - quiet.at[1]) < 0.01, "{again:?} {quiet:?}");
+                    // His box does not go to his other side as he is moved a little.
+                    let next = put(room, TALL, [share[0] * 0.999, share[1]], Some(WORDS), None, Some(&talks)).unwrap();
+                    assert_eq!(next.pick, talks.pick);
+                }
+            }
+        }
+        assert!(put([0.0, 0.0, 40.0, 40.0], 60.0, [0.5; 2], None, None, None).is_none());
     }
 
     #[test]

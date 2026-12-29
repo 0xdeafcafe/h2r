@@ -52,6 +52,8 @@ pub struct Want {
     pub still: bool,
     /// His window is behind another, or put away: he stops as he is.
     pub away: bool,
+    /// Somebody drags him: he keeps up with the pointer.
+    pub carried: bool,
 }
 
 /// How he is now.
@@ -207,8 +209,9 @@ impl Body {
 
     fn once(&mut self, want: &Want) {
         self.time += f64::from(STEP);
-        self.at[0].step(want.at[0], 5.0, 0.9);
-        self.at[1].step(want.at[1], 5.0, 0.9);
+        let quick = if want.carried { 24.0 } else { 5.0 };
+        self.at[0].step(want.at[0], quick, 0.9);
+        self.at[1].step(want.at[1], quick, 0.9);
         let [yaw, pitch] = self.aims(want);
         self.yaw.step(yaw, 7.0, 0.8);
         self.pitch.step(pitch, 7.0, 0.8);
@@ -279,7 +282,7 @@ mod tests {
     use super::*;
 
     fn want(at: [f32; 2]) -> Want {
-        Want { at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false }
+        Want { at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false, carried: false }
     }
 
     #[test]

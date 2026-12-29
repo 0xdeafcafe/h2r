@@ -22,7 +22,7 @@ pub(super) const SET: &str = "spark.set";
 pub(super) const FIND: &str = "spark.find";
 pub(super) const INTRODUCE: &str = "spark.introduce";
 
-const NOW: &str = r#"{"here":"boolean","out":"boolean","speaks":"on|faults|off","says":"string","asking":"boolean","meeting":"first|choose|get|sign-in|asleep|model|connected|null","answers":"guide|ai","found":"[{title,says,does,to}]","thinking":"boolean","step":"integer|null","of":"integer|null","control":"string|null","done":"boolean","page":"string","hints_seen":"integer","hums":"integer"}"#;
+const NOW: &str = r#"{"here":"boolean","out":"boolean","place":"[number,number]|null","speaks":"on|faults|off","says":"string","asking":"boolean","meeting":"first|choose|get|sign-in|asleep|model|connected|null","answers":"guide|ai","found":"[{title,says,does,to}]","thinking":"boolean","step":"integer|null","of":"integer|null","control":"string|null","done":"boolean","page":"string","hints_seen":"integer","hums":"integer"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -44,8 +44,8 @@ const METHODS: &[MethodDef] = &[
     def(STOP, "Guilty Spark puts his box and his light away, and any walk ends", "{}", NOW, "{}"),
     def(
         SET,
-        "How much Guilty Spark speaks, as in Settings and the menu of his place in the status bar: `on` is hints and errors, `faults` only when something is wrong, and `off` puts him away and keeps him quiet. `answers` is where the answers to his questions come from: `guide` searches the guide, and `ai` asks the one the person has connected, and is REFUSED while none can answer. Both are the person's own choice and are kept",
-        r#"{"speaks?":"on|faults|off","answers?":"guide|ai"}"#,
+        "How much Guilty Spark speaks, as in Settings and the menu of his place in the status bar: `on` is hints and errors, `faults` only when something is wrong, and `off` puts him away and keeps him quiet. `answers` is where the answers to his questions come from: `guide` searches the guide, and `ai` asks the one the person has connected, and is REFUSED while none can answer. `place` is where he hovers, as a drag of him sets it: how far across and down the window, each 0 to 1, or `corner` for the corner of the page. All are the person's own choice and are kept",
+        r#"{"speaks?":"on|faults|off","answers?":"guide|ai","place?":"[number,number]|corner"}"#,
         NOW,
         r#"{"speaks":"faults"}"#,
     ),
@@ -99,8 +99,9 @@ fn not_kept(why: std::io::Error) -> agent_proto::RpcError {
 fn set(app: &mut App, p: &P) -> Reply {
     let speaks = p.opt_str("speaks")?.map(|s| serde_json::from_value::<Speaks>(json!(s)).map_err(|_| err(code::INVALID_PARAMS, "speaks: on, faults or off"))).transpose()?;
     let answers = p.opt_str("answers")?.map(|s| serde_json::from_value::<Source>(json!(s)).map_err(|_| err(code::INVALID_PARAMS, "answers: guide or ai"))).transpose()?;
-    if speaks.is_none() && answers.is_none() {
-        return Err(err(code::INVALID_PARAMS, "speaks (on, faults or off) or answers (guide or ai) is missing"));
+    let place = p.get("place").map(place).transpose()?;
+    if speaks.is_none() && answers.is_none() && place.is_none() {
+        return Err(err(code::INVALID_PARAMS, "speaks (on, faults or off), answers (guide or ai) or place ([across, down] or corner) is missing"));
     }
     if answers == Some(Source::Ai) && app.spark_answers_by().is_none() {
         return Err(err(code::REFUSED, "No AI can answer now: the person connects one in Settings, Connections, or in his box (spark.introduce)"));
@@ -111,7 +112,20 @@ fn set(app: &mut App, p: &P) -> Reply {
     if let Some(answers) = answers {
         app.spark.choose(|c| c.answers = answers).map_err(not_kept)?;
     }
+    if let Some(place) = place {
+        app.spark.choose(|c| c.place = place).map_err(not_kept)?;
+    }
     Ok(app.spark_state())
+}
+
+/// Where he is to hover, None for his corner.
+fn place(v: &Value) -> Result<Option<[f32; 2]>, agent_proto::RpcError> {
+    if v == "corner" {
+        return Ok(None);
+    }
+    let at: Option<[f32; 2]> = serde_json::from_value(v.clone()).ok();
+    at.filter(|at| at.iter().all(|n| (0.0..=1.0).contains(n))).map(Some)
+        .ok_or_else(|| err(code::INVALID_PARAMS, "place: [across, down], each 0 to 1, or corner"))
 }
 
 fn find(p: &P) -> Reply {
@@ -200,6 +214,11 @@ mod tests {
         assert!(ask(SET, json!({"speaks": "never"})).unwrap_err().message.contains("faults"));
         assert!(ask(SET, json!({})).is_err() && ask(SET, json!({"answers": "me"})).unwrap_err().message.contains("guide"));
         assert_eq!(ask(SET, json!({"answers": "guide"})).unwrap()["answers"], "guide");
+        assert_eq!(ask(SET, json!({"place": [0.25, 0.5]})).unwrap()["place"], json!([0.25, 0.5]));
+        for wrong in [json!([0.5]), json!([0.5, 1.5]), json!("left")] {
+            assert!(ask(SET, json!({"place": wrong})).unwrap_err().message.contains("corner"));
+        }
+        assert_eq!(ask(SET, json!({"place": "corner"})).unwrap()["place"], Value::Null);
         let now = ask(INTRODUCE, json!({})).unwrap();
         assert_eq!(now["says"], spark_guide::lines::INTRODUCTION);
         assert_eq!((&now["speaks"], &now["here"]), (&json!("off"), &json!(true)), "he comes out to say it");

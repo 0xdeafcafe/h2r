@@ -226,11 +226,14 @@ Where the disc has none, or it does not read, he is silent and Settings says why
 
 | When | How loud | How long |
 |---|---|---|
-| He is pressed, or begins to talk | 0.34 of the game's | 1.5 s |
-| He flies to another place | 0.30 | 1.7 s |
-| The pointer comes to him, at most once in six seconds | 0.16 | 0.9 s |
+| He is pressed, or begins to talk | 0.10 of the game's | 2.6 s |
+| He flies to another place | 0.09 | 3.0 s |
+| The pointer comes to him, at most once in thirty seconds | 0.04 | 1.8 s |
 
-- He is silent while he only hangs there.
+- He is silent while he only hangs there, and while he is dragged.
+- It is played lower than on the disc (`sound::PITCH`), and what is shrill in
+  it is taken off (`sound::DULL`).
+- Six seconds at least lie between two, but for a louder one.
 - Each swell comes out of nothing, goes back to it, and is cut from another
   part of the sound.
 - Nothing is heard while another sound plays in ick, while a microphone is
@@ -272,6 +275,21 @@ edge where a button is in the corner (`place::rest`).
   be pressed beside him, the press is his.
 - In a page too small for all three his light stays in, and the line round the
   control says which it is.
+
+## Dragged somewhere else
+
+He goes with the pointer when he is dragged, anywhere in the window above the
+status bar, and stays where he is let go. The place is kept with his other
+choices as a part of the window across and down (`Choices::place`), so he has
+it at the next start and in a window of another size, whole in it
+(`spark_motion::place::put`).
+
+- His box opens on a side of him that has room.
+- He still flies to a control he guides somebody to, and then back to that
+  place. Dragged away from a control, he shines on it from where he was put.
+- He does not visit the assistant's panel while he has a place of his own.
+- **Back to his corner**, in his menu and in the one of his cell in the status
+  bar, gives it up.
 
 ## A visit
 
@@ -395,7 +413,7 @@ such as `strip/ground`. The level's picture is `level/the-level`, once there is 
 | `spark.show` | Goes to `control` and says `words`; `step`, `of` and `done_when` are optional |
 | `spark.say` | Says `words`, with nothing to point at |
 | `spark.state` | What he says and points at, the page of [the first time](#the-first-time) that is open (`meeting`), where his answers come from (`answers`), what the guide gave to the last question (`found`), how much he speaks (`speaks`), whether he is out of his place (`out`), and whether the last `spark.show` was done |
-| `spark.set` | How much he speaks: `speaks` is `on`, `faults` or `off`. Where his answers come from: `answers` is `guide` or `ai`, and `ai` is refused while none can answer. Both are kept |
+| `spark.set` | How much he speaks: `speaks` is `on`, `faults` or `off`. Where his answers come from: `answers` is `guide` or `ai`, and `ai` is refused while none can answer. [Where he hovers](#dragged-somewhere-else): `place` is `[across, down]` of the window, each 0 to 1, or `corner`. All are kept |
 | `spark.find` | What the guide has for `question`, as his box lists it. Nothing on screen changes |
 | `spark.introduce` | Opens his introduction, wherever it did not come by itself. `state` opens one page of it, with `who`: `first`, `ready` (`first` with one signed in), `choose`, `get`, `sign-in`, `asleep`, `model`, `download`, `connected`, and his answers: `results`, `nothing`, `lost` |
 | `spark.stop` | Puts his box and his beam away |

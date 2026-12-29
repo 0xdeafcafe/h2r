@@ -52,6 +52,9 @@ pub(crate) struct Choices {
     /// What a press of his place brings back while he is off: the last
     /// choice that was not.
     pub before: Speaks,
+    /// Where somebody put him, as parts of the window across and down. None
+    /// while he keeps to the corner of the page.
+    pub place: Option<[f32; 2]>,
     /// He has said who he is, or somebody chose how he is. A file from
     /// before he did so is of a person who knows him.
     #[serde(default = "met")]
@@ -64,7 +67,7 @@ fn met() -> bool {
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { speaks: Speaks::On, often: Often::Sometimes, points: true, answers: Source::Guide, sounds: true, chats: false, seen: Vec::new(), before: Speaks::On, introduced: false }
+        Self { speaks: Speaks::On, often: Often::Sometimes, points: true, answers: Source::Guide, sounds: true, chats: false, seen: Vec::new(), before: Speaks::On, place: None, introduced: false }
     }
 }
 
@@ -885,6 +888,7 @@ impl App {
         json!({
             "here": s.is_here(),
             "out": s.out,
+            "place": s.choices().place,
             "speaks": s.choices().speaks,
             "says": host_shell::words::say(&spark_guide::plain(&words)),
             "asking": s.talk == Some(Talk::Ask),

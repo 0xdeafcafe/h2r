@@ -826,7 +826,7 @@ is counted ([cinematics.md](../cinematics.md#halo-2s-own-cutscenes)).
 
 | Method | Params | Answers |
 |---|---|---|
-| `spark.set` | `speaks`: `on` (hints and errors), `faults` (only when something is wrong) or `off` (put away, and quiet). `answers`: `guide` or `ai`, which is refused while no AI can answer. Kept in `spark.json`, as the person's own choice | what `spark.state` does |
+| `spark.set` | `speaks`: `on` (hints and errors), `faults` (only when something is wrong) or `off` (put away, and quiet). `answers`: `guide` or `ai`, which is refused while no AI can answer. `place`: where he hovers, `[across, down]` of the window, each 0 to 1, or `corner`. Kept in `spark.json`, as the person's own choice | what `spark.state` does |
 | `spark.find` | `question`, in plain words | `found`: at most five, each `title`, `says`, `does` (`walk` or `guide`) and `to`. No AI is asked |
 | `spark.introduce` | none opens the box in which he says who he is: an ick with no window never opens it by itself. `state` and `who` open [one page of it](../spark.md#the-api) for a picture, in an ick with no window alone | what `spark.state` does |
 

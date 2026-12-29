@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use h1_assets::sounds::{Sound, decode_all};
 use h1_map::H1Map;
-use spark_motion::sound::Swell;
+use spark_motion::sound::{DULL, PITCH, Swell};
 
 use super::App;
 use super::audition::Output;
@@ -43,12 +43,20 @@ impl Hum {
         self.samples.len() as f32 / self.rate as f32
     }
 
-    /// The next `swell` of it, stereo at `rate`.
+    /// The next `swell` of it, stereo at `rate`, lower than it is on the disc
+    /// and without its shrill part.
     fn swell(&self, rate: u32, swell: Swell) -> Arc<[f32]> {
-        let long = ((swell.seconds * self.rate as f32) as usize).min(self.samples.len());
+        let low = (self.rate as f32 * PITCH) as u32;
+        let long = ((swell.seconds * low as f32) as usize).min(self.samples.len());
         let turn = f64::from(self.cut.fetch_add(1, Ordering::Relaxed));
         let from = ((turn * 0.618_034).fract() * (self.samples.len() - long) as f64) as usize;
-        let part = ::audio::resample::resample_sinc(&self.samples[from..from + long], 1, self.rate, rate);
+        let mut part = ::audio::resample::resample_sinc(&self.samples[from..from + long], 1, low, rate);
+        let takes = 1.0 - (-std::f32::consts::TAU * DULL / rate as f32).exp();
+        let mut level = 0.0;
+        for s in &mut part {
+            level += (*s - level) * takes;
+            *s = level;
+        }
         let last = part.len().saturating_sub(1).max(1) as f32;
         part.iter().enumerate().flat_map(|(n, s)| [s * swell.at(n as f32 / last); 2]).collect()
     }
@@ -99,6 +107,16 @@ mod tests {
         assert!(a[0] == 0.0 && a[a.len() - 1].abs() < 1e-3);
         assert!(a.iter().all(|s| s.abs() <= CALLED.loud * 1.1));
         assert!(a.chunks_exact(2).all(|frame| frame[0] == frame[1]));
+        // A shrill sound is quieter than a low one, and both are played lower.
+        let tone = |hertz: f32| {
+            let hum = Hum::new(22_050, (0..22_050 * 5).map(|n| (n as f32 / 22_050.0 * hertz * std::f32::consts::TAU).sin()).collect());
+            let all = hum.swell(48_000, CALLED);
+            let turns = all.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+            (all.iter().fold(0.0f32, |most, s| most.max(s.abs())), turns as f32 / CALLED.seconds)
+        };
+        let [(low, slow), (high, _)] = [tone(300.0), tone(6000.0)];
+        assert!(high < low * 0.5, "{high} beside {low}");
+        assert!((slow - 300.0 * PITCH).abs() < 6.0, "{slow} hertz");
         // Shorter than a swell, it is all there is of it.
         assert!(!Hum::new(22_050, vec![0.5; 100]).swell(44_100, MET).is_empty());
     }

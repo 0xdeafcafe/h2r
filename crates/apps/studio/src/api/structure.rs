@@ -184,7 +184,7 @@ fn options(p: &P) -> Result<Options, RpcError> {
             return Err(invalid(format!("max_picture: a power of two from 4 to 2048, not {n}")));
         }
     };
-    Ok(Options { scale, up, max_picture })
+    Ok(Options { scale, up, max_picture, ..Options::default() })
 }
 
 fn import(app: &mut App, p: &P) -> Reply {
