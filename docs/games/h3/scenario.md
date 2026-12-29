@@ -196,9 +196,11 @@ The environment locks (bits 4, 5, 7),
 as a `scen` when its collision has no solid cell. The placement keeps its
 position, rotation and scale.
 
-A nonempty `node_orientations` block gets a separate loss with its record count.
-The `store_orientations` flag alone does not establish that rotations are present.
-The node data remains an import error: Halo 2 places no per-node pose.
+`node_orientations` holds the pose the editor's physics left an object in: one rotation
+for each flagged node. The `store_orientations` flag alone does not establish that
+rotations are present. A pose of the first node alone, turned by nothing, says what the
+placement's rotation says and loses nothing (1,290 of the disc's 1,863). A pose that
+turns a joint is a by-design loss with its node count (`POSE_WHY`).
 
 ### By-design differences
 
@@ -212,7 +214,8 @@ The node data remains an import error: Halo 2 places no per-node pose.
 | starting grenade counts of the first `player_starting_profile` | starting equipment holds no counts |
 | `production_frequency_bounds` of a flock | one rate; the mean is written |
 | `placement_flags` bits past bit 0 (difficulty, environment locks, `create_at_rest`, `startup`), `spawn_flags` `unique_spawn` | no such fields |
-| a campaign placement's environment locks (`lock_type`, `lock_transform`, `lock_name_to_environment_object`), `store_orientations` and `pvs_bound` | the locks bind the editor's copy to a BSP environment object whose type, transform and name the placement already holds; `store_orientations` only applies `node_orientations` (an error of its own when present); `pvs_bound` lists the object in its cluster's `pvs_bound_object_references`, and Halo 2 activates and draws each object by its own cluster |
+| a campaign placement's environment locks (`lock_type`, `lock_transform`, `lock_name_to_environment_object`), `store_orientations` and `pvs_bound` | the locks bind the editor's copy to a BSP environment object whose type, transform and name the placement already holds; `store_orientations` only applies `node_orientations` (a loss of its own when it turns a joint); `pvs_bound` lists the object in its cluster's `pvs_bound_object_references`, and Halo 2 activates and draws each object by its own cluster |
+| a placement's stored joint pose (`node_orientations`): 413 dead bodies, some hinged crates | a placement holds a place and a turn. A body lies as its own ragdoll falls, and a jointed crate starts in its model's pose |
 | `objects\multi\box_*` and `wall_*` (sizes `m` to `xxxl`): `an invisible multiplayer area marker (...)` | invisible boxes and walls Halo 3's game types attach rules to; no object or flag (`scenario::area_marker`) |
 | a projectile's physics model | it flies as a point |
 | a skeleton node's `z_position` (`jmad`), a mesh's PRT stream (`Halo 2 has no PRT lighting`) | no Halo 2 animation reads a node's z; Halo 2's lightmaps are baked |
