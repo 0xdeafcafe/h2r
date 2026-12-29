@@ -77,6 +77,8 @@ pub struct Read {
     halo3: Halo3,
     reflections: Reflections,
     level: InLevel,
+    /// Its materials' names.
+    names: HashMap<u16, String>,
     /// The pictures its solid parts are drawn with in the plain look.
     bases: HashMap<u16, u64>,
     water: Option<water_pack::Pack>,
@@ -124,6 +126,7 @@ impl Read {
         let Looks { h3, parts, .. } = looks;
         let halo3 = Halo3::read(h3, fog, &structure, data);
         gaps.extend(missing(&halo3, data, &named));
+        let names = halo3.looks.keys().map(|&material| (material, named(material))).collect();
 
         let mut world = keep_draws(world, &|d| d.index_count > 0 && halo3.looks.contains_key(&d.material) && parts.contains(&(d.owner, d.part)));
         split_lighting_clusters(&mut world, |_| false);
@@ -145,6 +148,7 @@ impl Read {
             world,
             halo3,
             reflections,
+            names,
             bases,
             leaves,
             gaps,
@@ -210,6 +214,7 @@ pub struct Drawn {
     has_water: bool,
     level: InLevel,
     leaves: Option<Leaves>,
+    names: HashMap<u16, String>,
     gaps: Vec<String>,
     /// What the last frame could not draw, and why.
     refused: Vec<String>,
@@ -217,7 +222,7 @@ pub struct Drawn {
 
 impl Drawn {
     pub fn new(read: Read, device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let Read { index, bsp, name, checksum, world, mut halo3, reflections, level, bases, water, leaves, sun, gaps } = read;
+        let Read { index, bsp, name, checksum, world, mut halo3, reflections, level, names, bases, water, leaves, sun, gaps } = read;
         let mut set = ProgramSet::with_layered(device, queue, &world, HashMap::new(), &mut |_| None, &mut |_| None, &LayeredImages::new());
         let cutouts = halo3.sun_cutouts();
         let see_through: HashSet<_> = halo3.transparents(&world).into_iter().collect();
@@ -236,7 +241,7 @@ impl Drawn {
         let mut base = |material: u16| h3_render::world::pack_image(pack?, *bases.get(&material)?, bc).map(|(image, _)| image);
         let mut gpu = GpuWorld::with_programs_and_debug_maps(device, queue, world, set, &mut base, &mut |_| None, &cutouts);
         gpu.attach_sun(device, queue, &cutouts);
-        Self { index, bsp, checksum, has_water: gpu.level_water().is_some(), gpu, parts, seen_through, level, leaves, gaps, refused: Vec::new() }
+        Self { index, bsp, checksum, has_water: gpu.level_water().is_some(), gpu, parts, seen_through, level, leaves, names, gaps, refused: Vec::new() }
     }
 
     /// Makes the programs its solid parts need on targets of these formats,
@@ -292,7 +297,12 @@ impl Drawn {
         let on = On { uploads: &t.uploads, device: &t.device, queue: &t.queue, color: &t.color, depth: &t.depth, depth_format: t.depth_format, size: t.size };
         match draw.encoded(&mut self.gpu, &on, (t.color_format, t.depth_format), t.lighting, view, None) {
             Ok(drawn) => {
-                self.refused.extend(drawn.dropped.iter().map(|(material, why, parts)| format!("material {material} draws none of its {parts} parts: {why}")));
+                let names = &self.names;
+                let left_out = drawn.dropped.iter().map(|(material, why, parts)| {
+                    let name = names.get(material).map_or("with no name", String::as_str);
+                    format!("material {name} is not drawn, and with it {parts} parts: {why}")
+                });
+                self.refused.extend(left_out);
                 drawn.encoded
             }
             Err(why) => {
