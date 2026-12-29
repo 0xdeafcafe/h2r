@@ -86,12 +86,16 @@ after it says so: it may be of a level that is not there.
 A feature that ends with ick's "Unsaved changes" question still open failed,
 whatever its calls answered: the question lies over every picture after it.
 
-`$O` starts with four made-up files: `frames.csv`, a table of 60 frames, one
+`$O` starts with five made-up files: `skill/SKILL.md`, a skill for the
+assistant that places rocks; `frames.csv`, a table of 60 frames, one
 of them a hitch; `dolly.jma`, a camera's movement of 46 frames; `gen.go`, a
 program that draws a badge for Make's From code; and `any.png`. A data
 folder the runner makes has two made-up recordings of the game, `1` and `2`,
 the second with slower physics. They are in `scripts/studio-run/made-up` and
-compiled in, except `any.png`, which the runner draws (`madeup.go`).
+compiled in, except `any.png`, which the runner draws (`madeup.go`). It writes
+two more into that folder for Captures (`match.go`): `films/made-up.h2film`, two
+minutes on Lockout with nothing in them to replay, and `screenshots/made-up.png`,
+a picture that says it was taken on Coagulation.
 
 `$O/any.ttf` is Selawik, a font under the SIL Open Font License, for steps that
 make a game font from a font file. Its licence is beside it in `made-up/`.

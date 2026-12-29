@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,15 +13,15 @@ import (
 )
 
 // Files the steps open that only a game or a person would leave: a table of
-// frames, a camera's movement, a program that draws a badge and two
-// recordings. Every number in them is made up.
+// frames, a camera's movement, a program that draws a badge, a skill for the
+// assistant and two recordings. Every number in them is made up.
 //
 //go:embed made-up
 var madeUp embed.FS
 
 // giveFiles writes the made-up files: those of `out` in the out folder, as
 // `$O/frames.csv`, with a picture beside them, and those of `data` in a data
-// folder of the runner's own.
+// folder of the runner's own, with a film and a picture of a match (match.go).
 func giveFiles(from, to string) error {
 	root := "made-up/" + from
 	err := fs.WalkDir(madeUp, root, func(path string, d fs.DirEntry, err error) error {
@@ -37,15 +38,26 @@ func giveFiles(from, to string) error {
 		}
 		return os.WriteFile(at, b, 0o644)
 	})
-	if err != nil || from != "out" {
+	if err != nil {
 		return err
 	}
-	return paint(filepath.Join(to, "any.png"))
+	if from == "data" {
+		return giveMatch(to)
+	}
+	f, err := os.Create(filepath.Join(to, "any.png"))
+	if err != nil {
+		return err
+	}
+	if err := paint(f); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
-// paint makes any.png, orange with two pale bands. A picture in the
+// paint draws any.png, orange with two pale bands. A picture in the
 // repository would be a Git LFS pointer to whoever builds without LFS.
-func paint(file string) error {
+func paint(w io.Writer) error {
 	const side = 256
 	m := image.NewNRGBA(image.Rect(0, 0, side, side))
 	for y := range side {
@@ -58,13 +70,5 @@ func paint(file string) error {
 			m.SetNRGBA(x, y, c)
 		}
 	}
-	f, err := os.Create(file)
-	if err != nil {
-		return err
-	}
-	if err := png.Encode(f, m); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return png.Encode(w, m)
 }
