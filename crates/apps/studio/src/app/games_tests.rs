@@ -291,6 +291,7 @@ fn a_folder_is_added_taken_off_and_put_back() {
     assert_eq!((picked.kind, &picked.path), (Some(Kind::Halo1Ce), &folder), "what was added is picked");
 
     app.games_take_off(&picked.id).unwrap();
+    assert!(app.games_rows().iter().all(|r| r.id != picked.id), "it is off the list before the next look");
     assert!(app.content_wait(Duration::from_secs(10)));
     assert!(app.games_rows().iter().all(|r| r.id != picked.id));
     assert_eq!(app.games_taken_off(), 1);
