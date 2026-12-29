@@ -373,6 +373,8 @@ pub(crate) mod assistants;
 pub(crate) mod spark;
 #[cfg(feature = "native")]
 pub(crate) mod spark_model;
+#[cfg(feature = "native")]
+mod spark_sound;
 pub mod agent_edit;
 pub mod rush_session;
 pub mod rush_bin;

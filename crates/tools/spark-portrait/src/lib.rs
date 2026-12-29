@@ -260,7 +260,7 @@ impl Portrait {
         let finish = Finish {
             eye: [at[0] + (eye[0] - pose.at[0]) / half, at[1] - (eye[1] - pose.at[1]) / half, pose.glow * faces * faces * pose.open.max(0.3), pose.red],
             // It goes against the float, and lies a little below him.
-            shade: [at[0] - 1.6 * pose.float[0] / half, at[1] + 1.6 * pose.float[1] / half - 0.08, 0.0, 0.0],
+            shade: [at[0] - 1.6 * pose.float[0] / half, at[1] + 1.6 * pose.float[1] / half - 0.08, pose.glow, 0.0],
             size: [side as f32, monitor::REACH, TIMES as f32, 0.0],
         };
         queue.write_buffer(&self.look, 0, bytemuck::bytes_of(&look));

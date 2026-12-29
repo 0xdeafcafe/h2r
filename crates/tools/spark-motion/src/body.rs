@@ -35,6 +35,8 @@ pub struct Want {
     /// What he looks at. None is the person.
     pub look: Option<[f32; 2]>,
     pub mood: Mood,
+    /// The pointer is on him: his light comes up.
+    pub met: bool,
     /// The system's Reduce Motion: he is where he belongs, and still.
     pub still: bool,
     /// His window is behind another, or put away: he stops as he is.
@@ -151,12 +153,13 @@ impl Body {
     }
 
     fn eye(want: &Want) -> [f32; 3] {
-        match want.mood {
+        let [glow, open, red] = match want.mood {
             Mood::Calm => [0.8, 0.85, 0.0],
             Mood::Speaking => [1.0, 1.0, 0.0],
             Mood::Thinking => [0.7, 0.35, 0.0],
             Mood::Wrong => [1.0, 0.7, 1.0],
-        }
+        };
+        [if want.met { glow + 0.3 } else { glow }, open, red]
     }
 
     fn rest_at(&mut self, want: &Want) {
@@ -238,7 +241,7 @@ mod tests {
     use super::*;
 
     fn want(at: [f32; 2]) -> Want {
-        Want { at, look: None, mood: Mood::Calm, still: false, away: false }
+        Want { at, look: None, mood: Mood::Calm, met: false, still: false, away: false }
     }
 
     #[test]
@@ -283,6 +286,15 @@ mod tests {
             pose = b.step(left, FRAME);
         }
         assert!(pose.yaw < -0.8, "{pose:?}");
+    }
+
+    #[test]
+    fn his_light_comes_up_under_the_pointer_and_goes_down_again() {
+        let mut b = Body::default();
+        let here = want([10.0, 10.0]);
+        let mut after = |want| (0..60).map(|_| b.step(want, FRAME).glow).last().unwrap();
+        let [rest, met, again] = [after(here), after(Want { met: true, ..here }), after(here)];
+        assert!(met > rest + 0.15 && again < met - 0.15, "{rest} {met} {again}");
     }
 
     /// How far his place goes, up and down, in two seconds of frames.

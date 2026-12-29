@@ -115,13 +115,17 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     let ring = smoothstep(0.182, 0.198, from_eye) * (1.0 - smoothstep(0.214, 0.232, from_eye));
     var lens = ink * 0.02 + ink * 0.60 * exp(-pow(core / 0.105, 2.0)) * glow;
     lens += ink * strength * 0.12 * open * glow;
-    lens += hot * 5.0 * (1.0 - smoothstep(0.050, 0.085, core)) * glow;
+    lens += ink * 1.10 * exp(-pow(core / 0.19, 2.0)) * open * glow;
+    lens += hot * 5.0 * (1.0 - smoothstep(0.045, 0.080, core)) * glow;
     lens += mix(ink, hot, 0.45) * ring * 1.9 * (0.35 + 0.65 * open) * glow;
     lens += vec3<f32>(0.9, 0.95, 1.0) * window * 0.16;
     c = mix(c, lens, in_lens);
-    // It lights the socket round it a little.
-    let near_eye = exp(-pow(length(in.own - look.eye.xyz) / 0.40, 2.0)) * (1.0 - in_lens);
-    c += ink * near_eye * 0.20 * glow * (0.25 + metal * 2.0);
+    // It lights the socket round it and the metal by it.
+    let near_eye = exp(-pow(length(in.own - look.eye.xyz) / 0.46, 2.0)) * (1.0 - in_lens);
+    c += ink * near_eye * 0.85 * glow * (0.25 + metal * 2.0);
+    // And there is light in him: it shows through every opening.
+    let within = (1.0 - open_air) * (1.0 - smoothstep(0.45, 1.0, deep)) * (1.0 - in_lens);
+    c += ink * within * 0.40 * glow * (0.45 + metal * 1.6);
 
     // Bright parts roll off, dark ones stay dark.
     c = max(c, vec3<f32>(0.0));

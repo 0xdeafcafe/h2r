@@ -108,11 +108,16 @@ fn getting_ready(ui: &Ui, app: &mut App) {
 }
 
 /// A tick that is `on`, with what it does beside it: where it is turned to.
-fn switch(ui: &Ui, id: &str, tip: Tip, says: &str, mut on: bool) -> Option<bool> {
+fn switch(ui: &Ui, id: &str, tip: Tip, says: &str, on: bool) -> Option<bool> {
+    switch_off(ui, id, tip, says, on, None)
+}
+
+/// [`switch`], with why it cannot be pressed now.
+fn switch_off(ui: &Ui, id: &str, tip: Tip, says: &str, mut on: bool, off: Option<&str>) -> Option<bool> {
     let mut to = None;
     Property { id, tip, ..Property::default() }.form(ui, |_, _| {
         let words = Tip { name: says, ..tip };
-        to = check(ui, &format!("{id}-on"), &words, &mut on, false, None).then_some(on);
+        to = check(ui, &format!("{id}-on"), &words, &mut on, false, off).then_some(on);
     });
     to
 }

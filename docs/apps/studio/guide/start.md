@@ -72,7 +72,7 @@ Its editor: [Picture](picture.md).
 
 ### A sound
 
-Take a door of the game, trim it, take the quiet end off, and hear it on the door in Zanzibar.
+Take a gate of the game, trim it, take the quiet end off, and hear it on the gate in Zanzibar.
 
 1. Drag over the quiet end and press `Delete`
 2. Fade the start in with `[`

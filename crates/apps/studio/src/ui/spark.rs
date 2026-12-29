@@ -10,6 +10,7 @@ use spark_guide::look::Control;
 use spark_guide::pace::{Busy, Speaks};
 use spark_motion::beam::Rect;
 use spark_motion::place::{self, Stand};
+use spark_motion::sound::{Moment, Sound};
 use spark_motion::{Body, FRAME, Pose, Want};
 use spark_portrait::Size;
 use spark_portrait::layer::Put;
@@ -71,6 +72,8 @@ pub(super) struct SparkUi {
     ahead: f32,
     /// His own menu is open.
     menu: bool,
+    /// When he makes his sound.
+    sound: Sound,
     /// The page the step under way was opened on, so that it is asked once.
     opened: String,
 }
@@ -142,6 +145,9 @@ impl Studio {
         pointed::forget_windows();
 
         let guides = matches!(app.spark.talk, Some(Talk::Step | Talk::Words(_)));
+        if !app.spark.is_here() {
+            self.spark.sound.gone();
+        }
         let shows = app.spark.is_here() && !busy.playing && !busy.filming && (!popup || guides || self.spark.menu);
         let Some(room) = self.shell.document_area().filter(|_| shows) else {
             self.spark.here = false;
@@ -259,13 +265,19 @@ impl Studio {
         // What he means, else the person while they ask him, else the
         // pointer when it is near enough to matter.
         let pointer = ui.io().mouse_pos();
-        let near = (pointer[0] - home[0]).hypot(pointer[1] - home[1]) < 520.0;
+        let far = (pointer[0] - home[0]).hypot(pointer[1] - home[1]);
+        let near = far < 520.0;
+        let met = far < tall * 0.5 && !busy.dragging && !busy.typing && !busy.away;
+        let hums = w.sound.step(dt, Moment { home, met, talks });
         let look = match on {
             Some(c) => Some([(c[0] + c[2]) * 0.5, (c[1] + c[3]) * 0.5]),
             None if app.spark.talk == Some(Talk::Ask) => None,
             None => near.then_some(pointer),
         };
-        let want = Want { at: home, look, mood: app.spark.mood(w.speaks > 0.0), still, away: busy.away };
+        let want = Want { at: home, look, mood: app.spark.mood(w.speaks > 0.0), met, still, away: busy.away };
+        if let Some(swell) = hums.filter(|_| !busy.away) {
+            app.spark_hums(swell);
+        }
         if !std::mem::replace(&mut w.here, true) {
             // He comes up into his place, out of nothing.
             w.body.enter([home[0], home[1] + 12.0], want);

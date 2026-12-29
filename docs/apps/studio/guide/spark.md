@@ -19,7 +19,7 @@ He hovers in the corner and helps. Ask him where something is, and he points at 
 
 - With your own Claude or Codex connected, he can answer anything. Without, he knows a dozen tasks by heart, and finds the page of this guide for the rest.
 - He gives a hint when its moment comes, and tells you when a save failed or the game stopped.
-- **Tools > Settings**, under **Assistant**, says when he speaks, how often, and whether he points.
+- **Tools > Settings**, under **Assistant**, says when he speaks, how often, whether he points, and whether he makes his soft sound.
 - If ick knows your Halo disc he looks as he does there. If not, he is a plain ball with one eye.
 
 ## What ick can't do yet

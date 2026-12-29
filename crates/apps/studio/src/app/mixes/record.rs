@@ -405,6 +405,11 @@ impl App {
     }
 
     /// The microphone, when it is on for sound `id`.
+    /// A sound is recorded into, or about to be: nothing of ick's own may be
+    /// heard.
+    pub(crate) fn mix_listens(&self) -> bool {
+        self.mixes.recorder.is_some()
+    }
     pub fn mix_recorder(&self, id: u64) -> Option<&Recorder> {
         self.mixes.recorder.as_ref().filter(|r| r.mix == id)
     }

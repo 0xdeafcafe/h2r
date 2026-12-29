@@ -33,12 +33,14 @@ pub(crate) struct Choices {
     pub points: bool,
     /// A question goes to the person's own Claude or Codex.
     pub asks: bool,
+    /// He makes a soft sound as somebody deals with him.
+    pub sounds: bool,
     pub seen: Vec<Shown>,
 }
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { speaks: Speaks::On, often: Often::Sometimes, points: true, asks: true, seen: Vec::new() }
+        Self { speaks: Speaks::On, often: Often::Sometimes, points: true, asks: true, sounds: true, seen: Vec::new() }
     }
 }
 
@@ -104,6 +106,8 @@ pub(crate) struct Spark {
     fault: Option<String>,
     /// His model from Halo 1.
     pub(crate) model: super::spark_model::Slot,
+    /// How many times he made his sound.
+    pub(crate) hums: u32,
 }
 
 impl Default for Spark {
@@ -133,6 +137,7 @@ impl Spark {
             runs: None,
             fault: None,
             model: Default::default(),
+            hums: 0,
         }
     }
 
@@ -556,6 +561,7 @@ impl App {
             "done": s.told_done,
             "page": s.page,
             "hints_seen": s.choices().seen.len(),
+            "hums": s.hums,
         })
     }
 }

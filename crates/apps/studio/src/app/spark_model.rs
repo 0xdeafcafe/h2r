@@ -1,6 +1,7 @@
 //! Guilty Spark's own model, read from the person's Halo 1 when he is first
-//! drawn (docs/apps/studio/spark.md, "His model"). It is kept in memory
-//! alone: nothing of it is written, bundled or sent. With no Halo 1 here,
+//! drawn (docs/apps/studio/spark.md, "His model"), and the sound he flies
+//! with. They are kept in memory alone: nothing of them is written, bundled or
+//! sent. With no Halo 1 here,
 //! or none that has him, the reason is kept for Settings and he is the ball
 //! of `spark_portrait::ball`.
 
@@ -16,6 +17,10 @@ use h1_view::art::{self, H1Blend, H1Picture};
 use h1_view::view::H1Source;
 
 use super::App;
+use super::spark_sound::Hum;
+
+/// Him, and his sound where the disc has it.
+type Whole = (Him, Option<Hum>);
 
 /// The levels he is in, by their files, the one he is met on first.
 const LEVELS: [&str; 5] = ["c10", "c20", "c40", "d20", "d40"];
@@ -26,7 +31,7 @@ const TAG: &str = "characters\\monitor\\monitor";
 enum State {
     #[default]
     Unread,
-    Reading(Receiver<Result<Him, String>>),
+    Reading(Receiver<Result<Whole, String>>),
     Read(Result<Arc<Him>, String>),
 }
 
@@ -35,6 +40,7 @@ pub(crate) struct Slot {
     /// The disc or folder the state is of.
     from: Option<PathBuf>,
     state: State,
+    hum: Option<Arc<Hum>>,
 }
 
 impl Slot {
@@ -44,6 +50,11 @@ impl Slot {
             State::Read(Err(why)) => Some(why),
             _ => None,
         }
+    }
+
+    /// The sound he flies with. The ball has none.
+    pub(super) fn hum(&self) -> Option<Arc<Hum>> {
+        self.hum.clone()
     }
 
     /// He is being read: who he is will be known in a moment.
@@ -72,7 +83,10 @@ impl App {
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => Err("Reading him from Halo 1 stopped".to_owned()),
             };
-            slot.state = State::Read(read.map(Arc::new));
+            slot.state = State::Read(read.map(|(him, hum)| {
+                slot.hum = hum.map(Arc::new);
+                Arc::new(him)
+            }));
         }
         match &slot.state {
             State::Read(Ok(him)) => Some(him.clone()),
@@ -109,14 +123,14 @@ fn begin(from: Option<&Path>) -> State {
     }
 }
 
-fn read(from: &Path) -> Result<Him, String> {
+fn read(from: &Path) -> Result<Whole, String> {
     let source = H1Source::open(from).map_err(|e| format!("{} did not open: {e:#}", from.display()))?;
     let names = source.map_names();
     let mut why = "This Halo 1 has none of the levels he is in".to_owned();
     for level in LEVELS {
         let Some(name) = names.iter().find(|n| n.eq_ignore_ascii_case(level)) else { continue };
-        match source.open_map(name).map_err(|e| format!("{e:#}")).and_then(|map| monitor(&map)) {
-            Ok(him) => return Ok(him),
+        match source.open_map(name).map_err(|e| format!("{e:#}")).and_then(|map| Ok((monitor(&map)?, Hum::read(&map)))) {
+            Ok(whole) => return Ok(whole),
             Err(e) => why = format!("{name}: {e}"),
         }
     }
@@ -194,7 +208,8 @@ mod tests {
     #[test]
     #[ignore = "needs a Halo 1 disc: H1_ISO or H1_MAP_DIR"]
     fn he_is_read_from_the_disc() {
-        let him = read(&h1_view::view::default_source().expect("a Halo 1 disc")).unwrap();
+        let (him, hum) = read(&h1_view::view::default_source().expect("a Halo 1 disc")).unwrap();
+        assert!(hum.is_some(), "he has no sound");
         assert!(him.indices.len() > 300, "{} indices", him.indices.len());
         let far = him.vertices.iter().map(|v| (0..3).map(|i| (v.position[i] - him.middle[i]).powi(2)).sum::<f32>().sqrt());
         let far = far.fold(0.0, f32::max);

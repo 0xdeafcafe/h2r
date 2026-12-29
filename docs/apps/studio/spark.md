@@ -6,11 +6,12 @@ somebody through it one step at a time, with his beam on the real control.
 
 | Part | Where |
 |---|---|
-| How he moves, where he and his box go, the beam | `crates/tools/spark-motion` |
+| How he moves, where he and his box go, the beam, when he makes a sound | `crates/tools/spark-motion` |
 | How he looks, the stand-in ball, the layer he floats on | `crates/tools/spark-portrait` |
 | All his words, the hints, the ready-made walks, when a hint may come | `crates/tools/spark-guide` |
 | What he says now, the walk under way, the person's choices | `crates/apps/studio/src/app/spark.rs` |
 | His model, read from the person's Halo 1 | `crates/apps/studio/src/app/spark_model.rs` |
+| His sound, from there too | `crates/apps/studio/src/app/spark_sound.rs` |
 | His box and its buttons, when he is drawn | `crates/apps/studio/src/ui/spark.rs` |
 | His picture and the beam on the window | `crates/apps/studio/src/ui/kit/spark.rs` |
 | The frames in which only he is drawn | `Win::float` in `crates/apps/studio/src/main.rs` |
@@ -38,7 +39,8 @@ numbers (`spark_portrait::ball`), and Settings says why.
 | Metal | The red of his multipurpose map mirrors his own reflection cube, a soft window and a glint |
 | Sockets | Dark: what lies deep in him or faces inwards gets little light |
 | Lights on him | The green of the multipurpose map |
-| Eye | A small white core, one crisp ring, and a glow that ends before his shell. It narrows as he thinks and is red when something is wrong |
+| Eye | A small white core, one crisp ring and blue glass. It narrows as he thinks and is red when something is wrong |
+| Light in him | Blue: on the metal round the eye, through every opening, and in the air round him, gone before his picture ends. It comes up while he talks or the pointer is on him, and has the eye's red |
 | Shadow | A soft dark round behind him. It goes against the float |
 
 The numbers are in `body.wgsl` and `finish.wgsl`. He is drawn at twice the
@@ -77,6 +79,26 @@ the window, and is let go when he is not there. The whole window is drawn at
 full rate while he comes in sight and while his light goes out, each under
 half a second. `ui.spark` in the profiler is what he costs a whole frame, and
 `ui.spark.float` what one of him alone costs.
+
+## His sound
+
+The sound he flies with in the game, `sound\sfx\vehicles\monitor_move`, is read
+from the person's Halo 1 with his model and kept in memory, as he is. The ball
+has none. `spark_motion::sound` says when a swell of it is heard, and
+`crates/apps/studio/src/app/spark_sound.rs` cuts and plays it.
+
+| When | How loud | How long |
+|---|---|---|
+| He is pressed, or begins to talk | 0.34 of the game's | 1.5 s |
+| He flies to another place | 0.30 | 1.7 s |
+| The pointer comes to him, at most once in six seconds | 0.16 | 0.9 s |
+
+- He is silent while he only hangs there.
+- Each swell comes out of nothing, goes back to it, and is cut from another
+  part of the sound.
+- Nothing is heard while another sound plays in ick, while a microphone is
+  open, behind another window, or in an ick with no window.
+- It has an audio output of its own for as long as it lasts.
 
 ## Where he is
 
@@ -163,5 +185,6 @@ be lost he is plain. A test holds each line to 170 letters.
 ## Settings
 
 Settings > Assistant > Guilty Spark: when he speaks, how often, whether he
-points, whether questions go to the person's assistant, and all 24 hints.
+points, whether he makes his sound, whether questions go to the person's
+assistant, and all 24 hints.
 They are kept in `<data>/studio/spark.json`.

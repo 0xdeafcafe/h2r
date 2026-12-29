@@ -6,7 +6,7 @@ use spark_guide::lines::{self, HINTS};
 use spark_guide::pace::{Often, Speaks};
 
 use super::sections::{Part, Sections};
-use super::switch;
+use super::{switch, switch_off};
 use crate::app::App;
 use crate::app::spark::Choices;
 use crate::ui::kit::button::Button;
@@ -70,6 +70,11 @@ impl SparkForm {
         let tip = Tip::new("Pointing", "His light goes to the control he means, and a line goes round it");
         if let Some(on) = switch(ui, "spark-points", tip, "Shine on what he means", now.points) {
             choose(app, |c| c.points = on);
+        }
+        let tip = Tip::new("His sound", "The sound he flies with in Halo, softly, when you go to him, press him or he moves. Never while he only hangs there");
+        let off = app.spark.model.why().is_some().then_some("It is read from your Halo 1, and there is none here");
+        if let Some(on) = switch_off(ui, "spark-sounds", tip, "A soft sound when you talk to him", now.sounds, off) {
+            choose(app, |c| c.sounds = on);
         }
         let tip = Tip::new("Questions", "Your own assistant answers what he is asked. It gets the names of what is on the page, never a picture or a sound");
         if let Some(on) = switch(ui, "spark-asks", tip, "Pass questions to my assistant", now.asks) {

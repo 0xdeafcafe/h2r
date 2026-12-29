@@ -66,10 +66,13 @@ fn he_has_strong_light_and_clear_corners() {
     let [key, under, eye, socket] = [at(-0.66, 0.70), at(0.35, -0.80), at(0.0, 0.10), at(0.0, -0.42)].map(bright);
     assert!(key > 200.0, "the lit side is grey: {key}");
     assert!(under < 80.0, "the underside is not dark: {under}");
-    assert!(eye > 190.0 && socket < 70.0, "the eye {eye} does not stand out of {socket}");
-    // The shadow is outside him, and dark.
+    assert!(eye > 190.0 && socket < 110.0, "the eye {eye} does not stand out of {socket}");
+    // Outside him is his shadow, in the blue of the light in him.
     let shadow = at(0.0, -1.18);
-    assert!(shadow[3] > 60 && bright(shadow) < 30.0, "{shadow:?}");
+    assert!(shadow[3] > 60 && bright(shadow) < 110.0, "{shadow:?}");
+    assert!(shadow[2] > shadow[0] + 60, "no blue round him: {shadow:?}");
+    let beside = at(1.15, 0.1);
+    assert!(beside[2] > beside[0] + 60 && beside[3] > 20, "no blue beside him: {beside:?}");
 }
 
 #[test]

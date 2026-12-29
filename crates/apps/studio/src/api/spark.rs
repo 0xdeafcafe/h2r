@@ -16,7 +16,7 @@ pub(super) const SAY: &str = "spark.say";
 pub(super) const STATE: &str = "spark.state";
 pub(super) const STOP: &str = "spark.stop";
 
-const NOW: &str = r#"{"here":"boolean","says":"string","asking":"boolean","thinking":"boolean","step":"integer|null","of":"integer|null","control":"string|null","done":"boolean","page":"string","hints_seen":"integer"}"#;
+const NOW: &str = r#"{"here":"boolean","says":"string","asking":"boolean","thinking":"boolean","step":"integer|null","of":"integer|null","control":"string|null","done":"boolean","page":"string","hints_seen":"integer","hums":"integer"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -34,7 +34,7 @@ const METHODS: &[MethodDef] = &[
         r#"{"control":"spark-example/example","words":"Press this one."}"#,
     ),
     def(SAY, "Guilty Spark says `words`, at most 170 letters, with nothing to point at. `**` round a word makes it bold", r#"{"words":"string"}"#, NOW, r#"{"words":"The level is saved."}"#),
-    def(STATE, "What Guilty Spark says and points at now, and whether the last `spark.show` was done", "{}", NOW, "{}"),
+    def(STATE, "What Guilty Spark says and points at now, and whether the last `spark.show` was done. `hums` counts the times he made his sound", "{}", NOW, "{}"),
     def(STOP, "Guilty Spark puts his box and his light away, and any walk ends", "{}", NOW, "{}"),
 ];
 
