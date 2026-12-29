@@ -162,6 +162,18 @@ impl Refusal {
             Refusal::Params(w) | Refusal::Refused(w) => w.clone(),
         }
     }
+
+    /// The same as someone says it: the first problem and its line, then how
+    /// many more there are.
+    pub fn spoken(&self) -> String {
+        let Refusal::Problems(all) = self else { return self.line() };
+        let Some(first) = all.first() else { return self.line() };
+        let more = match all.len() - 1 {
+            0 => String::new(),
+            n => format!(", and {n} more after it"),
+        };
+        format!("on line {}, {}{more}", first.line, first.text)
+    }
 }
 
 /// How the last compile of the tool ended, for the tab.
@@ -631,7 +643,7 @@ impl super::App {
             Err(e) => {
                 self.error(format!("script not compiled: {}", e.line()));
                 #[cfg(feature = "native")]
-                self.spark_fault(spark_guide::lines::FAULT_SCRIPT, &e.line().to_string());
+                self.spark_fault(spark_guide::lines::FAULT_SCRIPT, &e.spoken());
             }
         }
         self.scripts.compile = Some(match result {
