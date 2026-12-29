@@ -96,6 +96,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let map = scenario_edit::fixture::fixture_with_textured_bsp();
         let (mut app, ..) = tag_tests::opened_with_registry(dir.path(), map, tags::registry::Registry::builtin());
+        // The tags are read as the first frames are drawn.
+        h.frames(&mut app, 4).unwrap();
+        app.frame.world_beside = Some(false);
         let shader = app.tags.tags().iter().find(|t| t.group.0 == *b"shad").unwrap().id;
         app.hop_to(app.tag_address(shader).unwrap(), "data");
         h.frames(&mut app, 4).unwrap();

@@ -3,7 +3,7 @@
 //! `api/tests/bsp_whole_tests.rs`'s and `geometry-edit`'s.
 use std::time::Duration;
 
-use dear_imgui_rs::Key;
+use dear_imgui_rs::{Condition, Key};
 use geometry_edit::mesh_edit::seal::Seal;
 use scenario_edit::fixture;
 
@@ -16,6 +16,7 @@ use crate::app::shell_tests::Temp;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
 use crate::ui::screens::world::tests::window;
+use crate::viewport::{GizmoSurface, ViewportView};
 
 fn level(t: &Temp) -> App {
     let map = t.0.join("textured.map");
@@ -318,7 +319,8 @@ fn sliding_the_texture_keeps_its_size_and_turn() {
 }
 
 /// The name of the area that is edited stands in the picture's corner: what
-/// else is said there goes under it.
+/// else is said there goes under it. With no graphics card the World has no
+/// picture, so what is drawn over one is drawn here.
 #[test]
 fn the_name_of_an_open_area_keeps_its_corner() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -326,7 +328,17 @@ fn the_name_of_an_open_area_keeps_its_corner() {
     let mut app = level(&t);
     let target = app.bsp_groups()[0].clusters[0].target;
     let mut h = window(&mut app, WorldTool::Select);
-    assert_eq!(h.studio.viewport.mesh_label_foot(), 0.0, "nothing is edited");
+    let mut view = ViewportView::new();
+    let mut foot = |h: &mut Headless, app: &App| {
+        h.draw(|ui| {
+            ui.window("the picture").position([0.0; 2], Condition::Always).size([640.0, 480.0], Condition::Always).build(|| {
+                view.mesh_overlay(ui, &app.desk(), GizmoSurface::Viewport, app.session.camera(), [0.0, 20.0], [640.0, 440.0], false);
+            });
+        })
+        .unwrap();
+        view.mesh_label_foot()
+    };
+    assert_eq!(foot(&mut h, &app), 0.0, "nothing is edited");
     app.dispatch(Action::Model(crate::app::modeling::ModelAction::Open(target)));
     // It is read on a thread of its own.
     for _ in 0..1_000 {
@@ -336,6 +348,5 @@ fn the_name_of_an_open_area_keeps_its_corner() {
         std::thread::sleep(Duration::from_millis(5));
         h.frame(&mut app, 1.0 / 60.0).unwrap();
     }
-    h.step(&mut app, &Step::Wait(2)).unwrap();
-    assert!(h.studio.viewport.mesh_label_foot() > 0.0, "{:?}", app.modeling.session.active);
+    assert!(foot(&mut h, &app) > 0.0, "{:?}", app.modeling.session.active);
 }
