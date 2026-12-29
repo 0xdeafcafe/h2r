@@ -463,6 +463,16 @@ struct Piece {
     src: Src,
 }
 
+/// The two files of an image built from the store's maps
+/// (`workspace::level`), which are kept beside the store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageFiles {
+    /// The image's skeleton (`<LevelId>.img`).
+    pub skeleton: PathBuf,
+    /// Its extent table (`<LevelId>.extents`).
+    pub extents: PathBuf,
+}
+
 /// A map file served from the store: its skeleton in memory, every other
 /// range read from the raw file its extent names. Reads answer exactly the
 /// bytes of the file the map was extracted from.
@@ -476,6 +486,8 @@ pub struct StoreFile {
     /// The extent index is immutable and shared by every independent reader.
     pieces: std::sync::Arc<[Piece]>,
     raw_root: PathBuf,
+    /// Where the image was read, when it is not one of the store's own maps.
+    image: Option<ImageFiles>,
     /// The raw file read last: (piece index, file).
     open: Option<(usize, fs::File)>,
     /// Position for [`Read`] and [`Seek`].
@@ -522,6 +534,18 @@ impl StoreFile {
         let skel = Skeleton::decode(&skel)?;
         let ext = Self::extents(root, map)?;
         Self::from_parts(map, skel, ext, root.join("raw"))
+    }
+
+    /// Open `map` from an image's own two files, reading raw files under
+    /// `raw_root`.
+    pub fn open_image(map: &str, image: ImageFiles, raw_root: PathBuf) -> Result<Self> {
+        let bad = |p: &Path, e: &dyn std::fmt::Display| Error::Invalid(format!("{}: {e}", p.display()));
+        let skel = fs::read(&image.skeleton).map_err(|e| bad(&image.skeleton, &e))?;
+        let skel = Skeleton::decode(&skel)?;
+        let ext = fs::read_to_string(&image.extents).map_err(|e| bad(&image.extents, &e))?;
+        let ext = Extents::parse(&ext)?;
+        let file = Self::from_parts(map, skel, ext, raw_root)?;
+        Ok(StoreFile { image: Some(image), ..file })
     }
 
     /// A store file from a skeleton and an extent table, reading raw files
@@ -584,6 +608,7 @@ impl StoreFile {
             skeleton: skel.bytes.into(),
             pieces: pieces.into(),
             raw_root,
+            image: None,
             open: None,
             pos: 0,
         })
@@ -600,6 +625,7 @@ impl StoreFile {
             skeleton: self.skeleton.clone(),
             pieces: self.pieces.clone(),
             raw_root: self.raw_root.clone(),
+            image: self.image.clone(),
             open: None,
             pos: 0,
         }
@@ -618,6 +644,12 @@ impl StoreFile {
     /// The map's name in the store.
     pub fn map(&self) -> &str {
         &self.map
+    }
+
+    /// The files of the image this is; `None` for one of the store's own
+    /// maps, which [`Self::open`] finds by name.
+    pub fn image(&self) -> Option<&ImageFiles> {
+        self.image.as_ref()
     }
 
     /// The SHA-256 the extent table records for the whole file.

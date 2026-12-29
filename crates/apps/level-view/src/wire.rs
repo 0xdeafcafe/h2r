@@ -158,6 +158,19 @@ pub struct StoreAt {
     pub map: String,
     /// The image's recorded SHA-256: another image under the name is refused.
     pub hash: String,
+    /// The files of a level built from the store (an imported Halo 1 or
+    /// Halo 3 level, or one with packages laid over it), which are not among
+    /// the store's own maps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageAt>,
+}
+
+/// `tags::repo::skeleton::ImageFiles` on the wire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageAt {
+    pub skeleton: PathBuf,
+    pub extents: PathBuf,
 }
 
 /// `scenario_edit::session::BakeRoots` on the wire.

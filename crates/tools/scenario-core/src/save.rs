@@ -21,6 +21,7 @@ use std::sync::Arc;
 use tags::decal_rows::{self, Row, StructureDecals};
 use tags::geometry::TagView;
 use tags::repo::StoreFile;
+use tags::repo::skeleton::ImageFiles;
 
 /// What serves a source in place of the disk: a level's immutable store
 /// image, or a file system the caller has ([`MapSource::on`]). Comparing
@@ -176,6 +177,11 @@ impl MapSource {
     /// The active store image's recorded SHA-256, without reading its raws.
     pub fn store_hash(&self) -> Option<&str> {
         self.store_file().map(StoreFile::file_hash)
+    }
+    /// The files of the store image this is, when it is a level built from
+    /// the store and no map of the store's own.
+    pub fn store_image(&self) -> Option<&ImageFiles> {
+        self.store_file()?.image()
     }
     /// The map file this source is, whole and on the disk as it is.
     fn own_file(&self) -> Option<&Path> {
