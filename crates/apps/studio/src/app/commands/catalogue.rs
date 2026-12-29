@@ -629,6 +629,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("move-gizmo", M::Level, "Arrange", Some(Icon::Move), "Move", "Moves what is selected along an arrow", R::Tool(WorldTool::Move)).key(K::Take(WorldTool::Move)).when(world_open),
     def("rotate-gizmo", M::Level, "Arrange", Some(Icon::Rotate), "Rotate", "Turns what is selected round a ring", R::Tool(WorldTool::Rotate)).key(K::Take(WorldTool::Rotate)).when(world_open),
     def("scale-gizmo", M::Level, "Arrange", Some(Icon::Scale), "Size", "Makes what is selected larger or smaller", R::Tool(WorldTool::Scale)).key(K::Take(WorldTool::Scale)).when(world_open),
+    def("slice-tool", M::Level, "Arrange", Some(Icon::Slice), "Slice", "Cuts what is selected in two with a flat plane", R::Tool(WorldTool::Slice)).key(K::Take(WorldTool::Slice)).when(world_open),
     def("local-axes", M::Level, "Arrange", Some(Icon::Axes), "Along its own axes", "The arrows follow the selection's axes, not the level's", R::Window(W::Local)).key(K::LocalAxes),
     def("place-tool", M::Level, "Add", Some(Icon::Crate), "Place", "Puts the piece picked in the Library where you click", R::Tool(WorldTool::Place)).key(K::Take(WorldTool::Place)),
     def("path-tool", M::Level, "Add", Some(Icon::Path), "Path", "Lays things out along a line you draw on the ground", R::Tool(WorldTool::Path)).key(K::Take(WorldTool::Path)),

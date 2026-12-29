@@ -25,12 +25,18 @@ use scenario_edit::Stood;
 use scenario_edit::geometry::{self, Bounds, Camera, Vec3};
 use starter_map::Kind;
 use timeline::host_clock::Instant;
-use starter_map::placed::{Add, Building, Change, Pack, Placed, Placements, Sketch, Stand, Summary, keep_waiting, load_waiting};
-use structure_pack::{Packed, Recipe};
+use starter_map::placed::{
+    Add, Building, Change, HandFace, Handmade, Pack, Placed, Placements, Share, Sketch, Stand, Summary, keep_waiting, load_waiting,
+};
+use structure_pack::joining::{CutLine, cut_lines, rim_of};
+use structure_pack::slice::Left;
+use structure_pack::{Packed, Recipe, ThingKind};
 
+pub(crate) mod blade;
 pub(crate) mod count;
+pub(crate) mod edges;
 mod over;
-mod slicing;
+pub(crate) mod slicing;
 
 use super::shell::Page;
 use super::App;
@@ -58,6 +64,11 @@ pub enum StandAction {
     Release,
     Remove(u32),
     Duplicate(u32),
+    /// Every one that is selected.
+    RemovePicked,
+    DuplicatePicked,
+    /// Whether these of the things a game is played with come along.
+    Played { id: u32, share: Share, on: bool },
     /// Take the pack's cut of every structure that stands in the map.
     Renew,
     /// Build the map again after a build that failed.
@@ -92,6 +103,14 @@ pub(crate) struct Shape {
     pub faces: Arc<Vec<[Vec3; 3]>>,
     pub large: Vec<[Vec3; 3]>,
     pub edges: Vec<[Vec3; 2]>,
+    /// The faces of it that are solid.
+    pub solids: Arc<Vec<Vec<Vec3>>>,
+    /// The things in it that a game is played with, and where.
+    pub things: Vec<(ThingKind, Vec3)>,
+    /// The ways along the edges its cuts left open, the largest first.
+    pub lines: Vec<CutLine>,
+    /// Where the faces of one made by hand end.
+    pub rim: Vec<[Vec3; 2]>,
     /// All of a whole level as it was read, while the pack has no cut of it.
     pub whole: Option<Arc<Packed>>,
 }
@@ -99,8 +118,58 @@ pub(crate) struct Shape {
 impl From<Sketch> for Shape {
     fn from(s: Sketch) -> Shape {
         let [min, max] = s.bounds;
-        Shape { bounds: Bounds { min, max }, faces: Arc::new(s.faces), large: s.large, edges: s.edges, whole: None }
+        Shape {
+            bounds: Bounds { min, max },
+            faces: Arc::new(s.faces),
+            large: s.large,
+            edges: s.edges,
+            solids: Arc::default(),
+            things: Vec::new(),
+            lines: Vec::new(),
+            rim: Vec::new(),
+            whole: None,
+        }
     }
+}
+
+impl Shape {
+    fn of(packed: &Packed) -> Shape {
+        let solids = packed.collision.solids.iter().map(|s| s.ring.clone()).collect();
+        let played = packed.things.iter().filter(|t| Share::of(t.kind).is_some());
+        Shape { solids: Arc::new(solids), things: played.map(|t| (t.kind, t.at)).collect(), ..Sketch::of(packed).into() }
+    }
+
+    /// What the cuts of `p` leave of this one.
+    fn part(&self, p: &Placed) -> Shape {
+        let faces = p.faces(self.faces.to_vec());
+        let left = Left::new(&p.cuts);
+        let things = self.things.iter().filter(|(_, at)| left.owns(*at));
+        Shape {
+            solids: Arc::new(p.rings(&self.solids)),
+            things: things.map(|(kind, at)| (*kind, geometry::sub(*at, p.middle))).collect(),
+            lines: cut_lines(p, &faces),
+            ..Sketch::new(faces).into()
+        }
+    }
+
+    /// How many of the things a game is played with it has of `share`.
+    pub(crate) fn has(&self, share: Share) -> usize {
+        self.things.iter().filter(|(kind, _)| Share::of(*kind) == Some(share)).count()
+    }
+}
+
+/// What the pane says of something that stands in the map.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct About {
+    /// The game or the level it is of, or who made it.
+    pub from: String,
+    /// It is a whole level, or a part of one.
+    pub level: bool,
+    pub sliced: bool,
+    /// None while it is being read.
+    pub size: Option<Vec3>,
+    pub triangles: usize,
+    pub solids: usize,
 }
 
 type Read = Option<Arc<Shape>>;
@@ -159,6 +228,9 @@ pub(crate) struct Standing {
     /// Why whole levels did not read, by key.
     unread: BTreeMap<String, String>,
     count: Option<count::Count>,
+    openings: Option<edges::Listed>,
+    /// What bridges or fills an open edge, before it is kept.
+    joining: Option<edges::Joining>,
     changed: Option<Instant>,
     failed: Option<String>,
     /// How many seconds the last build took.
@@ -288,16 +360,38 @@ impl Standing {
         self.now.recipe(key).or_else(|| self.built.recipe(key))
     }
 
-    /// What a whole level, or what cuts left of anything, is of, how large it
-    /// is and its triangles. None for a structure or a building as it is.
-    pub(crate) fn part(&self, id: u32) -> Option<(String, Vec3, usize)> {
+    /// What a whole level, what cuts left of anything, or a thing made by hand
+    /// is. None for a structure or a building as it is.
+    pub(crate) fn about(&self, id: u32) -> Option<About> {
         let p = self.get(id)?;
-        let is_whole = self.recipe(&p.key).is_some_and(Recipe::is_whole);
-        if !is_whole && p.cuts.is_empty() {
+        let whole = self.recipe(&p.key).filter(|r| r.is_whole());
+        let is_made = self.made_by_hand(&p.key).is_some();
+        if whole.is_none() && !is_made && p.cuts.is_empty() {
             return None;
         }
-        let shape = self.shape_of(p)?;
-        Some((self.name(p).to_owned(), geometry::sub(shape.bounds.max, shape.bounds.min), shape.faces.len()))
+        let shape = self.shape_of(p);
+        let named = || self.now.name(&p.key).unwrap_or(&p.key).to_owned();
+        Some(About {
+            from: match whole {
+                _ if is_made => "Made at open edges".into(),
+                Some(whole) => game_of(&whole.level).into(),
+                None => named(),
+            },
+            level: whole.is_some(),
+            sliced: !p.cuts.is_empty(),
+            size: shape.map(|s| geometry::sub(s.bounds.max, s.bounds.min)),
+            triangles: shape.map_or(0, |s| s.faces.len()),
+            solids: shape.map_or(0, |s| s.solids.len()),
+        })
+    }
+
+    /// Whether number `id` is a whole level, or a part of one.
+    pub(crate) fn is_level(&self, id: u32) -> bool {
+        self.get(id).and_then(|p| self.recipe(&p.key)).is_some_and(Recipe::is_whole)
+    }
+
+    fn made_by_hand(&self, key: &str) -> Option<&Handmade> {
+        self.now.made_by_hand(key).or_else(|| self.built.made_by_hand(key))
     }
 
     /// What the pack says of it, once a shape of the map was read from it.
@@ -311,16 +405,17 @@ impl Standing {
         self.now.building(&self.get(id)?.key)
     }
 
-    /// What a person calls it.
-    pub(crate) fn name<'a>(&'a self, p: &'a Placed) -> &'a str {
-        self.now.name(&p.key).or_else(|| self.built.name(&p.key)).unwrap_or(&p.key)
+    /// What a person calls it: the second of a name is numbered.
+    pub(crate) fn name(&self, p: &Placed) -> String {
+        let of = |all: &Placements| all.get(p.id).filter(|q| q.key == p.key).and_then(|_| all.title(p.id));
+        of(&self.now).or_else(|| of(&self.built)).unwrap_or_else(|| p.key.clone())
     }
 
     fn stood(&self, p: &Placed) -> Stood {
         let shape = self.shape_of(p);
         Stood {
             id: p.id,
-            name: self.name(p).to_owned(),
+            name: self.name(p),
             position: p.at,
             yaw: p.turn.to_radians(),
             bounds: shape.map_or(Bounds::EMPTY, |s| s.bounds),
@@ -359,6 +454,7 @@ impl App {
         if self.new_map_running().is_none() {
             self.ground_put_back();
         }
+        self.follow_join();
         self.build_structures();
     }
 
@@ -502,21 +598,25 @@ impl App {
     fn shape_reader(&self, p: &Placed, part: bool, pack: Option<Arc<Pack>>) -> impl FnOnce() -> Answer + Send + use<> {
         let s = &self.standing;
         let own = s.now.building(&p.key).or_else(|| s.built.building(&p.key)).is_some();
+        let made = s.made_by_hand(&p.key).cloned();
         let has = pack.as_ref().is_some_and(|pack| pack.index.get(&p.key).is_some());
         let whole = s.recipe(&p.key).filter(|r| r.is_whole() && !has).cloned();
         #[cfg(feature = "native")]
         let levels = whole.as_ref().map(|_| self.levels_here());
-        let all = part.then(|| s.shape(&p.key).map(|shape| shape.faces.clone()));
+        let all = part.then(|| s.shape(&p.key).cloned());
         let (p, data) = (p.clone(), self.data_root());
         move || {
             if let Some(all) = all {
-                let all = all.ok_or("all of it did not read")?;
-                return Ok(Sketch::new(p.faces(all.to_vec())).into());
+                return Ok(all.ok_or("all of it did not read")?.part(&p));
+            }
+            if let Some(made) = made {
+                let shape = Shape::of(&made.packed());
+                return Ok(Shape { rim: rim_of(&shape.faces), ..shape });
             }
             #[cfg(feature = "native")]
             if let (Some(whole), Some(levels)) = (&whole, levels) {
                 let packed = levels.read(whole)?;
-                let shape = Shape::from(Sketch::of(&packed));
+                let shape = Shape::of(&packed);
                 return Ok(Shape { whole: Some(Arc::new(packed)), ..shape });
             }
             if whole.is_some() {
@@ -527,7 +627,7 @@ impl App {
                 Some(pack) => pack.read(&p.key),
                 None => return Err("there is no pack of structures".into()),
             };
-            Ok(Sketch::of(&packed.map_err(|e| e.to_string())?).into())
+            Ok(Shape::of(&packed.map_err(|e| e.to_string())?))
         }
     }
 
@@ -577,7 +677,7 @@ impl App {
         let turn = super::structure_shelf::facing(at, self.session.camera().eye());
         let seam = self.structure_seam(&pack, key, at, turn);
         let Stand { at, turn } = seam.as_ref().map_or(Stand { at, turn }, |seam| seam.stand);
-        let change = Change { add: vec![Add { key: key.to_owned(), at, turn, played: false }], ..Change::default() };
+        let change = Change { add: vec![Add { key: key.to_owned(), at, turn, played: false.into() }], ..Change::default() };
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&pack.index, &change))?;
         self.structure_shelf.picked = None;
         self.pick_structure(ids.first().copied());
@@ -598,7 +698,7 @@ impl App {
     #[cfg(feature = "native")]
     fn stand_whole(&mut self, recipe: Recipe, at: Vec3) -> Result<(), String> {
         let name = recipe.name.clone();
-        let add = Add { key: recipe.key.clone(), at, turn: 0.0, played: false };
+        let add = Add { key: recipe.key.clone(), at, turn: 0.0, played: false.into() };
         let change = Change { add: vec![add], wholes: vec![recipe], ..Change::default() };
         let nothing = starter_map::placed::Index::default();
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&nothing, &change))?;
@@ -653,8 +753,11 @@ impl App {
                 }
                 Ok(())
             }
-            StandAction::Remove(id) => self.remove_structure(id),
-            StandAction::Duplicate(id) => self.duplicate_structure(id),
+            StandAction::Remove(id) => self.remove_structures(&[id]),
+            StandAction::Duplicate(id) => self.duplicate_structures(&[id]),
+            StandAction::RemovePicked => self.remove_structures(&self.picked_structures()),
+            StandAction::DuplicatePicked => self.duplicate_structures(&self.picked_structures()),
+            StandAction::Played { id, share, on } => self.choose_played(id, share, on),
             StandAction::Renew => self.renew_structures(),
             StandAction::Retry => {
                 (self.standing.failed, self.standing.changed) = (None, None);
@@ -666,27 +769,84 @@ impl App {
         }
     }
 
-    pub(super) fn remove_structure(&mut self, id: u32) -> Result<(), String> {
-        let name = self.structure_name(id)?;
-        self.change_structures(format!("delete {name}"), |all| all.remove(id).map(drop).ok_or_else(|| gone(id)))?;
+    /// The numbers of those that are selected, the last one picked first.
+    pub(crate) fn picked_structures(&self) -> Vec<u32> {
+        self.session.selected_stoods().map(|s| s.id).collect()
+    }
+
+    /// `ids` by name, or how many there are.
+    fn structures_named(&self, ids: &[u32]) -> Result<String, String> {
+        match ids {
+            [] => Err("Select something that stands in the map first".into()),
+            [one] => self.structure_name(*one),
+            many => Ok(format!("{} things", many.len())),
+        }
+    }
+
+    pub(super) fn remove_structures(&mut self, ids: &[u32]) -> Result<(), String> {
+        let name = self.structures_named(ids)?;
+        self.change_structures(format!("delete {name}"), |all| {
+            for id in ids {
+                all.remove(*id).ok_or_else(|| gone(*id))?;
+            }
+            Ok(())
+        })?;
         self.info(format!("deleted {name}: {}", self.stage().words()));
         Ok(())
     }
 
-    /// Puts another beside it and selects that one.
-    pub(super) fn duplicate_structure(&mut self, id: u32) -> Result<(), String> {
-        let name = self.structure_name(id)?;
-        let s = self.session.stood().iter().find(|s| s.id == id).ok_or_else(|| gone(id))?;
-        let deep = if s.bounds.is_empty() { 1.0 } else { s.bounds.max[1] - s.bounds.min[1] };
-        let at = geometry::add(s.position, s.vector([0.0, deep, 0.0]));
+    /// Puts another beside each and selects those.
+    pub(super) fn duplicate_structures(&mut self, ids: &[u32]) -> Result<(), String> {
+        let name = self.structures_named(ids)?;
+        let there = self.session.stood();
+        let of: Vec<&Stood> = ids.iter().map(|id| there.iter().find(|s| s.id == *id).ok_or_else(|| gone(*id))).collect::<Result<_, _>>()?;
+        let deep = |s: &Stood| if s.bounds.is_empty() { 1.0 } else { s.bounds.max[1] - s.bounds.min[1] };
+        // All go the same way, so that they stay as they are to each other.
+        let by = of.iter().map(|s| (deep(s), s.vector([0.0, deep(s), 0.0]))).max_by(|a, b| a.0.total_cmp(&b.0));
+        let by = by.map_or([0.0; 3], |(_, by)| by);
         let made = self.change_structures(format!("duplicate {name}"), |all| {
             let of = all.clone();
-            let turn = of.get(id).ok_or_else(|| gone(id))?.turn;
-            all.add_as(&of, id, Stand { at, turn })
+            let stand = |id: u32| of.get(id).map(Placed::stand).ok_or_else(|| gone(id));
+            let another = |id: &u32| {
+                let Stand { at, turn } = stand(*id)?;
+                all.add_as(&of, *id, Stand { at: geometry::add(at, by), turn })
+            };
+            ids.iter().map(another).collect::<Result<Vec<u32>, String>>()
         })?;
-        self.pick_structure(Some(made));
+        self.pick_structures(&made);
         self.info(format!("duplicated {name}: {}", self.stage().words()));
         Ok(())
+    }
+
+    /// Whether the things of `share` come along with number `id`.
+    fn choose_played(&mut self, id: u32, share: Share, on: bool) -> Result<(), String> {
+        let name = self.structure_name(id)?;
+        let what = match share {
+            Share::Weapons => "weapons and vehicles",
+            Share::Starts => "player starts",
+            Share::Flags => "flags and goals",
+        };
+        let verb = if on { "take along" } else { "leave out" };
+        self.change_structures(format!("{verb} the {what} of {name}"), |all| {
+            let p = all.get_mut(id).ok_or_else(|| gone(id))?;
+            p.played = p.played.with(share, on);
+            Ok(())
+        })
+    }
+
+    /// Stands `faces`, which are in the map, as one thing called `name`, and
+    /// selects it: solid, each face wearing its own material, one undo step.
+    /// What is made for the map by hand or by an assistant goes through here.
+    pub(crate) fn stand_handmade(&mut self, name: &str, faces: &[HandFace]) -> Result<u32, String> {
+        self.follow_structures();
+        if let Some(why) = self.structures_shut() {
+            return Err(why.to_owned());
+        }
+        let (made, stand) = Handmade::new(name, faces)?;
+        let id = self.change_structures(format!("make {name}"), |all| Ok(all.add_handmade(&made, stand)))?;
+        self.pick_structure(Some(id));
+        self.info(format!("{name} stands there, {} faces: {}", made.faces.len(), self.stage().words()));
+        Ok(id)
     }
 
     fn renew_structures(&mut self) -> Result<(), String> {
@@ -697,7 +857,7 @@ impl App {
 
     pub(crate) fn structure_name(&self, id: u32) -> Result<String, String> {
         let p = self.standing.get(id).ok_or_else(|| gone(id))?;
-        Ok(self.standing.name(p).to_owned())
+        Ok(self.standing.name(p))
     }
 
     /// One step of a number held in the pane.
@@ -721,26 +881,29 @@ impl App {
         Ok(())
     }
 
-    /// The handles were let go: the selected structure stands where they left
-    /// it.
+    /// The handles were let go: the selected structures stand where they left
+    /// them.
     pub(super) fn take_moved_structure(&mut self) {
         let Some(s) = self.session.selected_stood() else { return };
-        let (id, at, yaw) = (s.id, s.position, s.yaw);
-        let Some(p) = self.standing.get(id) else { return };
-        let turned = p.turn.to_radians() != yaw;
-        if p.at == at && !turned {
+        let Some(p) = self.standing.get(s.id) else { return };
+        let turns = |p: &Placed, yaw: f32| p.turn.to_radians() != yaw;
+        if p.at == s.position && !turns(p, s.yaw) {
             return;
         }
-        let verb = if p.at == at { "turn" } else { "move" };
-        let label = format!("{verb} {}", self.standing.name(p));
-        let done = self.change_structures(label, |all| {
-            let p = all.get_mut(id).ok_or_else(|| gone(id))?;
-            p.at = at.map(|v| (v * FINE).round() / FINE);
-            if turned {
-                p.turn = whole_turn(yaw.to_degrees());
+        let verb = if p.at == s.position { "turn" } else { "move" };
+        let went: Vec<(u32, Vec3, f32)> = self.session.selected_stoods().map(|s| (s.id, s.position, s.yaw)).collect();
+        let ids: Vec<u32> = went.iter().map(|(id, ..)| *id).collect();
+        let named = self.structures_named(&ids);
+        let done = named.and_then(|name| self.change_structures(format!("{verb} {name}"), |all| {
+            for (id, at, yaw) in went {
+                let p = all.get_mut(id).ok_or_else(|| gone(id))?;
+                p.at = at.map(|v| (v * FINE).round() / FINE);
+                if turns(p, yaw) {
+                    p.turn = whole_turn(yaw.to_degrees());
+                }
             }
             Ok(())
-        });
+        }));
         if let Err(why) = done {
             self.error(why);
         }
@@ -770,6 +933,7 @@ impl App {
         s.changed = Some(Instant::now());
         s.failed = None;
         s.put_away = false;
+        s.joining = None;
         self.keep_structures();
         self.read_shapes();
         self.show_structures();
@@ -1107,6 +1271,16 @@ impl Stage {
             Stage::Failed(why) => format!("The map was not built: {why}"),
         }
     }
+}
+
+/// The game of a level of the disc or of the store, by the level's name.
+fn game_of(level: &str) -> &'static str {
+    #[cfg(feature = "native")]
+    if let Some((game, _)) = h1_store::key::split_map_name(level) {
+        return game.label();
+    }
+    let _ = level;
+    "Halo 2"
 }
 
 fn gone(id: u32) -> String {

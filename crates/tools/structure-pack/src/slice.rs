@@ -17,6 +17,7 @@ use serde::Deserialize;
 use crate::collide::{CLIMBABLE, Solid};
 use crate::level::{EMPTY, grow, points};
 use crate::pack::{Packed, Stand};
+use crate::played::Played;
 use crate::volume::{Convex, Node, ON, Side, ring, whole};
 
 /// Twice the area below which a part of a face is nothing.
@@ -154,6 +155,13 @@ impl Left {
         triangles(&part).map(|t| t.map(|n| n.at)).collect()
     }
 
+    /// What is left of a flat, convex face; none of one that is all gone.
+    pub fn ring(&self, at: &[Vec3]) -> Option<Vec<Vec3>> {
+        let part = self.part(ring(at))?;
+        triangles(&part).next()?;
+        Some(part.iter().map(|n| n.at).collect())
+    }
+
     fn drawn(&self, face: &Face, out: &mut Vec<Face>) {
         let Some(part) = self.part(whole(points(face))) else {
             return;
@@ -207,7 +215,7 @@ impl Packed {
     /// What `cuts` leave of it, with `middle` for its new middle. What a game
     /// is played with comes only when `played` says so. Its hole-closing, its
     /// materials and its place in the pack are the whole's.
-    pub fn sliced(&self, cuts: &[Cut], middle: Vec3, played: bool) -> Packed {
+    pub fn sliced(&self, cuts: &[Cut], middle: Vec3, played: Played) -> Packed {
         let left = Left::new(cuts);
         let by = middle.map(|x| -x);
         let moved = |p: Vec3| add(p, by);
@@ -246,7 +254,7 @@ impl Packed {
         out.openings.retain(|o| left.holds(&o.points));
         out.openings.iter_mut().for_each(|o| o.points = ring(&o.points));
         out.collision.solids.iter_mut().for_each(|s| s.ring = ring(&s.ring));
-        out.things.retain(|t| left.owns(t.at) && (played || !t.kind.is_played()));
+        out.things.retain(|t| left.owns(t.at) && played.brings(t.kind));
         out.things.iter_mut().for_each(|t| t.at = moved(t.at));
         out.joints.retain(|j| j.edges.iter().all(|e| left.holds(e)));
         for joint in &mut out.joints {
@@ -258,7 +266,7 @@ impl Packed {
     }
 
     /// Says what it holds after a slice.
-    fn count(&mut self, bounds: [Vec3; 2]) {
+    pub(crate) fn count(&mut self, bounds: [Vec3; 2]) {
         let objects = self.faces.iter().filter_map(|f| match f.part {
             Part::Object(number) => Some(number),
             Part::Room(_) => None,

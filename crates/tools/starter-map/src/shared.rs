@@ -252,6 +252,10 @@ fn documents(sources: &Path) -> Result<Documents> {
     }
     if let Some(toml) = out.texts.remove(structure_pack::placed::FILE) {
         let mut placed = Placements::parse(&toml).map_err(refused)?;
+        // Their corners are where the disc's are, so they stay here.
+        for made in std::mem::take(&mut placed.handmade) {
+            placed.placed.retain(|p| p.key != made.key);
+        }
         // What they brought is in the working map. The new one is brought it
         // again.
         placed.placed.iter_mut().for_each(|p| p.things.clear());
@@ -492,6 +496,9 @@ pub fn share(data_root: &Path, name: &str, tools: &Tools) -> Result<Shared> {
     }
     if !crate::made::read(&sources)?.is_empty() {
         left_out.push("the faces you made in Geometry: the shared map has none".into());
+    }
+    if !crate::placed::load_placed(&working.dir, name)?.handmade.is_empty() {
+        left_out.push("the bridges and fills you made on open edges: the shared map has none".into());
     }
     r.level = level_of(&bytes, was, name)?;
     // As whoever gets it reads it.

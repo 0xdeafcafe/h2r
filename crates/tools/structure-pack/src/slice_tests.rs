@@ -34,7 +34,7 @@ fn placed(whole: &Packed, stand: Stand) -> Placements {
             key: whole.summary.recipe.key.clone(),
             at: stand.at,
             turn: stand.turn,
-            played: true,
+            played: true.into(),
         }],
         wholes: vec![whole.summary.recipe.clone()],
         ..Change::default()
@@ -254,7 +254,7 @@ fn what_is_whole_is_as_the_pack_has_it() {
     assert!(!text.contains("cut]]") && !text.contains("middle"));
 
     // Only what a game is played with is a choice.
-    all.get_mut(1).unwrap().played = false;
+    all.get_mut(1).unwrap().played = false.into();
     assert!(!all.to_toml().contains("played"));
     let without = all.get(1).unwrap().of(&whole);
     assert_eq!((&without.faces, &without.collision), (&whole.faces, &whole.collision));

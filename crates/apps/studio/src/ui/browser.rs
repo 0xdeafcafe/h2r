@@ -522,6 +522,7 @@ impl Studio {
                 Command::Take(tool) => arrange::key(ui, app, &mut self.viewport, tool, ui.time()),
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 Command::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
+                Command::Along(axis @ (0 | 1)) if app.world_tool() == WorldTool::Slice => self.viewport.tools.slice.stand_across(usize::from(axis)),
                 Command::Along(axis) => {
                     match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)])),

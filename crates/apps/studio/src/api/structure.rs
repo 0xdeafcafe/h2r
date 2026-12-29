@@ -335,7 +335,7 @@ fn placed_rows(placed: &Placements) -> Vec<Value> {
         json!({
             "id": s.id,
             "key": s.key,
-            "name": placed.name(&s.key),
+            "name": placed.title(s.id),
             "file": placed.building(&s.key).map(|b| &b.file),
             "at": s.at,
             "turn": s.turn,

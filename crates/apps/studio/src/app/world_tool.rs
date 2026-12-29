@@ -24,6 +24,7 @@ pub enum WorldTool {
     Move,
     Rotate,
     Scale,
+    Slice,
     Place,
     Path,
     Volume,
@@ -47,11 +48,12 @@ pub enum WorldTool {
 
 impl WorldTool {
     /// The strip's order.
-    pub const ALL: [WorldTool; 23] = [
+    pub const ALL: [WorldTool; 24] = [
         WorldTool::Select,
         WorldTool::Move,
         WorldTool::Rotate,
         WorldTool::Scale,
+        WorldTool::Slice,
         WorldTool::Place,
         WorldTool::Path,
         WorldTool::Volume,
@@ -80,6 +82,7 @@ impl WorldTool {
             WorldTool::Move => "move",
             WorldTool::Rotate => "rotate",
             WorldTool::Scale => "scale",
+            WorldTool::Slice => "slice",
             WorldTool::Place => "place",
             WorldTool::Path => "path",
             WorldTool::Volume => "volume",
@@ -109,7 +112,7 @@ impl WorldTool {
     /// Which group of the strip it stands in; a line goes between two.
     pub const fn group(self) -> u8 {
         match self {
-            WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale => 0,
+            WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale | WorldTool::Slice => 0,
             WorldTool::Place | WorldTool::Path | WorldTool::Volume => 1,
             WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Fog | WorldTool::Light => 2,
             WorldTool::Geometry | WorldTool::Building => 3,
@@ -125,7 +128,7 @@ impl WorldTool {
 
     /// Whether the pointer works on the selection with it.
     pub const fn arranges(self) -> bool {
-        self.group() == 0
+        matches!(self, WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale)
     }
 
     /// The keys that take it, as the table has them.
@@ -376,6 +379,7 @@ impl App {
         }
         match tool {
             WorldTool::Scale => Some("A map variant has no scale"),
+            WorldTool::Slice => Some("A map variant holds no structures to slice"),
             WorldTool::Ground | WorldTool::Paint | WorldTool::Building | WorldTool::Place => Some(super::forge_mode::USE_PANEL),
             WorldTool::Volume => Some(super::forge_mode::VOLUMES),
             WorldTool::Creature => Some("A map variant holds no creatures"),

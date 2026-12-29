@@ -549,6 +549,8 @@ pub enum Action {
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
     SelectStructure(Option<u32>),
+    /// One of them beside those that are selected, or no longer.
+    ToggleStructure(u32),
     /// Moves a ready-made structure, or what else its pane does.
     Stand(standing::StandAction),
     FocusSelected,
@@ -1612,6 +1614,7 @@ impl App {
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
             Action::SelectStructure(id) => self.pick_structure(id),
+            Action::ToggleStructure(id) => self.toggle_structure(id),
             Action::FocusSelected => self.frame_selection(),
             Action::FrameAll => self.session.frame_all(),
             Action::GestureSet { position, ypr } => self.gesture(|s| s.gesture_set(position, ypr)),

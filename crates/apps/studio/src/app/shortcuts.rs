@@ -686,6 +686,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("G"), X::Scene, C::Take(T::Move), "Move with the pointer: X, Y or Z, a number, Return keeps"),
     shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate with the pointer: X, Y or Z, degrees, Return keeps"),
     shell(key("S"), X::Scene, C::Take(T::Scale), "Scale with the pointer: X, Y or Z, a factor, Return keeps"),
+    shell(shift("S"), X::Scene, C::Take(T::Slice), "Slice: a flat cut through what is selected, Return slices"),
     shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
     shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
     shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),

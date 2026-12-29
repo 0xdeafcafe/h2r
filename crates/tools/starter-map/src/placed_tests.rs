@@ -650,7 +650,7 @@ fn what_a_game_is_played_with_comes_where_it_is_asked_for() {
 
     // It is asked for later, and then it is not wanted after all.
     let mut want = without.clone();
-    want.get_mut(1).unwrap().played = true;
+    want.get_mut(1).unwrap().played = true.into();
     let all = [want.placed[0].of(&whole)];
     bring(&mut s, &without, &mut want, &all, &mut report).unwrap();
     let after = blocks.map(|(_, block)| s.scenario().unwrap().block(block).len());
@@ -707,7 +707,8 @@ fn a_slice_takes_nothing_from_the_map_and_puts_nothing_there_twice() {
     // One part is deleted: what it brought goes with it.
     let mut left = two.clone();
     left.remove(1).unwrap();
-    bring(&mut s, &back, &mut left, &cut(&left), &mut Report::default()).unwrap();
+    let halved = cut(&left);
+    bring(&mut s, &back, &mut left, &halved, &mut Report::default()).unwrap();
     assert_eq!(places(&s), there[..1]);
 }
 
