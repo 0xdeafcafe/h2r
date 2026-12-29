@@ -279,7 +279,7 @@ const CLOUDS_UP: f32 = 30.0;
 /// How near the sun a click picks it, in degrees.
 const SUN_REACH: f32 = 2.5;
 
-#[cfg_attr(test, heard_macro::heard)]
+#[cfg_attr(test, heard_macro::heard(looks(sky_items, sky_rows, sky_turns_off, sky_under)))]
 impl App {
     /// Whether the level's clouds are those of its `clds` tag.
     pub(crate) fn sky_has_volume(&mut self) -> bool {

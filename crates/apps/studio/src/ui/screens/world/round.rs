@@ -83,6 +83,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
             }
             bar::next(ui);
             if Tool::new("round-before", Icon::ToStart, "Kill before", "Goes to a second before the last kill").key(Bound::Own(",")).show(ui) {
+                crate::ui::kit::touch::acted("to_the_start");
                 op = Some(Op::Kill { next: false });
             }
             bar::next(ui);
@@ -176,7 +177,7 @@ fn standings(ui: &Ui, round: &Watching, played: bool) {
             let (kills, deaths) = round.tally(t);
             let id = format!("round-bot-{}", t.player);
             let note = format!("{}, {}", plural(kills, "kill", "kills"), plural(deaths, "death", "deaths"));
-            Row::new(&id, &t.name).list().of(team(t.team)).icon(Icon::Bot).note(&note).does("It has this colour in the World").show(ui);
+            Row::new(&id, &t.name).list().of(team(t.team)).icon(Icon::Bot).note(&note).does("It has this colour in the World").says(ui);
         }
         return;
     }

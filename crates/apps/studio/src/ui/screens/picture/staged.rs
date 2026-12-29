@@ -169,6 +169,7 @@ impl Preview {
         }
         bar::next(ui);
         if Tool::new("make-staged-fit", Icon::Fit, "Fit", "Puts the whole picture in sight").off(off).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             self.view.fit();
         }
     }

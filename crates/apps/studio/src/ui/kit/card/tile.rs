@@ -57,7 +57,7 @@ impl LevelTile<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> bool {
         let read = self.state == LevelState::Read;
         let tip = Tip::new(self.name, self.state.says());
-        let tip = if read { tip.key(Bound::Own("Return")) } else { tip };
+        let tip = if read { tip.key(Bound::Own("Return")) } else { tip.only_says() };
         let on = tight(ui, || touch(ui, &label(self.name, self.id), Self::SIZE, &tip));
         let dl = theme::paint();
         let (a, b) = (on.min, [on.max[0], on.min[1] + size::READY_PICTURE[1]]);

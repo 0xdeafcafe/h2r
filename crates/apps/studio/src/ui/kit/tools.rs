@@ -185,7 +185,7 @@ pub(crate) fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usiz
         // says what is drawn; `###` keeps one id either way.
         let named = on || all_named;
         let label = if named { format!("{name}###{id}-{i}") } else { format!("##{name}###{id}-{i}") };
-        let hit = touch(ui, &label, [w, h], &Tip::new(name, "Shows this section"));
+        let hit = touch(ui, &label, [w, h], &Tip::new(name, "Shows this section").taken(on));
         let [x, y] = hit.min;
         let dl = theme::paint();
         let rest = if on { t::FIELD } else { theme::FLAT_BUTTON };

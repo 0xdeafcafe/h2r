@@ -685,6 +685,7 @@ impl Tracks {
                 record(cx);
                 bar::next(ui);
                 if Tool::new("cine-fit", Icon::Fit, "Show all of it", "Puts the whole cinematic in sight").key(Bound::Panel("Show what is picked, or all of it")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.span.fit();
                 }
             }
@@ -696,6 +697,7 @@ impl Tracks {
         let none = nothing(cx.app);
         let view = cx.app.cinematics.view;
         if Tool::new("cine-start", Icon::ToStart, "To the start", "Puts the playhead on the first frame").key(Bound::Panel("To the start")).off(none).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             to(cx.actions, 0);
         }
         bar::next(ui);

@@ -309,6 +309,7 @@ fn other(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm) -> Option<Stri
             d.input_field("Name", field, &mut form.package, issue.as_deref());
             return super::package_dialogs::package_name_issue(&form.package, &known);
         }
+        8 => fact("Start from", "An empty film, set up on its own page"),
         _ => unreachable!(),
     }
     None
@@ -466,7 +467,7 @@ mod tests {
                 }
                 assert!(!app.dialogs.new_map.as_ref().unwrap().title.is_empty());
                 let mut grid = None;
-                for route in [0, 1, 2, 3, 4, 5, 6, 7, 0] {
+                for route in [0, 1, 2, 3, 4, 5, 6, 7, 8, 0] {
                     if grid.is_some() {
                         h.step(&mut app, &Step::Click(format!("###new-kind-{route}"), Mouse::Left)).unwrap();
                         h.frames(&mut app, 4).unwrap();

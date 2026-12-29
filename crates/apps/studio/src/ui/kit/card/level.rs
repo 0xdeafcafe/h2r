@@ -30,7 +30,7 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let w = size::LEVEL_CARD;
     let h = height(ui);
     let name = if card.title.is_empty() { "Level" } else { card.title };
-    let tip = Tip::new(name, "Opens it").note(card.line).key(Bound::Focused("Return"));
+    let tip = Tip::new(name, "Opens it").note(card.line).key(Bound::Focused("Return")).taken(card.current);
     let on = touch(ui, label, [w, h], &tip);
     if on.id == 0 {
         return false;

@@ -261,6 +261,7 @@ impl Tools {
                 }
                 bar::next(ui);
                 if Tool::new("sound-fit", Icon::Fit, "Fit", "Show the stretch, the picked clip or all of it").key(Bound::Panel("Fit what is picked, or all of it")).off(nothing).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     view.find(project);
                     look(cx.app, id, |l| l.pencil = false);
                 }

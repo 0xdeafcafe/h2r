@@ -281,6 +281,7 @@ impl Creatures {
                 }
                 bar::gap(ui);
                 if Tool::new("behaviour-fit", Icon::Fit, "Fit the whole graph", "Brings every node into sight").show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.sheet.view.fit(false);
                 }
                 bar::next(ui);

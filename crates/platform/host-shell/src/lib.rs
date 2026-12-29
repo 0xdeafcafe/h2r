@@ -99,6 +99,26 @@ pub(crate) fn outside() -> Result<(), &'static str> {
     if APART.load(std::sync::atomic::Ordering::Relaxed) { Err("Nothing outside the app is reached in this run") } else { Ok(()) }
 }
 
+/// What was asked for and not done since [`keep_apart`].
+static TURNED_AWAY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// [`outside`] for something the person sees happen. `what` it was is kept
+/// for [`turned_away`].
+pub(crate) fn outside_to(what: impl FnOnce() -> String) -> Result<(), &'static str> {
+    let may = outside();
+    if may.is_err() {
+        TURNED_AWAY.lock().unwrap_or_else(|e| e.into_inner()).push(what());
+    }
+    may
+}
+
+/// What was asked of the machine since the last call and not done, for
+/// [`keep_apart`]: `open https://...`, `reveal /a/file`. A test tells a press
+/// that asked for it from one that did nothing.
+pub fn turned_away() -> Vec<String> {
+    std::mem::take(&mut TURNED_AWAY.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Something a platform may offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Offer {

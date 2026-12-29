@@ -313,6 +313,7 @@ impl Panel {
         bar::pane_bar(ui, "wrap-other", width, size::TOOL, |end, _| {
             if end == bar::End::Right {
                 if Tool::new("uv-fit", Icon::Fit, "Fit", "Fits the picture in the window").key(Bound::Own("0")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.view.fit();
                 }
                 return;

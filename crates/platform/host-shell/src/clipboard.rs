@@ -10,7 +10,7 @@ pub fn count() -> Option<isize> {
 
 /// Copies a PNG. Answers the count after it.
 pub fn put(png: &[u8]) -> Option<isize> {
-    crate::outside().ok()?;
+    crate::outside_to(|| "copy a picture".to_owned()).ok()?;
     crate::sys::pictures::put(png)
 }
 

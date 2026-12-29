@@ -614,7 +614,10 @@ impl Screen for Lips {
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            "lips-time" => cx.app.lips.head = 0.0,
+            "lips-time" => {
+                crate::ui::kit::touch::acted("to_the_start");
+                cx.app.lips.head = 0.0;
+            }
             "lips-missed" => {
                 if let Some((_, front)) = &self.front
                     && let Front::Here(s) = front.as_ref()

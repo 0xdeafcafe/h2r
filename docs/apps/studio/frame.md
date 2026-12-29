@@ -224,6 +224,10 @@ catalogue ──► the window's menus, and the system's on macOS
 
 F10 opens the first menu. With one open, the pointer over another title or
 Left and Right move to that one, and a title's underlined letter picks it.
+Alt with that letter opens the menu too, except where the page in front has a
+key of its own on it: over a level Alt+T, Alt+V, Alt+G and Alt+L are the
+level's, and those titles have no letter underlined
+(`letter_taken` in `ui/native_menu.rs`).
 
 The old ids `game-variants` and `clips` name Game types and Captures
 (`catalogue::RENAMED`). Tests in `catalogue.rs` hold that no id

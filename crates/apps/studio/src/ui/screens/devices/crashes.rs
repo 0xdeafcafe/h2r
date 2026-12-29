@@ -137,7 +137,7 @@ fn whole(ui: &Ui, crash: &Crash) {
         let does = format!("{whose} · {}  {}", frame.name, frame.place);
         let name = frame.name.rsplit("::").next().unwrap_or_default().replace('_', " ");
         let words = if name.is_empty() { whose } else { name.as_str() };
-        Row::new(&id, words).list().note(file).dim(!frame.ours).does(&does).show(ui);
+        Row::new(&id, words).list().note(file).dim(!frame.ours).does(&does).says(ui);
     }
 }
 

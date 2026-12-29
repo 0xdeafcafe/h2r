@@ -79,7 +79,7 @@ fn head(ui: &Ui, analysis: &Analysis) {
     let name = check.name.as_deref().unwrap_or("Untitled game type");
     let version = check.version.map(|v| format!("version {v}")).unwrap_or_default();
     let (icon, says) = if check.ok { (Icon::Done, "It builds, verifies and fits the budget") } else { (Icon::Error, "It does not ship") };
-    Row::new("rules-check-name", name).list().icon(icon).note(&version).does(says).show(ui);
+    Row::new("rules-check-name", name).list().icon(icon).note(&version).does(says).says(ui);
     words_in(ui, says);
     for e in check.errors.iter().filter(|e| e.line == 0) {
         words_in(ui, &e.message);

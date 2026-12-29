@@ -117,11 +117,8 @@ impl Route {
         }
         match self {
             Take(tool) => take(app, view, tool),
-            Forge => {
-                if let Err(why) = app.forge_mode_set(!app.forge_mode_on()) {
-                    app.error(why);
-                }
-            }
+            // Level > Forge opens it; the key puts it away again as well.
+            Forge => actions.push(if app.forge_mode_on() { Action::LeaveForge } else { Action::OpenForge }),
             Blockout => {
                 app.blockout_toggle(!app.blockout.on);
             }

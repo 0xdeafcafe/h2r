@@ -158,7 +158,7 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     super::touch::cut_to(label, &text);
     dl.add_text([grid.name, top], ink(on_select(sel, TREE_INK.with(Cell::get).unwrap_or(TEXT))), text);
     let folds = !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET);
-    tips::last(ui, &Tip::new(label, if folds { "Folds and opens what is in it" } else { "Picks it" }));
+    tips::last(ui, &Tip::new(label, if folds { "Folds and opens what is in it" } else { "Picks it" }).taken(!folds && sel));
     finish(ui, &dl, [x0, y0], [x1, y1], crate::ui::kit::focus::keyboard_focus(ui), sel);
     node
 }
@@ -226,7 +226,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     drop(_clip);
     let does = if row.open.is_some() { "Folds and opens what is in it" } else { "Picks it" };
     let detail = [row.note, row.trailing].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    let tip = tips::Tip::new(row.label, does).note(&detail);
+    let tip = tips::Tip::new(row.label, does).note(&detail).taken(row.open.is_none() && row.selected);
     tips::last(ui, &tip);
     clicked
 }

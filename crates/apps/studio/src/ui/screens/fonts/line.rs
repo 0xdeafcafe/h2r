@@ -197,6 +197,7 @@ impl Line {
     /// The document's tools while it shows the screen.
     pub(super) fn tools(&mut self, ui: &Ui) {
         if Tool::new("fonts-screen-fit", Icon::Fit, "Fit", "All of the screen in sight").key(Bound::Panel("All of it in sight")).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             self.view.fit();
         }
         bar::next(ui);

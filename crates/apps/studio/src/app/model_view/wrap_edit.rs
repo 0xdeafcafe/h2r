@@ -389,7 +389,7 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
     moved(&held, map)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
+#[cfg_attr(test, heard_macro::heard(looks(wrap_off, wrap_targets, wrap_meshes, wrap_drawn, wrap_cuts, pack_widths)))]
 impl App {
     /// Why how the pictures of `tag`'s model lie can't be changed, when
     /// they can't.

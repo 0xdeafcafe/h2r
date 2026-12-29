@@ -531,7 +531,7 @@ fn read_sheet(path: &Path) -> Option<Sheet> {
     Some(sheet)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
+#[cfg_attr(test, heard_macro::heard(looks(lips_read, lips_front, lips_texts, lips_lines, lips_actors, lips_speaker)))]
 impl App {
     #[cfg(feature = "native")]
     pub(super) fn lips_use_face(

@@ -28,7 +28,7 @@ features = [
   { name = "What needs you", is = "Work left unsaved, a level that would not read, a proposal that waits for your yes", at = "Home > Waiting", browser = "what is unsaved", api = "review.list" },
   { name = "Safe start", is = "After a crash, starts with nothing open and the work it had kept", at = "Home, after ick has stopped by itself", browser = "no", api = "session.safe_start" },
   { name = "New", is = "One dialog for everything that can be made: a level, a picture, a sound, a voice line, a building, a cinematic, a short film, a HUD, a game type, an asset", at = "*File > New > New...*", keys = "Cmd+N", browser = "what can be made in a page", api = "shell.dialog" },
-  { name = "Open", is = "One list of levels, tags, packages, sounds and scripts to open, with the recent levels first", at = "*File > Open > Open disc or map...*", keys = "Cmd+O", browser = "yes", api = "source.open, doc.open" },
+  { name = "Open", is = "One list of levels, tags, packages, sounds and scripts to open, with the recent levels first", at = "*File > Open > Open...*", keys = "Cmd+O", browser = "yes", api = "source.open, doc.open" },
   { name = "Drag a level onto the tabs", is = "A level's card let go on the strip opens there", at = "Home, Games", browser = "yes" },
   { name = "Levels you made", is = "Your own levels, to open, to build again or to delete with a way back", at = "Home > Your levels", browser = "yes", api = "maps.custom" },
   { name = "Getting started", is = "Four first steps that tick themselves off, and ten things to make with a button to try each", at = "*Help > The guide*", keys = "F1", browser = "the steps, and what can be tried in a page", api = "guide.read, guide.try" },

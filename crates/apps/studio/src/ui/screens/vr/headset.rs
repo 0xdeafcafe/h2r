@@ -306,7 +306,7 @@ fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
     let play = &cx.studio.play.play;
     let mark = |on: bool| if on { Icon::Done } else { Icon::Clock };
     let line = |id: &str, on: bool, name: &str, value: &str, does: &str| {
-        row::Row::new(&format!("vr-step-{id}"), name).list().icon(mark(on)).note(value).does(does).show(ui);
+        row::Row::new(&format!("vr-step-{id}"), name).list().icon(mark(on)).note(value).does(does).says(ui);
     };
     let quest = play.vr.quest.result.as_ref();
     let found = quest.is_some_and(|(_, r)| r.is_ok());

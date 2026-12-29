@@ -54,7 +54,7 @@ fn own(points: &[CameraPoint], used: &[&str], opens: Option<usize>) -> Vec<Level
     points.iter().enumerate().filter(|(_, p)| free(p)).map(|(index, p)| LevelCamera { index, name: name(index, p), opens: opens == Some(index) }).collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
+#[cfg_attr(test, heard_macro::heard(looks(level_cameras)))]
 impl App {
     /// The open level's cameras, once a frame while the Camera tool is in
     /// hand. A pick that is a cinematic's is let go of, and nothing is looked

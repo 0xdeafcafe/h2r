@@ -452,11 +452,11 @@ impl Preview {
                 }
                 menu::sub(ui, "material-draw-cost", "Drawing cost", "What it takes to draw and update the material", None, || {
                     let (passes, does) = if sheet.graph.glows() { ("2 passes", "Surface and glow") } else { ("1 pass", "Surface") };
-                    Row::new("material-passes", passes).icon(Icon::Layers).note(does).show(ui);
+                    Row::new("material-passes", passes).icon(Icon::Layers).note(does).says(ui);
                     Row::new("material-value-cost", "Change a value").icon(Icon::Curve)
-                        .note("Update values only").does(sheet.built.change.unwrap_or("The program stays the same when only the values change")).show(ui);
+                        .note("Update values only").does(sheet.built.change.unwrap_or("The program stays the same when only the values change")).says(ui);
                     Row::new("material-wire-cost", "Change a wire").icon(Icon::Link)
-                        .note("Compile again").does("A different program is compiled when the graph changes").show(ui);
+                        .note("Compile again").does("A different program is compiled when the graph changes").says(ui);
                 });
                 self.settings(cx, true, words::hurts(&sheet.graph), None);
                 let target = picture_actions::material(format!("graph:{id}"));
@@ -477,6 +477,7 @@ impl Preview {
                 fit.overlay(ui, |slot| {
                     bar::plate(ui, slot.size());
                     if Tool::new("material-stage-fit", Icon::Fit, "Fit", "Frame this preview alone").key(Bound::Own("F")).show(ui) {
+                        crate::ui::kit::touch::acted("fit");
                         self.orbit = Orbit::default();
                     }
                 });

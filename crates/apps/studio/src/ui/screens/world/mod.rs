@@ -419,7 +419,7 @@ impl World {
             }
             _ => None,
         };
-        if let Some(tool) = tool.filter(|tool| *tool != self.held)
+        if let Some(tool) = tool.filter(|tool| *tool != self.held && *tool != cx.app.world_tool())
             && let Err(why) = cx.app.take_world_tool(tool)
         {
             cx.app.info(why);

@@ -496,6 +496,7 @@ impl Hud {
         }
         bar::gap(ui);
         if Tool::new("hud-fit", Icon::Fit, "Fit", "Shows the whole picture").key(Bound::Own("F")).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             self.canvas.fit(cx.app);
         }
         bar::next(ui);

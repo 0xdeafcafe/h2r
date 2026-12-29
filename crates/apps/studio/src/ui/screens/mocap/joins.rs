@@ -87,6 +87,7 @@ impl Joins {
                     bar::word(ui, BLEND);
                     bar::next(ui);
                     if Tool::new("mocap-joins-fit", Icon::Fit, "Show all of it", "Puts what comes before, yours and what comes after in sight").show(ui) {
+                        crate::ui::kit::touch::acted("fit");
                         self.span.fit();
                     }
                 }
@@ -132,6 +133,7 @@ impl Joins {
     fn bar(&mut self, ui: &Ui, app: &mut App) {
         let long = app.mocap_long();
         if Tool::new("mocap-join-start", Icon::ToStart, "To the start", "Puts the playhead on the first frame").key(Bound::Panel("To the start of the take")).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             go(app, 0.0);
         }
         bar::next(ui);

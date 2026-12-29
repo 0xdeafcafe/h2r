@@ -49,13 +49,20 @@ pub fn window(name: &str) -> &str {
 /// they are drawn.
 pub fn name_all(controls: &mut Vec<Control>) {
     controls.retain(|c| !slug(&c.name).is_empty());
-    let mut taken = std::collections::HashMap::<String, usize>::new();
+    let mut seen = std::collections::HashMap::<String, usize>::new();
+    let mut taken = std::collections::HashSet::new();
     for c in controls {
         c.window = window(&c.window).to_owned();
-        let id = format!("{}/{}", slug(&c.window), slug(&c.name));
-        let n = taken.entry(id.clone()).or_default();
-        *n += 1;
-        c.id = if *n == 1 { id } else { format!("{id}-{n}") };
+        let name = format!("{}/{}", slug(&c.window), slug(&c.name));
+        let n = seen.entry(name.clone()).or_default();
+        c.id = loop {
+            *n += 1;
+            let id = if *n == 1 { name.clone() } else { format!("{name}-{n}") };
+            // The second `1` is `1-2`, and so is a `1/2` after it.
+            if taken.insert(id.clone()) {
+                break id;
+            }
+        };
     }
 }
 
@@ -127,6 +134,17 @@ mod tests {
     fn ids_are_words_and_each_its_own() {
         let ids: Vec<_> = seen().into_iter().map(|c| c.id).collect();
         assert_eq!(ids, ["tools-world/scatter", "strip/place", "library/search", "level/search", "level/search-2", "ground/wear-it-down"]);
+    }
+
+    /// Would fail if `1/2` after two of the name `1` got the second one's id,
+    /// and a press on either went to the first.
+    #[test]
+    fn a_name_that_reads_as_anothers_number_has_an_id_of_its_own() {
+        let one = |name: &str| Control { name: name.into(), window: "Speed".into(), ..Control::default() };
+        let mut all = vec![one("1"), one("1"), one("1/2"), one("1")];
+        name_all(&mut all);
+        let ids: Vec<_> = all.into_iter().map(|c| c.id).collect();
+        assert_eq!(ids, ["speed/1", "speed/1-2", "speed/1-2-2", "speed/1-3"]);
     }
 
     #[test]

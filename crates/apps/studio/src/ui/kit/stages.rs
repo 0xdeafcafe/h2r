@@ -100,7 +100,7 @@ pub(crate) fn line(ui: &Ui, id: &str, stops: &[Stop<'_>], width: f32) {
     for (n, stop) in stops.iter().enumerate() {
         let left = x + n as f32 * cell;
         ui.set_cursor_screen_pos([left, y]);
-        aside(ui, || touch(ui, &format!("##{id}-{n}"), [cell.max(1.0), height], &stop.tip));
+        aside(ui, || touch(ui, &format!("##{id}-{n}"), [cell.max(1.0), height], &stop.tip.only_says()));
         mark(ui, &dl, [left, mid(y, MARK, side)], side, stop.mark);
         if n + 1 < stops.len() {
             on(ui, &dl, [left + side + space::ICON, mid(y, MARK, BAR)], left + cell - space::ICON, stop.mark);

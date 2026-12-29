@@ -565,6 +565,7 @@ impl Line {
             }
             bar::End::Right => {
                 if Tool::new("effect-line-fit", Icon::Fit, "Fit", "Shows all of the time there is").key(Bound::Own("F")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.span.fit();
                 }
             }

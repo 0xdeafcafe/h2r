@@ -244,7 +244,7 @@ impl<'a> Button<'a> {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let off = super::touch::disabled::active() || ui.clone_style().alpha() < 1.0;
             let written = !self.words.is_empty() && content + 2.0 * side_room(w, content, self.inset()) <= w + 0.5;
-            let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key).written(written));
+            let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key).written(written).taken(self.switched));
             (on, off)
         };
         if on.id == 0 {
@@ -535,7 +535,7 @@ impl<'a> Tool<'a> {
         item_label: &str,
         paint_icon: impl FnOnce(&Paint, [f32; 2], f32, bool),
     ) -> Option<ToolHit> {
-        let tip = Tip::new(self.name, self.does).key(self.key);
+        let tip = Tip::new(self.name, self.does).key(self.key).taken(self.on);
         let pane = super::bar::pane_commands();
         let menu = pane && self.more && !self.quiet;
         let width = if menu { self.side + size::PANE_MENU - size::TOOL } else { self.side };
@@ -850,7 +850,7 @@ pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<
 /// What a thing has, in a list of what it could have: its name with a tick,
 /// or dim with none. There is no box round the tick, for no press flips it.
 pub(crate) fn has(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, w: f32) {
-    let at = touch(ui, &label(tip.name, id), [w, size::row()], tip);
+    let at = touch(ui, &label(tip.name, id), [w, size::row()], &tip.only_says());
     let dl = theme::paint();
     let y = mid(at.min[1], size::row(), size::CHECK);
     if on {
@@ -864,7 +864,7 @@ pub(crate) fn has(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, w: f32) {
 
 /// One choice of a few that are all in view. Whether it was picked.
 pub(crate) fn radio(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<&str>) -> bool {
-    boxed(ui, id, tip, on, changed, off, Mark::Dot) && !on
+    boxed(ui, id, &tip.taken(on), on, changed, off, Mark::Dot) && !on
 }
 
 /// A setting that acts at once. Whether it was flipped.

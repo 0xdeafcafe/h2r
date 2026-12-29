@@ -530,6 +530,7 @@ impl Rig {
             pose.bones_hidden = !pose.bones_hidden;
         }
         if Tool::new("rig-fit", Icon::Fit, "Fit it", "Moves until the bone picked, or all of him, fills the picture").key(Bound::Own(".")).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             self.view.fit(cx.app);
         }
     }
@@ -692,6 +693,7 @@ impl Screen for Rig {
         }
         bar::strip_gap(ui);
         if Tool::new("rig-fit", Icon::Fit, "Fit it", "Moves until the bone picked, or all of him, fills the picture").key(Bound::Own(".")).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             self.view.fit(app);
         }
         if Tool::new("rig-mirror", Icon::Mirror, "Mirror it", "Gives the other side the same as the bone picked, or swaps the sides when none is").key(Bound::Own("M")).show(ui) {

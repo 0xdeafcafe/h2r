@@ -68,7 +68,7 @@ pub fn standing() -> Standing {
 /// Asks the person to allow notices, where that is asked. In a browser, call
 /// it only from a press: a page that asks as it loads is refused by most.
 pub fn ask() {
-    if standing() == Standing::Unasked && crate::outside().is_ok() {
+    if standing() == Standing::Unasked && crate::outside_to(|| "ask to show notices".to_owned()).is_ok() {
         crate::sys::ask_notices();
     }
 }
@@ -83,7 +83,7 @@ pub fn show(key: &str, notice: Notice) -> Result<(), &'static str> {
         Standing::Unasked if crate::host() == crate::Host::Browser => return Err("The browser has not been asked to allow notifications"),
         Standing::Unasked | Standing::Allowed => {}
     }
-    crate::outside()?;
+    crate::outside_to(|| format!("show the notice {key}"))?;
     let n = shown().add(key);
     crate::sys::show_notice(n, notice)
 }

@@ -13,6 +13,19 @@ use super::tips::{self, Tip};
 use super::tokens as t;
 use crate::theme::{self, Paint, motion};
 
+/// Says to a test that listens (`headless::hits`) that a press was acted on.
+/// For one that may leave the page as it was, and so would pass for dead: the
+/// playhead sent to the start where it is, a pane brought to the front that is
+/// in front. Called where the press is acted on, never where the part is
+/// drawn. The shipped program has nothing of it.
+#[inline]
+pub(crate) fn acted(what: &str) {
+    #[cfg(test)]
+    drop(heard::enter(what, String::new));
+    #[cfg(not(test))]
+    let _ = what;
+}
+
 /// One part's state this frame, and where it lies.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Touch {

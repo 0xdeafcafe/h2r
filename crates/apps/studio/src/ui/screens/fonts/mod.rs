@@ -327,6 +327,7 @@ impl Fonts {
             Err(why) => {
                 let why = why.clone();
                 if feedback::empty(ui, "fonts-again", Icon::Warning, "The fonts can't be read", &why, Some(("Try again", "Reads them once more")), room) {
+                    crate::ui::kit::touch::acted("read_again");
                     self.tried = None;
                     fe.set_origin(fe.origin.clone());
                 }
@@ -573,6 +574,7 @@ impl Fonts {
             bar::next(ui);
         }
         if Tool::new("fonts-fit", Icon::Fit, "Fit", "All of the character in sight").key(Bound::Panel("All of it in sight")).show(ui) {
+            crate::ui::kit::touch::acted("fit");
             self.glyph.view.fit();
         }
         if let Some(ask) = ask {

@@ -7,7 +7,10 @@
 //!
 //! Over every page: a part that is on sends something or changes what is
 //! shown, one that is off does neither and says why, nothing is sent twice and
-//! nothing panics. [`EXCEPT`] lists what breaks that, each with its reason.
+//! nothing panics. A part may rest only if the kit says what it is for that
+//! has no press of its own ([`crate::ui::kit::tips::Part`]): the name of a
+//! value, words alone, or the one of its choices that is taken. [`EXCEPT`]
+//! lists what breaks that, each with its reason.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -40,6 +43,10 @@ const PICKS: usize = 8;
 /// degrees and radians.
 const TYPED: &str = "30";
 
+/// The ways a part is dragged. A splitter at one end of its way moves only
+/// back, and one under a pane only up and down.
+const WAYS: [(&str, [f32; 2]); 4] = [("right", [1.0, 0.0]), ("left", [-1.0, 0.0]), ("down", [0.0, 1.0]), ("up", [0.0, -1.0])];
+
 /// What may break the rule: the page, the control's id and why it is right.
 /// One that no longer does fails the page, so the list only shrinks.
 const EXCEPT: &[(&str, &str, &str)] = &[];
@@ -70,7 +77,7 @@ impl Drop for Room {
 #[derive(Default)]
 struct Idle {
     same: BTreeSet<Sent>,
-    /// Called every frame with values of the moment.
+    /// Called in every frame, or with values of the moment.
     names: BTreeSet<String>,
     /// Windows with something moving in them.
     moving: BTreeSet<String>,
@@ -87,6 +94,7 @@ impl Idle {
             }
         }
         idle.names = values.into_iter().filter(|(_, v)| v.len() > 1).map(|(n, _)| n.to_owned()).collect();
+        idle.names.extend(polls(frames));
         for two in pictures.windows(2) {
             idle.moving.extend(changed(&two[0], &two[1]));
         }
@@ -95,6 +103,38 @@ impl Idle {
 
     fn has(&self, sent: &Sent) -> bool {
         self.same.contains(sent) || self.names.contains(&sent.name)
+    }
+}
+
+/// The methods called in every one of `frames`: the page asks them as it is
+/// drawn, whatever a hand does.
+fn polls(frames: &[Vec<Sent>]) -> BTreeSet<String> {
+    let names = |frame: &Vec<Sent>| -> BTreeSet<String> { frame.iter().filter(|s| s.by == By::Call).map(|s| s.name.clone()).collect() };
+    frames.iter().map(names).reduce(|a, b| &a & &b).unwrap_or_default()
+}
+
+/// The browser and the clipboard of the machine, which a page asks for through
+/// ImGui: told, and not reached. Set for each context.
+fn keep_in(h: &mut Headless) {
+    struct Clipboard;
+    impl dear_imgui_rs::ClipboardBackend for Clipboard {
+        fn get(&mut self) -> Option<String> {
+            None
+        }
+        fn set(&mut self, words: &str) {
+            heard::outside(&format!("copy {words:?}"));
+        }
+    }
+    unsafe extern "C" fn open(_: *mut sys::ImGuiContext, what: *const std::ffi::c_char) -> bool {
+        // SAFETY: ImGui hands on the string it was given, which ends in 0.
+        let what = unsafe { std::ffi::CStr::from_ptr(what) };
+        heard::outside(&format!("open {}", what.to_string_lossy()));
+        true
+    }
+    h.ctx.set_clipboard_backend(Clipboard);
+    // SAFETY: the one context, between two of its frames.
+    if let Some(io) = unsafe { sys::igGetPlatformIO_Nil().as_mut() } {
+        io.Platform_OpenInShellFn = Some(open);
     }
 }
 
@@ -291,10 +331,12 @@ impl<'p> Hand<'p> {
         let room = Room::new(page.name);
         room.clear();
         alone(&room.0);
+        let mut h = Headless::blind(SIZE)?;
+        keep_in(&mut h);
         let mut hand = Self {
             page,
             room,
-            h: Some(Headless::blind(SIZE)?),
+            h: Some(h),
             app: Box::new(App::new()),
             idle: Idle::default(),
             screen: Vec::new(),
@@ -319,6 +361,8 @@ impl<'p> Hand<'p> {
         if sent.is_empty() {
             sent.extend(asked.iter().map(|r| Sent { by: By::Game, name: String::new(), values: format!("{r:?}") }));
         }
+        // What the machine was asked for: a file shown in its folder, a link.
+        sent.extend(host_shell::turned_away().into_iter().map(|values| Sent { by: By::Outside, name: String::new(), values }));
         self.frames.push(sent);
         Ok(())
     }
@@ -365,6 +409,7 @@ impl<'p> Hand<'p> {
         h.mouse = [-1.0e4, -1.0e4];
         h.ctx.io_mut().add_mouse_pos_event([-1.0e4, -1.0e4]);
         self.frames(3)?;
+        self.put_away()?;
         self.page.go.run(&mut self.app).map_err(|why| anyhow!("{} does not open: {why}", self.page.name))?;
         self.settle()?;
         let _ = pointed::mute();
@@ -379,6 +424,24 @@ impl<'p> Hand<'p> {
         self.screen.clone_from(&self.app.spark.screen);
         self.clean = true;
         Ok(())
+    }
+
+    /// The kit keeps some dialogs beside the state they are of. One that the
+    /// last press left open is closed as a person would, or it would be in the
+    /// way of every press after.
+    fn put_away(&mut self) -> Result<()> {
+        for _ in 0..4 {
+            if crate::probe::popups().is_empty() {
+                return Ok(());
+            }
+            for down in [true, false] {
+                self.h().ctx.io_mut().add_key_event(Key::Escape, down);
+                self.frame()?;
+            }
+            self.frames(2)?;
+        }
+        let open = crate::probe::popups();
+        if open.is_empty() { Ok(()) } else { bail!("{} opens with {} over it, and Escape does not close it", self.page.name, open.join(", ")) }
     }
 
     /// Until the same parts are drawn a few frames running.
@@ -403,7 +466,10 @@ impl<'p> Hand<'p> {
     /// The control as the last frame drew it, scrolled into sight.
     fn find(&mut self, id: &str) -> Result<Control> {
         let now = |hand: &Self| hand.app.spark.screen.iter().find(|c| c.id == id).cloned();
-        let found = now(self).with_context(|| format!("{id} is not there when the page opens again"))?;
+        let found = now(self).with_context(|| match crate::probe::popups() {
+            open if open.is_empty() => format!("{id} is not there when the page opens again"),
+            open => format!("{id} is not there when the page opens again, with {} open", open.join(", ")),
+        })?;
         if !found.hidden {
             return Ok(found);
         }
@@ -443,13 +509,15 @@ impl<'p> Hand<'p> {
         self.point_at(at)?;
         self.frames(3)?;
         let frames = std::mem::take(&mut self.frames);
-        // A page that opened a dialog reads it every frame from then on.
+        // A page that opened a dialog reads it every frame from then on. The
+        // last three frames had no hand on it.
         let tail: BTreeSet<_> = frames.last().into_iter().flatten().filter(|s| s.by == By::Call).cloned().collect();
+        let reads = polls(&frames[frames.len().saturating_sub(3)..]);
         let mut came = Came::default();
         for frame in &frames {
             let mut once = BTreeSet::new();
             for sent in frame {
-                if self.idle.has(sent) || resting.has(sent) || tail.contains(sent) {
+                if self.idle.has(sent) || resting.has(sent) || tail.contains(sent) || sent.by == By::Call && reads.contains(&sent.name) {
                     continue;
                 }
                 if !once.insert(sent) {
@@ -495,9 +563,13 @@ impl<'p> Hand<'p> {
         }
         let control = self.find(id)?;
         if let Some(name) = pointed::window_of(&control).and_then(|name| std::ffi::CString::new(name).ok()) {
-            // Else a first press in a pane is seen to put the keyboard there.
+            // Else a first press in a pane is seen to put the keyboard there,
+            // and one beside the field a dialog opens with to take it away.
             // SAFETY: between two frames of the one context.
-            unsafe { sys::igFocusWindow(sys::igFindWindowByName(name.as_ptr()), 0) };
+            unsafe {
+                sys::igClearActiveID();
+                sys::igFocusWindow(sys::igFindWindowByName(name.as_ptr()), 0);
+            }
             self.frames(2)?;
         }
         Ok(point(&self.find(id)?, &self.app.spark.screen))
@@ -534,12 +606,13 @@ impl<'p> Hand<'p> {
         })
     }
 
-    fn drags(&mut self, id: &str) -> Result<Came> {
+    fn drags(&mut self, id: &str, [x, y]: [f32; 2]) -> Result<Came> {
         let at = self.reach(id)?;
         self.act(at, |hand| {
             hand.button(MouseButton::Left, true)?;
             for step in 1..=6 {
-                hand.point_at([at[0] + 10.0 * step as f32, at[1]])?;
+                let far = 10.0 * step as f32;
+                hand.point_at([at[0] + far * x, at[1] + far * y])?;
             }
             hand.button(MouseButton::Left, false)
         })
@@ -560,6 +633,8 @@ impl<'p> Hand<'p> {
     /// Everything a hand can do with one control, and what is wrong with it.
     fn control(&mut self, control: &Control, row: &mut Row) -> Result<()> {
         let id = control.id.as_str();
+        self.reach(id)?;
+        let rests = pointed::part_of(&self.find(id)?).may_rest();
         let press = self.press(id, How::Press)?;
         row.came("press", &press);
         if !control.off.is_empty() {
@@ -576,12 +651,21 @@ impl<'p> Hand<'p> {
             let typed = self.types(id)?;
             row.came(&format!("type {TYPED}"), &typed);
         }
-        if press.types || nothing {
-            let drag = self.drags(id)?;
+        if press.types {
+            let (way, by) = WAYS[0];
+            let drag = self.drags(id, by)?;
             // Text is picked out by a drag, which is no news of a field.
-            if !drag.sent.is_empty() || !press.types {
-                nothing &= drag.nothing();
-                row.came("drag right", &drag);
+            if !drag.sent.is_empty() {
+                row.came(&format!("drag {way}"), &drag);
+            }
+        } else if nothing && !rests {
+            for (way, by) in WAYS {
+                let drag = self.drags(id, by)?;
+                if !drag.nothing() {
+                    nothing = false;
+                    row.came(&format!("drag {way}"), &drag);
+                    break;
+                }
             }
         }
         self.list(id, How::Press, &press.opened, row)?;
@@ -598,7 +682,7 @@ impl<'p> Hand<'p> {
                 self.list(id, How::Right, &menu.opened, row)?;
             }
         }
-        if nothing {
+        if nothing && !rests {
             row.fault("does nothing");
         }
         Ok(())
@@ -623,7 +707,9 @@ impl<'p> Hand<'p> {
         // SAFETY: the context is left where the panic did, and never used again.
         unsafe { sys::igSetCurrentContext(std::ptr::null_mut()) };
         std::mem::forget(self.h.take());
-        self.h = Some(Headless::blind(SIZE)?);
+        let mut h = Headless::blind(SIZE)?;
+        keep_in(&mut h);
+        self.h = Some(h);
         self.build()
     }
 }
@@ -690,11 +776,15 @@ fn tidy(words: &str, room: &Path) -> String {
 }
 
 fn tables() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/headless/hits/tables")
+    // The checkout the tests run in, which is not always the one they were built in.
+    let here = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    here.join("src/headless/hits/tables")
 }
 
 /// The table of `page` is the one that is kept. `H2_UI_HITS=write` keeps this
-/// one; otherwise it is printed whole, to be read and kept.
+/// one. Otherwise it is written whole into `ui-hits` in the folder a run hands
+/// its pictures back in (`H2_STUDIO_SHOT_DIR`), to be read and copied beside
+/// this file, or printed when there is none.
 fn compare(page: &str, table: &str) -> Vec<String> {
     let kept = tables().join(format!("{page}.txt"));
     if std::env::var_os("H2_UI_HITS").is_some_and(|v| v == "write") {
@@ -706,15 +796,35 @@ fn compare(page: &str, table: &str) -> Vec<String> {
     if old == table {
         return Vec::new();
     }
-    println!("==== {page}.txt\n{table}==== end of {page}.txt");
+    match std::env::var_os("H2_STUDIO_SHOT_DIR") {
+        Some(dir) => {
+            let dir = PathBuf::from(dir).join("ui-hits");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{page}.txt")), table).unwrap();
+        }
+        None => println!("==== {page}.txt\n{table}==== end of {page}.txt"),
+    }
     let (was, is): (BTreeSet<_>, BTreeSet<_>) = (old.lines().collect(), table.lines().collect());
+    if was.is_empty() {
+        return vec![format!("the table of {page} is not kept yet ({}): H2_UI_HITS=write keeps it", kept.display())];
+    }
     let mut out = vec![format!("the table of {page} is not the one kept ({}): H2_UI_HITS=write keeps it", kept.display())];
     out.extend(was.difference(&is).take(20).map(|line| format!("  - {line}")));
     out.extend(is.difference(&was).take(20).map(|line| format!("  + {line}")));
     out
 }
 
-/// Presses every control of `page` and looks at what came of it.
+/// Which of `of` parts of a page the control `id` is in: the same one on every
+/// machine, and whatever else the page has.
+fn part(id: &str, of: usize) -> usize {
+    let sum = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |sum, b| (sum ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    // Names that differ at the end alone would fall in the same few parts.
+    let sum = (sum ^ (sum >> 32)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    ((sum >> 32) % of as u64) as usize
+}
+
+/// Presses every control of `page`, or of this part of it, and looks at what
+/// came of it.
 fn every_control_of(page: &Page) {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let started = Instant::now();
@@ -725,14 +835,20 @@ fn every_control_of(page: &Page) {
     let shared = page.beside.map(|go| ids(&Page { go, beside: None, ..*page }));
     let mut hand = Hand::on(page).unwrap_or_else(|why| panic!("{}: {why:#}", page.name));
     let mine = |c: &Control| shared.as_ref().is_none_or(|ids| ids.contains(&c.id) == page.shared);
+    let (which, of) = page.part;
+    let here = |id: &str| part(id, of) == which;
     let (mut table, mut faults) = (format!("{}\n\n", page.title), Vec::new());
     let mut alike = BTreeMap::<(String, String), usize>::new();
-    let mut pressed = 0;
+    let (mut drawn, mut pressed) = (0, 0);
     for control in hand.screen.clone().iter().filter(|c| mine(c)) {
+        drawn += 1;
         // The kit's own name for a list's rows: what they do is the same.
         let seen = alike.entry((control.window.clone(), control.does.clone())).or_default();
         *seen += 1;
         if *seen > ALIKE && control.off.is_empty() && !control.does.is_empty() {
+            continue;
+        }
+        if !here(&control.id) {
             continue;
         }
         pressed += 1;
@@ -752,18 +868,18 @@ fn every_control_of(page: &Page) {
         table.push_str(&row.lines);
         faults.extend(row.faults.into_iter().map(|why| (row.id.clone(), tidy(&why, &hand.room.0))));
     }
-    for ((window, does), n) in alike.iter().filter(|((_, does), n)| **n > ALIKE && !does.is_empty()) {
+    for ((window, does), n) in alike.iter().filter(|((_, does), n)| which == 0 && **n > ALIKE && !does.is_empty()) {
         let _ = writeln!(table, "{window}: {} more that say {does:?}", n - ALIKE);
     }
     faults.extend(pointed::mute().into_iter().collect::<BTreeSet<_>>().into_iter().map(|name| (name, "is off, and says no reason".to_owned())));
-    eprintln!("{}: {pressed} controls, {} builds, {:.1} s", page.name, hand.builds, started.elapsed().as_secs_f32());
+    eprintln!("{}: {pressed} controls, {} builds, {:.1} s", page.table(), hand.builds, started.elapsed().as_secs_f32());
     heard::stop();
-    assert!(pressed > 0, "{} drew nothing to press", page.name);
+    assert!(drawn > 0, "{} drew nothing to press", page.name);
     let known = |id: &str| EXCEPT.iter().any(|(p, i, _)| *p == page.name && *i == id);
     let mut wrong: Vec<_> = faults.iter().filter(|(id, _)| !known(id)).map(|(id, why)| format!("{id} {why}")).collect();
-    for (_, id, why) in EXCEPT.iter().filter(|(p, id, _)| *p == page.name && !faults.iter().any(|(i, _)| i == id)) {
+    for (_, id, why) in EXCEPT.iter().filter(|(p, id, _)| *p == page.name && here(id) && !faults.iter().any(|(i, _)| i == id)) {
         wrong.push(format!("{id} is right again: take it off EXCEPT ({why})"));
     }
-    wrong.extend(compare(page.name, &table));
+    wrong.extend(compare(&page.table(), &table));
     assert!(wrong.is_empty(), "{}:\n{}", page.title, wrong.join("\n"));
 }

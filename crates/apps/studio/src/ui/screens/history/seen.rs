@@ -87,6 +87,7 @@ impl Seen {
                 }
                 bar::next(ui);
                 if Tool::new("history-fit", Icon::Fit, "All of it", "Fits it into its room").key(Bound::Focused("0")).off(far).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.sight.fit();
                 }
                 if !moved.is_empty() {

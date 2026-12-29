@@ -68,6 +68,7 @@ impl Guide {
                 }
                 bar::next(ui);
                 if Tool::new("guide-fit", Icon::Fit, "Fit page", "Hide or show the Guide panes").key(Bound::Own("F")).switch(self.fit).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.fit = !self.fit;
                 }
             }

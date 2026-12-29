@@ -311,7 +311,7 @@ pub(crate) fn state_width(ui: &Ui, words: &str) -> f32 {
 /// as a field: `Sent`, `Waiting`. `level` colours the words, `None` leaves
 /// them dim. It takes no press and no key; its tooltip says why it is so.
 pub(crate) fn state(ui: &Ui, id: &str, level: Option<Level>, tip: &Tip<'_>) {
-    let on = aside(ui, || touch(ui, &label(tip.name, id), [state_width(ui, tip.name), size::field()], tip));
+    let on = aside(ui, || touch(ui, &label(tip.name, id), [state_width(ui, tip.name), size::field()], &tip.only_says()));
     let dl = theme::paint();
     line(&dl, on.min, on.max, t::BUTTON_LINE);
     let x = on.min[0] + space::word();

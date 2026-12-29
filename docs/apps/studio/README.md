@@ -33,7 +33,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | What needs you | Work left unsaved, a level that would not read, a proposal that waits for your yes | Home > Waiting |  | Yes | In part: what is unsaved | `review.list` |
 | Safe start | After a crash, starts with nothing open and the work it had kept | Home, after ick has stopped by itself |  | Yes | No | `session.safe_start` |
 | New | One dialog for everything that can be made: a level, a picture, a sound, a voice line, a building, a cinematic, a short film, a HUD, a game type, an asset | **File > New > New...** | `Cmd+N` | Yes | In part: what can be made in a page | `shell.dialog` |
-| Open | One list of levels, tags, packages, sounds and scripts to open, with the recent levels first | **File > Open > Open disc or map...** | `Cmd+O` | Yes | Yes | `source.open`, `doc.open` |
+| Open | One list of levels, tags, packages, sounds and scripts to open, with the recent levels first | **File > Open > Open...** | `Cmd+O` | Yes | Yes | `source.open`, `doc.open` |
 | Drag a level onto the tabs | A level's card let go on the strip opens there | Home, Games |  | Yes | Yes |  |
 | Levels you made | Your own levels, to open, to build again or to delete with a way back | Home > Your levels |  | Yes | Yes | `maps.custom` |
 | Getting started | Four first steps that tick themselves off, and ten things to make with a button to try each | **Help > The guide** | `F1` | Yes | In part: the steps, and what can be tried in a page | `guide.read`, `guide.try` |

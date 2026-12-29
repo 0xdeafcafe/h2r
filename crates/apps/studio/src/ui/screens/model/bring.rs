@@ -106,9 +106,9 @@ fn sheet(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, read: &Reading) {
     if let Ok(plan) = plan {
         let paints = plan.model.paints.len();
         let made = format!("{} in {}", plural(plan.model.triangles(), "triangle", "triangles"), plural(plan.model.parts.len(), "part", "parts"));
-        Row::new("bring-size", "Size").icon(Icon::Move).note(&size_words(plan.size)).list().does("From its front to its back, side to side, and up").show(ui);
-        Row::new("bring-shape", "Shape").icon(Icon::Mesh).note(&made).list().does("What is drawn. What shots hit and what it bumps into are made of it").show(ui);
-        Row::new("bring-paints", "Materials").icon(Icon::Material).note(&thousands(paints)).list().does("Each gets a picture and a shader of its own").show(ui);
+        Row::new("bring-size", "Size").icon(Icon::Move).note(&size_words(plan.size)).list().does("From its front to its back, side to side, and up").says(ui);
+        Row::new("bring-shape", "Shape").icon(Icon::Mesh).note(&made).list().does("What is drawn. What shots hit and what it bumps into are made of it").says(ui);
+        Row::new("bring-paints", "Materials").icon(Icon::Material).note(&thousands(paints)).list().does("Each gets a picture and a shader of its own").says(ui);
     }
     let up = plan.map_or(take.up.unwrap_or(Up::Y), |p| p.up);
     let on = UPS.iter().position(|(u, _)| *u == up).unwrap_or(0);

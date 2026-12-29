@@ -265,6 +265,7 @@ impl Tracks {
                 self.edit_tools(ui, app, s);
                 bar::next(ui);
                 if Tool::new("lips-fit", Icon::Fit, "Show all of it", "Puts the whole line in sight").key(Bound::Panel("Show all of it")).show(ui) {
+                    crate::ui::kit::touch::acted("fit");
                     self.span.fit();
                 }
             }
@@ -651,6 +652,7 @@ impl Tracks {
     fn left(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
         let off = s.why.as_deref();
         if Tool::new("lips-start", Icon::ToStart, "To the start", "Puts the playhead where the line starts").key(Bound::Panel("To the start")).show(ui) {
+            crate::ui::kit::touch::acted("to_the_start");
             go(app, s, 0.0);
         }
         bar::next(ui);

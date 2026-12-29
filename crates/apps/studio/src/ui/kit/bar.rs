@@ -565,7 +565,7 @@ pub(crate) fn locked(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
     let _skip = super::touch::passed_by(ui);
     let w = ui.calc_text_size(words)[0].ceil();
     let indent = size::TOOL + space::icon();
-    let on = touch(ui, &label(words, id), [w + indent, size::TOOL], tip);
+    let on = touch(ui, &label(words, id), [w + indent, size::TOOL], &tip.only_says());
     let dl = theme::paint();
     icon::draw_tool(ui, &dl, Icon::Lock, [on.min[0], mid(on.min[1], size::TOOL, 16.0)], false);
     text(ui, &dl, on.min[0] + indent, on.min[1], size::TOOL, w + 1.0, t::DIM, words);

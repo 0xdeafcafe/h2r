@@ -128,7 +128,7 @@ impl Lists {
         let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(size::ROW)];
         scroll(ui, "##film-in", room, || {
             let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 0.0]));
-            Row::new("film-whole", &film.name).tree(0, None).icon(Icon::Film).note(&secs(desk.length())).does("The film. Its name is changed under Cameras").show(ui);
+            Row::new("film-whole", &film.name).tree(0, None).icon(Icon::Film).note(&secs(desk.length())).does("The film. Its name is changed under Cameras").says(ui);
             let mut group = |id: &'static str, words: &str, icon: Icon, rows: Vec<(Id, String, String)>| {
                 let open = !self.folded.contains(id);
                 let count = rows.len().to_string();
@@ -313,7 +313,7 @@ impl Lists {
                     }
                 }
                 Line::Yours(count) => {
-                    Row::new("film-kind-yours", "Yours").tree(0, Some(true)).icon(Icon::Folder).note(&count.to_string()).does("What was recorded for this film. It is kept in the film's file").show(ui);
+                    Row::new("film-kind-yours", "Yours").tree(0, Some(true)).icon(Icon::Folder).note(&count.to_string()).does("What was recorded for this film. It is kept in the film's file").says(ui);
                 }
                 Line::Own(id, name, long) => {
                     let row = format!("film-own-{id}");

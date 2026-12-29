@@ -187,7 +187,7 @@ fn colour_sources(ui: &Ui, hit: Option<&serde_json::Value>, answer: &serde_json:
     if let Some(lights) = answer["lights"].as_array() {
         if lights.is_empty() {
             Row::new("inspect-lights", "Dynamic lights").list().icon(Icon::Light).note("None")
-                .does("The light probe found no dynamic lights at this pixel").show(ui);
+                .does("The light probe found no dynamic lights at this pixel").says(ui);
         } else if band(ui, "inspect-lights", "Dynamic lights", &lights.len().to_string(), true) {
             for (i, light) in lights.iter().enumerate() {
                 let (Some(n), Some(layer), Some(v)) = (light["n"].as_u64(), light["layer"].as_u64(), light["contribution"].as_f64()) else { continue };
