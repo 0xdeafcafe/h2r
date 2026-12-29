@@ -440,6 +440,18 @@ impl Ready {
         [at[0], at[1], at[2] + under.map_or(0.0, |p| p.z)]
     }
 
+    /// Of each pair, the material that most of its triangles have more of:
+    /// a triangle is one global material, so its steps and marks are of that.
+    pub(crate) fn mostly(&self) -> Vec<usize> {
+        let mut second = vec![0i64; self.pairs.len()];
+        for (corners, pair) in &self.faces {
+            let k = usize::from(*pair);
+            let middle = [0, 1].map(|i| corners.iter().map(|c| c.0[i]).sum::<f32>() / 3.0);
+            second[k] += if self.ground.material_at(middle) == Some(self.pairs[k][1]) { 1 } else { -1 };
+        }
+        self.pairs.iter().zip(second).map(|(pair, n)| pair[usize::from(n > 0)]).collect()
+    }
+
     /// For the report: how much ground there is and how true it is.
     pub(crate) fn note(&self) -> String {
         let [w, h] = self.ground.size();
@@ -541,12 +553,13 @@ impl Ready {
     pub(crate) fn dress(&self, brushed: &mut Brushed, to_sun: [f32; 3]) -> Result<()> {
         let mut ours = vec![false; brushed.materials.len()];
         let tones: Vec<Option<Tones>> = self.cloths.iter().map(|c| c.as_ref().map(|c| c.tones)).collect();
-        for (pair, over) in self.pairs.iter().zip(self.ground.overs(&self.pairs, &tones)) {
+        for ((pair, most), over) in self.pairs.iter().zip(self.mostly()).zip(self.ground.overs(&self.pairs, &tones)) {
             let name = over_name(*pair);
             let at = brushed.materials.iter().position(|m| matches!(m, Material::Picture(p) if p.name == name));
             let at = at.ok_or_else(|| fail(format!("the structure came back without {name}")))?;
             let [a, b] = pair.map(|k| self.cloths.get(k).and_then(Option::as_ref));
             let (Some(a), Some(b)) = (a, b) else { return Err(fail(format!("{name} has no picture"))) };
+            let made_of = if most == pair[0] { a.made_of } else { b.made_of };
             brushed.materials[at] = Material::Blend(Blend {
                 name,
                 over: Image { width: over.width, height: over.height, pixels: over.rgba },
@@ -556,7 +569,7 @@ impl Ready {
                     picture: picture.clone(),
                     times: self.ground.repeats(*across),
                 }),
-                made_of: a.made_of.into(),
+                made_of: made_of.into(),
             });
             ours[at] = true;
         }

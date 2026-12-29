@@ -180,6 +180,21 @@ fn a_layer_is_built_in_its_own_size_turn_and_sound() {
 }
 
 #[test]
+fn ground_of_two_materials_is_the_one_most_of_it_shows() {
+    let ready = plainly(&hill().dressed(Look::GrassAndRock).expect("the look"));
+    let mixed = ready.pairs.iter().position(|p| p[0] != p[1]).expect("grass and rock meet");
+    for want in ready.pairs[mixed] {
+        let mut only = ready.clone();
+        only.faces.retain(|(corners, _)| {
+            let middle = [0, 1].map(|i| corners.iter().map(|c| c.0[i]).sum::<f32>() / 3.0);
+            only.ground.material_at(middle) == Some(want)
+        });
+        assert!(!only.faces.is_empty(), "material {want} shows");
+        assert_eq!(only.mostly()[mixed], want);
+    }
+}
+
+#[test]
 fn only_the_shaders_a_build_makes_for_ground_are_ground() {
     let made = format!("scenarios\\multi\\yard\\shaders\\import\\{}", over_name([0, 1]));
     assert!(disc_ground::draws_built(&made));

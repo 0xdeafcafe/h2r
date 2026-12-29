@@ -367,7 +367,7 @@ Under them are the picked layer's own fields:
 | Material | Browse finds another, Open opens its shader where the level has it, Clear leaves the layer plain (`dev`) | everywhere |
 | Texture size | how far one repeat reaches, 1 to 16 units. It goes to the nearest size that fits a square of ground (16 units) a whole number of times, so its edges meet | everywhere |
 | Turn | quarter turns, for the same reason | everywhere |
-| Sounds like | the global material of the built ground: grass, dirt, sand, snow or rock. Until it is set, what the layer is a picture of | the built level |
+| Sounds like | the global material of the built ground: grass, dirt, sand, snow or rock. Where two layers meet, all of that part is the one most of it shows. Until it is set, what the layer is a picture of | the built level |
 
 A layer holds them as `times`, `turns` and `sounds`
 (`ground_edit::Material`), left out of the file until they are set. A live
