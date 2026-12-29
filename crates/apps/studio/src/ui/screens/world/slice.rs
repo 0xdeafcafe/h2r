@@ -236,7 +236,10 @@ impl Hand for Slice {
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
-        cx.studio.viewport.tools.slice.on = true;
+        let slice = &mut cx.studio.viewport.tools.slice;
+        slice.on = true;
+        // The pane is right though no picture of the level is drawn.
+        slice.follow(&cx.app.standing, &cx.app.session);
     }
 
     fn drawn(&mut self, cx: &mut Cx<'_, '_>) {

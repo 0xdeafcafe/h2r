@@ -1005,6 +1005,64 @@ fn a_structure_is_picked_by_its_row_and_worked_on_in_the_same_pane() {
     });
 }
 
+/// Sliced from the pane, moved apart in Properties, and joined again.
+#[test]
+fn a_thing_is_sliced_and_its_open_edge_is_bridged_from_the_panes() {
+    use crate::app::standing::tests::hall;
+    world("world-slice", |h, app| {
+        with_a_tower(h, app);
+        app.stand_handmade("Hall", &hall(0.0)).unwrap();
+        app.shapes_are_read(&[2]).unwrap();
+        frames(h, app, 3);
+        app.take_world_tool(WorldTool::Slice).unwrap();
+        frames(h, app, 3);
+        for part in ["###slice", "###slice-turn", "###slice-tilt", "###slice-moved", "###slice-upright", "###slice-everything", "###slice-front", "###slice-behind"] {
+            assert!(h.scene.find(&format!("pane-world-slice>{part}")).is_ok(), "{part}");
+        }
+        assert_eq!(app.session.stood().len(), 2, "nothing is cut yet");
+        press(h, app, "pane-world-slice>###slice-go");
+        assert_eq!(app.session.stood().len(), 3);
+        assert_eq!(app.world_tool(), WorldTool::Move);
+        app.shapes_are_read(&[2, 3]).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PROPERTIES}>###edges")).is_ok());
+        assert!(h.scene.find(&format!("{PROPERTIES}>###edge-0-act")).is_err(), "they meet where they were cut");
+
+        let x = app.session.selected_stood().unwrap().position[0];
+        type_in(h, app, "##structure-at-0", &format!("{}", x + 3.0));
+        frames(h, app, 3);
+        press(h, app, &format!("{PROPERTIES}>###edge-0-act"));
+        assert!(app.standing.joining().is_some());
+        assert_eq!(app.session.stood().len(), 3, "it is only shown");
+        assert!(h.scene.find(&format!("{PROPERTIES}>###join-size")).is_ok());
+        press(h, app, &format!("{PROPERTIES}>###join-keep"));
+        assert_eq!(app.session.stood().len(), 4);
+        assert!(app.standing.joining().is_none());
+        app.shapes_are_read(&[4]).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PROPERTIES}>###edge-0-act")).is_err(), "the bridge shuts it");
+    });
+}
+
+/// Escape leaves a thing whole and takes Select.
+#[test]
+fn a_cut_is_left_with_escape_and_the_thing_is_whole() {
+    use crate::app::standing::tests::hall;
+    world("world-slice-left", |h, app| {
+        with_a_tower(h, app);
+        app.stand_handmade("Hall", &hall(0.0)).unwrap();
+        app.shapes_are_read(&[2]).unwrap();
+        app.take_world_tool(WorldTool::Slice).unwrap();
+        frames(h, app, 3);
+        press(h, app, "pane-world-slice>###slice-leave");
+        assert_eq!((app.world_tool(), app.session.stood().len()), (WorldTool::Select, 2));
+        app.take_world_tool(WorldTool::Slice).unwrap();
+        app.dispatch(Action::SelectStructure(None));
+        frames(h, app, 3);
+        assert!(h.scene.find("pane-world-slice>###slice-front").is_err(), "there is nothing to cut");
+    });
+}
+
 #[test]
 fn a_map_with_edits_is_asked_to_be_saved_over_the_picture() {
     world("world-structures-save", |h, app| {
