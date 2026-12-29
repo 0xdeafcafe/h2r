@@ -693,7 +693,7 @@ pub fn level<R: Read + Seek>(
 
 /// Keep source BSP indices through export. Only the scenario projects them
 /// into the active zone, and no absent member can shift the rest down a slot.
-fn scenario_bsps<T: Clone>(all: &[Option<T>], active: impl IntoIterator<Item = usize>) -> Result<Vec<T>, String> {
+pub fn scenario_bsps<T: Clone>(all: &[Option<T>], active: impl IntoIterator<Item = usize>) -> Result<Vec<T>, String> {
     active.into_iter().map(|n| {
         all.get(n).ok_or_else(|| format!("no structure BSP {n} in the source"))?
             .clone().ok_or_else(|| format!("structure BSP {n} did not convert (its error is listed)"))
@@ -797,6 +797,24 @@ fn multiplayer_item(
         Err(_) if rows.deployable(o).is_some() => collections.of(&key, None),
         Err(why) => Err(why),
     }
+}
+
+/// The Halo 2 scenario of `src`: a multiplayer level's, or a mission's with
+/// the structure slots of its zones.
+pub fn convert_scenario<R: Read + Seek>(
+    map: &h3_map::H3Map<R>,
+    campaign: Option<&Campaign>,
+    src: &scenario::Source,
+    level: &Level<'_>,
+) -> h3_convert::Result<scenario::Converted> {
+    let Some(c) = campaign else { return scenario::convert(src, level) };
+    if c.slots.is_empty() {
+        return scenario::campaign::convert_with_source(map, &c.mission, &c.opening, src, level);
+    }
+    if c.onward.is_empty() {
+        return scenario::campaign::convert_slots(map, &c.mission, &c.opening, src, level, &c.slots);
+    }
+    scenario::campaign::convert_route(map, &c.mission, &c.opening, src, level, &c.slots, &c.onward)
 }
 
 fn convert_and_enter<R: Read + Seek>(
@@ -1043,14 +1061,7 @@ fn convert_and_enter<R: Read + Seek>(
         skies: &skies,
         sound_scenery: &sounds,
     };
-    let mut c = match inputs.campaign {
-        Some(c) if c.slots.is_empty() => scenario::campaign::convert_with_source(&set.main, &c.mission, &c.opening, &src, &level),
-        Some(c) if !c.onward.is_empty() => scenario::campaign::convert_route(
-            &set.main, &c.mission, &c.opening, &src, &level, &c.slots, &c.onward,
-        ),
-        Some(c) => scenario::campaign::convert_slots(&set.main, &c.mission, &c.opening, &src, &level, &c.slots),
-        None => scenario::convert(&src, &level),
-    }.map_err(|e| e.to_string())?;
+    let mut c = convert_scenario(&set.main, inputs.campaign, &src, &level).map_err(|e| e.to_string())?;
     if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "020_base" && c.onward.len() == 2) {
         let install = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Hangar)
             .and_then(|_| {
@@ -1951,7 +1962,7 @@ impl Objects {
 /// the scenario's own, so the object step converts what they name and the
 /// scenario places them (docs/games/h3/objects.md, "Placements"). A BSP that
 /// cannot be read is a loss under its key; its objects are not placed.
-fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenario::Source) -> Vec<(TagKey, String)> {
+pub fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenario::Source) -> Vec<(TagKey, String)> {
     use h3_convert::structure;
     let prefix = Game::Halo3.prefix();
     let sbsp = h3_map::FourCc::new("sbsp").expect("fourcc");

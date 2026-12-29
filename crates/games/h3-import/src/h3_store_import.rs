@@ -1630,6 +1630,34 @@ pub fn compose_zone(
     Ok(slots)
 }
 
+/// The lighting of structure slot `index`, linked to the slot's structure.
+/// `insertion` is the BSP the players start in, which chooses the sun of the
+/// opening; a later zone takes that of a structure it keeps.
+pub fn slot_lighting(
+    set: &mut h3_map::resource::MapSet<SourceReader>,
+    stem: &str,
+    campaign: &Campaign,
+    packing: &h3_convert::lighting::zone::Packing,
+    slot: &mut structure::zone::ActiveSlot,
+    index: usize,
+    insertion: usize,
+) -> Result<level_packs::lightmap_bundle::Bundle> {
+    let entry = campaign.onward.iter().find(|s| s.to == slot.zone);
+    // Select a retained member at each continuous crossing. The
+    // insertion structure can be absent after the first retirement.
+    let start = if let Some(step) = entry {
+        step.members.iter().find(|m| step.retained() & (1 << m.bsp_index) != 0)
+            .context("zone switch without shared structure")?.bsp_index
+    } else {
+        insertion
+    };
+    let mut bundle = packing.convert(set, slot, stem, Game::Halo3.prefix(), start)?;
+    anyhow::ensure!(bundle.manifest.structure_checksum == slot.geometry.structure.checksum,
+        "{stem}: composed lighting does not match structure {index}");
+    bundle.manifest.bsp = u16::try_from(index)?;
+    Ok(bundle)
+}
+
 /// The opening's structure slots and those of each later zone, their
 /// lighting written. For a film level also where its players start, found on
 /// the first slot's floor.
@@ -1674,20 +1702,7 @@ fn compose_opening(
     let insertion = placed.as_ref().map_or(&opening.starts, |p| &p.starts)[0].bsp_index;
     let packing = h3_convert::lighting::zone::Packing::for_route(&slots, base == 1);
     for (i, slot) in slots.iter_mut().enumerate() {
-        let index = base + i;
-        let entry = campaign.onward.iter().find(|s| s.to == slot.zone);
-        // Select a retained member at each continuous crossing. The
-        // insertion structure can be absent after the first retirement.
-        let start = if let Some(step) = entry {
-            step.members.iter().find(|m| step.retained() & (1 << m.bsp_index) != 0)
-                .context("zone switch without shared structure")?.bsp_index
-        } else {
-            insertion
-        };
-        let mut bundle = packing.convert(set, slot, stem, Game::Halo3.prefix(), start)?;
-        anyhow::ensure!(bundle.manifest.structure_checksum == slot.geometry.structure.checksum,
-            "{stem}: composed lighting does not match structure {index}");
-        bundle.manifest.bsp = u16::try_from(index)?;
+        let bundle = slot_lighting(set, stem, campaign, &packing, slot, base + i, insertion)?;
         write_bundle(data, stem, bundle.manifest.bsp, &bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
     }
     Ok((slots, placed))

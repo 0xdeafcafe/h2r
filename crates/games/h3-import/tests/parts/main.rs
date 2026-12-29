@@ -7,8 +7,17 @@
 //! `disc/halo3.iso`), `$H3X` (else `disc/h3x`) and the extracted Halo 2 in
 //! `$H2_TAGS` (else the game's own data), none of which is written.
 
+mod animation;
+mod bitmaps;
 mod disc;
+mod lightmaps;
+mod materials;
+mod models;
+mod objects;
+mod scripts;
+mod sounds;
 mod structure;
+mod water;
 
 fn install(files: tags::defs::Files) {
     tags::defs::install(files);

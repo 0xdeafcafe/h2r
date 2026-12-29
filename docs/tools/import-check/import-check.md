@@ -1,6 +1,6 @@
 # Checking an importer without a build of ick
 
-Status: Partly built. The parts layer covers Halo 3's structures; the whole imports and Halo 1 are not in it.
+Status: Partly built. The parts layer covers Halo 3; the whole imports and Halo 1 are not in it.
 Code: `crates/tools/xtask/src/import_check.rs` (`run`), `crates/tools/import-check` (`run`, `Faults`, `Known`). Tests: `crates/games/h3-import/tests/`.
 Switch: none.
 
@@ -26,6 +26,20 @@ and 2 when it could not run.
 | Parts (`crates/games/<game>-import/tests/parts/`) | one part of the converters over a whole map, one test for each part and map | nothing |
 | Whole (`crates/games/<game>-import/tests/whole/`) | the import of one map as `h2 import` runs it, read back | a temporary store |
 | ick | the level seen and played | the owner's data |
+
+The parts of Halo 3:
+
+| Part | What is converted |
+|---|---|
+| `structure` | every BSP with its collision, instances and navigation, the slots of a mission's zones, their light, the water surfaces, the scenario over them |
+| `materials` | every shader and decal, the global materials sheet |
+| `lightmaps` | every BSP's light bundle and texture pack |
+| `bitmaps`, `sounds`, `models`, `animation` | every tag of the kind, whatever names it |
+| `objects` | scenery, machines, controls, crates, creatures, skies, sound and effect scenery, effects |
+| `water`, `scripts` | water looks, volumes and ripples; the scenario's scripts |
+| `maps` | that every map of the discs has a test |
+
+Weapons, vehicles, characters, the HUD and the strings are written over Halo 2 tags from the store: the whole imports check them.
 
 A test names every fault of its map. A count that Halo 2's format cannot
 hold is a fault with both numbers (`cluster 7: materials: 300, and the most
