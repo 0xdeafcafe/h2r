@@ -24,6 +24,11 @@ pub(super) struct Form {
 
 /// A parameter's name as it reads: `out_map` is `Out map`.
 fn words(name: &str) -> String {
+    match name {
+        "repo" => return "Tags".to_owned(),
+        "scenario" => return "Level".to_owned(),
+        _ => {}
+    }
     let mut words = name.replace('_', " ");
     if let Some(first) = words.get_mut(..1) {
         first.make_ascii_uppercase();
@@ -113,5 +118,6 @@ mod tests {
     fn a_parameter_reads_as_words() {
         assert_eq!(super::words("out_map"), "Out map");
         assert_eq!(super::words(""), "");
+        assert_eq!(super::words("scenario"), "Level");
     }
 }

@@ -7,7 +7,7 @@ use crate::App;
 pub(crate) const MAKE_OFF: Option<&'static str> = if cfg!(feature = "native") {
     None
 } else {
-    Some("Open Studio on the desktop to make a picture with AI")
+    Some("Open ick on the desktop to make a picture with AI")
 };
 
 #[cfg(feature = "native")]
@@ -114,7 +114,7 @@ pub(crate) fn sample() -> Result<(), String> {
 
 #[cfg(all(not(feature = "native"), not(target_arch = "wasm32")))]
 pub(crate) fn sample() -> Result<(), String> {
-    Err("Open Studio in a window to use a controller".into())
+    Err("Open ick in a window to use a controller".into())
 }
 
 #[cfg(all(not(feature = "native"), target_arch = "wasm32"))]
@@ -124,7 +124,7 @@ pub(crate) fn sample() -> Result<(), String> {
     use web_sys::{Gamepad, GamepadButton, GamepadMappingType};
 
     let pads = web_sys::window()
-        .ok_or("Open Studio in a browser window to use a controller")?
+        .ok_or("Open ick in a browser window to use a controller")?
         .navigator()
         .get_gamepads()
         .map_err(|_| "Allow access to controllers in this browser")?;
@@ -160,7 +160,7 @@ pub(crate) fn sample() -> Result<(), String> {
         });
     }
     if samples.is_empty() && pads.iter().any(|v| v.dyn_ref::<Gamepad>().is_some_and(|p| p.connected())) {
-        return Err("Use a controller with a standard layout or open Studio on the desktop".into());
+        return Err("Use a controller with a standard layout or open ick on the desktop".into());
     }
     input::control_sets::observe(&samples);
     Ok(())

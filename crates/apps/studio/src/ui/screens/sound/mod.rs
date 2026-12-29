@@ -482,7 +482,7 @@ impl Sound {
                     #[cfg(feature = "native")]
                     let speech = None;
                     #[cfg(not(feature = "native"))]
-                    let speech = Some("Open Studio on the desktop to make a spoken line");
+                    let speech = Some("Open ick on the desktop to make a spoken line");
                     if choice("sound-voice", "Have it said", "A line in one of your voices", Icon::Mic, false, speech) {
                         #[cfg(feature = "native")]
                         {

@@ -1777,7 +1777,7 @@ impl Runner {
         self.handoff = None;
         self.finalising = false;
         self.app.cancel_window_exit();
-        self.app.error(format!("Studio stayed open ({why})"));
+        self.app.error(format!("ick stayed open ({why})"));
         self.redraw.wake(Instant::now(), "restart refused");
         if let Some(win) = &self.win {
             win.window.request_redraw();
@@ -2051,9 +2051,9 @@ impl ApplicationHandler for Runner {
         }
         if self.app.update.poll() {
             self.app.info(if self.app.update.can_restart_when_built() && self.app.update.restart_when_built() {
-                "Studio build ready. Restart when built is in Settings."
+                "A new build of ick is ready. Restart when built is in Settings."
             } else {
-                "Studio update ready. Restart from the status bar."
+                "An update of ick is ready. Restart from the status bar."
             });
             self.redraw.wake(Instant::now(), "update");
         }
