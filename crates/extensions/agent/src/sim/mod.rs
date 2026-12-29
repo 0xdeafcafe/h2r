@@ -854,7 +854,10 @@ impl Sim {
     /// state.
     fn object_animate(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
         let p: wire::AnimateParams = params(v)?;
-        let id = edits::object_id(&p.id)?;
+        let id = match crate::raw::handle(&p.id) {
+            Some(key) => ctx.with_guest(|m| calls::placement::id_of(m, key))?,
+            None => edits::object_id(&p.id)?,
+        };
         let session = self.host_write(ctx)?;
         let q = self.calls()?;
         let name = self

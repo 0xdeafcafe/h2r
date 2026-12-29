@@ -152,7 +152,7 @@ impl Play {
         let p = &mut app.pairing;
         // A new game starts lit: no debug mode of the last one outlives it.
         if p.shading.is_new(pairing) {
-            p.engine.mode = None;
+            p.engine.mode_forgotten();
         }
         match p.shading.step(&mut Queued(self), pairing, want, own, &mut p.overlays) {
             Ok(Some(mode)) => p.engine.mode = (mode != "lit").then(|| mode.to_owned()),

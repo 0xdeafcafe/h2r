@@ -2650,7 +2650,7 @@ impl hooks::Feature for CallsFeature {
 }
 
 mod place_near;
-mod placement;
+pub(in crate::sim) mod placement;
 
 #[cfg(test)]
 mod tests;

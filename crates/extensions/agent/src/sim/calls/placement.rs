@@ -33,16 +33,16 @@ fn refused(reason: impl Into<String>) -> RpcError {
     RpcError::new(REFUSED, reason)
 }
 
-/// Match the reader's biped and held-item rules as well as the slot salt.
-pub(super) fn resolve(m: &dyn GuestMemory, id: ObjectId) -> Result<Object, RpcError> {
-    let gone = || RpcError::new(code::GONE, format!("{id} is gone"));
-    let array = objects::array(m).map_err(fault)?.ok_or_else(gone)?;
+/// The live object in slot `key` and the kind the reader lists it as: none
+/// for a player's own body and for an item somebody holds.
+fn listed(m: &dyn GuestMemory, key: u32, gone: impl Fn() -> RpcError) -> Result<(Option<Kind>, Object), RpcError> {
+    let array = objects::array(m).map_err(fault)?.ok_or_else(&gone)?;
     let header = array
-        .get(m, DatumHandle(id.key))
+        .get(m, DatumHandle(key))
         .map_err(fault)?
-        .ok_or_else(gone)?;
+        .ok_or_else(&gone)?;
     let header = ObjectHeader::at(header.addr);
-    let body = header.object(m).map_err(fault)?.ok_or_else(gone)?;
+    let body = header.object(m).map_err(fault)?.ok_or_else(&gone)?;
     if header.flags(m).map_err(fault)? & guest_layout::object::header::DELETE != 0 {
         return Err(gone());
     }
@@ -62,10 +62,29 @@ pub(super) fn resolve(m: &dyn GuestMemory, id: ObjectId) -> Result<Object, RpcEr
         Some(t) if body.parent(m).map_err(fault)?.is_none() => Kind::of_object_type(t as u8),
         _ => None,
     };
+    Ok((kind, body))
+}
+
+/// Match the reader's biped and held-item rules as well as the slot salt.
+pub(super) fn resolve(m: &dyn GuestMemory, id: ObjectId) -> Result<Object, RpcError> {
+    let gone = || RpcError::new(code::GONE, format!("{id} is gone"));
+    let (kind, body) = listed(m, id.key, gone)?;
     if kind != Some(id.kind) {
         return Err(gone());
     }
     Ok(body)
+}
+
+/// The world id of a bare object handle, as `sim.objects` gives one.
+pub(in crate::sim) fn id_of(m: &dyn GuestMemory, key: u32) -> Result<ObjectId, RpcError> {
+    let gone = || RpcError::new(code::GONE, format!("{key:#010x} is gone"));
+    let (Some(kind), _) = listed(m, key, gone)? else {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("{key:#010x} is a player's own body or an item somebody holds"),
+        ));
+    };
+    Ok(ObjectId { kind, key })
 }
 
 /// Wire names shared with the editor. The descriptor in tags::object
