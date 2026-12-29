@@ -372,7 +372,7 @@ impl App {
             (false, false) => format!("the tags the map does not hold are not in this play copy: {e}"),
             (false, true) => format!("the tags the map does not hold, and the flocks, are not in this play copy: {e}"),
         };
-        let (tags, left) = self.tags_of(map, placed, lines).map_err(what)?;
+        let (tags, left) = self.bring_of(map, placed, lines).map_err(what)?;
         let bring = Bring { flocks, plants, ..tags };
         let laid = bring.plants.as_ref().map(|d| d.plants.count());
         let copy = std::fs::read(file).map_err(|e| what(format!("{}: {e}", file.display())))?;
@@ -398,7 +398,7 @@ impl App {
     /// What a build over a copy of the level adds for the tags `placed` that
     /// it was written without, and for `lines` of its structures, with what of
     /// the document's copies no line says.
-    fn tags_of(&self, map: &str, placed: BTreeSet<TagId>, lines: Vec<TagEdit>) -> Result<(Bring, Vec<String>), String> {
+    fn bring_of(&self, map: &str, placed: BTreeSet<TagId>, lines: Vec<TagEdit>) -> Result<(Bring, Vec<String>), String> {
         let mut adds = self.takes_to_add(&placed);
         let mut left = Vec::new();
         if !lines.is_empty() || placed.iter().any(|id| self.tags.copied(*id).is_some()) {
@@ -420,7 +420,7 @@ impl App {
             return Ok(None);
         }
         let map = self.session.map_name().ok_or("no level is open")?.to_owned();
-        let (bring, left) = self.tags_of(&map, placed, lines)?;
+        let (bring, left) = self.bring_of(&map, placed, lines)?;
         if let Some(first) = left.first() {
             self.log_only(format!("{} fields of the tags the map does not hold are not in the level's picture ({first})", left.len()));
         }

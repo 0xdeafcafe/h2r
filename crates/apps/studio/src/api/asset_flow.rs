@@ -381,7 +381,7 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
             };
             let open = app.asset_docs.get_mut(id).map_err(no)?;
             if sheet == Some(true) && open.asset().concept.sheet.is_none() {
-                return Err(no("There is no picture of the four views yet".into()));
+                return Err(no("There is no picture of the four views yet"));
             }
             let part = match p.get("part") {
                 None => open.model_focus.clone(),
