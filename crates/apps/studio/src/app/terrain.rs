@@ -618,7 +618,8 @@ pub struct TerrainTool {
     /// Why there is no sheet, when there should be one.
     problem: Option<String>,
     gesture: Option<Gesture>,
-    run: Option<(&'static str, Run)>,
+    /// The weather or new ground under way, and what its step will be called.
+    run: Option<(String, Run)>,
     /// The sheet was made larger and `run` makes the new land: that, and what
     /// it did, are in the same step.
     grown: Option<(Op, Edit)>,
@@ -712,10 +713,10 @@ impl TerrainTool {
     }
 
     /// The weather or new ground under way, and its steps.
-    pub fn running(&self) -> Option<(&'static str, u32, u32)> {
+    pub fn running(&self) -> Option<(&str, u32, u32)> {
         self.run.as_ref().map(|(name, run)| {
             let (done, of) = run.progress();
-            (*name, done, of)
+            (name.as_str(), done, of)
         })
     }
 
@@ -1388,7 +1389,7 @@ impl DeskMut<'_> {
         }
     }
 
-    fn terrain_ran(&mut self, name: &'static str, run: Run) {
+    fn terrain_ran(&mut self, name: String, run: Run) {
         // Stopped before anything was done.
         let Some(op) = run.op() else { return self.terrain_give_up(run) };
         let (look, mut edit) = (self.terrain.land_look(&op), run.finish());
@@ -1499,8 +1500,7 @@ impl DeskMut<'_> {
                     }
                     Err(run) => {
                         self.terrain.changed(&blocks);
-                        let name = [NEW_LAND, WEAR, "Erode"].into_iter().find(|n| *n == name).unwrap_or(NEW_GROUND);
-                        self.terrain.run = Some((name, run));
+                        self.terrain.run = Some((name.to_owned(), run));
                         Ok(())
                     }
                 }
@@ -1636,12 +1636,13 @@ impl DeskMut<'_> {
         self.terrain_write()
     }
 
-    /// Begins weather or new ground, a step a frame.
-    pub(crate) fn terrain_run(&mut self, name: &'static str, op: &Op) -> Result<(), String> {
+    /// Begins weather or new ground, a step a frame: `name` is what its step
+    /// is called.
+    pub(crate) fn terrain_run(&mut self, name: &str, op: &Op) -> Result<(), String> {
         self.terrain_ready()?;
         let Some(sheet) = &self.terrain.sheet else { return Ok(()) };
         let run = Run::new(sheet.ground(), op).map_err(|e| e.to_string())?;
-        self.terrain.run = Some((name, run));
+        self.terrain.run = Some((name.to_owned(), run));
         Ok(())
     }
 

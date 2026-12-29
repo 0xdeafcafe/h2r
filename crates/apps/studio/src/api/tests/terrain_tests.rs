@@ -297,6 +297,31 @@ fn weather_goes_alone_and_can_be_stopped() {
 }
 
 #[test]
+fn weather_is_called_what_the_call_says_also_when_it_is_done_again() {
+    let t = Temp::new("terrain-weather-name");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [hill(6.0)]}));
+    let rain = json!({"name": "Wear", "ops": [{"op": "erode", "area": "all", "time": 3}]});
+    assert_eq!(call(&mut api, &mut app, m::TERRAIN_DO, rain)["running"]["name"], json!("Wear"));
+    let end = |app: &mut App| {
+        for _ in 0..8 {
+            app.desk_mut().terrain_tick();
+        }
+    };
+    end(&mut app);
+    let state = call(&mut api, &mut app, m::TERRAIN_STATE, json!({}));
+    assert_eq!((&state["running"], &state["ground"]["last"]), (&Value::Null, &json!("Wear")));
+    let again = call(&mut api, &mut app, m::TERRAIN_AGAIN, json!({}));
+    assert_eq!(again["running"]["name"], json!("Wear"));
+    end(&mut app);
+    let after = call(&mut api, &mut app, m::TERRAIN_STATE, json!({}));
+    assert_eq!((&after["ground"]["last"], &after["ground"]["steps"]), (&json!("Wear"), &state["ground"]["steps"]));
+    let nameless = json!({"name": " ", "ops": [{"op": "erode", "area": "all"}]});
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_DO, nameless)), code::INVALID_PARAMS);
+}
+
+#[test]
 fn a_look_lays_the_ground_of_a_country_whatever_level_is_open() {
     let t = Temp::new("terrain-look");
     let (mut api, mut app) = (Api::new(), app(&t));

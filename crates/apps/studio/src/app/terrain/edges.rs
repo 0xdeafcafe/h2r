@@ -226,7 +226,7 @@ impl DeskMut<'_> {
         };
         self.terrain.changed(&blocks);
         self.terrain.grown = Some((size.clone(), edit));
-        self.terrain.run = Some((name, run));
+        self.terrain.run = Some((name.to_owned(), run));
         Ok(())
     }
 }
