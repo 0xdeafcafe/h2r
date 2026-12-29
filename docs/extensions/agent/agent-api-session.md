@@ -107,7 +107,9 @@ consecutive engine ticks and keep their wall-clock timeout during the load.
 at least one is required. `wait` settles at tick boundaries (and between
 slices for wall-clock timeouts and while loading); a condition already true
 answers at once. `timeout_ms` defaults to 30 s, at most 600 s; the failure
-is `TIMEOUT` with the stamp.
+is `TIMEOUT` with the stamp. A wait for a level that `game.load` queued and
+that cannot be served ends at once with `UNAVAILABLE` and the reason
+([Loading a level](agent-api-host.md#loading-a-level)).
 
 ```sh
 h2 agent wait '{"phase":"gameplay","map_ticks":30}' 5000

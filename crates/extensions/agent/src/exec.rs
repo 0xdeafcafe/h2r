@@ -139,6 +139,33 @@ pub struct GameCtx<'a> {
     later: Option<DeferredAnswer>,
     /// Set by [`GameCtx::hold_game`] and [`GameCtx::release_game`].
     pause: &'a mut Option<bool>,
+    /// Set by [`GameCtx::watch_load`].
+    load_watch: &'a mut Option<LoadWatch>,
+}
+
+/// Why the level a load was queued for cannot be served, once that is
+/// known.
+pub type LoadRefused = Box<dyn Fn() -> Option<String> + Send>;
+
+/// The level last queued to load ([`GameCtx::watch_load`]).
+struct LoadWatch {
+    level: String,
+    refused: LoadRefused,
+}
+
+impl LoadWatch {
+    /// Whether a wait for `u` is for this level to run: it names the level's
+    /// map (a map's header holds its bare name, `a30` of `halo1_a30`), or no
+    /// map and something only a running level has.
+    fn answers(&self, u: &Until) -> bool {
+        match &u.map {
+            Some(map) => {
+                let rest = self.level.strip_suffix(map.as_str());
+                rest.is_some_and(|r| r.is_empty() || r.ends_with(['_', '/']))
+            }
+            None => matches!(u.phase, Some(Phase::Gameplay | Phase::Cinematic)),
+        }
+    }
 }
 
 /// Work run at every game tick ([`Agent::add_ticker`]), with the game at
@@ -192,6 +219,12 @@ impl GameCtx<'_> {
     /// or ticker can't call the [`Agent`].
     pub(crate) fn hold_game(&mut self) {
         *self.pause = Some(true);
+    }
+
+    /// `level` is queued to load: a wait for it to run ends with what
+    /// `refused` says, once it says anything, in place of its timeout.
+    pub fn watch_load(&mut self, level: &str, refused: LoadRefused) {
+        *self.load_watch = Some(LoadWatch { level: level.to_owned(), refused });
     }
 
     /// Resume the game, as `session.resume` does.
@@ -395,6 +428,7 @@ struct State {
     live_edit: Option<LiveEditProbe>,
     pending: VecDeque<Queued>,
     waits: Vec<Waiting>,
+    load_watch: Option<LoadWatch>,
     conns: BTreeMap<ConnId, Conn>,
     next_conn: ConnId,
     controller: Option<ConnId>,
@@ -1449,6 +1483,11 @@ impl State {
         if map_changed {
             self.map_ticks = 0;
         }
+        // A level runs: the load that was watched is over. The main menu is
+        // where a load that failed leaves the game.
+        if map_changed && matches!(self.game.mode.as_deref(), Some("campaign" | "multiplayer")) {
+            self.load_watch = None;
+        }
         // Counting this tick, so a map's first tick says 1 in its events too.
         if where_ == Where::Tick {
             self.map_ticks += 1;
@@ -1620,6 +1659,7 @@ impl State {
                 host: &mut self.host,
                 later: None,
                 pause: &mut self.pause_asked,
+                load_watch: &mut self.load_watch,
             };
             f(&mut ctx);
         }
@@ -1685,6 +1725,7 @@ impl State {
                     host: &mut self.host,
                     later: None,
                     pause: &mut self.pause_asked,
+                    load_watch: &mut self.load_watch,
                 };
                 (d.poll)(&mut ctx)
             };
@@ -1736,6 +1777,10 @@ impl State {
                     ticks: passed,
                 };
                 self.send(w.conn, Response::ok(w.id, to_value(r)));
+            } else if let Some(why) = self.load_refused(&w.until) {
+                let mut e = RpcError::new(code::UNAVAILABLE, why);
+                e.data = Some(to_value(self.at()));
+                self.send(w.conn, Response::err(w.id, e));
             } else if w.tick_limit.is_some_and(|n| passed >= n) || now >= w.deadline {
                 let mut e = RpcError::new(code::TIMEOUT, "timed out before the condition held");
                 e.data = Some(to_value(self.at()));
@@ -1744,6 +1789,12 @@ impl State {
                 self.waits.push(w);
             }
         }
+    }
+
+    /// Why the level a wait for `u` is for will not run, once that is known.
+    fn load_refused(&self, u: &Until) -> Option<String> {
+        let load = self.load_watch.as_ref().filter(|l| l.answers(u))?;
+        (load.refused)()
     }
 
     fn holds(&self, u: &Until, passed: u64) -> bool {
@@ -1854,6 +1905,7 @@ impl State {
                 host: &mut self.host,
                 later: None,
                 pause: &mut self.pause_asked,
+                load_watch: &mut self.load_watch,
             };
             let out = f(p, &mut ctx);
             let later = ctx.later.take();

@@ -58,25 +58,97 @@ pub struct SandboxOffer {
 }
 
 /// The sandbox in force: set by the game's `game.sandbox`, read at each
-/// open. Cheap to clone; every clone is the same setting.
+/// open. Cheap to clone; every clone is the same setting. It also keeps
+/// which levels could not be served under it, for whoever starts a level
+/// to say so ([`ActiveSandbox::unserved`]).
 #[derive(Clone, Debug)]
-pub struct ActiveSandbox(Arc<Mutex<String>>);
+pub struct ActiveSandbox(Arc<Mutex<InForce>>);
+
+#[derive(Debug)]
+struct InForce {
+    id: String,
+    unserved: Vec<Unserved>,
+}
+
+/// A level whose open was refused.
+#[derive(Debug)]
+struct Unserved {
+    /// The level and the map file it was opened as, both by [`plain_name`].
+    level: String,
+    file: String,
+    why: String,
+}
+
+/// A level's name as a map file is named: `halo1/a30` and `halo1_a30.map`
+/// are both `halo1_a30`.
+fn plain_name(name: &str) -> String {
+    let name = name.to_ascii_lowercase();
+    name.strip_suffix(".map").unwrap_or(&name).replace(['/', '\\'], "_")
+}
 
 impl Default for ActiveSandbox {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(NATIVE.to_owned())))
+        Self(Arc::new(Mutex::new(InForce {
+            id: NATIVE.to_owned(),
+            unserved: Vec::new(),
+        })))
     }
 }
 
 impl ActiveSandbox {
-    /// The sandbox id in force.
-    pub fn get(&self) -> String {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    fn lock(&self) -> std::sync::MutexGuard<'_, InForce> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Put `id` in force: the next open of each level reads it.
+    /// The sandbox id in force.
+    pub fn get(&self) -> String {
+        self.lock().id.clone()
+    }
+
+    /// Put `id` in force: the next open of each level reads it. What could
+    /// not be served under another sandbox says nothing of this one.
     pub fn set(&self, id: &str) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = id.to_owned();
+        let mut now = self.lock();
+        if now.id == id {
+            return;
+        }
+        now.id = id.to_owned();
+        now.unserved.clear();
+    }
+
+    /// Why `name`, a level or its map file's stem, was refused at its last
+    /// open under the sandbox in force. `None` for a level that was served
+    /// or not opened yet.
+    pub fn unserved(&self, name: &str) -> Option<String> {
+        let now = self.lock();
+        if now.unserved.is_empty() {
+            return None;
+        }
+        let name = plain_name(name);
+        now.unserved
+            .iter()
+            .find(|u| u.level == name || u.file == name)
+            .map(|u| u.why.clone())
+    }
+
+    /// Forget that `name` was refused: it is about to be opened again, and
+    /// a refusal then is noted again.
+    pub fn forget_unserved(&self, name: &str) {
+        let name = plain_name(name);
+        self.lock().unserved.retain(|u| u.level != name && u.file != name);
+    }
+
+    /// `level`, opened as `path` under `sandbox`, was refused: why. The level
+    /// backend notes each refusal.
+    pub fn note_unserved(&self, sandbox: &str, level: &str, path: &str, why: &str) {
+        let mut now = self.lock();
+        if now.id != sandbox {
+            return;
+        }
+        let level = plain_name(level);
+        let file = plain_name(path.rsplit('\\').next().unwrap_or(path));
+        now.unserved.retain(|u| u.level != level || u.file != file);
+        now.unserved.push(Unserved { level, file, why: why.to_owned() });
     }
 }
 
@@ -706,6 +778,9 @@ impl<B: Backend> LevelMapBackend<B> {
             ahead::Outcome::Image(f) => Loaded::Image(Box::new(f.reader())),
             ahead::Outcome::Failed(why) => Loaded::Failed(why.clone()),
         };
+        if !matches!(loaded, Loaded::Failed(_)) {
+            self.active.forget_unserved(level);
+        }
         Held {
             loaded,
             sandbox,
@@ -784,6 +859,7 @@ impl<B: Backend> LevelMapBackend<B> {
         let Loaded::Failed(why) = &h.loaded else {
             unreachable!("served")
         };
+        self.active.note_unserved(&h.sandbox, key, path, why);
         if !h.told {
             eprintln!(
                 "level maps: {path} under sandbox {}: {why}; the disc's file is not served",

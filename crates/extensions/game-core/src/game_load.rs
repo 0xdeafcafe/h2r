@@ -235,6 +235,14 @@ fn params<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, RpcError> {
     serde_json::from_value(v).map_err(|e| invalid(e.to_string()))
 }
 
+/// Why the level queued as `name` cannot be loaded, once the level backend
+/// has refused it (`sandbox::active`): in place of a wait on the main menu,
+/// where the game goes when a level's file does not open.
+fn load_refusal(sandbox: &vfs::level_map::ActiveSandbox, name: &str) -> Option<String> {
+    let why = sandbox.unserved(name)?;
+    Some(format!("{name} cannot be loaded: {why}"))
+}
+
 /// Registers `game.load` and `game.levels` on `agent`. `calls` is the
 /// agent's guest-call queue; without it `game.load` answers unavailable.
 pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_root: &Path) {
@@ -283,7 +291,12 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
         let steps = steps(&req, game_type).ok_or_else(|| {
             invalid(format!("{}: the path is longer than the options hold", req.scenario))
         })?;
+        // What the open that follows says, not an earlier one.
+        let sandbox = crate::sandbox::active();
+        sandbox.forget_unserved(&req.name);
         let ticket = calls::submit(&q, Call::QueueGame { steps }).map_err(unavailable)?;
+        let (asked, level) = (sandbox.clone(), req.name.clone());
+        ctx.watch_load(&req.name, Box::new(move || load_refusal(&asked, &level)));
         eprintln!("game.load: queueing {} ({}, {})", req.name, req.scenario, req.game());
         let (kind, difficulty, variant) = match req.kind {
             Kind::Campaign => ("campaign", Some(req.difficulty.to_string()), None),
@@ -304,6 +317,9 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
             CALL_TICKS,
             Box::new(move |_: &mut GameCtx<'_>| {
                 let out = ticket.outcome()?;
+                if let Some(why) = load_refusal(&sandbox, &name) {
+                    return Some(Err(unavailable(why)));
+                }
                 Some(out.map(|v| {
                     json!(Loaded {
                         name: name.clone(),
@@ -416,6 +432,19 @@ mod tests {
         let m = mombasa(Difficulty::Heroic);
         assert_eq!(steps(&m, None).unwrap(), level_boot::game_steps(&m).unwrap());
         assert!(variant_arg(&steps(&m, None).unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_level_the_backend_refused_is_named_with_its_reason() {
+        let sandbox = vfs::level_map::ActiveSandbox::default();
+        assert_eq!(load_refusal(&sandbox, "lockout"), None);
+        sandbox.note_unserved("native", "lockout", r"maps\lockout.map", "missing tag");
+        sandbox.note_unserved("native", "halo1/a30", r"maps\halo1_a30.map", "no room");
+        assert_eq!(load_refusal(&sandbox, "lockout").as_deref(), Some("lockout cannot be loaded: missing tag"));
+        assert_eq!(load_refusal(&sandbox, "halo1_a30").as_deref(), Some("halo1_a30 cannot be loaded: no room"));
+        assert_eq!(load_refusal(&sandbox, "midship"), None);
+        sandbox.forget_unserved("lockout");
+        assert_eq!(load_refusal(&sandbox, "lockout"), None);
     }
 
     #[test]

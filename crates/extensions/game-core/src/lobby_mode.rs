@@ -744,12 +744,22 @@ pub fn gate_blocked() -> Option<Vec<String>> {
     }
 }
 
+/// The lobby's map `name` was opened and refused under the sandbox in force:
+/// its game would end on the main menu.
+fn level_refusal(sandbox: &vfs::level_map::ActiveSandbox, name: Option<&str>) -> Option<Reason> {
+    sandbox.unserved(name?).map(|_| Reason::LevelRefused)
+}
+
 /// Why the lobby now refuses Start Game besides the start gate
 /// ([`refusal`]); `None` outside a lobby (the level boot's game).
 pub fn start_refusal(m: &dyn GuestMemory) -> Option<Reason> {
     let state = lobby_start::state();
     if !state.lobby {
         return None;
+    }
+    let map = m.u32(crate::h1_options_row::LOBBY_MAP).ok().and_then(crate::map_select::short_name_of);
+    if let Some(reason) = level_refusal(&crate::sandbox::active(), map.as_deref()) {
+        return Some(reason);
     }
     let variant = crate::pause_change_map::lobby_variant(m);
     let mode = crate::map_select::variant_mode(state.mode, variant.as_ref());
