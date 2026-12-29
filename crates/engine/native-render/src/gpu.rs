@@ -1212,7 +1212,7 @@ impl GpuWorld {
 
     /// Program worlds never bind the fixed-function batch groups.
     pub fn with_programs(device: &wgpu::Device, queue: &wgpu::Queue, world: World, programs: ProgramSet) -> Self {
-        Self::upload_with(device, queue, world, &mut |_| None, &mut |_| None, Some(programs), false, &HashMap::new())
+        Self::upload_with(device, queue, world, &mut |_| None, &mut |_| None, Some(programs), false, &HashMap::new(), HashMap::new())
     }
 
     /// [`Self::with_programs`] with the fixed pass's batch groups too
