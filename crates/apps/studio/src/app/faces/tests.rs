@@ -155,7 +155,7 @@ fn what_was_chosen_is_there_another_day_without_the_pictures() {
     act(&mut app, json!({"do": "best", "take": 1})).unwrap();
     let was = (app.faces.settings().cloned(), app.faces_made().unwrap());
     // The page starts as it does with another ick.
-    app.faces = Bench::default();
+    *app.faces = Bench::default();
     app.faces_line().unwrap();
     assert_eq!(app.faces.step, Step::CleanUp);
     read(&mut app);
