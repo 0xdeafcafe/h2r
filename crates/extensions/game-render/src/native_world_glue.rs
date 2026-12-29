@@ -2339,7 +2339,7 @@ fn load_ready(
         // Lighting Dynamic's irradiance probe volume (dynamic-cluster-light.md,
         // "Probe volume"): the structure's own geometry, each material's
         // bounce colour and glow, and the baked lights the cluster set
-        // holds, traced once here. A converted Halo 1 level's materials are
+        // holds, traced once a Dynamic frame wants it. A converted Halo 1 level's materials are
         // Halo 2 `shad`s carrying its radiosity emitters (h1-shaders.md,
         // "Radiosity emitters"); the few it keeps as Halo 1 tags read as
         // grey and emit nothing. A Halo 3 level has no Halo 2 shader

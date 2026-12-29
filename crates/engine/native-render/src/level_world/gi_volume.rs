@@ -768,13 +768,22 @@ pub fn unit(d: [f32; 3]) -> [f32; 3] {
     if l > 1e-6 && l.is_finite() { d.map(|v| v / l) } else { [0.0, 0.0, 1.0] }
 }
 
+/// Where the load's whole bake stands ([`GiVolume::start`]).
+enum Full {
+    /// No Dynamic frame has wanted it yet.
+    Unasked,
+    /// On its own thread, which sends the probes.
+    Baking(mpsc::Receiver<Vec<Probe>>),
+    /// Taken, or it could not run.
+    Settled,
+}
+
 struct State {
     probes: Vec<Probe>,
     /// The unit direction towards the sun the sun term was last baked for.
     sun: [f32; 3],
     job: Option<mpsc::Receiver<(Vec<Probe>, [f32; 3])>>,
-    /// The load's whole bake, running off the load ([`GiVolume::start`]).
-    full: Option<mpsc::Receiver<Vec<Probe>>>,
+    full: Full,
     /// The probes hold a whole bake: until then the stage keeps the
     /// clusters' hemisphere.
     ready: bool,
@@ -832,47 +841,35 @@ impl GiVolume {
             seconds: started.elapsed().as_secs_f32(),
             inside,
             scene,
-            state: Mutex::new(State { probes, sun, job: None, full: None, ready: true, generation: 1, uploaded: 0 }),
+            state: Mutex::new(State { probes, sun, job: None, full: Full::Settled, ready: true, generation: 1, uploaded: 0 }),
         })
     }
 
-    /// [`Self::build`] without waiting: the volume comes back at once with
-    /// no light in it, and the bake runs on its own thread, below the
-    /// game's and on [`background::workers`]; [`Self::poll`]
-    /// takes it when it lands and [`Self::ready`] turns true. The level
-    /// loads no slower for it.
+    /// [`Self::build`] without baking: the volume comes back at once with no
+    /// light in it. The first [`Self::poll`], which only a Dynamic frame
+    /// makes, starts the bake on its own thread, below the game's and on
+    /// [`background::workers`]; a later one takes it when it lands and
+    /// [`Self::ready`] turns true. A level never drawn under Dynamic bakes
+    /// nothing. `None` in the browser, which has no thread for it.
     pub fn start(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
-        let tris = traced_triangles(world, &looks);
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
+        Self::unbaked(traced_triangles(world, &looks), interiors, looks, lights, sun)
+    }
+
+    /// [`Self::start`] over triangles.
+    fn unbaked(tris: Vec<([[f32; 3]; 3], u32)>, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
         let layout = Layout::plan(&interiors);
         if tris.is_empty() || layout.boxes.is_empty() {
             return None;
         }
-        let scene = Arc::new(Scene::new(tris, looks, lights));
-        let sun = unit(sun);
-        let (tx, rx) = mpsc::channel();
-        let (job_scene, job_layout) = (Arc::clone(&scene), layout.clone());
-        let spawned = std::thread::Builder::new().name("gi-bake".into()).spawn(move || {
-            background::lower_current();
-            let started = std::time::Instant::now();
-            let threads = background::workers();
-            let probes = bake(&job_scene, &job_layout, sun, Want { statics: true, sun: true }, threads);
-            logging::debug!(
-                target: "native_world",
-                "Dynamic's probe volume: {} probes in {} cluster grids ({} inside solid or untraced), baked in {:.2} s off the load",
-                job_layout.total,
-                job_layout.boxes.len(),
-                probes.iter().filter(|p| !p.valid).count(),
-                started.elapsed().as_secs_f32()
-            );
-            let _ = tx.send(probes);
-        });
-        spawned.ok()?;
         Some(Self {
             state: Mutex::new(State {
                 probes: vec![Probe::default(); layout.total],
-                sun,
+                sun: unit(sun),
                 job: None,
-                full: Some(rx),
+                full: Full::Unasked,
                 ready: false,
                 generation: 0,
                 uploaded: 0,
@@ -880,8 +877,29 @@ impl GiVolume {
             layout,
             seconds: 0.0,
             inside: 0,
-            scene,
+            scene: Arc::new(Scene::new(tris, looks, lights)),
         })
+    }
+
+    /// The whole bake for the unit direction `sun`, on its own thread.
+    fn bake_all(&self, sun: [f32; 3]) -> Full {
+        let (tx, rx) = mpsc::channel();
+        let (scene, layout) = (Arc::clone(&self.scene), self.layout.clone());
+        let spawned = std::thread::Builder::new().name("gi-bake".into()).spawn(move || {
+            background::lower_current();
+            let started = std::time::Instant::now();
+            let probes = bake(&scene, &layout, sun, Want { statics: true, sun: true }, background::workers());
+            logging::debug!(
+                target: "native_world",
+                "Dynamic's probe volume: {} probes in {} cluster grids ({} inside solid or untraced), baked in {:.2} s off the load",
+                layout.total,
+                layout.boxes.len(),
+                probes.iter().filter(|p| !p.valid).count(),
+                started.elapsed().as_secs_f32()
+            );
+            let _ = tx.send(probes);
+        });
+        if spawned.is_ok() { Full::Baking(rx) } else { Full::Settled }
     }
 
     /// The probes hold a whole bake ([`Self::start`]'s has landed).
@@ -912,7 +930,7 @@ impl GiVolume {
     }
 
     /// The per-frame step for `to_sun`, the live direction towards the sun:
-    /// takes a finished background bake of the sun term, starts one when the
+    /// starts the whole bake the first time ([`Self::start`]), takes a finished background bake of the sun term, starts one when the
     /// sun is more than three degrees from the baked one, and returns the
     /// texture's bytes when they changed since the last
     /// [`Self::take_texture`] or poll.
@@ -920,16 +938,23 @@ impl GiVolume {
         let to_sun = unit(to_sun);
         let mut guard = self.lock();
         let s = &mut *guard;
-        match s.full.as_ref().map(|rx| rx.try_recv()) {
-            Some(Ok(probes)) => {
-                s.probes = probes;
-                s.ready = true;
-                s.full = None;
-                s.generation += 1;
+        match &s.full {
+            Full::Unasked => {
+                s.sun = to_sun;
+                s.full = self.bake_all(to_sun);
+                return None;
             }
-            Some(Err(mpsc::TryRecvError::Disconnected)) => s.full = None,
-            Some(Err(mpsc::TryRecvError::Empty)) => return None,
-            None => {}
+            Full::Baking(rx) => match rx.try_recv() {
+                Ok(probes) => {
+                    s.probes = probes;
+                    s.ready = true;
+                    s.full = Full::Settled;
+                    s.generation += 1;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => s.full = Full::Settled,
+                Err(mpsc::TryRecvError::Empty) => return None,
+            },
+            Full::Settled => {}
         }
         match s.job.as_ref().map(|rx| rx.try_recv()) {
             Some(Ok((sun_probes, sun))) => {
@@ -1544,6 +1569,27 @@ mod tests {
         let far = scene(vec![([[100.0, 0.0, 0.0], [101.0, 0.0, 0.0], [100.0, 1.0, 0.0]], 0)], vec![], vec![]);
         let grid = Grid { origin: [0.0; 3], spacing: 1.0, dims: [4, 4, 4] };
         assert!(near_surfaces(&far, &grid).iter().all(|&n| !n));
+    }
+
+    #[test]
+    fn a_volume_bakes_when_a_frame_first_wants_it_and_for_that_sun() {
+        let room = vec![(0, [-4.0, 4.0, -4.0, 4.0, 1.0, 3.0])];
+        let looks = vec![MaterialLook { albedo: [0.5; 3], ..Default::default() }];
+        let up = [0.0, 0.0, 1.0];
+        let low = unit([1.0, 0.0, 1.0]);
+        let v = GiVolume::unbaked(quad(0.0, 20.0, true), room.clone(), looks.clone(), vec![], up).unwrap();
+        assert!(matches!(v.lock().full, Full::Unasked), "nothing runs until a frame asks");
+        assert!(!v.ready());
+        assert!(v.poll(low).is_none(), "the first frame only starts it");
+        let started = std::time::Instant::now();
+        while !v.ready() {
+            assert!(started.elapsed().as_secs() < 60, "the bake lands");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            v.poll(low);
+        }
+        assert_eq!(v.baked_sun(), low);
+        let whole = GiVolume::from_triangles(quad(0.0, 20.0, true), room, looks, vec![], low).unwrap();
+        assert_eq!(v.probes(), whole.probes(), "the same probes as a bake at once");
     }
 
     #[test]

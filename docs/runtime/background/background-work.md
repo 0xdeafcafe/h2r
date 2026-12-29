@@ -115,7 +115,7 @@ starts lowers itself.
 | `native-objects load`, `native-first-person load`, `native-lights models` | `crates/extensions/game-render/src/native_objects_glue.rs`, `native_first_person_load.rs`, `native_lights_glue/models.rs` | model geometry and materials for object, arm and light draws |
 | `native light materials` | `crates/extensions/game-render/src/native_lights_glue/materials.rs` | translating runtime light shaders, uploading their images and evicting cached materials |
 | `native-decorators load` | `crates/extensions/game-render/src/native_decorators_glue.rs` | translating and uploading resident decorator materials |
-| `gi-bake`, `gi-sun-bounce` and their parts | `crates/engine/native-render/src/level_world/gi_volume.rs` | a level's bounced light, once when it opens and again as the sun moves ([dynamic-cluster-light.md](../../engine/native-render/lighting/dynamic-cluster-light.md)) |
+| `gi-bake`, `gi-sun-bounce` and their parts | `crates/engine/native-render/src/level_world/gi_volume.rs` | a level's bounced light, once when Dynamic first draws it and again as the sun moves ([dynamic-cluster-light.md](../../engine/native-render/lighting/dynamic-cluster-light.md)) |
 | `native pipeline N`, `native pipeline archive` | `crates/engine/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests. The browser has neither: its pipelines build inline, and it keeps no archive |
 | `pad-speaker-index` | `crates/extensions/game-core/src/pad_speaker.rs` | the controller speaker's sound index |
 | `film-map-hash` | `crates/extensions/game-theater/src/theater/metadata.rs` | the film's map digest |
