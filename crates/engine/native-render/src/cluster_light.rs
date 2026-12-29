@@ -188,7 +188,10 @@ pub struct GpuCluster {
 impl GpuCluster {
     /// The shared header's spare rows carry the change from the map's
     /// daylight. Use the true sun here even when the moon casts shadows.
-    pub fn set_daylight(&mut self, tint: [f32; 3], night: f32, suns: Option<([f32; 3], [f32; 3])>) {
+    /// `strength` is what is left of the sun (`sun_live::scale`): the baked
+    /// page has it whole, so a sun behind cloud leaves that page as a turned
+    /// one does.
+    pub fn set_daylight(&mut self, tint: [f32; 3], night: f32, suns: Option<([f32; 3], [f32; 3])>, strength: f32) {
         let departure = suns.map_or(0.0, |(tag, live)| {
             // Fade out baked directional shading over roughly 45 degrees.
             let dot = tag.iter().zip(live).map(|(a, b)| a * b).sum::<f32>();
@@ -196,7 +199,8 @@ impl GpuCluster {
             t * t * (3.0 - 2.0 * t)
         });
         self.rows[2] = [tint[0], tint[1], tint[2], night];
-        self.rows[3] = [departure.max(night), dials::detail(), 0.0, 0.0];
+        let dimmed = (1.0 - strength).abs().min(1.0);
+        self.rows[3] = [departure.max(night).max(dimmed), dials::detail(), 0.0, 0.0];
     }
 
     /// The hemisphere's upper colour.
@@ -1408,12 +1412,14 @@ mod tests {
     fn the_authored_sun_keeps_detail_and_a_turned_sun_relights_open_faces() {
         let mut header = gi_header(None);
         let tag = [1.0, 0.0, 0.0];
-        header.set_daylight([1.0; 3], 0.0, Some((tag, tag)));
+        header.set_daylight([1.0; 3], 0.0, Some((tag, tag)), 1.0);
         assert_eq!(header.rows[2], [1.0, 1.0, 1.0, 0.0]);
         assert_eq!(header.rows[3][0], 0.0);
-        header.set_daylight([1.0; 3], 0.0, Some((tag, [0.0, 1.0, 0.0])));
+        header.set_daylight([1.0; 3], 0.0, Some((tag, tag)), 0.25);
+        assert_eq!(header.rows[3][0], 0.75, "a storm leaves a quarter of the sun, and of the page that has it");
+        header.set_daylight([1.0; 3], 0.0, Some((tag, [0.0, 1.0, 0.0])), 1.0);
         assert_eq!(header.rows[3][0], 1.0);
-        header.set_daylight([0.03; 3], 1.0, None);
+        header.set_daylight([0.03; 3], 1.0, None, 1.0);
         assert_eq!(header.rows[3][0], 1.0, "night without a directional sun");
     }
 

@@ -5216,7 +5216,7 @@ impl ProgramSet {
         // The probe volume's header follows the dials each frame.
         let mut header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
         let suns = self.sun_direction().zip(crate::sun_live::noted_light().map(|l| l.to_sun));
-        header.set_daylight(tint.map(|v| v * gain), night.map_or(0.0, |n| n.night.clamp(0.0, 1.0)), suns);
+        header.set_daylight(tint.map(|v| v * gain), night.map_or(0.0, |n| n.night.clamp(0.0, 1.0)), suns, crate::sun_live::scale());
         let mut writes = vec![state.shared.clusters.header_write(&header)];
         if state.written.swap(set.generation(), Ordering::Relaxed) != set.generation() {
             writes.extend(state.shared.clusters.writes(&set));

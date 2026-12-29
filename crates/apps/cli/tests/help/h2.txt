@@ -16,6 +16,8 @@ PLAY
 
 STUDIO AND AGENTS
   agent CALL                   call a running game's agent API
+  play-check                   check installed levels through a private headless
+                               game
   studio [CALL]                open Studio and prepare the game, or send a call
                                to a running editor
   rules                        write, check and run game type scripts

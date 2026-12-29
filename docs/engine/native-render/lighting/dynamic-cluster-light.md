@@ -22,7 +22,7 @@ The measured sky view or portal openness determines how much changes.
 `GpuCluster::set_daylight` stores the sky ratio, sun departure and detail
 gain in the shared header. `xps_dl_daylight` applies them without exposing
 the page a second time. A batch missing its decoded page uses the live
-calculation alone, even if another batch in its cluster has a page.
+calculation alone, even if another batch in its cluster has a page. A sun that weather dims (`sun_live::scale`) departs by what it lost, so the baked page fades with it.
 
 ```
 cluster record = hemisphere(n) + bounce * sun_scale * (0.5 - 0.5 n.z)
