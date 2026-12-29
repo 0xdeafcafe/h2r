@@ -2,134 +2,109 @@ Effect
 
 pane-effect-library/library
     press -> focus_pane: library
-    press -> action Tag(Seal)
 pane-effect-library/put-it-away
-    press -> action Tag(Seal)
+    press -> shows in document-tabs, edge-side, effect-facts, effect-line-tracks, library-tree-here, pane-effect-library, pane-effect-timeline, pane-library, pane-timeline, screen-effect, splitter-foot, splitter-left, tools-effect
 pane-effect-library/library-2
-    press -> action Tag(Seal)
+    press -> nothing
 pane-effect-properties/pane-menu
-    press -> action Tag(Seal)
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> action Tag(Seal)
-    pick "Dock at the right" -> action Tag(Seal)
-    pick "Dock at the right, below" -> action Tag(Seal)
-    pick "Dock at the bottom" -> action Tag(Seal)
-    pick "Resize pane" -> action Tag(Seal)
+    pick "Dock at the left" -> shows in Popup, document-tabs, effect-line-tracks, library-tree-here, pane-changes, pane-effect-changes, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-library, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-right, status-row, tools-effect
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, effect-line-tracks, pane-changes, pane-effect-changes, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-below, splitter-foot, splitter-right, status-row, tools-effect
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, effect-line-tracks, pane-changes, pane-effect-changes, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-right, status-row, tools-effect
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, effect-facts, effect-line-tracks, library-tree-here, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-library, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row, tools-effect
-    pick "Put it away" -> action Tag(Seal)
-    pick "Close" -> action Tag(Seal)
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, effect-facts, effect-line-tracks, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row, tools-effect
+    pick "Close" -> shows in Popup, document-tabs, effect-line-tracks, pane-changes, pane-effect-changes, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-right, status-row, tools-effect
 pane-properties/not-changed
-    press -> action Tag(Seal)
+    press -> nothing
 pane-properties/comes-from-2
-    press -> action Tag(Seal)
     press -> opens Where the effect is
     pick "Where the effect is" -> action Effect(Edit { tag: TagId(3783393294), edits: [Marker { item: ItemId { event: 0, list: Particles, index: 0 }, marker: None }], run: None })
-    pick "Where the effect is" -> action Tag(Seal)
 pane-properties/not-changed-2
-    press -> action Tag(Seal)
+    press -> nothing
 pane-properties/pick-2
     press -> opens pick-find
-    type 30 -> action Tag(Seal)
     type 30 -> opens pick-find | pick-find-clear
-    drag right -> action Tag(Seal)
     pick "pick-find" -> takes the keyboard
 pane-properties/not-changed-3
-    press -> action Tag(Seal)
+    press -> nothing
 pane-properties/seen-in-2
-    press -> action Tag(Seal)
     press -> opens Any view | First person | Third person | Both views
     pick "Any view" -> action Effect(Edit { tag: TagId(3783393294), edits: [Field { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: None, field: "camera_mode", value: Whole(0) }], run: Some(0) })
-    pick "Any view" -> action Tag(Seal)
     pick "First person" -> action Effect(Edit { tag: TagId(3783393294), edits: [Field { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: None, field: "camera_mode", value: Whole(1) }], run: Some(0) })
-    pick "First person" -> action Tag(Seal)
     pick "Third person" -> action Effect(Edit { tag: TagId(3783393294), edits: [Field { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: None, field: "camera_mode", value: Whole(2) }], run: Some(0) })
-    pick "Third person" -> action Tag(Seal)
     pick "Both views" -> action Effect(Edit { tag: TagId(3783393294), edits: [Field { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: None, field: "camera_mode", value: Whole(3) }], run: Some(0) })
-    pick "Both views" -> action Tag(Seal)
 pane-properties/comes-out
-    press -> action Tag(Seal)
+    press -> shows in pane-properties
 pane-properties/how-many-2
-    press -> action Tag(Seal)
+    press -> shows in effect-curve-40001-keys-tracks, pane-properties
     right press, pick "Flat" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Fixed(24.0), to: None } }], run: None })
-    right press, pick "Flat" -> action Tag(Seal)
     right press, pick "Rise" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Curve(Curve { keys: [Key { at: 0.0, value: 0.0, ease: Lin…
-    right press, pick "Rise" -> action Tag(Seal)
     right press, pick "Fall" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Curve(Curve { keys: [Key { at: 0.0, value: 24.0, ease: Li…
-    right press, pick "Fall" -> action Tag(Seal)
     right press, pick "Hump" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Curve(Curve { keys: [Key { at: 0.0, value: 0.0, ease: Lin…
-    right press, pick "Hump" -> action Tag(Seal)
     right press, pick "Flicker" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Wave { value: Wave { wave: 2, frequency: 8.0, phase: 0.0, low: 12.0, high…
-    right press, pick "Flicker" -> action Tag(Seal)
     right press, pick "Differs each time" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Fixed(19.200000000000003), to: Some(Fixed(28.799999999999…
-    right press, pick "Differs each time" -> action Tag(Seal)
-    right press, pick "Copy the curve" -> action Tag(Seal)
-    right press, pick "Paste the curve" -> action Tag(Seal)
+    right press, pick "Copy the curve" -> shows in Popup, pane-properties, status-row
+    right press, pick "Paste the curve" -> nothing
 pane-properties/lives-for
-    press -> action Tag(Seal)
+    press -> shows in effect-curve-40002-keys-tracks, pane-properties
 pane-properties/all-of-it-2
-    press -> action Tag(Seal)
+    press -> nothing
+    drag right -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: Lifespan }, shape: Number { value: Fixed(0.42426407830969737), to: Some(Fixed(0.8485281566193…
 pane-properties/size
-    press -> action Tag(Seal)
+    press -> shows in effect-curve-40005-keys-tracks, pane-properties
 pane-properties/size-2
-    press -> action Tag(Seal)
+    press -> shows in effect-curve-40005-keys-tracks, pane-properties
 pane-properties/turn-2
-    press -> action Tag(Seal)
+    press -> shows in effect-curve-40004-keys-tracks, pane-properties
 pane-properties/from-a
-    press -> action Tag(Seal)
+    press -> nothing
 pane-properties/spread
-    press -> action Tag(Seal)
+    press -> shows in effect-curve-40009-keys-tracks, pane-properties
 pane-effect-timeline/pane-menu
-    press -> action Tag(Seal)
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> action Tag(Seal)
-    pick "Dock at the right" -> action Tag(Seal)
-    pick "Dock at the right, below" -> action Tag(Seal)
-    pick "Dock at the bottom" -> action Tag(Seal)
-    pick "Resize pane" -> action Tag(Seal)
+    pick "Dock at the left" -> shows in Popup, edge-row, effect-facts, effect-line-tracks, library-tree-here, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-library, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right" -> shows in Popup, edge-row, effect-facts, effect-line-tracks, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, edge-row, effect-facts, effect-line-tracks, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-timeline, screen-effect, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, effect-line-tracks, status-row
+    pick "Resize pane" -> shows in Popup, effect-line-tracks, splitter-foot, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, effect-facts, effect-line-tracks, library-tree-here, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-library, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row, tools-effect
-    pick "Put it away" -> action Tag(Seal)
-    pick "Close" -> action Tag(Seal)
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, effect-facts, effect-line-tracks, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, edge-row, effect-facts, effect-line-tracks, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row
 pane-timeline/repeat
-    press -> action Tag(Seal)
+    press -> shows in pane-timeline, tools-effect
 pane-timeline/fit
     press -> fit
-    press -> action Tag(Seal)
 effect-line-tracks/names
-    press -> action Tag(Seal)
-    right press, pick "Paste" -> action Tag(Seal)
+    press -> shows in effect-line-tracks, pane-timeline
+    right press, pick "Paste" -> nothing
     right press, pick "Particles" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Particles, reference: None, marker: None, at: Time(0.0) }], run: None })
-    right press, pick "Particles" -> action Tag(Seal)
     right press, pick "Light" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Light, reference: None, marker: None, at: Time(0.0) }], run: None })
-    right press, pick "Light" -> action Tag(Seal)
     right press, pick "Sound" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Sound, reference: None, marker: None, at: Time(0.0) }], run: None })
-    right press, pick "Sound" -> action Tag(Seal)
     right press, pick "Decal" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Decal, reference: None, marker: None, at: Time(0.0) }], run: None })
-    right press, pick "Decal" -> action Tag(Seal)
     right press, pick "Object" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Object, reference: None, marker: None, at: Time(0.0) }], run: None })
-    right press, pick "Object" -> action Tag(Seal)
     right press, pick "Damage" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Damage, reference: None, marker: None, at: Time(0.0) }], run: None })
-    right press, pick "Damage" -> action Tag(Seal)
     right press, pick "Trail" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Trail, reference: None, marker: None, at: Time(0.0) }], run: None })
-    right press, pick "Trail" -> action Tag(Seal)
     and 8 more to pick
 effect-line-tracks/light
-    press -> action Tag(Seal)
+    press -> shows in effect-line-tracks, pane-effect-properties, pane-properties
 effect-line-tracks/sound
-    press -> action Tag(Seal)
+    press -> shows in effect-line-tracks, pane-effect-properties, pane-properties
 effect-line-tracks/sound-2
-    press -> action Tag(Seal)
+    press -> shows in effect-line-tracks, pane-effect-properties, pane-properties
 effect-line-tracks/decal-2
-    press -> action Tag(Seal)
+    press -> shows in effect-line-tracks, pane-effect-properties, pane-properties
 effect-line-tracks/key-2
-    press -> action Tag(Seal)
+    press -> shows in effect-line-tracks, pane-timeline
 effect-line-tracks/height-2
-    press -> action Tag(Seal)
+    press -> nothing
+    drag down -> shows in effect-line-tracks, pane-timeline
 effect-line-tracks/colour
-    press -> action Tag(Seal)
+    press -> shows in effect-line-tracks, pane-timeline
 tools-effect/repeat
-    press -> action Tag(Seal)
+    press -> shows in pane-timeline, tools-effect
 tools-effect/lighting
-    press -> action Tag(Seal)
     press -> opens Retail | Evolve
-    pick "Retail" -> action Tag(Seal)
-    pick "Evolve" -> action Tag(Seal)
+    pick "Retail" -> shows in Popup, status-row, tools-effect
+    pick "Evolve" -> shows in Popup, status-row, tools-effect

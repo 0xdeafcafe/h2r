@@ -118,5 +118,5 @@ screen-controls/hot-spot
     right press, pick "Make with AI…" -> nothing
     right press, pick "Reset hot spot" -> nothing
 screen-controls/quick-options
-    press -> nothing
+    press -> quick_options
 pane-controls-controls-sets: 1 more that say "Shows this pane"

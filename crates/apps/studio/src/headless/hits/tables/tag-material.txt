@@ -53,7 +53,7 @@ pane-preview/lit-from
     pick "Daylight" -> shows in Popup, pane-preview, status-row
     pick "Backdrop default" -> shows in Popup, pane-preview, status-row
 pane-preview/preview
-    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"material","at":1798537470,"pressed":"Show me"}],"
+    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"material","at":<now>,"pressed":"Show me"}],"befor
     right press, pick "Fit" -> shows in Popup, status-row
     right press, pick "Grid" -> opens Grid | Plain | Level
     right press, pick "material-brightness-press" -> takes the keyboard
@@ -64,7 +64,7 @@ pane-preview/preview
     right press, pick "Bytes" -> shows in Popup, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, pane-tag-bytes, pane-tag-library, screen-material, screen-tag, splitter-below, status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-material, tools-tag
     and 1 more to pick
 pane-material-preview/preview-2
-    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"material","at":1798537479,"pressed":"Show me"}],"
+    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"material","at":<now>,"pressed":"Show me"}],"befor
 pane-material-preview/code
     press -> shows in document-tabs, material-stage-label, pane-code, pane-material-code, pane-material-preview, pane-preview
 pane-material-changes/changes

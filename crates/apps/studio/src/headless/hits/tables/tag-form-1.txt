@@ -29,8 +29,8 @@ library-tree-here/floor
     right press, pick "Put in Unsorted" -> nothing
     and 3 more to pick
 library-tree-here/fixture
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873606,"shad","
-    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873606,"shad","
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873606,"shad","levels\\test\\shaders\\flo
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873606,"shad","levels\\test\\shaders\\flo
     right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873601))
     right press, pick "What uses it" -> show_pane: used-by
     right press, pick "Make a copy…" -> opens dialog-close | fixture | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
@@ -40,13 +40,13 @@ library-tree-here/fixture
     right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873601), on: true })
     and 1 more to pick
 library-tree-here/floor-2
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873604,"sbsp","levels\\test\\floor"],["example",3774873606,"shad","le
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873604,"sbsp","levels\\test\\floor"],["example",3774873606,"shad","levels\\test\\shaders\\floor
 library-tree-here/floor-lightmap
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",3774873606,"
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",3774873606,"shad","levels\\test\\shade
 library-tree-here/objects
     press -> shows in library-tree-here
 library-tree-here/globals
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873606,"shad","levels\\test\\
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873606,"shad","levels\\test\\shaders\\floor"]]}
 pane-tag-library/library-2
     press -> nothing
 pane-tag-preview/preview
@@ -97,7 +97,7 @@ tools-tag/find-a-field
     press -> takes the keyboard
     type 30 -> shows in screen-tag, tag-form, tag-found, tools-tag
 tools-tag/shader-2
-    press -> nothing
+    press -> shows in library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-material, screen-tag, splitter-below, status-row, tag-form, tools-material, tools-tag
 tools-tag/form
     press -> nothing
 tools-tag/bytes

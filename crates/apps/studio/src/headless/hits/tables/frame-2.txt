@@ -1,0 +1,56 @@
+Round every page
+
+menu-row/edit
+    press -> opens Undo | Redo | Cut | Copy | Paste | Select All | Find | Duplicate | …
+    pick "Undo" -> nothing
+    pick "Redo" -> nothing
+    pick "Cut" -> nothing
+    pick "Copy" -> nothing
+    pick "Paste" -> nothing
+    pick "Select All" -> nothing
+    pick "Find" -> nothing
+    pick "Duplicate" -> nothing
+    and 5 more to pick
+studio-bar/new
+    press -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    type 30 -> opens dialog-close | new-map-name | Level | Tag | Multiplayer | Picture | Ground | Sound | …
+    pick "dialog-close" -> shows in new-choices, new-form-0, new-map, new-map-starters, shortcut-rows, status-row
+    pick "new-map-name" -> takes the keyboard
+    pick "Level" -> shows in new-form-0
+    pick "Multiplayer" -> opens Multiplayer | Campaign
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    pick "Picture" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    and 11 more to pick
+    right press, pick "New..." -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    right press, pick "New level from mesh..." -> nothing
+    right press, pick "New asset..." -> opens dialog-close | Vehicle | Weapon | Skybox | asset-new-name | Scratch | One in the game | Choose… | …
+    right press, pick "New picture..." -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+    right press, pick "New picture like another..." -> action New(Like)
+    right press, pick "New picture from references..." -> action OpenPictureMaker { subject: Blank, update: false }
+    right press, pick "New picture or sound from code..." -> action New(Code)
+    right press, pick "New material" -> action Material(New(None))
+    and 5 more to pick
+studio-bar/saves-to
+    press -> opens Unsorted | All packages... | New package... | Save to | Open package
+    pick "Unsorted" -> shows in Popup, status-row, studio-bar
+    pick "All packages..." -> shows in Popup, changes-packs, document-tabs, package-about, pane-package-about, pane-package-packages, pane-packages, pane-places, pane-shortcuts-places, screen-package, screen-shortcuts, shortcut-rows, splitter-right, status-row, studio-bar, title-row, tools-package, tools-shortcuts
+    pick "New package..." -> opens dialog-close | edit-target-find | edit-target-name | Unsorted | Make package | Cancel
+    pick "Save to" -> nothing
+    pick "Open package" -> shows in Popup, changes-packs, document-tabs, package-about, pane-package-about, pane-package-packages, pane-packages, pane-places, pane-shortcuts-places, screen-package, screen-shortcuts, shortcut-rows, splitter-right, status-row, studio-bar, title-row, tools-package, tools-shortcuts
+splitter-left/resize
+    press -> nothing
+    drag right -> shows in document-tabs, pane-places, pane-shortcuts-places, screen-shortcuts, shortcut-rows, splitter-left, status-row, tools-shortcuts
+document-tabs/home
+    press -> open_page: key="home"
+    right press, pick "Close" -> close_link_page: page=Home
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+status-row/scripts-scripts-need-the-game-s-executable-to-name-functions-and-types-no-default-xbe-at-default-xbe-or-default-xbe
+    press -> shows in document-tabs, edge-row, log-lines, pane-console, pane-shortcuts-places, pane-window-console, screen-shortcuts, shortcut-rows, splitter-foot, splitter-left, status-row
