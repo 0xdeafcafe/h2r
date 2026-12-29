@@ -290,7 +290,7 @@ impl Screen for Package {
         let sharing = editable && app.changes_page.view == View::Sharing;
         let picked = selected(app);
         if sharing {
-            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(size::PACKAGE_SHELF));
+            panes.push(Pane::new("share-items", "What it changes", Icon::List, Place::Foot).size(size::PACKAGE_SHELF));
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
         } else {
             panes.push(Pane::new("about", if picked { "Change" } else { "About" }, Icon::Info, Place::Right));

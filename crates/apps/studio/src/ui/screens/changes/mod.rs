@@ -393,7 +393,7 @@ impl Changes {
     fn panes_of(&self, view: View) -> Vec<Pane> {
         let mut panes = vec![Pane::new(PACKAGES, "Package", Icon::Package, Place::Left).size(size::LEFT.0)];
         if view == View::Changes && !self.cards.is_empty() {
-            panes.push(Pane::new(COMPARE, "Changes", Icon::Picture, Place::Foot).size(size::PACKAGE_SHELF));
+            panes.push(Pane::new(COMPARE, "What it changes", Icon::Picture, Place::Foot).size(size::PACKAGE_SHELF));
         }
         panes
     }
