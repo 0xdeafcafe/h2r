@@ -298,7 +298,7 @@ fn render<F, S: FrameSource<F>>(
             larger_textures: options.larger_textures,
         };
         let mut pixels = source.frame(film, request, stop)
-            .with_context(|| format!("Drawing frame {} of {frames}.", frame + 1))?;
+            .with_context(|| format!("Drawing frame {} of {frames}", frame + 1))?;
         ensure!(pixels.len() == size.0 as usize * size.1 as usize * 4, "The film renderer returned an incomplete picture.");
         if request.subtitles == Subtitles::OnPicture {
             if let Some(text) = source.subtitle(film, request)? {
