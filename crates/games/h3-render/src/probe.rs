@@ -15,30 +15,32 @@
 //! the dominant light's intensity in `w` of the first three.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use level_packs::lightmap_bundle::{Bundle, ShLevel, f16_unpack};
+use level_packs::lightmap_bundle::{ATLAS_UNIT, Bundle, STREAM_ATLAS_WIDTH, ShLevel, StreamData, StreamShape, f16_unpack, stream_atlas};
 
-use super::world::{H3Look, atlas_texels, mean_texel};
+use super::world::{H3Look, mean_texel};
 use native_render::world::{Owner, World};
 
 /// A probe: four SH layers, as a bundle texel's.
 pub type Probe = [[f32; 4]; 4];
 
-/// Where a triangle's lighting is read.
+/// The chart of a triangle lit at each vertex's own texel of the stream
+/// atlas; any other is the page of that place in the bundle.
+const PER_VERTEX: u32 = u32::MAX;
+
+/// A corner of the charted triangles.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Chart {
-    /// A bundle page, at the vertices' lightmap coordinates.
-    Page(usize),
-    /// The stream atlas, at each vertex's own texel.
-    Vertex,
+struct Corner {
+    p: [f32; 3],
+    uv: [f32; 2],
 }
 
+/// A triangle by its corners, and its chart.
 #[derive(Clone, Copy, Debug)]
 struct Tri {
-    p: [[f32; 3]; 3],
-    uv: [[f32; 2]; 3],
-    chart: Chart,
+    corners: [u32; 3],
+    chart: u32,
 }
 
 /// The cells of the grid over the triangles' extent in x and y, at most
@@ -61,18 +63,22 @@ const CACHE: usize = 8192;
 const QUANTUM: f32 = 0.125;
 
 /// A level's probe stand-in: its Halo 3 parts' triangles by grid cell, and
-/// the bundle they read.
+/// the bundle they read. A triangle that stands on edge is under no point
+/// and is left out.
 pub struct Probes {
+    corners: Vec<Corner>,
     tris: Vec<Tri>,
     origin: [f32; 2],
     cell: f32,
     size: [usize; 2],
-    /// Per cell, the triangles whose x, y box touches it.
-    cells: Vec<Vec<u32>>,
-    /// Each page's first mip: index, width, height.
-    pages: Vec<(u32, u32, ShLevel)>,
-    /// The stream atlas: width, height, texels.
-    atlas: Option<(u32, u32, ShLevel)>,
+    /// The triangles whose x, y box touches each cell, cell after cell.
+    held: Vec<u32>,
+    /// Where each cell's triangles start in `held`, and where the last end.
+    starts: Vec<u32>,
+    bundle: Option<Arc<Bundle>>,
+    /// Where each vertex stream of the bundle starts in the stream atlas,
+    /// and the atlas's height.
+    atlas: Option<(Vec<u32>, u32)>,
     mean: Probe,
     cache: Mutex<HashMap<[i32; 4], Probe>>,
 }
@@ -87,58 +93,69 @@ impl Probes {
     /// The probes of `world`'s cluster and instance parts that `looks`
     /// draw with a chart in `bundle`. With no bundle every probe is
     /// [`white`].
-    pub fn new(world: &World, looks: &HashMap<u16, H3Look>, bundle: Option<&Bundle>) -> Self {
-        let pages: Vec<(u32, u32, ShLevel)> = bundle
-            .map(|b| b.sh_pages.iter().filter_map(|p| Some((p.width, p.height, p.mips.first()?.clone()))).collect())
+    pub fn new(world: &World, looks: &HashMap<u16, H3Look>, bundle: Option<&Arc<Bundle>>) -> Self {
+        let page_index: HashMap<u32, u32> = bundle
+            .map(|b| b.sh_pages.iter().enumerate().filter(|(_, p)| !p.mips.is_empty()).map(|(i, p)| (p.index, i as u32)).collect())
             .unwrap_or_default();
-        let page_index: HashMap<u32, usize> = bundle
-            .map(|b| b.sh_pages.iter().filter(|p| !p.mips.is_empty()).enumerate().map(|(i, p)| (p.index, i)).collect())
-            .unwrap_or_default();
-        let atlas = bundle.and_then(atlas_texels);
-        let mean = match bundle {
+        let has_atlas = bundle.is_some_and(|b| atlas_of(b).is_some());
+        let mut corners = Vec::new();
+        let mut tris = Vec::new();
+        // Where each vertex of the world went, for the draws of one section
+        // share theirs.
+        let mut placed = vec![u32::MAX; if bundle.is_some() { world.vertices.len() } else { 0 }];
+        for d in world.draws.iter().take(if bundle.is_some() { usize::MAX } else { 0 }) {
+            if !matches!(d.owner, Owner::Cluster(_) | Owner::Instance(_)) {
+                continue;
+            }
+            let Some(look) = looks.get(&d.material) else { continue };
+            let chart = if look.shader.per_vertex {
+                if !has_atlas {
+                    continue;
+                }
+                PER_VERTEX
+            } else {
+                match look.shader.page.and_then(|p| page_index.get(&p)) {
+                    Some(&i) => i,
+                    None => continue,
+                }
+            };
+            let range = d.first_index as usize..(d.first_index + d.index_count) as usize;
+            let Some(indices) = world.indices.get(range) else { continue };
+            for t in indices.chunks_exact(3) {
+                let v = |k: usize| world.vertices.get(t[k] as usize);
+                let (Some(a), Some(b), Some(c)) = (v(0), v(1), v(2)) else { continue };
+                if on_edge(turn([a.position, b.position, c.position])) {
+                    continue;
+                }
+                let corner = |k: usize| {
+                    let at = &mut placed[t[k] as usize];
+                    if *at == u32::MAX {
+                        *at = corners.len() as u32;
+                        let v = &world.vertices[t[k] as usize];
+                        corners.push(Corner { p: v.position, uv: v.lightmap_uv });
+                    }
+                    *at
+                };
+                tris.push(Tri { corners: [0, 1, 2].map(corner), chart });
+            }
+        }
+        Self::of_triangles(corners, tris, bundle.cloned())
+    }
+
+    fn of_triangles(mut corners: Vec<Corner>, mut tris: Vec<Tri>, bundle: Option<Arc<Bundle>>) -> Self {
+        // They stand as long as the level is open, and were made by doubling.
+        corners.shrink_to_fit();
+        tris.shrink_to_fit();
+        let mean = match &bundle {
             Some(b) => mean_texel(&b.sh_pages.iter().filter_map(|p| p.mips.first()).collect::<Vec<_>>()),
             None => white(),
         };
-        let mut tris = Vec::new();
-        if bundle.is_some() {
-            // A large level has millions: no more room than they can take.
-            tris.reserve_exact(world.draws.iter().map(|d| d.index_count as usize / 3).sum());
-            for d in &world.draws {
-                if !matches!(d.owner, Owner::Cluster(_) | Owner::Instance(_)) {
-                    continue;
-                }
-                let Some(look) = looks.get(&d.material) else { continue };
-                let chart = if look.shader.per_vertex {
-                    if atlas.is_none() {
-                        continue;
-                    }
-                    Chart::Vertex
-                } else {
-                    match look.shader.page.and_then(|p| page_index.get(&p)) {
-                        Some(&i) => Chart::Page(i),
-                        None => continue,
-                    }
-                };
-                let range = d.first_index as usize..(d.first_index + d.index_count) as usize;
-                let Some(indices) = world.indices.get(range) else { continue };
-                for t in indices.chunks_exact(3) {
-                    let v = |k: usize| world.vertices.get(t[k] as usize);
-                    let (Some(a), Some(b), Some(c)) = (v(0), v(1), v(2)) else { continue };
-                    tris.push(Tri { p: [a.position, b.position, c.position], uv: [a.lightmap_uv, b.lightmap_uv, c.lightmap_uv], chart });
-                }
-            }
-        }
-        Self::of_triangles(tris, pages, atlas, mean)
-    }
-
-    fn of_triangles(tris: Vec<Tri>, pages: Vec<(u32, u32, ShLevel)>, atlas: Option<(u32, u32, ShLevel)>, mean: Probe) -> Self {
+        let atlas = bundle.as_deref().and_then(atlas_of);
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for t in &tris {
-            for p in &t.p {
-                for i in 0..2 {
-                    lo[i] = lo[i].min(p[i]);
-                    hi[i] = hi[i].max(p[i]);
-                }
+        for c in &corners {
+            for i in 0..2 {
+                lo[i] = lo[i].min(c.p[i]);
+                hi[i] = hi[i].max(c.p[i]);
             }
         }
         let extent = if tris.is_empty() { 0.0 } else { (hi[0] - lo[0]).max(hi[1] - lo[1]) };
@@ -148,31 +165,31 @@ impl Probes {
         } else {
             [0, 1].map(|i| (((hi[i] - lo[i]) / cell).floor() as usize + 1).min(GRID + 1))
         };
-        let mut cells = vec![Vec::new(); size[0] * size[1]];
         let origin = if tris.is_empty() { [0.0; 2] } else { lo };
         let at = |v: f32, i: usize| (((v - origin[i]) / cell).floor().max(0.0) as usize).min(size[i].saturating_sub(1));
+        let touched = |t: &Tri| {
+            let p = t.corners.map(|c| corners[c as usize].p);
+            let span = |i: usize| at(p[0][i].min(p[1][i]).min(p[2][i]), i)..=at(p[0][i].max(p[1][i]).max(p[2][i]), i);
+            let across = span(0);
+            span(1).flat_map(move |y| across.clone().map(move |x| y * size[0] + x))
+        };
+        // Counted, then filled: `starts[c + 1]` runs along cell `c` while it fills.
+        let mut starts = vec![0u32; size[0] * size[1] + 2];
+        for c in tris.iter().flat_map(&touched) {
+            starts[c + 2] += 1;
+        }
+        for c in 1..starts.len() {
+            starts[c] += starts[c - 1];
+        }
+        let mut held = vec![0u32; starts[starts.len() - 1] as usize];
         for (n, t) in tris.iter().enumerate() {
-            let x0 = at(t.p.iter().map(|p| p[0]).fold(f32::MAX, f32::min), 0);
-            let x1 = at(t.p.iter().map(|p| p[0]).fold(f32::MIN, f32::max), 0);
-            let y0 = at(t.p.iter().map(|p| p[1]).fold(f32::MAX, f32::min), 1);
-            let y1 = at(t.p.iter().map(|p| p[1]).fold(f32::MIN, f32::max), 1);
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    cells[y * size[0] + x].push(n as u32);
-                }
+            for c in touched(t) {
+                held[starts[c + 1] as usize] = n as u32;
+                starts[c + 1] += 1;
             }
         }
-        Self {
-            tris,
-            origin,
-            cell,
-            size,
-            cells,
-            pages,
-            atlas,
-            mean,
-            cache: Mutex::new(HashMap::new()),
-        }
+        starts.pop();
+        Self { corners, tris, origin, cell, size, held, starts, bundle, atlas, mean, cache: Mutex::new(HashMap::new()) }
     }
 
     /// How many triangles the probes read.
@@ -226,11 +243,12 @@ impl Probes {
         if c.iter().zip(self.size).any(|(&v, n)| v < 0.0 || v >= n as f32) {
             return None;
         }
-        let cell = &self.cells[c[1] as usize * self.size[0] + c[0] as usize];
+        let cell = c[1] as usize * self.size[0] + c[0] as usize;
+        let cell = &self.held[self.starts[cell] as usize..self.starts[cell + 1] as usize];
         let mut best: Option<(f32, u32, [f32; 3])> = None;
         for &n in cell {
-            let t = &self.tris[n as usize];
-            let Some((z, w)) = drop_onto(t, point) else { continue };
+            let corners = self.tris[n as usize].corners.map(|c| self.corners[c as usize].p);
+            let Some((z, w)) = drop_onto(corners, point) else { continue };
             if z > point[2] || z < point[2] - length {
                 continue;
             }
@@ -240,38 +258,69 @@ impl Probes {
         }
         let (_, n, w) = best?;
         let t = &self.tris[n as usize];
-        Some(match t.chart {
-            Chart::Page(p) => {
-                let (pw, ph, level) = &self.pages[p];
-                let uv = [0, 1].map(|i| w[0] * t.uv[0][i] + w[1] * t.uv[1][i] + w[2] * t.uv[2][i]);
-                bilinear(level, *pw, *ph, uv)
-            }
-            Chart::Vertex => {
-                let (aw, ah, level) = self.atlas.as_ref()?;
-                let mut out = [[0.0f32; 4]; 4];
-                for k in 0..3 {
-                    let x = (t.uv[k][0] * level_packs::lightmap_bundle::ATLAS_UNIT).round();
-                    let y = (t.uv[k][1] * level_packs::lightmap_bundle::ATLAS_UNIT).round();
-                    let texel = texel(level, *aw, *ah, x as i64, y as i64);
-                    for (o, l) in out.iter_mut().zip(texel) {
-                        for (a, b) in o.iter_mut().zip(l) {
-                            *a += w[k] * b;
-                        }
-                    }
+        let uv = t.corners.map(|c| self.corners[c as usize].uv);
+        let bundle = self.bundle.as_deref()?;
+        if t.chart != PER_VERTEX {
+            let page = &bundle.sh_pages[t.chart as usize];
+            let at = [0, 1].map(|i| w[0] * uv[0][i] + w[1] * uv[1][i] + w[2] * uv[2][i]);
+            return Some(bilinear(page.mips.first()?, page.width, page.height, at));
+        }
+        let (firsts, height) = self.atlas.as_ref()?;
+        let mut out = [[0.0f32; 4]; 4];
+        for k in 0..3 {
+            let [x, y] = uv[k].map(|v| (v * ATLAS_UNIT).round() as i64);
+            let texel = stream_texel(bundle, firsts, wrapped(STREAM_ATLAS_WIDTH, *height, x, y));
+            for (o, l) in out.iter_mut().zip(texel) {
+                for (a, b) in o.iter_mut().zip(l) {
+                    *a += w[k] * b;
                 }
-                out
             }
-        })
+        }
+        Some(out)
     }
 }
 
-/// Where a vertical line through `point` meets triangle `t`: the height
+/// Where each vertex stream of `bundle` starts in the stream atlas and the
+/// atlas's height, as `world::atlas_texels` lays it out; `None` when they
+/// are not all Halo 3's.
+fn atlas_of(bundle: &Bundle) -> Option<(Vec<u32>, u32)> {
+    let shape = |s: &level_packs::lightmap_bundle::Stream| match &s.data {
+        StreamData::Halo3(l) => Some(StreamShape { index: s.index, vertices: l.sh[0].len() as u32 }),
+        StreamData::Halo2(_) => None,
+    };
+    let shapes = bundle.streams.iter().map(shape).collect::<Option<Vec<_>>>().filter(|s| !s.is_empty())?;
+    let (_, height, firsts) = stream_atlas(&shapes);
+    Some((firsts, height))
+}
+
+/// Texel `at` of the stream atlas, read from the stream it is of; none past
+/// the last.
+fn stream_texel(bundle: &Bundle, firsts: &[u32], at: usize) -> Probe {
+    let stream = firsts.partition_point(|&first| first as usize <= at).checked_sub(1);
+    let found = stream.and_then(|s| Some((&bundle.streams.get(s)?.data, at - firsts[s] as usize)));
+    match found {
+        Some((StreamData::Halo3(level), i)) => texel_at(level, i),
+        _ => [[0.0; 4]; 4],
+    }
+}
+
+/// Twice the area of a triangle seen from above, turning.
+fn turn([a, b, c]: [[f32; 3]; 3]) -> f32 {
+    (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+}
+
+/// Whether a triangle of that [`turn`] stands on edge: no line straight
+/// down meets it.
+fn on_edge(turn: f32) -> bool {
+    turn.abs() < 1e-12
+}
+
+/// Where a vertical line through `point` meets the triangle `a`, `b`, `c`: the height
 /// and the barycentric weights, `None` when it misses or the triangle
 /// stands on edge.
-fn drop_onto(t: &Tri, point: [f32; 3]) -> Option<(f32, [f32; 3])> {
-    let [a, b, c] = t.p;
-    let d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
-    if d.abs() < 1e-12 {
+fn drop_onto([a, b, c]: [[f32; 3]; 3], point: [f32; 3]) -> Option<(f32, [f32; 3])> {
+    let d = turn([a, b, c]);
+    if on_edge(d) {
         return None;
     }
     let w0 = ((b[1] - c[1]) * (point[0] - c[0]) + (c[0] - b[0]) * (point[1] - c[1])) / d;
@@ -286,8 +335,16 @@ fn drop_onto(t: &Tri, point: [f32; 3]) -> Option<(f32, [f32; 3])> {
 
 /// Texel (`x`, `y`) of `level` (`width` by `height`), wrapped, decoded.
 fn texel(level: &ShLevel, width: u32, height: u32, x: i64, y: i64) -> Probe {
+    texel_at(level, wrapped(width, height, x, y))
+}
+
+/// Where texel (`x`, `y`) of a level `width` by `height` is, wrapped.
+fn wrapped(width: u32, height: u32, x: i64, y: i64) -> usize {
     let (w, h) = (i64::from(width.max(1)), i64::from(height.max(1)));
-    let i = (y.rem_euclid(h) * w + x.rem_euclid(w)) as usize;
+    (y.rem_euclid(h) * w + x.rem_euclid(w)) as usize
+}
+
+fn texel_at(level: &ShLevel, i: usize) -> Probe {
     std::array::from_fn(|k| level.sh[k].get(i).map_or([0.0; 4], |t| t.map(f16_unpack)))
 }
 
@@ -310,21 +367,40 @@ fn bilinear(level: &ShLevel, width: u32, height: u32, uv: [f32; 2]) -> Probe {
     out
 }
 
+/// A bundle of 1 x 1 pages of these texels and streams of these: an invented
+/// level's light for tests.
+#[cfg(test)]
+fn lit_by(pages: &[ShLevel], streams: &[ShLevel]) -> Arc<Bundle> {
+    use level_packs::lightmap_bundle::{Manifest, ShPage, Stream};
+    let manifest = Manifest::new("guardian", 0, 0, 0, content_hash::Sha256::of(b"probes"), "standard", 1, Vec::new());
+    let page = |(i, level): (usize, &ShLevel)| ShPage { index: i as u32, width: 1, height: 1, mips: vec![level.clone()] };
+    let stream = |(i, level): (usize, &ShLevel)| Stream { index: i as u32, data: StreamData::Halo3(level.clone()) };
+    Arc::new(Bundle {
+        manifest,
+        pages: Vec::new(),
+        sh_pages: pages.iter().enumerate().map(page).collect(),
+        streams: streams.iter().enumerate().map(stream).collect(),
+    })
+}
+
+/// Floors over `[-1, 1]` at these heights, each on the page of its place.
+#[cfg(test)]
+fn floors(heights: &[f32], pages: &[ShLevel]) -> Probes {
+    let quad = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+    let corner = |z: f32, [x, y]: [f32; 2]| Corner { p: [x, y, z], uv: [(x + 1.0) / 2.0, (y + 1.0) / 2.0] };
+    let corners = heights.iter().flat_map(|&z| quad.map(|at| corner(z, at))).collect();
+    let halves = |i: u32| [[0, 1, 2], [0, 2, 3]].map(|t| Tri { corners: t.map(|c| c + 4 * i), chart: i });
+    Probes::of_triangles(corners, (0..heights.len() as u32).flat_map(halves).collect(), Some(lit_by(pages, &[])))
+}
+
 /// A floor over `[-1, 1]` at height 0 on one 1 x 1 page lit `L00 = v`,
 /// over a mean of none: an invented level's probes for tests.
 #[cfg(test)]
 pub(crate) fn lit_floor(v: f32) -> Probes {
     use level_packs::lightmap_bundle::f16_pack;
-    let quad = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
-    let p = |i: usize| [quad[i][0], quad[i][1], 0.0];
-    let uv = |i: usize| [(quad[i][0] + 1.0) / 2.0, (quad[i][1] + 1.0) / 2.0];
-    let tris = vec![
-        Tri { p: [p(0), p(1), p(2)], uv: [uv(0), uv(1), uv(2)], chart: Chart::Page(0) },
-        Tri { p: [p(0), p(2), p(3)], uv: [uv(0), uv(2), uv(3)], chart: Chart::Page(0) },
-    ];
     let texel: Probe = [[v, v, v, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
     let level = ShLevel { sh: std::array::from_fn(|k| vec![texel[k].map(f16_pack)]) };
-    Probes::of_triangles(tris, vec![(1, 1, level)], None, [[0.0; 4]; 4])
+    Probes { mean: [[0.0; 4]; 4], ..floors(&[0.0], &[level]) }
 }
 
 #[cfg(test)]
@@ -344,16 +420,21 @@ mod tests {
     /// Two floors over the same square, one page each: a point between
     /// them takes the lower's light, one above both the upper's.
     fn two_floors() -> Probes {
-        let floor = |z: f32, page: usize| {
-            let quad = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
-            let p = |i: usize| [quad[i][0], quad[i][1], z];
-            let uv = |i: usize| [(quad[i][0] + 1.0) / 2.0, (quad[i][1] + 1.0) / 2.0];
-            [Tri { p: [p(0), p(1), p(2)], uv: [uv(0), uv(1), uv(2)], chart: Chart::Page(page) }, Tri { p: [p(0), p(2), p(3)], uv: [uv(0), uv(2), uv(3)], chart: Chart::Page(page) }]
-        };
-        let mut tris = floor(0.0, 0).to_vec();
-        tris.extend(floor(2.0, 1));
-        let pages = vec![(1, 1, level(&[lit(1.0)])), (1, 1, level(&[lit(3.0)]))];
-        Probes::of_triangles(tris, pages, None, lit(0.5))
+        let mut probes = floors(&[0.0, 2.0], &[level(&[lit(1.0)]), level(&[lit(3.0)])]);
+        probes.mean = lit(0.5);
+        probes
+    }
+
+    /// A wall is under no point, so it is not kept; a floor of the same
+    /// vertices is, each corner once.
+    #[test]
+    fn only_what_a_point_can_stand_over_is_kept() {
+        assert!(on_edge(turn([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0]])));
+        assert!(!on_edge(turn([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0]])));
+        let p = two_floors();
+        assert_eq!((p.triangles(), p.corners.len()), (4, 8));
+        assert_eq!(p.starts.len(), p.size[0] * p.size[1] + 1);
+        assert_eq!(p.starts.last().copied(), Some(p.held.len() as u32));
     }
 
     #[test]
@@ -404,10 +485,12 @@ mod tests {
 
     #[test]
     fn a_vertex_chart_weighs_its_vertices_texels() {
-        let atlas = level(&[lit(0.0), lit(3.0), lit(6.0)]);
-        let unit = 1.0 / level_packs::lightmap_bundle::ATLAS_UNIT;
-        let t = Tri { p: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], uv: [[0.0, 0.0], [unit, 0.0], [2.0 * unit, 0.0]], chart: Chart::Vertex };
-        let p = Probes::of_triangles(vec![t], Vec::new(), Some((3, 1, atlas)), lit(0.5));
+        // The atlas lays one stream after another.
+        let streams = [level(&[lit(0.0), lit(3.0)]), level(&[lit(6.0)])];
+        let unit = 1.0 / ATLAS_UNIT;
+        let corners = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into_iter().enumerate();
+        let corners = corners.map(|(i, p)| Corner { p, uv: [i as f32 * unit, 0.0] }).collect();
+        let p = Probes::of_triangles(corners, vec![Tri { corners: [0, 1, 2], chart: PER_VERTEX }], Some(lit_by(&[], &streams)));
         // Weights 0.5, 0.25, 0.25.
         assert!((p.at([0.25, 0.25, 1.0])[0][0] - 2.25).abs() < 1e-3);
     }

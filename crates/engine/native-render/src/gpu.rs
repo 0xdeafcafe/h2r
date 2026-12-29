@@ -635,6 +635,13 @@ const SAMPLED_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_DST)
     .union(wgpu::TextureUsages::COPY_SRC);
 
+/// Counts the geometry `world` keeps in memory.
+fn track_geometry(world: &World) -> mem_watch::Gauge {
+    static GEOMETRY: mem_watch::Counter = mem_watch::Counter::new("native.world_cpu_geometry_bytes");
+    let vertices = (world.vertices.capacity() + world.program_vertices.capacity()) * size_of::<WorldVertex>();
+    GEOMETRY.track((vertices + world.indices.capacity() * size_of::<u32>()) as u64)
+}
+
 pub fn texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
     if let Some(b) = &image.blocks
         && device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
@@ -1223,7 +1230,30 @@ impl GpuWorld {
         lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
         cutouts: &HashMap<u16, Arc<crate::sun_casters::Cutout>>,
     ) -> Self {
-        Self::upload_with(device, queue, world, base_map, lightmap, Some(programs), true, cutouts)
+        Self::upload_with(device, queue, world, base_map, lightmap, Some(programs), true, cutouts, HashMap::new())
+    }
+
+    /// [`Self::with_programs_and_debug_maps`] with the base maps on the
+    /// device already, by material, and no lightmap pages: the structures of
+    /// one level share theirs. A material that is not among them draws the
+    /// materialising look.
+    pub fn with_shared_debug_maps(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: World,
+        programs: ProgramSet,
+        base_maps: HashMap<u16, wgpu::TextureView>,
+        cutouts: &HashMap<u16, Arc<crate::sun_casters::Cutout>>,
+    ) -> Self {
+        Self::upload_with(device, queue, world, &mut |_| None, &mut |_| None, Some(programs), true, cutouts, base_maps)
+    }
+
+    /// Gives back the memory of the vertices and indices the device has its
+    /// own of. No section of this world can be edited from here on: an edit
+    /// is refused as a section it does not have.
+    pub fn let_go_of_geometry(&mut self) {
+        self.world.let_go_of_geometry();
+        self._geometry_bytes = track_geometry(&self.world);
     }
 
     /// Whether the fixed pass can draw every batch: the debug views'
@@ -1305,7 +1335,7 @@ impl GpuWorld {
         programs: Option<ProgramSet>,
     ) -> Self {
         let fixed_maps = programs.is_none();
-        Self::upload_with(device, queue, world, base_map, lightmap, programs, fixed_maps, &HashMap::new())
+        Self::upload_with(device, queue, world, base_map, lightmap, programs, fixed_maps, &HashMap::new(), HashMap::new())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1318,6 +1348,7 @@ impl GpuWorld {
         programs: Option<ProgramSet>,
         fixed_maps: bool,
         cutouts: &HashMap<u16, Arc<crate::sun_casters::Cutout>>,
+        mut bases: HashMap<u16, wgpu::TextureView>,
     ) -> Self {
         let init = |label, contents: &[u8], usage| {
             gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
@@ -1420,7 +1451,6 @@ impl GpuWorld {
             ..Default::default()
         });
         let white = texture(device, queue, &Image::solid([255; 4]), "native world white");
-        let mut bases: HashMap<u16, wgpu::TextureView> = HashMap::new();
         let mut missing_bases: HashSet<u16> = HashSet::new();
         let mut pages: HashMap<LightmapKey, wgpu::TextureView> = HashMap::new();
         let fixed_batches = if fixed_maps { &world.batches[..] } else { &[] };
@@ -1538,13 +1568,10 @@ impl GpuWorld {
         );
         let fixed = WorldPipelines::new(device, &SHADER, shader, layout, gfx::pipeline::ShaderId(0), "native world", attributes.to_vec());
         let part_slots = world.draws.iter().enumerate().map(|(i, d)| ((d.owner, d.part), i)).collect();
-        static GEOMETRY: mem_watch::Counter = mem_watch::Counter::new("native.world_cpu_geometry_bytes");
-        let geometry_bytes = (world.vertices.capacity() + world.program_vertices.capacity()) * size_of::<WorldVertex>()
-            + world.indices.capacity() * size_of::<u32>();
         let level_batches = world.level_batches();
         Self {
+            _geometry_bytes: track_geometry(&world),
             part_slots, level_batches, world,
-            _geometry_bytes: GEOMETRY.track(geometry_bytes as u64),
             stencil: PassStencil::default(),
             inherited_cull: crate::program::InheritedCull::default(),
             vertices,

@@ -403,6 +403,15 @@ impl World {
         Some(run)
     }
 
+    /// Gives back the vertices, the indices and the sections they are of. The
+    /// draws stay; no section can be edited any more.
+    pub fn let_go_of_geometry(&mut self) {
+        self.vertices = Vec::new();
+        self.program_vertices = Vec::new();
+        self.indices = Vec::new();
+        self.sections = Vec::new();
+    }
+
     /// Replace `owner`'s section with `section`, decoded again from the
     /// edited map (docs/apps/studio/realtime-edits.md, "The native refresh"):
     /// every vertex as [`WorldBuilder::add_section`] builds it, placed as
@@ -1026,6 +1035,10 @@ mod tests {
         assert_eq!(w.vertices[..4], before[..]);
         assert!(w.set_section_vertices(Owner::Cluster(0), &moved[..3], None, None).is_none());
         assert!(w.set_section_vertices(Owner::Cluster(9), &moved, None, None).is_none());
+        let draws = w.draws.len();
+        w.let_go_of_geometry();
+        assert!(w.set_section_vertices(Owner::Instance(3), &moved, None, None).is_none(), "it has no vertices to move");
+        assert_eq!((w.vertices.capacity(), w.program_vertices.capacity(), w.draws.len()), (0, 0, draws));
     }
 
     /// A live edit's replacement leaves the world equal to one built from

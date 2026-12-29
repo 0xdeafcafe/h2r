@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use h3_render::camera_atmosphere::{self, LevelCamera};
 use h3_render::objects::{self, Level, SharedMaps};
@@ -56,7 +56,12 @@ impl SourceFog {
 pub struct Pictures {
     pack: Option<Arc<Pack>>,
     maps: SharedMaps,
+    bases: Bases,
 }
+
+/// The base pictures the plain looks draw with that are on the device, by
+/// their key in the pack.
+type Bases = Arc<Mutex<HashMap<u64, wgpu::TextureView>>>;
 
 impl Pictures {
     /// What the import wrote under `data` for these structures of `map`, each
@@ -66,7 +71,7 @@ impl Pictures {
             logging::info!(target: "native_world", "{}: {error}", path.display());
         });
         logging::info!(target: "native_world", "{map}: {} pictures for its {} structures", pack.as_ref().map_or(0, |p| p.textures.len()), structures.len());
-        Self { pack: pack.map(Arc::new), maps: SharedMaps::default() }
+        Self { pack: pack.map(Arc::new), ..Self::default() }
     }
 }
 
@@ -81,6 +86,7 @@ pub struct Halo3 {
     pub fog: SourceFog,
     /// The pictures on the device.
     maps: SharedMaps,
+    bases: Bases,
 }
 
 impl Halo3 {
@@ -91,8 +97,8 @@ impl Halo3 {
 
     /// [`Halo3::read`], with the pictures its level's structures share.
     pub fn read_with(looks: HashMap<u16, H3Look>, fog: SourceFog, structure: &Structure<'_>, data: Option<&Path>, pictures: Option<&Pictures>) -> Self {
-        let maps = pictures.map(|p| p.maps.clone()).unwrap_or_default();
-        let mut own = Self { looks, light: None, textures: None, fog, maps };
+        let (maps, bases) = pictures.map(|p| (p.maps.clone(), p.bases.clone())).unwrap_or_default();
+        let mut own = Self { looks, light: None, textures: None, fog, maps, bases };
         if own.is_empty() {
             return own;
         }
@@ -115,6 +121,24 @@ impl Halo3 {
 
     pub fn is_empty(&self) -> bool {
         self.looks.is_empty()
+    }
+
+    /// The picture `keys` names for each material, on the device: uploaded
+    /// once for all the structures that share theirs.
+    pub fn base_maps(&self, (device, queue): (&wgpu::Device, &wgpu::Queue), keys: &HashMap<u16, u64>) -> HashMap<u16, wgpu::TextureView> {
+        let Some(pack) = self.textures.as_deref() else { return HashMap::new() };
+        let bc = family::takes_bc(device);
+        let mut shared = self.bases.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut of = |key: u64| {
+            if let Some(view) = shared.get(&key) {
+                return Some(view.clone());
+            }
+            let (image, _) = family::pack_image(pack, key, bc)?;
+            let view = native_render::gpu::texture(device, queue, &image, "native world base");
+            shared.insert(key, view.clone());
+            Some(view)
+        };
+        keys.iter().filter_map(|(&material, &key)| Some((material, of(key)?))).collect()
     }
 
     /// The alpha tests its parts cast the sun's shadows through, by material.
@@ -142,7 +166,7 @@ impl Halo3 {
         let slots = if self.fog.has_slots { clusters.to_vec() } else { Vec::new() };
         let camera = LevelCamera::of(slots, fog, &self.looks);
         // Objects and surfaces use the same imported pages.
-        let probes = Probes::new(world, &self.looks, self.light.as_deref());
+        let probes = Probes::new(world, &self.looks, self.light.as_ref());
         logging::info!(target: "native_world", "{map} BSP {bsp}: halo 3 object probes over {} triangles", probes.triangles());
         logging::info!(target: "native_world", "{map} BSP {bsp}: halo 3 surfaces under {}", match fog {
             LevelFog::Halo2 => "halo 2's authored fog",

@@ -154,10 +154,6 @@ impl Read {
         let mut world = keep_draws(world, &|d| d.index_count > 0 && halo3.looks.contains_key(&d.material) && parts.contains(&(d.owner, d.part)));
         split_lighting_clusters(&mut world, |_| false);
         let reflections = halo3.split_reflections(&mut world);
-        // It stands as long as the level is open, and was made by doubling.
-        world.vertices.shrink_to_fit();
-        world.program_vertices.shrink_to_fit();
-        world.indices.shrink_to_fit();
         let base = |look: &H3Look| look.shader.layers.first().and_then(|layer| layer.maps[Picture::Base as usize]);
         let bases = halo3.looks.iter().filter_map(|(&material, look)| Some((material, base(look)?))).collect();
         let leaves = map.tag(bsp).ok().and_then(|tag| tag.location).and_then(|at| {
@@ -264,10 +260,10 @@ impl Drawn {
         let bounded = world.transparents.iter().map(|t| ((t.owner, t.part), t.bounds));
         let seen_through = bounded.filter(|(part, _)| see_through.contains(part)).collect();
         // The plain looks draw each part with its material's base picture.
-        let (pack, bc) = (halo3.textures.as_deref(), h3_render::world::takes_bc(device));
-        let mut base = |material: u16| h3_render::world::pack_image(pack?, *bases.get(&material)?, bc).map(|(image, _)| image);
-        let mut gpu = GpuWorld::with_programs_and_debug_maps(device, queue, world, set, &mut base, &mut |_| None, &cutouts);
+        let mut gpu = GpuWorld::with_shared_debug_maps(device, queue, world, set, halo3.base_maps((device, queue), &bases), &cutouts);
         gpu.attach_sun(device, queue, &cutouts);
+        // Nothing here edits it, and a large mission has gigabytes.
+        gpu.let_go_of_geometry();
         Self { index, bsp, checksum, has_water: gpu.level_water().is_some(), gpu, parts, seen_through, level, leaves, names, gaps, refused: Vec::new() }
     }
 
