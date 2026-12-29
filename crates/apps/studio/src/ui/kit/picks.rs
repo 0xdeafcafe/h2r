@@ -30,8 +30,11 @@ pub(crate) fn grid(ui: &Ui, cards: &[Card<'_>], tile: [f32; 2], gap: f32, draw: 
 }
 
 /// The same with a picture on each, `width` by `height`, and its name under it.
+/// They are as much wider as the longest name needs, within a quarter more:
+/// past that a name is cut, as one a person typed may be.
 pub(crate) fn cards(ui: &Ui, cards: &[Card<'_>], [width, height]: [f32; 2]) -> [Option<usize>; 2] {
-    grid(ui, cards, [width, Card::swatch_height(height)], space::WORD, |card, wide| card.swatch(ui, [wide, height]))
+    let named = cards.iter().map(|card| card.swatch_width(ui)).fold(width, f32::max).min(width * 1.25);
+    grid(ui, cards, [named, Card::swatch_height(height)], space::WORD, |card, wide| card.swatch(ui, [wide, height]))
 }
 
 /// Two fields beside each other in the room of one: `draw` is asked for the

@@ -38,6 +38,8 @@ const FIRST: [Kind; 3] = [Kind::Base, Kind::Wall, Kind::Bridge];
 const CUT: [f32; 2] = [92.0, 48.0];
 const SOURCE: [f32; 2] = [128.0, 68.0];
 const STYLE_WIDTH: f32 = 204.0;
+/// Between the level a structure is from and its openings.
+const BESIDE: &str = "   /   ";
 const MATCH_HEIGHT: f32 = 140.0;
 /// Where the pack is, and how it is made: a browser cuts it a level at a time
 /// ([`super::structure_cuts`]).
@@ -264,7 +266,7 @@ fn joins(app: &App, s: &Summary) -> String {
 }
 
 /// A whole row is a single press, drag and menu target. The two preview
-/// sizes share the same crop and the same three-line caption.
+/// sizes share the same crop and the same caption.
 fn preview(ui: &Ui, area: Area, picture: Option<Shown>, [name, detail, note]: [&str; 3], source: bool, lit: bool) {
     let photo = if source { SOURCE } else { CUT };
     let cells = area.pad(Pad::sides(space::EDGE, 0.0)).columns(&[Len::Is(photo[0]), Len::REST], space::WORD);
@@ -278,8 +280,18 @@ fn preview(ui: &Ui, area: Area, picture: Option<Shown>, [name, detail, note]: [&
     touch::line(&dl, a, b, t::LINE);
     let line = density::BODY_LINE;
     let last = if source { line } else { density::CAPTION_LINE };
-    let column = cells[1].stick(Stick::Left, [cells[1].width(), line + line + last]);
-    let rows = column.rows(&[Len::Is(line), Len::Is(line), Len::Is(last)], 0.0);
+    let small = || (!source).then(|| words::push_caption(ui));
+    // The level it is from and its openings each have a line where one has
+    // no room for both.
+    let whole = {
+        let _small = small();
+        ui.calc_text_size(note)[0] <= cells[1].width()
+    };
+    let notes: Vec<&str> = if whole { vec![note] } else { note.split(BESIDE).collect() };
+    let mut heights = vec![Len::Is(line), Len::Is(line)];
+    heights.extend(notes.iter().map(|_| Len::Is(last)));
+    let column = cells[1].stick(Stick::Left, [cells[1].width(), 2.0 * line + notes.len() as f32 * last]);
+    let rows = column.rows(&heights, 0.0);
     let text = |row: Area, words: &str, ink| {
         let [x, y] = row.corners().0;
         touch::text(ui, &dl, x, y, row.height(), row.width(), ink, words);
@@ -289,8 +301,10 @@ fn preview(ui: &Ui, area: Area, picture: Option<Shown>, [name, detail, note]: [&
         text(rows[0], name, theme::on_select(lit, t::TEXT));
     }
     text(rows[1], detail, if lit { t::ON_SELECTED } else if source { t::TEXT } else { t::LABEL });
-    let _small = (!source).then(|| words::push_caption(ui));
-    text(rows[2], note, if lit { t::ON_SELECTED_NOTE } else { t::DIM });
+    let _small = small();
+    for (row, note) in rows[2..].iter().zip(notes) {
+        text(*row, note, if lit { t::ON_SELECTED_NOTE } else { t::DIM });
+    }
     if !source {
         area.stick(Stick::Bottom, [area.width(), density::DIALOG_BORDER]).paint(t::LINE);
     }
@@ -307,7 +321,7 @@ fn card(cx: &mut Cx<'_, '_>, pack: &Pack, shelf: &mut Shelf, structure: &Structu
         }
     }
     let picture = if ui.is_rect_visible(area.size()) { picture(cx, pack, &r.key, &mut shelf.picture_frame) } else { None };
-    let note = format!("{}   /   {}", s.from, joins(cx.app, s));
+    let note = format!("{}{BESIDE}{}", s.from, joins(cx.app, s));
     let dimensions = size(s.size);
     let does = format!("{dimensions}. {note}. {} triangles. Inspect before placing. {}", s.triangles,
         off.unwrap_or("Drag onto the level or place at the camera target in Properties"));

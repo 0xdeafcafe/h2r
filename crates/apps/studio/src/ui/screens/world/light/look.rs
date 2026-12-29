@@ -343,7 +343,7 @@ pub(super) fn shines(cx: &mut Cx<'_, '_>, row: &Row) {
     shown(ui, "light-flicker", Tip::new("Flicker", does), if flickers { "It changes, as its tag says" } else { "Steady" });
     if flickers {
         let mut steady = false;
-        land::acts(ui, |w| steady = Button::new("light-steady", "Make it steady", "Takes the change out of its tag").width(land::half(w)).show(ui));
+        land::action_row(ui, |w, buttons| steady = buttons.show(Button::new("light-steady", "Make it steady", "Takes the change out of its tag").width(land::half(w))));
         if steady {
             cx.app.light_edit(&row.id, &Edit { flicker: Some(false), ..Edit::default() }, false);
         }
