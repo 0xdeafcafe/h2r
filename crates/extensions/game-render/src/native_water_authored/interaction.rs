@@ -229,7 +229,7 @@ impl Interactions {
             out.push(Stamp {
                 position: [x, y],
                 radius: ripple.start.radius,
-                strength: ripple.start.height,
+                strength: ripple.strength(),
                 rings: 0.0,
                 pattern: ripple.shape.from as u32,
                 life: ripple.seconds(),
@@ -334,8 +334,8 @@ mod tests {
         let at = |x, scale| Contact { position: [x, 1., 1.], scale };
         let stamps = sea.halo3_impacts(&[at(1., 0.1), at(3., 0.9), at(3.1, 0.9), at(9., 0.9)]);
         let sizes: Vec<_> = stamps.iter().map(|s| (s.radius, s.strength, s.pattern)).collect();
-        assert_eq!(sizes, [(0.05, 0.01, 1), (0.2, 0.06, 1)]);
-        assert!((stamps[1].life - 1.25).abs() < 1e-6 && (stamps[1].spread - 7.25).abs() < 1e-5);
+        assert_eq!(sizes, [(0.05, RIPPLES[0].strength(), 1), (0.2, RIPPLES[2].strength(), 1)]);
+        assert!((stamps[1].life - 1.0).abs() < 1e-6 && stamps[1].spread == RIPPLES[2].widens());
         assert!(sea.impacts(&[at(1., 0.1)]).is_empty(), "it is no freshwater");
     }
 

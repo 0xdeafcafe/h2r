@@ -51,6 +51,30 @@ H3_ISO=disc/halo3.iso cargo xtask test --no-ledger -p h3-water --disc
 
 The five `liquid_thin_water` materials each name small, medium and large for their three sizes.
 
+## What the executable adds
+
+**V**, from the disc's `default.xex` (constants and the arithmetic round them; addresses are its own). The spawn at 0x8244ae08 reads the root in the order of the table above.
+
+| Fact | Value | Address |
+|---|---|---|
+| height drawn | 10 x height x hit, at most 2 | 0x82022850, 0x820242d8 |
+| hit, of the event's two velocities a and b | sqrt(((\|0.03a - 0.03b\| + \|0.03a\|) x 25 - 1) x speed bias + 1) | 0x82042914, 0x82024448 |
+| widening each 0.033 s | 0.033 x speed x hit, 0 to 0.03 | 0x82025498 |
+| life | shortest + (longest - shortest) x r², r drawn from 0 to 1 | 0x8244ae08 |
+| place | the event's, off by up to the scatter on each axis | 0x8244ae08 |
+| swing | turning x 2π x 0.033 a step, repeats x 2π, starting anywhere | 0x820589dc, 0x820249c8 |
+| particles alive at most | 2048, 128 bytes each | 0x820589d8 |
+| new ripples a frame at most | 128 | 0x8244a9e8 |
+| step for a frame of s seconds | 30.30303 x s | 0x820589d4 |
+| updates go on after the last ripple for | 300 ticks | 0x8220d7c0 |
+| radius of the window | 10 world units | 0x8202549c, 0x82022850 |
+| centre of the window, in half-widths | the view's level direction, reversed, x 0.95 x min(level length / sine of the half angle to the view's corner, 1) | written at 0x82165fa8, 0.95 at 0x8202215c |
+| tessellation's `k_vs_tess_camera_diagonal` (c134) | x the sine and y the cosine of the angle from the view's middle to its corner | written at 0x82165f9c and 0x82165f90, set at 0x8244c660 |
+
+The camera's position goes to the tessellation in world units, so its distances are world units. The diagonal is under 1 at any field of view: at 70 degrees across a 16:9 view the sine is 0.63 and the cosine 0.78, so 100 / diagonal is 160 or 128. **S**: which of the two the shader divides by.
+
+Not found: the size of the two ripple buffers (surfaces 0x38 and 0x39). The rings' speed and count and the foam's radius and fade are no constants of the engine: they are each definition's (0x28, 0x2c, 0x3c, 0x40).
+
 ## The pictures
 
 **V.** Means and standard deviations of level 0, in bytes. The stand-ins (`h3_water::stand_in`) are held to them, and its tests assert it.

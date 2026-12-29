@@ -126,15 +126,34 @@ pub const LIQUIDS: [(&str, [usize; 3]); 5] = [
     ("liquid_thin_water_bottomless", [0, 1, 2]),
 ];
 
+/// A drawn height for one of the tag's (0x82022850 in Halo 3's default.xex).
+const HEIGHT_SCALE: f32 = 10.0;
+
+/// The most a height is drawn at (0x820242d8).
+const MOST_HEIGHT: f32 = 2.0;
+
+/// The most a ripple widens in a second: 0.03 units each 0.033 s (the clamp
+/// in 0x8244ae08; 0x82025498).
+const MOST_SPEED: f32 = 0.03 / 0.033;
+
+/// How Halo 3's engine makes a ripple of a definition (0x8244ae08 in its
+/// default.xex, which draws lots for the ranges). It also scales height and
+/// speed by how fast the thing that made it moved, which these leave at 1.
 impl Ripple {
-    /// The seconds it lives: the middle of its range.
+    /// The seconds it lives, on average: the shortest life and the square of
+    /// a lot (0 to 1) of the rest.
     pub fn seconds(&self) -> f32 {
-        (self.life.longest + self.life.shortest) * 0.5
+        self.life.shortest + (self.life.longest - self.life.shortest) / 3.0
     }
 
     /// How much wider it is when it dies than when it starts.
     pub fn widens(&self) -> f32 {
-        1.0 + self.start.speed * self.seconds() / self.start.radius
+        1.0 + self.start.speed.min(MOST_SPEED) * self.seconds() / self.start.radius
+    }
+
+    /// The height its shape is drawn at.
+    pub fn strength(&self) -> f32 {
+        (self.start.height * HEIGHT_SCALE).min(MOST_HEIGHT)
     }
 
     /// The tag's bytes, big-endian, without what follows its root.

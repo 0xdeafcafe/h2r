@@ -178,6 +178,19 @@ fn an_imported_picture_is_used_under_the_reserved_key() {
     assert!(pictures.why().expect("a reason").contains("4x4"));
 }
 
+/// The engine's sums, by hand: a tenth of a unit is drawn at 1, a life is a
+/// third of the way up its range, and the large one widens at the cap.
+#[test]
+fn a_ripple_is_made_as_halo_3_s_engine_makes_it() {
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+    let [small, medium, large] = &ripple::RIPPLES;
+    for (ripple, strength, seconds, widens) in [(small, 0.1, 0.13333, 1.8), (medium, 0.6, 0.7, 3.8), (large, 0.6, 1.0, 5.54545)] {
+        near(ripple.strength(), strength);
+        near(ripple.seconds(), seconds);
+        near(ripple.widens(), widens);
+    }
+}
+
 /// The pack reads three floats short of what the crate has of a ripple, so
 /// what both have is held against the converter's reading of the bytes.
 #[test]
