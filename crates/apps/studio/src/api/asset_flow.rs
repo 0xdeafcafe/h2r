@@ -145,9 +145,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.view",
-        "Read or change the asset tab's projection, comparison picture, Show triangles, See through and Missing only controls",
-        r#"{"id?":"integer","projection?":"perspective|orthographic","comparison?":"hidden|corner|beside","triangles?":"boolean","see_through?":"boolean","missing_only?":"boolean","part?":"string|null"}"#,
-        r#"{"projection":"perspective|orthographic","comparison":"hidden|corner|beside","triangles":"boolean","see_through":"boolean","missing_only":"boolean","part":"string|null"}"#,
+        "Read or change the asset tab's projection, comparison picture, Show triangles, See through and Missing only controls, and whether Concept shows its main picture or the four views",
+        r#"{"id?":"integer","projection?":"perspective|orthographic","comparison?":"hidden|corner|beside","triangles?":"boolean","see_through?":"boolean","missing_only?":"boolean","concept?":"main|sheet","part?":"string|null"}"#,
+        r#"{"projection":"perspective|orthographic","comparison":"hidden|corner|beside","triangles":"boolean","see_through":"boolean","missing_only":"boolean","concept":"main|sheet","part":"string|null"}"#,
         "{}",
     ),
     def(
@@ -373,7 +373,16 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
             let comparison = p.opt_str("comparison")?
                 .map(|word| Comparison::parse(word).ok_or_else(|| bad("comparison is hidden, corner or beside")))
                 .transpose()?;
+            let sheet = match p.opt_str("concept")? {
+                Some("main") => Some(false),
+                Some("sheet") => Some(true),
+                None => None,
+                Some(_) => return Err(bad("concept is main or sheet")),
+            };
             let open = app.asset_docs.get_mut(id).map_err(no)?;
+            if sheet == Some(true) && open.asset().concept.sheet.is_none() {
+                return Err(no("There is no picture of the four views yet".into()));
+            }
             let part = match p.get("part") {
                 None => open.model_focus.clone(),
                 Some(Value::Null) => None,
@@ -384,11 +393,13 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
             open.show_triangles = triangles.unwrap_or(open.show_triangles);
             open.see_through = see_through.unwrap_or(open.see_through);
             open.missing_only = missing_only.unwrap_or(open.missing_only);
+            open.sheet_shown = sheet.unwrap_or(open.sheet_shown);
             open.model_focus = part;
             open.model_comparison = comparison.unwrap_or(open.model_comparison);
             Ok(json!({
                 "projection": if open.perspective { "perspective" } else { "orthographic" },
                 "triangles": open.show_triangles, "see_through": open.see_through, "missing_only": open.missing_only,
+                "concept": if open.sheet_shown && open.asset().concept.sheet.is_some() { "sheet" } else { "main" },
                 "part": open.model_focus,
                 "comparison": open.model_comparison.word(),
             }))

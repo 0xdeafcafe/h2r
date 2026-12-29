@@ -119,6 +119,8 @@ pub struct Open {
     pub step: StepId,
     /// Only the steps with something missing show in the tree.
     pub missing_only: bool,
+    /// The Concept page shows the four views in place of the picture.
+    pub(crate) sheet_shown: bool,
     pub(crate) perspective: bool,
     pub(crate) show_triangles: bool,
     pub(crate) see_through: bool,
@@ -349,6 +351,7 @@ impl App {
             history,
             step: StepId::Concept,
             missing_only: false,
+            sheet_shown: false,
             perspective: true,
             show_triangles: false,
             see_through: false,
