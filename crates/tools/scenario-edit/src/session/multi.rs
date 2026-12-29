@@ -485,14 +485,11 @@ impl Session {
             .iter()
             .filter(|m| all.contains(&(m.block, m.index)))
         {
-            let model = self
-                .scene()
-                .and_then(|s| s.model_of(m).and_then(|i| s.models.get(i)))
-                .filter(|model| !model.bounds.is_empty());
-            let (c, r) = match model {
-                Some(model) => (
-                    crate::scene::model_to_world(m, model.bounds.center()),
-                    model.bounds.radius() * m.scale,
+            let local = self.placement_bounds(m).filter(|local| !local.is_empty());
+            let (c, r) = match local {
+                Some(local) => (
+                    crate::scene::model_to_world(m, local.center()),
+                    local.radius() * m.scale,
                 ),
                 None => (m.position, 0.5),
             };

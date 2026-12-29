@@ -251,6 +251,7 @@ pub fn read_map_offering(
         water,
         collision: None,
         objects,
+        boxes: Default::default(),
         pathfinding,
         ground_pathfinding: None,
         bot_nav: None,

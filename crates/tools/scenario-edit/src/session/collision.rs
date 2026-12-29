@@ -296,6 +296,14 @@ mod tests {
         assert_eq!(model.shapes.len(), 2);
         assert_eq!(ed.object_shape_count(), 2);
         assert_eq!(ed.placed_object_shapes().len(), 2);
+        // It is drawn, so it has a box and no mark in its place.
+        let marker = *ed.markers().iter().find(|m| m.object == Some(scen)).unwrap();
+        let local = model.bounds().unwrap();
+        assert_eq!(ed.placement_bounds(&marker), Some(local));
+        assert!(ed.has_placement_model(&marker));
+        ed.select(Some((marker.block, marker.index)));
+        let (_, radius) = ed.selection_sphere().unwrap();
+        assert!(radius >= local.radius() * marker.scale, "framed whole");
 
         assert!(ed.undo());
         assert_eq!(ed.object_shape_count(), 0);

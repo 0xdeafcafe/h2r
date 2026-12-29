@@ -31,7 +31,7 @@ use tags::collision::{Collision, PhysicsModel, ShapeRef, ShapeType, Transform};
 use tags::object::{Context, ResolvedModel};
 use tags::wire::StringId;
 
-use crate::geometry::{Marker, Mat4, Vec3, add, cross, dot, normalize, scale, sub};
+use crate::geometry::{Bounds, Marker, Mat4, Vec3, add, cross, dot, normalize, scale, sub};
 use crate::scene::{RestNode, model_to_world, rest_frames};
 
 /// What a shape is.
@@ -88,6 +88,17 @@ pub struct ModelCollision {
     pub shapes: Vec<ModelShape>,
     /// What did not read (a tag, a node chain).
     pub errors: Vec<String>,
+}
+
+impl ModelCollision {
+    /// The box round its shapes, in the object's own space; none without one.
+    pub fn bounds(&self) -> Option<Bounds> {
+        let mut out = Bounds::EMPTY;
+        for point in self.shapes.iter().flat_map(|shape| shape.lines.iter().flatten()) {
+            out.add(*point);
+        }
+        (!out.is_empty()).then_some(out)
+    }
 }
 
 /// One shape placed by one placement, in world space.
