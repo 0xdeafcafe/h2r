@@ -380,6 +380,67 @@ fn things_come_move_and_go_with_their_structure() {
     assert_eq!(at(&s, first), [50.0; 3]);
 }
 
+/// The places of a saved map's scenery, as the next build of the map reads
+/// them. A list it could not take is refused, as that build refuses it.
+fn scenery_read(bytes: &[u8]) -> Vec<[f32; 3]> {
+    const SCENERY: u32 = 0x50;
+    let map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let mut shared = tag_repo_build::SharedFiles::default();
+    let mut src = crate::build::read_saved(map, &mut shared).unwrap();
+    let id = src.map().scenario().unwrap().id;
+    let tags::repo::Body::Tree(tree) = src.extract(id).unwrap().unwrap().body else {
+        panic!("a tree");
+    };
+    let lost = |line: &String| content_kit::stage::map::lost_block(line).is_some();
+    assert!(!tree.losses.iter().any(lost), "{:?}", tree.losses);
+    let list = content_kit::stage::map::child(&tree, 0, SCENERY).unwrap();
+    let node = &tree.nodes[list as usize];
+    let rows = node.bytes.chunks(node.size as usize);
+    let real = |row: &[u8], at: usize| f32::from_le_bytes(row[at..at + 4].try_into().unwrap());
+    rows.map(|row| [8, 12, 16].map(|at| real(row, at))).collect()
+}
+
+#[test]
+fn a_saved_map_is_read_again_after_each_change_of_its_structures() {
+    let things = vec![
+        thing(ThingKind::Scenery, 0, KIT, [1.0, 0.0, 0.0]),
+        thing(ThingKind::Scenery, 1, KIT, [2.0, 0.0, 0.0]),
+    ];
+    let structures = [tower("tower", things)];
+    // `had` stands in the map `bytes`; the map saved with `now` instead.
+    let build = |bytes: Vec<u8>, had: &Placements, mut now: Placements| {
+        let mut s = open(bytes);
+        let standing = &structures[..now.placed.len()];
+        bring(&mut s, had, &mut now, standing, &mut Report::default()).unwrap();
+        let mut map = s.source().unwrap().open().unwrap();
+        let mut out = std::io::Cursor::new(Vec::new());
+        scenario_edit::save::write_patched(&mut map, s.scenario().unwrap(), &mut out).unwrap();
+        (out.into_inner(), now)
+    };
+    let mut bytes = fixture::fixture_retail_with_spare(*b"scen");
+    // The name of the fixture's own scenery is unknown bytes: here it has none.
+    let in_file = fixture::RETAIL_INDEX_SIZE - (fixture::META_FILE - fixture::INDEX);
+    let name = in_file + fixture::sfile(fixture::SCENERY_AT + 0x34);
+    bytes[name..name + 4].fill(0);
+    let own = [5.0f32; 3];
+    assert_eq!(scenery_read(&bytes), [own]);
+
+    let none = Placements::default();
+    let (bytes, one) = build(bytes, &none, placed([10.0, 0.0, 0.0], 0.0));
+    assert_eq!(scenery_read(&bytes), [own, [11.0, 0.0, 0.0], [12.0, 0.0, 0.0]]);
+
+    let mut moved = one.clone();
+    moved.get_mut(1).unwrap().at = [30.0, 0.0, 0.0];
+    let (bytes, two) = build(bytes, &one, moved);
+    assert_eq!(scenery_read(&bytes), [own, [31.0, 0.0, 0.0], [32.0, 0.0, 0.0]]);
+
+    let (bytes, _) = build(bytes, &two, none.clone());
+    assert_eq!(scenery_read(&bytes), [own]);
+
+    let (bytes, _) = build(bytes, &none, placed([20.0, 0.0, 0.0], 0.0));
+    assert_eq!(scenery_read(&bytes), [own, [21.0, 0.0, 0.0], [22.0, 0.0, 0.0]]);
+}
+
 #[test]
 fn a_number_given_again_is_another_structure() {
     let scenery = |tag: &str| vec![thing(ThingKind::Scenery, 0, tag, [1.0, 0.0, 0.0])];

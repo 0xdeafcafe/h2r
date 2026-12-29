@@ -265,8 +265,9 @@ r.relocate(&mut set, &ids, true)?; // set = TagSet::from_map(&mut map); true: so
 A scenario edited in place (a saved map, a play copy) has a longer list past
 the map's tags and the old one, or the end of a shortened one, still in its
 bytes. `workspace::MapUnpin` lays such a scenario out: it adds the metadata
-no tag owns (`Memory::add_regions`) and lets the scenario's bytes go
-uncovered (`Relocator::allow_left_behind`). The other rules hold.
+no tag owns (`Map::unowned_metadata`, `Memory::add_regions`) and lets the
+scenario's bytes go uncovered (`Relocator::allow_left_behind`). The other
+rules hold.
 
 `to_built` turns the tag into a `map::build::Block` tree: block and data
 reference fields become `Block`/`Data` fixups. **Sharing is kept**: every
@@ -558,8 +559,8 @@ above has not been run).
 - The metadata relocator leaves BSP regions to the [loose tag
   builder](tag-repo.md), which walks each `sbsp` and `ltmp` in its own
   address space and rebuilds BSP sections from scenario descriptors.
-  A scenario block grown outside every tag still needs its own layout
-  when it contains pointers.
+  A scenario block grown outside every tag that contains pointers is read
+  only after `MapSource::read_grown`.
 - Raw sizes: `bitm` level 0 unpaired, noisy pairs in one-instance groups.
 - The 8 maps at the bound move only in place (slot order). Real movement
   there needs a placement that does not fragment the freed space.

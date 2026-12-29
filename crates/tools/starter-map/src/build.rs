@@ -363,6 +363,14 @@ fn shared_from<R: Read + Seek>(
     Ok(shared)
 }
 
+/// The tags of a map of ours as it was saved, with the lists that outgrew
+/// their tag in it.
+pub(crate) fn read_saved<R: Read + Seek>(map: Map<R>, shared: &mut SharedFiles<R>) -> Result<MapSource<'_, R>> {
+    let mut src = MapSource::new(Schema::builtin(), map, shared).map_err(base_err)?;
+    src.read_grown().map_err(base_err)?;
+    Ok(src)
+}
+
 /// What of a template's own mist its map is built with: the same mist at
 /// another hour is another map.
 fn fog_key(template: &Template) -> String {
@@ -1347,7 +1355,7 @@ fn rebuild<D: Disc>(
     let caches = caches_of(disc).into_iter().map(|(stem, file, f)| (stem, file, Either::Disc(f))).collect();
     let mut shared = shared_from(schema, caches)?;
     let map = Map::from_reader(Either::Held(Cursor::new(bytes))).map_err(|e| pkg(&e))?;
-    let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
+    let mut src = read_saved(map, &mut shared)?;
     let base = Base::from_map(&mut src, name)?;
     timing::add(&mut rows, "base", reading.elapsed().as_secs_f32(), 1);
     let keys = Keys::new(&base.scenario.path);

@@ -32,11 +32,10 @@ use scenario_edit::Session;
 use serde::{Deserialize, Serialize};
 use structure_pack::placed::Building;
 use structure_pack::{Cutter, Placements};
-use tag_repo_build::{MapSource, SharedFiles};
+use tag_repo_build::SharedFiles;
 use tags::repo::{Body, TagSource, Tree, Value};
-use tags::schema::Schema;
 
-use crate::build::{BLOCKOUT_FILE, Request, build_again, build_with, load_mesh, package_map, write};
+use crate::build::{BLOCKOUT_FILE, Request, build_again, build_with, load_mesh, package_map, read_saved, write};
 use crate::placed::{BUILDINGS, has_building, keep_building, load_waiting};
 use crate::template::{Kind, Template};
 use crate::{Error, Result, VERSION};
@@ -571,7 +570,7 @@ fn scenario_of(bytes: &[u8]) -> Result<Tree> {
     let base = |e: &dyn std::fmt::Display| Error::Base(e.to_string());
     let map = Map::from_reader(Cursor::new(bytes)).map_err(|e| base(&e))?;
     let mut shared = SharedFiles::default();
-    let mut src = MapSource::new(Schema::builtin(), map, &mut shared).map_err(|e| base(&e))?;
+    let mut src = read_saved(map, &mut shared)?;
     let key = Base::from_map(&mut src, "shared")?.scenario;
     match src.read(&key).map_err(|e| base(&e))?.map(|tag| tag.body) {
         Some(Body::Tree(tree)) => Ok(tree),

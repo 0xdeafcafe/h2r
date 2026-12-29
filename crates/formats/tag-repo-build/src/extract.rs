@@ -9,8 +9,9 @@
 //!   root's words must hold no undescribed address, and each root block is
 //!   checked on its own ([`Relocator::block_field`]). A block the scenario
 //!   editor grew outside every tag is read from the file when its layout has
-//!   no block or raw field. A block that cannot be taken is left empty and
-//!   recorded in [`tags::repo::Tree::losses`];
+//!   no block or raw field, and whole after [`MapSource::read_grown`]. A
+//!   block that cannot be taken is left empty and recorded in
+//!   [`tags::repo::Tree::losses`];
 //! - a tag with no bytes of its own (index size 0) becomes an alias of the
 //!   tag holding its address.
 //!
@@ -299,6 +300,16 @@ impl<'s, R: Read + Seek> MapSource<'s, R> {
     /// [`map::build::PinnedImage::grown`]): read as the tags' own.
     pub fn add_regions(&mut self, regions: impl IntoIterator<Item = (u32, Vec<u8>)>) {
         self.rel.memory_mut().add_regions(regions);
+    }
+
+    /// Reads the lists an edit of this map grew past its tags
+    /// ([`Map::unowned_metadata`]) as the tags' own. For a map the level
+    /// editor saved: without it such a list that holds lists of its own (a
+    /// placed scenery's pathfinding) is a loss.
+    pub fn read_grown(&mut self) -> Result<()> {
+        let grown = self.map.map.unowned_metadata()?;
+        self.add_regions(grown);
+        Ok(())
     }
 
     /// The arrays an edit replaced in the bytes of a pinned tag it grew, as

@@ -389,6 +389,34 @@ impl<R: Read + Seek> Map<R> {
         self.read(offset, size)
     }
 
+    /// The ordinary metadata no tag owns, by address: what lies between and
+    /// after the tags, but for the gaps that align one. An edit's list that
+    /// outgrew its tag is here ([`crate::writer::MapEditor::append_metadata`]), on
+    /// 16 bytes.
+    pub fn unowned_metadata(&mut self) -> Result<Vec<(u32, Vec<u8>)>> {
+        let Some(space) = self.metadata_space else {
+            return Ok(Vec::new());
+        };
+        let mut owned: Vec<(u32, u32)> = self
+            .tags
+            .iter()
+            .filter_map(|t| t.location.filter(|l| l.space == space))
+            .map(|l| (l.address, l.address.saturating_add(l.size)))
+            .collect();
+        owned.sort_unstable();
+        let end = space.virtual_base.saturating_add(space.size);
+        let mut out = Vec::new();
+        let mut at = space.virtual_base;
+        for (from, to) in owned.into_iter().chain([(end, end)]) {
+            if from.saturating_sub(at) >= 16 {
+                let offset = self.file_offset(at, from - at)?;
+                out.push((at, self.read_file_range(offset, u64::from(from - at))?));
+            }
+            at = at.max(to);
+        }
+        Ok(out)
+    }
+
     /// Entire bounded input length, including storage padding after the declared map.
     pub fn storage_length(&self) -> u64 {
         self.storage_length

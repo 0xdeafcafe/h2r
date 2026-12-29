@@ -221,7 +221,9 @@ layout from `tags::schema` (nothing else):
   on its own. In these, raw fields are trusted (a pointer into `shared.map`
   has the selector bits of a metadata address, which made every
   multiplayer `ugh!` refuse). A block the scenario editor grew outside every
-  tag is read from the file when its layout has no block or raw field. A
+  tag is read from the file when its layout has no block or raw field. One
+  with lists of its own (scenery, machines) is read only after
+  `MapSource::read_grown`, which a reader of a level that was saved calls. A
   block that still fails is left empty and becomes a loss line. Because
   nothing then checks that the arrays found cover the tag, the nonzero bytes
   no array reaches are counted and recorded as a loss too. Inside a BSP,
