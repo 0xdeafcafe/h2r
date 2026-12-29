@@ -7,7 +7,9 @@
 //! name in bold is bold from its first letter. Nothing above the last line
 //! changes when more comes.
 
-use dear_imgui_rs::Ui;
+use std::cell::Cell;
+
+use dear_imgui_rs::{FontStackToken, Ui};
 
 use super::button::{Tool, open_web};
 use super::icon::Icon;
@@ -25,6 +27,56 @@ const PAD: f32 = 6.0;
 const INDENT: f32 = 14.0;
 /// The deepest list that is still moved in.
 const DEEPEST: usize = 4;
+/// How many letters at the end of a text that comes are not all there yet.
+pub(crate) const TAIL: f32 = 30.0;
+
+/// How a text is set, and how much of it is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Look {
+    /// None is the size the page has.
+    pub size: Option<f32>,
+    pub line: f32,
+    /// How many of its letters have come. The last [`TAIL`] of them fade in,
+    /// and what is not there yet keeps its room.
+    pub come: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { size: None, line: LINE, come: f32::INFINITY }
+    }
+}
+
+/// A [`Look`] while a text is drawn, and how many letters were.
+struct How {
+    look: Look,
+    drawn: Cell<f32>,
+}
+
+impl How {
+    fn new(look: Look) -> Self {
+        Self { look, drawn: Cell::new(0.0) }
+    }
+
+    /// How much of what is drawn next is there, 0 to 1.
+    fn seen(&self) -> f32 {
+        ((self.look.come - self.drawn.get()) / TAIL).clamp(0.0, 1.0)
+    }
+
+    /// [`Self::seen`] of `words`, which are drawn now.
+    fn takes(&self, words: &str) -> f32 {
+        let seen = self.seen();
+        self.drawn.set(self.drawn.get() + words.chars().count() as f32 + 1.0);
+        seen
+    }
+
+    fn bold<'ui>(&self, ui: &'ui Ui) -> Option<FontStackToken<'ui>> {
+        match (self.look.size, theme::BOLD_FONT.get()) {
+            (Some(size), Some(font)) => Some(ui.push_font_with_size(Some(font), size)),
+            _ => crate::ui::kit::words::push_bold(ui),
+        }
+    }
+}
 
 /// One part of a text, under the one before it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -289,9 +341,9 @@ fn linked(rest: &str) -> Option<(String, String, usize)> {
     })
 }
 
-fn width_of(ui: &Ui, face: &Face, words: &str) -> f32 {
+fn width_of(ui: &Ui, how: &How, face: &Face, words: &str) -> f32 {
     let _font = match face {
-        Face::Bold => crate::ui::kit::words::push_bold(ui),
+        Face::Bold => how.bold(ui),
         Face::Code => crate::ui::kit::words::push_code(ui),
         Face::Plain | Face::Link(_) => None,
     };
@@ -299,11 +351,11 @@ fn width_of(ui: &Ui, face: &Face, words: &str) -> f32 {
 }
 
 /// The start of `words` that is at most `room` wide, one letter at least.
-fn fits(ui: &Ui, face: &Face, words: &str, room: f32) -> usize {
+fn fits(ui: &Ui, how: &How, face: &Face, words: &str, room: f32) -> usize {
     let mut end = 0;
     for (at, c) in words.char_indices() {
         let next = at + c.len_utf8();
-        if end > 0 && width_of(ui, face, &words[..next]) > room {
+        if end > 0 && width_of(ui, how, face, &words[..next]) > room {
             break;
         }
         end = next;
@@ -312,19 +364,19 @@ fn fits(ui: &Ui, face: &Face, words: &str, room: f32) -> usize {
 }
 
 /// Words wider than a line are cut where the line ends: a path, an address.
-fn broken(ui: &Ui, all: Vec<Piece>, width: f32) -> Vec<(Piece, f32)> {
+fn broken(ui: &Ui, how: &How, all: Vec<Piece>, width: f32) -> Vec<(Piece, f32)> {
     let mut out = Vec::with_capacity(all.len());
     for mut piece in all {
         loop {
-            let wide = width_of(ui, &piece.face, &piece.words);
+            let wide = width_of(ui, how, &piece.face, &piece.words);
             if wide <= width {
                 out.push((piece, wide));
                 break;
             }
-            let at = fits(ui, &piece.face, &piece.words, width);
+            let at = fits(ui, how, &piece.face, &piece.words, width);
             let rest = piece.words.split_off(at);
             let face = piece.face.clone();
-            let wide = width_of(ui, &face, &piece.words);
+            let wide = width_of(ui, how, &face, &piece.words);
             out.push((piece, wide));
             if rest.is_empty() {
                 break;
@@ -338,12 +390,13 @@ fn broken(ui: &Ui, all: Vec<Piece>, width: f32) -> Vec<(Piece, f32)> {
 
 /// `said` over as many lines as it needs, with its corner at `at`. How tall
 /// it is. With no `dl` it is only measured.
-fn put(ui: &Ui, dl: Option<&Paint>, id: &str, at: [f32; 2], width: f32, ink: [f32; 4], said: &str, bold: bool) -> f32 {
+#[allow(clippy::too_many_arguments)]
+fn put(ui: &Ui, how: &How, dl: Option<&Paint>, id: &str, at: [f32; 2], width: f32, ink: [f32; 4], said: &str, bold: bool) -> f32 {
     let mut all = pieces(said);
     if bold {
         all.iter_mut().filter(|p| p.face == Face::Plain).for_each(|p| p.face = Face::Bold);
     }
-    let all = broken(ui, all, width.max(1.0));
+    let all = broken(ui, how, all, width.max(1.0));
     let between = ui.calc_text_size(" ")[0];
     let (mut x, mut row, mut n) = (0.0_f32, 0_usize, 0_usize);
     while n < all.len() {
@@ -361,34 +414,41 @@ fn put(ui: &Ui, dl: Option<&Paint>, id: &str, at: [f32; 2], width: f32, ink: [f3
                 (x, row) = (0.0, row + 1);
             }
             if let Some(dl) = dl {
-                draw(ui, dl, &format!("{id}-{}", n + nth), [at[0] + x, at[1] + row as f32 * LINE], *w, ink, piece);
+                draw(ui, how, dl, &format!("{id}-{}", n + nth), [at[0] + x, at[1] + row as f32 * how.look.line], *w, ink, piece);
             }
             x += w;
         }
         n = end;
     }
-    if all.is_empty() { 0.0 } else { (row + 1) as f32 * LINE }
+    if all.is_empty() { 0.0 } else { (row + 1) as f32 * how.look.line }
 }
 
-fn draw(ui: &Ui, dl: &Paint, id: &str, [x, y]: [f32; 2], w: f32, ink: [f32; 4], piece: &Piece) {
+#[allow(clippy::too_many_arguments)]
+fn draw(ui: &Ui, how: &How, dl: &Paint, id: &str, [x, y]: [f32; 2], w: f32, ink: [f32; 4], piece: &Piece) {
     let words = &piece.words;
+    let seen = how.takes(words);
+    if seen <= 0.0 {
+        return;
+    }
+    let tall = how.look.line;
+    let faded = |colour| theme::faded(colour, seen);
     match &piece.face {
-        Face::Plain => _ = text(ui, dl, x, y, LINE, w + 1.0, ink, words),
+        Face::Plain => _ = text(ui, dl, x, y, tall, w + 1.0, faded(ink), words),
         Face::Bold => {
-            let _bold = crate::ui::kit::words::push_bold(ui);
-            text(ui, dl, x, y, LINE, w + 1.0, t::TEXT, words);
+            let _bold = how.bold(ui);
+            text(ui, dl, x, y, tall, w + 1.0, faded(t::TEXT), words);
         }
         Face::Code => {
-            fill(dl, [x - 1.0, y + 1.0], [x + w + 1.0, y + LINE - 1.0], t::WELL);
+            fill(dl, [x - 1.0, y + 1.0], [x + w + 1.0, y + tall - 1.0], faded(t::WELL));
             let _code = crate::ui::kit::words::push_code(ui);
-            text(ui, dl, x, y, LINE, w + 1.0, t::LABEL, words);
+            text(ui, dl, x, y, tall, w + 1.0, faded(t::LABEL), words);
         }
         Face::Link(url) => {
             ui.set_cursor_screen_pos([x, y]);
-            let on = tight(ui, || touch(ui, &label(words, id), [w, LINE], &Tip::new("Open in the browser", url)));
-            text(ui, dl, x, y, LINE, w + 1.0, t::LINK, words);
+            let on = tight(ui, || touch(ui, &label(words, id), [w, tall], &Tip::new("Open in the browser", url)));
+            text(ui, dl, x, y, tall, w + 1.0, faded(t::LINK), words);
             if on.hovered {
-                fill(dl, [x, y + LINE - 2.0], [x + w, y + LINE - 1.0], t::LINK);
+                fill(dl, [x, y + tall - 2.0], [x + w, y + tall - 1.0], t::LINK);
             }
             on.ring(ui, dl, false);
             if on.clicked {
@@ -436,7 +496,7 @@ fn coded(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, la
 
 /// A table with its columns as wide as they need, or as wide as there is
 /// room for.
-fn table(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, rows: &[Vec<String>]) -> f32 {
+fn table(ui: &Ui, how: &How, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, rows: &[Vec<String>]) -> f32 {
     let count = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
     let wants: Vec<f32> = (0..count)
         .map(|c| rows.iter().filter_map(|r| r.get(c)).map(|cell| ui.calc_text_size(cell)[0]).fold(24.0, f32::max) + 2.0 * PAD)
@@ -445,7 +505,7 @@ fn table(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, ro
     let wide: Vec<f32> = wants.iter().map(|w| if all > width { (w / all * width).floor() } else { *w }).collect();
     let mut top = y;
     for (n, row) in rows.iter().enumerate() {
-        let mut tall = LINE;
+        let mut tall = how.look.line;
         for pass in [None, dl] {
             let mut left = x;
             if let (Some(dl), 0) = (pass, n) {
@@ -454,7 +514,7 @@ fn table(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, ro
             for (c, cell) in row.iter().enumerate() {
                 let room = (wide[c] - 2.0 * PAD).max(1.0);
                 let id = format!("{id}-{n}-{c}");
-                tall = tall.max(put(ui, pass, &id, [left + PAD, top + PAD * 0.5], room, t::TEXT, cell, n == 0));
+                tall = tall.max(put(ui, how, pass, &id, [left + PAD, top + PAD * 0.5], room, t::TEXT, cell, n == 0));
                 left += wide[c];
             }
         }
@@ -466,7 +526,7 @@ fn table(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, ro
     top - y
 }
 
-fn parts(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, said: &str) -> (f32, Option<String>) {
+fn parts(ui: &Ui, how: &How, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, said: &str) -> (f32, Option<String>) {
     let mut copied = None;
     let mut top = y;
     let mut was_item = false;
@@ -478,10 +538,10 @@ fn parts(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, sa
         }
         was_item = is_item;
         top += match block {
-            Block::Para(said) => put(ui, dl, &id, [x, top], width, t::TEXT, said, false),
-            Block::Head(said) => put(ui, dl, &id, [x, top], width, t::TEXT, said, true),
+            Block::Para(said) => put(ui, how, dl, &id, [x, top], width, t::TEXT, said, false),
+            Block::Head(said) => put(ui, how, dl, &id, [x, top], width, t::TEXT, said, true),
             Block::Quote(said) => {
-                let tall = put(ui, dl, &id, [x + INDENT, top], width - INDENT, t::DIM, said, false);
+                let tall = put(ui, how, dl, &id, [x + INDENT, top], width - INDENT, t::DIM, said, false);
                 if let Some(dl) = dl {
                     fill(dl, [x + 3.0, top], [x + 5.0, top + tall], t::LINE);
                 }
@@ -492,18 +552,20 @@ fn parts(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, sa
                 let mark_w = ui.calc_text_size(mark)[0].ceil();
                 let inner = left + (mark_w + space::ICON).max(INDENT);
                 if let Some(dl) = dl {
-                    text(ui, dl, left, top, LINE, mark_w + 1.0, t::DIM, mark);
+                    text(ui, dl, left, top, how.look.line, mark_w + 1.0, theme::faded(t::DIM, how.seen()), mark);
                 }
-                put(ui, dl, &id, [inner, top], x + width - inner, t::TEXT, said, false).max(LINE)
+                put(ui, how, dl, &id, [inner, top], x + width - inner, t::TEXT, said, false).max(how.look.line)
             }
             Block::Code(lang, said) => {
-                let (tall, pressed) = coded(ui, dl, &id, [x, top], width, lang, said);
+                // A block of code is there whole, once its first letter is.
+                let there = dl.filter(|_| how.takes(said) > 0.0);
+                let (tall, pressed) = coded(ui, there, &id, [x, top], width, lang, said);
                 if pressed {
                     copied = Some(said.clone());
                 }
                 tall
             }
-            Block::Table(rows) => table(ui, dl, &id, [x, top], width, rows),
+            Block::Table(rows) => table(ui, how, dl, &id, [x, top], width, rows),
             Block::Rule => {
                 if let Some(dl) = dl {
                     fill(dl, [x, top], [x + width, top + 1.0], t::LINE);
@@ -518,8 +580,14 @@ fn parts(ui: &Ui, dl: Option<&Paint>, id: &str, [x, y]: [f32; 2], width: f32, sa
 /// `said` across `width` at the cursor, which is left under it. The code
 /// whose copy button was pressed.
 pub(crate) fn show(ui: &Ui, id: &str, said: &str, width: f32) -> Option<String> {
+    show_as(ui, Look::default(), id, said, width)
+}
+
+/// [`show`], set and come in as `look` says.
+pub(crate) fn show_as(ui: &Ui, look: Look, id: &str, said: &str, width: f32) -> Option<String> {
+    let _size = look.size.map(|size| ui.push_font_with_size(None, size));
     let at = ui.cursor_screen_pos();
-    let (tall, copied) = parts(ui, Some(&theme::paint()), id, at, width, said);
+    let (tall, copied) = parts(ui, &How::new(look), Some(&theme::paint()), id, at, width, said);
     end_at(ui, [at[0], at[1] + tall]);
     copied
 }
@@ -537,26 +605,37 @@ pub(crate) fn code(ui: &Ui, id: &str, lang: &str, said: &str, width: f32) -> boo
 /// no `at` they are only measured.
 pub(crate) fn typed(ui: &Ui, id: &str, at: Option<[f32; 2]>, said: &str, width: f32, ink: [f32; 4]) -> f32 {
     let dl = theme::paint();
+    let how = &How::new(Look::default());
     let mut tall = 0.0;
     for (n, line) in said.trim_end().lines().enumerate() {
         // Nothing in it is a mark, so none is read as one.
         let plain: Vec<Piece> = line.split_whitespace().map(|w| Piece { face: Face::Plain, words: w.to_owned(), apart: true }).collect();
         let (mut x, mut row) = (0.0_f32, 0_usize);
         let between = ui.calc_text_size(" ")[0];
-        for (nth, (piece, w)) in broken(ui, plain, width.max(1.0)).iter().enumerate() {
+        for (nth, (piece, w)) in broken(ui, how, plain, width.max(1.0)).iter().enumerate() {
             if x > 0.0 && x + between + w > width {
                 (x, row) = (0.0, row + 1);
             } else if x > 0.0 {
                 x += between;
             }
             if let Some(at) = at {
-                draw(ui, &dl, &format!("{id}-{n}-{nth}"), [at[0] + x, at[1] + tall + row as f32 * LINE], *w, ink, piece);
+                draw(ui, how, &dl, &format!("{id}-{n}-{nth}"), [at[0] + x, at[1] + tall + row as f32 * LINE], *w, ink, piece);
             }
             x += w;
         }
         tall += (row + 1) as f32 * LINE;
     }
     tall
+}
+
+/// How wide [`typed`] needs to be to keep each line of `said` on one line.
+pub(crate) fn typed_width(ui: &Ui, said: &str) -> f32 {
+    let between = ui.calc_text_size(" ")[0];
+    let one = |line: &str| {
+        let words: Vec<f32> = line.split_whitespace().map(|w| ui.calc_text_size(w)[0]).collect();
+        words.iter().sum::<f32>() + between * words.len().saturating_sub(1) as f32
+    };
+    said.trim_end().lines().map(one).fold(0.0, f32::max).ceil() + 1.0
 }
 
 #[cfg(test)]

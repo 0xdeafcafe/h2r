@@ -232,6 +232,12 @@ pub enum Entry {
         changed: Option<Changed>,
         #[serde(default)]
         yours: Option<Yours>,
+        /// When it began and when it was over, in milliseconds since the
+        /// epoch. 0 in a conversation from before these were kept.
+        #[serde(default)]
+        began: u64,
+        #[serde(default)]
+        ended: u64,
     },
     Note {
         text: String,
@@ -333,17 +339,20 @@ impl Conversation {
             pictures: Vec::new(),
             changed: None,
             yours: None,
+            began: crate::app::dates::now_ms(),
+            ended: 0,
         };
         self.entries.push(new);
     }
 
     pub fn did(&mut self, of: &str, ok: bool, said: &str, came: Vec<PathBuf>) {
         for e in self.entries.iter_mut().rev() {
-            let Entry::Used { id, went, text, pictures, .. } = e else { continue };
+            let Entry::Used { id, went, text, pictures, ended, .. } = e else { continue };
             if id == of {
                 if *went == Went::Working {
                     *went = if ok { Went::Well } else { Went::Badly };
                 }
+                *ended = crate::app::dates::now_ms();
                 *text = clip(said, TOOL_TEXT);
                 // Studio's own tool said already where its picture is.
                 if pictures.is_empty() {
@@ -365,10 +374,10 @@ impl Conversation {
     /// The turn is over: what still worked in it does not any more.
     pub fn settle(&mut self) {
         for e in &mut self.entries {
-            if let Entry::Used { went, .. } = e
+            if let Entry::Used { went, ended, .. } = e
                 && *went == Went::Working
             {
-                *went = Went::Badly;
+                (*went, *ended) = (Went::Badly, crate::app::dates::now_ms());
             }
         }
     }

@@ -13,7 +13,7 @@ pub(crate) use measure::{fit, fit_key, fit_middle, fit_name, text_top, thousands
 pub(crate) use style::{
     bold_text, caption, caption_fit_middle, caption_label, caption_line, caption_text, caption_width,
     fit_caption, gap_after_item, group_header, group_header_reserving, hero, push_bold, push_caption,
-    push_code, push_medium, push_title, push_title_at, section, section_gap, title,
+    push_code, push_hero_at, push_medium, push_title, push_title_at, section, section_gap, title,
 };
 
 /// What a line of words is.

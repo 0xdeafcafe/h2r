@@ -27,6 +27,7 @@ pub(crate) mod pictures;
 pub mod pipe;
 pub mod requests;
 pub(crate) mod says;
+pub(crate) mod steps;
 pub mod serve;
 pub mod wire;
 
@@ -251,6 +252,10 @@ pub struct Assistant {
     /// Answers to held `assistant.ask` calls.
     answers: HashMap<u64, Value>,
     keys: u64,
+    /// What the panel folds open when it is next drawn, by the ids it has.
+    pub(crate) opens: Vec<String>,
+    /// The labels of a picture of the panel, in place of what is open.
+    pub(crate) stand_in_labels: Option<Vec<Label>>,
     pub(crate) errands: Vec<Errand>,
     pub extras: extras::Extras,
 }
@@ -266,6 +271,11 @@ impl Assistant {
         self.opened = true;
         self.list.insert(0, chat);
         self.shown = Some(id);
+    }
+
+    /// How a tour conversation stands, to be posed. No program is behind it.
+    pub(crate) fn tour_talk(&mut self, id: &str) -> &mut Talk {
+        self.talks.entry(id.to_owned()).or_default()
     }
 
     pub fn get(&self, id: &str) -> Option<&Conversation> {

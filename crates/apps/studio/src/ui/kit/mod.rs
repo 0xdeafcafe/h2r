@@ -68,6 +68,7 @@ pub(crate) mod markdown;
 pub(crate) mod marks;
 pub(crate) mod menu;
 pub(crate) mod moment;
+pub(crate) mod motion;
 pub(crate) mod number;
 #[cfg(feature = "native")]
 pub(crate) mod offer;

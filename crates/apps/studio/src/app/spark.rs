@@ -196,6 +196,10 @@ pub(crate) struct Spark {
     pub(crate) greets: bool,
     /// He is out of his place in the status bar, as the last frame drew it.
     pub(crate) out: bool,
+    /// Nothing keeps him from a visit, as the last frame had it ([`Self::free`]).
+    pub(crate) may_visit: bool,
+    /// The place a page has for him in this frame, on the screen.
+    pub(crate) visits: Option<[f32; 4]>,
     /// His model, from the person's own disc.
     pub(crate) model: super::spark_model::Slot,
     /// How many times he made his sound.
@@ -234,6 +238,8 @@ impl Spark {
             fault: None,
             greets: false,
             out: false,
+            may_visit: false,
+            visits: None,
             model: Default::default(),
             hums: 0,
         }
@@ -252,6 +258,12 @@ impl Spark {
             change(c);
             c.introduced = true;
         })
+    }
+
+    /// He has nothing of his own to do: he guides nobody, has no box open and
+    /// no error to tell, was not asked for, and is as talkative as he comes.
+    pub(crate) fn free(&self) -> bool {
+        self.choices().speaks == Speaks::On && self.talk.is_none() && self.tour.is_none() && self.fault.is_none() && !self.greets && !self.typing
     }
 
     /// How much he speaks from now on. Off, he says nothing more at once.

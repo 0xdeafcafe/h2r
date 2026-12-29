@@ -79,6 +79,14 @@ pub const WHOSE: &str = "Whose? Each has its own page to get it from.";
 pub const NOTHING: &str = "The guide has nothing on that. Try other words.";
 /// What to ask him, once he can answer anything.
 pub const QUESTIONS: [&str; 3] = ["How do I make my sniper rifle fire rockets?", "Make this level look like a rainy night", "How do I play this on my phone?"];
+/// Over a conversation nothing was said in, while he has come over to it: what
+/// he asks, and a word about the three things to press under it. With a level
+/// open, a tag, and nothing.
+pub const FIRST_LEVEL: [&str; 2] = ["What shall we alter first?", "I have taken the liberty of preparing a list."];
+pub const FIRST_TAG: [&str; 2] = ["Which value offends you?", "I have three suspects, in order."];
+pub const FIRST_NOTHING: [&str; 2] = ["Where shall we begin?", "Nothing is open. I have made arrangements."];
+/// The same with him elsewhere: no voice of his without him.
+pub const FIRST_ALONE: &str = "What shall we change?";
 /// How much he speaks, in Settings and in the menu of his place in the
 /// status bar: the choice, its words and what it does.
 pub const SPEAKS: [(Speaks, &str, &str); 3] = [
@@ -383,6 +391,8 @@ mod tests {
         all.extend([
             ("hello", HELLO), ("introduction", INTRODUCTION), ("whose", WHOSE), ("nothing", NOTHING), ("no hint", NO_HINT), ("thinking", THINKING),
             ("done", ALL_DONE), ("stopped", STOPPED), ("looking", LOOKING), ("asks you", ASKS_YOU), ("too long", TOO_LONG), ("not here", NOT_HERE), ("no command", NO_COMMAND), ("seen all", SEEN_ALL),
+            ("first, level", FIRST_LEVEL[0]), ("first, level", FIRST_LEVEL[1]), ("first, tag", FIRST_TAG[0]), ("first, tag", FIRST_TAG[1]),
+            ("first, nothing", FIRST_NOTHING[0]), ("first, nothing", FIRST_NOTHING[1]), ("first, alone", FIRST_ALONE),
             ("ai failed", AI_FAILED), ("bad steps", BAD_STEPS), ("script", FAULT_SCRIPT), ("save", FAULT_SAVE), ("game", FAULT_GAME),
         ]);
         all
@@ -436,6 +446,17 @@ mod tests {
         }
         assert!(!INTRODUCTION.contains("AI") && !HELLO.contains("AI") && !NOTHING.contains("AI"));
         assert!(walk("fire").is_some_and(|w| w.guide == "tags") && walk("nothing").is_none());
+    }
+
+    /// Each stands on one line of a panel 396 wide: the question in large
+    /// letters, the word under it in small ones.
+    #[test]
+    fn what_he_says_over_an_empty_page_is_short() {
+        for [asks, says] in [FIRST_LEVEL, FIRST_TAG, FIRST_NOTHING] {
+            assert!(asks.chars().count() <= 28 && asks.ends_with('?'), "{asks}");
+            assert!(says.chars().count() <= 48 && says.ends_with('.'), "{says}");
+        }
+        assert!(FIRST_ALONE.chars().count() <= 28);
     }
 
     #[test]

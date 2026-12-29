@@ -21,6 +21,8 @@ use crate::viewport::Gpu;
 pub(crate) const WINDOW: &str = "##spark";
 /// How tall he is while he talks, and at rest.
 pub(crate) const TALL: [f32; 2] = [84.0, 62.0];
+/// How tall he is on a visit to a page that has a place for him.
+pub(crate) const VISITS: f32 = 102.0;
 
 struct Stands {
     /// None is the ball.

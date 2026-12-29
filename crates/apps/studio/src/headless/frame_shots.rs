@@ -1854,6 +1854,9 @@ fn the_assistant_is_asked_and_answers() {
 
     it.step(Step::Click("###assistant-keep-t1".into(), Button::Left));
     it.frames(2);
+    assert!(!it.has("###assistant-keep-t1"), "it is not asked again");
+    // The card says that it is kept, and then folds.
+    it.frames(160);
     assert!(it.app.assistant.get(&id).unwrap().entries.iter().any(|e| {
         matches!(e, crate::assistant::conversation::Entry::Used { changed: Some(c), .. } if c.kept && !c.undone)
     }));
@@ -1872,7 +1875,7 @@ fn assistant_scope_and_refusals_stay_with_the_draft() {
     use serde_json::json;
     let Some(mut it) = Asked::new("scope", [1440.0, 900.0]) else { return };
     it.chord(Key::J, true);
-    for (n, to, label) in [(1, WorksIn::Copy, "Work in a copy"), (0, WorksIn::Live, "Edit this draft only")] {
+    for (n, to, label) in [(1, WorksIn::Copy, "Work in a copy"), (0, WorksIn::Live, "This draft only")] {
         it.step(Step::Click("###assistant-scope".into(), Button::Left));
         it.frames(2);
         it.step(Step::Click(format!("###menu-assistant-scope-{n}"), Button::Left));
@@ -1914,7 +1917,7 @@ fn assistant_scope_and_refusals_stay_with_the_draft() {
     it.says(&[uses("t2", "mcp__studio__change", args), done()]);
     assert_ne!(was, speed(&mut api, &mut it.app));
     it.step(Step::Click("###assistant-undo-t2".into(), Button::Left));
-    it.frames(4);
+    it.frames(40);
     assert_eq!(was, speed(&mut api, &mut it.app));
     assert!(it.has("###assistant-card-t2") && !it.has("###assistant-keep-t2"));
 }

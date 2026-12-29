@@ -406,4 +406,18 @@ icons! {
         r##"<path fill='#f0f0f0' fill-rule='evenodd' d='M3 1.800 5.100 2.900h5.800L13 1.800c1.600 1.800 2.200 4.200 1.800 6.700-.4 2.400-2.200 4.300-4.300 5L9.400 14.900H6.600L5.500 13.500c-2.100-.7-3.900-2.600-4.300-5C.8 6 1.400 3.600 3 1.800ZM8 4.700a3.400 3.400 0 1 0 0 6.800 3.400 3.400 0 0 0 0-6.800Z'/><circle cx='8' cy='8.100' r='1.700' fill='#f0f0f0'/>"##
     SparkOut "Guilty Spark's place, while he is out of it."
         r##"<path fill='none' stroke='#f0f0f0' stroke-width='1' stroke-linejoin='round' opacity='.75' d='M3.100 2.500 5 3.400h6l1.900-.9c1.300 1.600 1.700 3.700 1.400 5.900-.4 2.200-2 3.900-4 4.600l-1.100 1.400H6.800L5.700 13c-2-.7-3.600-2.400-4-4.600-.3-2.200.1-4.300 1.400-5.900Z'/>"##
+    Tick "A step that is done."
+        r##"<path fill='none' stroke='#7cc36e' stroke-width='2' d='M3 8.500l3.500 3.500L13 4.500'/>"##
+    Fold "Folds open."
+        r##"<path fill='none' stroke='#a0a0a0' stroke-width='1.400' d='M6 4l4 4-4 4'/>"##
+    Unfolded "Is folded open."
+        r##"<path fill='none' stroke='#a0a0a0' stroke-width='1.400' d='M4 6l4 4 4-4'/>"##
+    Bound "Kept to one thing."
+        r##"<path fill='#e8c15a' d='M3 7h10v7H3z'/><path fill='none' stroke='#e8c15a' stroke-width='1.600' d='M5 7V5a3 3 0 0 1 6 0v2'/>"##
+    Halt "Stop what works."
+        r##"<path fill='#e8685c' d='M4 4h8v8H4z'/>"##
+    SendUp "Send what is written."
+        r##"<path fill='none' stroke='#ffffff' stroke-width='1.800' d='M8 13V3.500M3.800 7.500L8 3.300l4.200 4.200'/>"##
+    Onward "Goes there."
+        r##"<path fill='none' stroke='#a0a0a0' stroke-width='1.400' d='M3 8h9M8.500 4.500L12 8l-3.500 3.500'/>"##
 }

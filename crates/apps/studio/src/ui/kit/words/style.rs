@@ -138,6 +138,11 @@ pub(crate) fn push_title_at(ui: &Ui, size: f32) -> FontStackToken<'_> {
     ui.push_font_with_size(theme::TITLE_FONT.get(), size)
 }
 
+/// The hero's light letters at `size`: the title of an empty conversation.
+pub(crate) fn push_hero_at(ui: &Ui, size: f32) -> FontStackToken<'_> {
+    ui.push_font_with_size(theme::HERO_FONT.get(), size)
+}
+
 /// Push the Medium font while the token lives: an active tab's label, as
 /// the document tabs'. `None`, and the current font, before [`theme::load_fonts`].
 pub(crate) fn push_medium(ui: &Ui) -> Option<FontStackToken<'_>> {
