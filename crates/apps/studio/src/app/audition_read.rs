@@ -163,7 +163,7 @@ fn read_map<R: Read + Seek>(
     let tables = match tables {
         Some(t) => Some(t),
         None if needs_executable(&header) => source.and_then(|path| {
-            let (_, xbe) = super::halo2_disc::executable(&path).ok()?;
+            let (_, xbe) = crate::app::halo2_disc::executable(&path).ok()?;
             load_tables(&xbe).ok().map(Arc::new)
         }),
         None => None,
