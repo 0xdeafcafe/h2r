@@ -153,6 +153,9 @@ on show:
   the readers run at a higher priority.
 - If the materials do not read, the sketch stays and the reason is among
   the gaps.
+- The structure of an [imported level](#an-imported-level) is read on a thread of
+  its own from the start, and picture 6 waits for it. Until then a structure with
+  no base map at all is grey in its lightmap.
 - The sky model, the lit objects, the decals, the plants and the level's own
   water are read on
   threads of their own once the objects' models are, and join the picture that
@@ -320,7 +323,6 @@ settled before it does.
 | Left out | What it needs |
 |---|---|
 | Mirrors in it | a second picture of the level under the water's plane: water reflects its own cube map |
-| A Halo 3 level's own water | its pack, which only the game's data folder has |
 | The [open sea](../../engine/native-render/water.md#the-open-sea) as Halo 2 made it | the grid round the camera, which the game builds in its memory. In another Halo's water it is drawn here, and the foam along it is not |
 
 The waves are where the picture's clock has them, so they move when the picture
@@ -331,6 +333,32 @@ not draw this layer: it is behind `process`.
 `a_level_has_the_water_styles_it_is_given_until_another_opens`,
 `the_levels_own_water_is_told_its_styles`,
 `ground_dug_under_water_moves_its_shore`.
+
+A Halo 3 level's own water is not among these: it is drawn with its
+[structure](#an-imported-level).
+
+### An imported level
+
+`imported.rs` draws the structure of a level whose materials are Halo 3's, by
+the crate the game draws them with
+([imported-level.md](../../engine/native-render/world/imported-level.md)). The
+game's world leaves those structures out. `level.open` names the data folder
+(`data`) that holds the level's light, pictures and water.
+
+| Layer | Slot | Draws |
+|---|---|---|
+| `Imported` | Opaque, before the objects | the solid parts, and the debug views |
+| `Over` | AfterLights and Transparents, after the sky | the level's own water, then its glass |
+
+The structure the eye is in is drawn last, as what stands in the level is lit by
+the last one. What a structure lacks is among the gaps, and a level with such a
+gap is read again each time it is opened. Objects and skies with Halo 1 or Halo 3
+parts draw in `level-objects` (`host/imported.rs`).
+
+**Tests:** `the_structure_the_eye_is_in_is_drawn_last`,
+`a_style_chosen_for_imported_water_is_named`,
+`a_level_of_halo_2_has_no_imported_world`, and with the discs
+`an_imported_halo_3_level_leaves_nothing_undrawn`.
 
 ### The screen fog
 
@@ -569,7 +597,7 @@ not drawn have a line for each reason, with one part and how many it holds for.
 
 | Missing at rest | Cause | What closes it |
 |---|---|---|
-| Halo 3 parts of a sky model, and the texture packs of Halo 3 objects | the family's sky stage and the player's data folder are the game's | the family's stage in `level-objects`, the folder in `level.open` |
+| A style chosen for a Halo 3 level's own water | the join of a package's water with the level's is `game-render`'s | `native_water_authored` in a crate with no game |
 | A player's emblem on an object | the profile is the game's: the emblem's layer draws with no emblem names answered | a profile in `level.open` |
 | Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | functions at rest values |
 | A vehicle or a weapon as it has settled | the simulation drops each one onto the ground; here it stands where the scenario has it | the settled places in `level.place`, from a game that ran |
@@ -579,7 +607,7 @@ not drawn have a line for each reason, with one part and how many it holds for.
 | The ground's own shading: what each place sees of sky and sun, shadows on it, and its colour in the Lighting looks | the game traces rays for it (`built_light` in `game-render`) | the trace in a crate with no game |
 | Weather | the rain and snow particles are the simulation's; the fog and the sky's colour are drawn | none planned |
 | Dynamic lights | the light table is filled by the game | scenario light placements as typed rows |
-| Open water, and a Halo 3 level's own | the sea's grid is built in the game's memory, the pack is in its data folder ([above](#the-levels-own-water)) | the grid from a camera and the definition's tags; the pack's folder in `level.open` |
+| Open water | the sea's grid is built in the game's memory ([above](#the-levels-own-water)) | the grid from a camera and the definition's tags |
 | Decals the game throws: bullet holes, scorches, blood | the simulation makes them | none planned |
 | Plants of a set the open level does not have | its models and shaders are not in the map | a build with the set in it |
 | Mirrors, in water too | their passes take the game's camera stack | `World::water` planes as stages |
@@ -670,7 +698,7 @@ level. The status can arrive before the picture it describes.
 
 | Method | Does |
 |---|---|
-| `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial`. `keep` reads the open level again from an edited copy: its picture, camera, placements, images and ground stay, for good if the copy does not read. `custom` marks a map people made, whose lighting is baked. `store` is the tag store's own copy of the level, with `image` naming the two files of a level built from the store (an imported Halo 1 or Halo 3 level). `objects` names tags to read besides those the level places (`group:path`), for `level.place` to place |
+| `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial`. `keep` reads the open level again from an edited copy: its picture, camera, placements, images and ground stay, for good if the copy does not read. `custom` marks a map people made, whose lighting is baked. `store` is the tag store's own copy of the level, with `image` naming the two files of a level built from the store (an imported Halo 1 or Halo 3 level). `data` is the game's data folder, where an import writes a level's light, pictures and water; without it the folder `bakes` names is used. `objects` names tags to read besides those the level places (`group:path`), for `level.place` to place |
 | `level.status` | the level, `opening`, `ready` (there is a picture) or `failed` with the reason; `reading`, more of the level is on its way, and `stage`, what is being read; frames drawn, whether the whole level is up and has settled, the gaps; `first_ms` and `whole_ms`, how long the open took to its first and to its whole picture; `kept`, the levels kept decoded; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without; `plants`, the sets of `level.plants` that are drawn |
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | A whole `LevelLook` with defaults for omitted fields. The optional `bsps` object gives disjoint scenario indices, for example `{"full":[0],"faded":[1],"highlight":2}`. Unlisted structures are hidden. Omitting `bsps` draws the whole level. |

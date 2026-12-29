@@ -454,7 +454,7 @@ from `tags::object` (editor.md, "What the viewport shows").
 |---|---|---|
 | Open water | A BSP's first water definition (`sbsp +0x214`, `tags::ocean`): its height `+0x84`. The game draws it round the camera at that height, and not at all with the angle `+0x7c` zero or no shader ([display.md](../../engine/render-bridge/display.md), "The water end") | That height over the whole floor the BSP covers, and a `Body` of its own, `bsp:<structure checksum>:sea`, last of its BSP's. It covers where water comes to at that height, out to the horizon ([water.md](../../engine/native-render/water.md#the-open-sea)), and is no part of the structure (`part` is none) |
 | Pools, lakes | Drawn parts whose shader's template is in a `water` folder | Their triangles, but for those steeper than 45 degrees: a waterfall is no surface |
-| Each see-through one of those | The same parts of kind 4, in the order the structure draws them | A `Body`: the ID the game gives it (`bsp:<structure checksum>:<index>`), its shader's name, its middle and all its triangles. An imported Halo 3 level's are counted (`in_pack`), for only its pack has their IDs |
+| Each see-through one of those | The same parts of kind 4, in the order the structure draws them | A `Body`: the ID the game gives it (`bsp:<structure checksum>:<index>`), its shader's name, its middle and all its triangles. An imported Halo 3 level's are not among them: `in_packs` names the BSPs that have some, and only their packs have its IDs ([water.md](../../apps/studio/water.md#the-levels-own-water)) |
 
 ### Tool options
 

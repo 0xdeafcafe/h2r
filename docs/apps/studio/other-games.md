@@ -91,7 +91,7 @@ converted, so it has the mark and every way out refuses it
 |---|---|
 | The physics of a level's match, kept with the level | A line in the package naming it, read where the game serves a level: `boot::store_status::serve_levels` records each level's `game::sandbox::Built`, whose `movement` is the match's physics (`game_core::loaded_map`) |
 | A game type script that sets the physics | A capability that calls `sim_objects::movement::rules_override`, which changes everything at once and has no caller |
-| The water of one Halo 3 level on another | The game reads a level's water pack by the checksum of its own BSP (`native_world_glue::halo3_water`), so another level cannot name it |
+| The water of one Halo 3 level on another | The game reads a level's water pack by the checksum of its own BSP (`level_imported::Structure::water`), so another level cannot name it |
 | Another game's level laid onto this one | The recipe of its structure ([shared-recipes.md](shared-recipes.md)); a press on a level opens it |
 | Favourites among these things | The shelf keeps the palettes' ids only ([level-palettes.md](level-palettes.md)) |
 | The words of a taken thing (`unic`) | The take names what is missing |
