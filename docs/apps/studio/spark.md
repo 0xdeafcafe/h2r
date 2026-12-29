@@ -8,8 +8,9 @@ somebody through it one step at a time, hovering beside the real control.
 |---|---|
 | How he moves, where he and his box go, the way in and out of his place, the beam, when he makes a sound | `crates/tools/spark-motion` |
 | How he looks, the stand-in ball, the layer he floats on | `crates/tools/spark-portrait` |
-| All his words, the hints, the ready-made walks, when a hint may come | `crates/tools/spark-guide` |
+| All his words, the hints, the ready-made walks, when a hint may come, which page asks whose mind he borrows | `crates/tools/spark-guide` |
 | What he says now, the walk under way, the person's choices | `crates/apps/studio/src/app/spark.rs` |
+| Who can answer for him, and getting one ready | `crates/apps/studio/src/app/spark/meets.rs`, `crates/apps/studio/src/ui/spark/meets.rs` |
 | His model, read from the person's Halo 1, else from Halo 2 | `crates/apps/studio/src/app/spark_model.rs`, `spark_model/halo2.rs` |
 | His sound, from there too | `crates/apps/studio/src/app/spark_sound.rs` |
 | His box and its buttons, his place in the status bar and its menu, when he is drawn | `crates/apps/studio/src/ui/spark.rs` |
@@ -61,11 +62,52 @@ control too.
 
 ### The first time
 
-Once he has arrived the first time ever, his box says who he is
-(`lines::INTRODUCTION`), over **Let him stay** and **Skip him**. **Skip him** is
-the press of his place. It counts as said as soon as it is shown
-(`Choices::introduced`), whatever is pressed, and goes with the page it came
-on. No hint comes before it.
+Once he has arrived the first time ever, his box says who he is, and asks
+whose mind he may borrow: Codex, Claude or Ollama. By himself he knows 12
+walks. `spark_guide::meet::scene` picks the page from how the three stand and
+what was pressed. `App::spark_meets` follows that, once a frame.
+
+```text
+                 one can answer already ──► ready ── Use another ──┐
+ the first time ─┤                                                 ▼
+                 └ nobody can ───────────────────────────────►  first
+                                                                   │ a button
+ a question he cannot answer ─────────────► question ──────────────┤
+                                                                   ▼
+          Pick another ◄── get ──► sign-in | asleep ──► model ──► connected
+                                                                   │
+                                      a kept question is asked ◄───┘
+```
+
+| Page | Says | Can be pressed |
+|---|---|---|
+| `first` | Who he is, and how each of the three stands | **Get Codex**, **Sign in** or **Use it**, as it stands; **Not now**, **Skip him** |
+| `ready` | Who answers for him already | **Ask something**, **Skip him**, **Use another** |
+| `get` | It is being installed, and he looks for it | **Open the page again**, **Pick another**, **Not now** |
+| `sign-in` | It is there, and signed out | **Sign in**, which opens the program's own, **Pick another**, **Not now** |
+| `asleep` | Ollama is there, and does not run | **Pick another**, **Not now** |
+| `model` | Ollama has no model that can do this | **Download**, with the model and its size over it, then **Stop**; **Pick another**, **Not now** |
+| `connected` | Who answers from now on | Three questions, each asked at once, and his field |
+| `question` | The question is kept in his field | The buttons of `first`, **Not now**, **Open the guide** |
+| `alone` | Who he is, while his answers are not to use an assistant | **Let him stay**, **Skip him** |
+
+- The blue button of the three is the first that is ready, else the first that
+  is installed, else Codex (`meet::first`).
+- He notices by himself. The one they are getting ready is looked for every 3
+  seconds, and only while his box waits (`Links::awaited`).
+- The person's own choice under [Connections](assistant.md#connections) comes
+  first, and while it cannot answer nobody else does unasked. It changes when
+  one they pressed for is ready, and never before.
+- **Get Codex** opens its maker's page in the browser. ick installs nothing and
+  has no sign-in of its own.
+- It counts as said as soon as it is shown (`Choices::introduced`), whatever is
+  pressed. Before anything is pressed it goes with the page it came on. No hint
+  comes before it.
+- **Skip him** is the press of his place.
+- He waits until it is known who can answer, at most 4 seconds, so that he says
+  one thing.
+- Shift+F1 puts the keyboard into the box, and pressed again closes it. Tab
+  goes down it, and Escape is **Not now**.
 
 - It does not come to somebody who has chosen how he is, or who has a
   `spark.json` from before he said it.
@@ -236,7 +278,7 @@ stopped: plainly, with the program's own reason.
 
 Press him, or **Help > Guilty Spark** (Shift+F1).
 
-- With the person's own Claude or Codex connected
+- With the person's own Claude, Codex or Ollama connected
   ([assistant.md](assistant.md)), the question goes to a conversation of its
   own with his manner, six examples and the names of the controls on the page.
   No picture or sound goes. A question asked before ick knows whether one is
@@ -249,8 +291,10 @@ Press him, or **Help > Guilty Spark** (Shift+F1).
 - What the assistant points at itself with `spark.show` does not end its turn:
   its answer is still followed.
 - Without one, a ready-made walk is found by the question's words
-  (`spark_guide::ask`), 12 in all. Else he gives the guide's page and how to
-  connect an assistant.
+  (`spark_guide::ask`), 12 in all. Else the question stays in his field and is
+  kept while one is got ready ([above](#the-first-time), `question`), then
+  asked at once. **Not now** lets it go.
+- With **asks** off in Settings he offers nobody: he gives the guide's page.
 
 **Go to chat** in his box opens the whole conversation in the Assistant. It
 shows the person's own words and the steps as a plain list, never what ick
@@ -276,10 +320,14 @@ such as `strip/ground`. The level's picture is `level/the-level`.
 | `spark.look` | The controls on screen: id, name, what each does, why one is off |
 | `spark.show` | Goes to `control` and says `words`; `step`, `of` and `done_when` are optional |
 | `spark.say` | Says `words`, with nothing to point at |
-| `spark.state` | What he says and points at, how much he speaks (`speaks`), whether he is out of his place (`out`), and whether the last `spark.show` was done |
+| `spark.state` | What he says and points at, the page of [the first time](#the-first-time) that is open (`meeting`), how much he speaks (`speaks`), whether he is out of his place (`out`), and whether the last `spark.show` was done |
 | `spark.set` | How much he speaks: `speaks` is `on`, `faults` or `off`. It is kept |
-| `spark.introduce` | Opens his introduction, wherever it did not come by itself |
+| `spark.introduce` | Opens his introduction, wherever it did not come by itself. `state` opens one page of it, with `who`: `first`, `ready`, `get`, `sign-in`, `asleep`, `model`, `download`, `connected` or `question` |
 | `spark.stop` | Puts his box and his beam away |
+
+A `state` has stand-ins for the programs behind it until `spark.stop`, so that a
+picture of any page can be taken on any computer. It is refused in a person's
+own window.
 
 An id that is not on screen is refused with the nearest ones. It is never
 guessed.

@@ -1,13 +1,13 @@
 # The assistant
 
-Status: Built. A conversation with the owner's own Claude or Codex, in a pane of the editor. Skills and MCP servers of the owner's own are added in Settings.
-Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
+Status: Built. A conversation with the owner's own Claude, Codex or Ollama, in a pane of the editor. Skills and MCP servers of the owner's own are added in Settings.
+Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `ollama.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
 Switch: none.
 
 ```text
- the pane ── App::assistant_* ── Wire (claude.rs, codex.rs) ── Pipe ── the owner's program
-                                                                             │ MCP, stdio
-                                    h2studio mcp --asks  ◄───────────────────┘
+ the pane ── App::assistant_* ── Wire (claude.rs, codex.rs, ollama.rs) ── Pipe ── the owner's program
+                                                                                        │ MCP, stdio
+                                    h2studio mcp --asks  ◄──────────────────────────────┘
                                              │ studio-chat.sock, Actor::Chat
                                     the editor's API
 ```
@@ -107,6 +107,11 @@ name for each.
 | Claude | the installed Claude Code | Go back to an earlier message: it begins again and is told what was said, not what its tools found |
 | Codex | the installed `codex app-server` | Offer choices for most of its questions |
 | Claude or Codex through Rush | the same program behind `rush spawn` | Use a key kept here: Rush picks the account |
+| Ollama | the installed Ollama, on this computer | Change anything, or see a picture: it reads the guide and the screen, and says what to press |
+
+New conversations are with the owner's choice (`Settings::choice`). `picked` says
+that they made one. While they made none, a question of
+[Guilty Spark](spark.md#the-first-time)'s goes to the first that can answer.
 
 | Rule | How it is kept |
 |---|---|
@@ -115,8 +120,8 @@ name for each.
 | An API key is where the system keeps passwords and nowhere else: the macOS Keychain or Windows Credential Manager. | `host_shell::vault`, services `ick-assistant-claude` and `ick-assistant-codex`. The program gets it in its environment. `assistant.json` says only that there is one. |
 
 The CLI checks its own sign-in separately. Only the signed-in state is kept.
-The next check is after ten minutes, or 15 seconds when signed out
-(`connect::STALE`). A reply in progress can finish after a settings change.
+The next check is after ten minutes, or 15 seconds when it cannot answer
+(`connect::STALE`), or 3 while Guilty Spark waits for it (`connect::SOON`). A reply in progress can finish after a settings change.
 The next message starts a fresh process with the current settings.
 
 ### Claude
@@ -162,6 +167,40 @@ reads and `shell_environment_policy.exclude` keeps from its commands.
 `rush spawn claude` or `rush spawn codex` before the same arguments. Rush
 picks the account. Rush's own sessions are not used: the conversation is kept
 here, as for the other two.
+
+### Ollama
+
+```text
+ Wire (ollama.rs) ── lines ── Pipe ── h2studio assistant-ollama
+  holds the conversation                 │                │
+                       127.0.0.1:11434 ──┘                └── the assistant's socket:
+                       /api/chat, streamed                    help, spark.look
+```
+
+Ollama keeps no conversation and starts no tools. The wire holds what was said,
+and a child of ick's own (`ollama::run`) sends it, passes the answer on as it
+comes and reads what the model asks for. It starts, stops and ends like the
+other programs.
+
+| How it stands | When | What is offered |
+|---|---|---|
+| Missing | No program, and nothing answers | Its maker's page |
+| Asleep | The program is there, and nothing answers | To open it |
+| No model | It runs, with no model that can use tools, or not the one chosen | **Download** |
+| Ready | It has one | |
+
+- **Which model** (`ollama::pick`): the one named in Connections, else the first
+  installed one that can use tools and runs here. A cloud model runs only when
+  the owner named it.
+- **Download** is Ollama's own (`/api/pull`), and starts only on that press. The
+  model suits the computer's memory, and its size is said first: `qwen3:14b`
+  (9.3 GB) from 32 GB, `qwen3:8b` (5.2 GB) from 12 GB, else `qwen3:4b` (2.5 GB).
+  It goes on while its page is closed. **Stop** ends it, and Ollama goes on from
+  there the next time.
+- **It reads and changes nothing.** The child has the guide and what is on
+  screen, and no way to another method.
+- It takes no key, no skill, no added server and no picture.
+- Nothing here talks to another computer. A redirect is not followed.
 
 ### Tools
 
