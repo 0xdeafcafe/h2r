@@ -259,7 +259,7 @@ Offsets are within one scenario row. See `map::scenario_layout`,
 
 | Placement | Field | Game use | Studio write |
 |---|---|---|---|
-| Squad | Initial zone +0x38 | Names a zone, no independent BSP | Keeps a matching zone or chooses the nearest in the structure, -1 if absent |
+| Squad | Initial zone +0x38 | Names a zone, no independent BSP | Keeps a matching zone or chooses the nearest in the structure, -1 if absent. A squad with members and no zone keeps none when they move |
 | AI starting location | Position +4, reference frame +0x10 | Spawns relative to the frame or in world space | Copies the last start or uses frame -1, sets position and facing |
 | Zone | Manual BSP +0x24 | Fixes the zone to a structure, -1 leaves it open | Uses current for an empty new zone, follows its positions when they agree |
 | Area | Parent zone, mean +0x24 | Groups firing positions in the zone | Recomputes mean and range |
