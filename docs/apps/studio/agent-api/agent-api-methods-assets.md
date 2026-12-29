@@ -12,7 +12,7 @@ Switch: `H2_STUDIO` (the socket path).
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |
 | `fx` | `read {tag}`: an `effe`, `prt3`, `deca`, `sky `, `lens` or `ligh` as its Studio tab shows it, each value with its `tag.set` path (an effect's events with `start` and `end`, parts, systems and emitters; a particle's curves and sprites; a sky's fog and lights with their direction), or a scenario's placed decals ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky)) |
-| `effect` | `timeline {tag}`, `item {tag, item}`, `edit {tag, edits, run?}`, `copy {tag, items}`, `paste {tag, at, template?}`, `start {tag, template}`, `fit {tag, at, shape}`, `kinds`; planned game call `effect.play` (see [engine needs](../engine-needs.md)): an `effe` as items on a line of time with their curves ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
+| `effect` | `timeline {tag}`, `item {tag, item}`, `edit {tag, edits, run?}`, `copy {tag, items}`, `paste {tag, at, template?}`, `start {tag, template}`, `fit {tag, at, shape}`, `kinds`, `fire {tag, at, forward?}`: an `effe` as items on a line of time with their curves ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
 | `shader` | the slots of a `shad`: `read`, `set`, `preview`, `code`, `override`, `push`, `revert` (below); as nodes and wires: `view {tag, lod?}`, `edit {tag, edits, run?}`; shaders of our own: `graph.new {template?, name?, object?}`, `graph.open {path}`, `graph.list`, `graph.read {graph}`, `graph.edit {graph, edits, run?}`, `graph.undo {graph, redo?}`, `graph.tidy {graph, nodes?}`, `graph.copy {graph, nodes}`, `graph.kinds {words?, gives?, takes?}`, `graph.compile {graph, show?}`, `graph.render {graph, show?, shape?, object?, material?, size?, time?, yaw?, pitch?, out?}`, `graph.save {graph, path?}`, `graph.close {graph, discard?}` ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
 | `font` | `list {disc?, path?}`, `read {font?, units?, text?, out?}`, `glyph.set {unit, pixels? \| png?, advance?, x_offset?, y_offset?, kerning?}`, `import {ttf?, size?, range?, italic?}`, `save {out}`: Halo 2's packed fonts (files under `maps/fonts`, not tags), a glyph's pixels and metrics, the kerning table, a TTF or OTF import and the italic slant ([fonts.md](../fonts.md)) |
 | `controls` | `list`, `open`, `read`, `new`, `set`, `delete`, `undo`, `discard`, `preview`, `save` for [Cursors and buttons](#cursors-and-buttons) in the working package |
@@ -422,8 +422,11 @@ the page. They start no trial and make no package edit.
 - `effect.copy` keeps its items until the next copy, for `effect.paste` in
   any effect. `shader.graph.copy` answers the clip, which the `paste` edit
   takes.
-- `effect.fire` is planned (`NOT_YET`): the game has no call that plays an
-  effect ([What the game needs](../../../tools/effect-edit/effect-documents.md#what-the-game-needs)).
+- `effect.fire` plays an effect once in the connected game, at a point,
+  through the game's
+  [`effect.play`](../../../extensions/agent/agent-api-input.md#effectplay).
+  It is refused with no game, with a paused one, and with the game's own
+  words where its level does not have the effect.
 - An open shader graph is a tab of the window (`material:<number>`). Closing
   it, or quitting Studio, asks about its unsaved changes; `shader.graph.list`
   has `changed` for each.

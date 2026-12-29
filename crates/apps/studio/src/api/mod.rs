@@ -1550,12 +1550,6 @@ pub const METHODS: &[MethodDef] = &[
     // Planned namespaces: designed seams with no provider yet. `model.list`,
     // `read`, `render` and `check` are the models provider's (api/models.rs).
     planned(
-        m::EFFECT_FIRE,
-        "Play an effect in the running game. The game has no call for it yet: docs/tools/effect-edit/effect-documents.md, \"What the game needs\"",
-        r#"{"tag":"string","loop?":"boolean","at?":"[x,y,z]"}"#,
-        "the game's effect.play",
-    ),
-    planned(
         m::MODEL_COLORS,
         "A player's primary, secondary, detail and emblem colours",
         r#"{"player?":"integer","colors?":"any"}"#,

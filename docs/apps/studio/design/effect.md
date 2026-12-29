@@ -110,6 +110,10 @@ level's triangles. The point and facing normal ignore moving objects.
 The bar then has **Preview | In the game** and **At**, which says the place
 and has **Pick a point** and **Use a marker**. The timeline's clock stays the
 preview's, and its bar steps it one tick back and on.
+**Play here** (`effect.fire`) plays the effect once in the game at the picked
+point, pointing away from what was pressed. It plays the effect the game
+holds, and ends by itself. The game takes a point and no marker, so with
+**Use a marker** the button is off and says so.
 **Use a marker** picks a live copy of **Fired from** and one of its named
 markers. Changing level, effect or game epoch discards the target. Losing
 an object clears its marker. These choices do not edit the tag.
@@ -118,8 +122,7 @@ an object clears its marker. These choices do not edit the tag.
 loaded tag set, or the map's own entries before that set arrives. Hover a
 missing name for its path. Bring missing tags into the map before using
 **Play level** for the usual build and reload path. The browser has the
-local preview and checks. It cannot connect to a game. Individual playback,
-replay and stop need simulation support and stay disabled.
+local preview and checks. It cannot connect to a game.
 
 For a decal, **Form → Preview** draws one mark of the bitmap at the larger radius
 with the midpoint tint and starting opacity. Drag to orbit, scroll to

@@ -394,7 +394,12 @@ impl EffectScreen {
         }
         let still = matches!(&self.shown, Some(Shown::Alone(a)) if a.kind() == Kind::Flare).then_some("A flare has no time of its own");
         if self.trial.game {
-            self.trial.tools(ui);
+            #[cfg(feature = "native")]
+            if let Some([at, forward]) = self.trial.tools(ui) {
+                cx.actions.push(Action::Effect(EffectAction::Fire { tag, at, forward }));
+            }
+            #[cfg(not(feature = "native"))]
+            let _ = self.trial.tools(ui);
         } else {
             self.film.transport(ui, "effect", length, nothing.or(still));
             bar::gap(ui);

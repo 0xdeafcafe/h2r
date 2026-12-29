@@ -85,6 +85,14 @@ const KINDS: MethodDef = def(
     "{}",
 );
 
+const FIRE: MethodDef = def(
+    m::EFFECT_FIRE,
+    "Play an effect once in the connected game, at a point of its level, pointing along forward (default straight up). It plays the effect the game has: an edit shows once the game has it (tune.apply, mirror.apply or a reload). It ends by itself. REFUSED with no game, with a paused one, and where the game's level does not have the effect",
+    r#"{"tag":"string","at":"[x,y,z]","forward?":"[x,y,z]"}"#,
+    r#"{"tag":"string","at":"[x,y,z]","forward":"[x,y,z]"}"#,
+    r#"{"tag":"effe:invented\\burst","at":[0,0,1]}"#,
+);
+
 fn invalid(message: impl Into<String>) -> agent_proto::RpcError {
     err(code::INVALID_PARAMS, message)
 }
@@ -281,9 +289,50 @@ fn kinds() -> Reply {
     }))
 }
 
+/// Plays `tag` in the paired game at `at`: what `effect.fire` and the Effect
+/// screen's Play here both do. The call is made on a connection of its own,
+/// as the previews' are, and answers on the game's next tick.
+pub(crate) fn fire_on(app: &App, tag: TagId, at: [f32; 3], forward: Option<[f32; 3]>) -> Reply {
+    use agent_proto::{CallError, Client};
+    use std::time::Duration;
+
+    const GAME_METHOD: &str = "effect.play";
+    const PATIENCE: Option<Duration> = Some(Duration::from_secs(5));
+    let entry = app.shown_tags().tag(tag).ok_or_else(|| refused("the open level does not have it"))?;
+    if entry.group != effect_edit::EFFE {
+        return Err(invalid("tag: only an effect (effe) is played this way"));
+    }
+    let mut params = json!({"effect": entry.name, "at": at});
+    if let Some(forward) = forward {
+        params["forward"] = json!(forward);
+    }
+    let (endpoint, paused) = super::preview::paired(app)?;
+    if paused {
+        return Err(refused("the game is paused: resume it, then play the effect"));
+    }
+    let lost = |e: String| refused(format!("the connected game at {endpoint}: {e}"));
+    let mut client = Client::connect_with_timeout(&endpoint, PATIENCE).map_err(|e| lost(e.to_string()))?;
+    client.set_timeout(PATIENCE).map_err(|e| lost(e.to_string()))?;
+    client.call(GAME_METHOD, params).map_err(|e| match e {
+        CallError::Rpc(e) if e.code == agent_proto::code::METHOD_NOT_FOUND => {
+            refused("this game is of a build that cannot play an effect on request: build it again")
+        }
+        CallError::Rpc(e) => refused(format!("the game did not play it: {}", e.message)),
+        e => lost(e.to_string()),
+    })
+}
+
+fn fire(app: &mut App, p: &P) -> Reply {
+    let at: [f32; 3] = typed(p, "at")?;
+    let forward: Option<[f32; 3]> = typed(p, "forward")?;
+    let tag = tag_fields::resolve(app, p)?;
+    let played = fire_on(app, tag, at, forward)?;
+    Ok(json!({"tag": p.str("tag")?, "at": played["at"], "forward": played["forward"]}))
+}
+
 impl Provider for Effect {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![TIMELINE, ITEM_READ, EDIT, COPY, PASTE, START, FIT, KINDS]
+        vec![TIMELINE, ITEM_READ, EDIT, COPY, PASTE, START, FIT, KINDS, FIRE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -297,6 +346,7 @@ impl Provider for Effect {
             m::EFFECT_START => start(app, &p),
             m::EFFECT_FIT => fit(app, &p),
             m::EFFECT_KINDS => kinds(),
+            m::EFFECT_FIRE => fire(app, &p),
             _ => return None,
         })
     }

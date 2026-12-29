@@ -128,9 +128,10 @@ the tag. The length of a decal is read from its tag; a sound's is not, so
 
 ## What the game needs
 
-The game starts an effect at a point on request. Studio does not ask it to,
-so in Studio a change is seen when the level next fires it. These are the
-pieces, in the order they build on each other. The bench they serve is [benches.md](../../apps/studio/benches.md#6-effect).
+The game starts an effect at a point on request, and `effect.fire` and
+**Play here** on the [Effect screen](../../apps/studio/design/effect.md) ask it to. It plays the effect the game holds, so an edit is seen once the
+game has it. These are the pieces, in the order they build on each other.
+The bench they serve is [benches.md](../../apps/studio/benches.md#6-effect).
 
 1. **[`effect.play`](../../extensions/agent/agent-api-input.md#effectplay)**
    `{effect, at, forward?}` is built: once, at a point. A marker of an

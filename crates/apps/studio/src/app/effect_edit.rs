@@ -69,6 +69,13 @@ pub enum EffectAction {
         field: &'static str,
         bytes: Vec<u8>,
     },
+    /// Plays it once in the connected game, at a point facing `forward`.
+    #[cfg(feature = "native")]
+    Fire {
+        tag: TagId,
+        at: [f32; 3],
+        forward: [f32; 3],
+    },
 }
 
 /// The curves a particle tag (`prt3`) has of its own, over its life: the
@@ -305,6 +312,13 @@ impl App {
                 tag,
                 self.edit_own_curve(tag, field, &shape, run)
                     .map(|()| Vec::new()),
+            ),
+            #[cfg(feature = "native")]
+            EffectAction::Fire { tag, at, forward } => (
+                tag,
+                crate::api::effect::fire_on(self, tag, at, Some(forward))
+                    .map(|_| Vec::new())
+                    .map_err(|e| format!("Effect not played: {}", e.message)),
             ),
             EffectAction::CurveBack { tag, field, bytes } => (
                 tag,

@@ -62,19 +62,18 @@ impl Trial {
         }
     }
 
-    pub(super) fn tools(&mut self, ui: &dear_imgui_rs::Ui) {
+    /// The bar over the game's picture. Answers where to play it, and which
+    /// way it points, when that is pressed.
+    pub(super) fn tools(&mut self, ui: &dear_imgui_rs::Ui) -> Option<[[f32; 3]; 2]> {
         const WHERE: [(&str, &str); 2] = [("Preview", "The local picture and its clock"), ("In the game", "The picture of the running level")];
         if tabs::switch(ui, "effect-where", &WHERE, 1) == Some(0) {
             self.show(false);
         }
         bar::gap(ui);
-        let off = Some("The game cannot play or stop an individual effect yet");
-        // The extra hash keeps the IDs of these former text buttons.
-        Tool::new("#effect-play-here", Icon::Play, "Play here", "Start at the chosen target").off(off).show(ui);
-        bar::next(ui);
-        Tool::new("#effect-replay", Icon::Refresh, "Replay", "Restart at the same target").off(off).show(ui);
-        bar::next(ui);
-        Tool::new("#effect-stop", Icon::Stop, "Stop", "End this burst").off(off).show(ui);
+        // The extra hash keeps the ID of this former text button.
+        let play = Tool::new("#effect-play-here", Icon::Play, "Play here", "Plays it once in the game, at the point you picked. It ends by itself")
+            .off(self.off())
+            .show(ui);
         bar::gap(ui);
         bar::word(ui, "At");
         let tip = Tip::new("At", "Where in the running level it is: a point you press in the picture, or a marker of a live object");
@@ -91,6 +90,15 @@ impl Trial {
                 }
             }
         });
+        self.point.filter(|_| play)
+    }
+
+    /// Why it can't be played yet.
+    fn off(&self) -> Option<&'static str> {
+        if self.marker {
+            return Some("The game plays an effect at a point, not on a marker. Choose Pick a point under At");
+        }
+        self.point.is_none().then_some("Press a wall or the ground in the picture first")
     }
 
     /// Where it is, in words, once that is said.
@@ -191,6 +199,16 @@ impl Trial {
             }
         });
     }
+}
+
+#[test]
+fn it_plays_at_a_point_alone() {
+    let mut trial = Trial::default();
+    assert!(trial.off().unwrap().contains("Press a wall"));
+    trial.point = Some([[1.0, 2.0, 3.0], [0.0, 0.0, 1.0]]);
+    assert_eq!(trial.off(), None);
+    trial.marker = true;
+    assert!(trial.off().unwrap().contains("not on a marker"));
 }
 
 #[test]

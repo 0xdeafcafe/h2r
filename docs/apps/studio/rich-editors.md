@@ -1214,9 +1214,9 @@ the shape radius and angle feed the ten shapes of
 input 0 as its age (`sim_effects::particle::inputs`); every property is
 the engine's evaluator, ported (`Property::evaluate`). It leaves out
 movement (`pmov`), the game's random stream and unit-vector table (a hash
-stands in), shapes 6 and 7's basis and event skips. The game's own picture of an effect waits on the game's
-`effect.play` ([benches.md](benches.md), "Effect", F2); until then a
-paired game shows an edit at the effect's next fire, as any Field write.
+stands in), shapes 6 and 7's basis and event skips. `effect.fire` plays the
+effect in a connected game, which shows an edit at the effect's next fire,
+as any Field write.
 
 The level viewport marks the open level's placed decals of the shown
 `deca` (or the shown `decals[i]` of the scenario) with their facing

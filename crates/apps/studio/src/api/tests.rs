@@ -861,7 +861,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::EFFECT_COPY
         | m::EFFECT_PASTE
         | m::EFFECT_START
-        | m::EFFECT_FIT => {
+        | m::EFFECT_FIT
+        | m::EFFECT_FIRE => {
             let map = t.path("effect.map");
             std::fs::write(&map, super::effect::tests::burst_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
@@ -2886,7 +2887,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::BENCH_STAGE
                         // No game, so no picture to save.
                         | m::GAME_SNAPSHOT
-                        // An event is tried in a game.
+                        // An event is tried in a game, and an effect played in one.
+                        | m::EFFECT_FIRE
                         | m::EVENTS_TRY
                         | m::GAME_POGO
                         | m::GAME_START

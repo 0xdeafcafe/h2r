@@ -4,6 +4,8 @@
 
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use effect_edit::TICK;
 use map::Map;
@@ -597,11 +599,92 @@ fn an_item_names_a_tag_of_the_map_and_a_marker() {
     );
 }
 
+/// A game that takes `effect.play`, ticking on a thread of its own.
+struct Game {
+    path: PathBuf,
+    calls: Arc<Mutex<Vec<Value>>>,
+    agent: agent::Agent,
+    _server: agent::Server,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+struct Level;
+impl agent::Reader for Level {
+    fn status(&mut self) -> agent::GameStatus {
+        agent::GameStatus {
+            tick: Some(100),
+            map: Some("example".into()),
+            mode: Some("multiplayer".into()),
+            bsp: Some(0),
+        }
+    }
+
+    fn objects(&mut self) -> Result<Vec<agent_proto::Object>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl Game {
+    fn start(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("h2e-fx-{name}-{}.sock", std::process::id()));
+        let agent = agent::Agent::new();
+        let calls: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let seen = Arc::clone(&calls);
+        agent.add_method("effect.play", agent::Access::Act, move |p| {
+            seen.lock().unwrap().push(p.clone());
+            if p["at"][2] == json!(99.0) {
+                return Err(agent_proto::RpcError::new(agent_proto::code::INVALID_PARAMS, "no effe of that name"));
+            }
+            let forward = p.get("forward").cloned().unwrap_or(json!([0.0, 0.0, 1.0]));
+            Ok(json!({"effect": {"name": p["effect"]}, "at": p["at"], "forward": forward}))
+        });
+        let server = agent::Server::listen(&path, agent.clone()).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (s, a) = (Arc::clone(&stop), agent.clone());
+        let thread = std::thread::spawn(move || {
+            while !s.load(Ordering::Relaxed) {
+                a.on_tick(&mut Level);
+                a.between_slices(&mut Level, 0);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        });
+        Self { path, calls, agent, _server: server, stop, thread: Some(thread) }
+    }
+}
+
+impl Drop for Game {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.agent.shutdown();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 #[test]
-fn playing_one_needs_the_game() {
+fn an_effect_is_played_in_the_connected_game_where_it_was_asked() {
     let t = Temp::new("fire");
     let (mut app, mut api) = open(&t);
+    let e = refusal(&mut api, &mut app, m::EFFECT_FIRE, json!({"tag": BURST, "at": [1, 2, 3]}));
+    assert_eq!(e.code, code::REFUSED, "no game: {e}");
+
+    let game = Game::start("fire");
+    let pair = |app: &mut App, paused: bool| {
+        app.pairing.published = Some(json!({"state": "connected", "socket": game.path.display().to_string(), "paused": paused}));
+    };
+    pair(&mut app, true);
+    let e = refusal(&mut api, &mut app, m::EFFECT_FIRE, json!({"tag": BURST, "at": [1, 2, 3]}));
+    assert!(e.message.contains("paused"), "{e}");
+    assert!(game.calls.lock().unwrap().is_empty());
+
+    pair(&mut app, false);
+    let v = api.call(&mut app, m::EFFECT_FIRE, json!({"tag": BURST, "at": [1, 2, 3]})).unwrap();
+    assert_eq!(v["at"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(*game.calls.lock().unwrap(), [json!({"effect": r"invented\burst", "at": [1.0, 2.0, 3.0]})]);
+    let e = refusal(&mut api, &mut app, m::EFFECT_FIRE, json!({"tag": BURST, "at": [1, 2, 99]}));
+    assert!(e.message.contains("no effe of that name"), "the game's own words: {e}");
     let e = refusal(&mut api, &mut app, m::EFFECT_FIRE, json!({"tag": BURST}));
-    assert_eq!(e.code, code::NOT_YET);
-    assert!(e.message.contains("effect.play"), "{e}");
+    assert_eq!(e.code, code::INVALID_PARAMS, "it is never put somewhere nobody said: {e}");
 }
