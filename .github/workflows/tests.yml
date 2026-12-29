@@ -236,7 +236,9 @@ jobs:
           retention-days: 1
       - name: Cache statistics
         if: always() && runner.os == 'Linux'
-        run: sccache --show-stats
+        run: |
+          sccache --show-stats
+          cat "$RUNNER_TEMP/studio-memory.txt" 2>/dev/null || true
 
   test:
     name: tests (${{ matrix.part }} of ${{ inputs.parts }})

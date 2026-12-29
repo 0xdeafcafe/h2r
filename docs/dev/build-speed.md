@@ -545,7 +545,9 @@ reason ([measurements](notes/2026-12-29-ci-speed.md)).
 In the package tests and the branch check, `scripts/ci/studio-threads.sh`
 gives rustc four threads for the `studio` crate. That switch is unstable,
 so the script turns it on for that one crate and leaves the pinned stable
-compiler as it is for the others.
+compiler as it is for the others. The crate and its tests are two builds of
+it, and the script runs them one after the other: together they fill the
+runner's memory. "Cache statistics" prints what each took.
 
 The C toolchain and final links still run on the runner. Pages supplies
 a complete browser bundle to Live on the same master push.
