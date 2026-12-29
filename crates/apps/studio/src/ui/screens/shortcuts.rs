@@ -538,6 +538,7 @@ impl Shortcuts {
                     light: if on { Light::Picked } else { Light::Off },
                     caption: "",
                     tip: "Hold or click to see these combinations",
+                    acts: true,
                 };
             }
             let (i, light) = if let Some(clash) = self.clash.as_ref().filter(|clash| clash.chord.key == name) {
@@ -545,10 +546,12 @@ impl Shortcuts {
             } else if let Some(&i) = live.get(name) {
                 (i, if self.picked == Some(i) { Light::Picked } else { Light::On })
             } else {
-                return keyboard::Key { light: Light::Off, caption: "", tip: "No command on this key here" };
+                // While a shortcut is changed any key may be its new one.
+                let acts = self.editing.is_some();
+                return keyboard::Key { light: Light::Off, caption: "", tip: "No command on this key here", acts };
             };
             let words = &self.lines[i].words;
-            keyboard::Key { light, caption: &words.cap, tip: &words.what }
+            keyboard::Key { light, caption: &words.cap, tip: &words.what, acts: true }
         });
         if let Some(name) = picked {
             match name {

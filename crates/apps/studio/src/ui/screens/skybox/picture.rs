@@ -531,7 +531,7 @@ impl Picture {
         }
         area.pad(Pad::all(space::WORD)).draw(ui, |overlay| {
             if has {
-                self.trouble(cx);
+                self.trouble(cx, overlay.width());
             } else {
                 self.made_with(cx, overlay.width());
             }
@@ -1039,7 +1039,7 @@ impl Picture {
             "The sky the level was made with is not drawn in the browser until you change it"
         };
         let does = "Takes the sky the level was made with apart: each part of it is a piece to move, hide, tint or take out. The game's own stays on your disc";
-        match feedback::toast(ui, "skybox-mine", Level::Info, words, "Change this sky", does) {
+        match feedback::toast(ui, "skybox-mine", Level::Info, words, "Change this sky", does, width) {
             Some(ToastHit::Act) => act(cx.app, &SkyAction::Take { map: None, path: None }),
             Some(ToastHit::Close) => self.made_with_read = map,
             None => {}
@@ -1047,7 +1047,7 @@ impl Picture {
     }
 
     /// What of the sky is not in the picture, and why.
-    fn trouble(&mut self, cx: &mut Cx<'_, '_>) {
+    fn trouble(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let app = &mut *cx.app;
         if app.level_sky().is_none() {
             return;
@@ -1068,7 +1068,7 @@ impl Picture {
         }
         let ui = cx.ui;
         let words = if all.len() == 1 { all[0].clone() } else { format!("{} things of this sky are not as they will be in the game", all.len()) };
-        match feedback::toast(ui, "skybox-trouble", Level::Warning, &words, "Say all", &all.join("\n")) {
+        match feedback::toast(ui, "skybox-trouble", Level::Warning, &words, "Say all", &all.join("\n"), width) {
             Some(ToastHit::Act) => all.into_iter().for_each(|why| cx.app.info(why)),
             Some(ToastHit::Close) => self.read = all,
             None => {}

@@ -1098,7 +1098,7 @@ impl World {
             return;
         }
         let ui = cx.ui;
-        area.draw(ui, |_| match feedback::toast(ui, "world-bake", feedback::Level::Info, auto::ASK_WORDS, "Bake", "Bakes the lighting now") {
+        area.draw(ui, |area| match feedback::toast(ui, "world-bake", feedback::Level::Info, auto::ASK_WORDS, "Bake", "Bakes the lighting now", area.width()) {
             Some(feedback::ToastHit::Act) => cx.app.light_bake_ask_accept(),
             Some(feedback::ToastHit::Close) => cx.app.light_bake_ask_dismiss(),
             None => {}

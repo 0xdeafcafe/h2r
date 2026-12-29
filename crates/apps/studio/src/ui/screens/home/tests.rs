@@ -355,7 +355,7 @@ fn home_card_grid_fits_1000_1440_and_2000_points() {
     use crate::ui::kit::tokens::space;
     // The longest line of the cards, "Shape, damage,", is about 78 points. At
     // 1440 with the Library out the middle is 240 narrower.
-    for (width, middle, across, photo) in [(600., 350., 2, 56.), (1000., 750., 4, 56.), (1440., 646., 4, 46.), (1440., 886., 5, 56.), (2000., 1446., 5, 56.)] {
+    for (width, middle, across, photo) in [(600., 350., 2, 56.), (1000., 750., 4, 56.), (1440., 646., 4, 46.), (1440., 862., 5, 56.), (2000., 1446., 5, 56.)] {
         let grid = Area::new([0.; 2], [middle, 400.]).pad(Pad::all(space::EDGE));
         assert_eq!(across_count(grid.width(), |room| room >= 78.0), (across, photo), "{width} pt");
         let rows = grid.rows(&[Len::Is(CARD_H); 2], space::ICON);
@@ -420,18 +420,19 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
             let card = rect("###home-topic-level");
             assert_eq!([card[0], card[1], card[3]], [x + 8.0, y + 229.0, y + 291.0]);
             if width == WIDE[0] {
+                // The Library is folded to its name at the left edge.
                 let [left, top, _, foot] = rect("win:home-ways");
-                assert_eq!([left, top, x, y], [5.0, 108.0, 245.0, 108.0]);
+                assert_eq!([left, top, x, y], [29.0, 108.0, 269.0, 108.0]);
                 assert_eq!(x - left, 240.0);
-                assert_eq!(rect("win:home-side")[0] - x, 887.0);
+                assert_eq!(rect("win:home-side")[0] - x, 863.0);
                 for (id, offset) in [("###home-new-level", 32.0), ("###get-started-open", 288.0), ("###home-guide", 448.0)] {
                     assert_eq!(rect(id), [left, top + offset, left + 239.0, top + offset + 24.0]);
                 }
                 assert_eq!(rect("###home-games")[1], foot - 30.0);
-                assert_eq!(card, [253.0, 337.0, 424.0, 399.0]);
+                assert_eq!(card, [277.0, 337.0, 443.0, 399.0]);
                 let cards: Vec<_> = crate::app::guide::TOPICS.iter().map(|t| rect(&format!("###home-topic-{}", t.id))).collect();
                 for row in cards.chunks_exact(5) {
-                    assert_eq!([row[0][0], row[4][2]], [253.0, 1123.0]);
+                    assert_eq!([row[0][0], row[4][2]], [277.0, 1123.0]);
                     assert!(row.windows(2).all(|pair| pair[0][2] + 4.0 == pair[1][0]));
                 }
                 assert_eq!(cards[5][1], cards[0][3] + 4.0);

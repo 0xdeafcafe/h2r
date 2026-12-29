@@ -16,7 +16,7 @@ use crate::app::sky_shelf::{Shelved, piece_name, sort_name};
 use crate::app::pools;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
@@ -25,7 +25,7 @@ use crate::ui::kit::layout::{Area, Dock, Len, Pad, tiles};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, field, tabs};
+use crate::ui::kit::{bar, field, tabs, words};
 use crate::ui::shell::Cx;
 
 const SORTS: [Sort; 7] = [Sort::Hills, Sort::Clouds, Sort::Bodies, Sort::Ring, Sort::Built, Sort::Glows, Sort::Domes];
@@ -171,20 +171,50 @@ impl Library {
     fn head(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
         let search = size::SKYBOX_SEARCH.min(width / 3.0);
+        let shelf = &cx.app.sky_shelf;
+        let [read, of] = shelf.read;
+        let reads = shelf.is_reading().then(|| format!("Reading the skies: {read} of {of}"));
+        let unread = match shelf.trouble.len() {
+            0 => None,
+            1 => Some("One sky did not read".to_owned()),
+            n => Some(format!("{n} skies did not read")),
+        }
+        .filter(|_| reads.is_none());
+        let does = shelf.trouble.join("\n");
+        let button = unread.as_deref().map(|words| Button::new("sky-library-trouble", words, &does));
+        // The kinds are a list where they and what is said beside them have no
+        // room in one line.
+        let room = (width - search - 3.0 * bar::PANE_INSET).max(0.0);
+        let said = reads.as_deref().map(|words| ui.calc_text_size(words)[0].ceil()).or(button.as_ref().map(|b| b.natural(ui)));
+        let beside = said.map_or(0.0, |said| said + space::WORD);
+        let whole = tabs::switch_width(ui, &KINDS);
+        let listed = whole + beside > room;
+        let kinds = if listed { (room - beside).clamp(size::COMBO_MIN, size::SKYBOX_SEARCH).min(room) } else { whole };
+        let left = room - kinds - space::WORD;
         bar::pane_tools(ui, width, search, |end| match end {
             bar::End::Left => bar::action_group_spaced(ui, space::WORD, |row| {
-                if let Some(kind) = row.item(tabs::switch_width(ui, &KINDS), |ui| tabs::switch(ui, "sky-library-kind", &KINDS, self.kind)) {
+                let picked = row.item(kinds, |ui| {
+                    if listed {
+                        let (names, abouts): (Vec<_>, Vec<_>) = KINDS.into_iter().unzip();
+                        bar::centred(ui, size::field(), || tabs::choice(ui, "Show", &names, &abouts, "sky-library-kind", self.kind, kinds))
+                    } else {
+                        tabs::switch(ui, "sky-library-kind", &KINDS, self.kind)
+                    }
+                });
+                if let Some(kind) = picked {
                     self.kind = kind;
                 }
-                let shelf = &cx.app.sky_shelf;
-                let [read, of] = shelf.read;
-                if shelf.is_reading() {
-                    let said = format!("Reading the skies: {read} of {of}");
+                if let Some(words) = &reads {
+                    let said = words::fit(ui, words, left.max(1.0));
                     row.item(ui.calc_text_size(&said)[0], |ui| bar::said(ui, &said));
-                } else if !shelf.trouble.is_empty() {
-                    let does = shelf.trouble.join("\n");
-                    let words = if shelf.trouble.len() == 1 { "One sky did not read".to_owned() } else { format!("{} skies did not read", shelf.trouble.len()) };
-                    if row.show(Button::new("sky-library-trouble", &words, &does)) {
+                }
+                if let (Some(button), Some(words)) = (button, &unread) {
+                    let pressed = if button.natural(ui) <= left {
+                        row.show(button)
+                    } else {
+                        row.item(size::TOOL, |ui| Tool::new("sky-library-trouble", Icon::Warning, words, &does).show(ui))
+                    };
+                    if pressed {
                         cx.app.sky_shelf.trouble.clone().into_iter().for_each(|why| cx.app.info(why));
                     }
                 }

@@ -344,6 +344,13 @@ impl Play {
 
     /// What Studio, the game and the level renderer take, once a second.
     fn profiler_beside(&mut self, app: &mut App, now: Instant) {
+        // Under a test nothing but a press changes a page.
+        #[cfg(test)]
+        if app.no_window {
+            let does = "This window. Its frames are drawn when something changes";
+            app.profiler.beside = vec![Process { name: "ick", does, frame_ms: Some(10.0), fps: Some(60.0), cpu: Some(5.0), bytes: Some(200 << 20) }];
+            return;
+        }
         let own = crate::perf::stats(None, 0);
         let threads = host_threads::snapshot();
         let was = std::mem::replace(&mut self.profiling.studio, threads);

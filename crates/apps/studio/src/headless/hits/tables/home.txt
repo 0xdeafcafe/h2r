@@ -76,13 +76,16 @@ home-ways/a-level
     and 2 more to pick
 home-ways/anything-by-name
     press -> opens command-pane-search | Open a level... | New... | New picture... | Open package... | Open... | Games | The guide | …
-    type 30 -> opens command-pane-search | command-pane-search-clear | Open a level... | New... | New picture... | Open package... | Open... | Games | …
+    type 30 -> api command.run {"id":"item:halo1:4","params":{},"query":"30"}
+    type 30 -> opens command-pane-search | command-pane-search-clear | a30 | b30 | Ask the assistant
     pick "command-pane-search" -> takes the keyboard
+    pick "Open a level..." -> api command.run {"id":"menu:maps","params":{},"query":""}
     pick "New..." -> api command.run {"id":"menu:new-map","params":{},"query":""}
     pick "New picture..." -> api command.run {"id":"menu:new-asset","params":{},"query":""}
     pick "Open package..." -> api command.run {"id":"menu:open-package","params":{},"query":""}
     pick "Open..." -> api command.run {"id":"menu:open-source","params":{},"query":""}
     pick "Games" -> api command.run {"id":"menu:games","params":{},"query":""}
+    pick "The guide" -> api command.run {"id":"menu:guide","params":{},"query":""}
     and 12 more to pick
 home-ways/a-package
     press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …

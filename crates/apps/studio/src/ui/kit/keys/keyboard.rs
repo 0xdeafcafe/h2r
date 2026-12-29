@@ -93,6 +93,8 @@ pub(crate) struct Key<'a> {
     pub light: Light,
     pub caption: &'a str,
     pub tip: &'a str,
+    /// A press on it does something. One with no command is only read.
+    pub acts: bool,
 }
 
 pub(crate) fn show<'a>(
@@ -112,7 +114,7 @@ pub(crate) fn show<'a>(
             let at = x + left.round();
             let w = right.round() - left.round();
             ui.set_cursor_screen_pos([at, top]);
-            let Key { light, caption: short, tip } = state(name);
+            let Key { light, caption: short, tip, acts } = state(name);
             // Moved arrow caps keep their IDs.
             let (id_row, id_col) = match name {
                 "Up" => (4, 12),
@@ -121,7 +123,8 @@ pub(crate) fn show<'a>(
                 _ => (r, c),
             };
             let label = touch::label(legend(name), &format!("keycap-{id_row}-{id_col}"));
-            let on = touch::touch(ui, &label, [w, h], &Tip::new(name, tip));
+            let tip = Tip::new(name, tip);
+            let on = touch::touch(ui, &label, [w, h], &if acts { tip } else { tip.only_says() });
             let (face, edge, ink, caption) = match light {
                 Light::Off => (t::FIELD, t::FIELD_LINE, t::DIM, t::DIM),
                 Light::On => (t::SELECTED_CARD, t::PICKED, t::TEXT, t::LABEL),

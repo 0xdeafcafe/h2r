@@ -264,6 +264,14 @@ impl App {
         }
     }
 
+    /// Whether the file has every change made to the bookmarks, for a test
+    /// that reads it.
+    #[cfg(test)]
+    pub(crate) fn bookmarks_are_written(&mut self) -> bool {
+        self.poll_bookmarks();
+        self.favourites.writer.as_ref().is_none_or(|w| w.waiting == 0)
+    }
+
     pub(super) fn remember_tag(&mut self, id: TagId, browsed: bool) {
         let Some(mark) = self.bookmark(id, browsed) else {
             return;

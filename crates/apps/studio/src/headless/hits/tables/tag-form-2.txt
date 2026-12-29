@@ -34,8 +34,7 @@ pane-library/what-the-list-shows
     right press, pick "All types" -> shows in Popup, status-row, tag-form
     and 18 more to pick
 library-tree-here/levels
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873606,"shad","levels\\test\\shaders\\floor"],["example",3774873601,"
-    press -> removes data/studio/.tag-bookmarks.json.8108.57.tmp
+    press -> shows in library-tree-here
 library-tree-here/bitmaps
     press -> shows in library-tree-here
 library-tree-here/shaders

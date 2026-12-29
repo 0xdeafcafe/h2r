@@ -18,8 +18,8 @@ pane-library/search-the-tags
 library-tree-here/test
     press -> shows in library-tree-here
 library-tree-here/fixture
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873602,"weap","objec
-    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873602,"weap","objec
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873602,"weap","objects\\test\\blaster"]]}
     right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873601))
     right press, pick "What uses it" -> show_pane: used-by
     right press, pick "Make a copy…" -> opens dialog-close | fixture | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
@@ -35,9 +35,9 @@ library-tree-here/test-2
 library-tree-here/blaster
     press -> shows in tools-tag
 library-tree-here/kit
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"],["example",3774873602,"weap","objects\
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"],["example",3774873602,"weap","objects\\test\\blaster"]]}
 library-tree-here/globals
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873602,"weap","objects\\test\\blas
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873602,"weap","objects\\test\\blaster"]]}
 pane-tag-library/library-2
     press -> nothing
 pane-tag-preview/preview

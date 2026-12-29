@@ -12,8 +12,8 @@ pane-picture-library/pane-menu
 pane-picture-library/put-it-away
     press -> shows in document-tabs, edge-side, library-tree-here, pane-library, pane-picture-library, picture-glass, screen-picture, splitter-left, strip-picture, tools-picture
 library-tree-here/floor-lightmap-2
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",377487360
-    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",377487360
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",3774873607,"bitm","levels\\test\\bitma
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",3774873607,"bitm","levels\\test\\bitma
     right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873605))
     right press, pick "What uses it" -> show_pane: used-by
     right press, pick "Make a copy…" -> opens dialog-close | floor_lightmap | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
@@ -36,6 +36,7 @@ pane-preview/shown-on
     pick "A box" -> shows in Popup, pane-preview, picture-on-list, status-row
 pane-preview/preview
     press -> nothing
+    drag right -> turn
 pane-picture-layers/layers
     press -> focus_pane: layers
 pane-picture-layers/pane-menu
@@ -143,7 +144,7 @@ tools-picture/see
 tools-picture/flat
     press -> nothing
 tools-picture/both
-    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"picture","at":1798537002,"pressed":"Show me"}],"b
+    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"picture","at":<now>,"pressed":"Show me"}],"before
 tools-picture/paint
     press -> nothing
 tools-picture/form

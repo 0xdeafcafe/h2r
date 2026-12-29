@@ -16,9 +16,8 @@ use tags::defs::fourcc_text;
 use tags::repo::TagKey;
 
 use super::App;
-use super::package_doc::add_items;
+use super::package_doc::{add_items, place};
 use super::package_journal::{Added, record};
-use super::package_set::read_set;
 use super::source_asset::tag_id;
 
 /// Why a copy is refused.
@@ -53,17 +52,14 @@ pub(crate) fn refusal(e: importer::ImportRefusal) -> CopyRefusal {
 #[track_caller]
 pub(crate) fn package_dir(data_root: &Path, package: &str) -> Result<PathBuf, CopyRefusal> {
     use CopyRefusal::{Params, Refused};
-    let set = read_set(data_root);
-    set.listed
-        .iter()
-        .find(|l| l.id == package)
-        .ok_or_else(|| Params(format!("no package {package:?}")))
-        .and_then(|l| match &l.dir {
-            Some(d) => Ok(PathBuf::from(d)),
-            None => Err(Refused(format!(
-                "package {package:?} is built in: import into a package under <data>/packages/"
-            ))),
-        })
+    // A form asks this as it is drawn: that package alone, not every one.
+    match place(data_root, package) {
+        Some(Some(dir)) => Ok(dir),
+        Some(None) => Err(Refused(format!(
+            "package {package:?} is built in: import into a package under <data>/packages/"
+        ))),
+        None => Err(Params(format!("no package {package:?}"))),
+    }
 }
 
 /// Runs `importer` on `bytes`, what the file `file` holds, and writes it into

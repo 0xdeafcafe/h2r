@@ -355,7 +355,7 @@ impl Cinematic {
             NextStep::StopAgain => (title, step.label()),
             NextStep::Dismiss => (title, "Read why"),
         };
-        let hit = area.draw(cx.ui, |_| feedback::toast(cx.ui, "cine-problem", Level::Warning, words, act_words, &does)).flatten();
+        let hit = area.draw(cx.ui, |area| feedback::toast(cx.ui, "cine-problem", Level::Warning, words, act_words, &does, area.width())).flatten();
         match hit {
             Some(ToastHit::Act) => match (step, name) {
                 (NextStep::SeekAgain, Some(name)) => cx.actions.extend([act(CinematicAction::Dismiss), act(CinematicAction::Play(name))]),

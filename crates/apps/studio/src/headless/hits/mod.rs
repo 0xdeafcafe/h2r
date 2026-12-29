@@ -16,14 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use dear_imgui_rs::{Key, MouseButton, sys};
 use spark_guide::look::{self, Control};
 
 use super::{Headless, ONE_CONTEXT};
-use crate::app::App;
+use crate::app::{App, being_read};
 use heard::{self, By, Sent};
 use crate::ui::kit::pointed;
 
@@ -222,6 +222,8 @@ struct Hand<'p> {
     /// As the page was built.
     screen: Vec<Control>,
     clean: bool,
+    /// Reads that never ended, no longer waited for.
+    stuck: usize,
     builds: usize,
     /// The lists a right press opened, each picked from once.
     menus: Vec<Vec<String>>,
@@ -264,6 +266,12 @@ fn changed(before: &BTreeMap<String, u64>, after: &BTreeMap<String, u64>) -> BTr
     names.filter(|name| before.get(*name) != after.get(*name)).map(|name| look::window(name).to_owned()).collect()
 }
 
+/// The name a file has while it is written, before it takes its own
+/// (`content::store::write_atomic`).
+fn half_written(name: &str) -> bool {
+    name.starts_with('.') && name.ends_with(".tmp")
+}
+
 /// The words of every small file in `folder`, by its name from there.
 fn files(folder: &Path) -> BTreeMap<String, String> {
     fn walk(at: &Path, from: &Path, out: &mut BTreeMap<String, String>) {
@@ -271,6 +279,8 @@ fn files(folder: &Path) -> BTreeMap<String, String> {
             let path = entry.path();
             if path.is_dir() {
                 walk(&path, from, out);
+            } else if entry.file_name().to_str().is_some_and(half_written) {
+                // It is gone when it is whole, or is another the next time.
             } else if entry.metadata().is_ok_and(|m| m.len() < 256 * 1024)
                 && let Ok(words) = std::fs::read_to_string(&path)
             {
@@ -285,8 +295,9 @@ fn files(folder: &Path) -> BTreeMap<String, String> {
 }
 
 /// The lines that differ between two readings of the files, six at most: what
-/// a press that no call names wrote.
-fn wrote(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> Vec<String> {
+/// a press that no call names wrote. A line is cut after it is tidied, or
+/// where the page's folder is would say where.
+fn wrote(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>, room: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for (name, now) in after {
         let was = before.get(name).map(String::as_str).unwrap_or_default();
@@ -295,7 +306,7 @@ fn wrote(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) ->
         }
         let had: BTreeSet<_> = was.lines().collect();
         let new = now.lines().filter(|line| !had.contains(line)).map(str::trim).take(6);
-        out.extend(new.map(|line| format!("writes {name}: {}", line.chars().take(160).collect::<String>())));
+        out.extend(new.map(|line| format!("writes {name}: {}", tidy(line, room).chars().take(160).collect::<String>())));
     }
     out.extend(before.keys().filter(|name| !after.contains_key(*name)).map(|name| format!("removes {name}")));
     out.truncate(6);
@@ -341,6 +352,7 @@ impl<'p> Hand<'p> {
             idle: Idle::default(),
             screen: Vec::new(),
             clean: false,
+            stuck: 0,
             builds: 0,
             menus: Vec::new(),
             frames: Vec::new(),
@@ -378,6 +390,9 @@ impl<'p> Hand<'p> {
     fn build(&mut self) -> Result<()> {
         heard::stop();
         self.builds += 1;
+        // The page before writes its files out as it goes: after that the folder
+        // is emptied.
+        self.app = Box::new(App::new());
         self.room.clear();
         self.app = Box::new((self.page.app)(&self.room.0));
         self.app.no_window = true;
@@ -446,6 +461,35 @@ impl<'p> Hand<'p> {
         if open.is_empty() { Ok(()) } else { bail!("{} opens with {} over it, and Escape does not close it", self.page.name, open.join(", ")) }
     }
 
+    /// Something the page asked for is still read, or written, on a thread. A
+    /// day that runs has its page read without end, and is not waited for.
+    fn waits(&mut self) -> bool {
+        !self.app.bookmarks_are_written() || !self.app.pairing.environment.playing() && being_read::running() > self.stuck
+    }
+
+    /// Draws until nothing is read or written on a thread any more, so that
+    /// what a press brings is heard with that press, however fast the machine
+    /// is. What came in may have the page ask for more, so it takes a few
+    /// frames with none.
+    fn read_out(&mut self) -> Result<()> {
+        const QUIET: usize = 2;
+        let started = Instant::now();
+        let mut quiet = if self.waits() { 0 } else { QUIET };
+        while quiet < QUIET {
+            if started.elapsed() > Duration::from_secs(20) {
+                self.stuck = being_read::running();
+                bail!("{} still reads after twenty seconds", self.page.name);
+            }
+            self.frame()?;
+            quiet += 1;
+            if self.waits() {
+                quiet = 0;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        Ok(())
+    }
+
     /// Until the same parts are drawn a few frames running.
     fn settle(&mut self) -> Result<()> {
         let started = Instant::now();
@@ -453,10 +497,10 @@ impl<'p> Hand<'p> {
         while still < 4 {
             self.frame()?;
             let now: Vec<_> = self.app.spark.screen.iter().map(|c| (c.id.clone(), c.off.clone(), c.rect.map(|v| v as i32))).collect();
-            still = if now == last && self.app.loading().is_none() { still + 1 } else { 0 };
+            still = if now == last && self.app.loading().is_none() && !self.waits() { still + 1 } else { 0 };
             last = now;
             if still == 0 {
-                if started.elapsed() > Duration::from_secs(10) {
+                if started.elapsed() > Duration::from_secs(20) {
                     bail!("{} never settles", self.page.name);
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -465,10 +509,25 @@ impl<'p> Hand<'p> {
         Ok(())
     }
 
-    /// The control as the last frame drew it, scrolled into sight.
-    fn find(&mut self, id: &str) -> Result<Control> {
-        let now = |hand: &Self| hand.app.spark.screen.iter().find(|c| c.id == id).cloned();
-        let found = now(self).with_context(|| match crate::probe::popups() {
+    /// `control` as the last frame drew it. A list draws the rows in sight, and
+    /// a row's number in its id counts those, so a row whose list was scrolled
+    /// is known by its ImGui id.
+    fn now(&self, control: &Control) -> Option<Control> {
+        let same = |c: &&Control| c.key == control.key && c.name == control.name && c.window == control.window;
+        let mut all = self.app.spark.screen.iter().filter(same);
+        let first = all.next()?;
+        Some(std::iter::once(first).chain(all).find(|c| c.id == control.id).unwrap_or(first).clone())
+    }
+
+    /// The control, scrolled into sight.
+    fn find(&mut self, control: &Control) -> Result<Control> {
+        let id = &control.id;
+        if self.now(control).is_none() {
+            // The control before may have scrolled its list away from it.
+            self.build()?;
+        }
+        let as_opened = || self.app.spark.screen.iter().find(|c| c.id == *id).cloned();
+        let found = self.now(control).or_else(as_opened).with_context(|| match crate::probe::popups() {
             open if open.is_empty() => format!("{id} is not there when the page opens again"),
             open => format!("{id} is not there when the page opens again, with {} open", open.join(", ")),
         })?;
@@ -477,7 +536,7 @@ impl<'p> Hand<'p> {
         }
         pointed::bring_again(&found);
         self.frames(3)?;
-        now(self).filter(|c| !c.hidden).with_context(|| format!("{id} cannot be scrolled into sight"))
+        self.now(&found).filter(|c| !c.hidden).with_context(|| format!("{id} cannot be scrolled into sight"))
     }
 
     /// Where every part of each window is.
@@ -506,6 +565,7 @@ impl<'p> Hand<'p> {
     fn act(&mut self, at: [f32; 2], does: impl FnOnce(&mut Self) -> Result<()>) -> Result<Came> {
         self.point_at(at)?;
         self.frame()?;
+        self.read_out()?;
         self.frames.clear();
         let mut pictures = Vec::new();
         let parts = self.parts();
@@ -521,6 +581,7 @@ impl<'p> Hand<'p> {
         let (kept, log) = (files(&self.room.0), self.app.log().len());
         does(self)?;
         self.point_at(at)?;
+        self.read_out()?;
         self.frames(3)?;
         let frames = std::mem::take(&mut self.frames);
         // A page that opened a dialog reads it every frame from then on. The
@@ -542,7 +603,7 @@ impl<'p> Hand<'p> {
             }
         }
         came.said = self.app.log().iter().skip(log).filter(|line| !line.debug).map(|line| format!("says {:?}", line.status.text())).collect();
-        came.said.extend(wrote(&kept, &files(&self.room.0)));
+        came.said.extend(wrote(&kept, &files(&self.room.0), &self.room.0));
         came.shows = changed(&before, &picture());
         came.shows.retain(|name| !self.idle.moving.contains(name) && !resting.moving.contains(name));
         // A window with a picture coming in it shows what was done by its
@@ -575,12 +636,12 @@ impl<'p> Hand<'p> {
     }
 
     /// The control, on the page as it opens, with its window in front.
-    fn reach(&mut self, id: &str) -> Result<[f32; 2]> {
+    fn reach(&mut self, control: &Control) -> Result<[f32; 2]> {
         if !self.clean {
             self.build()?;
         }
-        let control = self.find(id)?;
-        if let Some(name) = pointed::window_of(&control).and_then(|name| std::ffi::CString::new(name).ok()) {
+        let found = self.find(control)?;
+        if let Some(name) = pointed::window_of(&found).and_then(|name| std::ffi::CString::new(name).ok()) {
             // Else a first press in a pane is seen to put the keyboard there,
             // and one beside the field a dialog opens with to take it away.
             // SAFETY: between two frames of the one context.
@@ -590,18 +651,18 @@ impl<'p> Hand<'p> {
             }
             self.frames(2)?;
         }
-        let control = self.find(id)?;
-        let at = point(&control, &self.app.spark.screen);
-        if pointed::in_sight(&control, at) {
+        let found = self.find(control)?;
+        let at = point(&found, &self.app.spark.screen);
+        if pointed::in_sight(&found, at) {
             return Ok(at);
         }
-        pointed::bring_again(&control);
+        pointed::bring_again(&found);
         self.frames(3)?;
-        Ok(point(&self.find(id)?, &self.app.spark.screen))
+        Ok(point(&self.find(control)?, &self.app.spark.screen))
     }
 
-    fn press(&mut self, id: &str, how: How) -> Result<Came> {
-        let at = self.reach(id)?;
+    fn press(&mut self, control: &Control, how: How) -> Result<Came> {
+        let at = self.reach(control)?;
         let button = if how == How::Press { MouseButton::Left } else { MouseButton::Right };
         self.act(at, |hand| {
             hand.button(button, true)?;
@@ -610,8 +671,8 @@ impl<'p> Hand<'p> {
     }
 
     /// [`TYPED`] over what the field had, and Enter.
-    fn types(&mut self, id: &str) -> Result<Came> {
-        let at = self.reach(id)?;
+    fn types(&mut self, control: &Control) -> Result<Came> {
+        let at = self.reach(control)?;
         self.act(at, |hand| {
             hand.button(MouseButton::Left, true)?;
             hand.button(MouseButton::Left, false)?;
@@ -623,6 +684,7 @@ impl<'p> Hand<'p> {
             }
             hand.h().type_text(TYPED);
             hand.frames(2)?;
+            hand.read_out()?;
             for down in [true, false] {
                 hand.h().ctx.io_mut().add_key_event(Key::Enter, down);
                 hand.frame()?;
@@ -631,8 +693,8 @@ impl<'p> Hand<'p> {
         })
     }
 
-    fn drags(&mut self, id: &str, [x, y]: [f32; 2]) -> Result<Came> {
-        let at = self.reach(id)?;
+    fn drags(&mut self, control: &Control, [x, y]: [f32; 2]) -> Result<Came> {
+        let at = self.reach(control)?;
         self.act(at, |hand| {
             hand.button(MouseButton::Left, true)?;
             for step in 1..=6 {
@@ -644,8 +706,8 @@ impl<'p> Hand<'p> {
     }
 
     /// Opens the list again and picks `thing` from it.
-    fn picks(&mut self, id: &str, how: How, thing: &Thing) -> Result<Option<Came>> {
-        let opened = self.press(id, how)?.opened;
+    fn picks(&mut self, control: &Control, how: How, thing: &Thing) -> Result<Option<Came>> {
+        let opened = self.press(control, how)?.opened;
         let Some(again) = opened.iter().find(|t| t.label == thing.label) else { return Ok(None) };
         let [x0, y0, x1, y1] = again.rect;
         self.act([(x0 + x1) * 0.5, (y0 + y1) * 0.5], |hand| {
@@ -657,10 +719,9 @@ impl<'p> Hand<'p> {
 
     /// Everything a hand can do with one control, and what is wrong with it.
     fn control(&mut self, control: &Control, row: &mut Row) -> Result<()> {
-        let id = control.id.as_str();
-        self.reach(id)?;
-        let rests = pointed::part_of(&self.find(id)?).may_rest();
-        let press = self.press(id, How::Press)?;
+        self.reach(control)?;
+        let rests = pointed::part_of(&self.find(control)?).may_rest();
+        let press = self.press(control, How::Press)?;
         row.came("press", &press);
         if !control.off.is_empty() {
             if !press.sent.is_empty() || !press.said.is_empty() {
@@ -675,19 +736,19 @@ impl<'p> Hand<'p> {
         }
         let mut nothing = press.nothing();
         if press.types {
-            let typed = self.types(id)?;
+            let typed = self.types(control)?;
             row.came(&format!("type {TYPED}"), &typed);
         }
         if press.types {
             let (way, by) = WAYS[0];
-            let drag = self.drags(id, by)?;
+            let drag = self.drags(control, by)?;
             // Text is picked out by a drag, which is no news of a field.
             if !drag.sent.is_empty() {
                 row.came(&format!("drag {way}"), &drag);
             }
         } else if nothing && !rests {
             for (way, by) in WAYS {
-                let drag = self.drags(id, by)?;
+                let drag = self.drags(control, by)?;
                 if !drag.nothing() {
                     nothing = false;
                     row.came(&format!("drag {way}"), &drag);
@@ -695,8 +756,8 @@ impl<'p> Hand<'p> {
                 }
             }
         }
-        self.list(id, How::Press, &press.opened, row)?;
-        let menu = self.press(id, How::Right)?;
+        self.list(control, How::Press, &press.opened, row)?;
+        let menu = self.press(control, How::Right)?;
         if menu.opened.is_empty() {
             if !menu.sent.is_empty() {
                 row.came("right press", &menu);
@@ -706,7 +767,7 @@ impl<'p> Hand<'p> {
             nothing = false;
             if !self.menus.contains(&names) {
                 self.menus.push(names);
-                self.list(id, How::Right, &menu.opened, row)?;
+                self.list(control, How::Right, &menu.opened, row)?;
             }
         }
         if nothing && !rests {
@@ -715,10 +776,10 @@ impl<'p> Hand<'p> {
         Ok(())
     }
 
-    fn list(&mut self, id: &str, how: How, things: &[Thing], row: &mut Row) -> Result<()> {
+    fn list(&mut self, control: &Control, how: How, things: &[Thing], row: &mut Row) -> Result<()> {
         let of = if how == How::Press { "pick" } else { "right press, pick" };
         for thing in things.iter().take(PICKS) {
-            if let Some(came) = self.picks(id, how, thing)? {
+            if let Some(came) = self.picks(control, how, thing)? {
                 row.came(&format!("{of} {:?}", thing.words()), &came);
             }
         }
@@ -796,10 +857,40 @@ impl Row {
     }
 }
 
-/// The page's own folder, and the machine's, without where they are.
+/// The page's own folder, and the machine's, without where they are, and the
+/// time of the press without what the clock said.
 fn tidy(words: &str, room: &Path) -> String {
     let room = room.display().to_string();
-    words.replace(&format!("/private{room}"), "<room>").replace(&room, "<room>").replace('\n', " ")
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    without_clock(words, now).replace(&format!("/private{room}"), "<room>").replace(&room, "<room>").replace('\n', " ")
+}
+
+/// `words` with `<now>` for each number that is a time of the last hour, in
+/// seconds or thousandths since 1970. Any other number stays: it is a value.
+fn without_clock(words: &str, now: u64) -> String {
+    let mut out = String::new();
+    let mut rest = words;
+    while let Some(at) = rest.find(|c: char| c.is_ascii_digit()) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let (number, after) = rest.split_at(rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len()));
+        let secs = match number.len() {
+            10 => number.parse::<u64>().ok(),
+            13 => number.parse::<u64>().ok().map(|ms| ms / 1000),
+            _ => None,
+        };
+        let clock = secs.is_some_and(|secs| secs <= now + 1 && secs + 3600 > now);
+        out.push_str(if clock { "<now>" } else { number });
+        rest = after;
+    }
+    out + rest
+}
+
+#[test]
+fn the_clock_is_not_in_a_table() {
+    let now = 1_798_537_002;
+    let words = r#"{"at":1798537000,"ms":1798537000123,"tag":3774873601,"then":1798000000,"n":30}"#;
+    assert_eq!(without_clock(words, now), r#"{"at":<now>,"ms":<now>,"tag":3774873601,"then":1798000000,"n":30}"#);
 }
 
 fn tables() -> PathBuf {

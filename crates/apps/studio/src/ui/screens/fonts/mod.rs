@@ -355,7 +355,7 @@ impl Fonts {
             slot.pad(Pad::sides(space::ICON, size::FORM_FIELD)).draw(ui, |area| {
                 let shown = crate::ui::kit::words::fit(ui, why, (area.width() - size::LIST_SIDE_MIN).max(size::DIALOG_BUTTON[0]));
                 let act = if shown == *why { "" } else { "Read all" };
-                feedback::toast(ui, "fonts-trouble", Level::Error, &shown, act, why)
+                feedback::toast(ui, "fonts-trouble", Level::Error, &shown, act, why, area.width())
             }).flatten()
         }).flatten();
         if hit == Some(ToastHit::Act) {

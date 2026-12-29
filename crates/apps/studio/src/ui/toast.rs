@@ -78,7 +78,7 @@ pub fn draw(ui: &Ui) {
                 let shown = words::fit(ui, &line, width);
                 let mut hit = None;
                 ui.group(|| {
-                    hit = feedback::toast(ui, "notice", Level::Info, &shown, "", "");
+                    hit = feedback::toast(ui, "notice", Level::Info, &shown, "", "", f32::INFINITY);
                 });
                 if shown != line && ui.is_item_hovered() {
                     tips::tooltip_data_now(ui, &words::wrap_lines(ui, &line, width));
