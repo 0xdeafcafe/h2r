@@ -173,23 +173,12 @@ Sloped surfaces keep their
 own mapping. Original keeps the source mapping and reflection mode. Presets
 affect drawing only.
 
-### Water nobody chose for
-
-A level's own water with no style in any package is drawn by the lighting and
-the game the level is from (`level_water::surfaces::Unchosen`,
-`level_packs::water_authored::usual_style`):
-
-| Level from | Evolve lighting | Retail lighting |
-|---|---|---|
-| Halo 2 | the `halo3` preset | as it was made |
-| Halo 1, Halo 3 | as it was made | as it was made |
-
-A style of `original` is a choice, and draws the water as it was made under
-both. `BuiltIn::chosen` tells the two apart. The game reads the Lighting row
-(`native_water_authored::note_lighting`) as it loads a world, and loads the
-world again when the row changes and that world has water nobody chose for
-(`Laid::keep_up`). Ripples, inlets and the effects of things in the water keep
-to the water as it was made.
+Halo 3's water is a choice of the map. A level's own water is drawn in its
+style in the map's `water` items, and with none as it was made
+(`level_packs::water_authored::ORIGINAL`), under every lighting. No setting
+picks a style. An `original` entry draws the same, over a style from another
+package. Ripples, inlets and the effects of things in the water keep to the
+water as it was made.
 
 The bumps and Halo 3's arrays are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. Halo 3's sines also turn whole times over the 16 slices, so the 8 s main and 5.3 s aux loops have no seam.
 
@@ -231,7 +220,7 @@ It is made once, when the level's water is laid: on the loading thread in the ga
 | `made` | as the water was made: the painted map, or the hard line of the preset |
 | `none` | no fade and no foam at the edge, even where they were painted |
 
-`foam` is how much lies at the edge, `reach` how far out, and `clear` the depth that leaves a twentieth of the bed's light. Water drawn as another Halo's has no shore. Water as it was made under Retail has none either.
+`foam` is how much lies at the edge, `reach` how far out, and `clear` the depth that leaves a twentieth of the bed's light. Water drawn as another Halo's has no shore. Halo 2's water as it was made has none either.
 
 Ground sculpted in Studio moves the shore in a running game only once the level is built and loaded again: the game measures from the structure and not from live patches.
 
