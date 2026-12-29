@@ -18,7 +18,8 @@ names. Saved reports stay available when their source is away.
 | Physics | Pick a player or vehicle trial. Compare recorded Halo 1 physics with the same trial under Halo 2 or Halo 3 physics. The mover field identifies which physics produced a measurement. The speed and height plots use recorded ticks and show single samples as dots. |
 | Campaign | Inspect reached triggers, stopping places, script waits, crashes and cutscenes that the report contains. Show the route frames the reported places from above. Pick a cutscene to view the pictures saved with its result. |
 
-Shift-click adds a row to the selection. Return on a level row opens its
+What is wrong with a level goes on to more lines in its column, and the row
+grows with it. Shift-click adds a row to the selection. Return on a level row opens its
 saved report. The plots accept drag and Left or Right to inspect ticks.
 
 Mark as known saves a local mark beside the report. Undo and Redo on Level
