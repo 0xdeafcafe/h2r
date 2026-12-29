@@ -160,13 +160,14 @@ roles:
   # `h3_convert::vehicles`, docs/games/h3/vehicles.md). A warthog's turret
   # is its model variant: Halo 2's rocket warthog role takes the gauss.
   # Halo 2 and Halo 1 send the Mongoose to the Ghost, the troop warthog to
-  # the warthog and the machine-gun turret to the Shade.
-  vehicle.warthog:           { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog' }
+  # the warthog and the machine-gun turret to the Shade. Avalanche's snow
+  # vehicles take the role of the plain one.
+  vehicle.warthog:           { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', also: ['halo3\objects\vehicles\warthog\warthog_snow'] }
   vehicle.warthog.rocket:    { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', variant: gauss, also: ['halo3\objects\vehicles\warthog\warthog_gauss'] }
   vehicle.warthog.troop:     { group: vehi, path: 'halo3\objects\vehicles\warthog\warthog', variant: troop }
-  vehicle.mongoose:          { group: vehi, path: 'halo3\objects\vehicles\mongoose\mongoose' }
-  vehicle.ghost:             { group: vehi, path: 'halo3\objects\vehicles\ghost\ghost' }
-  vehicle.scorpion:          { group: vehi, path: 'halo3\objects\vehicles\scorpion\scorpion' }
+  vehicle.mongoose:          { group: vehi, path: 'halo3\objects\vehicles\mongoose\mongoose', also: ['halo3\objects\vehicles\mongoose\mongoose_snow'] }
+  vehicle.ghost:             { group: vehi, path: 'halo3\objects\vehicles\ghost\ghost', also: ['halo3\objects\vehicles\ghost\ghost_snow'] }
+  vehicle.scorpion:          { group: vehi, path: 'halo3\objects\vehicles\scorpion\scorpion', also: ['halo3\objects\vehicles\scorpion\scorpion_snow'] }
   vehicle.banshee:           { group: vehi, path: 'halo3\objects\vehicles\banshee\banshee' }
   vehicle.wraith:            { group: vehi, path: 'halo3\objects\vehicles\wraith\wraith' }
   vehicle.turret.shade:      { group: vehi, path: 'halo3\objects\vehicles\shade\shade' }
@@ -200,7 +201,7 @@ roles:
   # Halo 2 and Halo 1 send the Chopper to the Ghost and the Hornet to the
   # Banshee.
   vehicle.chopper:           { group: vehi, path: 'halo3\objects\vehicles\brute_chopper\brute_chopper' }
-  vehicle.hornet:            { group: vehi, path: 'halo3\objects\vehicles\hornet\hornet' }
+  vehicle.hornet:            { group: vehi, path: 'halo3\objects\vehicles\hornet\hornet', also: ['halo3\objects\levels\dlc\sidewinder\hornet_lite\hornet_lite'] }
 characters:
   # Keep the campaign's Halo 2 char. The Elite uses Guardian's player
   # biped and converted Arbiter graph. Other units come from 020_base

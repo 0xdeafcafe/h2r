@@ -66,8 +66,9 @@ pub const STRUCTURE: u32 = 265;
 /// while its Halo 3 melee effects are complete.
 /// A mission exports the bodies it places by hand with its squads' units,
 /// and an object with an unnamed material keeps the rest of its model.
+/// Avalanche's snow vehicles and light Hornet convert as their plain ones.
 /// A level lists its plant sets, each stored as a `DECR` with its shader.
-pub const LEVEL: u32 = 266;
+pub const LEVEL: u32 = 267;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

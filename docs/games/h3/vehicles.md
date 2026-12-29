@@ -221,8 +221,12 @@ A function Halo 3 names that the template already exports keeps the template's, 
 | `vehicle.turret.shrine` | Shrine's Covenant defender | alias: Shade | alias: Shade |
 | `vehicle.camera.security` | Cyberdyne's security camera | `none` | `none` |
 | `vehicle.chopper` | Chopper | alias: Ghost | alias: Ghost |
-| `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
+| `vehicle.hornet` | Hornet; also `hornet_lite` | alias: Banshee | alias: Banshee |
 | `weapon.turret.machinegun`, `weapon.turret.plasma` | the detached turret weapons ([Detaching a turret](#detaching-a-turret)) | `none` | `none` |
+
+Avalanche (`sidewinder`) places `warthog_snow`, `mongoose_snow`, `ghost_snow`
+and `scorpion_snow`. Each converts on its plain one's template and has its role
+(`also`), so a `halo3` build of the level places the plain one.
 
 ### Under Halo 1's physics
 

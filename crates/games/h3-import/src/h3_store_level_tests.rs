@@ -333,6 +333,18 @@ fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
     assert_eq!(rows.halo2(&prowler).unwrap(), key(b"vehi", "objects\\vehicles\\ghost\\ghost"));
     let gauss = vehi("objects\\vehicles\\warthog\\warthog_gauss");
     assert_eq!(rows.role(&gauss.key("halo3\\")), Some("vehicle.warthog.rocket"));
+    // Avalanche places its own: each has the plain one's role and a template.
+    for (path, role) in [
+        (r"objects\vehicles\warthog\warthog_snow", "vehicle.warthog"),
+        (r"objects\vehicles\mongoose\mongoose_snow", "vehicle.mongoose"),
+        (r"objects\vehicles\ghost\ghost_snow", "vehicle.ghost"),
+        (r"objects\vehicles\scorpion\scorpion_snow", "vehicle.scorpion"),
+        (r"objects\levels\dlc\sidewinder\hornet_lite\hornet_lite", "vehicle.hornet"),
+    ] {
+        assert_eq!(rows.role(&vehi(path).key("halo3\\")), Some(role), "{path}");
+        assert!(rows.halo2(&vehi(path)).is_ok(), "{path}");
+        assert!(h3_convert::vehicles::template_of(path).is_some(), "{path}");
+    }
     let elephant = vehi("objects\\levels\\multi\\shrine\\behemoth\\behemoth");
     assert!(rows.halo2(&elephant).unwrap_err().contains("none"));
     for (role, row) in &rows.halo3.roles {

@@ -116,6 +116,23 @@ pub const VEHICLES: &[(&str, &str)] = &[
         "objects\\levels\\multi\\cyberdyne\\security_camera\\security_camera",
         "objects\\vehicles\\c_turret_ap\\c_turret_ap",
     ),
+    // Avalanche's own vehicles: the same ones in snow colours, and its
+    // light Hornet. Each on the template of its plain one.
+    (r"objects\vehicles\warthog\warthog_snow", r"objects\vehicles\warthog\warthog"),
+    (
+        r"objects\vehicles\warthog\turrets\chaingun\chaingun_snow",
+        r"objects\vehicles\warthog\turrets\chaingun\chaingun",
+    ),
+    (r"objects\vehicles\warthog\turrets\gauss\gauss_snow", r"objects\vehicles\warthog\turrets\gauss\gauss"),
+    (r"objects\vehicles\mongoose\mongoose_snow", r"objects\vehicles\warthog\warthog"),
+    (r"objects\vehicles\ghost\ghost_snow", r"objects\vehicles\ghost\ghost"),
+    (r"objects\vehicles\scorpion\scorpion_snow", r"objects\vehicles\scorpion\scorpion"),
+    (r"objects\vehicles\scorpion\turrets\cannon\cannon_snow", r"objects\vehicles\scorpion\turrets\cannon\cannon_mp"),
+    (
+        r"objects\vehicles\scorpion\turrets\anti_infantry\anti_infantry_snow",
+        r"objects\vehicles\warthog\turrets\chaingun\chaingun",
+    ),
+    (r"objects\levels\dlc\sidewinder\hornet_lite\hornet_lite", r"objects\vehicles\pelican\pelican"),
     // The Hornet on Halo 2's Pelican (type 3), the Chopper on the warthog
     // (type 1: Halo 2's jeep runs both its gears and anti-gravity points,
     // docs/games/h3/notes/2026-12-06-hornet-chopper-research.md).
