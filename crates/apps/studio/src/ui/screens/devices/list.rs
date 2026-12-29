@@ -5,7 +5,6 @@ use dear_imgui_rs::Ui;
 
 use super::{Devices, PICKS, said};
 use crate::app::device_hub::{Hub, told};
-use crate::app::panel_state::Fix;
 use crate::app::shell::LinkPage;
 use crate::app::Action;
 use crate::devices::{Ask, Board, Device, Holds, Met, Need, Reach, Stage};
@@ -21,6 +20,7 @@ use crate::ui::kit::pane::{PaneHit, Pin, Title};
 use crate::ui::kit::row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch;
 use crate::ui::kit::{tokens as t, words};
 use crate::ui::shell::Cx;
 
@@ -71,7 +71,9 @@ pub(super) fn other_computer(cx: &mut Cx<'_, '_>) {
     if play.is_paired() && play.over_lab() {
         cx.actions.push(Action::Go(crate::app::shell::Dest::Key(LinkPage::Objects.key().into())));
     } else {
-        cx.studio.run_fix(cx.ui, cx.app, Fix::PairGame, cx.actions);
+        // Beside the part pressed, or the one whose key it is.
+        let place = touch::pressed_here(cx.ui).or(cx.studio.play.connection_place());
+        cx.studio.play.open_connection(place);
     }
 }
 
@@ -97,11 +99,13 @@ fn computers(cx: &mut Cx<'_, '_>) {
             away: stand_in.is_none() && !play.is_paired(),
             progress: None,
         };
-        if row.show(ui, &cx.studio.fonts, cx.focused).clicked && stand_in.is_none() {
+        let on = row.show(ui, &cx.studio.fonts, cx.focused);
+        cx.studio.play.connection_from(on.rect());
+        if on.clicked && stand_in.is_none() {
             other_computer(cx);
         }
     } else {
-        let does = "Opens the game menu to pair a game on another Mac, or disconnect the current game";
+        let does = "Lists the games that can be connected to, and lets go of the one that is";
         let words = if play.is_paired() { "Manage connection…" } else { "Choose a game…" };
         let picked = layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::ICON), |column| {
             column.put(|width| {

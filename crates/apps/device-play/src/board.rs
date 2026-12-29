@@ -322,6 +322,9 @@ pub struct Live {
     /// The device's id.
     pub device: String,
     pub plays: String,
+    /// Where the game answers on this computer, for the rest of ick to
+    /// connect to; nothing when its socket could not be made.
+    pub socket: Option<std::path::PathBuf>,
     /// How long it has run.
     pub for_s: f32,
     pub view: View,

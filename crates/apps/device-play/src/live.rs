@@ -196,6 +196,9 @@ impl Following {
             };
         }
         live.plays.clone_from(&self.plays);
+        if live.socket.is_none() {
+            live.socket = self.socket();
+        }
         live.log.append(&mut news.lines);
         if live.log.len() > KEPT + 1000 {
             let over = live.log.len() - KEPT;

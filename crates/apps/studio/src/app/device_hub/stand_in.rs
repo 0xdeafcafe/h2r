@@ -114,6 +114,7 @@ pub(crate) fn live(device: &str, view: View) -> Live {
     Live {
         device: device.into(),
         plays: "Coagulation, Slayer".into(),
+        socket: Some(format!("/nobody/agents/device-{device}.sock").into()),
         for_s: 246.0,
         shot: if matches!(view, View::Stills { .. } | View::Live { .. }) { shot() } else { Shot::default() },
         view,

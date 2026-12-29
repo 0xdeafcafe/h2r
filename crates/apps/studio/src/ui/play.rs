@@ -2,6 +2,7 @@
 
 pub(in crate::ui) mod changes;
 mod roster;
+pub(in crate::ui) mod connect;
 mod lab;
 pub(super) mod launch_options;
 mod level;
@@ -254,9 +255,10 @@ pub struct PlayUi {
     /// Native file dialogs (**Locate h2...**). Off in
     /// headless renders and tests.
     pub dialogs: bool,
-    /// Open the game link menu on the next frame: a page's **Pair a
-    /// game...** (`Fix::PairGame`) asks for it from outside the bar.
+    /// Open the game link menu on the next frame: `Fix::PairGame`
+    /// asks for it where no button was pressed (a key, the agent API).
     pub open_link_menu: bool,
+    connection: connect::Connection,
     pub(super) director_requested: bool,
 }
 
@@ -279,6 +281,7 @@ impl Default for PlayUi {
             lab: Default::default(),
             dialogs: true,
             open_link_menu: false,
+            connection: Default::default(),
             director_requested: false,
         }
     }
@@ -476,6 +479,7 @@ impl PlayUi {
     pub(super) fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
         let clicked = clicked || std::mem::take(&mut self.open_link_menu);
         self.link_popup(ui, app, view, clicked, anchor);
+        self.connection_menu(ui, app, view);
         self.lab_dialog(ui, app, view);
         const ASK: &str = "Playtest";
         let mut want = app.pairing.prompt.is_some();
