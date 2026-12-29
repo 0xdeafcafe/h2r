@@ -243,6 +243,9 @@ pub struct PlayUi {
     pub game_view: GameViewUi,
     /// The renderer's own picture of the level (`play::level_view`).
     pub level_view: GameViewUi,
+    /// The picture made for the half that rests is not what it will settle
+    /// on ([`Self::resting_picture`]).
+    rest_unfinished: bool,
     /// **Details** is open over it.
     level_details: bool,
     level_game: bool,
@@ -273,6 +276,7 @@ impl Default for PlayUi {
             next_start: Default::default(),
             game_view: GameViewUi::default(),
             level_view: GameViewUi::default(),
+            rest_unfinished: false,
             level_details: false,
             level_game: false,
             preview_kind: None,
@@ -804,6 +808,37 @@ impl PlayUi {
     pub(super) fn last_picture(&self, app: &App) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
         let (game, level) = (self.game_view.last_picture(), self.level_view.last_picture());
         if self.show_engine_picture(app) { game.or(level) } else { level.or(game) }
+    }
+
+    /// [`Self::last_picture`] for the half that rests, `room` large. With
+    /// none yet, or one drawn here that the level is still being read for,
+    /// ick draws it now from the World's camera: nobody has to go to the
+    /// level first to see it beside another page.
+    pub(super) fn resting_picture(
+        &mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, room: [f32; 2],
+    ) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        if !self.rest_unfinished && let Some(last) = self.last_picture(app) {
+            return Some(last);
+        }
+        if app.frame.world.asked == Source::Draft || app.session.map_name().is_none() {
+            return self.last_picture(app);
+        }
+        self.size_world(ui, app);
+        let (now, world) = (std::time::Instant::now(), app.session.world_rev());
+        if let Some(picture) = app.pairing.level_view.place(now) {
+            picture.poll(now);
+        }
+        if app.pairing.level_view.shows(world) {
+            let scale = ui.io().display_framebuffer_scale();
+            let px = std::array::from_fn(|i| (room[i] * scale[i]).round().max(1.0) as u32);
+            let camera = *app.session.camera();
+            app.pairing.level_view.draw_from(&camera, px, now);
+            if let Some(picture) = app.pairing.level_view.picture().filter(|_| app.pairing.level_view.by_camera()) {
+                self.level_view.upload(picture, gpu);
+            }
+        }
+        self.rest_unfinished = app.pairing.level_view.catching_up(world);
+        self.last_picture(app)
     }
 
     /// Both World and the cinematic stage show the same editor game.

@@ -482,7 +482,7 @@ page in the other *rests*: it is drawn, and nothing else.
 | Page | In front | At rest |
 |---|---|---|
 | A tag shown as its fields | yes | its form, with its own search, open lists and scroll |
-| A Halo 2 level | yes | the picture as it was last drawn: its camera, keys and tool are one for the window |
+| A Halo 2 level | yes | the picture as it was last drawn, or one ick draws from the World's camera when there is none yet: its camera, keys and tool are one for the window |
 | A level in the browser, a tag's bytes or its kind's page, every other page | has all the room, and the split waits behind it | no; the drop and the menu say why |
 
 The front is the front. `App::front_page`, the chain, the tabs, their history
