@@ -9,12 +9,13 @@ use structure_import::{Options, Scene};
 use structure_pack::{Packed, Stand};
 
 use crate::build::{Own, own_structure, own_template};
+use crate::made::{self, Made};
 use crate::{Error, Placements, Result, build, placed};
 
 pub use structure_import::{Limit, Takes};
 
 /// What map `name` would take with `placed` in it, its own ground, brushes
-/// or mesh counted with them. `wholes` are the whole levels among them by key,
+/// or mesh and the faces made by hand counted with them. `wholes` are the whole levels among them by key,
 /// which need not be in the pack.
 pub fn of_map(
     data_root: &Path,
@@ -26,13 +27,14 @@ pub fn of_map(
     let standing = placed.placed.iter().map(|p| p.stand()).zip(&structures);
     let standing: Vec<(Stand, &Packed)> = standing.collect();
     let (scene, options) = own_scene(data_root, name)?;
-    count(scene, &options, &standing)
+    let made = made::read(&content::store::maps_dir(data_root).join(name).join("sources").join(name))?;
+    count(scene, &options, &standing, &made)
 }
 
 /// What a map takes with these standing in it and nothing else. They need
 /// not be in the pack.
 pub fn of(standing: &[(Stand, &Packed)]) -> Result<Takes> {
-    count(empty(), &Options::default(), standing)
+    count(empty(), &Options::default(), standing, &Made::default())
 }
 
 /// Says which limits `scene` passes, before the long part of a build.
@@ -60,8 +62,8 @@ pub(crate) fn empty() -> Scene {
     }
 }
 
-fn count(own: Scene, options: &Options, standing: &[(Stand, &Packed)]) -> Result<Takes> {
-    let scene = placed::stand_bare(own, options, standing)?;
+fn count(own: Scene, options: &Options, standing: &[(Stand, &Packed)], made: &Made) -> Result<Takes> {
+    let scene = made.stand_in(placed::stand_bare(own, options, standing)?, options)?;
     let takes = structure_import::takes(&scene, options);
     takes.map_err(|e| Error::Structure(e.to_string()))
 }

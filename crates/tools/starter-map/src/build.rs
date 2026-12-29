@@ -1060,6 +1060,7 @@ fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
     crate::ground::keep_built(&sources, land.as_ref()).map_err(io)?;
     // Nor are the structures that stood in it ([`write_again`] keeps them).
     remove_if_there(&sources.join(structure_pack::placed::FILE)).map_err(io)?;
+    crate::made::write(&sources, &Default::default())?;
     Ok(Written {
         name: req.name.clone(),
         kind: req.kind,
@@ -1179,6 +1180,7 @@ pub fn solid_besides_ground(
     if !structures.is_empty() {
         scene = placed::stand_in(data_root, scene, &options, &placed, &structures)?;
     }
+    let scene = crate::made::read(&sources)?.stand_in(scene, &options)?;
     // Every material by its own name: what it is drawn with does not matter.
     let named = |name: &str| Some(TagKey::new(FourCC(*b"shad"), name));
     let built = structure_import::build(&scene, &options, &named).map_err(|e| Error::Structure(e.to_string()))?;
@@ -1186,8 +1188,8 @@ pub fn solid_besides_ground(
 }
 
 /// Writes `built` over the package it was built from, which keeps all it has:
-/// its buildings, its water, its plan, and the structures that
-/// stand in it. Nothing is written when the pack does not have them. They are
+/// its buildings, its water, its plan, the structures that stand in it and
+/// the faces made by hand. Nothing is written when the pack does not have them. They are
 /// the package's before they are built, so a build that fails loses none of
 /// them and the next one stands them.
 pub fn write_again(
@@ -1196,13 +1198,16 @@ pub fn write_again(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
     let name = &built.request.name;
-    let placed = load_placed(&content::store::maps_dir(data_root).join(name), name)?;
+    let dir = content::store::maps_dir(data_root).join(name);
+    let placed = load_placed(&dir, name)?;
+    let made = crate::made::read(&dir.join("sources").join(name))?;
     placed::read_all(data_root, &placed)?;
     let written = write_over(built, data_root, true)?;
-    if placed.placed.is_empty() {
+    if placed.placed.is_empty() && made.is_empty() {
         return Ok(written);
     }
     placed::keep_placed(&written.dir, name, &placed)?;
+    crate::made::write(&written.dir.join("sources").join(name), &made)?;
     rebuild(data_root, name, Change::default(), &Whole::new(disc))
 }
 
@@ -1298,6 +1303,7 @@ fn rebuild<D: Disc>(
     let (mut template, _) = template.with_sky(worn).prepared_from(kind, disc)?;
     template.fog = crate::fog::read(&package.dir.join("sources").join(name))?;
     let plants = crate::plants::read(&package.dir.join("sources").join(name))?;
+    let made = crate::made::read(&package.dir.join("sources").join(name))?;
     template.cut_sky(kind, name, disc)?;
     let mut rows = Vec::new();
     timing::add(&mut rows, "prepare", started.elapsed().as_secs_f32(), 1);
@@ -1352,6 +1358,9 @@ fn rebuild<D: Disc>(
     for structure in &structures {
         text.extend_from_slice(&structure.encode());
     }
+    if !made.is_empty() {
+        text.extend_from_slice(&serde_json::to_vec(&made).map_err(|e| pkg(&e))?);
+    }
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     drop(text);
 
@@ -1374,7 +1383,7 @@ fn rebuild<D: Disc>(
     let (own_scene, options) = match &own {
         Own::Mesh(mesh) => (Some(mesh.scene.clone()), mesh.options.clone()),
         Own::Brushes(built) => {
-            let scenes = !structures.is_empty() || ground.is_some();
+            let scenes = !structures.is_empty() || ground.is_some() || !made.is_empty();
             let scene = scenes.then(|| structure_import::join::of_brushed(&built.brushed));
             (scene, structure_import::Options::default())
         }
@@ -1394,6 +1403,7 @@ fn rebuild<D: Disc>(
             } else {
                 placed::stand_in(data_root, scene, &options, &standing, &structures)?
             };
+            let scene = made.stand_in(scene, &options)?;
             if standing.has_whole_or_part() {
                 timing::timed(&mut rows, "count", || crate::takes::refuse_too_much(&scene, &options))?;
             }

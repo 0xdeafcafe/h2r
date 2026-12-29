@@ -55,6 +55,7 @@ pub mod disc;
 pub mod fog;
 pub mod ground;
 pub mod incursion;
+pub mod made;
 pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;

@@ -77,7 +77,7 @@ impl App {
         self.tags.pair(tag, root + OPENINGS).map(|(count, _)| count as usize)
     }
 
-    fn structure_materials(&self, tag: TagId) -> Option<Vec<Material>> {
+    pub(super) fn structure_materials(&self, tag: TagId) -> Option<Vec<Material>> {
         let (pair, entry) = list_at(&self.tags, tag, "materials").ok()?;
         let (count, first) = self.tags.block(tag, pair, &entry)?;
         (0..count)

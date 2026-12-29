@@ -402,7 +402,7 @@ impl Pictures {
 
 /// A picture name from a base name: its last path segment (an exported
 /// level names a material by its shader's tag path), `a-z 0-9 _` only.
-fn stem(base: &str) -> String {
+pub fn stem(base: &str) -> String {
     let leaf = base.rsplit(['\\', '/']).next().unwrap_or(base);
     let s: String = leaf
         .chars()

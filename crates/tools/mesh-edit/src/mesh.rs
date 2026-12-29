@@ -34,6 +34,9 @@ pub mod edge_flags {
 pub mod face_flags {
     /// The face moved or is new: its lightmap texels no longer fit it.
     pub const LIGHTMAP_STALE: u8 = 1;
+    /// A person made it: it fills a hole, or bridges a gap. What is cut of
+    /// it is too.
+    pub const BY_HAND: u8 = 2;
 }
 
 #[derive(Clone, Debug, PartialEq)]
