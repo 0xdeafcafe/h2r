@@ -171,6 +171,35 @@ mod tests {
         }
     }
 
+    /// An isolated API over an empty App, and what `script` answers. None
+    /// where there is no GPU.
+    fn pressed(script: &str) -> Option<Value> {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(tmp.path().join("data"));
+        match Api::isolated().call(&mut app, METHOD.name, json!({"do": script})) {
+            Ok(got) => Some(got),
+            Err(error) if error.code == code::NO_GPU => None,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
+    fn a_part_asked_for_by_its_id_has_its_tip_too() {
+        let Some(got) = pressed("hover ###bar-studio; wait 2") else { return };
+        let items = got["items"].as_array().unwrap();
+        let bar: Vec<_> = items.iter().filter(|i| i["label"].as_str().is_some_and(|l| l.ends_with("###bar-studio"))).collect();
+        assert!(!bar.is_empty());
+        assert!(bar.iter().all(|i| i["tip"].as_str().is_some_and(|tip| !tip.is_empty())), "{bar:?}");
+    }
+
+    #[test]
+    fn the_keys_shown_while_option_is_held_are_words_on_screen() {
+        let Some(got) = pressed("hold alt; sleep 500; wait 3") else { return };
+        let words: Vec<_> = got["words"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(words.iter().any(|w| w.contains('K')) && words.contains(&"Everywhere"), "{words:?}");
+    }
+
     #[test]
     fn a_script_that_does_not_read_is_refused_before_anything_is_drawn() {
         let mut app = App::new();
