@@ -3224,8 +3224,6 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 if matches!(d.name, m::LOOK_GENERATE | m::LOOK_RESULT | m::LOOK_DISCARD)
                     && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) if d.name == m::LOOK_ACCEPT && e.code == code::REFUSED => {}
-            // Settling a paid hold is the owner's: the socket is refused.
-            (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
             // The example names packages this test's data holds none of
             // (`packages_tests` orders its own).
             (None, Err(e)) if d.name == m::PACKAGE_ORDER && e.code == code::INVALID_PARAMS => {}

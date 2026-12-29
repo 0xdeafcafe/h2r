@@ -4,9 +4,7 @@
 //! owner's buttons. **Key** makes a painting the set's key (mood and
 //! default materials; one a set), **Pick** makes it its view's override (a
 //! view other than the key's, only once there is a key), **Keep** and
-//! **Drop** edit the selection. A paid cell whose billing is unknown, and
-//! any other hold nobody will settle, gets **Charged** and **Not billed**
-//! (`concept.settle`'s owner side). The panel's Accept publishes the kept
+//! **Drop** edit the selection. The panel's Accept publishes the kept
 //! paintings into the package (`App::concept_accept`). Every button is a
 //! [`ConceptAction`]: only the window gives these.
 
@@ -17,8 +15,7 @@ use dear_imgui_rs::Ui;
 
 use super::small_picture::picture;
 use super::map_list::MapListUi;
-use crate::ai::budget;
-use crate::app::concepts::{Cell, CellState, ConceptAction, Outcome, Set};
+use crate::app::concepts::{Cell, CellState, ConceptAction, Set};
 use crate::app::file_pictures::{FilePictures, Seen};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
@@ -75,7 +72,6 @@ pub(super) fn draw(
 ) -> bool {
     st.aside = app.reads_kept_aside();
     app.concepts.poll();
-    let pending = budget::pending(&app.ai.root());
     let Some(set) = app.concepts.set(id) else {
         words::muted(ui, "This set is not in this session: an accepted set is read back with concept.result.");
         return false;
@@ -83,8 +79,7 @@ pub(super) fn draw(
     layout::column(ui, |column| {
         column.gap(space::GROUP);
         column.put(|_| heading(ui, set));
-        let settled = column.put(|_| board(ui, gpu, st, set, actions));
-        column.put(|_| other_holds(ui, pending, &settled, actions));
+        column.put(|_| board(ui, gpu, st, set, actions));
         column.put(|width| summary(ui, set, width))
     })
 }
@@ -105,12 +100,11 @@ fn heading(ui: &Ui, set: &Set) {
     }
 }
 
-fn board(ui: &Ui, gpu: &mut Gpu<'_>, st: &mut ConceptUi, set: &Set, actions: &mut Vec<Action>) -> Vec<String> {
+fn board(ui: &Ui, gpu: &mut Gpu<'_>, st: &mut ConceptUi, set: &Set, actions: &mut Vec<Action>) {
     let e = &set.estimate;
     let key_view = set.key.as_deref().and_then(|k| k.split_once('/')).map(|(v, _)| v);
     let samples = e.samples();
     let columns = samples.len() + 1;
-    let mut settled: Vec<String> = Vec::new();
     if let Some(table) = Table::plain(ui, format!("##concept-board-{}", set.id), columns, [0.0; 2]) {
         table.row(0.0);
         table.next_cell();
@@ -137,16 +131,12 @@ fn board(ui: &Ui, gpu: &mut Gpu<'_>, st: &mut ConceptUi, set: &Set, actions: &mu
             });
             for cell in set.cells.iter().filter(|c| c.view == v.name) {
                 table.next_cell();
-                if cell.billing == Some("unknown") {
-                    settled.push(set.dispatch_id(&cell.address()));
-                }
                 layout::column(ui, |column| {
                     column.put(|width| painting(ui, gpu, st, set, cell, key_view, actions, width));
                 });
             }
         }
     }
-    settled
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -181,21 +171,6 @@ fn painting(
     }
     if let Some(why) = &cell.reason {
         words::wrapped(ui, crate::plain::shown(why));
-    }
-    if cell.billing == Some("unknown") {
-        let dispatch = set.dispatch_id(&at);
-        words::warning(ui, "Billing unknown: was this call billed?");
-        action_group(ui, |row| {
-            if row.show(Button::from_label(&format!("Charged##concept-charged-{at}"), ButtonKind::Secondary).does("Counts this call's price against the budget: the provider did bill it")) {
-                actions.push(Action::Concept(ConceptAction::Settle {
-                    dispatch: dispatch.clone(),
-                    outcome: Outcome::Charged,
-                }));
-            }
-            if row.show(Button::from_label(&format!("Not billed##concept-released-{at}"), ButtonKind::Secondary).does("Gives this call's price back to the budget: the provider did not bill it")) {
-                actions.push(Action::Concept(ConceptAction::Settle { dispatch, outcome: Outcome::Released }));
-            }
-        });
     }
     let Some(made) = &cell.made else { return };
     layout::column_wide(ui, width, |column| {
@@ -247,25 +222,6 @@ fn painting(
             }
         }
     });
-}
-
-fn other_holds(ui: &Ui, pending: Vec<budget::Reservation>, settled: &[String], actions: &mut Vec<Action>) {
-    // Holds nobody will settle that are not a cell above: another run's.
-    let others: Vec<_> = pending.iter().filter(|r| !settled.contains(&r.id)).collect();
-    if !others.is_empty() {
-        crate::ui::kit::words::section(ui, "Paid holds to settle");
-        for r in others {
-            words::body(ui, format!("{} · {} · ${:.3} held", r.id, r.provider, r.usd));
-            action_group(ui, |row| {
-                if row.show(Button::from_label(&format!("Charged##concept-hold-charged-{}", r.id), ButtonKind::Secondary).does("Counts this call's price against the budget: the provider did bill it")) {
-                    actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Charged }));
-                }
-                if row.show(Button::from_label(&format!("Not billed##concept-hold-released-{}", r.id), ButtonKind::Secondary).does("Gives this call's price back to the budget: the provider did not bill it")) {
-                    actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Released }));
-                }
-            });
-        }
-    }
 }
 
 fn summary(ui: &Ui, set: &Set, width: f32) -> bool {

@@ -142,7 +142,7 @@ pub const FLOWS: &[&str] = &[
 /// The chat stages the work, puts it up with `review.add` and stops; the
 /// owner accepts, keys, settles, resolves or approves in the window.
 pub const OWNER_ONLY: &[&str] = &[
-    "plan.accept", "look.accept", "concept.settle", "review.resolve", "image.accept", "image.apply",
+    "plan.accept", "look.accept", "review.resolve", "image.accept", "image.apply",
     "package.enable", "package.export", "package.share", "package.share.words", "playlist.live.publish",
     "playlist.live.restore",
     "asset.new.keep", "codex.sign_in", "codex.sign_out",

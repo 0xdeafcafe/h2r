@@ -1056,7 +1056,7 @@ What goes between two things of the open map ([whole-levels.md](../whole-levels.
 | `join.stop {}` | ends those that are not in |
 | `join.keep {option}`, `{from, to, straight: true}` or `{from, to, answer}` | stands one in the map as one thing, one undo step: `{id, name, stage}` |
 
-`join.look`, `.straight` and `.check` change nothing. A side that holds no face, two that meet already, an `id` that is not there and a second `join.make` while four are made are `INVALID_PARAMS`. Shapes that do not pass, and an option that is not in, are `REFUSED` with the reason. `join.make` is `REFUSED` with `data.error: "ai.disc_upload"` when a side is of a disc or `send.picture` is true, and with `ai.over_budget` past the month's limit without `confirm: true`.
+`join.look`, `.straight` and `.check` change nothing. A side that holds no face, two that meet already, an `id` that is not there and a second `join.make` while four are made are `INVALID_PARAMS`. Shapes that do not pass, and an option that is not in, are `REFUSED` with the reason. `join.make` is `REFUSED` with `data.error: "ai.disc_upload"` when a side is of a disc or `send.picture` is true.
 
 ### Water
 

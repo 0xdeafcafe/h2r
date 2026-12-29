@@ -24,7 +24,7 @@ pub(super) fn setup(app: &mut App, t: &Temp) {
         .add_provider(Arc::new(FakeProvider::new("fake", Privacy::Cloud)));
     let id = app
         .ai
-        .submit(Request::new(Kind::Image, "fake", "a round blue badge"), false)
+        .submit(Request::new(Kind::Image, "fake", "a round blue badge"))
         .unwrap();
     assert!(app.ai.wait(id, WAIT));
 }
@@ -112,40 +112,9 @@ fn automation_refuses_disc_files_and_cloud_voice_clones() {
         assert_eq!(error_name(r), (code::REFUSED, "ai.disc_upload".to_owned()));
     }
     let voice = json!({"kind": "speech", "provider": "cloud", "prompt": "x", "voice_clone": true});
-    let mut confirmed = voice.clone();
-    confirmed["confirm"] = json!(true);
-    assert_eq!(error_name(api.call(&mut app, "ai.generate", confirmed)).1, "ai.disc_upload");
+    assert_eq!(error_name(api.call(&mut app, "ai.generate", voice.clone())).1, "ai.disc_upload");
     assert_eq!(error_name(api.call(&mut app, "ai.estimate", voice)).1, "ai.disc_upload");
     assert!(app.ai.wait_idle(WAIT));
-}
-
-#[test]
-fn the_monthly_cap_stops_a_job_unless_confirmed() {
-    let t = Temp::new("ai-budget");
-    let mut app = app(&t);
-    let mut api = Api::new();
-    prepare(&mut app, &t);
-    app.ai
-        .add_provider(Arc::new(FakeProvider::new("fake", Privacy::Cloud).costing(4.0)));
-    call(&mut api, &mut app, "ai.budget.set", json!({"provider": "fake", "cap_usd": 5.0}));
-    let first = call(&mut api, &mut app, "ai.generate", gen_params("a"));
-    assert!(app.ai.wait(first["id"].as_u64().unwrap(), WAIT));
-    let r = api.call(&mut app, "ai.generate", gen_params("b"));
-    assert_eq!(error_name(r), (code::REFUSED, "ai.over_budget".to_owned()));
-    let mut confirmed = gen_params("b");
-    confirmed["confirm"] = json!(true);
-    let second = call(&mut api, &mut app, "ai.generate", confirmed);
-    assert!(app.ai.wait(second["id"].as_u64().unwrap(), WAIT));
-    let b = call(&mut api, &mut app, "ai.budget", Value::Null);
-    let row = &b["providers"][0];
-    assert_eq!(row["id"], "fake");
-    assert_eq!(row["cap_usd"], 5.0);
-    assert!((row["spent_month_usd"].as_f64().unwrap() - 8.0).abs() < 1e-9);
-    assert!((b["total_month_usd"].as_f64().unwrap() - 8.0).abs() < 1e-9);
-    let e = api
-        .call(&mut app, "ai.budget.set", json!({"provider": "fake", "cap_usd": -1}))
-        .unwrap_err();
-    assert_eq!(e.code, code::INVALID_PARAMS);
 }
 
 #[test]

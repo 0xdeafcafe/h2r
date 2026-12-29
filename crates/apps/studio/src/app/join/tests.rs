@@ -13,7 +13,7 @@ use super::super::Action;
 use super::super::shell_tests::{Temp, level_app};
 use super::four::TURNS;
 use super::*;
-use crate::ai::{AiError, budget};
+use crate::ai::AiError;
 use crate::assistant::once::tests::{Programs, Reply, shaped};
 use crate::assistant::tests::{done, init, sent_text, text};
 
@@ -95,7 +95,7 @@ fn is_in(turn: &Turn, name: &str) -> bool {
 
 #[test]
 fn four_come_in_each_asked_for_its_own_way() {
-    let (t, mut app, ids) = yard("join-four");
+    let (_t, mut app, ids) = yard("join-four");
     let programs = Programs::install(&mut app, Arc::new(|_, line| shaped(&plank(&format!("Plank {}", approach(line).unwrap())))));
     app.join_make_window(asked(ids)).unwrap();
     wait_for(&mut app, |run| !run.is_working());
@@ -103,9 +103,6 @@ fn four_come_in_each_asked_for_its_own_way() {
         assert!(is_in(turn, &format!("Plank {n}")), "{n}: {turn:?}");
     }
     assert_eq!(programs.started().len(), TURNS);
-    let ledger = std::fs::read_to_string(t.0.join("data/ai/ledger.jsonl")).unwrap();
-    assert_eq!(ledger.lines().filter(|l| l.contains(r#""kind":"join""#)).count(), TURNS, "{ledger}");
-    assert_eq!(budget::spent(&app.ai.root(), None, ""), 0.0, "a sign-in is paid for already");
 }
 
 #[test]
@@ -148,7 +145,7 @@ fn one_that_fails_twice_says_why_and_the_others_stay() {
 
 #[test]
 fn stop_keeps_those_that_are_in() {
-    let (t, mut app, ids) = yard("join-stop");
+    let (_t, mut app, ids) = yard("join-stop");
     // The last two never answer.
     let reply: Reply = Arc::new(|_, line| match approach(line) {
         Some(0 | 1) => shaped(&plank("A plank")),
@@ -164,13 +161,6 @@ fn stop_keeps_those_that_are_in() {
     assert!(is_in(&turns[0], "A plank") && is_in(&turns[1], "A plank"));
     assert_eq!(turns[2..], [Turn::Stopped, Turn::Stopped]);
     assert!(app.join_keep_turn(0).is_ok());
-    // One that was stopped may have been paid for.
-    let ledger = t.0.join("data/ai/ledger.jsonl");
-    let began = Instant::now();
-    while std::fs::read_to_string(&ledger).unwrap().lines().count() < TURNS {
-        assert!(began.elapsed() < WAIT, "the two that were stopped are not in the ledger");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 #[test]
@@ -233,22 +223,6 @@ fn a_program_that_sees_no_pictures_is_given_none() {
     let choice = |id: &str| Choice::of(id).unwrap();
     assert!(picture_off(choice("ollama")).is_some());
     assert!(["claude", "codex"].iter().all(|id| picture_off(choice(id)).is_none()));
-}
-
-#[test]
-fn past_the_months_limit_it_asks_first() {
-    let (_t, mut app, ids) = yard("join-budget");
-    let programs = Programs::install(&mut app, Arc::new(|_, _| shaped(&plank("A plank"))));
-    let root = app.ai.root();
-    budget::set_cap(&root, "claude", 1.0).unwrap();
-    let spent = budget::Entry { t: budget::now(), day: budget::today(), provider: "claude".into(), kind: "join".into(), usd: 2.0, job: 1 };
-    budget::record(&root, &spent).unwrap();
-    let ask = Asked { choice: Choice::of("claude"), ..asked(ids) };
-    let refused = app.join_make_window(ask.clone()).unwrap_err();
-    assert!(matches!(refused, AiError::OverBudget(_)), "{refused}");
-    assert!(programs.started().is_empty());
-    app.join_make_window(Asked { confirm: true, ..ask }).unwrap();
-    wait_for(&mut app, |run| !run.is_working());
 }
 
 #[test]

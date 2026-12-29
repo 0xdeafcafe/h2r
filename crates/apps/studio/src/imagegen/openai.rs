@@ -203,7 +203,7 @@ impl OpenAi {
 
 impl ImageSource for OpenAi {
     fn picture_cost(&self) -> Option<f64> {
-        crate::ai::budget::price("openai", &self.model, &self.quality)
+        crate::ai::prices::price("openai", &self.model, &self.quality)
     }
 
     fn name(&self) -> &'static str {

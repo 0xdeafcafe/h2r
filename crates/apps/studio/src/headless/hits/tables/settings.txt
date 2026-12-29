@@ -99,11 +99,6 @@ settings/may-touch
 settings/may-touch-2
     off: Open a level to work in a copy
     press -> nothing
-settings/openai-most-a-month
-    press -> nothing
-settings/openai-most-a-month-2
-    press -> takes the keyboard
-    type 30 -> writes home/h2recomp/data/ai/budget.json: {"caps":{"openai":30.0}}
 settings/add-skill
     press -> opens Add from a folder | Add from a link
     pick "Add from a folder" -> nothing

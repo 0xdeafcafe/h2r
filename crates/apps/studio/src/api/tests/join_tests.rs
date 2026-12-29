@@ -99,13 +99,13 @@ fn a_call_sends_nothing_of_a_disc() {
         Value::Null,
         json!({"send": {"edges": true, "around": 2.0, "materials": true}}),
         json!({"send": {}}),
-        json!({"send": {"picture": true}, "confirm": true}),
+        json!({"send": {"picture": true}}),
     ] {
         let params = if send.is_null() { ask.clone() } else { with(&ask, send) };
         let refused = why_not(api.call(&mut app, m::JOIN_MAKE, params.clone()));
         assert_eq!(refused, (code::REFUSED, json!("ai.disc_upload")), "{params}");
     }
-    for more in [json!({"words": 3}), json!({"with": "nobody"}), json!({"send": {"around": "far"}}), json!({"confirm": "yes"})] {
+    for more in [json!({"words": 3}), json!({"with": "nobody"}), json!({"send": {"around": "far"}})] {
         let params = with(&ask, more);
         assert_eq!(code_of(api.call(&mut app, m::JOIN_MAKE, params.clone())), code::INVALID_PARAMS, "{params}");
     }

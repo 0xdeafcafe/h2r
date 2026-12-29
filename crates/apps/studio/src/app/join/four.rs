@@ -1,7 +1,6 @@
 //! Four answers to one question: each asked for its own way, checked as it
 //! comes, and asked for once more when it does not pass.
 
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,7 +10,7 @@ use join_pieces::{APPROACHES, Join, Made, Ticked};
 
 use super::sides::{Looked, Side, Thing};
 use super::picture_off;
-use crate::ai::{AiError, budget};
+use crate::ai::AiError;
 use crate::app::App;
 use crate::app::rush_session::new_session_id;
 use crate::asset_maker::references::{Media, Origin, Send as Press, access};
@@ -25,8 +24,6 @@ pub(crate) const TURNS: usize = APPROACHES.len();
 const AT_ONCE: usize = 2;
 /// The most letters of what a person asks for.
 const WORDS: usize = 4000;
-/// What they are in the ledger.
-const KIND: &str = "join";
 
 /// What is asked for.
 #[derive(Clone, Debug, Default)]
@@ -39,8 +36,6 @@ pub(crate) struct Asked {
     pub picture: Option<Vec<u8>>,
     /// None for the one new conversations are with.
     pub choice: Option<Choice>,
-    /// Go on past the month's limit.
-    pub confirm: bool,
 }
 
 /// How one of the four stands.
@@ -137,10 +132,6 @@ struct Work {
     shot: Option<Shot>,
     next: AtomicUsize,
     stop: Arc<AtomicBool>,
-    /// Where the ledger is, and what an answer costs.
-    root: PathBuf,
-    usd: f64,
-    run: u64,
 }
 
 impl Work {
@@ -161,36 +152,13 @@ impl Work {
 
     fn one(&self, n: usize) -> Turn {
         let join = &self.looked.join;
-        let answers = Cell::new(0);
-        let check = |text: &str| {
-            answers.set(answers.get() + 1);
-            join.read(text, &self.ticked)
-        };
+        let check = |text: &str| join.read(text, &self.ticked);
         let mut message = Message::text(join.question(&self.words, n, &self.ticked));
         message.pictures = self.shot.iter().map(|s| s.0.clone()).collect();
-        let went = self.once.ask(&message, check, Join::again, &self.stop);
-        self.count(answers.get(), &went);
-        match went {
+        match self.once.ask(&message, check, Join::again, &self.stop) {
             Ok(made) => Turn::In(Box::new(made)),
             Err(Over::Stopped) => Turn::Stopped,
             Err(Over::Failed(why)) => Turn::Not(why),
-        }
-    }
-
-    /// Puts what it cost in the ledger, the retry too. One that was stopped
-    /// may have been paid for.
-    fn count(&self, answers: u32, went: &Result<Made, Over>) {
-        let asked = if *went == Err(Over::Stopped) { answers + 1 } else { answers };
-        for _ in 0..asked {
-            let entry = budget::Entry {
-                t: budget::now(),
-                day: budget::today(),
-                provider: self.once.choice.id().to_owned(),
-                kind: KIND.to_owned(),
-                usd: self.usd,
-                job: self.run,
-            };
-            let _ = budget::record(&self.root, &entry);
         }
     }
 }
@@ -235,18 +203,11 @@ impl App {
             return Err(AiError::BadRequest(format!("Say it in {WORDS} letters or fewer")));
         }
         self.assistant_open();
-        self.ai.default_root(self.data_root().join("ai"));
         let choice = asked.choice.unwrap_or_else(|| self.assistant.settings().choice);
         let looked = self.join_looked(&asked.sides).map_err(|why| AiError::BadRequest(why.to_string()))?;
         let picture = asked.picture.filter(|_| asked.ticked.picture && picture_off(choice).is_none());
         let ticked = Ticked { picture: picture.is_some(), ..asked.ticked };
         may_go(&looked.things, picture.as_deref(), press)?;
-
-        let root = self.ai.root();
-        let price = budget::price(choice.runs.id(), KIND, "key").unwrap_or(0.0);
-        // A sign-in of the owner's own is paid for already.
-        let usd = if self.is_keyed(choice) { price } else { 0.0 };
-        budget::gate(&root, choice.id(), usd * TURNS as f64, asked.confirm, &budget::today())?;
 
         let once = self.once(choice, looked.join.schema(&ticked)).map_err(AiError::Failed)?;
         let shot = picture.map(|png| Shot::new(&self.data_root(), &png)).transpose().map_err(AiError::Failed)?;
@@ -261,9 +222,6 @@ impl App {
             shot,
             next: AtomicUsize::new(0),
             stop: stop.clone(),
-            root,
-            usd,
-            run: id,
         });
         let (tx, came) = mpsc::channel();
         let at_once = if choice.way == Way::Ollama { 1 } else { AT_ONCE };

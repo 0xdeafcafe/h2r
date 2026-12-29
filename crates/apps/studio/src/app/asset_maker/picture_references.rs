@@ -670,7 +670,7 @@ impl App {
             "made_from_halo_picture": !disc_sent.is_empty(),
             "recipient": source,
             "account": self.make_picture_source_account(),
-            "sent_unix": crate::ai::budget::now(),
+            "sent_unix": crate::ai::provenance::now(),
             "brief": brief.as_ref().map(|b| json!({"stamp": b.stamp(), "cards": b.cards})),
         });
         std::fs::write(dir.join("make-picture.json"), provenance.to_string())
