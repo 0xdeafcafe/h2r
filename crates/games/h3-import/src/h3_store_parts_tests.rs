@@ -55,6 +55,16 @@ fn a_store_from_before_the_level_bump_is_redone_whole_and_its_cast_exported_agai
     assert!(!cast_current(&before, &now));
 }
 
+/// A map imported before its water packs held volumes has those put in, and
+/// nothing else of it is converted.
+#[test]
+fn a_store_with_no_water_part_gets_the_volumes_alone() {
+    let now = converter_version();
+    let before: Vec<&str> = now.split(' ').filter(|w| !w.starts_with("water.")).collect();
+    assert_eq!(redo(Some(&before.join(" ")), &now), Redo::Steps(vec!["water"]));
+    assert!(cast_current(&before.join(" "), &now));
+}
+
 #[test]
 fn a_hud_bump_redoes_the_hud_step_alone_and_keeps_the_cast() {
     let now = converter_version();

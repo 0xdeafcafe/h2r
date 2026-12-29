@@ -1,5 +1,7 @@
 //! The maps of Halo 3's water made in code, for a player whose Halo 3 is not
-//! imported. The settings are Halo 3's, so each map is held to the range the
+//! imported. The displacement array is the one every placed water has,
+//! imported or not: things float on it, so it is the same for every player
+//! ([`displacement`]). The settings are Halo 3's, so each map is held to the range the
 //! map it stands in for has: its mean and its spread, measured from the
 //! imported ones (docs/games/h3/notes/2026-12-29-water-settings.md, "The
 //! pictures"). None of a picture is here.
@@ -88,7 +90,29 @@ impl Made {
 }
 
 fn sines() -> [f32; TABLE] {
-    std::array::from_fn(|i| (i as f32 * std::f32::consts::TAU / TABLE as f32).sin())
+    std::array::from_fn(|i| sine(i as f64 / TABLE as f64))
+}
+
+/// The sine of `turns` of a whole turn, by its series: sums and products
+/// alone, so it is the same bits on every machine. The waves it makes are
+/// what the simulation floats things on, and every player's must agree.
+fn sine(turns: f64) -> f32 {
+    let t = turns - turns.round();
+    let t = if t > 0.25 {
+        0.5 - t
+    } else if t < -0.25 {
+        -0.5 - t
+    } else {
+        t
+    };
+    let x = t * std::f64::consts::TAU;
+    let mut term = x;
+    let mut sum = x;
+    for n in 1..10u32 {
+        term *= -x * x / f64::from(2 * n * (2 * n + 1));
+        sum += term;
+    }
+    sum as f32
 }
 
 /// The wave's table index at texel `(x, y)` of a map of `side`, slice `s`.
@@ -145,7 +169,7 @@ fn slices(side: u32, texels: impl Iterator<Item = [u8; 4]>) -> Vec<Vec<u8>> {
 }
 
 /// The displacement array: red the pull across, green the pull forward, blue
-/// the height.
+/// the height. What is drawn and what the simulation floats things on.
 pub fn displacement() -> Made {
     let texels = ranged(&waves(DISPLACEMENT_SIDE, |f| [f[4], f[3], f[0]]), DISPLACEMENT);
     Made::linear(DISPLACEMENT_SIDE, slices(DISPLACEMENT_SIDE, texels.into_iter().map(|[r, g, b]| [r, g, b, 255])))
@@ -300,6 +324,14 @@ mod tests {
 
     fn near(got: Range, want: Range, by: f32) -> bool {
         (got.0 - want.0).abs() <= by && (got.1 - want.1).abs() <= by
+    }
+
+    #[test]
+    fn the_sine_is_a_sine() {
+        for i in 0..TABLE {
+            let want = (i as f64 / TABLE as f64 * std::f64::consts::TAU).sin() as f32;
+            assert!((sine(i as f64 / TABLE as f64) - want).abs() < 1e-6, "{i}");
+        }
     }
 
     #[test]

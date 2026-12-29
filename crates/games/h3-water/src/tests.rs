@@ -130,11 +130,33 @@ fn with_no_halo_3_the_maps_are_made_and_said() {
         assert_eq!(bound.key, 1000 + slot as u64);
         assert_eq!(placed.textures.iter().filter(|t| t.key == bound.key).count(), 1, "slot {slot}");
     }
-    assert_eq!(pictures.made(), ["waves", "ripples on the waves", "reflected sky", "foam"]);
+    assert_eq!(pictures.made(), ["ripples on the waves", "reflected sky", "foam"]);
     let why = pictures.why().expect("a reason");
     assert!(why.contains("Last Resort") && why.contains("foam"), "{why}");
     ripple::shapes(7, &mut pictures);
     assert_eq!(pictures.made().last(), Some(&"splash rings"));
+}
+
+/// The waves are the same for a player with Halo 3, one without and a
+/// simulation that draws nothing.
+#[test]
+fn everyone_has_the_same_waves() {
+    let root = std::env::temp_dir().join(format!("h3-water-waves-{}", std::process::id()));
+    let own = Texture {
+        key: h3_tags::shader::map_key(LAST_RESORT.maps.displacement),
+        width: 2,
+        height: 6,
+        format: Format::Rgba8,
+        curve: Curve::Linear,
+        levels: vec![vec![9; 48]],
+    };
+    Pack { structure_checksum: 1, textures: vec![own] }.write(&path_for(&root, LAST_RESORT.level, 0)).expect("a pack");
+    let waves = |mut pictures: Pictures| LAST_RESORT.placed(1000, &mut pictures).textures.into_iter().find(|t| t.key == 1000 + map::DISPLACEMENT as u64).expect("waves");
+    let with = waves(Pictures::imported(&root));
+    std::fs::remove_dir_all(&root).expect("removed");
+    assert_eq!(with, waves(Pictures::none()));
+    assert_eq!(with, waves(Pictures::waves()));
+    assert!(with.width > 2);
 }
 
 /// The waves keep their height and their length in the world.
@@ -174,7 +196,7 @@ fn an_imported_picture_is_used_under_the_reserved_key() {
     let cube = placed.textures.iter().find(|t| t.key == 1000 + map::ENVIRONMENT as u64).expect("a cube");
     assert_eq!((cube.width, cube.height, cube.curve, cube.levels[0][0]), (2, 12, Curve::Gamma2, 9));
     assert_eq!((shapes.width, &shapes.levels[0][..4]), (2, &[9, 9, 9, 0][..]));
-    assert_eq!(pictures.made(), ["waves", "ripples on the waves"], "a flat map is no array of slopes");
+    assert_eq!(pictures.made(), ["ripples on the waves"], "a flat map is no array of slopes");
     assert!(pictures.why().expect("a reason").contains("4x4"));
 }
 

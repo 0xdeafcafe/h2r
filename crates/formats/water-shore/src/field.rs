@@ -64,7 +64,7 @@ impl Frame {
 
     /// Calls `each` with every texel `p` covers seen from above, and how high
     /// `p` is there.
-    fn cover(&self, p: &Triangle, mut each: impl FnMut(usize, f32)) {
+    pub(crate) fn cover(&self, p: &Triangle, mut each: impl FnMut(usize, f32)) {
         let [a, b, c] = *p;
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         if area.abs() < 1e-9 {

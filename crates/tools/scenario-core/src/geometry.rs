@@ -414,7 +414,16 @@ pub fn world_parts_lit<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
 ) -> crate::Result<LitWorld> {
-    read_parts(map, raw, None)
+    read_parts(map, raw, None, None)
+}
+
+/// As [`world_parts_lit`], of the BSP whose checksum is `checksum` alone.
+pub fn world_parts_of<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    checksum: u32,
+) -> crate::Result<LitWorld> {
+    read_parts(map, raw, None, Some(checksum))
 }
 
 /// As world_parts_lit, keeping the small point-location tables from the
@@ -423,16 +432,22 @@ pub fn world_parts_for_open<R: Read + Seek>(
     map: &mut Map<R>, raw: &mut dyn RawSource,
 ) -> crate::Result<(LitWorld, Vec<tags::collision::StructureLeaves>)> {
     let mut leaves = Vec::new();
-    let lit = read_parts(map, raw, Some(&mut leaves))?;
+    let lit = read_parts(map, raw, Some(&mut leaves), None)?;
     Ok((lit, leaves))
 }
 
 fn read_parts<R: Read + Seek>(
     map: &mut Map<R>, raw: &mut dyn RawSource,
     mut leaves: Option<&mut Vec<tags::collision::StructureLeaves>>,
+    only: Option<u32>,
 ) -> crate::Result<LitWorld> {
     let mut out = LitWorld::default();
     for (id, lightmap) in scenario_bsp_lightmaps(map)? {
+        if let Some(checksum) = only
+            && StructureRender::read_checksum(map, id).ok() != Some(checksum)
+        {
+            continue;
+        }
         let shaders = read_shaders(map, id, leaves.as_deref_mut()).unwrap_or_default();
         // A wide twin keeps the sections in the structure's `wgeo` tag
         // (docs/engine/wide-geometry.md, "What the guest keeps").

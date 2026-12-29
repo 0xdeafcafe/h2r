@@ -17,7 +17,7 @@ use super::hand::Hand;
 use super::{land, mode};
 use crate::app::pools::{self, Way};
 use crate::app::shortcuts::Command;
-use crate::app::water::{Reload, STYLES};
+use crate::app::water::{BuiltIn, Reload, STYLES};
 use crate::app::world_tool::WorldTool;
 use crate::app::mood::capital;
 use crate::app::{Action, App, tag_api};
@@ -54,9 +54,16 @@ pub(super) fn sheet_words(id: &str) -> String {
     }
 }
 
-/// What the `n`th of the level's own waters is called.
-pub(super) fn own_words(n: usize) -> String {
-    format!("Level water {}", n + 1)
+/// What the `n`th of the level's `own` waters is called. An area has one open
+/// sea, and a level of many areas may have more.
+pub(super) fn own_words(own: &[BuiltIn], n: usize) -> String {
+    if !own.get(n).is_some_and(BuiltIn::is_sea) {
+        return format!("Level water {}", n + 1);
+    }
+    match own[..n].iter().filter(|b| b.is_sea()).count() {
+        0 => "Open sea".to_owned(),
+        before => format!("Open sea {}", before + 1),
+    }
 }
 
 /// A look in words: its shader's name, or the plain one every level has.
@@ -318,15 +325,16 @@ impl Water {
         }
         let water = &cx.app.water;
         let sheet = water.selected.as_deref().and_then(|id| water.doc().get(id)).cloned();
-        let own = water.builtin_selected.as_deref().and_then(|id| water.built_in.iter().position(|b| b.id == id)).map(|n| (n, water.built_in[n].clone()));
+        let own = water.builtin_selected.as_deref().and_then(|id| water.built_in.iter().position(|b| b.id == id));
+        let own = own.map(|n| (own_words(&water.built_in, n), water.built_in[n].clone()));
         if sheet.is_some() || own.is_some() {
             whose::row(cx, self.whole);
             whose::all(cx, &mut self.whole);
         }
         match (&sheet, &own) {
             (Some(s), _) => self.sheet.draw(cx, s, &mut self.edge, self.whole),
-            (None, Some((n, b))) => {
-                placed::own(cx, b, &own_words(*n), &mut self.edge, self.whole);
+            (None, Some((words, b))) => {
+                placed::own(cx, b, words, &mut self.edge, self.whole);
                 form::band(ui, "water-level-styles", "All built-in water", "", &mut self.built_in_open);
                 if self.built_in_open {
                     own_style(cx);
@@ -468,7 +476,7 @@ impl Hand for Water {
             return Some(("All low ground".to_owned(), extent));
         }
         if let Some(n) = app.water.builtin_selected.as_ref().and_then(|id| app.water.built_in.iter().position(|b| b.id == *id)) {
-            return Some((own_words(n), look_words(&app.water.built_in[n].look)));
+            return Some((own_words(&app.water.built_in, n), look_words(&app.water.built_in[n].look)));
         }
         let id = app.water.selected.as_deref()?;
         let sheet = app.water.shown().into_iter().find(|s| s.id == id)?;
@@ -515,7 +523,9 @@ mod tests {
 
     #[test]
     fn waters_and_their_looks_are_named_as_a_person_would() {
-        assert_eq!([sheet_words("water-3"), sheet_words("lake"), own_words(0)], ["Placed water 3", "lake", "Level water 1"]);
+        assert_eq!([sheet_words("water-3"), sheet_words("lake"), own_words(&[], 0)], ["Placed water 3", "lake", "Level water 1"]);
+        let own = ["bsp:000000af:0", "bsp:000000af:sea", "bsp:000000b0:sea"].map(|id| BuiltIn { id: id.into(), look: String::new(), loaded_style: None, centre: [0.0; 3] });
+        assert_eq!([0, 1, 2].map(|n| own_words(&own, n)), ["Level water 1", "Open sea", "Open sea 2"]);
         assert_eq!([look_words(PLAIN), look_words(r"scenarios\shaders\lake")], ["Plain", "lake"]);
     }
 }

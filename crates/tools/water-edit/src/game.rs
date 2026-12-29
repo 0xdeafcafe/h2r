@@ -45,14 +45,19 @@ pub const ROWS: [Row; 11] = [
         "",
     ),
     row("foam", Shows::Yes, "along the shore, measured from the ground, and on the crests", ""),
-    row("flow", Shows::Yes, "the pattern goes with the water", ""),
+    row("flow", Shows::Yes, "the pattern goes with the water, and Halo 3's carries what floats in it", ""),
     row(
         "floating",
-        Shows::No,
-        "nothing: it holds nothing up",
-        "the game's loader handing the simulation this water (level_water::load)",
+        Shows::Partly,
+        "things float in Halo 3's water, on the waves that are drawn; nothing floats in Halo 1's or Halo 2's",
+        "",
     ),
-    row("under water", Shows::No, "nothing", "fog, colour, sound and drowning for an eye under it, by the same loader"),
+    row(
+        "under water",
+        Shows::Partly,
+        "fog and colour under Halo 3's water that things float in",
+        "the sound and the drowning; and the fog where nothing floats",
+    ),
     row("split screen", Shows::No, "nothing", "a water pass for each view"),
 ];
 

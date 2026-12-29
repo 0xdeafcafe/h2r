@@ -15,8 +15,8 @@ fn fourcc(s: &str) -> FourCc {
 /// and decal systems, the custom shaders (`rmcs`), the globals' materials, the
 /// biped and AI layouts (`bipd`, `hlmt`, `char`, the globals' player blocks) and the devices
 /// (`mach`, `ctrl`), and the string lists (`unic`).
-const GROUPS: [&str; 57] = [
-    "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
+const GROUPS: [&str; 58] = [
+    "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya", "sddt",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
     "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "char", "mach", "ctrl", "prt3", "lswd", "mffn", "crea", "flck", "beam", "cntl", "efsc", "drdf", "lens", "trak", "unic",
 ];

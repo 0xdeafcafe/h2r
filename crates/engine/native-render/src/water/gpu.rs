@@ -499,13 +499,14 @@ impl Water {
         if last.is_some_and(|p| (0..3).map(|a| (p[a] - eye[a]).powi(2)).sum::<f32>() < edges::REBUILD_DISTANCE * edges::REBUILD_DISTANCE) {
             return;
         }
-        let detail = edges::detail_for(&self.sources, eye);
+        let gain = |s: &level_packs::water_pack::Surface| self.looks.get(usize::from(s.look)).map_or(1.0, |l| edges::gain(&l.look));
+        let detail = edges::detail_for(&self.sources, &gain, eye);
         for (s, src) in self.surfaces.iter().zip(&self.sources) {
             let (lo, hi) = (s.bounds.min, s.bounds.max);
             if !(edges::near(lo, hi, eye) || last.is_some_and(|p| edges::near(lo, hi, p))) {
                 continue;
             }
-            let (v, i) = edges::tessellate_for(src, eye, detail);
+            let (v, i) = edges::tessellate_for(src, eye, detail * gain(src));
             *s.mesh.lock().unwrap_or_else(|e| e.into_inner()) = Mesh::new(device, &v, &i);
         }
         *last = Some(eye);
@@ -520,6 +521,11 @@ impl Water {
             .filter(|s| !self.looks[s.look].look.options.no_dynamic_lights && visible(&s.bounds))
             .map(|s| s.bounds)
             .collect()
+    }
+
+    /// Whether any of its surfaces has an array of waves.
+    fn waved(&self) -> bool {
+        self.surfaces.iter().any(|s| self.looks[s.look].look.has_waves())
     }
 
     /// The looks, in the pack's order ([`super::look_block`]'s input).
@@ -625,7 +631,8 @@ impl Water {
     /// [`Light::view_bytes`] bytes; the rest of the block is left as it
     /// was) and each look's block (`blocks`, in the
     /// pack's order, [`super::look_block`]) written, the ripple passes
-    /// recorded for an eye at `ripple_eye` (world x, y), then the surfaces
+    /// recorded for `eye`, in Halo 3's window where a surface has waves
+    /// ([`super::ripple::Window`]), then the surfaces
     /// drawn with the frame's reflections. `None` when nothing is
     /// visible.
     pub fn encode(
@@ -634,7 +641,7 @@ impl Water {
         frame: Vec<u8>,
         view: Vec<u8>,
         blocks: Vec<[f32; LOOK_FLOATS]>,
-        ripple_eye: [f32; 2],
+        eye: super::ripple::Eye,
         visible: &dyn Fn(&Aabb) -> bool,
     ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
         let drawn: Vec<usize> = (0..self.surfaces.len()).filter(|&k| visible(&self.surfaces[k].bounds)).collect();
@@ -671,7 +678,8 @@ impl Water {
         let stencil = t.depth_format.has_stencil_aspect();
         let (frame_buffer, frame_group) = (self.frame.clone(), self.frame_group(t));
         let ripples = Arc::clone(&self.ripples);
-        let ripple_frame = ripples.frame(ripple_eye);
+        let ripple_window = if self.waved() { super::ripple::Window::ahead(eye) } else { super::ripple::Window::around(eye.at) };
+        let ripple_frame = ripples.frame(&ripple_window);
         let ripple_device = device.clone();
         let count = draws.len();
         Some((

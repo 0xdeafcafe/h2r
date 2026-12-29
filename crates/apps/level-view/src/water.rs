@@ -6,6 +6,7 @@
 //!
 //! ```text
 //!  a BSP's see-through parts ─> the water shaders among them ─> Built ─┐
+//!  its water definition, the open sea ──────────────────────────────────┤
 //!  level.water's styles and shores ────────────────────────────────────┼─> Water ─> SceneLayer
 //!  the BSP's faces, or level.ground's in their place ──────────────────┤
 //!  the BSP's faces and their lightmap pages, for a style's light ──────┘
@@ -17,6 +18,7 @@
 //! last of them is the next.
 
 use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -24,11 +26,12 @@ use frame_types::{RenderCamera, Slot};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use level_frame::SceneLayer;
 use level_objects::ground::{CELLS, Rock, Sheet, draws_built};
-use level_packs::water_authored::Doc;
+use level_packs::water_authored::{Doc, sea_id};
 use level_picture::dress::{Dressing, Pool};
 use level_water::Pictures;
 use level_water::h2;
 use level_water::light::{self, Baked, LightMap};
+use level_water::sea;
 use level_water::shore::{self, Ground};
 use level_water::surfaces;
 use map::TagId;
@@ -64,6 +67,9 @@ struct Source {
     bare: Option<Ground>,
     /// The light on what it draws whole.
     baked: Arc<Baked>,
+    /// The parts along its open sea, which are drawn with it and not with
+    /// another game's.
+    along: HashSet<(Owner, u32)>,
 }
 
 /// A BSP's water, and as it is drawn.
@@ -75,6 +81,8 @@ struct Bsp {
     pages: HashMap<LightmapKey, Image>,
     /// None until its styles are laid, or when none of it draws.
     drawn: Option<native_render::water::gpu::Water>,
+    /// Its open sea is among what is drawn: in no style it is the level's.
+    has_sea: bool,
 }
 
 /// What the water is laid by.
@@ -161,8 +169,9 @@ impl Water {
                 .collect();
             imported |= !foreign.is_empty();
             let shaders = h2::discover(&mut map, &mut raw, &mut decoder, &part.shaders, &part.world, &foreign);
-            let built = h2::build(&part.world, &shaders, part.checksum);
-            if !built.pack.surfaces.is_empty() {
+            let mut built = h2::build(&part.world, &shaders, part.checksum);
+            built.sea = open_sea(&mut map, part.bsp, part.checksum)?;
+            if !built.pack.surfaces.is_empty() || built.sea.is_some() {
                 let ours: Vec<bool> = part
                     .shaders
                     .iter()
@@ -173,13 +182,15 @@ impl Water {
                     shore::faces_of(&part.world.vertices, &part.world.indices, kept.map(|s| (s.first_index, s.index_count)))
                 };
                 let bare = ours.contains(&true).then(|| ground(true));
-                let source = Arc::new(Source { built, ground: ground(false), bare, baked });
+                let along = built.sea.as_ref().map(|sea| sea::parts_of(&part.world, &built.parts, sea.height)).unwrap_or_default();
+                let source = Arc::new(Source { built, ground: ground(false), bare, baked, along });
                 bsps.push(Bsp {
                     tag: part.bsp,
                     index: part.index,
                     source,
                     pages: part.pages,
                     drawn: None,
+                    has_sea: false,
                 });
             }
         }
@@ -281,6 +292,7 @@ impl Water {
             }
             let pages = &bsp.pages;
             bsp.drawn = h2::new(&self.device, &self.queue, &built, &|key| pages.get(&key).cloned());
+            bsp.has_sea = built.sea.is_some() && bsp.drawn.is_some();
         }
     }
 
@@ -299,6 +311,17 @@ impl Water {
             if !parts.is_empty() {
                 world.leave_see_through(&parts);
             }
+        }
+    }
+
+    /// Has the worlds draw what lies along an open sea where it is the level's,
+    /// and not where it is another game's.
+    pub fn part_sea(&self, worlds: &mut [NativeWorld]) {
+        let bsps = lock(&self.bsps);
+        let none = HashSet::new();
+        for world in worlds {
+            let own = bsps.iter().find(|b| b.tag == world.bsp() && b.has_sea);
+            world.leave_sea(own.map_or(&none, |b| &b.source.along));
         }
     }
 
@@ -331,6 +354,17 @@ fn light_of(pool: &Pool, baked: &[&Baked], known: &[LitPool]) -> LitPool {
     (pool.corners.clone(), light.unwrap_or_default())
 }
 
+/// The open sea of the BSP `bsp` as its tags have it.
+fn open_sea<R: Read + Seek>(map: &mut map::Map<R>, bsp: TagId, checksum: u32) -> Result<Option<sea::Open>, String> {
+    let read = scenario_edit::water::sea_of(map, bsp, checksum).map_err(|e| format!("its open sea: {e}"))?;
+    Ok(read.map(|sea| sea::Open {
+        look: sea.look,
+        height: sea.height,
+        far: sea.far,
+        fog: sea.fog.map(|f| sea::Fog { near: f.near, far: f.far, colour: f.colour }),
+    }))
+}
+
 /// The water of `source` as `asked`, Halo 3's with its maps from `data`.
 fn styled(source: &Source, asked: &Asked, data: Option<&Path>) -> Styled {
     let sheet = asked.sheet.as_deref().filter(|sheet| !sheet.is_empty());
@@ -339,9 +373,12 @@ fn styled(source: &Source, asked: &Asked, data: Option<&Path>) -> Styled {
         _ => &source.ground,
     };
     let mut pack = source.built.pack.clone();
+    // In no style there is nothing of it to draw, nor to look for.
+    let is_styled = asked.doc.styles.contains_key(&sea_id(pack.structure_checksum));
+    let open = source.built.sea.as_ref().filter(|_| is_styled);
     let dug = (sheet.is_some() || asked.rock.is_some()).then(|| {
         let mut ground = ground.clone();
-        let near = near(&pack);
+        let near = near(&pack, open.map(|sea| sea.height));
         for block in sheet.into_iter().flat_map(Sheet::values) {
             let (lo, hi) = block.grid.bounds();
             if near.iter().any(|(a, b)| (0..3).all(|k| lo[k] <= b[k] && hi[k] >= a[k])) {
@@ -356,19 +393,23 @@ fn styled(source: &Source, asked: &Asked, data: Option<&Path>) -> Styled {
     });
     let mut pictures = data.map_or_else(Pictures::none, Pictures::imported);
     let ground = Some(dug.as_ref().unwrap_or(ground));
-    let (mut done, _, extra) = surfaces::apply_from(&mut pack, &asked.doc, &h2::plain_look, ground, &mut pictures);
+    let (mut done, rows, extra) = surfaces::apply_from(&mut pack, &asked.doc, &h2::plain_look, ground, open, &mut pictures);
+    let sea = open.filter(|_| rows.iter().any(surfaces::BuiltIn::is_sea_replaced)).cloned();
+    level_water::split(&mut pack);
     done.skipped.extend(pictures.why());
     let mut textures = source.built.textures.clone();
     textures.textures.extend(extra);
-    let mut built = h2::Built { pack, textures, parts: HashSet::new(), dropped: 0, lights: Vec::new() };
+    let mut built = h2::Built { pack, textures, parts: HashSet::new(), dropped: 0, lights: Vec::new(), sea };
     light::lay(&mut built, &source.baked, asked.doc.sky.is_some());
     (built, done.skipped)
 }
 
-/// The boxes the ground matters in: about each water, and any way down.
-fn near(pack: &level_packs::water_pack::Pack) -> Vec<([f32; 3], [f32; 3])> {
+/// The boxes the ground matters in: about each water, and any way down. An open
+/// sea at the height `sea` is wherever the ground lets it be.
+fn near(pack: &level_packs::water_pack::Pack, sea: Option<f32>) -> Vec<([f32; 3], [f32; 3])> {
     let boxes = pack.surfaces.iter().filter_map(|s| s.bounds());
-    boxes.map(|(lo, hi)| ([lo[0] - NEAR, lo[1] - NEAR, f32::MIN], hi.map(|v| v + NEAR))).collect()
+    let boxes = boxes.map(|(lo, hi)| ([lo[0] - NEAR, lo[1] - NEAR, f32::MIN], hi.map(|v| v + NEAR)));
+    boxes.chain(sea.map(|z| ([f32::MIN; 3], [f32::MAX, f32::MAX, z + NEAR]))).collect()
 }
 
 /// Adds a block of the sheet to `ground`.
@@ -433,11 +474,12 @@ impl Stage for Pass {
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let bsps = lock(&self.bsps);
         // No stage of this frame draws a lake's mirror, so a style that
-        // reflects one takes its own cube.
+        // reflects one takes its own cube. Nor is the view fogged under the
+        // water: what lies on a sea's bed is worked on from there.
         let drawn = bsps
             .get(self.at)
             .and_then(|b| b.drawn.as_ref())
-            .and_then(|water| h2::encode(water, t, view, self.time, Mode::Retail, &|_| true));
+            .and_then(|water| h2::encode(water, t, view, self.time, Mode::Retail, false, &|_| true));
         StageWork::Encoded(match drawn {
             Some((draws, commands)) => ExternalEncoded { ranges: 0, draws, passes: 1, commands },
             None => native_render::frame_graph::nothing(),
@@ -502,10 +544,11 @@ mod tests {
         floor.face([[0.0, 0.0, 1.9], [32.0, 0.0, 1.9], [32.0, 32.0, 1.9]], [0.0, 0.0, 1.0]);
         floor.face([[0.0, 0.0, 1.9], [32.0, 32.0, 1.9], [0.0, 32.0, 1.9]], [0.0, 0.0, 1.0]);
         let source = Source {
-            built: h2::Built { pack, textures: Default::default(), parts: HashSet::new(), dropped: 0, lights: Vec::new() },
+            built: h2::Built { pack, textures: Default::default(), parts: HashSet::new(), dropped: 0, lights: Vec::new(), sea: None },
             ground: floor,
             bare: Some(Ground::default()),
             baked: Arc::default(),
+            along: HashSet::new(),
         };
         // Half a unit down for each unit along x, from 6 at 0, in 1/512ths.
         let slope = |up: i32| {

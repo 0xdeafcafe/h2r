@@ -13,8 +13,18 @@ doc = ["dev/game-capabilities.md"]
 game-registry.workspace = true
 # The imported level's wave data, before presentation.
 level-packs.workspace = true
+# Halo 3's water where a map's items put it, laid as the picture has it. No
+# GPU: only its feature `gpu` draws.
+level-water = { path = "../../extensions/level-water", default-features = false }
 logging.workspace = true
+# A level's own water and its ground, read from its file.
+map.workspace = true
+scenario-core = { path = "../../tools/scenario-core" }
 sim-core.workspace = true
+
+[dev-dependencies]
+# A crate, to put in the water.
+sim-objects.workspace = true
 
 [lints]
 workspace = true

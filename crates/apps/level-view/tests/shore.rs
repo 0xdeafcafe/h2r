@@ -92,11 +92,6 @@ fn across(b: &Body) -> [[f32; 2]; 2] {
     out
 }
 
-fn area(b: &Body) -> f32 {
-    let [lo, hi] = across(b);
-    (hi[0] - lo[0]) * (hi[1] - lo[1])
-}
-
 #[test]
 #[ignore = "reads the Halo 2 disc and draws Zanzibar on a GPU"]
 fn zanzibar_s_beach_as_it_was_made_and_with_its_shore() {
@@ -113,8 +108,7 @@ fn zanzibar_s_beach_as_it_was_made_and_with_its_shore() {
     let bodies = &session.water().unwrap().expect("its water").bodies;
     let ground: Vec<[[f32; 3]; 3]> =
         shapes.iter().flat_map(|s| s.surface(&|_| false)).flatten().flat_map(|(_, tris)| tris).map(|t| t.p).collect();
-    let flat = |b: &&Body| b.tris.iter().flat_map(|t| t.p).all(|p| (p[2] - b.centre[2]).abs() < 0.01);
-    let sea = bodies.iter().filter(flat).max_by(|a, b| area(a).total_cmp(&area(b))).expect("flat water");
+    let sea = bodies.iter().find(|b| b.id.ends_with(":sea")).expect("its open sea");
     let z = sea.centre[2];
     let (at, down) = beach(&ground, z, across(sea)).expect("a beach");
     println!("the beach is at {at:?}, the water at {z}, and down it is {down:?}");

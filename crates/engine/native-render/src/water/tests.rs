@@ -196,18 +196,37 @@ fn per_edge_tessellation_keeps_the_triangle_budget() {
     let wanted = edges::surface_triangles(&s[0], eye, 1.0);
     let budget = 1200;
     assert!(base <= budget && wanted > budget, "fixture: {base} {wanted}");
-    let detail = edges::detail_under(&s, eye, budget);
+    let plain = |_: &Surface| 1.0;
+    let detail = edges::detail_under(&s, &plain, eye, budget);
     assert!(detail < 1.0);
     let made = edges::surface_triangles(&s[0], eye, detail);
     assert!(made <= budget, "{made} over {budget}");
     let (_, i) = edges::tessellate_for(&s[0], eye, detail);
     assert_eq!(i.len() / 3, made);
     // Under the budget the detail is not cut; far away it is not either.
-    assert_eq!(edges::detail_under(&s, eye, 10_000_000), 1.0);
-    assert_eq!(edges::detail_for(&s, [1000.0, 0.0, 0.0]), 1.0);
-    assert_eq!(edges::detail_for(&[], eye), 1.0);
+    assert_eq!(edges::detail_under(&s, &plain, eye, 10_000_000), 1.0);
+    assert_eq!(edges::detail_for(&s, &plain, [1000.0, 0.0, 0.0]), 1.0);
+    assert_eq!(edges::detail_for(&[], &plain, eye), 1.0);
     // Triangles over the budget even untessellated: the search ends.
-    assert!(edges::detail_under(&s, eye, 10) < 1e-6);
+    assert!(edges::detail_under(&s, &plain, eye, 10) < 1e-6);
+}
+
+/// Water with an array of waves is cut finer near the eye than flat water,
+/// and what it takes is counted in the budget.
+#[test]
+fn water_with_waves_is_cut_finer_within_the_same_budget() {
+    let mut waved = look();
+    waved.maps[level_packs::water_pack::map::DISPLACEMENT].layout = level_packs::water_pack::Layout::Array;
+    let flat = look();
+    assert_eq!((edges::gain(&waved), edges::gain(&flat)), (6.4, 1.0));
+    let s = [grid(8)];
+    let eye = [4.0, 4.0, 3.0];
+    let [fine, coarse] = [&waved, &flat].map(|l| edges::surface_triangles(&s[0], eye, edges::gain(l)));
+    assert!(fine > 4 * coarse, "{fine} and {coarse}");
+    let budget = fine / 2;
+    let gain = |_: &Surface| edges::gain(&waved);
+    let detail = edges::detail_under(&s, &gain, eye, budget);
+    assert!(edges::surface_triangles(&s[0], eye, detail * edges::gain(&waved)) <= budget);
 }
 
 fn look() -> Look {

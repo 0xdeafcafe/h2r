@@ -218,6 +218,11 @@ impl Glue {
 }
 
 impl water_end::OceanHost for Glue {
+    fn is_replaced(&self, mem: &dyn GuestMemory) -> bool {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        crate::native_world_glue::current_ready(&state, mem).is_some_and(|ready| ready.sea_replaced)
+    }
+
     fn quads(&self, mem: &dyn GuestMemory, draw: &ocean::Draw) -> Result<frame_scene::late::WaterComposite, ocean::Cause> {
         let ready = self.world(mem, draw.ocean.shader)?;
         let data = ready.ocean.get().and_then(|d| d.as_ref().as_ref().ok()).ok_or("program")?;

@@ -34,21 +34,54 @@ fn the_water_reads_the_ripple_buffer_behind_its_gate() {
 #[test]
 fn the_window_warps_by_a_square_root() {
     let eye = [10.0, -4.0];
-    assert_eq!(window_uv(eye, eye, 24.0), [0.5, 0.5]);
+    let window = Window::around(eye);
+    assert_eq!(window.radius, 24.0);
+    assert_eq!(window.uv(eye), [0.5, 0.5]);
     // A quarter of the radius out along +x lands at sqrt(1/4) = 0.5 of the half-width.
-    let q = window_uv([eye[0] + 6.0, eye[1]], eye, 24.0);
+    let q = window.uv([eye[0] + 6.0, eye[1]]);
     assert!(near(q[0], 0.75) && near(q[1], 0.5), "{q:?}");
-    let m = window_uv([eye[0] - 6.0, eye[1]], eye, 24.0);
+    let m = window.uv([eye[0] - 6.0, eye[1]]);
     assert!(near(m[0], 0.25), "{m:?}");
     // The radius is the edge; past it clamps.
-    assert!(near(window_uv([eye[0] + 24.0, eye[1]], eye, 24.0)[0], 1.0));
-    assert_eq!(window_uv([eye[0] + 1000.0, eye[1]], eye, 24.0)[0], 1.0);
+    assert!(near(window.uv([eye[0] + 24.0, eye[1]])[0], 1.0));
+    assert_eq!(window.uv([eye[0] + 1000.0, eye[1]])[0], 1.0);
+}
+
+/// Halo 3's window lies ahead of an eye that looks along the water, 38
+/// units and hardly a unit behind, and goes back round one looking down.
+#[test]
+fn the_window_of_water_with_waves_lies_ahead_of_the_eye() {
+    // Looking along +y, 70 degrees across at 16:9.
+    let across = 1.0 / 35f32.to_radians().tan();
+    let mut view = [[0.0; 4]; 8];
+    view[0] = [across, 0.0, 0.0, 0.0];
+    view[1] = [0.0, 0.0, across * 16.0 / 9.0, 0.0];
+    view[3] = [0.0, 1.0, 0.0, 0.0];
+    view[7] = [3.0, 5.0, 1.0, 0.0];
+    let eye = Eye::of(&view);
+    assert_eq!(eye.at, [3.0, 5.0]);
+    assert!(near(eye.ahead[0], 0.0) && near(eye.ahead[1], WINDOW_SHIFT), "{eye:?}");
+    let window = Window::ahead(eye);
+    assert!(near(window.uv([3.0, 5.0])[1], 0.025));
+    assert!(near(window.uv([3.0, 5.0 + 38.025])[1], 1.0));
+    assert!(window.uv([3.0, 5.0 + 30.0])[1] < 0.95);
+    // Straight down: the eye in the middle again.
+    view[1] = [0.0, across * 16.0 / 9.0, 0.0, 0.0];
+    view[3] = [0.0, 0.0, -1.0, 0.0];
+    assert_eq!(Eye::of(&view).ahead, [0.0; 2]);
+    // Rows scaled as one, as the game's are by its depth range, change nothing.
+    view[3] = [0.0, 0.6, -0.8, 0.0];
+    let once = Eye::of(&view);
+    let scaled: Vec<[f32; 4]> = view.iter().enumerate().map(|(k, r)| if k == 7 { *r } else { r.map(|v| v * 9.0) }).collect();
+    let twice = Eye::of(&scaled);
+    assert!(near(once.ahead[1], twice.ahead[1]) && once.ahead[1] > 0.0, "{once:?} {twice:?}");
 }
 
 #[test]
 fn a_nearby_stamp_on_a_large_triangle_samples_its_actual_position() {
     let eye = [319., 15.];
-    let uv = |p| window_uv(p, eye, WINDOW_RADIUS);
+    let window = Window::around(eye);
+    let uv = |p| window.uv(p);
     // At 2 units along a 10-unit edge, interpolating warped endpoints
     // puts the sample outside even the expanded wake.
     let at = uv([319., 17.])[1];

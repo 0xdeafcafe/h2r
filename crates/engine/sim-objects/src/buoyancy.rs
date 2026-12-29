@@ -22,7 +22,8 @@
 //! (`h1_sim::physics::forces`, `lift = mass / density * water_density *
 //! frac * gravity`, water density 1): a force of
 //! `share / density * frac * gravity` along the wave's normal, plus a drag
-//! against the point's own velocity. The forces sum to a push on the
+//! against the point's own velocity through the water, which carries what
+//! floats downstream where it flows ([`Sample::flow`]). The forces sum to a push on the
 //! centre of mass and a torque about it, the torque over a box's inertia
 //! (`m / 12` of the other two sides squared). Nothing here reads a clock:
 //! the tick is the caller's game tick, so every peer gets the same step.
@@ -134,8 +135,10 @@ pub fn step(
         let frac = (depth / height).min(1.0);
         let lift = share / f.density * frac * gravity;
         let mut push = scale(surface.normal, lift);
-        // Drag against the point's velocity: its linear and the spin's.
-        let v = add(m.linear, cross(m.angular, arm));
+        // Drag against the point's velocity through the water: its linear
+        // and the spin's, less the water's own flow, so what floats is
+        // carried along.
+        let v = add(add(m.linear, cross(m.angular, arm)), scale(surface.flow, -1.0));
         let speed = dot(v, v).sqrt();
         if speed > 1.0e-6 {
             let decel = (frac * (f.drag[0] * speed + f.drag[1] * speed * speed)).min(speed / dt);
@@ -210,9 +213,33 @@ mod tests {
         Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }
     }
 
+    /// Water that flows carries what floats up to its own speed and no
+    /// faster; still water leaves it where it is.
+    #[test]
+    fn a_flow_carries_what_floats_downstream() {
+        let mut f = float();
+        f.drag = [4.0, 0.0, 0.0];
+        let run = |flow: [f32; 3]| {
+            let (mut at, mut m) = ([0.0f32, 0.0, 10.0], still());
+            for _ in 0..300 {
+                m = step(&f, at, m, DT, G, &|_| Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0], flow }));
+                m.linear[2] -= G * DT;
+                for (p, v) in at.iter_mut().zip(m.linear) {
+                    *p += v * DT;
+                }
+            }
+            (at, m.linear)
+        };
+        let (at, v) = run([0.0, -0.5, 0.0]);
+        assert!(at[1] < -3.0 && at[0].abs() < 1e-3, "{at:?}");
+        assert!((v[1] + 0.5).abs() < 0.05, "{v:?}");
+        let (at, _) = run([0.0; 3]);
+        assert!(at[0].abs() < 1e-3 && at[1].abs() < 1e-3, "{at:?}");
+    }
+
     /// Flat water at `height`.
     fn flat(height: f32) -> impl Fn([f32; 3]) -> Option<Sample> {
-        move |_| Some(Sample { height, normal: [0.0, 0.0, 1.0] })
+        move |_| Some(Sample { height, normal: [0.0, 0.0, 1.0], ..Default::default() })
     }
 
     /// A body under the surface is pushed up: the accelerations sum to
@@ -247,7 +274,7 @@ mod tests {
         assert!(full.linear[2] > half.linear[2]);
         // Water that is higher at the front (x > 0) than the back turns
         // the nose up.
-        let slope = |p: [f32; 3]| Some(Sample { height: 10.0 + p[0] * 0.5, normal: [0.0, 0.0, 1.0] });
+        let slope = |p: [f32; 3]| Some(Sample { height: 10.0 + p[0] * 0.5, normal: [0.0, 0.0, 1.0], ..Default::default() });
         let pitched = step(&float(), [0.0, 0.0, 10.0], still(), DT, G, &slope);
         assert!(pitched.angular[1] < 0.0, "the front is pushed up: pitch about left {:?}", pitched.angular);
     }
@@ -256,7 +283,7 @@ mod tests {
     #[test]
     fn the_push_follows_the_waves_normal() {
         let n = [0.6, 0.0, 0.8];
-        let tilted = |_: [f32; 3]| Some(Sample { height: 20.0, normal: n });
+        let tilted = |_: [f32; 3]| Some(Sample { height: 20.0, normal: n, ..Default::default() });
         let out = step(&float(), [0.0, 0.0, 10.0], still(), DT, G, &tilted);
         assert!((out.linear[0] / out.linear[2] - 0.75).abs() < 1e-4, "{out:?}");
     }
@@ -294,7 +321,7 @@ mod tests {
 
     impl WaveSurfaces for Bob {
         fn sample(&self, _: [f32; 3], tick: u32) -> Option<Sample> {
-            Some(Sample { height: 10.0 + (tick % 4) as f32, normal: [0.0, 0.0, 1.0] })
+            Some(Sample { height: 10.0 + (tick % 4) as f32, normal: [0.0, 0.0, 1.0], ..Default::default() })
         }
     }
 

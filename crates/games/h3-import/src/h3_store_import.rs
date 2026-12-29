@@ -1613,7 +1613,38 @@ fn compose_opening(
     Ok(slots)
 }
 
-/// The steps `steps` (`hud`, `strings`, `packs`) of a map imported already
+/// The most structure BSPs a level has, and so the packs one map can have
+/// under one stem.
+const MAX_BSPS: u16 = 32;
+
+/// Puts the map's volumes of water in the water packs it has on disk, its
+/// own and those of its source structures
+/// ([`h3_convert::water::renew_volumes`]). Nothing else is converted.
+fn water_volumes<R: std::io::Read + std::io::Seek>(
+    data: &Path,
+    stem: &str,
+    set: &mut h3_map::resource::MapSet<R>,
+    report: &mut MapReport,
+) -> Result<()> {
+    for output in [source_pack_stem(stem, false), source_pack_stem(stem, true)] {
+        for n in 0..MAX_BSPS {
+            let path = level_packs::water_pack::path_for(data, &output, n);
+            if !path.fs_is_file() {
+                continue;
+            }
+            let mut pack = level_packs::water_pack::Pack::read(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+            h3_convert::water::renew_volumes(&mut set.main, &mut pack).map_err(|e| anyhow!("{e}"))?;
+            pack.write(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+            report.lightmaps.push(format!(
+                "{output}-bsp{n}: {} volumes of water",
+                pack.underwater.iter().map(|u| u.volumes.len()).sum::<usize>()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The steps `steps` (`hud`, `strings`, `water`, `packs`) of a map imported already
 /// whose other parts are current (`h3_store_parts::Redo::Steps`), run on
 /// their own. The HUD and strings steps put their tags, and the map's
 /// level entry is written again with the variants they gave in place of
@@ -1662,6 +1693,15 @@ fn refresh(
             let t = Instant::now();
             crate::h3_store_strings::strings(store, source, &mut set, &mut report, &mut variants);
             run.timings.add("strings", t.elapsed());
+        }
+        if steps.contains(&"water") {
+            let t = Instant::now();
+            if let Err(e) = water_volumes(r.data, stem, &mut set, &mut report) {
+                store.take_put_log();
+                report.failed = Some(format!("the volumes of its water: {e}"));
+                return Ok(report);
+            }
+            run.timings.add("water", t.elapsed());
         }
         let put = store.take_put_log();
         store.record_errors(stem, report.errors.iter().map(|(k, why)| (k, why.as_str())))

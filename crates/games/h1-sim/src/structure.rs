@@ -8,7 +8,7 @@
 //! | gather | `0x171f10` | `queries::features::in_sphere` at radius `+ 0.0625`, then [`features::build`] |
 //! | test | `0x86720` | [`features::test`] |
 //! | sweep | `0x864c0` | [`features::sweep`] |
-//! | water depth | `0x58020` | `queries::liquid::depth` in the point's cluster |
+//! | water depth | `0x58020` | the level's bodies of water under their waves ([`Structure::water`]), else `queries::liquid::depth` in the point's cluster |
 //! | location | `0x17a8b0` and the leaf's cluster | `Bsp::point_to_leaf`, then the leaf's cluster |
 //! | bounds | the scenario structure's bounds | given at construction |
 //! | vehicle floor and ceiling | `sbsp +0x10`, `+0x14` through `0x39be58` | given after construction ([`Structure::vehicle_limits`]) |
@@ -56,6 +56,9 @@ pub struct Structure<'a, G> {
     pub world_bounds: ([f32; 3], [f32; 3]),
     /// The vehicle floor and ceiling, 0 for none ([`World::vehicle_limits`]).
     pub vehicle_limits: (f32, f32),
+    /// The level's bodies of water and the game tick, as the host lends them
+    /// ([`sim_objects::steps::StructureView::water`]).
+    pub water: Option<(&'a sim_core::water::Bodies, u32)>,
     instances: std::rc::Rc<Instances>,
     features: Features,
     error: Cell<Option<Error>>,
@@ -79,6 +82,7 @@ impl<'a, G: GuestRead> Structure<'a, G> {
             intact: None,
             world_bounds,
             vehicle_limits: (0.0, 0.0),
+            water: None,
             instances: Default::default(),
             features: Features::default(),
             error: Cell::new(None),
@@ -410,6 +414,10 @@ impl<G: GuestRead> World for Structure<'_, G> {
     }
 
     fn water_depth(&self, point: [f32; 3]) -> Option<f32> {
+        let waves = self.water.and_then(|(bodies, tick)| bodies.sample_under(point, tick));
+        if let Some(surface) = waves {
+            return Some(surface.height - point[2]);
+        }
         let (_, cluster) = match self.try_location(point) {
             Ok(l) => l,
             Err(e) => return self.fail(e),
@@ -537,6 +545,14 @@ mod tests {
         g.float(0x4030, 3.);
         g.float(0x4044, 3.);
         g.float(0x4048, 6.);
+        struct Sea;
+        impl sim_core::water::WaveSurfaces for Sea {
+            fn sample(&self, _: [f32; 3], _: u32) -> Option<sim_core::water::Sample> {
+                Some(sim_core::water::Sample { height: 2., normal: [0., 0., 1.], flow: [0.; 3] })
+            }
+        }
+        let sea = sim_core::water::Bodies::default();
+        sea.register(std::sync::Arc::new(Sea));
         let mut world = Structure::new(&bsp, &g, structure, &[0], &[Some(7)], ([-10.; 3], [10.; 3]));
         let origin = [0., 0., 3.2];
         let down = [0., 0., -0.5];
@@ -545,6 +561,11 @@ mod tests {
         let hit = world.ray(origin, down).unwrap();
         assert_eq!(hit.point, [0., 0., 3.]);
         assert_eq!(hit.surface.material, Some(7));
+        // The water the host lends is read at its height; over it and with
+        // none lent, the structure's own answers (this one has none).
+        world.water = Some((&sea, 0));
+        assert_eq!(world.water_depth([0., 0., 0.5]), Some(1.5));
+        world.water = None;
         assert!(world.gather_move(0, origin, 0.5, 0.1, 0.4));
         let (hit, feature) = world.sweep_feature(origin, down).unwrap();
         assert!((hit.point[2] - 3.1).abs() < 1e-5);

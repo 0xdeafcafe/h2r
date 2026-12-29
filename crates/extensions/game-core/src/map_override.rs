@@ -245,6 +245,24 @@ pub fn open_source(source: vfs::FileSource) -> Option<map::Map<Box<dyn MapBytes>
     }
 }
 
+/// A map and the files its geometry is read from: its own, and the disc's
+/// shared ones.
+pub type LevelFiles = (map::Map<Box<dyn MapBytes>>, Vec<(map::ResourceFile, map::Map<Box<dyn MapBytes>>)>);
+
+/// The map `name` as it is served, opened to read its geometry; `slot` is the
+/// file the game copied it from ([`crate::map_slots::active_file`]). `None`
+/// when it is not there. A shared file that is not there is left out.
+pub fn level_files(vfs: &std::sync::Mutex<vfs::Vfs>, name: &str, slot: Option<&str>) -> Option<LevelFiles> {
+    let (local, shared) = {
+        let mut vfs = vfs.lock().unwrap_or_else(|e| e.into_inner());
+        let local = map_source(&mut vfs, name, slot)?;
+        (local, crate::pad_speaker::SHARED_MAPS.map(|(file, path)| (file, vfs.file_source(path))))
+    };
+    let mut files = vec![(map::ResourceFile::Local, open_source(local.clone())?)];
+    files.extend(shared.into_iter().filter_map(|(file, source)| Some((file, open_source(source?)?))));
+    Some((open_source(local)?, files))
+}
+
 /// The loaded map's bytes for the telemetry worker: its host region where it
 /// has one, else, for a map the VFS rewrites in memory (the pogo kit, the
 /// screens: no contiguous host file), those bytes. Frame names come from them

@@ -420,7 +420,7 @@ fn a_vehicle_with_the_water_fields_rises_in_water_and_not_out_of_it() {
     let words = floating_words();
     let word = |at: u32| words.get(&at).copied().unwrap_or(0);
     let f = Extension::read(sim_tags::formats::TagFormat::Halo3, word).unwrap().floater().unwrap();
-    let under = |_: [f32; 3]| Some(sim_objects::buoyancy::Sample { height: 20.0, normal: [0.0, 0.0, 1.0] });
+    let under = |_: [f32; 3]| Some(sim_objects::buoyancy::Sample { height: 20.0, normal: [0.0, 0.0, 1.0], ..Default::default() });
     let out = sim_objects::buoyancy::step(&f, [0.0, 0.0, 10.0], at_rest(), DT, 4.1712, &under);
     assert!(near(out.linear[2], 4.1712 / 0.5 * DT), "{out:?}");
     assert_eq!(sim_objects::buoyancy::step(&f, [0.0, 0.0, 10.0], at_rest(), DT, 4.1712, &|_| None), at_rest());

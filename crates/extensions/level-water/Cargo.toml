@@ -6,26 +6,36 @@ version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+default = ["gpu"]
+# Drawing: a level's own water as its game made it, Halo 1's and Halo 2's
+# styles and the baked light. Without it only what a simulation shares with
+# the drawing is built: Halo 3's water as a map has it laid, its shore and its
+# volumes (`h3_game::level_water`), with no GPU.
+gpu = ["dep:assets", "dep:gfx", "dep:h1-render", "dep:map", "dep:tags-material", "dep:wgpu", "native-render/gpu"]
+
 # No game crate: the level view draws with it.
 [dependencies]
-assets.workspace = true
-gfx = { path = "../../platform/gfx" }
+assets = { workspace = true, optional = true }
+gfx = { path = "../../platform/gfx", optional = true }
 # The ripples a converted Halo 1 water carries (`h1_render::water_ripples`).
-h1-render = { path = "../../games/h1-render" }
+h1-render = { path = "../../games/h1-render", optional = true }
 # Halo 3's own water: its settings, its ripples and its maps.
 h3-water = { path = "../../games/h3-water" }
 level-packs.workspace = true
 logging.workspace = true
-map.workspace = true
-native-render = { path = "../../engine/native-render" }
+map = { workspace = true, optional = true }
+native-render = { path = "../../engine/native-render", default-features = false }
 serde_json.workspace = true
-tags-material.workspace = true
+tags-material = { workspace = true, optional = true }
 # The shore of Halo 3's water, measured from the level's own ground.
 water-shore = { path = "../../formats/water-shore" }
-wgpu = "30"
+wgpu = { version = "30", optional = true }
 
 [dev-dependencies]
 shaders = { path = "../../formats/shaders" }
+# Whether a point is in a volume, as the simulation has it (`water::within`).
+sim-core.workspace = true
 
 [lints]
 workspace = true

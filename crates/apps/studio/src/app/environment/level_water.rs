@@ -11,7 +11,7 @@ use ground_edit::sheet::LATTICE;
 use ground_edit::{Ground, Stretch};
 use hostfs as fs;
 use level_packs::water_authored::{Doc, Shore, ShoreKind};
-use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook};
+use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook, SheetUnder};
 use level_picture::dress::{Pool, UNKNOWN};
 use water_edit::{LEVEL, Op, Pools, Shape, Waters};
 
@@ -93,6 +93,8 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
             drift: drift(waters, &body.id),
             // Its look's `clarity` is what it is clear to.
             shore: Some(Shore { kind: look.shore, foam: look.foam.amount, reach: look.foam.width, clear: None }),
+            floats: body.floats,
+            under: Some(SheetUnder { fog: body.under.fog, colour: body.under.colour }),
             corners: corners.collect(),
             triangles: mesh.triangles,
         });

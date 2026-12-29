@@ -3,8 +3,8 @@
 //! water surface, and the values the water shader fogs its own surface
 //! with when seen from below.
 //!
-//! - [`select`] chooses the fog setting when the view adapter reports the
-//!   eye is under water.
+//! - [`select`] chooses the fog setting of the volume the eye is in, when the
+//!   view adapter reports the eye is under water.
 //! - [`Pass`] is the full-screen stage, run after the water: every pixel
 //!   becomes `fog + 0.5 T (scene - fog)`, `T = exp(-murkiness * distance)`
 //!   ([`fogged`]), the distance from the eye to the point the depth holds
@@ -46,11 +46,29 @@ pub struct Active {
     pub fog: [f32; 3],
 }
 
-/// The setting that applies among a level's `settings`: the first. Which
-/// of Valhalla's fourteen the camera reads is not in any tag (**G**); the
-/// settings that differ at all differ once, so the first is used.
-pub fn select(settings: &[Underwater]) -> Option<Active> {
-    settings.first().map(|u| Active { murkiness: u.murkiness, fog: u.fog_color })
+/// The setting that applies among a level's `settings` at `eye`: that of
+/// the volume it is in, by the test the simulation makes
+/// ([`sim_core::water::within`]). The first where no volume holds it, as in
+/// a pack from before there were volumes.
+pub fn select(settings: &[Underwater], eye: [f32; 3]) -> Option<Active> {
+    let holds = |u: &&Underwater| u.volumes.iter().any(|v| sim_core::water::within(&v.planes, eye));
+    let u = settings.iter().find(holds).or(settings.first())?;
+    Some(Active { murkiness: u.murkiness, fog: u.fog_color })
+}
+
+/// Commands recorded into a frame's encoder.
+type Commands = Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>;
+
+/// The water's `surfaces`, then `fog` over them and all behind them: the
+/// draws and the commands of both. The fog is drawn with no surface in view.
+pub fn after(surfaces: Option<(usize, Commands)>, fog: Option<Commands>) -> Option<(usize, Commands)> {
+    let Some(fog) = fog else { return surfaces };
+    let Some((draws, draw)) = surfaces else { return Some((0, fog)) };
+    let both = move |encoder: &mut wgpu::CommandEncoder| {
+        draw(encoder);
+        fog(encoder);
+    };
+    Some((draws, Box::new(both)))
 }
 
 /// The share of the scene that is left after `distance`: `exp(-murkiness *

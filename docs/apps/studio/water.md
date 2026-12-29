@@ -91,7 +91,9 @@ Water the level came with can be picked and styled, not moved, resized or remove
 | A click that hits no placed surface | meets the nearest body that the level does not hide (`LevelWater::hit`) | goes to the game as a ray (`Water::pick_ray`) |
 | Its style shows | in the World, drawn by the level view ([level-view.md](level-view.md#the-levels-own-water)) | in the game too, once it has loaded the world again |
 
-Both name a water `bsp:<structure checksum>:<index>`, eight hexadecimal digits and its place among the structure's see-through water parts, so a style set with no game is the one the game reads. When the game goes, the list is the tags' again and the pick stays.
+Both name a water `bsp:<structure checksum>:<index>`, eight hexadecimal digits and its place among the structure's see-through water parts, or `sea` for its open sea, so a style set with no game is the one the game reads. When the game goes, the list is the tags' again and the pick stays.
+
+**Open sea** in the list is the water round the level, out to the horizon, with the foam along its beach. A click on it picks it wherever nothing solid is over it, and it takes a style and a shore as a pool does ([The open sea](../../engine/native-render/water.md#the-open-sea)). A level of many structures has one for each that has open water.
 
 `water.list` answers `loaded_style` as null for what no game has listed. The row **Water** and the pane say why a list is short: the tags do not read, or the level is a Halo 3 one, whose water is numbered in its pack.
 

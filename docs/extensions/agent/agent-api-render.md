@@ -676,7 +676,8 @@ records, beside it the program that frame drew with: `oceans_mirror`
 under Reflections Planar or Full, `oceans_retail`, `oceans_mirror_no_stage` for
 Planar or Full on a pass with no mirror stage; `oceans_block_cold`) and `refused` (each draw not
 made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
-`ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
+`ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`; `ocean_replaced`,
+the sea being another game's water; and the gaps
 `ocean_gap:<name>`, `ocean_load`, `edge_load:<cause>`, `edge_upload`). It is absent
 before any water was counted
 ([native-water-fog.md](../../engine/native-render/world/native-water-fog.md#water-counts)).

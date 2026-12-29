@@ -1011,7 +1011,7 @@ impl Tree<'_> {
         let sheets = app.water.shown();
         let fits = |words: &str, look: &str| !self.finding() || outliner::matches(self.find, "Water", &format!("{words} {look}"), 0);
         let placed: Vec<_> = sheets.iter().map(|s| (water::sheet_words(&s.id), s)).filter(|(words, s)| fits(words, &s.look)).collect();
-        let own: Vec<_> = app.water.built_in.iter().enumerate().map(|(n, s)| (water::own_words(n), s)).filter(|(words, s)| fits(words, &s.look)).collect();
+        let own: Vec<_> = app.water.built_in.iter().enumerate().map(|(n, s)| (water::own_words(&app.water.built_in, n), s)).filter(|(words, s)| fits(words, &s.look)).collect();
         let everywhere = water::everywhere(app).map(|z| (LEVEL.to_owned(), "All low ground".to_owned(), format!("{z:.2} high"), "All ground lower than this is under water".to_owned()));
         let bodies = app.level_water().map_or(&[][..], |w| &w.bodies);
         let pools = bodies.iter().map(|b| (b.id.clone(), pools::words(&b.id), water::note(b), format!("{}: {}", pools::kind(&b.shape), b.look)));

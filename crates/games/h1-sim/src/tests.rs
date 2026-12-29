@@ -380,6 +380,7 @@ impl Lent {
             intact: None,
             world_bounds: ([-100.0; 3], [100.0; 3]),
             vehicle_limits: (0.0, 0.0),
+            water: None,
         }
     }
 }

@@ -39,6 +39,13 @@ impl Structure {
             map_checksum,
         })
     }
+
+    /// The loaded map's name as its cache header holds it, without its
+    /// padding: what a map's own items are found by.
+    pub fn map_name(&self) -> &str {
+        let end = self.map_name.iter().position(|&b| b == 0).unwrap_or(self.map_name.len());
+        std::str::from_utf8(&self.map_name[..end]).unwrap_or_default()
+    }
 }
 
 /// A snapshot of one BSP's waves. The loader finishes populating it before
@@ -51,7 +58,7 @@ pub(crate) struct State {
 }
 
 impl State {
-    fn refresh(&self, structure: Option<Structure>, load: &Loader) {
+    fn refresh(&self, structure: Option<Structure>, load: &dyn Fn(Structure) -> Bodies) {
         let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
         if active.as_ref().map(|(key, _)| *key) != structure {
             *active = structure.map(|key| (key, Arc::new(load(key))));
@@ -94,26 +101,44 @@ pub fn is_underwater(structure: Structure, eye: [f32; 3], tick: u32) -> bool {
     process_state().is_underwater(structure, eye, tick)
 }
 
-type Loader = dyn Fn(Structure) -> Bodies + Send + Sync;
+/// The file the loaded map was copied from, out of the guest's memory.
+type Locator = fn(&dyn GuestMemory) -> Option<String>;
+type Loader = dyn Fn(Structure, Option<String>) -> Bodies + Send + Sync;
 
 /// Invokes the game's map asset loader on the CPU's lifecycle. The loaded
 /// data is derived from the active BSP, including when a checkpoint or
 /// machine snapshot restores it.
 #[derive(Clone)]
-pub struct Install(Arc<Loader>);
+pub struct Install {
+    locate: Locator,
+    load: Arc<Loader>,
+}
 
 impl Install {
     pub fn new(load: impl Fn(Structure) -> Bodies + Send + Sync + 'static) -> Self {
-        Self(Arc::new(load))
+        Self::with_file(|_| None, move |structure, _| load(structure))
+    }
+
+    /// As [`Self::new`], for a loader that reads the level's own file, whose
+    /// path `locate` finds. The guest's memory is let go before `load` runs.
+    pub fn with_file(locate: Locator, load: impl Fn(Structure, Option<String>) -> Bodies + Send + Sync + 'static) -> Self {
+        Self { locate, load: Arc::new(load) }
+    }
+
+    /// Bring `state` to the BSP of `guest`.
+    fn refresh(&self, state: &State, guest: runtime::ffi::MemoryGuard<'_>) {
+        let structure = Structure::read(&*guest);
+        let file = (self.locate)(&*guest);
+        drop(guest);
+        state.refresh(structure, &|structure| (self.load)(structure, file.clone()));
     }
 
     /// A machine snapshot carries no wave pixels. Rebuild the projection
     /// from the restored guest in the existing World section's load.
     pub(crate) fn restore(&self, rt: &runtime::Runtime) {
-        let structure = Structure::read(&*rt.memory());
         let state = process_state();
         state.clear();
-        state.refresh(structure, self.0.as_ref());
+        self.refresh(&state, rt.memory());
     }
 }
 
@@ -139,12 +164,9 @@ impl Feature for Install {
                 "load waves after game state restore",
             ),
         ] {
-            let load = Arc::clone(&self.0);
+            let install = self.clone();
             b.raw()
-                .observe_after(point, label, move |o| {
-                    let structure = Structure::read(&*o.guest());
-                    process_state().refresh(structure, load.as_ref());
-                })
+                .observe_after(point, label, move |o| install.refresh(&process_state(), o.guest()))
                 .first()
                 .optional();
         }
@@ -180,6 +202,7 @@ mod tests {
             Some(Sample {
                 height: self.0,
                 normal: [0.0, 0.0, 1.0],
+                ..Default::default()
             })
         }
     }

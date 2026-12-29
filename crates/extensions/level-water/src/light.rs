@@ -15,6 +15,7 @@ use native_render::gpu::Image;
 use native_render::world::{LightmapKey, WorldVertex};
 
 use crate::h2::Built;
+use crate::sea;
 
 type Point = [f32; 3];
 type Bounds = (Point, Point);
@@ -309,7 +310,10 @@ pub fn lay(built: &mut Built, baked: &Baked, by_its_sky: bool) {
     let count = picked.len();
     let of = bodies(&built.pack.surfaces, picked);
     for body in &of {
-        let water: Vec<Point> = body.iter().flat_map(|&i| &built.pack.surfaces[i].vertices).map(|v| v.position).collect();
+        // The open sea past the level is lit as at the level's side.
+        let looks = &built.pack.looks;
+        let is_near = |i: &&usize| looks.get(usize::from(built.pack.surfaces[**i].look)).is_some_and(|look| !sea::is_far(look));
+        let water: Vec<Point> = body.iter().filter(is_near).flat_map(|&i| &built.pack.surfaces[i].vertices).map(|v| v.position).collect();
         let Some(map) = LightMap::over(&[baked], &water) else { continue };
         let page = FIRST - built.lights.len() as i32;
         for &i in body {
@@ -335,7 +339,7 @@ fn is_laid(look: &level_packs::water_pack::Look, by_its_sky: bool) -> bool {
     if look.name.starts_with("sheet:") {
         return !by_its_sky;
     }
-    look.maps[map::DISPLACEMENT].layout == Layout::Array || look.name == "halo1"
+    look.maps[map::DISPLACEMENT].layout == Layout::Array || sea::preset_of(look) == "halo1"
 }
 
 /// Of the surfaces `of`, those that touch together: they share a map, so no

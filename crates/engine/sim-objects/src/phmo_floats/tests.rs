@@ -331,6 +331,11 @@ fn the_source_walks_from_the_definition_to_the_physics_model() {
         let f = source.floater(ObjectKind::Crate, def).unwrap();
         near(f.density, 0.2295, 2e-4);
         assert_eq!(f.drag, crate::object_floats::CRATE_DRAG);
+        // A dropped weapon is weighed the same way, and its bobbing dies out.
+        assert!(source.kinds().contains(&ObjectKind::Item));
+        let weapon = source.floater(ObjectKind::Item, def).unwrap();
+        near(weapon.density, 0.2295, 2e-4);
+        assert_eq!(weapon.drag, crate::object_floats::CRATE_DRAG);
         // A biped keeps the biped default whatever its model is.
         let b = source.floater(ObjectKind::Biped, def).unwrap();
         assert_eq!(b.density, BIPED_DENSITY);
@@ -366,7 +371,7 @@ struct Flat;
 
 impl WaveSurfaces for Flat {
     fn sample(&self, _: [f32; 3], _: u32) -> Option<Sample> {
-        Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0] })
+        Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0], ..Default::default() })
     }
 }
 

@@ -582,15 +582,22 @@ gravity` with `frac = min(depth / water_depth, 1)` (`0x83970`, depth
 | vehicle with `phys` (warthog, ghost, banshee, scorpion, pelican, ...) | lift and drag per point; floats when its points' mean density is under `water_density` | `of_phys`: density `sum(mass) / sum(mass / density)` over `water_density`, box height `water_depth`, drag `water_friction` |
 | vehicle with no `phys`, or no `h1mv` entry | Halo 1 runs no physics for it | none: `Source::Unlifted` |
 | biped, live or dead | the walk step reads no water depth: no lift, no drag, it wades at full speed | `inert` |
-| weapon, equipment, garbage | Halo 2's update with Halo 1's gravity: it falls through and rests on the bottom | `inert` |
-| scenery, crate | no motion in water | `inert` |
+| weapon, equipment, garbage, crate | none in Halo 1; on Halo 3 water a loose body floats by the weight and volume of its converted physics model | `sim_objects::phmo_floats` |
+| scenery | no motion in water | `inert` |
 | projectile (grenade, bolt) | its water gravity scale; not a lift | not a floater |
 
 `inert` is the box in the bounding sphere at density `INERT_DENSITY`
 (1e9) with no drag: the lift is under a billionth of gravity and the step
-adds nothing to the object's own motion. The source lists items and
-scenery (`FloaterSource::kinds`) so that they reach this answer and not
-another game's rule (the Halo 2 default is for formats no source claims).
+adds nothing to the object's own motion.
+
+Under Halo 1's physics the vehicle step floats a vehicle itself: its water
+depth query reads the level's bodies of water at the tick
+(`steps::StructureView::water`), so each mass point is lifted by the wave
+over it, and the engine's water phase leaves vehicles to it
+(`MovementStep::reads_water`). The current of a river does not carry such a
+vehicle: Halo 1's water drag is against still water. Everything else floats
+through the phase, against Halo 1's gravity.
+
 The rows for biped, item, scenery and crate are **S**: read from the data
 and the biped step's port, not from a run of the retail executable. Unit
 tests: `h1_sim::floats::tests` (stand-in values, not retail).

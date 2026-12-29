@@ -3,7 +3,7 @@
 //!
 //! | Water | In the map | Here |
 //! |---|---|---|
-//! | open water | a BSP's first water definition (`sbsp +0x214`), drawn round the camera at one height | [`Open`]: that height over the floor the BSP covers |
+//! | open water | a BSP's first water definition (`sbsp +0x214`, `tags::ocean`), drawn round the camera at one height | [`Open`]: that height over the floor the BSP covers. A [`Sea`], and a [`Body`] over all of where it is (`water_shore::sea`), under the ID the game gives it |
 //! | pools and lakes | drawn parts whose shader's template is a water one | their triangles that lie level enough to be a surface, and a [`Body`] for each see-through part, under the ID the game gives it |
 //!
 //! The game draws no more than the first definition of a BSP
@@ -13,22 +13,15 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 use map::{Map, TagId};
-use tags::bytes::{f32_at, u32_at};
-use tags::geometry::TagView;
+use tags::bytes::u32_at;
+use tags::geometry::RawSource;
+use tags::ocean::{self, Fog};
 use tags::structure::StructureRender;
+use water_shore::Ground;
 
 use crate::geometry::{self, Bounds, LitWorld, Ray, Tri, Vec3, WorldPart};
 use crate::scene::is_water_template;
 
-/// The water definitions block of a structure BSP, and a definition's size.
-const DEFINITIONS: usize = 0x214;
-const DEFINITION: usize = 0xac;
-/// A definition's shader, its grid's angle and its height. The game draws
-/// nothing with the angle zero (`0x0003ca90`) or the shader null
-/// (`0x0003c42c`).
-const SHADER: usize = 0x4;
-const ANGLE: usize = 0x7c;
-const HEIGHT: usize = 0x84;
 /// A shader's template (`shad +0x0`, its tag ID).
 const TEMPLATE: usize = 0x4;
 /// The least of a triangle's normal that is up for it to be a surface: a
@@ -45,18 +38,47 @@ pub struct Open {
     pub height: f32,
 }
 
-/// A pool or lake: one see-through part of a BSP.
+/// The open water of a BSP as its tags have it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sea {
+    /// The structure checksum of its BSP.
+    pub checksum: u32,
+    /// The name of its shader's tag.
+    pub look: String,
+    pub height: f32,
+    /// How far from the eye the game draws it, world units.
+    pub far: f32,
+    pub fog: Option<Fog>,
+}
+
+impl Sea {
+    /// `bsp:<structure checksum>:sea`, as the game names it.
+    pub fn id(&self) -> String {
+        format!("bsp:{:08x}:sea", self.checksum)
+    }
+}
+
+/// How much further along a ray than the ground water may be and still be what
+/// it meets, straight down. The strips a level blends its beach with lie a
+/// little over the open sea.
+const OVER_SEA: f32 = 0.25;
+
+/// A pool or lake: one see-through part of a BSP. Or its open sea.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Body {
     /// `bsp:<structure checksum>:<index>`, as the game names it: the key of
     /// its style in the level's water document. The index counts the water of
-    /// one BSP in the order it is drawn.
+    /// one BSP in the order it is drawn; the open sea has `sea` in its place.
     pub id: String,
     /// The name of its shader's tag.
     pub look: String,
-    /// The middle of its bounds.
+    /// The middle of its bounds. A place in it for the open sea, whose bounds
+    /// the level is in the middle of.
     pub centre: Vec3,
     pub tris: Vec<Tri>,
+    /// The part it is, in the [`LitWorld::parts`] it was read from; none for
+    /// the open sea.
+    pub part: Option<usize>,
 }
 
 /// A level's own water.
@@ -64,7 +86,9 @@ pub struct Body {
 pub struct LevelWater {
     pub open: Vec<Open>,
     pub surfaces: Vec<Tri>,
+    /// The pools and lakes of each BSP, and after them its open sea.
     pub bodies: Vec<Body>,
+    pub seas: Vec<Sea>,
     /// How many parts are a Halo 3 level's water. Only its pack has their
     /// IDs, so they are not in `bodies`.
     pub in_pack: usize,
@@ -79,21 +103,27 @@ impl LevelWater {
                 let met = body.tris.iter().filter_map(|t| ray.triangle(&t.p));
                 Some((met.min_by(f32::total_cmp)?, body))
             })
-            .filter(|(t, _)| limit.is_none_or(|limit| *t <= limit + 0.01))
+            .filter(|(t, body)| {
+                let down = ray.dir[2].abs();
+                let over = if body.part.is_none() && down > 0.0 { OVER_SEA / down } else { 0.0 };
+                limit.is_none_or(|limit| *t <= limit + over.max(0.01))
+            })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, body)| body)
     }
 
     /// Adds the bodies of the BSP whose checksum is `checksum` and whose
-    /// parts are `parts`. `look` names a shader that draws water.
+    /// parts are `parts`, `first` of the world's before them. `look` names a
+    /// shader that draws water.
     fn add_bodies<'a>(
         &mut self,
         checksum: u32,
+        first: usize,
         parts: &[WorldPart],
         look: impl Fn(TagId) -> Option<&'a str>,
     ) {
         let mut index = 0;
-        for part in parts {
+        for (at, part) in (first..).zip(parts) {
             if !part.transparent || part.tris.is_empty() {
                 continue;
             }
@@ -113,10 +143,38 @@ impl LevelWater {
                 look: look.to_owned(),
                 centre: std::array::from_fn(|n| (bounds.min[n] + bounds.max[n]) / 2.0),
                 tris,
+                part: Some(at),
             });
             index += 1;
         }
     }
+
+    /// Adds the open sea of a BSP that draws `parts`.
+    fn add_sea(&mut self, sea: Sea, parts: &[WorldPart]) {
+        let found = water_shore::sea::Sea::of(&ground_of(parts), sea.height, &[]);
+        let corner = |x: f32, y: f32| [x, y, sea.height];
+        let tris = found.cover().into_iter().flat_map(|[lo, hi]| {
+            let (a, b, c, d) = (corner(lo[0], lo[1]), corner(hi[0], lo[1]), corner(hi[0], hi[1]), corner(lo[0], hi[1]));
+            [[a, b, c], [a, c, d]].map(|p| Tri { p, n: [0.0, 0.0, 1.0] })
+        });
+        self.bodies.push(Body { id: sea.id(), look: sea.look.clone(), centre: found.middle(), tris: tris.collect(), part: None });
+        self.seas.push(sea);
+    }
+}
+
+/// What the BSP whose checksum is `checksum` draws, and its water: what a game
+/// playing in that BSP reads. `None` when the map has no such BSP.
+pub fn read_bsp<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    checksum: u32,
+) -> crate::Result<Option<(LitWorld, LevelWater)>> {
+    let world = geometry::world_parts_of(map, raw, checksum)?;
+    if world.bsps.is_empty() {
+        return Ok(None);
+    }
+    let water = read(map, &world)?;
+    Ok(Some((world, water)))
 }
 
 /// The water of the BSPs `world` was read from.
@@ -132,33 +190,42 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>, world: &LitWorld) -> crate::Result
         }
     }
     for (bsp, parts) in &world.bsp_parts {
-        let Some(location) = map.tag(*bsp)?.location else {
+        if map.tag(*bsp)?.location.is_none() {
             continue;
-        };
-        let parts = &world.parts[parts.clone()];
-        let bytes = map.read_tag_bytes(*bsp)?;
-        if let Some(height) = open_height(&TagView::new(&bytes, location.address))? {
-            out.open
-                .extend(covered(parts).map(|rect| Open { rect, height }));
         }
+        let first = parts.start;
+        let parts = &world.parts[parts.clone()];
         let checksum = StructureRender::read_checksum(map, *bsp)?;
-        out.add_bodies(checksum, parts, |shader| names.get(&shader)?.as_deref());
+        out.add_bodies(checksum, first, parts, |shader| names.get(&shader)?.as_deref());
+        if let Some(sea) = sea_of(map, *bsp, checksum)? {
+            out.open
+                .extend(covered(parts).map(|rect| Open { rect, height: sea.height }));
+            out.add_sea(sea, parts);
+        }
     }
     Ok(out)
 }
 
-/// The height of a BSP's open water, if the game draws any.
-fn open_height(bsp: &TagView<'_>) -> crate::Result<Option<f32>> {
-    // A tag that ends before the block has none.
-    let Ok(record) = bsp.at(0, DEFINITIONS + 8) else {
-        return Ok(None);
-    };
-    let block = bsp.block(record, DEFINITIONS, DEFINITION)?;
-    Ok(block
-        .first()
-        .filter(|d| u32_at(d, SHADER) != TagId::NULL.0 && f32_at(d, ANGLE) != 0.0)
-        .map(|d| f32_at(d, HEIGHT))
-        .filter(|height| height.is_finite()))
+/// The open water of the BSP `bsp`, whose checksum is `checksum`, if the game
+/// draws any.
+pub fn sea_of<R: Read + Seek>(map: &mut Map<R>, bsp: TagId, checksum: u32) -> crate::Result<Option<Sea>> {
+    let Some(found) = ocean::read(map, bsp)? else { return Ok(None) };
+    let look = map.tag(found.shader).ok().and_then(|t| t.name.clone()).unwrap_or_default();
+    Ok(Some(Sea { checksum, look, height: found.height, far: found.far, fog: found.fog }))
+}
+
+/// The faces water lies on or against: all of `parts` that is not seen
+/// through.
+pub fn ground_of(parts: &[WorldPart]) -> Ground {
+    let mut ground = Ground::default();
+    for part in parts.iter().filter(|part| !part.transparent) {
+        for t in &part.tris {
+            let [Some(a), Some(b), Some(c)] = t.map(|i| part.positions.get(i as usize).copied()) else { continue };
+            let up = t.map(|i| part.normals.get(i as usize).copied().unwrap_or_default());
+            ground.face([a, b, c], std::array::from_fn(|k| up[0][k] + up[1][k] + up[2][k]));
+        }
+    }
+    ground
 }
 
 /// The name of `shader` if it draws water, which its template's name says. A
@@ -201,38 +268,6 @@ fn triangles(part: &WorldPart) -> impl Iterator<Item = Tri> + '_ {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const BASE: u32 = 0x1000;
-
-    /// A BSP of `n` definitions, the first with this shader, angle and height.
-    fn bsp(n: u32, shader: u32, angle: f32, height: f32) -> Vec<u8> {
-        let first = DEFINITIONS + 8;
-        let mut b = vec![0; first + DEFINITION * 2];
-        b[DEFINITIONS..DEFINITIONS + 4].copy_from_slice(&n.to_le_bytes());
-        b[DEFINITIONS + 4..first].copy_from_slice(&(BASE + first as u32).to_le_bytes());
-        for (at, bits) in [
-            (SHADER, shader),
-            (ANGLE, angle.to_bits()),
-            (HEIGHT, height.to_bits()),
-        ] {
-            b[first + at..first + at + 4].copy_from_slice(&bits.to_le_bytes());
-        }
-        b
-    }
-
-    fn height(bytes: &[u8]) -> Option<f32> {
-        open_height(&TagView::new(bytes, BASE)).expect("the BSP reads")
-    }
-
-    #[test]
-    fn open_water_is_the_first_definition_the_game_draws() {
-        assert_eq!(height(&bsp(1, 7, 0.8, -3.5)), Some(-3.5));
-        assert_eq!(height(&bsp(2, 7, 0.8, 2.0)), Some(2.0));
-        assert_eq!(height(&bsp(0, 7, 0.8, 2.0)), None);
-        assert_eq!(height(&bsp(1, u32::MAX, 0.8, 2.0)), None, "no shader");
-        assert_eq!(height(&bsp(1, 7, 0.0, 2.0)), None, "no angle");
-        assert_eq!(height(&[0; 0x40]), None, "a tag that ends before the block");
-    }
 
     #[test]
     fn a_waterfall_is_no_surface() {
@@ -298,8 +333,8 @@ mod tests {
             sheet(1, 1.0),
         ];
         let mut water = LevelWater::default();
-        water.add_bodies(0xaf, &parts, look);
-        water.add_bodies(0xb0, &parts[4..5], look);
+        water.add_bodies(0xaf, 0, &parts, look);
+        water.add_bodies(0xb0, 4, &parts[4..5], look);
         let ids: Vec<&str> = water.bodies.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, ["bsp:000000af:0", "bsp:000000af:1", "bsp:000000b0:0"]);
         assert_eq!(water.bodies[0].look, "scenarios\\shaders\\lake");
@@ -307,10 +342,47 @@ mod tests {
         assert_eq!(water.in_pack, 1);
     }
 
+    /// A shelf at `z` over the box `lo` to `hi`, seen from above.
+    fn shelf(lo: [f32; 2], hi: [f32; 2], z: f32) -> WorldPart {
+        WorldPart {
+            positions: vec![[lo[0], lo[1], z], [hi[0], lo[1], z], [hi[0], hi[1], z], [lo[0], hi[1], z]],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            tris: vec![[0, 1, 2], [0, 2, 3]],
+            ..WorldPart::default()
+        }
+    }
+
+    /// A strip on the water, as a level blends its beach with, and a slope up
+    /// out of it.
+    #[test]
+    fn the_open_sea_is_a_water_of_the_level_s_own_after_its_pools() {
+        let mut slope = shelf([-20.0, -20.0], [20.0, 20.0], -3.0);
+        for p in &mut slope.positions {
+            p[2] += p[0] * 0.2;
+        }
+        let parts = [slope, shelf([-6.0, -20.0], [0.0, 20.0], -2.98), sheet(1, 1.0)];
+        let sea = Sea { checksum: 0xaf, look: "scenarios\\shaders\\ocean".into(), height: -3.0, far: 512.0, fog: None };
+        let mut water = LevelWater::default();
+        water.add_bodies(0xaf, 0, &parts, |shader| (shader.0 == 1).then_some("lake"));
+        water.add_sea(sea.clone(), &parts);
+        let ids: Vec<&str> = water.bodies.iter().map(|b| b.id.as_str()).collect();
+        assert_eq!(ids, ["bsp:000000af:0", "bsp:000000af:sea"]);
+        assert_eq!((water.bodies[1].look.as_str(), water.bodies[1].part, &water.seas[..]), (sea.look.as_str(), None, &[sea.clone()][..]));
+        assert!(water.bodies[1].centre[0] < 0.0 && water.bodies[1].centre[2] == -3.0, "in the water: {:?}", water.bodies[1].centre);
+        let hit = |x: f32, limit| {
+            let down = Ray { origin: [x, -10.0, 5.0], dir: [0.0, 0.0, -1.0] };
+            water.hit(&down, limit).map(|b| b.id.as_str())
+        };
+        assert_eq!(hit(-10.0, Some(10.0)), Some("bsp:000000af:sea"), "the bed is under it");
+        assert_eq!(hit(-3.0, Some(7.98)), Some("bsp:000000af:sea"), "through the strip on it");
+        assert_eq!(hit(-900.0, None), Some("bsp:000000af:sea"), "past the level");
+        assert_eq!(hit(10.0, Some(6.0)), None, "the slope is over it");
+    }
+
     #[test]
     fn a_ray_meets_the_nearest_water_that_nothing_hides() {
         let mut water = LevelWater::default();
-        water.add_bodies(1, &[sheet(1, 1.0), sheet(1, 3.0)], |_| Some("lake"));
+        water.add_bodies(1, 0, &[sheet(1, 1.0), sheet(1, 3.0)], |_| Some("lake"));
         let down = Ray {
             origin: [1.0, 0.5, 5.0],
             dir: [0.0, 0.0, -1.0],

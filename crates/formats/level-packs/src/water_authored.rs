@@ -143,6 +143,16 @@ impl Shore {
     }
 }
 
+/// What follows a BSP's checksum in the ID of its open sea, where its other
+/// waters have a number.
+pub const SEA: &str = "sea";
+
+/// The ID of the open sea of the BSP whose checksum is `checksum`: the key of
+/// its style and its shore.
+pub fn sea_id(checksum: u32) -> String {
+    format!("bsp:{checksum:08x}:{SEA}")
+}
+
 /// A map's placed water: the document a `water` item holds.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -196,7 +206,7 @@ impl Doc {
             id.strip_prefix("bsp:").and_then(|s| s.split_once(':')).is_some_and(|(sum, index)| {
                 sum.len() == 8
                     && sum.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-                    && index.parse::<u32>().is_ok_and(|i| i.to_string() == index)
+                    && (index == SEA || index.parse::<u32>().is_ok_and(|i| i.to_string() == index))
             })
         };
         for (id, shore) in &self.shores {
@@ -449,6 +459,9 @@ mod tests {
         assert_eq!(removed.styles["bsp:abcdef12:0"], "river");
         assert!(Doc::parse("styles: {'placed:missing': pool}").is_err());
         assert!(Doc::parse("styles: {'bsp:123:0': pool}").is_err());
+        assert!(Doc::parse("styles: {'bsp:abcdef12:lake': pool}").is_err());
+        let sea = Doc { styles: [(sea_id(0xabcd_ef12), "halo3".to_owned())].into(), ..Doc::default() };
+        assert_eq!(Doc::parse(&sea.to_yaml().unwrap()).unwrap().styles["bsp:abcdef12:sea"], "halo3");
     }
 
     #[test]

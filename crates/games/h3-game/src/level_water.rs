@@ -1,6 +1,15 @@
-//! Halo 3's imported displacement data as wave queries for the native tick.
-//! The caller supplies the active BSP's identity. Authored and placed render
-//! water is not part of this source.
+//! Halo 3's water as wave queries for the native tick: an imported level's,
+//! and what a map's own items lay on any level (`placed`).
+//!
+//! ```text
+//!  the BSP's imported pack and its maps ───────────────────────┐
+//!  the map's water items ─┐                                    ├─> body ─> Bodies
+//!  the level's file: its own water, its ground ─┴─> placed::lay ┘
+//! ```
+//!
+//! The caller supplies the active BSP's identity and opens the level's file.
+//! What is read is the same for every player of a map: its import, its items
+//! and its file. No setting is, and neither is whether a player has Halo 3.
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -8,23 +17,80 @@ use std::{
     sync::Arc,
 };
 
+use ::map::{Map, ResourceFile};
 use level_packs::{
     imported_structure,
     texture_pack::{Pack as Textures, Texture},
-    water_pack::{Look, Pack, map, param},
+    water_authored,
+    water_pack::{Look, Pack, Surface, Underwater, map, param},
 };
-use sim_core::water::{Bodies, Corner, Shape, Texels, WaveBody, WaveLook, WaveSurface};
+use level_water::surfaces::has_waves;
+use sim_core::water::{Bodies, Corner, Shape, Texels, Volume, WaveBody, WaveLook, WaveSurface};
 
-/// Load the wet surfaces of a BSP from its imported pack and displacement
-/// pixels. A dry BSP or a missing texture pack yields an empty set.
-pub fn load(root: &Path, bsp: u16, checksum: u32) -> Bodies {
+mod placed;
+
+/// A level's file, and the files its geometry is read from: its own and the
+/// shared ones.
+pub type Files<R> = (Map<R>, Vec<(ResourceFile, Map<R>)>);
+
+/// The BSP the simulation plays in.
+#[derive(Clone, Copy, Debug)]
+pub struct Playing<'a> {
+    /// The loaded map's name, as its header has it.
+    pub map: &'a str,
+    pub bsp: u16,
+    pub checksum: u32,
+}
+
+/// Every water of `playing` that has things float in it. `open` gives the
+/// level's files; it is asked only when the map's items have water for this
+/// level.
+pub fn load<R: std::io::Read + std::io::Seek>(
+    root: &Path,
+    playing: Playing<'_>,
+    open: impl FnOnce() -> Option<Files<R>>,
+) -> Bodies {
     let bodies = Bodies::default();
+    let items = water_authored::resolve_under(root, playing.map);
+    for why in &items.problems {
+        logging::warn!(target: "level_water", "the water of {}: {why}", playing.map);
+    }
+    let imported = imported(root, playing.bsp, playing.checksum);
+    let level = || open().and_then(|files| placed::read(files, playing));
+    let Some(laid) = placed::lay(&items.doc, playing, imported, level) else { return bodies };
+    laid.register(&bodies, playing);
+    bodies
+}
+
+impl placed::Laid {
+    /// The import's water in the import's volumes, and what was laid in its
+    /// own: neither is wet where only the other is.
+    fn register(&self, bodies: &Bodies, playing: Playing<'_>) {
+        let (own, placed) = self.pack.surfaces.split_at(self.own);
+        let (settings, theirs) = self.pack.underwater.split_at(self.settings);
+        let placed: Vec<Surface> = placed.iter().filter(|s| has_waves(&self.pack, s)).cloned().collect();
+        // Water with no volume at all has nothing float in it, where somebody
+        // laid it: an import from before there were volumes is wet all over.
+        let floats = theirs.iter().any(|setting| !setting.volumes.is_empty());
+        for (surfaces, settings) in [(own, settings), (if floats { &placed[..] } else { &[] }, theirs)] {
+            let (body, skipped) = body(surfaces, &self.pack.looks, settings, &self.textures);
+            if skipped > 0 {
+                logging::info!(target: "level_water", "{} BSP {}: {skipped} water surfaces lack displacement or painted shape data", playing.map, playing.bsp);
+            }
+            if !body.surfaces.is_empty() {
+                bodies.register(Arc::new(body.indexed()));
+            }
+        }
+    }
+}
+
+/// The imported pack of a BSP and the maps its waves are read from. `None` for
+/// a BSP no Halo 3 level came with, and where its maps are not there.
+fn imported(root: &Path, bsp: u16, checksum: u32) -> Option<(Pack, Textures)> {
     let rejected = |path: &Path, error: &dyn std::fmt::Display| {
         logging::info!(target: "level_water", "{}: {error}", path.display());
     };
-    let Some((water_path, pack)) = imported_structure::water(root, bsp, checksum, rejected) else {
-        return bodies;
-    };
+    let (water_path, pack) = imported_structure::water(root, bsp, checksum, rejected)?;
     let mut keys = BTreeSet::new();
     for look in pack
         .surfaces
@@ -40,16 +106,9 @@ pub fn load(root: &Path, bsp: u16, checksum: u32) -> Bodies {
         imported_structure::textures(root, bsp, checksum, Some(&keys), rejected)
     else {
         logging::info!(target: "level_water", "{}: no texture pack for water simulation", water_path.display());
-        return bodies;
+        return None;
     };
-    let (body, skipped) = body(&pack, &textures);
-    if skipped > 0 {
-        logging::info!(target: "level_water", "{}: {skipped} water surfaces lack displacement or painted shape data", water_path.display());
-    }
-    if !body.surfaces.is_empty() {
-        bodies.register(Arc::new(body.indexed()));
-    }
-    bodies
+    Some((pack, textures))
 }
 
 /// A stacked texture's RGBA8 level 0 as slices: `layers` of 0 means an
@@ -92,17 +151,17 @@ fn wave_look(look: &Look) -> WaveLook {
     }
 }
 
-/// The body of `pack`'s water, its looks' maps from `textures`, and the
-/// surfaces left out (a look whose displacement array or painted shape map
-/// the textures do not hold).
-fn body(pack: &Pack, textures: &Textures) -> (WaveBody, usize) {
+/// The body of `surfaces` under `pack_looks`, in the volumes of `settings`,
+/// the looks' maps from `textures`; and the surfaces left out (a look whose
+/// displacement array or painted shape map the textures do not hold).
+fn body(surfaces: &[Surface], pack_looks: &[Look], settings: &[Underwater], textures: &Textures) -> (WaveBody, usize) {
     // One look's maps, read once for every surface that draws with it.
     let mut looks: HashMap<u16, Option<(WaveLook, Arc<Texels>, Shape)>> = HashMap::new();
     let mut skipped = 0;
-    let mut surfaces = Vec::new();
-    for s in &pack.surfaces {
+    let mut wet = Vec::new();
+    for s in surfaces {
         let read = looks.entry(s.look).or_insert_with(|| {
-            let look = pack.looks.get(usize::from(s.look))?;
+            let look = pack_looks.get(usize::from(s.look))?;
             let m = look.maps[map::DISPLACEMENT];
             let array = texels(textures.get(m.key)?, m.layers, !m.clamp)?;
             let shape = match look.options.global_shape {
@@ -119,7 +178,7 @@ fn body(pack: &Pack, textures: &Textures) -> (WaveBody, usize) {
             skipped += 1;
             continue;
         };
-        surfaces.push(WaveSurface {
+        wet.push(WaveSurface {
             look,
             array,
             shape,
@@ -138,7 +197,9 @@ fn body(pack: &Pack, textures: &Textures) -> (WaveBody, usize) {
             triangles: s.triangles.clone(),
         });
     }
-    (WaveBody { surfaces }, skipped)
+    let volumes = settings.iter().flat_map(|setting| &setting.volumes);
+    let volumes = volumes.map(|v| Volume { planes: v.planes.clone(), flow: v.flow }).collect();
+    (WaveBody { surfaces: wet, volumes }, skipped)
 }
 
 #[cfg(test)]
@@ -149,6 +210,15 @@ mod tests {
     use sim_core::water::{Wave, WaveSurfaces, displace, displacement_texel, game_seconds};
 
     const KEY: u64 = 0xd15b;
+
+    fn body(pack: &Pack, textures: &Textures) -> (WaveBody, usize) {
+        super::body(&pack.surfaces, &pack.looks, &pack.underwater, textures)
+    }
+
+    /// The water of a level no items are for.
+    fn load(root: &Path, bsp: u16, checksum: u32) -> Bodies {
+        super::load(root, Playing { map: "nowhere", bsp, checksum }, || None::<Files<std::io::Cursor<Vec<u8>>>>)
+    }
 
     /// A 2x2-texel, two-slice array: slice 0 blue 0, slice 1 blue 255.
     fn array() -> Texture {

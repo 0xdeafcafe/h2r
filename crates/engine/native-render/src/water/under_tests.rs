@@ -6,8 +6,8 @@ use super::*;
 #[allow(clippy::approx_constant)]
 fn settings() -> Vec<Underwater> {
     vec![
-        Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] },
-        Underwater { name: "water_physics01".into(), murkiness: 1.0, fog_color: [0.345, 0.58, 0.596] },
+        Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659], ..Default::default() },
+        Underwater { name: "water_physics01".into(), murkiness: 1.0, fog_color: [0.345, 0.58, 0.596], ..Default::default() },
     ]
 }
 
@@ -34,15 +34,22 @@ fn the_fog_formula_is_fog_plus_half_t_of_the_scene_less_fog() {
     assert!((transmittance(0.5, 2.0) - (-1.0f32).exp()).abs() < 1e-6);
 }
 
-/// The view adapter supplies the underwater decision. The renderer
-/// chooses the first fog setting when one exists.
+/// The view adapter supplies the underwater decision. The renderer takes
+/// the fog of the volume the eye is in, and the first where none holds it.
 #[test]
 // A fog colour channel (0.318), kept as written, not 1/pi.
 #[allow(clippy::approx_constant)]
-fn underwater_fog_uses_the_first_setting() {
-    let a = select(&settings()).unwrap();
-    assert_eq!((a.murkiness, a.fog), (1.0, [0.318, 0.459, 0.659]), "the first setting");
-    assert_eq!(select(&[]), None, "no setting");
+fn underwater_fog_is_that_of_the_volume_the_eye_is_in() {
+    let first = [0.318, 0.459, 0.659];
+    let mut all = settings();
+    assert_eq!(select(&all, [0.0; 3]).unwrap().fog, first, "no volumes: the first setting");
+    let wall = |x: f32| level_packs::water_pack::Volume { planes: vec![[1.0, 0.0, 0.0, x + 5.0], [-1.0, 0.0, 0.0, 5.0 - x]], flow: [0.0; 3] };
+    all[0].volumes = vec![wall(0.0)];
+    all[1].volumes = vec![wall(20.0), wall(40.0)];
+    assert_eq!(select(&all, [1.0, 0.0, 0.0]).unwrap().fog, first);
+    assert_eq!(select(&all, [41.0, 0.0, 0.0]).unwrap().fog, [0.345, 0.58, 0.596]);
+    assert_eq!(select(&all, [30.0, 0.0, 0.0]).unwrap().fog, first, "between two volumes");
+    assert_eq!(select(&[], [0.0; 3]), None, "no setting");
 }
 
 /// A look block written with no setting is untouched by the flag and fog

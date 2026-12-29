@@ -350,8 +350,12 @@ What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
 `app::pools`, `one_drag_on_the_ground_is_a_sheet_of_water`,
 `a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture`.
 
-The sound under water, floating
-and drowning are kept in `water.json`; the game does none of them.
+Things float in Halo 3's water where **Float on it** is on, and its flow
+carries them. An eye under it sees the fog and the colour
+([water.md](../../engine/native-render/water.md#volumes)). The sound and the
+drowning are kept in `water.json`; the game does neither. Halo 1's and Halo
+2's water does none of these. The level view does not fog, so that a sea's
+bed can be worked on.
 
 ### How it looks
 
@@ -374,7 +378,7 @@ strength or the mix changes. How each look was picked and the locks are kept in
 
 Water the level came with has a style and a shore only, set under
 [`water.set`](water.md), so neither a look nor a mood changes it, and the pane
-says so.
+says so. Its open sea is one water, with the foam along its beach.
 
 The blend and the words are `water_edit::dress`. **Tests:** `dress`,
 `app::water_look`, `api::tests::level_water_tests`.
@@ -403,7 +407,7 @@ from Halo 1 (`Halo::usual_on`), and the list marks that one **(default)**.
 | **All water in this level** ticked | a pick is for all of it and for what is made next, as one step of Undo (`App::water_all_is`) |
 | "halo 3 water" in the search, `level_water.of` | the same |
 
-Water the level came with is part of it
+Water the level came with is part of it, its open sea too
 ([water.md](water.md#the-levels-own-water)), and the status line says when its
 list is short. A look that is drawn with one of the
 level's own materials has no Halo of its own; a pick for all of the water sets
@@ -514,7 +518,8 @@ A map made here after a build, and a level of the disc whose package has a sky:
 | Rain, snow, ash, and the wind that leans them | Halo 2's own flat sheets, as an original Xbox draws them ([weather.md](weather.md)) | in the air, from the document itself | |
 | Lightning, thunder and the weather's sound | no: Halo 2 has none of its own | yes | |
 | Water: level, lakes, rivers, rectangles, outlines | yes, their own mesh with shore, foam, flow and waves | yes | nothing in split screen |
-| Being in it: floating, drowning, its fog and sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
+| Being in Halo 3's: floating, its flow, its fog | yes | yes | |
+| Being in it: drowning, its sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 
 A build draws the dome from the document and packs it. Studio keeps the last
 four it drew, so a build after another change does not draw it again
@@ -536,7 +541,8 @@ marks a part where the author sets it.
 
 | Part | Needs |
 |---|---|
-| Floating, swimming, drowning, the fog and sound under water | `h3_game::level_water::load` reads imported packs only. It reads this water once its callers, `crates/apps/boot/src/lib.rs` and `crates/apps/web-runtime/src/services.rs`, give it the package's `water` items |
+| Drowning and the sound under water | a rule and a loop for a player whose head `sim_bridge::level_water::is_underwater` finds under it |
+| Fog under water that nothing floats in | a volume for the eye alone: the one test is the simulation's |
 | Water in split views | a pass per view |
 | Ring, planet, moon and pieces that move | the sky draw taking a place, a tint and a strength for each part each frame |
 | Fog areas | the view's fog (`frame_scene::view_fog::ViewFog`) set from `Air::ramp` |

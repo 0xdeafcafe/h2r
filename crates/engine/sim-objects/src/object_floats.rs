@@ -40,8 +40,8 @@
 //! [`ObjectKind::Machine`] ([`FloaterSource::kinds`]); the water phase then
 //! asks it for the weapons, equipment, garbage, scenery and machines of the
 //! definitions it claims (a machine only when it has a physics body: a
-//! device moved by its position alone is not a candidate). No other
-//! format's items are put through the phase.
+//! device moved by its position alone is not a candidate). Halo 2's lists
+//! items ([`crate::phmo_floats`]): a dropped weapon is a loose body.
 //!
 //! No game is named here: a game registers its source
 //! ([`register`]) and the host asks [`resolve`].
@@ -317,7 +317,7 @@ mod tests {
 
     impl WaveSurfaces for Flat {
         fn sample(&self, _: [f32; 3], _: u32) -> Option<Sample> {
-            Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0] })
+            Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0], ..Default::default() })
         }
     }
 

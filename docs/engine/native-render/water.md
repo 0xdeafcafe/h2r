@@ -148,7 +148,7 @@ refraction offset. A shader carrying only the tile has one layer at
 
 ### Placed water
 
-A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add surfaces to the level's water: flat rectangles an author places in Studio ([water.md](../../apps/studio/water.md)). The BSP load reads the package stack for its map and lays each surface into the pack before it is bound (`game_render::native_water_authored::lay` from `native_world_glue`): into the Halo 3 pack, or into the Halo 2 pack, which is built for every BSP and is empty for a level with no water shader. A surface takes the look of the pack that has its name; `plain` (`level_water::h2::plain_look`: no bump, no reflection map, the Halo 2 refraction) is added to the pack when a surface asks for it. A surface is four vertices facing up and two triangles, lit by no page (the Halo 3 mean light, white for Halo 2, which a Halo 1 or 3 style has [measured](#the-light-on-it) in its place), and gives the simulation no waves. `water.reload` loads the world again for new water ([agent-api.md](../../extensions/agent/agent-api.md), "water").
+A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add surfaces to the level's water: flat rectangles an author places in Studio ([water.md](../../apps/studio/water.md)). The BSP load reads the package stack for its map and lays each surface into the pack before it is bound (`game_render::native_water_authored::lay` from `native_world_glue`): into the Halo 3 pack, or into the Halo 2 pack, which is built for every BSP and is empty for a level with no water shader. A surface takes the look of the pack that has its name; `plain` (`level_water::h2::plain_look`: no bump, no reflection map, the Halo 2 refraction) is added to the pack when a surface asks for it. A surface is four vertices facing up and two triangles, lit by no page (the Halo 3 mean light, white for Halo 2, which a Halo 1 or 3 style has [measured](#the-light-on-it) in its place), and gives the simulation waves only in Halo 3's style ([Volumes](#volumes)). `water.reload` loads the world again for new water ([agent-api.md](../../extensions/agent/agent-api.md), "water").
 
 ### Presets
 
@@ -170,8 +170,9 @@ rectangles. Adjacent parts share the wave phase and displacement direction
 even across seams in their source textures.
 
 Sloped surfaces keep their
-own mapping. Original keeps the source mapping and reflection mode. Presets
-affect drawing only.
+own mapping. Original keeps the source mapping and reflection mode. Halo 1's
+and Halo 2's presets affect drawing only; Halo 3's is in the simulation too
+([Volumes](#volumes)).
 
 Halo 3's water is a choice of the map. A level's own water is drawn in its
 style in the map's `water` items, and with none as it was made
@@ -182,7 +183,7 @@ was made, and so do ripples, but for [Halo 3's](#ripples).
 
 The bumps are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. The skies are gradients with a sun glow, stored as the square root of the linear colour because the shader squares a cube's texels. Halo 1's and 2's cubes are opaque (their cut is 1: all sky), and their values are chosen (**S**), not read from a retail shader.
 
-Limits: the vertex values are constant over a surface, so a preset by itself ends in a hard line at its bank; [the shore](#the-shore) is what fades it. Halo 3's waves are drawn only: the simulation still gets no wave body for placed water, so things float on the flat plane. A preset is made again at each load.
+Limits: the vertex values are constant over a surface, so a preset by itself ends in a hard line at its bank; [the shore](#the-shore) is what fades it. A preset is made again at each load.
 
 ### Halo 3's water elsewhere
 
@@ -191,13 +192,18 @@ Halo 3's water is on a level that is not Halo 3's only where a person put it the
 | Of it | Where it comes from |
 |---|---|
 | every option and number | `looks`, read from the `rmw ` tag ([the note](../../games/h3/notes/2026-12-29-water-settings.md)) |
-| waves, slopes, foam, reflected cube | the player's imported Halo 3 (`Pictures::imported`: `<data>/materials/<map>-bsp0/textures.h2tp` of any of the three levels), by the path the tag names |
+| waves (the displacement array) | made in code (`stand_in`), on every machine, drawn and simulated |
+| slopes, foam, reflected cube | the player's imported Halo 3 (`Pictures::imported`: `<data>/materials/<map>-bsp0/textures.h2tp` of any of the three levels), by the path the tag names |
 | any of those that is not imported | a map made in code (`stand_in`), held to the mean and spread of the one it stands in for |
 | shape and colour maps | never Halo 3's, which are painted for one shoreline: a texel of open water, until [the shore](#the-shore) is measured |
 | depth below the surface | 4 for every vertex, past the depth its waves are whole at |
 | splashes | `ripple`: its three ripple definitions, and the sizes each liquid makes ([Ripples](#ripples)) |
 
 **Size.** Its own level lays a tile of its texture coordinates over about `amplitude` world units, a placed surface lays half a tile over one (`UV_PER_UNIT`). `Settings::placed` scales the transforms and the amplitude by what lies between, so a wave has the height and the length it has on Last Resort.
+
+**One set of waves.** What floats is simulation state, so every player needs the same waves, and a player with no Halo 3 imported has none of its pictures. So the waves are always the made ones, held to the mean and spread of Last Resort's: its height, spacing and speeds, not its exact crests. An imported level keeps its own array, which every player of it has in the import.
+
+**Triangles.** `level_water::split` cuts the triangles laid on another level until no edge is over 4 units, so the 15 points of the [tessellation](#tessellation) stand 0.27 apart under waves 0.94 apart. An edge two triangles share is cut alike in both. All of a level's come to at most 60,000: over that the edges are 8 units, then 16.
 
 **What stood in is said.** `Pictures::why` is a sentence that names the maps and what to import. The game logs it and answers it as `stood_in` in `water.state`; the level view has it among the gaps `level.status` lists.
 
@@ -245,6 +251,48 @@ Ground sculpted in Studio moves the shore in a running game only once the level 
 
 **Tests:** `the_shader_s_shore_is_the_game_s` (`level-picture`), `water-shore/src/tests.rs`, `level-water/src/shore.rs` (its `tests`), `ground_dug_under_water_moves_its_shore`, and on a disc `zanzibar_s_beach_as_it_was_made_and_with_its_shore`, which writes the beach before and after.
 
+### The open sea
+
+A Halo 2 level's sea is no part of its structure. The BSP's first water definition says its height, how far it is drawn and the colour it goes to (`tags::ocean`), and the game draws it as a grid round the camera ([display.md](../render-bridge/display.md#the-water-end)). Along the beach the structure has strips of its own on it: foam, or a blended edge. It is one of the level's own waters, `bsp:<structure checksum>:sea`, listed after the pools. A definition with the angle zero or no shader draws nothing and is no sea.
+
+```text
+ the water definition ─> height, distance, fog ─┐
+ the faces the level draws whole ─> Sea ────────┼─> near: over the level ─> the shore, waves ─┐
+                                    │           └─> far: past it, to the horizon ─────────────┴─> the pack
+                                    └─> at most 48 boxes ─> its volumes
+```
+
+In no style, and in `original`, the game's draw is untouched. In any other the sea is laid in the water pack (`level_water::sea`), and these are not drawn:
+
+| Halo 2's | Left out by |
+|---|---|
+| the ocean's grid | `OceanHost::is_replaced`, counted as `ocean_replaced` |
+| see-through parts within 0.25 of the sea's height all over, that are not water | the layers' lists (`Ready::h2_water_parts`) and the edge blend's |
+| whole parts within 0.03 of it all over | the world's own list (`Ready::section_parts`) |
+
+**Where it is.** `water_shore::sea` lays the level's faces on a square of cells at the water's height and lets the water spread over them from outside the level. Ground, a wall or the inside of a rock stops it. A room or a tunnel lower than the sea is dry: no water comes to it. The same faces give the same sea on every player's machine.
+
+**Its mesh** is one sheet of squares that halve toward the shore, so it has no crack: 4 units a side within 64 of the shore, wider past that, at most 40,000 triangles. What it has comes out of what [`split`](#halo-3s-water-elsewhere) may cut the rest into, which is left a third of its own at least. The waves calm to nothing where the squares are wider than a wave.
+
+| | Near | Far |
+|---|---|---|
+| Lies | over the level and round it | from there to past the definition's distance |
+| Look | `sea:<style>` | `far sea:<style>` |
+| Shore | [measured](#the-shore) | none is near: the same colour and clearness with no map |
+| At its rim | meets the far part at the same corners | fades to what is behind it, but in Halo 1's style, whose bank is painted |
+
+The definition's fog, where it has a range, takes this sea to its colour with the distance (`h2::light_wgsl`). No other water has one of its own.
+
+| Style | The sea |
+|---|---|
+| Halo 3 | waves, a shore and [volumes](#volumes): things float in it |
+| Halo 1, Halo 2 | flat, with that preset's ripples and no shore |
+| `freshwater` | Halo 2's preset made clear: the game's sea has no maps of the level's own to make it of |
+
+An imported Halo 3 level has no water definition, and its sea is in its pack.
+
+**Tests:** `tags` `ocean`, `water-shore/src/sea/tests.rs`, `level-water/src/sea/tests.rs`, `h3-game` `a_crate_floats_in_a_level_s_open_sea_in_halo_3_s_style_and_not_in_a_hall_under_its_height`.
+
 ### The light on it
 
 Water drawn as Halo 3's or Halo 1's on another level takes the baked light of what stands round it (`level_water::light`): its body, its foam and its sun spot are as dark in a cave as the cave is. The page and the coordinates the level's own water part has are not used, since Halo 2's pass reads none.
@@ -273,6 +321,26 @@ Studio's picture of poured and placed water is lit the same on a level with no s
 
 **Tests:** `level-water/src/light_tests.rs`, `poured_water_has_the_light_of_the_ground_round_it` (`level-view`).
 
+### Volumes
+
+Halo 3 says where its water is with convex volumes (`sddt` `water_instances`): sides, a bottom, a lid and the way the water runs. What floats, what is carried and what is under water is inside one. The pack has them under its underwater settings (`Underwater::volumes`), by the name both tags use.
+
+| Water | Its volumes |
+|---|---|
+| an imported level's | the level's own, by the import part `water` (`h3_convert::water`). Last Resort has one, 3.76 units deep, that drifts at 0.5 units a second. Valhalla has fourteen, one for each bend of its river |
+| a level's own in Halo 3's style, a rectangle | one box (`level_water::volumes`): its extent the surface's, its bottom the deepest bed `water_shore::Ground::beds` finds under it, Last Resort's depth where there is none. Still |
+| the [open sea](#the-open-sea) in Halo 3's style | at most 48 boxes where water comes to (`water_shore::sea::Sea::boxes`), the largest first, down past the bed and not into a room under it. Those at the side of the level go on 4,096 units. No box is in a dry room. With that many, small corners of the sea may be in none. Still |
+| a sheet with no flow | one box, to its deepest corner |
+| a sheet with a flow | a box for each bend, at most 32, each running along its own part of the bed |
+| a sheet with `floats` off | none: nothing floats in it and nothing is fogged |
+| Halo 1's and Halo 2's | none |
+
+A flow is a direction of length 1 in the tag. Its speed is `0.5 + 3.0 * slope * 2 / π` world units a second (`h3_convert::water`, from [the executable](../../games/h3/notes/2026-12-29-water-settings.md#the-volumes)), and the pack holds the product. A laid sheet runs as fast as its pattern drifts, so what floats goes with the water one sees.
+
+`sim_core::water::within` is the test, for the simulation and for the fog alike. It does not read the lid: the waves are the surface, and crests stand over the lid. Halo 3 itself has no waves in its physics, where the lid is the surface.
+
+The underwater setting of laid water is Last Resort's (murkiness 1, a dark green), or the sheet's `under`.
+
 ### Sheets
 
 A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `level_water::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own. That look is the `halo3` preset with the sheet's numbers; `water_edit`'s `halo 3 water` has Last Resort's. A sheet whose `look.style` is `halo1` or `halo2` has that preset instead: flat, with the ripples' strength, Halo 1's tint and the way it flows from the sheet, and the map's own sky in its cube.
@@ -291,7 +359,7 @@ A `water` item may also hold bodies with a mesh of their own (`level_packs::wate
 | `material` | the level's own look of that name in place of all of these, lying flat |
 | the document's `sky` (`Mirror`) | the environment cube, its alpha over the sunspot cut round the sun, with a reflection coefficient of 1: Halo 3's cube is dark, and its 15 makes up for that |
 
-A sheet is lit by no page, so under a `sky` of the document's its colour is what the document gives; with none it takes [the light round it](#the-light-on-it). It gives the simulation no waves: nothing floats on it and an eye under it sees no fog.
+A sheet is lit by no page, so under a `sky` of the document's its colour is what the document gives; with none it takes [the light round it](#the-light-on-it). In Halo 3's style things float in it and it fogs an eye under it, unless its `floats` is off ([Volumes](#volumes)).
 
 ### Tessellation
 
@@ -299,13 +367,16 @@ Retail's `water_tessellation` pass gives each edge a factor by distance; `water:
 
 | Piece | What it does |
 |---|---|
-| `edges::edge_factor` | `detail * 25 * (half length / dist) * saturate(1 - 0.025 dist)²`, rounded up, 1 to 15 (retail's cap); `dist` from the edge's middle to the eye, at least 0.5. Beyond 40 units every factor is 1. The 25 is retail's `100 / diagonal` with the diagonal taken as 4 (**S**; the units are world units, **S**) |
+| `edges::edge_factor` | `detail * 25 * (half length / dist) * saturate(1 - 0.025 dist)²`, rounded up, 1 to 15 (retail's cap); `dist` from the edge's middle to the eye, at least 0.5, in world units. Beyond 40 units every factor is 1 |
+| `edges::gain` | 6.4 on a look with an array of waves (`Look::has_waves`), which makes its 25 retail's 160: `100 / diagonal`, the diagonal the sine of the half-angle to the view's corner, 0.63 at 70 degrees across and 16:9 (**S**: a constant, where retail's follows the zoom). 1 on any other water |
 | `edges::triangle_factors` | the three edges' factors, each taken over the edge's two vertices in index order |
 | `edges::tessellate_for` | one triangle: the ring of its edges' points (an edge of factor `f` has `f` points, made from the edge's two vertices alone, so the triangle on the other side makes them bit for bit alike), a uniform inner grid of level `n - 3` (`n` the largest factor), and strips joining the ring to the grid; a triangle of factors 1 is itself, one of largest factor 2 a fan from its middle |
-| `edges::detail_for` | the detail scale (1, halved until it fits) that keeps the surfaces under `TRIANGLE_BUDGET` (600,000) at the eye; surfaces beyond 40 units count as their source triangles |
+| `edges::detail_for` | the detail scale (1, halved until it fits) that keeps the surfaces, each at its gain, under `TRIANGLE_BUDGET` (600,000) at the eye; surfaces beyond 40 units count as their source triangles |
 | `gpu::Water::retessellate` | called each frame by the adapter with the eye (`h3_render::water::draw`): after the eye has moved 4 units it remakes the surfaces within 40 units of the new eye or the old; the rest stay unsplit. The first frame splits nothing until it runs |
 
 Neighbouring triangles never crack whatever their other edges' factors, because a factor and its points depend on that edge alone. A crack across two surfaces (a cluster seam, an instance beside the cluster) is not closed: their vertices are separate. `water::tessellate` (uniform, `level_for`) stays for the load-time unsplit build and the reference tests. The remake is a CPU job on the render thread, sized by the surfaces near the eye (**S**: no hitch measured; no running-game check).
+
+By the formula, a wide sea in triangles 4 units a side makes about 25,000 triangles within 40 units of an eye just over it. With the source triangles of the rest, at most 60,000, that is under a sixth of the budget.
 
 ### The shader
 
@@ -408,8 +479,11 @@ Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap pag
 at the frame's noted tick with `sim_bridge::level_water::is_underwater`.
 
 The eye is under water when a wave above the eye's z holds its x and y.
-The adapter passes that result to `h3_render::water::draw`.
-The setting is `under::select`'s: the first of the level's (which of Valhalla's fourteen the camera reads is in no tag, **G**; the thirteen of one colour differ from the first only in colour). With the eye above water, or a level with no setting, nothing changes: the look blocks keep the flag at 0 and no stage is encoded.
+The adapter passes that result to `h3_render::water::draw`, or to
+`level_water::h2::draw` on a level of another game, where only Halo 3's water
+has waves to be under. The level view passes none, so that a sea's bed can be
+worked on.
+The setting is `under::select`'s: that of the [volume](#volumes) the eye is in, and the first of the level's where none holds it. With the eye above water, or a level with no setting, nothing changes: the look blocks keep the flag at 0 and no stage is encoded.
 
 Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkiness * distance)` (`under::fogged`, the CPU copy), per [the evidence](../../games/h3/notes/2026-12-09-h3-water-ripple-underwater.md):
 
@@ -560,7 +634,8 @@ flowchart LR
 |---|---|
 | `Stamp` | position, radius, strength, pattern slice, ring cycles, life, spread: the neutral input; `Ripples::spawn` |
 | `Particles` | the live stamps, a ring that drops its oldest past `MAX_PARTICLES`; aged by real frame time (`Ripples::frame`, at most `MAX_FRAME_DT`); retail's memexport spawn and update are this CPU copy (**S**) |
-| Stamp pass | each particle a quad in the camera-centred window (`ripple_uv`: `d / sqrt(|d|)`, shared WGSL with the water), `x = (pattern.r - 0.5) * amplitude` times a ring cosine, `y` a window weight, summed additively (`stamp_texel`) |
+| `Window` | what the buffers cover: on water with an array of waves Halo 3's, radius 10 and shifted ahead of the eye by 0.95 of a half-width times `min(level length of the view's direction / sine of the half-angle to its corner, 1)` (`Eye::of`), so it reaches 38 units ahead; on any other, 24 units about the eye |
+| Stamp pass | each particle a quad in the window (`ripple_uv`: `d / sqrt(|d|)`, shared WGSL with the water), `x = (pattern.r - 0.5) * amplitude` times a ring cosine, `y` a window weight, summed additively (`stamp_texel`) |
 | Step pass | `step_texel`: height, slopes by one-texel differences, weight (the additive sum of overlapping stamps, clamped to 0 to 1), each 0.5-biased, edge mask 0.497 |
 | Water read | slope added (gain 6, buffer v to the frame's x), the slope divisor's floor becomes `1 + sx + sy` in 0.3 to 2.1, foam `clamp(max(foam, weight), 0, 1)`, vertex lift `0.1 h min(10 bank + 0.1, 1)` with the chop divided by `1 + 3 |h|` |
 | Off | the window block's `w` is 0 with no live particle; every read sits behind it and the neutral values add nothing, so the output is the water without ripples |
@@ -589,13 +664,22 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 | The wave maths: `signed`, `displacement_texel`, `Wave`, `displace` (the vertex stage's, one source; `water::reference` re-exports it) | `sim-core/src/water.rs` |
 | A look's wave values and a displacement array read on the CPU (`WaveLook`, `Texels`: bilinear within a slice, two slices mixed, as `water_array`) | `sim-core/src/water.rs` |
 | The query: `WaveSurfaces::sample(position, tick)` gives the surface height and normal; `sample_under` the same only for a point under the surface, returning before the normal's four extra height taps for a dry point (with several bodies held it filters the full sample, so the nearest body is chosen as `sample` chooses it); `Bodies::depth` how far a point is under it | `sim-core/src/water.rs` |
-| The active BSP's wave data | `h3_game::level_water` reads the imported water pack with its displacement and painted shape textures. `sim_bridge::level_water` publishes that data in the simulation's World and shares it with the BSP's underwater render pass. |
+| The active BSP's wave data | `h3_game::level_water` reads the imported water pack with its displacement and painted shape textures, and lays the Halo 3 water of the map's `water` items (`level_water/placed.rs`) through the code the picture is laid by (`level_water::surfaces::apply_from`, without its feature `gpu`), over the level's own water and ground read from its file. `sim_bridge::level_water` publishes that data in the simulation's World and shares it with the BSP's underwater render pass. |
 
 The CPU lifecycle loads the wave data when the structure BSP activates.
 It drops the data on deactivation and rebuilds it for a restored BSP.
 Sidecar packs are selected in path order by BSP index and structure
-checksum. Dry BSPs and surfaces missing displacement data contribute no
-waves. Placed and authored water contributes only to presentation.
+checksum. Dry BSPs, surfaces missing displacement data and the water of
+other games contribute no waves. An import's water and what is laid beside it
+are two bodies, each in its own volumes.
+
+What a player floats in is read from the map's import, its items and its file,
+which every player of the map has. No setting is read, nor whether the player
+has Halo 3. The level's file is opened only where the items have Halo 3's
+water. The simulation takes a level's whole opaque ground for the shore, the
+picture what the native renderer draws of it, so waves near a bank can differ
+where the two do. `water.reload` lays the picture again; the simulation reads
+the items when the BSP next loads.
 
 Loading consumes the body through `WaveBody::indexed`, which indexes each
 sheet (`Index` in `sim-core/src/water/grid.rs`). Every sheet keeps its corners' XY
@@ -613,15 +697,15 @@ with a non-finite corner has no bounds.
 
 The query takes the triangle of the surface holding the point's x and y (of several, the one whose height is nearest its z), mixes its corners' uv, amplitude, depth and shape coordinates, and adds the displaced rise times the normal's z to the surface's height. The normal is the slope of that height 0.05 world units either side. The forward and side shifts the vertex stage also makes do not change a point's height to first order and are left out; the painted global shape is read from its map as the shader does.
 
-The buoyancy step reads `Bodies`: `sim_objects::buoyancy::step_in(bodies, tick, floater, position, motion, dt, gravity)` takes each of a floating body's eight points (the corners of its water box), reads each with `Bodies::sample_under` (a dry corner costs one height query) and, under the surface at the game tick, adds a push along the wave's normal of `mass / 8 / density * min(depth / box height, 1) * gravity` and a drag against the point's velocity, as a change of linear and angular velocity (the torque over a box's inertia).
+The buoyancy step reads `Bodies`: `sim_objects::buoyancy::step_in(bodies, tick, floater, position, motion, dt, gravity)` takes each of a floating body's eight points (the corners of its water box), reads each with `Bodies::sample_under` (a dry corner costs one height query) and, under the surface at the game tick, adds a push along the wave's normal of `mass / 8 / density * min(depth / box height, 1) * gravity` and a drag against the point's velocity less the water's flow (`Sample::flow`, its volume's), so a river carries a thing up to its own speed, as a change of linear and angular velocity (the torque over a box's inertia).
 
 The values come from the object's own definition through `sim_objects::object_floats` (the order: a game's `FloaterSource` that claims the definition's format; a claimed definition that gives no valid values has no lift, `Source::Unlifted`, the neutral box at density 1000, so it takes drag and stands on the bottom; only a format no source claims takes the named neutral default, logged once per definition): Halo 3's `vehi` extension ([vehicles.md](../../games/h3/vehicles.md), "Buoyancy"), `bipd`, `bloc`, `scen`, `mach`, `weap` and `eqip` extensions (`h3_sim::water`; [objects.md](../../games/h3/objects.md), "Buoyancy"), Halo 1's `phys` (`h1_sim::floats`: density over `water_density`, `water_depth` the box height, `water_friction` the drag; a Halo 1 biped, weapon, equipment, garbage, scenery or crate has no water term, so the source answers a box at density 1e9 with no drag, [Water](../../games/h1/physics.md#water)), and for a Halo 2 definition, which has no water field in `obje`, `phmo` or `vehc`, the base source `sim_objects::phmo_floats::Halo2Floats` (always registered, `FloaterSources::base`), which computes the values from the definition's physics model: density is the bodies' mass (kilograms) over the volume of their shapes (spheres, pills, boxes, convex polyhedra, through lists, MOPPs and type 6 shapes) in cubic world units (1 wu = 3.048 m) over water's 28,316.85 (1000 kg/m^3), floored at 0.05; the box is the bounds of the heaviest body's shapes and the bodies on its node; the drag is the kind's neutral drag. Retail densities are 0.23 for the Warthog, Ghost, Spectre and crates, 0.05 for small gear and 0.35 for the tanks, so every vehicle and crate floats and no per-class override exists ([the table](../notes/2026-12-10-halo-2-phmo-densities.md)).
 
 A biped, and a definition with no physics model, mass or volume, takes the named neutral default (vehicle density 0.5, crate 0.7, biped 1000 so it takes drag and no lift; box the cube in the bounding sphere), logged once. Halo 1's density is its `phys` density over `water_density` and Halo 3's the material's class value, each a body's density against water's 1, as this one is. A level plays definitions of any game under any sandbox, so the definition's format picks the source, not the sandbox.
 
-`sim_bridge::sim_vehicle::water::phase` runs once at the end of each tick over every parentless biped, vehicle and crate with a physics body (and every item, scenery and machine whose claiming source lists it in `FloaterSource::kinds`, Halo 1's lists item and scenery, Halo 3's all three), from the active BSP's World snapshot. Nothing changes for a level with no registered body (`step_in` returns the motion as it came) and Halo 2's sim has no water test to route: no Rust sim crate (`sim-havok`, `sim-objects`, `sim-world`, `sim-bridge`) read a water plane, volume or medium before it, the original Ghidra survey found no water, buoyancy or liquid routine, `h3_convert` emits water only as the render pack's surfaces, and the phase returns before touching the object table. Halo 1's `sim-collision` `queries::liquid` is a flat-plane test on Halo 1's structure, not reachable from a Halo 2 level.
+`sim_bridge::sim_vehicle::water::phase` runs once at the end of each tick over every parentless biped, vehicle and crate with a physics body, from the active BSP's World snapshot (and every item, scenery and machine whose claiming source lists it in `FloaterSource::kinds`: Halo 2's lists item, Halo 1's item and scenery, Halo 3's all three). The match's physics is one setting and the water follows it: the lift is weighed against that physics' gravity (`sim_objects::gravity`), and under Halo 1's a vehicle is floated by its own step (`MovementStep::reads_water`, [physics.md](../../games/h1/physics.md), "Water"). Nothing changes for a level with no registered body (`step_in` returns the motion as it came) and Halo 2's sim has no water test to route: no Rust sim crate (`sim-havok`, `sim-objects`, `sim-world`, `sim-bridge`) read a water plane, volume or medium before it, the original Ghidra survey found no water, buoyancy or liquid routine, `h3_convert` emits water only as the render pack's surfaces, and the phase returns before touching the object table. Halo 1's `sim-collision` `queries::liquid` is a flat-plane test on Halo 1's structure, not reachable from a Halo 2 level.
 
-Tests: `sim-core` `water::tests` (the clock, the array's slice mixing, the height and its tick dependence, the registry), `h3-game` `level_water::tests` (animated queries, sorted sidecar selection and missing maps), `sim-bridge` `level_water::tests` (BSP reload, independent World snapshots and wet impulse), `sim-objects` `buoyancy::tests` (a body under the surface is pushed up and tilted by a slope, out of water none, the normal, the drag, the tick and no registered body) `phmo_floats::tests` (shape volumes and bounds, a hull's volume from any origin, the reader over a synthetic `phmo` with a MOPP, list and shared four-vector blocks, the walk from a definition, the density floor, and a Halo 2 crate lifted by `g / 0.2295` where the neutral crate gets `g / 0.7`), the disc test `sim-bridge` `phmo_floats_disc` (the table of the note and a sweep of every `phmo` on the disc), `object_floats::tests` (`a_claimed_definition_with_no_values_has_no_lift`: a vehicle, crate and biped of a claimed definition with no values lift 2000 times less than the neutral vehicle and still take drag; a vehicle and a crate float, a biped stands on the bottom, a Halo 2 Warthog rises on a wave body and is untouched with none, a claiming source's values, a floating biped), `h3-sim` `the_halo_3_floater_source_reads_each_kinds_own_area` and `water_tests` and `h1-sim` `floats::tests`.
+Tests: `sim-core` `water::tests` (the clock, the array's slice mixing, the height and its tick dependence, the registry), `h3-game` `level_water::tests` (animated queries, sorted sidecar selection and missing maps) and `level_water::placed::tests` (a crate floats on Halo 3's style and not on Halo 2's, the simulated height is the drawn one, two players have the same bodies, a flow carries, `floats` off), `level-water` `volumes` and `split`, `sim-bridge` `level_water::tests` (BSP reload, independent World snapshots and wet impulse), `sim-objects` `buoyancy::tests` (a body under the surface is pushed up and tilted by a slope, out of water none, the normal, the drag, the tick and no registered body) `phmo_floats::tests` (shape volumes and bounds, a hull's volume from any origin, the reader over a synthetic `phmo` with a MOPP, list and shared four-vector blocks, the walk from a definition, the density floor, and a Halo 2 crate lifted by `g / 0.2295` where the neutral crate gets `g / 0.7`), the disc test `sim-bridge` `phmo_floats_disc` (the table of the note and a sweep of every `phmo` on the disc), `object_floats::tests` (`a_claimed_definition_with_no_values_has_no_lift`: a vehicle, crate and biped of a claimed definition with no values lift 2000 times less than the neutral vehicle and still take drag; a vehicle and a crate float, a biped stands on the bottom, a Halo 2 Warthog rises on a wave body and is untouched with none, a claiming source's values, a floating biped), `h3-sim` `the_halo_3_floater_source_reads_each_kinds_own_area` and `water_tests` and `h1-sim` `floats::tests`.
 
 ## Evidence
 

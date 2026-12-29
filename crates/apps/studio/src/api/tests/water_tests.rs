@@ -399,6 +399,7 @@ fn own_water() -> scenario_edit::water::LevelWater {
         look: "scenarios\\shaders\\lake".into(),
         centre: [0.0, 0.0, z],
         tris: vec![scenario_edit::geometry::Tri { p: [[-4.0, -4.0, z], [4.0, -4.0, z], [0.0, 4.0, z]], n: [0.0, 0.0, 1.0] }],
+        part: Some(n),
     };
     LevelWater { bodies: vec![lake(0, 1.0), lake(3, 2.0)], ..LevelWater::default() }
 }
@@ -463,6 +464,48 @@ fn a_click_picks_the_levels_own_water_with_no_game() {
     app.water.pick_ray = Some(down);
     app.water_keep_up();
     assert_eq!(app.water.builtin_selected, None);
+}
+
+/// The open sea has no part of the level's own, and is one of its waters all
+/// the same.
+#[test]
+fn a_levels_open_sea_is_listed_picked_styled_and_among_all_of_its_water() {
+    use scenario_edit::geometry::{Ray, Tri};
+    const SEA: &str = "bsp:000000af:sea";
+    let t = Temp::new("water-own-sea");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let mut own = own_water();
+    let far = |p| Tri { p, n: [0.0, 0.0, 1.0] };
+    let (a, b, c, d) = ([-900.0, -900.0, -3.0], [900.0, -900.0, -3.0], [900.0, 900.0, -3.0], [-900.0, 900.0, -3.0]);
+    own.bodies.push(scenario_edit::water::Body {
+        id: SEA.into(),
+        look: "scenarios\\shaders\\ocean".into(),
+        centre: [30.0, 0.0, -3.0],
+        tris: vec![far([a, b, c]), far([a, c, d])],
+        part: None,
+    });
+    app.session.set_water_for_tests(Ok(own));
+    let listed = call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    assert_eq!((listed["built_in"].as_array().unwrap().len(), listed["built_in"][2]["id"].clone()), (3, json!(SEA)));
+
+    // A click on it, a hair under the strip its beach is blended with.
+    app.desk_mut().water_set_tool(true).unwrap();
+    app.session.set_world_for_tests(vec![far([[40.0, 0.0, -2.98], [60.0, 0.0, -2.98], [50.0, 20.0, -2.98]])]);
+    app.water.pick_ray = Some(Ray { origin: [50.0, 5.0, 5.0], dir: [0.0, 0.0, -1.0] });
+    app.water_keep_up();
+    assert_eq!(app.water.builtin_selected.as_deref(), Some(SEA));
+
+    let styled = call(&mut api, &mut app, m::WATER_TOOL, json!({"style": "halo3"}));
+    assert_eq!((styled["style"].clone(), styled["shore"]["off"].clone()), (json!("halo3"), Value::Null));
+    assert_eq!(app.water.own_doc().styles.get(SEA).map(String::as_str), Some("halo3"), "the level view is told");
+    assert!(app.desk_mut().water_undo_redo(true));
+    assert!(app.water.own_doc().styles.is_empty());
+
+    app.desk_mut().water_set_built_in_style("halo3").unwrap();
+    assert_eq!(app.water.own_doc().styles.len(), 3, "the lakes and the sea");
+    assert!(app.desk_mut().water_undo_redo(true));
+    assert!(app.water.own_doc().styles.is_empty(), "one step");
 }
 
 #[test]

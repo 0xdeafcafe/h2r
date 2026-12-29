@@ -26,6 +26,7 @@ fn halo3_water_on_a_dry_level_reads_the_lake_mirror_on_the_gpu() {
         parts: Default::default(),
         dropped: 0,
         lights: Vec::new(),
+        sea: None,
     };
     let lake = h2::new(device, queue, &built, &|_| None).unwrap();
     assert_eq!(lake.planes().len(), 1);
@@ -72,7 +73,7 @@ fn halo3_water_on_a_dry_level_reads_the_lake_mirror_on_the_gpu() {
             wgpu::TexelCopyBufferLayout { bytes_per_row: Some(256), ..Default::default() }, mirror.size());
         let frame = native_render::family::frame_bytes(&view).into_iter().flat_map(f32::to_ne_bytes).collect();
         let blocks = lake.looks().map(|(l, curves)| water::look_block(l, 0., h2::EXPOSURE, mode, camera.position, curves)).collect();
-        let (_, commands) = lake.encode(&targets, frame, vec![], blocks, [0., -2.], &|_| true).unwrap();
+        let (_, commands) = lake.encode(&targets, frame, vec![], blocks, water::ripple::Eye::of(&view.constants), &|_| true).unwrap();
         let mut encoder = device.create_command_encoder(&Default::default());
         drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -34,15 +34,18 @@
 //! | vehicle with a `phys` | per mass point lift and drag (`0x83970`) | the `phys` floater ([`of_phys`]) |
 //! | vehicle with no `phys`, or no `h1mv` entry | Halo 1 runs no physics for it | none: the engine's no-lift default (`Source::Unlifted`) |
 //! | biped | the walk step reads no water depth: no lift, no drag, it wades at full speed | [`inert`] |
-//! | weapon, equipment, garbage | Halo 2's update with Halo 1's gravity: no water term | [`inert`] |
-//! | scenery, crate | no motion in water: no water term | [`inert`] |
+//! | weapon, equipment, garbage, crate | none of its own: it is a loose body, so the water's rule applies | its converted physics model's ([`Halo2Floats`]) |
+//! | scenery | no motion in water: no water term | [`inert`] |
 //!
 //! An inert floater is a box over a density no lift reaches and no drag,
 //! so the engine's step leaves the object's motion as its own game's rules
-//! give it. This source lists items and scenery
-//! ([`FloaterSource::kinds`]) so that they reach that answer instead of
-//! being passed over for another format's rule; the answer is the
-//! same whether the level holds water or not.
+//! give it. The water that asks is never Halo 1's own (only Halo 3's
+//! registers bodies), so a loose body, which Halo 1 has no answer for, floats
+//! by the weight and volume of the model the converter gave it.
+//!
+//! Under Halo 1's physics a vehicle is not asked for a floater at all: its
+//! own step reads the depth of each mass point
+//! ([`crate::structure::Structure`]'s water depth) and lifts it.
 //!
 //! The rows for a biped, an item and scenery are read from the data
 //! (nothing names water for them) and the biped step's own port, not from
@@ -50,6 +53,7 @@
 
 use h1_contract::physics::phys::Phys;
 use sim_objects::buoyancy::Floater;
+use sim_objects::phmo_floats::Halo2Floats;
 use sim_objects::object_floats::{BIPED_DENSITY, Definition, FloaterSource, ObjectKind, neutral};
 
 /// The density of a part Halo 1 gives no lift in water: it sinks.
@@ -72,8 +76,10 @@ impl FloaterSource for Halo1Floats {
     }
 
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater> {
-        if matches!(kind, ObjectKind::Crate | ObjectKind::Item | ObjectKind::Scenery) {
-            return Some(inert(kind, def));
+        match kind {
+            ObjectKind::Crate | ObjectKind::Item => return Halo2Floats.floater(kind, def),
+            ObjectKind::Scenery => return Some(inert(kind, def)),
+            _ => {}
         }
         let from_phys = Self::phys_floater(def);
         match kind {
@@ -165,7 +171,7 @@ mod tests {
 
     impl WaveSurfaces for Flat {
         fn sample(&self, _: [f32; 3], _: u32) -> Option<Sample> {
-            Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0] })
+            Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0], ..Default::default() })
         }
     }
 
@@ -296,18 +302,13 @@ mod tests {
     /// the engine's lookup resolves it as the definition's own answer and
     /// the step leaves its motion alone, wet or not.
     #[test]
-    fn a_biped_a_weapon_and_a_scenery_barrel_have_no_water_term() {
+    fn a_biped_and_a_scenery_barrel_have_no_water_term() {
         let mut sources = FloaterSources::default();
         sources.register(Arc::new(Halo1Floats));
         assert!(Halo1Floats.kinds().contains(&ObjectKind::Item));
         assert!(Halo1Floats.kinds().contains(&ObjectKind::Scenery));
-        // A biped (radius 0.7), a rifle (0.2) and a barrel (0.6).
-        for (name, kind, radius) in [
-            ("biped", ObjectKind::Biped, 0.7),
-            ("weapon", ObjectKind::Item, 0.2),
-            ("barrel", ObjectKind::Scenery, 0.6),
-            ("crate", ObjectKind::Crate, 0.5),
-        ] {
+        // A biped (radius 0.7) and a barrel (0.6).
+        for (name, kind, radius) in [("biped", ObjectKind::Biped, 0.7), ("barrel", ObjectKind::Scenery, 0.6)] {
             let word = halo_1_def(radius);
             let def = Definition { datum: 0xe1e1_0001, address: 0x1000, format: sim_tags::formats::TagFormat::Halo1, word: &word, tags: &NoTags };
             let r = resolve(&sources, kind, &def);
@@ -321,6 +322,17 @@ mod tests {
             assert!((0.0..1.0e-6).contains(&gain), "{name} {gain}");
             assert_eq!(tick(&r.floater, [4.0, 0.0, -2.0])[0], 4.0, "{name}");
         }
+    }
+
+    /// A loose body Halo 1 has no water rule for takes the water's: a crate
+    /// rises, and a weapon whose model gives no weight sinks, not hangs.
+    #[test]
+    fn a_loose_body_floats_by_its_model() {
+        let word = halo_1_def(0.5);
+        let def = Definition { datum: 0xe1e1_0003, address: 0x1000, format: sim_tags::formats::TagFormat::Halo1, word: &word, tags: &NoTags };
+        let lift = |kind| tick(&Halo1Floats.floater(kind, &def).unwrap(), [0.0; 3])[2];
+        assert!(lift(ObjectKind::Crate) > 0.01, "{}", lift(ObjectKind::Crate));
+        assert!(lift(ObjectKind::Item) < 0.001, "{}", lift(ObjectKind::Item));
     }
 
     /// A vehicle with no `phys` (or no entry) is one Halo 1 runs no physics

@@ -80,6 +80,11 @@ pub fn active_file<M: Gm>(m: &M) -> Option<String> {
     recorded_file(&path_at(m, slot)?)
 }
 
+/// [`active_file`] over any view of guest memory.
+pub fn active_file_of(m: &dyn guest_layout::memory::GuestMemory) -> Option<String> {
+    active_file(&crate::layout_glue::ReadGm(m))
+}
+
 /// Decode a path recorded by the copier, including direct T: and W: names.
 pub fn recorded_file(source: &str) -> Option<String> {
     if let Some((drive, path)) = source.split_once(":\\")
