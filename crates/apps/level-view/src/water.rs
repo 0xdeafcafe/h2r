@@ -563,12 +563,15 @@ mod tests {
             assert!(skipped.len() == 1 && skipped[0].contains("stand-ins"), "no Halo 3 is here: {skipped:?}");
             let look = &built.pack.looks[usize::from(built.pack.surfaces[0].look)];
             assert_eq!(look.options.bank_alpha, 2);
-            built.textures.textures.iter().find(|t| t.key == look.maps[map::SHAPE].key).unwrap().levels[0].clone()
+            let painted = built.textures.textures.iter().find(|t| t.key == look.maps[map::SHAPE].key).unwrap().levels[0].clone();
+            // A shore further out has the same picture, laid further out.
+            let laid: Vec<_> = built.pack.surfaces[0].vertices.iter().map(|v| [v.water[6], v.water[7]]).collect();
+            (painted, laid)
         };
         let whole = |map: &[u8]| map.chunks_exact(4).filter(|t| t[3] == 255).count();
         let (built, dug, deeper) = (shape(None), shape(Some(slope(0))), shape(Some(slope(1_024))));
-        assert_eq!(whole(&built), 0, "a tenth of a unit deep all over");
-        assert!(whole(&dug) > 0, "deep where it was dug");
+        assert_eq!(whole(&built.0), 0, "a tenth of a unit deep all over");
+        assert!(whole(&dug.0) > 0, "deep where it was dug");
         assert_ne!(dug, deeper);
         assert_eq!(dug, shape(Some(slope(0))));
         let asked = |sheet: &Arc<Sheet>| Asked { doc: Arc::clone(&doc), sheet: Some(Arc::clone(sheet)), rock: None };

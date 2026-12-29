@@ -48,6 +48,11 @@ fn is_in(reach: &Reach, at: [f32; 2]) -> bool {
     (0..2).all(|k| at[k] >= reach.lo[k] && at[k] <= reach.hi[k])
 }
 
+/// Measured on a slanting cut of a face, so the last bits may differ.
+fn is_at(height: Option<f32>, want: f32) -> bool {
+    height.is_some_and(|z| (z - want).abs() < 1e-4)
+}
+
 fn is_drawn(mesh: &Mesh, at: [f32; 2]) -> bool {
     let place = |i: u32| {
         let [x, y] = mesh.corners[i as usize].at;
@@ -101,7 +106,7 @@ fn boxes_go_down_to_the_bed_out_to_the_horizon_and_not_in_the_hall() {
     for at in [[0.0, 0.0], [18.5, 18.5], [-18.5, 5.0]] {
         assert!(!boxes.iter().any(|b| is_in(b, at)), "{at:?} is in the hall");
     }
-    assert!(boxes.iter().all(|b| b.bed == Some(-5.0) && b.roof.is_none()), "{boxes:?}");
+    assert!(boxes.iter().all(|b| is_at(b.bed, -5.0) && b.roof.is_none()), "{boxes:?}");
 }
 
 /// A post in the water, and a tunnel under its bed.
@@ -116,7 +121,7 @@ fn a_post_is_no_hole_in_a_box_and_a_tunnel_is_under_it() {
     level(&mut ground, [20.0, -60.0], [24.0, 60.0], -8.0, UP);
     let boxes = Sea::of(&ground, 0.0, &[]).boxes(48);
     let over = boxes.iter().find(|b| is_in(b, [22.0, 0.0])).expect("the sea over the tunnel");
-    assert_eq!((over.bed, over.roof), (Some(-5.0), Some(-6.0)));
+    assert!(is_at(over.bed, -5.0) && is_at(over.roof, -6.0), "{over:?}");
 }
 
 #[test]

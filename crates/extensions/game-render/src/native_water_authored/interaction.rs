@@ -326,6 +326,8 @@ mod tests {
         for vertex in &mut built.pack.surfaces[0].vertices {
             vertex.position[2] = 1.;
         }
+        // Nothing of the pack names it, so its key is free for what is made.
+        built.textures.textures.clear();
         let mut doc = Doc::default();
         doc.styles.insert("bsp:00000000:0".into(), "halo3".into());
         let (_, rows, extra) = surfaces::apply(&mut built.pack, &doc, &plain_look, None);

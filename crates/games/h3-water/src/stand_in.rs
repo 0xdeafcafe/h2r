@@ -250,9 +250,9 @@ fn cube_direction(face: u32, x: u32, y: u32, side: u32) -> [f32; 3] {
 
 /// The sun's direction (world, z up).
 const SUN: [f32; 3] = [0.62, 0.38, 0.69];
-/// The sky's colours, linear: the middle and the brightest twentieth of Last
-/// Resort's cube. What is under the horizon is as the zenith, as there.
-const ZENITH: [f32; 3] = [0.067, 0.145, 0.203];
+/// The sky's colours, linear: as bright as Last Resort's cube is on the whole,
+/// and as its brightest twentieth. What is under the horizon is as the zenith, as there.
+const ZENITH: [f32; 3] = [0.055, 0.123, 0.180];
 const HORIZON: [f32; 3] = [0.203, 0.240, 0.374];
 /// The cube's alpha, which over the look's `sunspot_cut` is how much of the
 /// sun a texel has: hardly any off the sun, some around it, whole at it.

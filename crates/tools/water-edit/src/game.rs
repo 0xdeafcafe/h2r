@@ -49,8 +49,8 @@ pub const ROWS: [Row; 11] = [
     row(
         "floating",
         Shows::Partly,
-        "things float in Halo 3's water, on the waves that are drawn; nothing floats in Halo 1's or Halo 2's",
-        "",
+        "things float in Halo 3's water, on the waves that are drawn",
+        "floating in Halo 1's and Halo 2's water",
     ),
     row(
         "under water",
