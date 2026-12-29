@@ -24,7 +24,7 @@ impl App {
             return Some("Return to the open level from the browsed tag list to compile a vehicle.");
         }
         if !self.kept_in_package() {
-            return Some("Open a level whose edits are saved in a package to compile a vehicle.");
+            return Some("This level is a map of its own, and a new vehicle goes in over one of the disc's levels so far. Open one of those to try it.");
         }
         None
     }
