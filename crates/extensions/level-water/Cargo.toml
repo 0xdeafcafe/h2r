@@ -12,7 +12,7 @@ default = ["gpu"]
 # styles and the baked light. Without it only what a simulation shares with
 # the drawing is built: Halo 3's water as a map has it laid, its shore and its
 # volumes (`h3_game::level_water`), with no GPU.
-gpu = ["dep:assets", "dep:gfx", "dep:h1-render", "dep:map", "dep:tags-material", "dep:wgpu", "native-render/gpu"]
+gpu = ["dep:assets", "dep:gfx", "dep:h1-render", "dep:map", "dep:tags", "dep:tags-material", "dep:wgpu", "native-render/gpu"]
 
 # No game crate: the level view draws with it.
 [dependencies]
@@ -27,6 +27,8 @@ logging.workspace = true
 map = { workspace = true, optional = true }
 native-render = { path = "../../engine/native-render", default-features = false }
 serde_json.workspace = true
+# What a bump map is stored as.
+tags = { workspace = true, optional = true }
 tags-material = { workspace = true, optional = true }
 # The shore of Halo 3's water, measured from the level's own ground.
 water-shore = { path = "../../formats/water-shore" }
