@@ -374,6 +374,18 @@ pub enum Entry {
     Draw(StringRun),
 }
 
+/// A chapter title's wait for its letters (`0x0013c8b2`, in the cinematic
+/// overlays `0x0013c780`).
+const TITLE_WAITS: u32 = 0x0013_c8b7;
+
+/// Whether the call of `HUD_TEXT_MEASURE` whose return slot is `esp` is a
+/// chapter title's: the site it returns to. The game draws no title until
+/// its own cache holds every letter in the font last drawn with. The letters
+/// come from the host's fonts, so a title waits for nothing.
+pub fn title_waits(mem: &dyn GuestMemory, esp: u32) -> Option<u32> {
+    mem.u32(esp).ok().filter(|&site| site == TITLE_WAITS)
+}
+
 /// `STRING_DRAW`'s entry (`esp` its return slot), as `0x0001f07f`..
 /// `0x0001f0c4` takes it, then the layout. `Err`: what Rust does not lay
 /// out, and the call's site.
@@ -481,6 +493,16 @@ mod tests {
     const UNITS: u32 = 0x3000;
     const RECT: u32 = 0x3800;
     const SITE: u32 = 0x0016_1717;
+
+    #[test]
+    fn only_a_chapter_title_is_told_its_letters_are_ready() {
+        let mut m = FakeGuest::new();
+        m.put_u32(ESP, TITLE_WAITS);
+        assert_eq!(title_waits(&m, ESP), Some(TITLE_WAITS));
+        // A text widget's own wait (`0x00253ba6`) stays the game's.
+        m.put_u32(ESP, 0x0025_3bab);
+        assert_eq!(title_waits(&m, ESP), None);
+    }
 
     /// A plain string "hi" from `0x0001fa50`, in white with a black
     /// shadow, left in the rectangle 40, 20 to 300, 60 of a 640 by 480

@@ -146,8 +146,9 @@ fn own_weather(map: &mut crate::native_map::NativeMap, bsp: map::TagId) -> Resul
     let view = TagView::new(&bytes, location.address);
     let root = view.at(0, ::level_air::ROOT).map_err(|e| fail(&e))?;
     let sheets = view.block(root, 0x8, ::level_air::ELEMENT).map_err(|e| fail(&e))?.concat();
+    let particles = view.block(root, 0x0, ::level_air::PARTICLES).map_err(|e| fail(&e))?.concat();
     let name = tag.name.as_deref().ok_or("its weather tag has no name")?;
-    Ok(of_tag(name, root, &sheets))
+    Ok(of_tag(name, root, &sheets, &particles))
 }
 
 /// The document as the map carries it, in a tag of our own

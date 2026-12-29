@@ -130,7 +130,11 @@ taken at the clock's hour, or at noon with no clock.
 A document that says nothing of weather leaves a level its own.
 
 `of_tag` goes by the words of the tag's name: rain, monsoon or drizzle; snow,
-snowfall or blizzard; ash, embers, soot, spores or debris. The tag gives the
+snowfall or blizzard; ash, embers, soot, spores or debris. A name that says none
+of these (Lockout's `lockout`) goes by the kind of the tag's own particle
+systems (`+0x6c`: snow, rain, rain splash, debris).
+
+The tag gives the
 speed and the wind. It falls only in a view whose scene has the original's
 sheets, and comes and goes over half a second. Any other tag (a gas mine's, an
 underwater haze) keeps the original's sheets under Evolve too.

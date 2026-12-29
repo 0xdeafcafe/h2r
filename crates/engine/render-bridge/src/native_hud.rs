@@ -517,6 +517,17 @@ fn string_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _: u32) ->
 
 fn place_strings(b: &mut Builder) {
     b.raw().implement(&points::STRING_DRAW, "native_ui_string", string_call).context_only().replaces_guest();
+    b.raw()
+        .before(&points::HUD_TEXT_MEASURE, "a chapter title's letters are the host's", |c| {
+            let Some(site) = strings::title_waits(&*c.ctx.memory(), c.cpu.esp) else {
+                return Ok(Flow::Continue);
+            };
+            // `al` 1, `ret 4`.
+            c.cpu.eax = c.cpu.eax & !0xff | 1;
+            c.cpu.esp = c.cpu.esp.wrapping_add(8);
+            Ok(Flow::Return(TransferAbi::ret(site)))
+        })
+        .context_only();
 }
 
 /// The screen-quad batch (`0x00035b90` begin, `0x000363a0` one quad,

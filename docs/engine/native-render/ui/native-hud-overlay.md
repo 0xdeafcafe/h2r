@@ -627,6 +627,8 @@ Tests: `sim_objects::recent_hits`'s
 
 The string draw `0x0001f070` (`points::STRING_DRAW`; from `0x0001fa50`, 22 call sites, and the HUD's `0x0001fb10`) lays a string out through `0x0013f0e0` and pushes one screen quad a glyph (`0x0001f490`, `0x0001f3a0`, `0x000363a0`). The draw is Rust's (an `implement` hook, `native_hud::string_call`): `render_bridge::native_hud::strings::enter` takes the guest's early returns, lays the string out and the host draws it as text runs over its own glyph pages. The guest's body, its batch and its glyph quads never run; a string the layout does not read panics by name with its site.
 
+A chapter title (`0x0013c780`) asks `0x0013ee20` for its letters before it draws, in the font last drawn with. That cache is the guest's, which nothing here draws from, so the call at `0x0013c8b2` is answered yes (`strings::title_waits`).
+
 ```mermaid
 flowchart LR
   E[STRING_DRAW 0x0001f070] --> O{text or quads off}

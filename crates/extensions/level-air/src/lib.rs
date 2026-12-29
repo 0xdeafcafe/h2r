@@ -160,12 +160,32 @@ pub fn kind_of(tag: &str) -> Option<(Kind, f32)> {
     Some((kind, amount))
 }
 
-/// The weather of a level's own tag `name`, whose root and sheets are `root`
-/// and `sheets`: its kind and how heavy it is by its name, how fast it falls
-/// and the wind by its numbers. `None` for a kind that is not drawn, or bytes
-/// cut short.
-pub fn of_tag(name: &str, root: &[u8], sheets: &[u8]) -> Option<Weather> {
-    let (kind, amount) = kind_of(name)?;
+/// Bytes of one of a weather tag's particle systems, and where it says what it
+/// is made of (snow 1, rain 2, rain splash 3, debris 6).
+pub const PARTICLES: usize = 0x8c;
+const PARTICLE_KIND: usize = 0x6c;
+
+/// What falls by a weather tag's own particle systems: the first that is of a
+/// kind that is drawn. For a tag whose name does not say (Lockout's is called
+/// `lockout`).
+fn made_of(particles: &[u8]) -> Option<(Kind, f32)> {
+    let kinds = particles.chunks_exact(PARTICLES).map(|p| u16::from_le_bytes([p[PARTICLE_KIND], p[PARTICLE_KIND + 1]]));
+    let kind = kinds.into_iter().find_map(|k| match k {
+        1 => Some(Kind::Snow),
+        2 | 3 => Some(Kind::Rain),
+        6 => Some(Kind::Ash),
+        _ => None,
+    })?;
+    Some((kind, 0.5))
+}
+
+/// The weather of a level's own tag `name`, whose root, sheets and particle
+/// systems are `root`, `sheets` and `particles`: its kind and how heavy it is
+/// by its name, or by what its particles are when the name does not say, how
+/// fast it falls and the wind by its numbers. `None` for a kind that is not
+/// drawn, or bytes cut short.
+pub fn of_tag(name: &str, root: &[u8], sheets: &[u8], particles: &[u8]) -> Option<Weather> {
+    let (kind, amount) = kind_of(name).or_else(|| made_of(particles))?;
     let tag = weather_plates::Tag::read(root, sheets)?;
     let usual = AirDoc::default().weather;
     let normal = match kind {
@@ -260,11 +280,20 @@ mod tests {
         put(0x54, 1.0);
         let mut sheet = vec![0u8; weather_plates::ELEMENT];
         sheet[0x2c..0x30].copy_from_slice(&(-4.0f32).to_le_bytes());
-        let weather = of_tag("light_rain", &root, &sheet).unwrap();
+        let weather = of_tag("light_rain", &root, &sheet, &[]).unwrap();
         assert_eq!((weather.rain.amount, weather.rain.speed), (0.3, 4.0));
         assert_eq!((weather.wind.blows, weather.wind.gusts), ([0.0, 1.5], 0.5));
         assert_eq!((weather.snow.amount, weather.ash.amount), (0.0, 0.0));
-        assert!(of_tag("light_rain", &root[..8], &sheet).is_none());
-        assert!(of_tag("underwater", &root, &sheet).is_none());
+        assert!(of_tag("light_rain", &root[..8], &sheet, &[]).is_none());
+        assert!(of_tag("underwater", &root, &sheet, &[]).is_none());
+        // A name that says nothing: the tag's particles do. Bubbles (7) are
+        // not drawn, and the name goes first.
+        let mut system = vec![0u8; PARTICLES];
+        system[PARTICLE_KIND] = 7;
+        assert!(of_tag("underwater", &root, &sheet, &system).is_none());
+        system[PARTICLE_KIND] = 1;
+        let snow = of_tag("lockout", &root, &sheet, &system).unwrap();
+        assert_eq!((snow.snow.amount, snow.rain.amount), (0.5, 0.0));
+        assert_eq!(of_tag("light_rain", &root, &sheet, &system).unwrap().snow.amount, 0.0);
     }
 }
