@@ -7,12 +7,14 @@
 //!  the package's document: styles, rectangles, sheets ───┼─> surfaces::apply ─> h2::new, h2::encode
 //!  the level's faces ─> shore::ground_of ─────────────────┤
 //!  the player's imported Halo 3 ─> Pictures ──────────────┘
+//!  the level's faces and their lightmap pages ─> light::Baked ─> light::lay, between the two
 //! ```
 //!
 //! [`surfaces::BuiltIn`] is a water of the level's own as it is listed,
 //! picked and styled: its ID is the key of its style in the document.
 
 pub mod h2;
+pub mod light;
 #[cfg(test)]
 mod reflection_tests;
 mod sheets;

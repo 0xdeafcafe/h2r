@@ -76,7 +76,8 @@ pub struct SeeThrough {
     /// The parts it draws whole, each its material and its range of the
     /// indices: the ground its water lies on.
     pub solid: Vec<Solid>,
-    /// The lightmap pages those parts name, where they decoded.
+    /// The lightmap pages the see-through parts and the whole ones name,
+    /// where they decoded.
     pub pages: HashMap<LightmapKey, Image>,
 }
 
@@ -85,6 +86,7 @@ pub struct SeeThrough {
 pub struct Solid {
     /// Its place in [`SeeThrough::shaders`].
     pub material: u16,
+    pub lightmap: Option<LightmapKey>,
     pub first_index: u32,
     pub index_count: u32,
 }
@@ -193,7 +195,16 @@ impl Shape {
         if world.transparents.is_empty() {
             return None;
         }
-        let pages = world.transparents.iter().filter_map(|t| t.lightmap);
+        // The whole parts' pages as the game binds them: a linear page's
+        // coordinates are not ones to read it by.
+        let mut pages = self.game_pages();
+        let named: HashSet<LightmapKey> = world.draws.iter().filter_map(|d| d.lightmap).collect();
+        pages.retain(|key, _| named.contains(key));
+        for key in world.transparents.iter().filter_map(|t| t.lightmap) {
+            if let Some(page) = self.pages.get(&key) {
+                pages.insert(key, page.clone());
+            }
+        }
         Some(SeeThrough {
             bsp: self.loaded.bsp,
             index: self.index,
@@ -202,9 +213,9 @@ impl Shape {
             solid: world
                 .draws
                 .iter()
-                .map(|d| Solid { material: native_render::world::material_level(d.material).map_or(d.material, |(base, _)| base), first_index: d.first_index, index_count: d.index_count })
+                .map(|d| Solid { material: native_render::world::material_level(d.material).map_or(d.material, |(base, _)| base), lightmap: d.lightmap, first_index: d.first_index, index_count: d.index_count })
                 .collect(),
-            pages: pages.filter_map(|key| Some((key, self.pages.get(&key)?.clone()))).collect(),
+            pages,
             world: World {
                 vertices: world.vertices.clone(),
                 indices: world.indices.clone(),

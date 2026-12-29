@@ -7,7 +7,8 @@
 //! ```text
 //!  a BSP's see-through parts ─> the water shaders among them ─> Built ─┐
 //!  level.water's styles and shores ────────────────────────────────────┼─> Water ─> SceneLayer
-//!  the BSP's faces, or level.ground's in their place ──────────────────┘
+//!  the BSP's faces, or level.ground's in their place ──────────────────┤
+//!  the BSP's faces and their lightmap pages, for a style's light ──────┘
 //! ```
 //!
 //! A shore is measured from the ground on a thread, and the water is drawn as
@@ -26,6 +27,7 @@ use level_objects::ground::{CELLS, Rock, Sheet, draws_built};
 use level_packs::water_authored::Doc;
 use level_water::Pictures;
 use level_water::h2;
+use level_water::light::{self, Baked};
 use level_water::shore::{self, Ground};
 use level_water::surfaces;
 use map::TagId;
@@ -59,6 +61,8 @@ struct Source {
     /// `ground` without what a build made for the map's own, for when the sheet
     /// it was built from lies there; none when it has no such part.
     bare: Option<Ground>,
+    /// The light on what it draws whole.
+    baked: Baked,
 }
 
 /// A BSP's water, and as it is drawn.
@@ -156,7 +160,9 @@ impl Water {
                     shore::faces_of(&part.world.vertices, &part.world.indices, kept.map(|s| (s.first_index, s.index_count)))
                 };
                 let bare = ours.contains(&true).then(|| ground(true));
-                let source = Arc::new(Source { built, ground: ground(false), bare });
+                let lit = part.solid.iter().map(|s| (s.lightmap, s.first_index, s.index_count));
+                let baked = Baked::of(&part.world.vertices, &part.world.indices, lit, &|key| part.pages.get(&key).cloned());
+                let source = Arc::new(Source { built, ground: ground(false), bare, baked });
                 bsps.push(Bsp {
                     tag: part.bsp,
                     index: part.index,
@@ -299,7 +305,9 @@ fn styled(source: &Source, asked: &Asked, data: Option<&Path>) -> Styled {
     done.skipped.extend(pictures.why());
     let mut textures = source.built.textures.clone();
     textures.textures.extend(extra);
-    (h2::Built { pack, textures, parts: HashSet::new(), dropped: 0 }, done.skipped)
+    let mut built = h2::Built { pack, textures, parts: HashSet::new(), dropped: 0, lights: Vec::new() };
+    light::lay(&mut built, &source.baked, asked.doc.sky.is_some());
+    (built, done.skipped)
 }
 
 /// The boxes the ground matters in: about each water, and any way down.
@@ -412,9 +420,10 @@ mod tests {
         floor.face([[0.0, 0.0, 1.9], [32.0, 0.0, 1.9], [32.0, 32.0, 1.9]], [0.0, 0.0, 1.0]);
         floor.face([[0.0, 0.0, 1.9], [32.0, 32.0, 1.9], [0.0, 32.0, 1.9]], [0.0, 0.0, 1.0]);
         let source = Source {
-            built: h2::Built { pack, textures: Default::default(), parts: HashSet::new(), dropped: 0 },
+            built: h2::Built { pack, textures: Default::default(), parts: HashSet::new(), dropped: 0, lights: Vec::new() },
             ground: floor,
             bare: Some(Ground::default()),
+            baked: Baked::default(),
         };
         // Half a unit down for each unit along x, from 6 at 0, in 1/512ths.
         let slope = |up: i32| {
