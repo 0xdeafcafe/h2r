@@ -46,6 +46,39 @@ struct Row {
     layout: Cached<(Identity, ResourceData)>,
 }
 
+/// Where every part of every segment starts, by page and offset, in order.
+pub(super) fn starts(play: &Play) -> Vec<(usize, usize)> {
+    let mut starts: Vec<_> = play
+        .segments
+        .iter()
+        .flat_map(|s| [s.required(), s.optional()])
+        .flatten()
+        .collect();
+    starts.sort_unstable();
+    starts
+}
+
+/// The one span of a segment that holds its whole resource in its primary
+/// page, as geometry, animation and structure resources do: where it starts,
+/// and the offset it ends at, which is the next part's start ([`starts`]) or
+/// the page's end. `None` for a segment with a second part or a size index.
+pub(super) fn whole_span<R: Read + Seek>(
+    file: &str,
+    play: &Play,
+    starts: &[(usize, usize)],
+    seg: &Segment,
+) -> Option<(SourceSpan, usize)> {
+    let (page, offset) = seg.required()?;
+    if seg.secondary_page != -1 || seg.secondary_offset != -1 || seg.size_indices != [-1; 2] {
+        return None;
+    }
+    let source = ResourceIndex::<R>::span(file, play, Span { page, offset }).ok()?;
+    let size = usize::try_from(source.page.size).ok()?;
+    let next = starts.partition_point(|&v| v <= (page, offset));
+    let end = starts.get(next).filter(|v| v.0 == page).map_or(size, |v| v.1);
+    (offset < end && end <= size).then_some((source, end))
+}
+
 // A large page can hold several missing parts of one model. Inflate once
 // and retain only those parts. No page data is read while indexing.
 #[derive(Default)]
@@ -73,13 +106,7 @@ impl Streams {
     ) {
         let code = FourCc::new(if guid == GEOMETRY { "mode" } else { "jmad" });
         let mut owners = HashSet::new();
-        let mut starts: Vec<_> = play
-            .segments
-            .iter()
-            .flat_map(|s| [s.required(), s.optional()])
-            .flatten()
-            .collect();
-        starts.sort_unstable();
+        let starts = starts(play);
         for (index, e) in zone.resources.iter().enumerate() {
             if zone.types.get(e.type_index as usize).map(|t| t.guid) != Some(guid)
                 || map.tag_group(e.parent).ok() != code
@@ -96,22 +123,7 @@ impl Streams {
             let Some(seg) = play.segments.get(e.segment as usize) else {
                 continue;
             };
-            let Some((page, offset)) = seg.required() else { continue };
-            // Both kinds use one primary span, with no size index.
-            if seg.secondary_page != -1 || seg.secondary_offset != -1 || seg.size_indices != [-1; 2] {
-                continue;
-            }
-            let Ok(source) = ResourceIndex::<R>::span(file, play, Span { page, offset }) else {
-                continue;
-            };
-            let Ok(size) = usize::try_from(source.page.size) else {
-                continue;
-            };
-            let next = starts.partition_point(|&v| v <= (page, offset));
-            let end = starts.get(next).filter(|v| v.0 == page).map_or(size, |v| v.1);
-            if offset >= end || end > size {
-                continue;
-            }
+            let Some((source, end)) = whole_span::<R>(file, play, &starts, seg) else { continue };
             let Ok(owner) = map.tag(e.parent) else { continue };
             self.rows.entry(name.to_owned()).or_default().push(Row {
                 file: file.to_owned(),

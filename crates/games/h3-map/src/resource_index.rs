@@ -3,6 +3,7 @@
 //! tag table and resource tables can all be dropped.
 
 mod models;
+pub(crate) mod structures;
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -61,6 +62,7 @@ pub struct ResourceIndex<R> {
     samples: HashMap<String, Vec<Samples>>,
     models: models::Streams,
     graphs: models::Streams,
+    structures: structures::Structures,
     errors: HashMap<String, String>,
 }
 
@@ -72,6 +74,7 @@ impl<R> Default for ResourceIndex<R> {
             samples: HashMap::new(),
             models: models::Streams::default(),
             graphs: models::Streams::default(),
+            structures: structures::Structures::default(),
             errors: HashMap::new(),
         }
     }
@@ -98,6 +101,7 @@ impl<R: Read + Seek> ResourceIndex<R> {
             if !graphs.is_empty() {
                 self.graphs.index(file, map, &graphs, &zone, &play, models::ANIMATION);
             }
+            self.structures.index(file, map, &zone, &play);
             for id in ids {
                 let Some(name) = map.tag_name(id).map(str::to_owned) else {
                     continue;
