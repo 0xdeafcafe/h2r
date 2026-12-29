@@ -805,6 +805,30 @@ fn several_edits_made_as_one_are_one_step() {
 }
 
 #[test]
+fn a_step_joins_the_one_it_was_begun_with() {
+    let (mut d, _) = doc(GREY);
+    let id = d.add_layer("Paint", Place::Top).unwrap();
+    d.joins_next();
+    assert!(!d.join(), "nothing came after it yet");
+    d.set(id, Change::Opacity(0.5)).unwrap();
+    d.mark_saved();
+    assert!(d.join());
+    assert!(!d.join(), "once");
+    assert_eq!((d.undo_len(), d.is_edited()), (1, false));
+    d.undo();
+    assert_eq!(d.nodes().len(), 1, "both went");
+    d.redo();
+    assert_eq!((d.nodes().len(), d.node(id).unwrap().opacity), (2, 0.5));
+    // Undo ends it: what comes next stands alone.
+    let other = d.add_layer("Paint", Place::Top).unwrap();
+    d.joins_next();
+    d.undo();
+    d.redo();
+    d.set(other, Change::Opacity(0.5)).unwrap();
+    assert!(!d.join());
+}
+
+#[test]
 fn a_rectangle_keeps_the_colour_under_what_is_clear() {
     let (mut d, id) = doc([9, 8, 7, 0]);
     let r = Rect::new(1, 1, 2, 2);

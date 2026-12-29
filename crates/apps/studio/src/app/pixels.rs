@@ -1021,6 +1021,19 @@ impl App {
         self.note_picture(id, at, steps, applied);
     }
 
+    /// The step just made is one with what was made for it: the layer that a
+    /// first stroke needed.
+    pub fn picture_join(&mut self) {
+        let (live, at) = (self.pixels.live, self.pixels.at);
+        let can = self.pixels.doc.as_mut().is_some_and(|d| d.picture_mut().can_join());
+        if !can || live.is_some_and(|(id, _)| !self.join_pictures(id, at)) {
+            return;
+        }
+        if let Some(doc) = &mut self.pixels.doc {
+            doc.picture_mut().join();
+        }
+    }
+
     /// One edit of the picture in front: `f` on its document, shown on the
     /// open map's copy, and one step of the bitmap's undo list. With `run`,
     /// a drag's number, the edits of the same drag are one step: each is made
@@ -1136,11 +1149,13 @@ impl App {
         let cover = doc.take_cover();
         let Some(id) = self.textures.stroke.take() else {
             self.pixels_send()?;
+            self.picture_join();
             return n;
         };
         let went = self.picture_go_on(id);
         let applied = self.textures.open.get_mut(&id).and_then(|o| o.bitmap.end_stroke());
         self.picture_noted(id, applied);
+        self.picture_join();
         self.picture_sized();
         went?;
         self.sink_or_say(cover.as_ref());

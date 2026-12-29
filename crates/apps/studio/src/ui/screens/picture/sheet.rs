@@ -182,7 +182,7 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
             let name = if fourth { app.pixels.alpha().label() } else { "Paint" };
             let over = picked(app).map_or(Place::Top, Place::Above);
             let id = app.picture_edit(None, |d| {
-                d.as_one(|d| {
+                let id = d.as_one(|d| {
                     let id = d.add_layer(name, over)?;
                     if fourth {
                         d.set(id, bitmap_edit::Change::Fourth(true))?;
@@ -191,7 +191,9 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
                         d.set(id, bitmap_edit::Change::Relief(false))?;
                     }
                     Ok(id)
-                })
+                })?;
+                d.joins_next();
+                Ok(id)
             })?;
             pick_layer(app, id);
             Ok((id, Target::Pixels))
@@ -622,6 +624,7 @@ impl Sheet {
                 let stops = vec![Stop { at: 0.0, colour: a }, Stop { at: 1.0, colour: b }];
                 let blend = Gradient { kind: GradientKind::Linear, from, to: at, stops, reverse: false, dither: false, blend: hand.mix, opacity: hand.flow };
                 app.picture_edit(None, |d| keeping(d, id, |d| d.gradient(id, &blend)))?;
+                app.picture_join();
             }
             Drag::Box { from, how } => {
                 let rect = between(from, at, self.size);
@@ -704,6 +707,7 @@ impl Sheet {
         let tolerance = (hand.unlike.clamp(0.0, 1.0) * 255.0).round() as u8;
         let fill = Bucket { at, colour: hand.colour(), tolerance, contiguous: hand.joined, all_layers: true, replace: false, blend: hand.mix, opacity: hand.flow };
         app.picture_edit(None, |d| keeping(d, id, |d| d.bucket(id, &fill)))?;
+        app.picture_join();
         app.textures.remember(hand.colour());
         Ok(())
     }

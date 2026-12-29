@@ -530,6 +530,8 @@ pub struct Document {
     next: u32,
     rev: u64,
     made: u64,
+    /// The step the next one is to be one with, by [`Document::steps_made`].
+    joins: Option<u64>,
     dirty: Rect,
     /// It is a picture of bumps ([`Document::set_reliefs`]).
     reliefs: bool,
@@ -561,6 +563,7 @@ impl Document {
             next: 1,
             rev: 0,
             made: 0,
+            joins: None,
             dirty: Rect::default(),
             reliefs: false,
             keeps: false,
@@ -588,6 +591,7 @@ impl Document {
             next: 2,
             rev: 0,
             made: 0,
+            joins: None,
             dirty: Rect::default(),
             reliefs: false,
             keeps: false,
@@ -831,12 +835,46 @@ impl Document {
         done
     }
 
+    /// The step made last is only the start of what is being done (a layer
+    /// for the stroke that comes): the next one can be joined to it
+    /// ([`Document::join`]).
+    pub fn joins_next(&mut self) {
+        self.joins = Some(self.made);
+    }
+
+    /// Whether the last step came right after the one that
+    /// [`Document::joins_next`] was said of.
+    pub fn can_join(&self) -> bool {
+        self.undo.len() > 1 && self.joins.is_some_and(|at| self.made == at + 1)
+    }
+
+    /// Makes the last two steps one, where [`Document::can_join`] says so.
+    /// Whether it did.
+    pub fn join(&mut self) -> bool {
+        if !self.can_join() {
+            return false;
+        }
+        self.joins = None;
+        let last = self.undo.pop();
+        if self.saved == Some(self.undo.len()) {
+            // The state between the two is gone.
+            self.saved = None;
+        } else if self.saved == Some(self.undo.len() + 1) {
+            self.saved = Some(self.undo.len());
+        }
+        if let (Some(last), Some(first)) = (last, self.undo.last_mut()) {
+            first.kind = last.kind;
+        }
+        true
+    }
+
     /// Undoes the last step; what it was, or `None` with nothing to undo or
     /// a stroke in progress.
     pub fn undo(&mut self) -> Option<StepKind> {
         if self.active.is_some() {
             return None;
         }
+        self.joins = None;
         let step = self.undo.pop()?;
         let (kind, state) = (step.kind, self.put_back(step.state));
         self.redo.push(Step { kind, state });
@@ -847,6 +885,7 @@ impl Document {
         if self.active.is_some() {
             return None;
         }
+        self.joins = None;
         let step = self.redo.pop()?;
         let (kind, state) = (step.kind, self.put_back(step.state));
         self.undo.push(Step { kind, state });

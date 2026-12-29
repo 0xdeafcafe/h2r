@@ -1448,6 +1448,18 @@ impl App {
         self.textures.last = Some((tag, applied));
     }
 
+    /// Makes the last two steps of the layers of picture `at` of `tag` one,
+    /// when the first of them changed no pixel. Whether it did.
+    pub(super) fn join_pictures(&mut self, tag: TagId, at: LayerId) -> bool {
+        let history = &mut self.textures.history;
+        let of = |step: &Step, paints: bool| matches!(step.kind, EditKind::Picture { tag: t, at: a, painted } if (t, a) == (tag, at) && (paints || !painted));
+        let joins = matches!(history.as_slice(), [.., first, last] if of(first, false) && of(last, true));
+        if joins {
+            history.remove(history.len() - 2);
+        }
+        joins
+    }
+
     /// Puts `steps` edits of the layers of picture `at` of bitmap `tag` into
     /// the undo list. `applied` is what they changed of the bitmap's own
     /// pixels; without a step it is an edit of those alone.

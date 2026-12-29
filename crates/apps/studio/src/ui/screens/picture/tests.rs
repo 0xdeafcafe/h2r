@@ -388,6 +388,10 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     assert!(painted(&app));
     assert!(app.pixels_undo(false).unwrap());
     assert!(!painted(&app), "the stroke is one step");
+    assert_eq!(names(&app).len(), 1, "with the layer that was made for it");
+    assert!(app.pixels_undo(true).unwrap());
+    assert!(painted(&app) && names(&app)[1..] == ["Paint"], "and is made again as one");
+    assert!(app.pixels_undo(false).unwrap());
 
     // A line is painted when it is let go, and nothing turns.
     let yaw = app.bitmap_preview.orbit.yaw;
