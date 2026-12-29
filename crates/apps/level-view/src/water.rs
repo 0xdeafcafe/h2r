@@ -25,7 +25,7 @@ use level_objects::ground::{CELLS, Rock, Sheet, draws_built};
 use level_packs::water_authored::Doc;
 use level_water::h2;
 use level_water::shore::{self, Ground};
-use level_water::surfaces::{self, Unchosen};
+use level_water::surfaces;
 use map::TagId;
 use native_render::Stage;
 use native_render::gpu::Image;
@@ -74,7 +74,6 @@ struct Bsp {
 #[derive(Clone)]
 struct Asked {
     doc: Arc<Doc>,
-    unchosen: Unchosen,
     sheet: Option<Arc<Sheet>>,
     rock: Option<Arc<Rock>>,
 }
@@ -88,7 +87,7 @@ impl PartialEq for Asked {
                 _ => false,
             }
         }
-        self.unchosen == other.unchosen && self.doc == other.doc && same(&self.sheet, &other.sheet) && same(&self.rock, &other.rock)
+        self.doc == other.doc && same(&self.sheet, &other.sheet) && same(&self.rock, &other.rock)
     }
 }
 
@@ -173,17 +172,16 @@ impl Water {
             started: Instant::now(),
             clock: None,
         };
-        // For the lighting a look begins with; another lays it again.
-        water.lay(&Arc::default(), Unchosen::Usual, None, None);
+        water.lay(&Arc::default(), None, None);
         Ok(water)
     }
 
-    /// Draws each water in the style `doc` has for its ID, and as `unchosen`
-    /// has it where it has none, with its shore measured from the BSP's
-    /// ground, or from `sheet` and `rock` where the map has a ground of its
-    /// own. All but the first time that is measured on a thread
+    /// Draws each water in the style `doc` has for its ID, and as it was made
+    /// where it has none, with its shore measured from the BSP's ground, or
+    /// from `sheet` and `rock` where the map has a ground of its own.
+    /// All but the first time that is measured on a thread
     /// ([`Self::is_measuring`]).
-    pub fn lay(&mut self, doc: &Arc<Doc>, unchosen: Unchosen, sheet: Option<&Arc<Sheet>>, rock: Option<&Arc<Rock>>) {
+    pub fn lay(&mut self, doc: &Arc<Doc>, sheet: Option<&Arc<Sheet>>, rock: Option<&Arc<Rock>>) {
         match self.coming.as_ref().map(mpsc::Receiver::try_recv) {
             Some(Err(mpsc::TryRecvError::Empty)) => return,
             Some(Ok(styled)) => self.wear(styled),
@@ -192,7 +190,7 @@ impl Water {
             None => {}
         }
         self.coming = None;
-        let asked = Asked { doc: Arc::clone(doc), unchosen, sheet: sheet.cloned(), rock: rock.cloned() };
+        let asked = Asked { doc: Arc::clone(doc), sheet: sheet.cloned(), rock: rock.cloned() };
         if self.laid.as_ref() == Some(&asked) {
             return;
         }
@@ -283,7 +281,7 @@ fn styled(source: &Source, asked: &Asked) -> Styled {
         }
         ground
     });
-    let (done, _, extra) = surfaces::apply(&mut pack, &asked.doc, &h2::plain_look, asked.unchosen, Some(dug.as_ref().unwrap_or(ground)));
+    let (done, _, extra) = surfaces::apply(&mut pack, &asked.doc, &h2::plain_look, Some(dug.as_ref().unwrap_or(ground)));
     let mut textures = source.built.textures.clone();
     textures.textures.extend(extra);
     (h2::Built { pack, textures, parts: HashSet::new(), dropped: 0 }, done.skipped)
@@ -409,8 +407,9 @@ mod tests {
             let grid = Arc::new(Grid::new([0, 0], up - 5_120, heights, [0; 64]).unwrap());
             Arc::new(Sheet::from([([0, 0], Arc::new(Block { grid, materials: vec!["dev".into()], weights: None }))]))
         };
+        let doc = Arc::new(Doc { styles: [("bsp:000000af:0".to_owned(), "halo3".to_owned())].into(), ..Doc::default() });
         let shape = |sheet: Option<Arc<Sheet>>| {
-            let asked = Asked { doc: Arc::default(), unchosen: Unchosen::Usual, sheet, rock: None };
+            let asked = Asked { doc: Arc::clone(&doc), sheet, rock: None };
             let (built, skipped) = styled(&source, &asked);
             assert!(skipped.is_empty(), "{skipped:?}");
             let look = &built.pack.looks[usize::from(built.pack.surfaces[0].look)];
@@ -423,8 +422,13 @@ mod tests {
         assert!(whole(&dug) > 0, "deep where it was dug");
         assert_ne!(dug, deeper);
         assert_eq!(dug, shape(Some(slope(0))));
-        let asked = |sheet: &Arc<Sheet>| Asked { doc: Arc::default(), unchosen: Unchosen::Usual, sheet: Some(Arc::clone(sheet)), rock: None };
+        let asked = |sheet: &Arc<Sheet>| Asked { doc: Arc::clone(&doc), sheet: Some(Arc::clone(sheet)), rock: None };
         let sheet = slope(0);
         assert!(asked(&sheet) == asked(&sheet) && asked(&sheet) != asked(&slope(0)), "measured once for a sheet");
+
+        let untouched = Asked { doc: Arc::default(), sheet: Some(sheet), rock: None };
+        let (built, skipped) = styled(&source, &untouched);
+        assert!(skipped.is_empty(), "{skipped:?}");
+        assert!(built.pack == source.built.pack, "with no style it is as it was made");
     }
 }

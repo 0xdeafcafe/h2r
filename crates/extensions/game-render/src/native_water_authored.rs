@@ -7,10 +7,8 @@
 //! Halo 3 pack read from the data root, or the pack lifted from a Halo 2
 //! BSP's water shaders (`native_water_h2`). So the surfaces draw as the
 //! level's own water does, under its looks, and a load with no `water`
-//! item is the level as it was, but for a Halo 2 level's own water nobody
-//! chose a style for: under the Evolve lighting that is Halo 3's
-//! (`surfaces::Unchosen`), and a change of the Lighting row reloads the world
-//! that has some ([`Laid::keep_up`]).
+//! item is the level as it was, under every lighting: whose water a level's
+//! own is drawn as is a style in the map's `water` item.
 //!
 //! Water with a mesh of its own (`level_packs::water_sheets`) is laid after
 //! the rectangles (`level_water::sheets`), each body under a look made from its
@@ -28,8 +26,7 @@ pub(crate) mod interaction;
 pub(crate) use level_water::surfaces::water_maps;
 use level_water::shore::Ground;
 use level_water::styles;
-use level_water::surfaces::{self, Unchosen};
-use std::sync::atomic::{AtomicBool, Ordering};
+use level_water::surfaces;
 use std::sync::{Arc, Mutex};
 use level_packs::texture_pack::Texture;
 
@@ -58,49 +55,6 @@ pub struct State {
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
-/// Whether the Lighting row is on Evolve ([`note_lighting`]).
-static EVOLVE: AtomicBool = AtomicBool::new(false);
-
-/// The Lighting row's value, as the frame owner reads it: what the next load
-/// lays the level's own water for.
-pub fn note_lighting(lighting: native_render::lighting::Lighting) {
-    EVOLVE.store(Unchosen::under(lighting) == Unchosen::Usual, Ordering::Relaxed);
-}
-
-fn unchosen() -> Unchosen {
-    if EVOLVE.load(Ordering::Relaxed) { Unchosen::Usual } else { Unchosen::AsMade }
-}
-
-/// What a loaded world's own water was laid for. The default is
-/// [`Laid::fixed`].
-#[derive(Default)]
-pub(crate) struct Laid {
-    /// None where no lighting changes it.
-    unchosen: Option<Unchosen>,
-    /// The world that takes its place was asked for.
-    asked: AtomicBool,
-}
-
-impl Laid {
-    /// Water that is the same under every lighting.
-    pub(crate) fn fixed() -> Self {
-        Self::default()
-    }
-
-    /// Asks for the world again, once, when the Lighting row is not what its
-    /// water was laid for. This world draws until that one is there.
-    pub(crate) fn keep_up(&self) {
-        if self.stale(unchosen()) {
-            render_bridge::native_map_work::reload_bsp_swap();
-            logging::info!(target: "native_world", "the Lighting row changed: reloading the world for its own water");
-        }
-    }
-
-    /// Whether it was laid for another than `now`, said once.
-    fn stale(&self, now: Unchosen) -> bool {
-        self.unchosen.is_some_and(|was| was != now) && !self.asked.swap(true, Ordering::Relaxed)
-    }
-}
 
 fn held() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -121,31 +75,27 @@ pub fn read(map: &str) -> authored::Resolved {
 /// what did not read, once a load. Water with no painted shore gets one from
 /// `ground`.
 pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look, ground: &Ground) -> (Appended, Vec<Texture>) {
-    let (done, extra, _) = lay_with_mesh(map, pack, plain, Unchosen::AsMade, ground);
+    let (done, extra, _) = lay_with_mesh(map, pack, plain, ground);
     (done, extra)
 }
 
 /// Keep the same immutable triangles for Studio picking and for contacts
 /// with this particular BSP. A background reload can replace STATE early.
-pub(crate) fn lay_h2(map: &str, built: &mut crate::native_water_h2::Built, ground: &Ground) -> (Option<interaction::Interactions>, Laid) {
-    let unchosen = unchosen();
-    let (_, extra, rows) = lay_with_mesh(map, &mut built.pack, &crate::native_water_h2::plain_look, unchosen, ground);
+pub(crate) fn lay_h2(map: &str, built: &mut crate::native_water_h2::Built, ground: &Ground) -> Option<interaction::Interactions> {
+    let (_, extra, rows) = lay_with_mesh(map, &mut built.pack, &crate::native_water_h2::plain_look, ground);
     built.textures.textures.extend(extra);
-    let follows = rows.iter().any(surfaces::BuiltIn::follows_lighting);
-    let laid = Laid { unchosen: follows.then_some(unchosen), ..Laid::fixed() };
-    (interaction::Interactions::bind(built, rows), laid)
+    interaction::Interactions::bind(built, rows)
 }
 
 fn lay_with_mesh(
     map: &str,
     pack: &mut Pack,
     plain: &dyn Fn() -> Look,
-    unchosen: Unchosen,
     ground: &Ground,
 ) -> (Appended, Vec<Texture>, Arc<[surfaces::BuiltIn]>) {
     let found = read(map);
     let looks: Vec<String> = pack.looks.iter().map(|l| l.name.clone()).collect();
-    let (done, built_in, extra) = surfaces::apply(pack, &found.doc, plain, unchosen, Some(ground));
+    let (done, built_in, extra) = surfaces::apply(pack, &found.doc, plain, Some(ground));
     for why in found.problems.iter().chain(&done.skipped) {
         logging::warn!(target: "native_world", "placed water of {map}: {why}");
     }
@@ -268,19 +218,10 @@ mod tests {
     #[test]
     fn a_load_with_no_packages_lays_nothing_and_records_the_looks() {
         let mut pack = Pack { structure_checksum: 1, looks: vec![look("lake")], surfaces: Vec::new(), underwater: Vec::new(), ripples: None };
-        let (done, _) = lay("maps\\Coagulation.map", &mut pack, &|| look(authored::PLAIN));
+        let (done, _) = lay("maps\\Coagulation.map", &mut pack, &|| look(authored::PLAIN), &Ground::default());
         assert_eq!(done, Appended::default());
         let s = state();
         assert_eq!((s["loaded"].clone(), s["map"].clone(), s["looks"].clone()), (json!(true), json!("coagulation"), json!(["lake"])));
-    }
-
-    #[test]
-    fn a_world_is_asked_for_once_when_its_water_is_for_another_lighting() {
-        let laid = Laid { unchosen: Some(Unchosen::AsMade), ..Laid::fixed() };
-        assert!(!laid.stale(Unchosen::AsMade));
-        assert!(laid.stale(Unchosen::Usual));
-        assert!(!laid.stale(Unchosen::Usual), "one reload is on its way");
-        assert!(!Laid::fixed().stale(Unchosen::Usual), "water no lighting changes");
     }
 
     #[test]

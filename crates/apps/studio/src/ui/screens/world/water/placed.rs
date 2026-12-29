@@ -2,7 +2,7 @@
 //! and one the level came with, which has a style
 //! and a shore to change.
 
-use level_packs::water_authored::{Placed, usual_style};
+use level_packs::water_authored::Placed;
 
 use super::shore::Edge;
 use super::{look_words, sheet_words, told};
@@ -55,32 +55,17 @@ pub(super) fn style(cx: &Cx<'_, '_>, on: &str) -> Option<&'static str> {
     land::one_of(cx.ui, "water-style", tip, &words, style_at(on)).map(|n| STYLES[n].0)
 }
 
-/// The choices for water the level came with, as nobody chose first: each
-/// style and its words.
-pub(super) fn own_styles(look: &str) -> [(&'static str, String); 5] {
-    let usual = match usual_style(look) {
-        state::ORIGINAL => "as it was made",
-        style => style_words(style),
-    };
-    let [a, b, c, d] = STYLES.map(|(id, words)| (id, words.to_owned()));
-    [(state::DEFAULT, format!("Default ({usual})")), a, b, c, d]
-}
-
-/// What the default is, in a tip.
-pub(super) fn own_does(look: &str) -> &'static str {
-    if usual_style(look) == state::ORIGINAL {
-        "Which Halo's water it is drawn as. The default is as its own game made it"
-    } else {
-        "Which Halo's water it is drawn as. The default is Halo 3's under Evolve, and as it was made under Retail"
-    }
-}
-
-/// Whose water one the level came with is drawn as. The style that was picked.
-pub(super) fn own_style(cx: &Cx<'_, '_>, look: &str, on: &str) -> Option<&'static str> {
-    let styles = own_styles(look);
-    let words = styles.each_ref().map(|(_, words)| words.as_str());
-    let at = styles.iter().position(|(id, _)| *id == on).unwrap_or(0);
-    land::choice(cx.ui, "water-style", Tip::new("Water of", own_does(look)), &words, at).map(|n| styles[n].0)
+/// Whose water one the level came with is drawn as; `has` is its style in this
+/// map's package. The style that was picked. Original is one with none there
+/// too: another package may have given it one.
+pub(super) fn own_style(cx: &Cx<'_, '_>, has: Option<&str>) -> Option<&'static str> {
+    let on = has.unwrap_or(state::ORIGINAL);
+    let words = STYLES.map(|(_, words)| words);
+    let at = STYLES.iter().position(|(id, _)| *id == on).unwrap_or(usize::MAX);
+    let tip = Tip::new("Water of", "Which Halo's water it is drawn as in this map. Original draws it as it was made");
+    let mut picked = None;
+    land::property(cx.ui, "water-style", tip, None, |w| picked = Combo::new("water-style", tip, style_words(on), w).choose(cx.ui, &words, at));
+    picked.map(|n| STYLES[n].0).filter(|style| has != Some(*style))
 }
 
 /// A placed rectangle's values on their way to it.
@@ -187,7 +172,7 @@ pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str, edge: &mut Edge,
     }
     edge.draw(cx, &b.id, whole);
     if let Some(loaded) = b.loaded_style.as_deref()
-        && style_at(loaded) != style_at(cx.app.water_drawn_as(b))
+        && style_at(loaded) != style_at(cx.app.water.style_of(&b.id))
     {
         land::say(ui, Level::Info, &format!("The game loaded it as {}", style_words(loaded)));
     }
@@ -205,13 +190,5 @@ mod tests {
     #[test]
     fn a_style_is_named_and_one_the_pane_has_no_name_for_is_said_as_it_is() {
         assert_eq!((style_words("halo3"), style_words("freshwater"), style_at("freshwater")), ("Halo 3", "freshwater", 0));
-    }
-
-    #[test]
-    fn the_default_of_the_level_s_own_water_is_first_and_says_what_it_is() {
-        let words = |look: &str| own_styles(look).map(|(_, words)| words);
-        assert_eq!(words("scenarios\\shaders\\lake"), ["Default (Halo 3)", "Original", "Halo 1", "Halo 2", "Halo 3"]);
-        assert_eq!(words("halo1\\levels\\swat")[0], "Default (as it was made)");
-        assert_eq!(own_styles("")[0].0, state::DEFAULT);
     }
 }

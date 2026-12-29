@@ -56,11 +56,11 @@ To use Halo 3 water on a Halo 1 or Halo 2 map, take **Water** and choose **Halo 
 
 The choices are Original, Halo 1, Halo 2 and Halo 3. A new rectangle has the Halo picked last, on any level; with none picked it has Halo 3's, or Halo 1's on a level from Halo 1. The list marks that one **(default)**. A repeated choice writes nothing. Removing a placed surface removes its style.
 
-The level's own water has a fifth choice, **Default**, which is what it has until somebody picks. On a Halo 2 level that is Halo 3's water under Evolve lighting and the water as it was made under Retail; on a level from Halo 1 or Halo 3 it is the water as it was made ([Water nobody chose for](../../engine/native-render/water.md#water-nobody-chose-for)). **Original** is a pick, and stays as it was made under both. Default takes the pick away.
+Halo 3's water is a choice of the map ([water.md](../../engine/native-render/water.md#presets)): it is saved with it and drawn under every lighting, and no setting of the game picks it. The level's own water has the same four choices, and reads **Original** until somebody picks. **Original** draws it as it was made. A pick of it is saved too, so that it goes over a style from another package.
 
 **The level's own** uses the surfaces that are listed: the whole level's, or those of the area a running game is in. It preserves placed surfaces and what is not listed, and takes one undo step. `new_style` holds for the open level; another level goes back to what **Water of** remembers. Each `water.add` saves the new surface and its style in one undo step. An explicit `water.add` style applies to that rectangle alone.
 
-The API also accepts `water.tool {"built_in_style":"freshwater"}` for what is listed. This retains each part’s own ripple and reflection images. The bed stays visible in shallow water and fades into blue-green with depth. Use `default` to clear the treatment.
+The API also accepts `water.tool {"built_in_style":"freshwater"}` for what is listed. This retains each part’s own ripple and reflection images. The bed stays visible in shallow water and fades into blue-green with depth. Use `original` to clear the treatment.
 
 The pane has each surface's package style. With a game running, a water of the level's own says the style the game last loaded, which can differ while the world reloads or when another package sets a style.
 
