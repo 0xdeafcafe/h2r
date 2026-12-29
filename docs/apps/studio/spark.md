@@ -271,6 +271,25 @@ edge where a button is in the corner (`place::rest`).
 - In a page too small for all three his light stays in, and the line round the
   control says which it is.
 
+## A visit
+
+A page can keep a place for him. The assistant's panel does before anything is
+said in a conversation (`app.spark.visits`, set anew each frame), and he flies
+there from wherever he hovers, as he flies anywhere, and grows to the size he
+has there (`spark_motion::place::visit`). There is one of him: his corner is
+empty meanwhile.
+
+| He visits | He goes home |
+|---|---|
+| Nothing else wants him: he guides nobody, has no box open, no error to tell, was not asked for and does not still have to say who he is (`Spark::free`) | Somebody writes, presses a suggestion or sends |
+| He is out and as talkative as he comes. Put away, or set to speak only of faults, he stays where he is | The conversation has something in it, or the panel goes |
+| A document is in front, not a game being played | He is needed elsewhere |
+
+The place moves with the panel, and he with it. With Reduce Motion he is
+simply there. When he does not come the panel keeps no room for him and asks
+the same without his words. Those are `spark_guide::lines::FIRST_LEVEL`,
+`FIRST_TAG` and `FIRST_NOTHING`, and `FIRST_ALONE` without him.
+
 ## The beam
 
 `spark_motion::beam::shine` gives a soft blue cone, a bright core that

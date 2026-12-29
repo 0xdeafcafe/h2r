@@ -1,7 +1,7 @@
 # The assistant
 
 Status: Built. A conversation with the owner's own Claude, Codex or Ollama, in a pane of the editor. Skills and MCP servers of the owner's own are added in Settings.
-Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `ollama.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, and the captures in `headless/frame_shots.rs`.
+Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `ollama.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `steps.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs`, `ui/kit/motion.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, the captures in `headless/frame_shots.rs` and the layout in `headless/assistant_layout.rs`.
 Switch: none.
 
 ```text
@@ -32,20 +32,20 @@ the list until **Show Guilty Spark's chats** at its foot is pressed.
 
 | Part | What it does |
 |---|---|
-| Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). Right-click the last part of a reply for **Copy the answer**. |
+| Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`), its last letters still fading in. Right-click the last part of a reply for **Copy the answer**. |
 | The end | Short conversations sit against the input. A longer one follows the newest reply until the reader scrolls up. **Newest** resumes following. |
-| A tool | One plain line (`says::line`). It folds open to what it was given and what came back. |
+| What it does on the way | One line for all of it: [its steps](#its-steps). |
 | A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
-| A change | Press **Before** or **After** for a larger picture. **Show changes** lists the values. **Accept** folds the edit into one line and **Take back** undoes it. A proposal has only **Pick in Review**. A refusal says why nothing changed. |
+| A change | A card with one picture and a line across it: **After** at its left, **Before** at its right. Drag the line, or move it with Left and Right. Press a side to see it large. A new card's line sweeps across once. **3 changes** lists the values. **Keep** and **Take back** settle it; kept, the card says so for two seconds and folds to one line, which opens it again. A proposal has only **Pick in Review**. A refusal says why nothing changed. Its head folds open to the request. |
 | A step only the owner takes | The card gives the reason and the action. Picture generation stays in its editor, where the owner picks the references and presses **Make**. |
-| A question, or a permission | A card with the choices and a field, or **Allow**, **Always here** and **No**. |
+| A question, or a permission | A card with a gold edge: the choices and a field, or what it asks to do with a yes in that word (**Start**, **Run**, else **Allow**), **Not now** and, where the program offers it, **Always allow**. **The request** shows exactly what it would send. |
 | The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
-| The box | `Return` sends and `Shift+Return` begins a line. Messages sent while it works wait above the box. Press one to take it back. The composer scrolls when the queue or draft needs more room. |
+| The box | The labels, the words, who answers, what it may touch, and Send, all in one frame. `Return` sends and `Shift+Return` begins a line. While it works five dots run along the frame's top edge and Send is **Stop**, with the seconds beside it. Messages sent meanwhile wait above the box. Press one to take it back. The composer scrolls when the queue or draft needs more room. |
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
 **Take back** reverses the step while it is still the newest of its document
 (`App::can_take_back`); otherwise it is off and says why. When
-Undo took the step back already, **Accept** and **Take back** are both off
+Undo took the step back already, **Keep** and **Take back** are both off
 until Redo brings it again (`App::undo_took`). Only what is in view
 is laid out, so a long conversation costs no more than a short one
 (`screens/assistant/said.rs`).
@@ -60,12 +60,57 @@ It checks pictures for the disc mark at attachment and again before sending.
 Map textures stay out of automatic picture replies. The owner can still
 export them locally and attach pictures of their own.
 
-The lock beside the model changes the same level preference as Settings.
-**Edit this draft only** puts edits on Undo. **Work in a copy** sends them to
+The lock beside who answers changes the same level preference as Settings.
+In a narrow panel only the lock shows, with its words in the tip.
+**This draft only** puts edits on Undo. **Work in a copy** sends them to
 Review. An open Agent request names the only edit allowed and takes
 precedence over that preference. The assistant cannot set its own scope.
 If the level or package changes during a reply, the conversation's editing
 tools refuse further changes until the owner asks again.
+
+### Its steps
+
+What it only looks at, measures, searches, tries or takes pictures of between
+two things it says is one part (`steps::parts`). A passing word between two of
+them, one short plain line, does not end the part; an answer does. A change of
+the level or a tag, a question, a refusal that needs the person and a file it
+wrote always stand alone.
+
+| State | What shows |
+|---|---|
+| At work | The turning ring, what it does now in plain words, how many steps, and a small bar for each: gold for one that did not work |
+| Done | A tick, one sentence that counts them by kind (`steps::sentence`: "Looked at 3 things, tried 2 places"), how long they took, and a fold arrow |
+| Open | Each step in the past tense with what came of it, on a rail. Press one for its request and its answer as they were sent. Left and Right fold and unfold |
+
+No tool's name and no JSON shows until a step is pressed. The words are
+`says::told`'s, and a tool of somebody else's is said in general words. How
+long a step took comes from `began` and `ended` in the conversation's file; a
+conversation without them shows no time.
+
+### What moves
+
+New parts rise into place and fade in, the words of what it does now slide
+over with a light going across them, and what folds folds shut. A part arrives
+once: one that is scrolled to again is there. With Movement off or the
+system's Reduce motion every state stands still, and the seconds go on. At
+rest nothing asks for a frame.
+
+### Before anything is said
+
+A conversation with nothing in it asks what to change, over three things to
+ask about what is open: a level, a tag, or nothing (`labels::first_things`).
+Pressed, one goes into the box and is not sent. While nothing else wants him,
+[Guilty Spark](spark.md#a-visit) hovers over the question and it is in his
+words; else the panel asks it plainly and keeps no room for him. Where the
+program that answers is missing or signed out, the panel says that first.
+
+### Held to its drawing
+
+`headless/assistant_layout.rs` lays the panel out 396 points wide in each
+state of the tour (`working`, `answered`, `opened`, `asking`, `failed` and
+`empty` of [`tour.stand_in`](agent-api/agent-api-workspace.md#isolated-tour-stand-ins))
+and holds every part to the drawing's numbers within a point. Change a
+number there and in `ui/kit/talk.rs` together.
 
 ## Conversations
 
@@ -414,7 +459,7 @@ against a process that finds the ordinary socket: that is the owner's API.
 | Method | Who | Does |
 |---|---|---|
 | `assistant.list {all?}` | anyone | the conversations of what is open, or all |
-| `assistant.read {conversation?, last?}` | anyone | what was said in one, what waits, and its questions |
+| `assistant.read {conversation?, last?}` | anyone | what was said in one, with when each step began and ended, what waits, and its questions |
 | `shell.panel {panel:"assistant", conversation?}` | the window | opens a loaded conversation without sending a message. Use `connections:true` for Connections |
 | `assistant.send {text, conversation?}` | the owner | sends a message |
 | `assistant.stop {conversation?}` | the owner | ends the answer |

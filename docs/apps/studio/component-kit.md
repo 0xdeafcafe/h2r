@@ -1346,13 +1346,19 @@ marked action is off or an error.
 
 | Part | What it is |
 |---|---|
-| `markdown::show` | A text with heads, lists, tables, quotes, code and links. Half a text reads as what it is becoming, so one that grows never jumps. `markdown::code` is a code box alone, with its copy button |
-| `talk::Say` | The box a message is typed in, three to ten lines tall. Return sends, Shift+Return begins a line, Escape leaves it and keeps the words |
-| `talk::labels` | What goes along, in rows, each with a cross. A press takes one off |
-| `talk::yours` | A message of the owner's in a box, which takes a press and a menu |
-| `talk::card` | Parts in a frame with a coloured left side: a change, a question, a warning |
+| `markdown::show`, `markdown::show_as` | A text with heads, lists, tables, quotes, code and links. Half a text reads as what it is becoming, so one that grows never jumps. `show_as` sets the size and the line, and how many letters have come, the last of them still fading in. `markdown::code` is a code box alone, with its copy button |
+| `talk::composer`, `talk::Say` | The box a message is typed in, three to ten lines tall, in a frame with the labels over it and a row under it. Return sends, Shift+Return begins a line, Escape leaves it and keeps the words. `talk::go` is Send or Stop |
+| `talk::labels` | What goes along, in rows. Under the pointer the icon of one is a cross. A press takes it off |
+| `talk::yours` | A message of the owner's, as wide as its words and at most 300, at the right. It takes a press and a menu |
+| `talk::Work` | What works now: the ring, one line that gives way to the next, how many steps, a bar for each |
+| `talk::Gist`, `talk::steps`, `talk::step`, `talk::raw` | The line that is left of it, the steps under it on a rail, and one step's request as it was sent |
+| `talk::card`, `talk::asks`, `talk::says`, `talk::actions` | A ground with a coloured top edge: a question or a warning, its words, and its buttons, which go under each other where there is no room |
+| `talk::change_card`, `talk::head`, `talk::pair`, `talk::foot` | A change: what was changed, the picture before and after with a line to drag between them (`Wipe`), and what may be done with it |
 | `talk::change` | A value before and after, under where it is |
+| `talk::welcome`, `talk::suggestion` | What an empty conversation asks, and one thing to ask |
 | `talk::picture`, `talk::large` | A picture among the words, at most 180 tall and never stretched, and the same one large |
+| `motion::ring`, `motion::dots`, `motion::shine`, `motion::bars` | What turns while something works. Each asks for a frame only while it is in sight, and stands still with Reduce Motion |
+| `motion::rise`, `motion::Ways`, `motion::Swap` | A thing that rises into place or folds shut, how far each of a page's things is on its way, and one line that takes the place of another |
 
 The [assistant](assistant.md#the-panel) is made of them.
 
