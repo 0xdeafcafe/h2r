@@ -125,12 +125,27 @@ impl RulesEditor {
         if text == self.text {
             return;
         }
+        self.form_record(&text, Some(run));
+        self.set_text(text);
+    }
+
+    /// `edit` of the steps the script is read as, one step of Undo, with the
+    /// keyboard left where it is. The pane's own Undo has it: the text's
+    /// answers only while the caret is in it.
+    pub(crate) fn step_write(&mut self, edit: super::Edit) {
+        if edit.text == self.text {
+            return;
+        }
+        self.form_record(&edit.text, None);
+        self.apply_quietly(edit);
+    }
+
+    fn form_record(&mut self, text: &String, run: Option<String>) {
         if self.form.stepped.as_deref() != Some(self.text.as_str()) {
             self.form.steps = Steps::default();
         }
-        self.form.steps.record(self.text.clone(), &text, Some(run));
+        self.form.steps.record(self.text.clone(), text, run);
         self.form.stepped = Some(text.clone());
-        self.set_text(text);
     }
 
     /// One step back or forward through what the pane changed. Whether
