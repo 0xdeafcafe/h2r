@@ -73,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 43;
+pub const SANDBOX_BUILD_VERSION: u32 = 44;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -1149,17 +1149,21 @@ fn apply_map_items(
     if applied.is_empty() {
         return Ok((record, None));
     }
-    let patched = crate::onto::build_sandbox_items(
-        base,
-        &applied,
-        &target,
-        strict,
-        file_size_limit(level),
-        store,
-        sandboxes.for_cache(level.cache_type),
-    )?;
-    crate::level::check_tag_memory(&patched, level.cache_type, build.layout.memory_size)?;
-    record.refused = patched.report.refused;
+    let (patched, off) = crate::onto::build_with_fewer(&applied, strict, |applied| {
+        let patched = crate::onto::build_sandbox_items(
+            base,
+            applied,
+            &target,
+            strict,
+            file_size_limit(level),
+            store,
+            sandboxes.for_cache(level.cache_type),
+        )?;
+        crate::level::check_tag_memory(&patched, level.cache_type, build.layout.memory_size)?;
+        Ok(patched)
+    })?;
+    record.refused = off;
+    record.refused.extend(patched.report.refused);
     record.packages = applied
         .iter()
         .map(|p| p.package.name())

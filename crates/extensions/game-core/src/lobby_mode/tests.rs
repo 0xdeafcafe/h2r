@@ -526,6 +526,20 @@ fn firefight_without_a_kit_map_refuses_the_start_and_says_why() {
     assert_eq!(start_state(READY_STATE, true), REFUSED_STATE);
 }
 
+/// A level the backend refused would end on the main menu: Start Game is
+/// held, and the line says why.
+#[test]
+fn a_level_that_could_not_be_built_does_not_start() {
+    let sandbox = vfs::level_map::ActiveSandbox::default();
+    assert_eq!(level_refusal(&sandbox, Some("lockout")), None);
+    sandbox.note_unserved("native", "lockout", r"maps\lockout.map", "missing tag");
+    assert_eq!(level_refusal(&sandbox, Some("lockout")), Some(Reason::LevelRefused));
+    assert_eq!(level_refusal(&sandbox, Some("midship")), None);
+    assert_eq!(level_refusal(&sandbox, None), None, "no map picked");
+    sandbox.set("halo1");
+    assert_eq!(level_refusal(&sandbox, Some("lockout")), None, "another sandbox builds it again");
+}
+
 /// Two players on one console pass the game's own co-op check, so a
 /// mission with one seat is held here. Over Live the co-op lobby's limit
 /// holds it, with its own line.

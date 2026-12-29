@@ -91,19 +91,25 @@ applies on the others.
 | A package patches an asset an earlier package overrides whole | applies only when the patch's `was` names the override's hash and the package `requires` the other; otherwise the later package is off, naming both |
 | Two packages override the same asset whole, or add the same key | the later package is off, naming both |
 | A patch whose key is missing | off, with the key |
+| An item that fails in any other way (a source that does not read, a builder's error) | the package is off for that level, with the item, its line and the error |
+| The level with every package is past what a map or the tag memory holds, and no item is at fault | the last package in load order that is not first-party is off, one at a time, until the level builds |
 | A package that `requires` one off for the level | off too, naming what it requires |
 | A whole override follows a patch of the same asset | the override takes the asset; each field the earlier package set is listed as overridden |
 
-A refusal is an item's, and it is the package's: one refused item puts
-the whole package off for the level, and nothing of it applies, down to
-an item that ran before the refused one (the map is built again without
-the package). The reason is a line on stderr and in `packages.list`
-(`maps.<map>.refused`); Studio's `package.diff` with a map reads the same rows and Problems lists them ("In Studio"). A refused
-package moves neither the level's `LevelId` nor its image: both are over
+A refusal or a failure is an item's, and it is the package's: one such item
+puts the whole package off for the level, and nothing of it applies, down to
+an item, or a line of an item, that ran before it (the map is built again
+from the level's own tags without the package). The reason is a line on stderr and in `packages.list`
+(`maps.<map>.refused`); Studio's `package.diff` with a map reads the same rows and Problems lists them ("In Studio"). A package that is
+off moves neither the level's `LevelId` nor its image: both are over
 the packages the level takes, so a peer without the mod holds the same
-level. A first-party package (`content/`) that refuses stops the level's
-build instead, as a failure does, and every refusal stops `h2 package
-build` and Studio's `package.build` with the item's line. `h2 package
+level. A first-party package (`content/`) stops the level's build instead, for a
+refusal or a failure, and either stops `h2 package build` and Studio's
+`package.build` with the item's line. What put a package off is kept with the
+level's image: it is tried again when the package, the level or the builders'
+version (`workspace::builders::BUILDERS_VERSION`) changes. A level that still
+cannot be built is not started
+([Loading a level](../../extensions/agent/agent-api-host.md#loading-a-level)). `h2 package
 check` names without a map what two packages settle between themselves:
 two that override one asset whole, or add one tag path, for maps that can
 meet.

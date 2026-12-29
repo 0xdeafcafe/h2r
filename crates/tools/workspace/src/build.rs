@@ -20,8 +20,9 @@
 //! asset an earlier package overrides whole without naming its hash, or a
 //! second override of one asset (docs/tools/workspace/asset-store.md, "Conflicts").
 //! Here it stops the build like any failure. [`crate::build_map_settled`] is
-//! the same build for the game, where a refused package is off for the map,
-//! whole, with its reason in [`Report::refused`], and the rest still apply.
+//! the same build for the game, where a package with an item that is refused
+//! or fails is off for the map, whole, with its reason in
+//! [`Report::refused`], and the rest still apply.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -126,20 +127,23 @@ pub struct BuildError {
     pub why: String,
 }
 
-impl fmt::Display for BuildError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "package {:?}, item {} ({:?}",
-            self.package, self.index, self.kind
-        )?;
+impl BuildError {
+    /// The item and why it failed, for a reader who has the package's name.
+    pub fn item(&self) -> String {
+        let mut at = format!("item {} ({:?}", self.index, self.kind);
         if let Some(s) = &self.source {
-            write!(f, " {s}")?;
+            at += &format!(" {s}");
             if let Some(l) = self.line {
-                write!(f, ", line {l}")?;
+                at += &format!(", line {l}");
             }
         }
-        write!(f, "): {}", self.why)
+        format!("{at}): {}", self.why)
+    }
+}
+
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "package {:?}, {}", self.package, self.item())
     }
 }
 impl std::error::Error for BuildError {}
@@ -178,8 +182,9 @@ pub struct Report {
     /// Tags of the base the items changed.
     pub changed: BTreeSet<TagKey>,
     pub overrides: Vec<Override>,
-    /// Packages off for this map, in the order they were refused and then
-    /// by what requires them. Empty for [`build`], which stops instead.
+    /// Packages off for this map, refused or failed, in the order the build
+    /// met them and then by what requires them. Empty for [`build`], which
+    /// stops instead.
     pub refused: Vec<Refusal>,
     /// Assets a package overrides whole, in order, and the asset's hash as
     /// that package leaves it: what a later patch's `was` names.
@@ -531,10 +536,10 @@ impl Cx<'_> {
     }
 
     /// Mark the error that follows as a **refusal** (module docs): the item
-    /// is for other content, or clashes with an earlier package. The build
-    /// leaves the package off for the map whole
-    /// ([`crate::build_map_settled`]) or stops as it does for any failure.
-    /// Returns `why` for the caller's error.
+    /// is for other content, or clashes with an earlier package. A failure
+    /// leaves the package off for the map just the same
+    /// ([`crate::build_map_settled`]), its reason naming the item too: a
+    /// refusal says all there is to say. Returns `why` for the caller's error.
     pub fn refuse(&mut self, why: impl Into<String>) -> String {
         self.state.refusal = Some(());
         why.into()
@@ -806,23 +811,24 @@ pub(crate) fn build_over(
 ) -> Result<(Report, Option<Overlay>), BuildError> {
     run(set, packages, target, unpin, shading, None, assets, base).map_err(|stopped| match stopped {
         Stopped::Failed(e) => e,
-        // Only the refusing build starts again.
-        Stopped::Again { package, why } => unreachable!("{package}: {why}"),
+        // Only the refusing build leaves a package off.
+        Stopped::Off { error, .. } => unreachable!("{error}"),
     })
 }
 
-/// Why a build of a map stopped: an item failed, or a package was refused
-/// after one of its items had run ([`build_refusing`]).
+/// Why a build of a map stopped: at an item of a package it needs, or of one
+/// the map is built again without ([`build_refusing`]).
 pub(crate) enum Stopped {
     Failed(BuildError),
-    Again { package: String, why: String },
+    /// `refused`: the item said so itself ([`Cx::refuse`]).
+    Off { error: BuildError, refused: bool },
 }
 
-/// [`build_with`] for the game ([`crate::build_map_settled`]): a refused
-/// package is off for the map unless it is in `strict`, and `off` grows by
-/// it and by what requires it. A package refused after one of its items ran
-/// cannot be taken back out of `set`, so the build stops with
-/// [`Stopped::Again`] and the caller starts it again without the package.
+/// [`build_with`] for the game ([`crate::build_map_settled`]): a package
+/// with an item that is refused or fails is off for the map unless it is in
+/// `strict`. What its items changed, the one that failed too, cannot be taken
+/// back out of `set`, so the build stops with [`Stopped::Off`] and the caller
+/// starts it again from the map without the package.
 pub(crate) fn build_refusing(
     set: &mut TagSet,
     packages: &[Loaded],
@@ -830,7 +836,6 @@ pub(crate) fn build_refusing(
     unpin: Option<&dyn Unpin>,
     shading: Option<&Result<Shading, String>>,
     strict: &BTreeSet<String>,
-    off: &mut Vec<Refusal>,
     assets: Option<&mut dyn Assets>,
     base: Option<Base<'_>>,
 ) -> Result<(Report, Option<Overlay>), Stopped> {
@@ -840,7 +845,7 @@ pub(crate) fn build_refusing(
         target,
         unpin,
         shading,
-        Some((strict, off)),
+        Some(strict),
         assets,
         base,
     )
@@ -889,7 +894,7 @@ fn run(
     target: &Target<'_>,
     unpin: Option<&dyn Unpin>,
     shading: Option<&Result<Shading, String>>,
-    mut off: Option<(&BTreeSet<String>, &mut Vec<Refusal>)>,
+    strict: Option<&BTreeSet<String>>,
     mut assets: Option<&mut dyn Assets>,
     base: Option<Base<'_>>,
 ) -> Result<(Report, Option<Overlay>), Stopped> {
@@ -897,12 +902,6 @@ fn run(
     for loaded in packages {
         let manifest = &loaded.package.manifest;
         let name = manifest.package.id.as_str();
-        if off
-            .as_ref()
-            .is_some_and(|(_, off)| off.iter().any(|r| r.package == name))
-        {
-            continue;
-        }
         let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
         // A level places the tags its package adds, wherever they are in the
@@ -923,31 +922,32 @@ fn run(
             if !target.takes(&item.maps) || held.skip(item) {
                 continue;
             }
-            let fail = |line: Option<usize>, why: String| BuildError {
-                package: name.to_owned(),
-                index,
-                kind: item.kind,
-                source: item.source.clone(),
-                line,
-                why,
+            let stop = |f: Failure, refused: bool| {
+                let error = BuildError {
+                    package: name.to_owned(),
+                    index,
+                    kind: item.kind,
+                    source: item.source.clone(),
+                    line: f.line,
+                    why: f.why,
+                };
+                if strict.is_some_and(|ours| !ours.contains(name)) {
+                    return Stopped::Off { error, refused };
+                }
+                Stopped::Failed(error)
             };
+            let fail = |f: Failure| stop(f, false);
             let Some(builder) = builders::builder(item.kind) else {
-                return Err(Stopped::Failed(fail(
-                    None,
-                    "no builder for this kind in this build".into(),
-                )));
+                return Err(fail("no builder for this kind in this build".into()));
             };
             if let Some(want) = &item.replaces
                 && !builders::overrides_whole(item.kind)
             {
-                return Err(Stopped::Failed(fail(
-                    None,
-                    format!(
-                        "`replaces` ({want}) is for a `tag` item: this builder writes its tags through the map and overrides nothing whole"
-                    ),
-                )));
+                return Err(fail(Failure::from(format!(
+                    "`replaces` ({want}) is for a `tag` item: this builder writes its tags through the map and overrides nothing whole"
+                ))));
             }
-            let source = source_of(loaded, item).map_err(|why| Stopped::Failed(fail(None, why)))?;
+            let source = source_of(loaded, item).map_err(|why| fail(why.into()))?;
             let mut cx = Cx {
                 set: &mut *set,
                 package: name,
@@ -966,8 +966,7 @@ fn run(
                 files: &loaded.files,
             };
             if let Some(tag) = crate::edits::scoped_tag(item) {
-                let key =
-                    crate::edits::parse_key(tag).map_err(|why| Stopped::Failed(fail(None, why)))?;
+                let key = crate::edits::parse_key(tag).map_err(|why| fail(why.into()))?;
                 let local = cx
                     .find(&key)
                     .and_then(|id| cx.set.tag(id))
@@ -978,7 +977,7 @@ fn run(
                         TagPayload::Built(_) | TagPayload::Alias { .. } => true,
                     });
                 if !local {
-                    (builder.check)(&job).map_err(|f| Stopped::Failed(fail(f.line, f.why)))?;
+                    (builder.check)(&job).map_err(fail)?;
                     continue;
                 }
             }
@@ -986,35 +985,17 @@ fn run(
             let failed = (builder.apply)(&mut cx, &job).err();
             // A streamed map leaves its file prefix in the source: an item
             // that wrote it in memory cannot be served, so its package is
-            // refused for the map, by name. The item changed the set, so a
-            // refusing build starts again without the package.
-            let wrote_prefix = failed.is_none() && prefix_written(set);
+            // refused for the map, by name.
             let failed = failed.or_else(|| {
-                wrote_prefix.then(|| {
+                prefix_written(set).then(|| {
                     state.refusal = Some(());
                     Failure::from(STREAMED_PREFIX)
                 })
             });
-            let Some(f) = failed else {
-                ran += 1;
-                continue;
-            };
-            // A refusal under the refusing build: the package is off for the
-            // map, whole. Anything else stops the build with the item's line.
-            let refused = state.refusal.take().is_some();
-            let off = match off.as_mut() {
-                Some((strict, off)) if refused && !strict.contains(name) => off,
-                _ => return Err(Stopped::Failed(fail(f.line, f.why))),
-            };
-            if ran > 0 || wrote_prefix {
-                return Err(Stopped::Again {
-                    package: name.to_owned(),
-                    why: f.why,
-                });
+            if let Some(f) = failed {
+                return Err(stop(f, state.refusal.take().is_some()));
             }
-            // None of its items ran: the rest are skipped, as if it were not here.
-            turn_off(off, packages, name, f.why);
-            break;
+            ran += 1;
         }
         if ran > 0 {
             state.report.packages.push((name.to_owned(), ran));

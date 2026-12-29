@@ -173,6 +173,19 @@ variant?, set?, check, queued}`, `kind` being `campaign` or `multiplayer`,
 the next transition. Wait for the level with `session.wait` on its `map`
 and `phase: "gameplay"`.
 
+A level that cannot be served (its build failed, or a file of its image is
+gone) leaves the game on the main menu. The refusal comes when the game
+opens the level's file, so it ends `game.load` when it is known by then, and
+otherwise the `session.wait` for that level, asked before or after: both
+fail with `UNAVAILABLE` and `<name> cannot be loaded: <why>`, the reason the
+level backend printed (`ActiveSandbox::unserved` in
+`crates/runtime/vfs/src/level_map.rs`, `GameCtx::watch_load` in
+`crates/extensions/agent/src/exec.rs`). A wait is for that level when its
+`map` names it, or when it names no map and asks for the `gameplay` or
+`cinematic` phase. The watch ends when a level runs. A lobby on such a level
+does not start, and its status line says so
+(`lobby_tabs::Reason::LevelRefused`).
+
 Refusals: an unknown level is `INVALID_PARAMS` listing the disc's
 levels; so are a `difficulty` for a multiplayer map, a `variant` for a
 campaign mission, an unknown difficulty or game type, `firefight` on a map

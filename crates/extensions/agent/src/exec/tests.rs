@@ -696,6 +696,57 @@ fn waits_settle_on_ticks_conditions_and_limits() {
     );
 }
 
+/// A load whose level turns out not to be served ends the waits for that
+/// level at once with the reason, and only those; a level that runs ends
+/// the watch.
+#[test]
+fn a_load_that_is_refused_ends_the_waits_for_its_level() {
+    let a = Agent::new();
+    let (c, rx) = client(&a);
+    let why: Arc<Mutex<Option<String>>> = Arc::default();
+    let told = Arc::clone(&why);
+    a.add_game_method("test.load", Access::Read, move |_, ctx| {
+        let told = Arc::clone(&told);
+        ctx.watch_load("halo1_lockout", Box::new(move || told.lock().unwrap().clone()));
+        Ok(json!({}))
+    });
+    let mut g = level();
+    g.status.map = Some("mainmenu".into());
+    g.status.mode = Some("main_menu".into());
+    ask(&a, c, 1, "test.load", Value::Null);
+    ask(&a, c, 2, method::WAIT, json!({"until": {"map": "lockout", "phase": "gameplay"}}));
+    ask(&a, c, 3, method::WAIT, json!({"until": {"phase": "gameplay"}}));
+    ask(&a, c, 4, method::WAIT, json!({"until": {"map": "midship"}}));
+    a.on_tick(&mut g);
+    assert_eq!(next(&rx)["id"], 1);
+    none(&rx);
+
+    *why.lock().unwrap() = Some("lockout cannot be loaded: no room".into());
+    a.on_tick(&mut g);
+    for id in [2, 3] {
+        let v = next(&rx);
+        assert_eq!(v["id"], id);
+        assert_eq!(v["error"]["code"], code::UNAVAILABLE);
+        assert_eq!(v["error"]["message"], "lockout cannot be loaded: no room");
+        assert_eq!(v["error"]["data"]["map"], "mainmenu");
+    }
+    none(&rx);
+    // Asked after the failure: told at once.
+    ask(&a, c, 5, method::WAIT, json!({"until": {"map": "lockout"}}));
+    a.on_tick(&mut g);
+    assert_eq!(next(&rx)["error"]["code"], code::UNAVAILABLE);
+
+    // Another level runs: the failed load is over.
+    g.status.map = Some("midship".into());
+    g.status.mode = Some("multiplayer".into());
+    a.on_tick(&mut g);
+    assert_eq!(next(&rx)["id"], 4);
+    ask(&a, c, 6, method::WAIT, json!({"until": {"map": "lockout"}, "timeout_ticks": 1}));
+    a.on_tick(&mut g);
+    a.on_tick(&mut g);
+    assert_eq!(next(&rx)["error"]["code"], code::TIMEOUT);
+}
+
 #[test]
 fn when_is_wait_with_the_timeout_required() {
     let a = Agent::new();

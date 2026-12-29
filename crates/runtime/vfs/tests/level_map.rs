@@ -327,6 +327,34 @@ fn level_map_a_failed_build_refuses_the_open() {
     assert_eq!(r.read(LEN), r.disc);
 }
 
+/// Whoever starts a level can ask why it will not load: by the level's
+/// name or its file's, for the sandbox in force only, and not once it is
+/// served.
+#[test]
+fn level_map_a_refused_level_says_why_to_whoever_starts_it() {
+    let mut r = rig();
+    r.give("level", "bad", Err("missing tag".into()));
+    r.active.set("bad");
+    assert_eq!(r.active.unserved("level"), None, "not opened yet");
+    assert!(r.backend.stat(PATH).is_err());
+    assert_eq!(r.active.unserved("LEVEL.map").as_deref(), Some("missing tag"));
+    assert_eq!(r.active.unserved("other"), None);
+
+    // Asked for again: what it says is of the open that follows.
+    r.active.forget_unserved("level");
+    assert_eq!(r.active.unserved("level"), None);
+    assert!(r.backend.stat(PATH).is_err());
+    assert!(r.active.unserved("level").is_some());
+
+    // The same sandbox set again changes nothing; another one starts clean.
+    r.active.set("bad");
+    assert!(r.active.unserved("level").is_some());
+    r.active.set("native");
+    assert_eq!(r.active.unserved("level"), None);
+    assert!(r.backend.stat(PATH).is_ok());
+    assert_eq!(r.active.unserved("level"), None);
+}
+
 #[test]
 fn level_map_a_refused_stat_can_retry_under_another_sandbox_without_a_slot() {
     let mut r = rig();

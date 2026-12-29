@@ -659,30 +659,64 @@ fn a_refusal_of_a_package_of_ours_stops_the_build() {
     // `h2 package build` holds every package to it.
     let err = build_map(&bytes, &[bad], &target()).unwrap_err();
     assert!(err.contains("the map has no tag"), "{err}");
-    // A failure that is no refusal stops the build either way.
-    let broken = pkg(
-        "a-broken",
-        &[],
-        &[("edits", "e.yaml", None, "all")],
-        &[(
-            "e.yaml",
-            b"- tag: 'jpt!:invented\\dmg\\a'\n  set:\n    - {path: no_such_field, value: 1}\n",
-        )],
-    );
-    for strict in [&BTreeSet::new(), &strict] {
-        let err = build_map_settled(
-            &bytes,
-            std::slice::from_ref(&broken),
-            &target(),
-            strict,
-            None,
-        )
-        .unwrap_err();
+    // So does a failure of one that is no refusal.
+    let broken = broken("a-bad", &[]);
+    let one = std::slice::from_ref(&broken);
+    for why in [
+        build_map_settled(&bytes, one, &target(), &strict, None).unwrap_err(),
+        build_map(&bytes, one, &target()).unwrap_err(),
+    ] {
         assert!(
-            err.contains("no_such_field") && err.contains("line 1"),
-            "{err}"
+            why.contains("package \"a-bad\", item 0") && why.contains("no_such_field") && why.contains("line 4"),
+            "{why}"
         );
     }
+}
+
+/// A package whose one edits file changes `A` and then fails: its second
+/// entry, on line 4, names a field there is not.
+fn broken(id: &str, requires: &[&str]) -> Loaded {
+    let text = format!(
+        "{}- tag: 'jpt!:{A}'\n  set:\n    {}",
+        entry(None, &line("damage_lower_bound", None, 3.0)),
+        line("no_such_field", None, 1.0),
+    );
+    a_mod(id, requires, &text)
+}
+
+#[test]
+fn a_package_that_fails_is_off_for_the_map_whole_and_the_rest_apply() {
+    let bytes = map_bytes();
+    let good = adds_c("a-good");
+    let needs = a_mod("c-needs", &["b-broken"], &entry(None, &line("cutoff_scale", None, 1.0)));
+    let last = a_mod("d-last", &[], &entry(None, &line("cutoff_scale", None, 2.0)));
+    let built = settled(&bytes, &[good.clone(), broken("b-broken", &[]), needs, last.clone()]).unwrap();
+    let why = off(&built.report);
+    assert_eq!(refused(&built.report), ["b-broken", "c-needs"]);
+    // The reason says which item and line, as a build that stops does.
+    assert!(
+        why[0].contains("item 0 (Edits edits.yaml, line 4)") && why[0].contains("no_such_field"),
+        "{why:?}"
+    );
+    assert!(why[1].contains("requires \"b-broken\""), "{why:?}");
+    // Its first entry had changed the tag: the map is built from clean.
+    assert_eq!(field_of(&built.bytes, "damage_lower_bound"), Val::Float(0.0));
+    assert!(built.bytes == settled(&bytes, &[good, last]).unwrap().bytes);
+    assert_eq!(applied(&built.report), ["a-good", "d-last"]);
+}
+
+/// A refused entry after one that applied, in the package's first item.
+#[test]
+fn a_refused_line_leaves_nothing_of_the_lines_before_it() {
+    let bytes = map_bytes();
+    let half = a_mod(
+        "a-half",
+        &[],
+        &format!("{}{}", entry(None, &line("damage_lower_bound", None, 3.0)), missing()),
+    );
+    let built = settled(&bytes, &[half]).unwrap();
+    assert_eq!(refused(&built.report), ["a-half"]);
+    assert!(built.bytes == settled(&bytes, &[]).unwrap().bytes);
 }
 
 #[test]
