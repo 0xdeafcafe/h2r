@@ -351,7 +351,7 @@ split_pages! {
     tag_animation [one two three]: "tag-animation", "Animation", stickman, Go::Do(|app| first(app, b"jmad", "primary")), GRAPH_FORM;
     guide [one two]: "guide", "Guide", empty, Go::To("guide"), SHORTCUTS;
     strings [one two three four]: "strings", "Words", level, Go::To("strings"), SHORTCUTS;
-    shortcuts [one two three four five six]: "shortcuts", "Keys", empty, Go::To("shortcuts"), Some(Go::To("history"));
+    shortcuts [one two three four five six seven eight nine ten eleven twelve]: "shortcuts", "Keys", empty, Go::To("shortcuts"), Some(Go::To("history"));
     training [one two]: "training", "Bots and training", level, Go::To("training"), SHORTCUTS;
     rules [one two]: "rules", "Game type rules", level, Go::Do(|app| { app.rules.open_starter("slayer")?; app.open_page("rules") }), SHORTCUTS;
     skulls [one two three]: "skulls", "Skulls", empty, Go::To("skulls"), SHORTCUTS;

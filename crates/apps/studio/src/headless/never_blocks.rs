@@ -58,8 +58,36 @@ impl Rig {
     }
 }
 
-#[test]
-fn no_page_and_no_pane_reads_files_while_it_is_drawn() {
+/// The tests the pages are shared out over: every page and each of its panes
+/// is drawn a few times, too much for the time one test gets.
+const PARTS: usize = 8;
+
+macro_rules! no_page_and_no_pane_reads_files_while_it_is_drawn {
+    ($($name:ident $part:literal)*) => {
+        $(#[test]
+        fn $name() {
+            draws_part($part);
+        })*
+
+        #[test]
+        fn every_part_is_drawn() {
+            assert!([$($part),*].into_iter().eq(0..PARTS));
+        }
+    };
+}
+
+no_page_and_no_pane_reads_files_while_it_is_drawn! {
+    no_page_reads_files_one 0
+    no_page_reads_files_two 1
+    no_page_reads_files_three 2
+    no_page_reads_files_four 3
+    no_page_reads_files_five 4
+    no_page_reads_files_six 5
+    no_page_reads_files_seven 6
+    no_page_reads_files_eight 7
+}
+
+fn draws_part(part: usize) {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
@@ -84,20 +112,18 @@ fn no_page_and_no_pane_reads_files_while_it_is_drawn() {
     rig.app.loads.background = true;
     rig.h.frames(&mut rig.app, 3).unwrap();
 
-    for page in LinkPage::ALL {
-        let key = page.key();
-        rig.draw(&format!("page {key}"), |app| app.open_page(key).unwrap());
-        rig.panes(&format!("page {key}"));
+    let pages = LinkPage::ALL.into_iter().map(|page| page.key()).chain(["changes", "review", "package:package-3"]);
+    for page in pages.skip(part).step_by(PARTS) {
+        rig.draw(&format!("page {page}"), |app| app.open_page(page).unwrap());
+        rig.panes(&format!("page {page}"));
     }
-    for page in ["changes", "review", "package:package-3"] {
-        rig.draw(page, |app| app.open_page(page).unwrap());
-        rig.panes(page);
+    if part == 0 {
+        for drawer in Drawer::ALL {
+            rig.draw(&format!("{drawer:?} at the foot"), |app| app.frame.drawer = Some(drawer));
+        }
+        // A click that writes nothing reads nothing.
+        rig.draw("a click", |app| app.dispatch(crate::app::Action::OpenPage("home".into())));
     }
-    for drawer in Drawer::ALL {
-        rig.draw(&format!("{drawer:?} at the foot"), |app| app.frame.drawer = Some(drawer));
-    }
-    // A click that writes nothing reads nothing.
-    rig.draw("a click", |app| app.dispatch(crate::app::Action::OpenPage("home".into())));
     assert!(rig.wrong.is_empty(), "{}", rig.wrong.join("\n"));
     drop(turn);
 }
