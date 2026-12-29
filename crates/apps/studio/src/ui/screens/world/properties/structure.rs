@@ -133,7 +133,7 @@ fn facts(cx: &Cx<'_, '_>, id: u32, across: Option<Vec3>) {
         shown(ui, "structure-from", Tip::new("From", "What it is all of, or a part of"), &about.from);
         let Some(size) = about.size else { return land::say(ui, Level::Info, "Being read") };
         shown(ui, "structure-size", Tip::new("Size", "Its width, its depth and its height"), &structures::size(size));
-        shown(ui, "structure-faces", Tip::new("Solid faces", "Those that stop players and shots, which a map can hold so many of"), &thousands(about.solids));
+        shown(ui, "structure-faces", Tip::new("Solid faces", "Those that stop players and shots. The map joins flat neighbours into one, so Limits counts fewer"), &thousands(about.solids));
         shown(ui, "structure-drawn", Tip::new("Triangles", "What it adds to what is drawn"), &thousands(about.triangles));
         return;
     }
