@@ -158,6 +158,8 @@ pub struct SourceReport {
     pub errors: usize,
     /// The level.
     pub result: LevelResult,
+    /// The level was refused and still plays as an earlier import left it.
+    pub kept: bool,
     /// Each step's time, keys and memo use.
     pub stages: Stages,
 }
@@ -172,8 +174,17 @@ impl SourceReport {
             counts: Counts::default(),
             errors: 0,
             result: LevelResult::Skipped(UNCHANGED.into()),
+            kept: false,
             stages: Stages::default(),
         }
+    }
+
+    /// What a line says of a level refused for `errors` reasons.
+    fn refused_text(&self, errors: usize) -> String {
+        if self.kept {
+            return format!("the new import failed ({errors} error(s)); the level still plays as it was imported before");
+        }
+        format!("level NOT listed ({errors} error(s))")
     }
 
     /// The second line the import prints: each step's time, its keys and
@@ -197,7 +208,7 @@ impl SourceReport {
         let result = match &self.result {
             LevelResult::Skipped(why) => return format!("{}: {why}", self.stem),
             LevelResult::Entered => "level imported".to_owned(),
-            LevelResult::Refused(why) => format!("level NOT listed ({} error(s))", why.len()),
+            LevelResult::Refused(why) => self.refused_text(why.len()),
         };
         let s = &self.stages;
         let time = s.assets.time + s.objects.time + s.level.time;
@@ -215,7 +226,7 @@ impl SourceReport {
         let c = &self.counts;
         let result = match &self.result {
             LevelResult::Entered => "level imported".to_owned(),
-            LevelResult::Refused(why) => format!("level NOT listed ({} error(s))", why.len()),
+            LevelResult::Refused(why) => self.refused_text(why.len()),
             LevelResult::Skipped(why) => why.clone(),
         };
         format!(
@@ -958,11 +969,10 @@ pub fn import_discs_until(
                 say(format!("{}: {why}", s.stem));
                 // Kept with the store, so that what lists its levels can say
                 // why this one is not there. One converted before stays.
-                if store.level(&s.stem).is_none()
-                    && let Some(k) = unopened_key(&s.stem)
-                {
+                let kept = store.level(&s.stem).is_some();
+                if !kept && let Some(k) = unopened_key(&s.stem) {
                     let _ = store.record_error(&s.stem, &k, &why);
-                    let _ = store.refuse_level(&s.stem, std::slice::from_ref(&k));
+                    let _ = store.refuse_conversion(&s.stem, std::slice::from_ref(&k));
                 }
                 sum.sources.push(SourceReport {
                     stem: s.stem.clone(),
@@ -971,6 +981,7 @@ pub fn import_discs_until(
                     counts: Counts::default(),
                     errors: 1,
                     result: LevelResult::Refused(vec![why]),
+                    kept,
                     stages: Stages::default(),
                 });
                 return Ok(());
@@ -1280,6 +1291,7 @@ impl<'a> Cx<'a> {
             level: self.source.level,
             counts,
             errors,
+            kept: matches!(result, LevelResult::Refused(_)) && self.store.level(&self.source.stem).is_some(),
             result,
             stages,
         }
@@ -1536,7 +1548,7 @@ impl<'a> Cx<'a> {
                 })
                 .collect();
             let keys: Vec<TagKey> = blocked.into_iter().map(|(_, k)| k).collect();
-            let _ = self.store.refuse_level(&stem, &keys);
+            let _ = self.store.refuse_conversion(&stem, &keys);
             return LevelResult::Refused(named);
         }
         // A Halo PC level reads the disc's copy of its own level kind of
@@ -1645,7 +1657,7 @@ impl<'a> Cx<'a> {
                     why.push(format!("{stem}: {text}"));
                     refused.push(k);
                 }
-                let _ = self.store.refuse_level(&stem, &refused);
+                let _ = self.store.refuse_conversion(&stem, &refused);
                 LevelResult::Refused(why)
             }
             Err(e) => self.refuse(&stem, Some(&scenario_key), e.to_string()),
@@ -1683,12 +1695,13 @@ impl<'a> Cx<'a> {
     }
 
     /// Records the level's error (on its scenario's key when it has one),
-    /// lists the level, and gives the result.
+    /// lists the level, and gives the result. An earlier import's entry stays
+    /// ([`Store::refuse_conversion`]).
     fn refuse(&mut self, stem: &str, scenario: Option<&TagKey>, why: String) -> LevelResult {
         let text = format!("{stem}: {why}");
         if let Some(k) = scenario {
             let _ = self.store.record_error(stem, k, &why);
-            let _ = self.store.refuse_level(stem, std::slice::from_ref(k));
+            let _ = self.store.refuse_conversion(stem, std::slice::from_ref(k));
         }
         LevelResult::Refused(vec![text])
     }
@@ -1945,7 +1958,7 @@ pub fn status_text(store: &Store) -> String {
     }
     let lines = store.error_lines();
     let errors = lines.iter().filter(|l| l.2.is_some()).count();
-    let refused = store.refused_levels().len();
+    let refused = store.refused_levels().into_iter().filter(|(l, _)| store.level(l).is_none()).count();
     out.push_str(&format!(
         "errors: {errors}; levels not listed: {refused} (`h2 h1 store errors`)\n"
     ));
@@ -1967,7 +1980,11 @@ pub fn errors_text(store: &Store) -> String {
     }
     let mut out = String::new();
     for (level, (errors, refused)) in by_level {
-        let listed = if refused.is_empty() { "listed" } else { "NOT listed" };
+        let listed = match (refused.is_empty(), store.level(level).is_some()) {
+            (true, _) => "listed",
+            (false, true) => "listed as it was imported before; the new import failed",
+            (false, false) => "NOT listed",
+        };
         out.push_str(&format!("{level}: {listed}\n"));
         for l in errors.iter().chain(&refused) {
             out.push_str(l);

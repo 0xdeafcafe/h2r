@@ -293,6 +293,7 @@ fn the_halo_pc_levels_import_as_pc() {
         counts: Counts::default(),
         errors: 0,
         result: LevelResult::Entered,
+        kept: false,
         stages: Stages::default(),
     }
     .line();
@@ -309,6 +310,7 @@ fn a_map_prints_one_short_line() {
         counts: Counts { new: 5, reused: 2, variant: 1, disc_wins: 0 },
         errors: 3,
         result: LevelResult::Entered,
+        kept: false,
         stages: Stages::default(),
     };
     r.stages.level.time = std::time::Duration::from_millis(1500);
@@ -355,6 +357,45 @@ fn a_level_that_cannot_convert_is_listed_with_its_error_and_a_rerun_tries_it_aga
     assert!(errors_text(&store).contains("alpha: NOT listed"));
     let again = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
     assert!(matches!(again.sources[0].result, LevelResult::Refused(_)));
+}
+
+/// A level an earlier import entered is still in the store, whole, after a
+/// new import of it fails, and the report and `errors.txt` say both.
+#[test]
+fn a_level_whose_new_import_fails_plays_as_it_was_imported_before() {
+    let ce = ce_folder("alpha");
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    let root = content::store::tags_root(data.path());
+    let scnr = k(b"scnr", "levels\\test\\alpha\\alpha");
+    let earlier = LevelEntry {
+        stem: "alpha".into(),
+        kind: LevelKind::Multiplayer,
+        source: SourceKind::CustomEdition,
+        sandbox: "halo1".into(),
+        scenario: scnr.clone(),
+        variants: BTreeMap::new(),
+        info: Default::default(),
+    };
+    {
+        let mut s = Store::open(&root).unwrap();
+        s.put(&source("alpha", SourceKind::CustomEdition), 1, &tag(&scnr, &[]), hash(1)).unwrap();
+        s.add_level(earlier.clone()).unwrap();
+    }
+    let mut again = request(data.path(), &dirs, &none);
+    again.force = true;
+    let sum = import(&again, &mut |_| {}).unwrap();
+    assert!(matches!(sum.sources[0].result, LevelResult::Refused(_)), "{:?}", sum.sources[0].result);
+    assert!(sum.sources[0].kept);
+    let line = sum.sources[0].console_line();
+    assert!(line.contains("the level still plays as it was imported before") && !line.contains("NOT listed"), "{line}");
+    let store = Store::open(&root).unwrap();
+    assert_eq!(store.level("alpha"), Some(&earlier));
+    assert!(store.refused_levels().contains_key("alpha"), "the failure is listed");
+    let text = errors_text(&store);
+    assert!(text.contains("alpha: listed as it was imported before; the new import failed"), "{text}");
+    assert!(status_text(&store).contains("levels not listed: 0"), "{}", status_text(&store));
 }
 
 #[test]

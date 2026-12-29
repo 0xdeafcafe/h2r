@@ -264,8 +264,8 @@ A level the store holds as the import would make it is left alone
 version in the commit that changes what they write** (`h1-convert`,
 `h1-campaign`, `h1-objects`, `h1-assets`, or the map builder). `--follow`
 builds each new commit, so the next F5 after such a merge imports again. A
-failed level is not listed and is named in `errors.txt`; each import tries it
-again.
+failed level is named in `errors.txt` and each import tries it again; it is
+listed only when an earlier import entered it.
 
 Tests: `cmd-h1` `h1_import_tests` (switch; finding `halo1.iso` in any case or
 by its XBE, never the game disc or `mappack.iso`) and `h1_import::import_tests`;
