@@ -9,6 +9,7 @@ use crate::App;
 use crate::app::Action;
 use crate::app::commands::{self, BarEntry, BarTarget, CommandSources};
 use crate::app::assets::AssetId;
+use crate::app::being_read::BeingRead;
 use crate::app::tag_api;
 
 const MAX_ROWS: usize = 500;
@@ -78,6 +79,8 @@ enum Answer {
 pub(crate) struct Pending {
     result: mpsc::Receiver<Value>,
     cancelled: Arc<AtomicBool>,
+    /// The rows are waited for until the pane has them.
+    _being_read: BeingRead,
 }
 
 impl Drop for Pending {
@@ -159,7 +162,7 @@ impl Api {
     pub(crate) fn list_commands(&mut self, app: &mut App, params: &Value) -> Result<Pending, RpcError> {
         let (reply, result) = mpsc::channel();
         let cancelled = self.submit(app, &P(params), None, Answer::List(reply))?;
-        Ok(Pending { result, cancelled })
+        Ok(Pending { result, cancelled, _being_read: BeingRead::begin() })
     }
 
     fn submit(&mut self, app: &mut App, p: &P, methods: Option<&[MethodDef]>, answer: Answer) -> Result<Arc<AtomicBool>, RpcError> {
