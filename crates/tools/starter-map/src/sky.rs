@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use content_kit::stage::layout::{Dome, DomeFog, Lights, Sun};
 use content_kit::stage::texture::Image;
 use content_kit::stage::timing;
-use map::{Map, ResourceFile};
+use map::Map;
 use serde::{Deserialize, Serialize};
 use sky_edit::{Art, Cut, Panorama, Pictures, Ramp, Ramps, Sky};
 use skybox::carried::Carried;

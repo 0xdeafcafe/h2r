@@ -1111,7 +1111,7 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "native"))]
-mod tests {
+mod trail_tests {
     use dear_imgui_rs::Condition;
 
     use super::*;
