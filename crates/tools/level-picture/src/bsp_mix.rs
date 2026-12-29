@@ -1,5 +1,12 @@
 //! Combine BSP groups drawn from the same camera. Work in the renderer's
 //! gamma space, using the W-buffer that the world and the water write.
+//!
+//! Neighbouring BSPs both have the ground and the cliffs where they meet, and
+//! no two pictures of one surface have quite the same depth: the vertices are
+//! packed against each BSP's own bounds, and a sketch's pass
+//! (`native_render`'s `world.wgsl`) neither snaps its vertices to a sixteenth
+//! of a pixel nor sums their places as a material's program does. So a surface
+//! that two groups have is told by a margin, and goes to the first of them.
 
 use native_render::HostedFrame;
 use native_render::frame_graph::targets::COLOUR_FORMAT;
@@ -21,7 +28,35 @@ struct Corner {
     return Corner(vec4f(p * 2.0 - 1.0, 0.0, 1.0), present);
 }
 
-// A tie on a shared surface goes to the highlight, then the current BSP.
+// How much nearer a group is before it covers another, on a surface that faces
+// the eye: 170 steps of the W-buffer, a hundredth of a unit at a far of 1024.
+const SLACK: f32 = 1e-5;
+// And of what the depth changes by from a pixel to the next, on one that does
+// not: more than a snapped vertex moves it.
+const SLANT: f32 = 0.5;
+
+// What `depths` change by at `p` from a pixel to the next along `d`. The
+// smaller side's, so the edge of a surface is no slant.
+fn step_along(depths: texture_depth_2d, p: vec2i, d: vec2i) -> f32 {
+    let z = textureLoad(depths, p, 0);
+    let back = p - d;
+    let on = p + d;
+    let size = vec2i(textureDimensions(depths));
+    if any(back < vec2i(0)) && any(on >= size) { return 0.0; }
+    if any(back < vec2i(0)) { return abs(textureLoad(depths, on, 0) - z); }
+    if any(on >= size) { return abs(textureLoad(depths, back, 0) - z); }
+    return min(abs(textureLoad(depths, on, 0) - z), abs(textureLoad(depths, back, 0) - z));
+}
+
+fn slant(depths: texture_depth_2d, p: vec2i) -> f32 {
+    return step_along(depths, p, vec2i(1, 0)) + step_along(depths, p, vec2i(0, 1));
+}
+
+fn margin(depths: texture_depth_2d, p: vec2i) -> f32 {
+    return SLACK + SLANT * slant(depths, p);
+}
+
+// A shared surface goes to the highlight, then the current BSP.
 // Missing pairs are bound to the first picture but never enter the depth test.
 fn visible(p: vec2i, present: u32) -> u32 {
     var nearest = SKY_DEPTH;
@@ -32,14 +67,37 @@ fn visible(p: vec2i, present: u32) -> u32 {
     }
     if (present & 1u) != 0u {
         let z = textureLoad(full_z, p, 0);
-        if z < nearest { nearest = z; group = 1u; }
+        if z < nearest && (group == 0u || z < nearest - margin(full_z, p)) { nearest = z; group = 1u; }
     }
-    if (present & 2u) != 0u && textureLoad(faded_z, p, 0) < nearest { group = 2u; }
+    if (present & 2u) != 0u {
+        let z = textureLoad(faded_z, p, 0);
+        if z < nearest && (group == 0u || z < nearest - margin(faded_z, p)) { group = 2u; }
+    }
     return group;
+}
+
+// The pixel beside `p` where the current BSP has the surface that the faded
+// group has at `p`, or `p` where it has none. A snapped edge ends a line of
+// pixels sooner in one picture than in the other, and the faded group shows
+// there as a thin dark line.
+fn carried_on(p: vec2i, present: u32) -> vec2i {
+    if (present & 1u) == 0u { return p; }
+    let z = textureLoad(faded_z, p, 0);
+    let off = margin(faded_z, p) + slant(faded_z, p);
+    let last = vec2i(textureDimensions(full_z)) - vec2i(1);
+    var beside = array<vec2i, 4>(vec2i(0, 1), vec2i(0, -1), vec2i(1, 0), vec2i(-1, 0));
+    for (var i = 0u; i < 4u; i++) {
+        let q = clamp(p + beside[i], vec2i(0), last);
+        let near = textureLoad(full_z, q, 0);
+        if near < SKY_DEPTH && abs(near - z) <= off { return q; }
+    }
+    return p;
 }
 
 fn colour(p: vec2i, group: u32, present: u32) -> vec4f {
     if group == 2u {
+        let q = carried_on(p, present);
+        if any(q != p) { return vec4f(textureLoad(full, q, 0).rgb, 1.0); }
         let grey = dot(textureLoad(faded, p, 0).rgb, vec3f(0.2126, 0.7152, 0.0722));
         return vec4f(vec3f(grey / 3.0), 1.0);
     }
@@ -361,5 +419,112 @@ mod tests {
         let pixels = gfx::readback::read_texture(&ctx, &picture, wgpu::TextureAspect::All, 4, size);
         assert_eq!(&pixels[..4], &[0, 255, 0, 255], "sky stays bright without a full group");
         assert_eq!(&pixels[40..44], &[61, 61, 61, 255], "missing groups are ignored");
+    }
+
+    /// A picture whose pixels are what `body` says: WGSL that sets `rgb` and
+    /// `z` from `at`, the pixel.
+    fn picture(ctx: &gfx::GfxContext, size: (u32, u32), body: &str) -> HostedFrame {
+        let device = &ctx.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(format!("
+                @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{
+                    return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+                }}
+                struct Pixel {{ @location(0) rgb: vec4f, @builtin(frag_depth) z: f32 }}
+                @fragment fn fs(@builtin(position) place: vec4f) -> Pixel {{
+                    let at = floor(place.xy);
+                    var rgb = vec3f(0.0);
+                    var z = 1.0;
+                    {body}
+                    return Pixel(vec4f(rgb, 1.0), z);
+                }}
+            ").into()),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(COLOUR_FORMAT.into())],
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let [colour, depth] = [COLOUR_FORMAT, DEPTH_FORMAT].map(|format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &colour.create_view(&Default::default()),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth.create_view(&Default::default()),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            pass.draw(0..3, 0..1);
+        }
+        ctx.queue.submit([encoder.finish()]);
+        let report = FrameReport { id: Default::default(), options: Default::default(), stages: 0, draws: 1, render_passes: 1, submits: 1 };
+        HostedFrame { colour, depth, size, report }
+    }
+
+    /// Two BSPs have the same floor and the same wall over it, a little nearer
+    /// in the faded one, by turns more and less, and an edge of the floor ends
+    /// a row sooner in the current one. All of it is the current one's; what
+    /// stands in front of it in the faded one still covers it, and what the
+    /// faded one has alone is grey.
+    #[test]
+    fn a_surface_two_bsps_share_is_the_current_ones() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return eprintln!("SKIPPED (no GPU adapter, not a pass)") };
+        // The wall in the upper half, and the floor toward the eye under it.
+        let place = "z = select(0.5, 0.5 - 0.004 * (at.y - 15.0), at.y > 15.0);";
+        let full = picture(&ctx, (32, 32), &format!(
+            "{place} rgb = vec3f(1.0, 0.0, 0.0);
+             if (at.y == 24.0 && at.x > 3.0 && at.x < 20.0) || at.x > 27.0 {{ z = 1.0; rgb = vec3f(0.0, 0.0, 1.0); }}"
+        ));
+        let faded = picture(&ctx, (32, 32), &format!(
+            "{place} rgb = vec3f(0.0, 1.0, 0.0);
+             z -= select(0.000005, 0.0008, at.y > 15.0) * ((at.x + at.y) % 3.0) / 2.0;
+             if at.x > 7.0 && at.x < 12.0 && at.y > 3.0 && at.y < 8.0 {{ z = 0.49; }}"
+        ));
+        let mixed = Mixer::default().mix(&ctx, Some(&full), Some(&faded), None);
+        let pixels = gfx::readback::read_texture(&ctx, &mixed, wgpu::TextureAspect::All, 4, (32, 32));
+        for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+            let (x, y) = (i % 32, i / 32);
+            let alone = x > 28 || (8..12).contains(&x) && (4..8).contains(&y);
+            let want = if alone { [61, 61, 61, 255] } else { [255, 0, 0, 255] };
+            assert_eq!(pixel, want, "at {x}, {y}");
+        }
     }
 }

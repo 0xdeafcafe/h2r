@@ -100,6 +100,20 @@ fn a_plain_sketch_has_every_part_and_half_the_vertices() {
     }
     assert_eq!(plain.pages, whole.pages);
 
+    // Every sketch is as bright as the reader process's, and an object is lit
+    // by the pages as they are stored.
+    let bright = whole.sketch(&HashMap::new()).pages;
+    assert!(bright != whole.pages && !bright.is_empty());
+    assert_eq!(plain.plain_sketch(&HashMap::new()).pages, bright);
+    assert_eq!(plain.undressed(&HashMap::new(), &HashSet::new()).pages, bright);
+    let every = whole.loaded.world.draws.iter().map(|d| (d.owner, d.part)).collect();
+    assert!(plain.undressed(&HashMap::new(), &every).pages.is_empty(), "none of it is left to light");
+    let stored = NativeLoad { pages: whole.pages.clone(), ..whole.sketch(&HashMap::new()) };
+    let at = [crate::fixture::TEX_FLOOR / 2.0, crate::fixture::TEX_FLOOR / 2.0, 0.5];
+    let lit = LevelLights::of_shapes(std::slice::from_ref(&plain), &HashMap::new()).at(at);
+    assert!(lit.is_some());
+    assert_eq!(lit, LevelLights::of(&[stored]).at(at));
+
     let head = tags::Image::read(&mut one, plain.base_bitmaps()[0], 0).unwrap();
     let image = image_within(&head, &mut files, 4096).unwrap();
     let small = image_within(&head, &mut files, 1).unwrap();

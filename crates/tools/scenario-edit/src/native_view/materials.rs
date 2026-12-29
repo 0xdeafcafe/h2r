@@ -110,12 +110,7 @@ impl Shape {
 
     /// [`Self::plain_sketch`] of the parts that are not in `dressed`.
     pub fn undressed(&self, images: &HashMap<TagId, Image>, dressed: &Parts) -> NativeLoad {
-        let world = taken(&self.loaded.world, &|part, _| !dressed.contains(&part), false);
-        NativeLoad {
-            sketch: true,
-            names: Arc::clone(&self.names),
-            ..NativeLoad::new(self.loaded.bsp, world, self.grey_base(images), self.pages.clone())
-        }
+        self.sketch_of(taken(&self.loaded.world, &|part, _| !dressed.contains(&part), false), images)
     }
 
     /// The base map of each material, grey for one that is not in `images`.
