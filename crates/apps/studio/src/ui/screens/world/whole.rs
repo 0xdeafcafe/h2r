@@ -109,7 +109,7 @@ fn groups(rows: &[WholeLevel], cards: &[LevelCard], find: &str) -> Vec<Group> {
         }
         let at = level(row.game, campaign, &row.recipe.level, &row.level);
         let name = row.recipe.name.strip_prefix(&row.level).map_or(row.recipe.name.as_str(), |part| part.trim_start_matches([',', ' ']));
-        let name = if name.is_empty() { &row.level } else { name };
+        let name = if name.is_empty() { row.level.as_str() } else { name };
         parts.push((at, (row.recipe.key.clone(), name.to_owned()), card.and_then(|c| c.picture.clone())));
     }
     let mut waiting = Vec::new();
