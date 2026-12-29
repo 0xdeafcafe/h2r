@@ -31,6 +31,9 @@ pub(super) struct State {
     more: bool,
     new_groups: Option<Vec<FourCC>>,
     selected: Option<Selected>,
+    /// The person moved the choice with the arrow keys. Until then it is the
+    /// first tag of the list, whatever the background work puts there.
+    moved: bool,
     pub(super) text: Option<crate::app::localized_strings::PickerTextJob>,
 }
 
@@ -272,6 +275,9 @@ pub(super) fn draw(
         enter: ask(Key::Enter) || ask(Key::KeypadEnter),
     };
     if changed || opening {
+        open.links.moved = false;
+    }
+    if !open.links.moved {
         open.cursor = (0..first_footer).find(|&i| selectable(i).is_some());
     } else {
         open.cursor = open.links.selected.and_then(|selected| {
@@ -281,6 +287,7 @@ pub(super) fn draw(
     // Arrow keys skip suggestions which need to be brought into the level.
     // Keep a tag selected by identity while the background list arrives.
     if keys.down || keys.up {
+        open.links.moved = true;
         open.cursor = if keys.down {
             (open.cursor.map_or(0, |i| i + 1)..first_footer + 3).find(|&i| selectable(i).is_some()).or(open.cursor)
         } else {

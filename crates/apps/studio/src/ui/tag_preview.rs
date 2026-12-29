@@ -617,20 +617,15 @@ impl Card {
                 return;
             }
             PeekKind::Material => {
-                self.material(ui, app, key, gpu, ready);
-                return;
+                if self.material(ui, app, key, gpu, ready) {
+                    return;
+                }
+                let Some(bitmap) = self.used_texture(ui, app, key) else { return };
+                bitmap
             }
             PeekKind::Texture => {
-                let cache_key = preview_key(app, key, true);
-                if self.texture.as_ref().is_none_or(|(old, _)| *old != cache_key) {
-                    self.texture = Some((cache_key, texture_of(app, key)));
-                }
-                let Some((_, Some(bitmap))) = &self.texture else {
-                    crate::ui::kit::words::muted(ui, "No preview: no bitmap found in the shown map");
-                    return;
-                };
-                crate::ui::kit::words::muted(ui, "A texture it uses, not the rendered result");
-                bitmap.clone()
+                let Some(bitmap) = self.used_texture(ui, app, key) else { return };
+                bitmap
             }
             PeekKind::Sound { looping } => {
                 match tag_api::find_tag(app.shown_tags(), &key_text(key)) {
@@ -675,13 +670,31 @@ impl Card {
         });
     }
 
-    /// A shader on a ball, or why there is none.
-    fn material(&mut self, ui: &Ui, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, ready: bool) {
+    /// The texture a tag draws with, for one that has no picture of its own.
+    fn used_texture(&mut self, ui: &Ui, app: &App, key: &TagKey) -> Option<TagKey> {
+        let cache_key = preview_key(app, key, true);
+        if self.texture.as_ref().is_none_or(|(old, _)| *old != cache_key) {
+            self.texture = Some((cache_key, texture_of(app, key)));
+        }
+        let Some((_, Some(bitmap))) = &self.texture else {
+            crate::ui::kit::words::muted(ui, "No preview: no bitmap found in the shown map");
+            return None;
+        };
+        crate::ui::kit::words::muted(ui, "A texture it uses, not the rendered result");
+        Some(bitmap.clone())
+    }
+
+    /// A shader on a ball, or why there is none. False for one which draws
+    /// nothing there, as a particle's.
+    fn material(&mut self, ui: &Ui, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, ready: bool) -> bool {
         let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else {
             crate::ui::kit::words::muted(ui, OPEN_TO_PREVIEW);
-            return;
+            return true;
         };
         let read = if ready { self.material.ball(app, gpu, id, HOVER_SIZE) } else { None };
+        if matches!(read, Some(Ok(_))) && self.material.is_blank() {
+            return false;
+        }
         if ready && read.is_none() {
             crate::perf::keep_drawing("tag preview loading");
         }
@@ -698,6 +711,7 @@ impl Card {
                 None => {}
             });
         });
+        true
     }
 
     /// Space on an offered sound: play it, or stop it.

@@ -31,7 +31,13 @@ pub fn words(name: &str) -> String {
     let mut out = String::new();
     // A name that starts with a digit is written `f_22_khz`: the `f_` is
     // only there to make an identifier.
-    let name = name.strip_prefix("f_").filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(name);
+    // An ordinal is written `n1st_hit` for the same reason.
+    let digit = |rest: &&str| rest.starts_with(|c: char| c.is_ascii_digit());
+    let ordinal = |rest: &&str| {
+        let end = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        digit(rest) && ["st", "nd", "rd", "th"].contains(&end.split('_').next().unwrap_or_default())
+    };
+    let name = name.strip_prefix("f_").filter(digit).or_else(|| name.strip_prefix('n').filter(ordinal)).unwrap_or(name);
     for (i, w) in name.split('_').filter(|w| !w.is_empty()).enumerate() {
         if w == "t" && SHORTENED.contains(&out.rsplit(' ').next().unwrap_or_default().to_ascii_lowercase().as_str()) {
             out.push_str("'t");

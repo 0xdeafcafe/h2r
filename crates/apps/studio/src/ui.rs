@@ -671,6 +671,7 @@ impl Studio {
         self.map_list.bsp_pictures(gpu, app);
         kit::art::upload(gpu, &mut self.map_list);
         kit::game_art::upload(gpu, &mut self.map_list, app);
+        kit::weapon_mark::upload(gpu, &mut self.map_list, app);
         kit::device::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The

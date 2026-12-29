@@ -937,8 +937,8 @@ before writing a take. A blocker prevents the
 write. The picker for an existing reference lists tags available in the
 current map.
 
-The Library's tree and its search results, and
-reference fields share one card (`ui/tag_preview.rs` `Card`). A row calls
+The Library's tree and its search results, the rows of Used by and Uses,
+a model's Materials and reference fields share one card (`ui/tag_preview.rs` `Card`). A row calls
 `preview::offer` (or `offer_keyboard` for a list's own cursor) and the command
 bar's draw, which runs after the windows each frame, shows it beside the row. It
 takes no focus or clicks.
@@ -946,7 +946,7 @@ takes no focus or clicks.
 | When | The card shows |
 |---|---|
 | At once | Name, type, game, literal path, then where it is in one line (`tag_preview::place_line`): how many maps hold it and whether the shown map, the one the scope chip names, is one (`In 32 maps, not 00a_introduction`); for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
-| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in Studio light with Auto brightness](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay. A tinted decal or a particle render for `effe` and `prt3`. A shader on a ball, drawn by the game's own passes in the level's light. A legacy particle can show a labelled source bitmap |
+| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in Studio light with Auto brightness](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay. A tinted decal or a particle render for `effe` and `prt3`. A shader on a ball, drawn by the game's own passes in the level's light; one with no pass that draws there, as a particle's, shows the texture it uses and says so. A legacy particle can show a labelled source bitmap |
 | Space on a tag, outside an active field | Holds the same card beside the pointer, opening its preview immediately. Space again or Esc closes it |
 | Space on a hovered sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |

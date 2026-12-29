@@ -612,8 +612,8 @@ impl Cx<'_, '_> {
     }
 
     /// The small print of a row's tooltip: what it stores, its unit and
-    /// range, when a change is seen in the game, and where its meaning is
-    /// from.
+    /// range, and when a change is seen in the game. Where its meaning is
+    /// from is the definition's own note, for `tag.layout` and not a person.
     pub(super) fn facts(&self, r: &Row) -> String {
         let f = r.field;
         let mut out = if f.named { r.type_words.to_owned() } else { format!("{} at +{:#x}. Nothing names it yet", r.type_words, f.offset) };
@@ -627,10 +627,6 @@ impl Cx<'_, '_> {
         }
         if self.st.link.connected() {
             out.push_str(&format!("\n{} {}", r.effect.sentence(), r.why));
-        }
-        if !f.meaning.is_empty() {
-            out.push('\n');
-            out.push_str(&f.meaning);
         }
         out
     }

@@ -112,6 +112,8 @@ pub(in crate::ui) struct Disc {
     look: Option<Got<MaterialPreview>>,
     /// What of the material the look leaves out, a sentence each.
     left: Vec<String>,
+    /// No pass of it draws on a shape: a particle's or a decal's.
+    blank: bool,
     /// The look that shows is not of the tag as it is now.
     waiting: bool,
     /// The object it stands on, all of it.
@@ -182,9 +184,14 @@ impl Disc {
             Ok(DiscLook { drawn, read }) => (drawn, read),
             Err(why) => (Err(why.clone()), Err(why)),
         };
-        self.left = match (&look, &read) {
-            (Ok(look), Ok(read)) => PreviewPasses::of(read, &material_draws(look)).sentences(),
-            (Err(why), _) => vec![why.clone()],
+        let passes = match (&look, &read) {
+            (Ok(look), Ok(read)) => Some(PreviewPasses::of(read, &material_draws(look))),
+            _ => None,
+        };
+        self.blank = passes.as_ref().is_some_and(|p| p.drawn == 0);
+        self.left = match (&passes, &look) {
+            (Some(passes), _) => passes.sentences(),
+            (None, Err(why)) => vec![why.clone()],
             _ => Vec::new(),
         };
         self.look = Some(look);
@@ -286,6 +293,11 @@ impl Disc {
             stage_backdrop::composite_grid(gpu.device, gpu.queue, face.surface.color(), face.surface.depth(), &look.camera, Some(look.bounds), BACKGROUND, grid);
         }
         self.id.map(|id| id.texture_id())
+    }
+
+    /// Whether the ball stays empty, as nothing of the material draws on it.
+    pub(in crate::ui) fn is_blank(&self) -> bool {
+        self.blank
     }
 
     /// The material by itself on a ball, for the hover card of its tag

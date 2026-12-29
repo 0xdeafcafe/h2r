@@ -22,6 +22,9 @@ fn derived_labels_read_as_words() {
     assert_eq!(words("ai_fov_id"), "AI FOV ID");
     assert_eq!(words("hud_uv_bsp"), "HUD UV BSP");
     assert_eq!(words("_trailing__gap_"), "Trailing gap");
+    assert_eq!(words("n1st_hit_melee_damage"), "1st hit melee damage");
+    assert_eq!(words("n3rd_hit_melee_response"), "3rd hit melee response");
+    assert_eq!(words("n2_blend"), "N2 blend");
 }
 
 #[test]

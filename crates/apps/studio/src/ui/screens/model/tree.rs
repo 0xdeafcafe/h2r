@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use dear_imgui_rs::Ui;
-use map::TagId;
+use map::{FourCC, TagId};
+use tags::repo::TagKey;
 
 use super::parts::{class_of, find, short};
 use super::picture::View;
@@ -23,7 +24,7 @@ use crate::ui::kit::row::{Row, RowHit, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
-use crate::ui::tags::class;
+use crate::ui::tags::{class, preview as peek};
 
 /// The tags a model goes by: the field of the model, and what it is to it.
 const GOES_BY: [(&str, &str, &str); 3] = [
@@ -232,7 +233,11 @@ impl Tree {
         }
         for (n, shader) in &rows {
             let words = if shader.is_empty() { "None" } else { short(shader) };
-            let hit = Row::new(&format!("model-material-{n}"), words).icon(Icon::Material).tree(1, None).does("What part of it is drawn with. A double click opens it").show(ui);
+            let does = "What part of it is drawn with. A double click opens it";
+            let hit = Row::new(&format!("model-material-{n}"), words).icon(Icon::Material).tree(1, None).does(does).show(ui);
+            if !shader.is_empty() {
+                peek::offer(ui, &TagKey::new(FourCC(*b"shad"), shader.as_str()), does);
+            }
             opens(cx, &hit, shader);
         }
         rows.len()

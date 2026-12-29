@@ -13,6 +13,7 @@ use crate::app::disc_search::Reference;
 pub(in crate::ui) struct DiscLink {
     pub map: String,
     pub tag: u32,
+    /// Its whole path.
     pub name: String,
     pub group: String,
     /// The field path in the tag that holds the reference.
@@ -75,7 +76,7 @@ impl Browser {
                                 DiscLink {
                                     map: t.map.clone(),
                                     tag: t.tag,
-                                    name: t.name.clone(),
+                                    name: t.path.clone(),
                                     group: t.group.clone(),
                                     field: l.field.clone(),
                                     focus: l.focus().map(str::to_owned),
