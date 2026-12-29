@@ -351,10 +351,10 @@ pub(crate) fn text(ui: &Ui, dl: &Paint, x: f32, y: f32, h: f32, room: f32, colou
 pub(crate) fn name_of(ui: &Ui, dl: &Paint, on: &Touch, [x, y]: [f32; 2], h: f32, room: f32, colour: [f32; 4], name: &str) -> f32 {
     // SAFETY: reads the last item's id on the UI thread's context.
     if on.id != 0 && unsafe { dear_imgui_rs::sys::igGetItemID() } == on.id {
-        let shown = if room > 0.0 { crate::ui::kit::words::fit(ui, name, room) } else { String::new() };
+        let shown = if room > 0.0 { crate::ui::kit::words::fit_name(ui, name, room) } else { String::new() };
         cut_to(name, &shown);
     }
-    text(ui, dl, x, y, h, room, colour, name)
+    text(ui, dl, x, y, h, room, colour, &crate::ui::kit::words::fit_name(ui, name, room.max(0.0)))
 }
 
 /// Where a part `part` tall starts, to stand centred in a row `row` tall
