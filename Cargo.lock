@@ -17367,6 +17367,7 @@ dependencies = [
  "hs",
  "hud-kit-core",
  "indexmap",
+ "level-geo",
  "level-packs",
  "level-store",
  "level-weather",

@@ -350,9 +350,10 @@ pub fn geometry_hash<R: Read + Seek>(map: &mut Map<R>) -> Result<Sha256> {
         // A wide twin's sections are its `wgeo` render block
         // (docs/engine/wide-geometry.md, "What the guest keeps").
         let wide = level_geo::store::render_block(map, id).map_err(|e| Error::Package(e.to_string()))?;
-        if let Some((pointer, size)) = wide {
-            h.update(&[3]);
-            hash_block(&mut h, map, Some(pointer), size)?;
+        if let Some(bytes) = wide {
+            h.update(&[3, 1]);
+            h.update(&(bytes.len() as u32).to_le_bytes());
+            h.update(&bytes);
         }
     }
     Ok(h.finish())

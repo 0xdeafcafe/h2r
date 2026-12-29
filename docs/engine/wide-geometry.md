@@ -251,7 +251,7 @@ field a little-endian `u32`):
 | `0x38`, `0x3c` | `collision` block: raw pointer, size |
 | `0x40`, `0x44` | `path_refs` block: raw pointer, size |
 | `0x48`, `0x4c` | `lit` block: raw pointer, size |
-| `0x50`, `0x54` | reserved raw pointer and size, none (`-1`, 0) |
+| `0x50`, `0x54` | `shared` block: raw pointer, size; none (`-1`, 0) when the render block stands alone |
 | `0x58` | structure: the scenario's structure slot (`scnr+0x210` element) whose BSP this is |
 
 The `render` block (`level_geo::wgeo::encode_render`, `decode_render`)
@@ -327,6 +327,25 @@ ring range) and every edge's indices; it refuses by name
 | `collision` | the structure BSP and each instance definition's: nodes, planes, axis, leaves, references, 2D nodes, surfaces, ring edges, edges, vertices (`sim_collision::bsp::wide`); built into queryable BSPs by `Bsp::from_wide` | `u32` ids; a leaf's first reference 23 bits |
 | `path_refs` | one pathfinding ref per structure surface (`level_geo::paths`); read by `sim_collision::wide_level::path_ref` | a surface's `u32` index |
 | `lit` | per collision BSP, each leaf's run of lightmap triangles (`level_geo::lit`); read by the wide arm of `sim_lightmap::object::ray::structure_hit` | `ClusterId`, `PlaneId`, `u32` index and run fields |
+
+#### The shared block
+
+An imported campaign's zones are joined from overlapping sets of source
+BSPs, so several `wgeo` tags of one map draw the same rooms. The level build
+(`workspace::level_sandbox::shared_geo`) keeps each index and vertex array
+once, in one raw that every `wgeo` root of the map names as `shared`, and
+leaves each `render` block a recipe over it (`level_geo::shared::split`):
+
+| Bytes | Holds |
+|---|---|
+| `u32` | run count |
+| 8 a run | where it starts in the shared raw, or `0xffffffff` for the recipe's next own bytes; its length |
+| the rest | the own bytes: section table, parts, subparts, stream headers |
+
+`level_geo::shared::join` gives back the block's exact bytes, so a reader
+past `level_geo::store` sees no difference. A run outside the shared raw, or
+a block over the render block's limit, refuses the map. A map with one
+structure, or whose structures share nothing, has no shared block.
 
 ### Ids at the guest boundary
 
@@ -818,8 +837,7 @@ wide arm. A `lit` block needs `collision`, `hit_readers` and `lit`: its
 reader takes the leaf and plane from a wide hit. A `wgeo` block with
 no matching cap refuses the map by name at load (`wgeo::Root::admit`,
 from `native_render::load::wide_geometry` and `wide_collision`). A
-reserved reference that is not none has no block defined and is always
-refused. No slice can ship a map that half works.
+`shared` block needs `render`. No slice can ship a map that half works.
 
 ## Slices
 

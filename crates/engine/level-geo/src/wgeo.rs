@@ -8,13 +8,12 @@
 //! slot the tag is for. Each block is a raw resource of explicit
 //! little-endian fields with offsets from its own start, so it reads the
 //! same wherever the map puts it. The `render`, `collision`, `path_refs`
-//! and `lit` blocks are defined; the last reference is reserved and none.
+//! `lit` and `shared` blocks are defined.
 //! [`Root::admit`] refuses a root that places a block the build has no
 //! reader for: [`GeoCaps::BUILT`] reads `render`, refuses `collision` until
 //! its hit readers, its physics and its guest plane readers are on and
 //! `path_refs` until its hit
-//! readers are, `lit` until its hit readers and its `lit` cap are, and no
-//! build reads the reserved one. The `collision` block's
+//! readers are, `lit` until its hit readers and its `lit` cap are. The `collision` block's
 //! codec is `sim_collision::bsp::wide` (`encode_collision`,
 //! `decode_collision`): `sim-collision` depends on this crate, not the
 //! other way round. The `path_refs` block's is [`crate::paths`], the
@@ -64,7 +63,7 @@ pub const RAW: &[(&str, &str, usize)] = &[
     ("collision_raw", "collision_size", 0x38),
     ("path_refs_raw", "path_refs_size", 0x40),
     ("lit_raw", "lit_size", 0x48),
-    ("reserved_3_raw", "reserved_3_size", 0x50),
+    ("shared_raw", "shared_size", 0x50),
 ];
 
 /// A raw resource: where the map put its bytes and how many there are.
@@ -101,8 +100,9 @@ pub struct Root {
     /// The lit block: each collision leaf's run of lightmap triangles
     /// ([`crate::lit`]).
     pub lit: RawRef,
-    /// Room for a later block; none until it is defined.
-    pub reserved: [RawRef; 1],
+    /// The arrays this map's render blocks share ([`crate::shared`]). When
+    /// placed, `render` is a recipe over it.
+    pub shared: RawRef,
     /// The scenario's structure slot (`scnr+0x210`, the element index) whose
     /// BSP this geometry is: a map with several structures has one tag per
     /// slot, matched by this field and not by the tag's name.
@@ -120,7 +120,7 @@ impl Root {
             collision: RawRef::NONE,
             path_refs: RawRef::NONE,
             lit: RawRef::NONE,
-            reserved: [RawRef::NONE; 1],
+            shared: RawRef::NONE,
             structure: 0,
         }
     }
@@ -146,7 +146,7 @@ impl Root {
         for w in words {
             out.extend_from_slice(&w.to_le_bytes());
         }
-        for r in [&self.render, &self.collision, &self.path_refs, &self.lit].into_iter().chain(&self.reserved) {
+        for r in [&self.render, &self.collision, &self.path_refs, &self.lit, &self.shared] {
             out.extend_from_slice(&r.offset.to_le_bytes());
             out.extend_from_slice(&r.size.to_le_bytes());
         }
@@ -192,7 +192,7 @@ impl Root {
             collision: raw(0x38),
             path_refs: raw(0x40),
             lit: raw(0x48),
-            reserved: [raw(0x50)],
+            shared: raw(0x50),
             structure: w(0x58),
         })
     }
@@ -205,8 +205,7 @@ impl Root {
     /// block [`GeoCaps::collision`] and [`GeoCaps::hit_readers`] (its reader
     /// is the sector of a wide hit), the `lit` block [`GeoCaps::collision`],
     /// [`GeoCaps::hit_readers`] and [`GeoCaps::lit`] (its reader is the
-    /// structure hit of a wide hit); the reserved reference has no block
-    /// defined, so no build reads it when it is not none.
+    /// structure hit of a wide hit), the `shared` block what `render` needs.
     pub fn admit(&self, caps: &GeoCaps) -> Result<(), Error> {
         if self.render != RawRef::NONE && !caps.render {
             return Err(Error::Unread("render"));
@@ -220,14 +219,10 @@ impl Root {
         if self.lit != RawRef::NONE && !(caps.collision && caps.hit_readers && caps.lit) {
             return Err(Error::Unread("lit"));
         }
-        match RAW[4..]
-            .iter()
-            .zip(&self.reserved)
-            .find(|(_, r)| **r != RawRef::NONE)
-        {
-            Some((&(name, ..), _)) => Err(Error::Unread(name)),
-            None => Ok(()),
+        if self.shared != RawRef::NONE && !caps.render {
+            return Err(Error::Unread("shared"));
         }
+        Ok(())
     }
 }
 
@@ -292,13 +287,13 @@ impl From<Narrow> for Error {
 //       (vertex count × stride), padded to 4
 
 /// Bytes of one section's table entry.
-const ENTRY: usize = 28;
+pub(crate) const ENTRY: usize = 28;
 /// Bytes of a part before its raw bytes.
-const PART: usize = 0x1c;
+pub(crate) const PART: usize = 0x1c;
 /// Bytes of a subpart.
-const SUBPART: usize = 16;
+pub(crate) const SUBPART: usize = 16;
 /// Bytes of a stream before its data.
-const STREAM: usize = 12;
+pub(crate) const STREAM: usize = 12;
 
 fn pad4(out: &mut Vec<u8>) {
     while out.len() % 4 != 0 {
@@ -710,26 +705,14 @@ mod tests {
             ..GeoCaps::BUILT
         };
         assert_eq!(root.admit(&none), Err(Error::Unread("render")));
-        // A reserved block has no reader, whatever the build has.
-        root.reserved[0] = RawRef {
+        // The shared block needs the reader the render block does.
+        let mut shared = Root::new(GeoLimits::RETAIL, 1);
+        shared.shared = RawRef {
             offset: 0x200,
             size: 8,
         };
-        let all = GeoCaps {
-            render: true,
-            collision: true,
-            hit_readers: true,
-            physics: true,
-            guest_planes: true,
-            decals: true,
-            lit: true,
-        };
-        let e = root.admit(&all).unwrap_err();
-        assert_eq!(e, Error::Unread("reserved_3_raw"));
-        assert_eq!(
-            e.to_string(),
-            "wgeo: the reserved_3_raw block has no reader in this build"
-        );
+        assert_eq!(shared.admit(&GeoCaps::BUILT), Ok(()));
+        assert_eq!(shared.admit(&none), Err(Error::Unread("shared")));
         // A root with no block placed is admitted by any build.
         assert_eq!(Root::new(GeoLimits::RETAIL, 0).admit(&none), Ok(()));
     }

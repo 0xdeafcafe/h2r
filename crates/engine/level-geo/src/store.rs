@@ -12,12 +12,12 @@
 
 use std::io::{Read, Seek};
 
-use map::{Map, RawPointer, TagId};
+use map::{Map, RawPointer, ResourceFile, TagId};
 use tags::geometry::{RawSource, Section, TagView};
 use tags::structure::{GeometryHeader, StructureRender};
 
 use crate::limits::GeoCaps;
-use crate::wgeo;
+use crate::{shared, wgeo};
 use crate::LevelGeo;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -91,15 +91,33 @@ fn wide_root<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<(wge
     Ok(Some((root, what)))
 }
 
-/// Where BSP `bsp`'s `wgeo` render block lies in the map's raw data and
-/// its size, read from the tag's root alone (no raw read): for a reader
-/// that takes the block's bytes rather than its sections (the package's
+/// Where a run of the shared block lies; `None` when it is not all inside.
+fn shared_run(root: &wgeo::Root, at: u32, len: u32) -> Option<RawPointer> {
+    if at.checked_add(len)? > root.shared.size {
+        return None;
+    }
+    let mut pointer = RawPointer::decode(root.shared.offset)?;
+    pointer.offset = pointer.offset.checked_add(at)?;
+    Some(pointer)
+}
+
+/// The bytes of BSP `bsp`'s render block, a shared one joined, for a
+/// reader that takes the block rather than its sections (the package's
 /// geometry hash). `None` when the structure's sections are the `sbsp`'s
 /// own ([`structure_geo`]'s `None`).
-pub fn render_block<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<(RawPointer, u32)>, Error> {
+pub fn render_block<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<Vec<u8>>, Error> {
     let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
-    let pointer = RawPointer::decode(root.render.offset).ok_or_else(|| format!("{what}: the render block has no pointer"))?;
-    Ok(Some((pointer, root.render.size)))
+    let mut local = |pointer: Option<RawPointer>, len: u32| -> Result<Vec<u8>, Error> {
+        match pointer {
+            Some(RawPointer { file: ResourceFile::Local, offset }) => Ok(map.read_file_range(offset.into(), len.into())?),
+            _ => Err(format!("{what}: a render block is not in the map's own file").into()),
+        }
+    };
+    let bytes = local(RawPointer::decode(root.render.offset), root.render.size)?;
+    if root.shared == wgeo::RawRef::NONE {
+        return Ok(Some(bytes));
+    }
+    shared::join(&bytes, MAX_RENDER_BLOCK, |at, len| local(shared_run(&root, at, len), len)).map(Some)
 }
 
 /// The refusal a writer of `sbsp` sections gives on a wide structure, which
@@ -128,6 +146,15 @@ pub fn structure_geo<R: Read + Seek>(
     let bytes = raw
         .read_raw(pointer, root.render.size)
         .map_err(|e| format!("{what}: the render block does not read ({e})"))?;
+    let bytes = if root.shared == wgeo::RawRef::NONE {
+        bytes
+    } else {
+        shared::join(&bytes, MAX_RENDER_BLOCK, |at, len| {
+            let pointer = shared_run(&root, at, len).ok_or_else(|| format!("{what}: a run leaves the shared block"))?;
+            raw.read_raw(pointer, len)
+                .map_err(|e| Error::from(format!("{what}: the shared block does not read ({e})")))
+        })?
+    };
     let sections = wgeo::decode_render(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?;
     if u32::try_from(sections.len()).ok() != Some(root.section_count) {
         return Err(format!(

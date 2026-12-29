@@ -69,13 +69,14 @@ pub use vfs::level_map::NATIVE;
 
 pub mod preview;
 mod resources;
+mod shared_geo;
 pub mod size;
 mod variant;
 pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 44;
+pub const SANDBOX_BUILD_VERSION: u32 = 45;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -896,6 +897,7 @@ fn prepare(
     }
     tagset.file_size_limit = file_size_limit(level);
     let parts = settle(store, &mut tagset, &closure_tags, &mut src).map_err(|e| fail(&e))?;
+    shared_geo::share(&mut tagset).map_err(|e| fail(&e))?;
     let applied = src.applied().clone();
     let formats = tag_repo_build::build::format_table(&tagset, &closure_tags);
     let homes = home_table(&tagset, src.steps());

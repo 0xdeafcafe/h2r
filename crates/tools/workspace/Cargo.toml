@@ -22,6 +22,8 @@ game = ["dep:game", "dep:live-proto"]
 
 [dependencies]
 hostfs.workspace = true
+# A level's wide structures share their geometry (`level_sandbox::shared_geo`).
+level-geo = { path = "../../engine/level-geo" }
 # The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
 timeline = { path = "../../runtime/timeline" }
 # The Halo 1 weapon glyphs the `glyphs` kit adds to every font (`font::patch::Patcher`), and the invented fonts its tests patch.

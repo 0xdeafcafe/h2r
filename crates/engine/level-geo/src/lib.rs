@@ -42,6 +42,8 @@ pub mod render;
 #[cfg(feature = "sections")]
 pub mod wgeo;
 #[cfg(feature = "sections")]
+pub mod shared;
+#[cfg(feature = "sections")]
 pub mod store;
 #[cfg(feature = "sections")]
 pub mod entry;
