@@ -9,7 +9,9 @@
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
 //! its tab ([`App::open_tool_page`]). The question about unsaved changes is
 //! listed while one waits, and closing it is its Cancel; what the person does
-//! in the window asks it, a call never does ([`unsaved_ask`]).
+//! in the window asks it, a call never does ([`unsaved_ask`]). The question
+//! about a package file that was read ([`PACKAGE_IMPORT`]) is listed the same
+//! way.
 
 use serde_json::{Value, json};
 use starter_map::Kind;
@@ -117,6 +119,10 @@ impl Dialogs {
     }
 }
 
+/// The question about a package file that was read and not brought in yet.
+/// `package.import` is its Import.
+pub const PACKAGE_IMPORT: &str = "package-import";
+
 /// Why a dialog did not switch.
 pub enum DialogError {
     /// No such dialog: the ids are listed.
@@ -133,6 +139,7 @@ impl App {
     pub fn dialog_open(&self, id: &str) -> bool {
         match id {
             unsaved_ask::UNSAVED => self.pending().is_some(),
+            PACKAGE_IMPORT => self.patch_state.import.is_some(),
             "new-map" => self.dialogs.new_map.is_some(),
             "asset-new" => self.dialogs.asset_new.is_some(),
             "export-level" => self.xbox.asks,
@@ -162,7 +169,33 @@ impl App {
         let listed = DIALOGS
             .iter()
             .map(|d| json!({"id": d.id, "label": d.label, "about": d.about, "open": self.dialog_open(d.id), "window": d.window}));
-        asked.into_iter().chain(listed).collect()
+        asked.into_iter().chain(self.import_asks()).chain(listed).collect()
+    }
+
+    /// The question about a package file, while one waits.
+    fn import_asks(&self) -> Option<Value> {
+        let a = &self.patch_state.import.as_ref()?.archive;
+        Some(json!({
+            "id": PACKAGE_IMPORT,
+            "label": "Import a package",
+            "about": "Whether to bring in the package file that was read",
+            "open": true,
+            "window": false,
+            "asks": if a.exists { format!("Replace your copy of {}?", a.name) } else { format!("Import {}?", a.name) },
+        }))
+    }
+
+    /// `shell.dialog` on the question about a package file: closing it is its
+    /// Cancel, and nothing is brought in.
+    fn import_set(&mut self, open: bool, fields: &Value) -> Result<&'static str, DialogError> {
+        if open {
+            return Err(DialogError::Refused("The question about a package file comes up when one is read".into()));
+        }
+        if !fields.is_null() {
+            return Err(DialogError::Invalid("the question about a package file takes no fields".into()));
+        }
+        self.patch_state.import = None;
+        Ok(PACKAGE_IMPORT)
     }
 
     /// `shell.dialog` on the question about unsaved changes: closing it is
@@ -196,6 +229,9 @@ impl App {
         }
         if id.eq_ignore_ascii_case(unsaved_ask::UNSAVED) {
             return self.unsaved_set(open, fields);
+        }
+        if id.eq_ignore_ascii_case(PACKAGE_IMPORT) {
+            return self.import_set(open, fields);
         }
         let info = DIALOGS.iter().find(|d| d.id.eq_ignore_ascii_case(id) || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();

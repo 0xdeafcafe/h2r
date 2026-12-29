@@ -301,7 +301,7 @@ func (r *Run) asking() string {
 
 func question(v any) string {
 	for _, d := range rowsOf(v) {
-		if open, _ := d["open"].(bool); open && d["id"] == "unsaved" {
+		if open, _ := d["open"].(bool); open && d["asks"] != nil {
 			return short(plain(d["asks"]), 160)
 		}
 	}

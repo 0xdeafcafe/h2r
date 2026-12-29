@@ -664,6 +664,17 @@ fn an_archive_goes_between_two_data_roots_by_the_api() {
     assert_eq!(checked["package"]["id"], "mine");
     assert_eq!(checked["summary"], "no patches");
     assert!(!t.path("other/packages/mine").exists());
+    // The question it raised is listed, and closing it is its Cancel.
+    let asked = |api: &mut Api, b: &mut App| {
+        let rows = call(api, b, m::SHELL_DIALOGS, json!({}))["dialogs"].as_array().unwrap().clone();
+        rows.into_iter().find(|d| d["id"] == "package-import").map(|d| d["asks"].clone())
+    };
+    assert_eq!(asked(&mut api, &mut b), Some(json!("Import mine?")));
+    call(&mut api, &mut b, m::SHELL_DIALOG, json!({"id": "package-import", "open": false}));
+    assert_eq!(asked(&mut api, &mut b), None);
+    assert_eq!(code_of(api.call(&mut b, m::PACKAGE_IMPORT, json!({}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut b, m::SHELL_DIALOG, json!({"id": "package-import"}))), code::REFUSED);
+    call(&mut api, &mut b, m::PACKAGE_IMPORT_CHECK, json!({"path": file}));
     let done = call(&mut api, &mut b, m::PACKAGE_IMPORT, json!({}));
     assert_eq!(done["on"], false);
     let list = call(&mut api, &mut b, m::PACKAGE_LIST, json!({}));

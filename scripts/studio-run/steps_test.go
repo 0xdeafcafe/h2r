@@ -259,6 +259,10 @@ func TestAQuestionLeftOpenIsSeen(t *testing.T) {
 	if got := question(v); got != "Save 1 change before opening another level?" {
 		t.Fatal(got)
 	}
+	json.Unmarshal([]byte(`{"dialogs":[{"id":"package-import","open":true,"asks":"Import Pages?"}]}`), &v)
+	if got := question(v); got != "Import Pages?" {
+		t.Fatal(got)
+	}
 	json.Unmarshal([]byte(`{"dialogs":[{"id":"new","open":true}]}`), &v)
 	if got := question(v); got != "" {
 		t.Fatal(got)
