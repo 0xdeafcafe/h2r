@@ -26,7 +26,7 @@ flowchart LR
 
 | Step | What it proves |
 |---|---|
-| `cargo build --profile play -p cli --bin h2` | the public CLI builds with sccache, which stops before the XBE download |
+| `cargo build --profile play -p cli --bin h2` | the public CLI builds, with no compiler cache in the job |
 | `fetch-xbe.sh` | the file is the retail XBE (SHA-256 `03215919…935d`) |
 | `cargo xtask test --disc -p emit --no-ledger` | emit's tests, then its ignored tier with `H2_XBE`: the lifted entry compiled and checked against the interpreter, the differentials |
 | `xbe-boot.sh` | the whole image's C compiles at `-O0`, links, registers every entry and runs guest code with no DVD until `H2_BOOT_STOP_AT_PRESENT` |

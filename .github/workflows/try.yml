@@ -1,0 +1,15 @@
+name: CI speed try
+on:
+  push:
+    branches: [ci-speed-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+    with:
+      name: ci-speed-check
+      packages: "device-play,device-link,agent,live-mirror,studio-proto,cli,boot,hooks,guest-layout,game-core,spark-motion,spark-portrait,level-mood,sky-edit,sky-weather,sky-light,water-edit,scenario-core,scenario-edit,cine-edit,film-desk,film-view,level-objects,tag-pictures,tag-document,mesh-edit,geometry-edit,ground-edit,collision-build,level-read,starter-map,content,variants,workspace,forge,firefight-kit,game-forge,web-runtime,h2-web,audio,voice-as,native-render,level-weather,h1-store,h1-import,h3-map,h3-convert,h3-assets,h3-import,studio"
+      parts: 2
+      errors: "device-play,device-link,agent,live-mirror,studio-proto,cli,boot,hooks,guest-layout,game-core,spark-motion,spark-portrait,level-mood,sky-edit,sky-weather,sky-light,water-edit,scenario-core,scenario-edit,cine-edit,film-desk,film-view,level-objects,tag-pictures,tag-document,mesh-edit,geometry-edit,ground-edit,collision-build,level-read,starter-map,content,variants,workspace,forge,firefight-kit,game-forge,web-runtime,h2-web,audio,voice-as,native-render,level-weather,h1-store,h1-import,h3-map,h3-convert,h3-assets,h3-import,studio"
+      wasm: true

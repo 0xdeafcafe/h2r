@@ -128,7 +128,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           platform: ${{ runner.os == 'Linux' && 'linux' || runner.os == 'Windows' && 'windows' || '' }}
-          sccache: ${{ runner.os == 'Linux' && 'true' || 'workspace' }}
+          sccache: ${{ runner.os == 'Linux' }}
           nextest: 'true'
           vulkan: ${{ runner.os == 'Linux' && inputs.parts == 1 }}
           studio: ${{ inputs.parts == 1 && inputs.suite != 'mac' }}
@@ -191,9 +191,9 @@ jobs:
           retention-days: 1
       - &shots
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: "!cancelled() && inputs.suite == 'branch' && steps.run.outcome != 'skipped'"
+        if: "!cancelled() && startsWith(inputs.suite, 'branch') && steps.run.outcome != 'skipped'"
         with:
-          name: shots-${{ env.PART }}
+          name: shots-${{ inputs.suite == 'branch-studio' && 'studio-' || '' }}${{ env.PART }}
           path: |
             ${{ runner.temp }}/shots
             /tmp/studio-*.png
@@ -201,9 +201,9 @@ jobs:
           overwrite: true
           retention-days: 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: "!cancelled() && inputs.suite == 'studio'"
+        if: "!cancelled() && (inputs.suite == 'studio' || startsWith(inputs.suite, 'branch'))"
         with:
-          name: studio-build-timings
+          name: ${{ inputs.suite }}-build-timings
           path: target/cargo-timings/cargo-timing.html
           overwrite: true
           retention-days: 7
@@ -228,7 +228,7 @@ jobs:
           overwrite: true
           retention-days: 1
       - name: Cache statistics
-        if: always()
+        if: always() && runner.os == 'Linux'
         run: sccache --show-stats
 
   test:

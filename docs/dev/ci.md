@@ -7,7 +7,8 @@ Switch: none.
 [Preflight](../../.github/workflows/preflight.yml) checks patch
 whitespace, routing, the lock file, crate layers, the crate table and
 documentation. In CI it runs beside everything else: a broken link fails
-the run and stops nothing. The standalone workflows run it once, first.
+the run and stops nothing. The branch check does the same. The other
+standalone workflows run it once, first.
 
 ## What runs together
 
@@ -28,7 +29,10 @@ A failed test part writes names and messages to its job summary.
 The other parts and suites finish. The ledger reads the reports after
 the last part of that suite. An empty plan succeeds without a builder.
 The [branch check](../apps/cli/building.md#check-a-branch) runs optional
-type checks alongside the requested tests.
+type checks alongside the requested tests, and each check lists all its
+errors whatever the others find. With more than one part, Studio's tests
+build on a machine of their own and the parts share them; the other
+packages run where they are built.
 
 ## Which revision runs
 

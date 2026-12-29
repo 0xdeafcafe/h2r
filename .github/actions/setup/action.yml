@@ -14,7 +14,7 @@ inputs:
     description: Cargo cache (registry, dependencies or none)
     default: registry
   sccache:
-    description: Cache public Rust builds (true for all crates, workspace for local crates only)
+    description: Share compiled crates through the Actions cache (Linux jobs only)
     default: 'false'
   nextest:
     description: Install the pinned test runner
@@ -46,32 +46,56 @@ runs:
       shell: bash
       run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
     - name: Configure sccache
-      if: inputs.sccache == 'true' || inputs.sccache == 'workspace'
+      if: inputs.sccache == 'true'
       shell: bash
       env:
-        SCOPE: ${{ inputs.sccache }}
-        MODE: ${{ github.ref == 'refs/heads/master' && !github.event.inputs.commit && 'READ_WRITE' || 'READ_ONLY' }}
+        # Master writes for everyone and the integration branch for itself. A
+        # third writer would push both out of GitHub's 10 GB.
+        MODE: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/ci-speed-check') && !github.event.inputs.commit && 'READ_WRITE' || 'READ_ONLY' }}
       run: |
         {
-          if [[ $SCOPE == workspace ]]; then
-            echo RUSTC_WORKSPACE_WRAPPER=sccache
-          else
-            echo RUSTC_WRAPPER=sccache
-          fi
+          echo RUSTC_WRAPPER=sccache
           echo SCCACHE_GHA_ENABLED=true
           echo "SCCACHE_GHA_RW_MODE=$MODE"
           echo SCCACHE_IDLE_TIMEOUT=0
         } >> "$GITHUB_ENV"
     - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      if: inputs.sccache == 'true' || inputs.sccache == 'workspace'
+      if: inputs.sccache == 'true'
       with:
         version: v0.20.1
-    - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
-      if: inputs.cache != 'none'
+    # What Cargo downloads, once per system. The key has no compiler or
+    # profile in it, so every job of a system shares the one entry.
+    - id: registry
+      if: inputs.cache == 'registry'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
-        shared-key: ${{ inputs.cache }}
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+        key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: cargo-${{ runner.os }}-
+    - name: Download every crate for the cache
+      if: >-
+        inputs.cache == 'registry' && steps.registry.outputs.cache-hit != 'true' &&
+        github.ref == 'refs/heads/master' && !github.event.inputs.commit
+      shell: bash
+      run: cargo fetch --locked
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      if: >-
+        inputs.cache == 'registry' && steps.registry.outputs.cache-hit != 'true' &&
+        github.ref == 'refs/heads/master' && !github.event.inputs.commit
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+        key: ${{ steps.registry.outputs.cache-primary-key }}
+    - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+      if: inputs.cache == 'dependencies'
+      with:
+        shared-key: dependencies
         env-vars: RUSTUP_TOOLCHAIN
-        cache-targets: ${{ inputs.cache == 'dependencies' }}
         save-if: ${{ github.ref == 'refs/heads/master' && !github.event.inputs.commit }}
     - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
       if: inputs.nextest == 'true'

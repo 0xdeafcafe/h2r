@@ -110,7 +110,7 @@ jobs:
           lfs: ${{ matrix.check != 'features' && matrix.check != 'wasm' }}
           platform: ${{ matrix.check == 'cli' && 'linux' || '' }}
           rust: ${{ matrix.check == 'wasm' && '--target wasm32-unknown-unknown' || matrix.check == 'clippy' && 'clippy' || '' }}
-          sccache: ${{ matrix.check == 'cli' }}
+          sccache: ${{ matrix.check == 'cli' || matrix.check == 'wasm' }}
       - name: Compare h2 and h2studio features
         if: matrix.check == 'features'
         run: cargo run --locked -q -p xtask -- features-match

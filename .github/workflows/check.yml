@@ -21,7 +21,7 @@ on:
         type: string
         default: ''
       parts:
-        description: Number of test runners (1 to 32)
+        description: Number of test runners (1 to 32). Studio's tests take them all, the other packages one more
         type: number
         default: 1
       errors:
@@ -54,6 +54,10 @@ jobs:
   selection:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    outputs:
+      studio: ${{ steps.split.outputs.studio }}
+      rest: ${{ steps.split.outputs.rest }}
+      parts: ${{ steps.split.outputs.parts }}
     steps:
       - name: Validate the request before checking out any code
         env:
@@ -71,6 +75,21 @@ jobs:
             [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF == refs/heads/master && $SHA =~ ^[0-9a-f]{40}$ ]]
           fi
           [[ $PACKAGES != - || -n $ERRORS || $EXTRA == true ]]
+      # Studio's tests are most of the work and its one test program most of
+      # the build. It builds on a machine of its own and its parts start from
+      # there. The other packages run where they are built.
+      - id: split
+        name: Give Studio a machine of its own
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          PARTS: ${{ inputs.parts }}
+        run: |
+          studio='' rest=$PACKAGES parts=$PARTS
+          others=$(tr ',' '\n' <<< "$PACKAGES" | grep -Fxv studio | paste -sd, -)
+          if (( PARTS > 1 )) && [[ -n $others && $others != "$PACKAGES" ]]; then
+            studio=studio rest=$others parts=1
+          fi
+          printf '%s\n' "studio=$studio" "rest=$rest" "parts=$parts" >> "$GITHUB_OUTPUT"
 
   repo:
     needs: selection
@@ -80,13 +99,27 @@ jobs:
       commit: ${{ inputs.commit }}
 
   tests:
-    needs: repo
+    needs: selection
     if: inputs.packages != '-'
     uses: ./.github/workflows/tests.yml
     with:
       suite: branch
       preflight: true
-      packages: ${{ inputs.packages }}
+      packages: ${{ needs.selection.outputs.rest }}
+      commit: ${{ inputs.commit }}
+      filter: ${{ inputs.filter }}
+      parts: ${{ fromJSON(needs.selection.outputs.parts) }}
+      docs: ${{ inputs.docs }}
+      all: ${{ inputs.all }}
+
+  studio:
+    needs: selection
+    if: needs.selection.outputs.studio != ''
+    uses: ./.github/workflows/tests.yml
+    with:
+      suite: branch-studio
+      preflight: true
+      packages: ${{ needs.selection.outputs.studio }}
       commit: ${{ inputs.commit }}
       filter: ${{ inputs.filter }}
       parts: ${{ inputs.parts }}
@@ -94,13 +127,13 @@ jobs:
       all: ${{ inputs.all }}
 
   types:
-    needs: repo
+    needs: selection
     if: inputs.errors != '' || inputs.wasm
     name: Types (${{ matrix.check }})
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
-        check: ${{ fromJSON(inputs.errors && inputs.wasm && '["packages","wasm"]' || inputs.errors && '["packages"]' || '["wasm"]') }}
+        check: ${{ fromJSON(inputs.errors && inputs.wasm && '["packages","web","wasm"]' || inputs.errors && '["packages","web"]' || '["wasm"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -114,9 +147,9 @@ jobs:
           ref: ${{ inputs.commit || github.sha }}
       - uses: ./.github/actions/setup
         with:
-          platform: ${{ matrix.check == 'packages' && 'linux' || '' }}
+          platform: ${{ matrix.check != 'wasm' && 'linux' || '' }}
           rust: ${{ matrix.check == 'wasm' && '--target wasm32-unknown-unknown' || '' }}
-          sccache: ${{ matrix.check == 'packages' }}
+          sccache: 'true'
       - uses: ./.github/actions/wasm
         if: matrix.check == 'wasm'
       - name: Check packages and tests
@@ -125,5 +158,5 @@ jobs:
           ERRORS: ${{ inputs.errors }}
         run: scripts/ci/test-packages.sh errors
       - name: Check the slim browser build
-        if: matrix.check == 'packages'
+        if: matrix.check == 'web'
         run: cargo check --locked --keep-going -p studio --no-default-features --features web
