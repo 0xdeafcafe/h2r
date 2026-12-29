@@ -128,7 +128,7 @@ impl Devices {
                             });
                             column.put(|room| words::coloured(ui, t::DIM, words::fit(ui, &model, room)));
                             column.band(size::FIELD, |area| {
-                                let (reach, does) = (told::reach(device.reach), told::reach_does(device.reach));
+                                let (reach, does) = (told::here_is(device), told::reach_does(device.reach));
                                 let words = words::fit(ui, &reach, (area.width() - 2.0 * space::WORD).max(0.0));
                                 if !words.is_empty() {
                                     feedback::state(ui, "device-reach", level(device.reach), &Tip::new(&words, &does));
@@ -169,6 +169,13 @@ impl Devices {
             let stop = Button::new("device-stop-run", "Stop", "Ends it. What is built and sent is kept for the next time").icon(Icon::Stop);
             if big(stop.key(Bound::Own("S")).off(off), room) {
                 self.stop(cx.app, device);
+            }
+            return None;
+        }
+        if told::unpaired(device) {
+            let words = format!("Pair {name}…");
+            if big(Button::new("device-pair", &words, "Asks it to pair. It shows a code then, which is typed here").tone(Tone::Primary), room) {
+                self.pair(cx.app, &device.id);
             }
             return None;
         }

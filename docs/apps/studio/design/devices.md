@@ -213,9 +213,34 @@ whether the signing team can provision the app.
 | Kind | Steps |
 |---|---|
 | iPhone, iPad | Xcode, the cable, trust, Developer Mode, who signs, following the game, the disc |
-| Apple TV | Xcode, the network, the code it shows, Developer Mode, who signs, following the game, the disc |
+| Apple TV | Xcode, the network, pairing with the code it shows, Developer Mode, who signs, following the game, the disc |
 | Quest | The Android tools, Developer Mode, the cable, USB debugging, following the game, the disc |
 | Xbox | Developer Mode, its address, the disc |
+
+### An Apple TV that no computer paired
+
+It offers itself only while **Settings > Remotes and Devices > Remote App and
+Devices** is open on it. The network step says so, and looks every three seconds.
+macOS tells no app whether it may see the network, so **Local Network settings…**
+is always beside it.
+
+```
+seen                asked                   it shows a code       typed
+"Not paired yet" -> Pair… -> devicectl -> "Type the code on -> checked in the -> next step
+                                            the TV"             list
+```
+
+| When | The step says |
+|---|---|
+| Several wait | One **Pair** button for each, by its name |
+| The code is wrong | That it is not the one on the television, with the field again, or **Pair…** for a new code when the tool ended |
+| Three minutes pass, or **Stop** | That nothing is paired, with **Pair…** |
+| The page on the television was left | That it can't be found, and which page to open |
+| Xcode's tool says it is done and the list disagrees | That it is not paired, and how Xcode does it. The step ticks itself off when that is done |
+
+Leaving the Devices page, the set-up or ick ends the tool that waits
+(`App::poll_devices`, `Machine::leave_step`). The code (`board::Code`) prints as
+nothing, and the tool's own words are shown without it (`apple_pair.rs`).
 
 | Computer | Plays on |
 |---|---|
@@ -263,7 +288,8 @@ manual team ID too. Refresh reads the project settings again.
 ## For agents
 
 [`device.*`](../agent-api/agent-api-workspace.md#a-persons-devices) does what the
-page does, but for a set-up, which is the person's.
+page does, but for a set-up, which is the person's. `device.pair` pairs an Apple TV
+with the code that the person reads on it.
 
 | Widget id | What it is |
 |---|---|
@@ -272,6 +298,7 @@ page does, but for a set-up, which is the person's.
 | `##device-stages-<n>`, `###device-mend`, `###device-said` | A stage; what puts a stop right, and the tool's words |
 | `###device-item-<id>`, `###device-send`, `-remove`, `-bring`, `-read` | What is on it |
 | `###device-kind-<key>`, `###device-need-act`, `##device-need-typed`, `###device-need-said` | The set-up |
+| `###device-pair`, `###device-pair-<id>`, `###device-pair-stop` | Pairing an Apple TV: the one on the page, one of several, ending it |
 | `###device-pause`, `###device-step`, `###device-debugger`, `##device-log-find`, `###device-log-level-<n>` | The game that runs |
 | `###device-crash-<id>`, `###device-frame-<n>` | A crash and a place of its stack |
 | `###device-details`, `##device-discs`, `###device-iso`, `-mappack`, `-halo1`, `-halo3`, `###device-by-hand`, `###device-command-run`, `###device-clean`, `###device-forget` | Details |

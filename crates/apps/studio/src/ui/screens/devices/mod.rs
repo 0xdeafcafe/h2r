@@ -179,6 +179,13 @@ impl Devices {
             self.read.clear();
             self.look(cx.app);
         }
+        // Paired, a device has another id than it had before.
+        let hub = &cx.app.devices;
+        let gone = hub.picked.as_deref().is_some_and(|id| hub.board.device(id).is_none());
+        let about = hub.board.set_up.as_ref().and_then(|s| s.about.clone()).filter(|id| gone && hub.board.device(id).is_some());
+        if about.is_some() {
+            cx.app.devices.picked = about;
+        }
         self.settled(cx.app);
         // What the tools say comes up with the run, once.
         let run = cx.app.devices.shown().and_then(|d| cx.app.devices.under_way(&d.id)).map(|r| r.device.clone());
@@ -290,6 +297,12 @@ impl Devices {
         if app.devices.has_machine() {
             self.ask(app, "", &Ask::Look);
         }
+    }
+
+    /// Asks an Apple TV to pair, and goes on with its set-up from there.
+    fn pair(&mut self, app: &mut App, device: &str) {
+        self.setup.forget();
+        self.ask(app, "", &Ask::Pair { device: device.to_owned() });
     }
 
     fn set_up(&mut self, app: &mut App, kind: Kind) {

@@ -876,7 +876,7 @@ guide = "devices"
 places = ["devices"]
 features = [
   { name = "Devices", is = "Every iPhone, iPad, Apple TV, Quest and Xbox of yours on one page, by its own name", at = "*Tools > Devices*", keys = "1, 2, R", browser = "no", api = "devices.list", page = "devices" },
-  { name = "Add a device", is = "The steps it needs, which tick themselves off", at = "Devices", keys = "A", browser = "no", api = "device.setup, device.signing" },
+  { name = "Add a device", is = "The steps it needs, which tick themselves off", at = "Devices", keys = "A", browser = "no", api = "device.setup, device.pair, device.signing" },
   { name = "Play on it", is = "Builds, sends, starts and connects in one press. Later it sends only what changed", at = "Devices", keys = "P, S", browser = "no", api = "device.play, device.build, device.stop, device.open" },
   { name = "Where Play goes", is = "This computer or one of your devices", at = "The box beside Play", browser = "no", api = "device.target" },
   { name = "What is on it", is = "Its levels, packages and saves, the room left, and a save brought back", at = "Devices > What is on it", keys = "D", browser = "no", api = "device.files" },

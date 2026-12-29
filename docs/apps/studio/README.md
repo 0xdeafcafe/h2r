@@ -612,7 +612,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Speed and comfort | Late pictures, how even the game runs, and what makes it easier on the stomach | VR > Speed | `H`, `K`, `A`, `T`, `,`, `.` | Yes | No | `vr.pacing`, `vr.comfort`, `vr.measure`, `vr.frames`, `vr.compare` |
 | **Consoles, phones and headsets** ([guide](guide/devices.md)) | | | | | | |
 | Devices | Every iPhone, iPad, Apple TV, Quest and Xbox of yours on one page, by its own name | **Tools > Devices** | `1`, `2`, `R` | Yes | No | `devices.list` |
-| Add a device | The steps it needs, which tick themselves off | Devices | `A` | Yes | No | `device.setup`, `device.signing` |
+| Add a device | The steps it needs, which tick themselves off | Devices | `A` | Yes | No | `device.setup`, `device.pair`, `device.signing` |
 | Play on it | Builds, sends, starts and connects in one press. Later it sends only what changed | Devices | `P`, `S` | Yes | No | `device.play`, `device.build`, `device.stop`, `device.open` |
 | Where Play goes | This computer or one of your devices | The box beside Play |  | Yes | No | `device.target` |
 | What is on it | Its levels, packages and saves, the room left, and a save brought back | Devices > What is on it | `D` | Yes | No | `device.files` |

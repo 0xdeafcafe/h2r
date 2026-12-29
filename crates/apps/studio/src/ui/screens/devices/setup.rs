@@ -13,7 +13,7 @@ use crate::ui::kit::words;
 
 use super::{Devices, PAD, list};
 use crate::app::device_hub::told;
-use crate::devices::{Ask, Kind, Met, Need, SetUp};
+use crate::devices::{Ask, Code, Kind, Met, Need, SetUp};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
@@ -50,6 +50,7 @@ fn outcome(met: &Met) -> &'static str {
         Met::Unseen => "Check on device",
         Met::Looking => "Checking",
         Met::Doing(_) => "In progress",
+        Met::Asks(_) => "Waiting for the code",
     }
 }
 
@@ -109,6 +110,11 @@ fn step_note(now: &SetUp, need: Need) -> String {
 }
 
 impl State {
+    /// What was typed is not kept for the next one.
+    pub(super) fn forget(&mut self) {
+        self.typed.clear();
+    }
+
     // Keep only transitions between fixed labels. Tool output and typed
     // values must never become part of this history or its clipboard text.
     pub(super) fn observe(&mut self, now: &SetUp) {
@@ -138,7 +144,7 @@ pub(super) fn connect(ui: &Ui) {
     let apple = told::kind_off(Kind::Phone, host_shell::host()).is_none();
     let guides = [
         ("connect-phone", "iPhone or iPad", "Connect it by USB, unlock it and tap Trust when asked.", apple),
-        ("connect-tv", "Apple TV", "Join the same network and open Settings > Remotes and Devices > Remote App and Devices.", apple),
+        ("connect-tv", "Apple TV", "Join the same network and open Settings > Remotes and Devices > Remote App and Devices. Leave that page open.", apple),
         ("connect-quest", "Quest", "Connect it by USB and put it on to see the prompts.", true),
         ("connect-xbox", "Xbox", "Open Dev Home on the console and find its network address.", true),
     ];
@@ -535,24 +541,27 @@ impl Devices {
     /// How the next need stands, and what does it.
     fn meet(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, need: Need, met: &Met, room: f32) {
         let ui = cx.ui;
+        if need == Need::PairCode {
+            self.pairing(cx, met, room);
+            return;
+        }
         if !need_status(ui, room, kind, need, met) {
             return;
         }
         let act = told::need_act(need, kind);
         // A page about it does not do it: the person still says when it is done.
-        let shows = need == Need::DeveloperMode;
+        let shows = matches!(need, Need::DeveloperMode | Need::Connect);
         let mut go = false;
         bar::action_group_spaced(ui, space::icon(), |row| {
             if need.typed() {
-                let (name, hint) = if need == Need::PairCode { ("Code", "123456") } else { ("Address", "192.168.1.20") };
-                let tip = Tip::new(name, told::need_how(need, kind));
+                let tip = Tip::new("Address", told::need_how(need, kind));
                 let width = (room * 0.5).min(size::LEVEL_CARD);
-                row.item(width, |ui| TextField::new("device-need-typed", tip, hint, width).show(ui, &mut self.setup.typed));
+                row.item(width, |ui| TextField::new("device-need-typed", tip, "192.168.1.20", width).show(ui, &mut self.setup.typed));
                 go = returned(ui) && !self.setup.typed.trim().is_empty();
             }
             if let Some((words, does)) = act {
                 let empty = need.typed() && self.setup.typed.trim().is_empty();
-                let off = empty.then_some(if need == Need::PairCode { "Type the code the Apple TV shows" } else { "Type its address" });
+                let off = empty.then_some("Type its address");
                 let tone = if shows { Tone::default() } else { Tone::Primary };
                 go |= row.show(Button::new("device-need-act", words, does).tone(tone).off(off));
             }
@@ -566,6 +575,83 @@ impl Devices {
                 }
             }
         });
+    }
+
+    /// An Apple TV is asked to pair first. The field for its code comes when
+    /// it shows one.
+    fn pairing(&mut self, cx: &mut Cx<'_, '_>, met: &Met, room: f32) {
+        let ui = cx.ui;
+        let stop = || Button::new("device-pair-stop", "Stop", "Ends the pairing. The Apple TV stays as it was");
+        match met {
+            Met::Doing(words) => {
+                feedback::message(ui, Level::Info, words, room);
+                feedback::progress(ui, room.min(size::FORM_W), None);
+                if stop().show(ui) {
+                    self.ask(cx.app, "", &Ask::StopPair);
+                }
+            }
+            Met::Asks(words) => {
+                feedback::explain(ui, Level::Info, words, room);
+                let (mut go, mut stops) = (false, false);
+                bar::action_group_spaced(ui, space::icon(), |row| {
+                    let tip = Tip::new("Type the code on the TV", "It is sent to the Apple TV and kept nowhere");
+                    let width = (room * 0.5).min(size::LEVEL_CARD);
+                    row.item(width, |ui| TextField::new("device-need-typed", tip, "Type the code on the TV", width).show(ui, &mut self.setup.typed));
+                    let empty = self.setup.typed.trim().is_empty();
+                    go = returned(ui) && !empty;
+                    let off = empty.then_some("Type the code the Apple TV shows");
+                    go |= row.show(Button::new("device-need-act", "Pair", "Sends the code to the Apple TV").tone(Tone::Primary).off(off));
+                    stops = row.show(stop());
+                });
+                if stops {
+                    self.setup.forget();
+                    self.ask(cx.app, "", &Ask::StopPair);
+                } else if go {
+                    match Code::typed(&std::mem::take(&mut self.setup.typed)) {
+                        Ok(code) => {
+                            self.ask(cx.app, "", &Ask::Code { code });
+                        }
+                        Err(why) => self.refused = Some((String::new(), why)),
+                    }
+                }
+            }
+            _ => self.pair_which(cx, room),
+        }
+    }
+
+    /// The Apple TVs that can be paired: the one on the page or the only one,
+    /// or each by its name.
+    fn pair_which(&mut self, cx: &mut Cx<'_, '_>, room: f32) {
+        let ui = cx.ui;
+        let hub = &cx.app.devices;
+        let shown = hub.shown().filter(|d| !self.adding && told::unpaired(d));
+        let all: Vec<(String, String)> = match shown {
+            Some(device) => vec![(device.id.clone(), device.name.clone())],
+            None => hub.board.devices.iter().filter(|d| told::unpaired(d)).map(|d| (d.id.clone(), d.name.clone())).collect(),
+        };
+        let (words, does) = told::need_act(Need::PairCode, Kind::AppleTv).unwrap_or_default();
+        let mut picked = None;
+        match all.as_slice() {
+            [] => looks(ui, room, "ick looks for it, and goes on when it is there"),
+            [(id, _)] => {
+                if Button::new("device-need-act", words, does).tone(Tone::Primary).show(ui) {
+                    picked = Some(id);
+                }
+            }
+            several => {
+                words::coloured(ui, t::DIM, words::fit(ui, "Several are not paired yet. Pick the one to set up.", room));
+                for (id, name) in several {
+                    let (key, words) = (format!("device-pair-{id}"), format!("Pair {name}…"));
+                    let button = Button::new(&key, &words, does);
+                    if button.width(button.natural(ui).min(room)).show(ui) {
+                        picked = Some(id);
+                    }
+                }
+            }
+        }
+        if let Some(id) = picked {
+            self.pair(cx.app, id);
+        }
     }
 
     fn need(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, need: Need) {
@@ -592,7 +678,7 @@ fn need_status(ui: &Ui, room: f32, kind: Kind, need: Need, met: &Met) -> bool {
             return false;
         }
         Met::Looking => looks(ui, room, "Looking"),
-        Met::No if !need.typed() && told::need_act(need, kind).is_none() => {
+        Met::No if need == Need::Connect || (!need.typed() && told::need_act(need, kind).is_none()) => {
             looks(ui, room, "ick looks for it, and goes on when it is done");
         }
         _ => {}

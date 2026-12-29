@@ -11,7 +11,7 @@ use crate::app::device_hub::stand_in;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc, shell_tests};
 use crate::device_build::{State, Target};
-use crate::devices::{Ask, Board, Kind, Mend, Met, Need, Play, Reach, Trouble, View};
+use crate::devices::{Ask, Board, Code, Kind, Mend, Met, Need, Play, Reach, Trouble, View};
 use crate::headless::Headless;
 use crate::script::{Button, Step};
 use crate::ui::kit::tokens::{size, space};
@@ -79,7 +79,7 @@ fn pick(h: &mut Headless, app: &mut App, id: &str) {
 /// Scrolls the document until `label` is in it, and presses it.
 pub(super) fn press(h: &mut Headless, app: &mut App, label: &str) {
     let own = h.scene.find("win:##device-setup").is_ok();
-    let window = if label.contains("device-need-") && own {
+    let window = if (label.contains("device-need-") || label.contains("device-pair-")) && own {
         "win:##device-setup"
     } else if label.contains("device-item") || label.contains("device-remove") {
         "win:##device-contents"
@@ -295,14 +295,90 @@ fn a_set_up_goes_a_step_at_a_time_and_ticks_itself_off() {
         h.step(app, &click("###device-kind-quest")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::SetUp { kind: Kind::Quest }));
         h.capture(app, 2).unwrap();
-        app.devices.board.set_up = Some(stand_in::set_up(Kind::AppleTv));
-        h.frames(app, 2).unwrap();
-        assert!(has(h, "##device-need-typed"), "the code the television shows");
-        h.step(app, &click("##device-need-typed")).unwrap();
-        h.step(app, &Step::Type("123456".into())).unwrap();
+    });
+}
+
+/// The board with these devices as Apple TVs nobody paired.
+fn unpaired(ids: &[&str]) -> Board {
+    let mut board = stand_in::board();
+    for device in board.devices.iter_mut().filter(|d| ids.contains(&d.id.as_str())) {
+        (device.kind, device.reach) = (Kind::AppleTv, Reach::Untrusted);
+    }
+    board
+}
+
+#[test]
+fn a_television_nobody_paired_is_asked_for_its_code_before_it_is_typed() {
+    state("pair-tv", || unpaired(&["tv"]), |h, app, asked| {
+        on(app, "tv");
+        h.capture(app, 3).unwrap();
+        press(h, app, "###device-pair");
+        assert_eq!(asked.borrow().last(), Some(&Ask::Pair { device: "tv".into() }));
+        h.capture(app, 3).unwrap();
+        assert!(has(h, "##device-front>##device-need-typed"), "the television shows its code now");
+        h.step(app, &click("##device-front>##device-need-typed")).unwrap();
+        h.step(app, &Step::Type("123 456".into())).unwrap();
         h.capture(app, 1).unwrap();
-        h.step(app, &click("###device-need-act")).unwrap();
-        assert_eq!(asked.borrow().last(), Some(&Ask::Need { kind: Kind::AppleTv, need: Need::PairCode, typed: "123456".into() }));
+        press(h, app, "##device-front>###device-need-act");
+        assert_eq!(asked.borrow().last(), Some(&Ask::Code { code: Code::typed("123456").unwrap() }));
+        h.frames(app, 3).unwrap();
+        assert!(!has(h, "##device-need-typed"));
+        assert_eq!(app.devices.board.set_up.as_ref().unwrap().next(), Some(Need::DeveloperMode), "it goes on by itself");
+    });
+}
+
+#[test]
+fn a_pairing_is_stopped_by_its_button_and_by_leaving_the_page() {
+    state("pair-stop", || unpaired(&["tv"]), |h, app, asked| {
+        on(app, "tv");
+        h.frames(app, 3).unwrap();
+        press(h, app, "###device-pair");
+        h.frames(app, 3).unwrap();
+        press(h, app, "##device-front>###device-pair-stop");
+        assert_eq!(asked.borrow().last(), Some(&Ask::StopPair));
+        h.capture(app, 3).unwrap();
+        assert!(has(h, "##device-front>###device-need-act"), "another go");
+        press(h, app, "##device-front>###device-need-act");
+        h.frames(app, 3).unwrap();
+        assert!(app.devices.board.set_up.as_ref().unwrap().pairs());
+        let stops = || asked.borrow().iter().filter(|a| **a == Ask::StopPair).count();
+        assert_eq!(stops(), 1);
+        app.dispatch(Action::ShowHome);
+        h.frames(app, 3).unwrap();
+        assert_eq!(stops(), 2, "nobody is there to type it");
+        super::open(app);
+        h.frames(app, 3).unwrap();
+    });
+}
+
+#[test]
+fn several_televisions_are_picked_from_by_name() {
+    let board = || {
+        let mut setup = stand_in::set_up(Kind::AppleTv);
+        setup.needs[1].1 = Met::Yes("Two of them".into());
+        Board { set_up: Some(setup), ..unpaired(&["tv", "pad"]) }
+    };
+    state("pair-several", board, |h, app, asked| {
+        app.devices.adds = true;
+        h.capture(app, 3).unwrap();
+        assert!(has(h, "###device-pair-tv") && !has(h, "###device-need-act"));
+        press(h, app, "###device-pair-pad");
+        assert_eq!(asked.borrow().last(), Some(&Ask::Pair { device: "pad".into() }));
+    });
+}
+
+#[test]
+fn a_television_that_is_not_seen_says_where_it_can_be() {
+    let board = || {
+        let mut setup = stand_in::set_up(Kind::AppleTv);
+        setup.needs[1].1 = Met::No;
+        Board { set_up: Some(setup), ..stand_in::board() }
+    };
+    state("pair-unseen", board, |h, app, asked| {
+        app.devices.adds = true;
+        h.capture(app, 3).unwrap();
+        press(h, app, "Local Network settings…###device-need-act");
+        assert!(asked.borrow().iter().any(|op| matches!(op, Ask::Need { kind: Kind::AppleTv, need: Need::Connect, .. })));
     });
 }
 

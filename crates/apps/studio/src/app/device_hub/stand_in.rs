@@ -212,7 +212,13 @@ pub(crate) fn set_up(kind: Kind) -> SetUp {
         };
         (*need, met)
     });
-    SetUp { kind, needs: needs.collect(), device: None, trouble: None }
+    SetUp { kind, needs: needs.collect(), about: None, device: None, trouble: None }
+}
+
+fn pairs(up: &mut SetUp, stands: Met) {
+    for (_, met) in up.needs.iter_mut().filter(|(need, _)| *need == Need::PairCode) {
+        met.clone_from(&stands);
+    }
 }
 
 /// The board of someone with six devices, none of which does anything.
@@ -277,6 +283,23 @@ impl Machine for Pretend {
                         if *of == need {
                             *met = Met::Yes("Done".into());
                         }
+                    }
+                }
+                Ask::Pair { device } => {
+                    let up = board.set_up.get_or_insert_with(|| set_up(Kind::AppleTv));
+                    up.about = Some(device);
+                    pairs(up, Met::Asks("Living Room shows a code".into()));
+                }
+                Ask::Code { .. } => board.set_up.iter_mut().for_each(|up| pairs(up, Met::Yes("It trusts this computer".into()))),
+                Ask::StopPair => {
+                    for up in &mut board.set_up {
+                        pairs(up, Met::No);
+                        up.trouble = Some(Trouble {
+                            what: "Pairing with Living Room was stopped".into(),
+                            todo: "It is not paired. Pair… asks it for a new code".into(),
+                            mend: None,
+                            said: String::new(),
+                        });
                     }
                 }
                 Ask::LeaveSetUp => board.set_up = None,

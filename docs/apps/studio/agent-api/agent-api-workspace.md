@@ -156,9 +156,16 @@ of `yours` in `devices.list`; left out, it is where Play goes.
 | `device.crashes {id?}` | The times it ended by itself; with `id`, the call stack |
 | `device.files {op?, items?, sure?}` | What is on it: `list`, `send`, `remove`, `bring` |
 | `device.setup {op?, kind?}` | How a set-up stands; `open` shows it to the person, who does it |
+| `device.pair {op?, device?, code?}` | Pairs an Apple TV that no computer paired: `start` has it show a code, `code` sends the one a person reads there, `stop` ends it, `status` says how it stands |
 
 `device.files` refuses to remove a save that the Studio computer has no copy of
 as new, unless `sure`.
+
+An Apple TV that no computer paired is in `devices.list` with `reach` `untrusted`,
+only while **Settings > Remotes and Devices > Remote App and Devices** is open on
+it. After `device.pair {"op":"start","device":…}` ask for `status` until `asks`
+is true, then send the `code`. A wrong one has `asks` true again, or
+`set_up.trouble` says why it ended. The code is in no answer, log or error.
 
 ### device.signing
 

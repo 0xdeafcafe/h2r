@@ -194,7 +194,7 @@ pub(crate) fn state(app: &App, device: &Device) -> String {
         return "Running".to_owned();
     }
     match device.reach {
-        Reach::Untrusted => "Not set up".to_owned(),
+        Reach::Untrusted => told::here_is(device),
         Reach::Away(_) => "Not here".to_owned(),
         _ if hub.unlinked(&device.id) => "Not linked".to_owned(),
         Reach::Usb | Reach::Network => "Ready".to_owned(),
