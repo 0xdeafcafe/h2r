@@ -376,6 +376,31 @@ fn a_draft_left_by_a_run_is_restored() {
     assert!(app.recovered_draft().is_none());
 }
 
+/// A draft nobody answered is its own level's: another level does not offer
+/// it, and its own offers it again.
+#[test]
+fn a_draft_not_answered_waits_for_its_own_level() {
+    let t = Temp::new("edit-recover-other");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    let file = crate::app::edit_target::draft_file(&app.data_root(), "example");
+    reopen(&mut app);
+    assert!(app.recovered_draft().is_some() && !file.exists());
+
+    let other = t.0.join("other.map");
+    std::fs::copy(t.0.join("example.map"), &other).unwrap();
+    Api::new().call(&mut app, m::DOC_OPEN, json!({"path": other, "discard": true})).unwrap();
+    app.sync_tags();
+    assert_eq!(app.session.map_name(), Some("other"));
+    assert!(app.recovered_draft().is_none(), "it is not this level's");
+    assert!(file.is_file(), "it is its own level's to ask about again");
+
+    Api::new().call(&mut app, m::DOC_OPEN, json!({"path": t.0.join("example.map"), "discard": true})).unwrap();
+    app.sync_tags();
+    assert!(app.recovered_draft().is_some());
+    assert_eq!(app.restore_draft().unwrap(), 1);
+}
+
 /// Whoever let the level's changes go has answered: its next open offers
 /// nothing, whether a call or the question in the window said so.
 #[test]

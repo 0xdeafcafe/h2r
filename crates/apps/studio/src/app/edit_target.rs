@@ -83,8 +83,8 @@ pub struct EditState {
     /// Save left edits a package cannot hold: the window offers Export
     /// map... for them (`App::take_export_offer`).
     export_offer: bool,
-    /// A recovery file an earlier run left for the open map, set aside.
-    pub(super) recovered: Option<PathBuf>,
+    /// A recovery file an earlier run left for the map named, set aside.
+    pub(super) recovered: Option<(String, PathBuf)>,
     /// The open map's checkpoints (`app/tag_checkpoint.rs`).
     pub(super) checkpoints: super::tag_checkpoint::Checkpoints,
     /// A write into shared data waiting for the tab's **Edit both**
@@ -1102,8 +1102,12 @@ impl App {
 
     /// A recovery file a run left for `map` (it did not end): set aside
     /// under `<data>/drafts/recovered/`, for [`Self::restore_draft`] or
-    /// [`Self::discard_draft`].
+    /// [`Self::discard_draft`]. One of another map that nobody answered goes
+    /// back to where that map's next open asks about it.
     fn set_aside_draft(&mut self, map: &str) {
+        if let Some((of, left)) = self.edits.recovered.take_if(|(of, _)| !of.eq_ignore_ascii_case(map)) {
+            self.put_back_draft(&of, &left);
+        }
         let path = draft_file(&self.data_root(), map);
         let dir = self.data_root().join("drafts/recovered");
         // The page is left whenever the visitor likes, so one that was not
@@ -1113,7 +1117,7 @@ impl App {
         let to = dir.join(format!("{map}.yaml"));
         #[cfg(not(feature = "native"))]
         if !path.fs_is_file() && to.fs_is_file() {
-            self.edits.recovered = Some(to);
+            self.edits.recovered = Some((map.to_owned(), to));
             return;
         }
         if !path.fs_is_file() {
@@ -1126,11 +1130,23 @@ impl App {
             Ok(()) => {
                 // The status bar has a cell of its own for it.
                 self.log_only(format!("{map} has changes that were not saved the last time it was open: Restore or Discard them"));
-                self.edits.recovered = Some(to);
+                self.edits.recovered = Some((map.to_owned(), to));
             }
             Err(e) => self.error(format!("setting aside {}: {e}", path.display())),
         }
     }
+
+    /// The set-aside draft `left` of `map` as that map's recovery file again.
+    #[cfg(feature = "native")]
+    fn put_back_draft(&mut self, map: &str, left: &Path) {
+        if let Err(why) = move_draft(left, &draft_file(&self.data_root(), map)) {
+            self.error(format!("{map} will not offer its unsaved changes again: {} could not be put back: {why}", left.display()));
+        }
+    }
+
+    /// In the browser the set-aside file is found by the map's name.
+    #[cfg(not(feature = "native"))]
+    fn put_back_draft(&mut self, _map: &str, _left: &Path) {}
 
     /// Removes the open level's recovery file, as the level closes: what was
     /// not saved was saved or let go, so there is nothing to ask about at its
@@ -1155,14 +1171,14 @@ impl App {
 
     /// The draft a run left for the open map, set aside on open.
     pub fn recovered_draft(&self) -> Option<&Path> {
-        self.edits.recovered.as_deref()
+        self.edits.recovered.as_ref().map(|(_, path)| path.as_path())
     }
 
     /// Apply the set-aside draft to the open map's draft, one step a line;
     /// answers the lines applied. What does not apply is named, and the
     /// file goes either way.
     pub fn restore_draft(&mut self) -> Result<usize, String> {
-        let path = self.edits.recovered.take().ok_or("there is no draft to restore")?;
+        let (_, path) = self.edits.recovered.take().ok_or("there is no draft to restore")?;
         let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let edits = ::workspace::parse_edits(&text).map_err(|e| format!("{}: {}", path.display(), e.why))?;
         let mut n = 0;
@@ -1190,7 +1206,7 @@ impl App {
 
     /// Drop the set-aside draft.
     pub fn discard_draft(&mut self) {
-        if let Some(path) = self.edits.recovered.take() {
+        if let Some((_, path)) = self.edits.recovered.take() {
             let _ = fs::remove_file(path);
         }
     }
