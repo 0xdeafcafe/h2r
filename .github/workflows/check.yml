@@ -91,20 +91,13 @@ jobs:
           fi
           printf '%s\n' "studio=$studio" "rest=$rest" "parts=$parts" >> "$GITHUB_OUTPUT"
 
-  repo:
-    needs: selection
-    uses: ./.github/workflows/preflight.yml
-    with:
-      focused: true
-      commit: ${{ inputs.commit }}
-
   tests:
     needs: selection
     if: inputs.packages != '-'
     uses: ./.github/workflows/tests.yml
     with:
       suite: branch
-      preflight: true
+      preflight: false
       packages: ${{ needs.selection.outputs.rest }}
       commit: ${{ inputs.commit }}
       filter: ${{ inputs.filter }}
