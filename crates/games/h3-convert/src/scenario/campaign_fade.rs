@@ -22,6 +22,19 @@ pub(super) struct Transition {
     after: Vec<i16>,
 }
 
+impl Transition {
+    /// A half-second fade from black, for a level with no authored handoff.
+    pub(super) fn plain() -> Self {
+        Self {
+            before: Vec::new(),
+            between: [1, 1],
+            colour: [0; 3],
+            duration: 15,
+            after: vec![15],
+        }
+    }
+}
+
 fn duration(op: Op<'_>) -> Result<i16> {
     match op {
         Op::Short(ticks) if ticks >= 0 => Ok(ticks),

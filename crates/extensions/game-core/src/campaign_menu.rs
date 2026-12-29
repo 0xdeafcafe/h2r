@@ -566,9 +566,9 @@ impl hooks::Feature for Campaigns {
         // Both take `(campaign, map)`; some callers pass campaign 1 for
         // any map, which finds nothing for ours (the level select's press
         // faulted on it).
-        for (point, what) in [
-            (&NEXT_LEVEL, "the lists, the map's campaign"),
-            (&CAMPAIGN_LEVEL_LOOKUP, "the lists, the map's campaign"),
+        for (point, what, next) in [
+            (&NEXT_LEVEL, "the lists, the map's campaign", true),
+            (&CAMPAIGN_LEVEL_LOOKUP, "the lists, the map's campaign", false),
         ] {
             let s = Arc::clone(st);
             b.raw().before(point, what, move |c| {
@@ -577,6 +577,12 @@ impl hooks::Feature for Campaigns {
                     && let Some(want) = s.lookup_campaign(campaign, map)
                 {
                     set_stack(c, 0, want);
+                }
+                if next
+                    && let Some(map) = stack(c, 1)
+                    && let Some(film) = s.next_from(map)
+                {
+                    set_stack(c, 1, film);
                 }
                 Ok(Flow::Continue)
             });

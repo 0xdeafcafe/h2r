@@ -25,7 +25,8 @@ fn binding(stem: &str) -> Option<(i64, &'static str, Option<&'static str>)> {
 }
 
 /// Whether a canonical map stem has a player insertion. The campaign
-/// manifest also includes two cinematic-only scenarios.
+/// manifest also includes two levels that hold only a film
+/// ([`super::cutscene_level`]).
 pub fn playable_mission(stem: &str) -> bool {
     binding(stem).is_some()
 }

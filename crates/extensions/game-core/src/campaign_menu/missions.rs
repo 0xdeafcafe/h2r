@@ -45,12 +45,22 @@ impl Visit {
     }
 }
 
-fn locked(ids: &[u32], finished: i32) -> Vec<(u32, usize)> {
-    let reached = crate::campaign_info::reached(ids, [i64::from(finished); 4]).reached;
+/// The rows of `ids` not reached yet, with their numbers. `films` hold no
+/// progress of their own: each opens once every mission before it is done.
+fn locked(ids: &[u32], films: &[u32], finished: i32) -> Vec<(u32, usize)> {
+    let missions: Vec<u32> = ids.iter().copied().filter(|id| !films.contains(id)).collect();
+    let reached = crate::campaign_info::reached(&missions, [i64::from(finished); 4]).reached;
+    let open = |map: u32| {
+        if films.contains(&map) {
+            let mut before = missions.iter().filter(|&&id| id < map);
+            return before.all(|&id| i64::from(id) <= i64::from(finished));
+        }
+        missions[..reached].contains(&map)
+    };
     ids.iter()
         .copied()
         .enumerate()
-        .skip(reached)
+        .filter(|&(_, map)| !open(map))
         .map(|(i, map)| (map, i + 1))
         .collect()
 }
@@ -95,6 +105,7 @@ fn hidden(campaign: u32, map: u32, number: usize) -> Vec<u8> {
         picture: None,
         scenario: String::new(),
         setup: cl::Setup::default(),
+        film: false,
     };
     cl::ui_level_record(campaign, &level, [cl::FREE; 2])
 }
@@ -183,7 +194,14 @@ pub(super) fn hooks(b: &mut Builder, state: &Arc<State>) {
             let mut v = v.lock().unwrap_or_else(|e| e.into_inner());
             v.campaign = campaign;
             let ids = missions(&*m, v.lobby).map_err(read_fault)?;
-            v.locked = locked(&ids, finished);
+            let films: Vec<u32> = s
+                .built
+                .iter()
+                .flat_map(|b| &b.levels)
+                .filter(|l| l.film)
+                .map(|l| l.map_id)
+                .collect();
+            v.locked = locked(&ids, &films, finished);
             // Only the native constructor's loop bound changes.
             c.cpu.eax = i32::MAX as u32;
             Ok(())
@@ -275,11 +293,21 @@ mod tests {
     #[test]
     fn gaps_in_installed_maps_and_progress_keep_the_next_mission_visible() {
         let maps = [1, 101, 105, 302, 803];
-        assert_eq!(locked(&maps, -1), [(101, 2), (105, 3), (302, 4), (803, 5)]);
-        assert_eq!(locked(&maps, 101), [(302, 4), (803, 5)]);
-        assert!(locked(&maps, 302).is_empty());
-        assert!(locked(&[0x2001], -1).is_empty());
-        assert!(locked(&[], -1).is_empty());
+        assert_eq!(locked(&maps, &[], -1), [(101, 2), (105, 3), (302, 4), (803, 5)]);
+        assert_eq!(locked(&maps, &[], 101), [(302, 4), (803, 5)]);
+        assert!(locked(&maps, &[], 302).is_empty());
+        assert!(locked(&[0x2001], &[], -1).is_empty());
+        assert!(locked(&[], &[], -1).is_empty());
+    }
+
+    #[test]
+    fn a_film_first_does_not_lock_the_first_mission_and_one_last_waits_for_the_end() {
+        let (maps, films) = ([1, 2, 3, 4], [1, 4]);
+        assert_eq!(locked(&maps, &films, -1), [(3, 3), (4, 4)]);
+        assert_eq!(locked(&maps, &films, 2), [(4, 4)]);
+        assert!(locked(&maps, &films, 3).is_empty());
+        // Only a film installed.
+        assert!(locked(&[4], &films, -1).is_empty());
     }
 
     #[test]
@@ -302,7 +330,7 @@ mod tests {
         let coop = missions(&m, true).unwrap();
         assert_eq!(solo, [1, 101, 105, 301]);
         assert_eq!(coop, [105, 301]);
-        assert_eq!(locked(&coop, -1), [(301, 2)]);
+        assert_eq!(locked(&coop, &[], -1), [(301, 2)]);
         assert_eq!(map_at(&m, array, 3).unwrap(), Some(301));
         assert_eq!(map_at(&m, array, 4).unwrap(), None);
     }

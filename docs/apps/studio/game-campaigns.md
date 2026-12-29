@@ -96,6 +96,7 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 | `coop` | 1 to 4 seats |
 | `start` | a starting location index |
 | `end` | a trigger volume name, up to 31 bytes |
+| `film` | `true` for a level that holds only a film: a new game, the next mission and progress pass it over |
 
 ## Play from Studio
 

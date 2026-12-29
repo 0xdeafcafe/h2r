@@ -12,6 +12,35 @@ Campaign and multiplayer use the same [scenario builder](scenario.md). The campa
 
 Scripted teleports use the named flags. Vehicle arrivals retain the pre-boarding positions. The converter keeps moving trigger frames and their original object name indices.
 
+## The two film levels
+
+Arrival (`005_intro`) and Epilogue (`130_epilogue`) hold a film and nothing to play. The film is not converted. Each level can be opened in Studio, started and walked, and its cutscene does not play: the import records that as a loss on every run. They get everything else a mission gets that their scenario has.
+
+No script puts a player in them, so the import works out where the player starts. `h3_map::campaign::cutscene` reads the places the scenario names and chooses the zone. `h3_convert::structure::floors` stands four players on the converted collision of the first structure slot.
+
+| Order | Start | Taken when |
+|---|---|---|
+| 1 | The scenario's own starting locations | One stands within 10 world units over a floor |
+| 2 | A cutscene camera point or flag | The floor under it has room for a player. The one on the largest floor wins, then the first in the file |
+| 3 | The middle of the largest floor | The nearest place to it with room for a player |
+
+| Part | Rule |
+|---|---|
+| Zone | One that holds a starting location if any does, then the one with the most structures, then one with structure 0, then the first |
+| Floor | A collision face within 45 degrees of level, in open space of a structure that is whole in slot 0 |
+| Room | 0.9 clear overhead, 0.3 clear on four sides and floor under each |
+| View | The place's own direction when 2 world units ahead are clear, else the most open direction. Studio's camera opens on the first start too |
+| Other seats | Beside the first start, or on it when there is no room |
+| Nothing to stand on | The first named place, or the middle of the bounds. The import report says the player falls |
+
+The import's detail lines name the start that was used. `scenario/campaign/film.rs` writes a startup that waits for a player and fades the level in, since Halo 2 enters a campaign level faded out. A scenario with no starting profile gets an unarmed one, and so does a profile whose weapon does not convert.
+
+The import converts both after the missions. If one lacks the Chief or the player globals, the copy a mission wrote is used and the loss is named. With no mission imported the level is refused.
+
+A film level never ends by itself. The [campaign list](../h1-runtime/campaign-picker.md) shows the two first and last and passes them over: a new game starts at Sierra 117, Resume after Arrival goes there too, and Halo is the last mission.
+
+What the disc's two scenarios name is not recorded here: `disc_film_levels_name_places_to_stand` prints it.
+
 ## Floodgate campaign opening
 
 `campaign_workertown.rs` links the Workertown display transition, volume waits, objective control assignments and five save requests. The script test exercises trigger order and serialized VM state.

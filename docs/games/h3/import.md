@@ -1,6 +1,6 @@
 # Halo 3 multiplayer and campaign in the tag store
 
-Status: Partly built. The default import selects all 11 multiplayer maps and nine campaign missions. [Campaign progression](campaign.md) is experimental. Guardian imports, enters and plays under the `halo1` and `halo2` sandboxes (spawns, Slayer, items, HUD, instance floors, portals, sky, halogram, static props). Its materials are mostly placeholders and its ambient sound is not yet heard. "What's left" lists the rest.
+Status: Partly built. The default import selects all 11 multiplayer maps and the 11 campaign levels: nine missions and [two that hold only a film](campaign.md#the-two-film-levels). [Campaign progression](campaign.md) is experimental. Guardian imports, enters and plays under the `halo1` and `halo2` sandboxes (spawns, Slayer, items, HUD, instance floors, portals, sky, halogram, static props). Its materials are mostly placeholders and its ambient sound is not yet heard. "What's left" lists the rest.
 Code: `crates/games/h3-map` (reader, typed tags), `crates/games/h3-convert` (BSP, lighting, scenario, objects, materials), `crates/games/h3-assets` (bitmaps, sounds), `crates/formats/xma` (XMA2 decoder), `crates/games/h3-import/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `crates/apps/cmd-h1/src/h3_import_package.rs` (the `halo3` converter of `h2 package prepare`).
 Switch: `H2_HALO3=0` and `--no-halo3` ([switches.md](../../runtime/switches.md)). The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
@@ -187,9 +187,9 @@ The store's prefix, folder names and `Game` enum are parameters: `level_store::k
 
 ## The maps
 
-The [browser](../../apps/web-runtime/web-content.md#halo-3) offers all playable headers from the visitor's disc through `playable_maps`. The native command uses `disc_maps` for its default selection.
+The [browser](../../apps/web-runtime/web-content.md#halo-3) offers every multiplayer and campaign header from the visitor's disc through `playable_maps`. The native command uses `disc_maps` for its default selection.
 
-The native importer reads the disc headers with `h3_map::disc::map_kinds`. It selects the 11 multiplayer maps (type 1) first, then the nine type-0 missions with [player insertions](#campaign-reader) in story order. Arrival, Epilogue, menus and resource caches have no playable insertion. A partial disc contributes the playable maps it contains.
+The native importer reads the disc headers with `h3_map::disc::map_kinds`. It selects the 11 multiplayer maps (type 1) first, then the nine type-0 missions with [player insertions](#campaign-reader) in story order, then Arrival and Epilogue, the [film levels](campaign.md#the-two-film-levels). Menus and resource caches are left out. A partial disc contributes the levels it contains.
 
 Each map has a separate receipt, written once its lightmap bundles and texture packs are (`finish_deferred`): a map stopped before them converts again. An existing multiplayer installation picks up the campaign missions on the next automatic import and reuses the completed multiplayer maps.
 
@@ -260,7 +260,7 @@ The reader itself leaves the store untouched. Campaign imports use this inventor
 h2 import halo3 --map 010_jungle
 ```
 
-`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. An explicit `--map` limits conversion to the selected levels. Arrival and Epilogue have no player insertion.
+`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. An explicit `--map` limits conversion to the selected levels. A campaign map that is neither a mission nor a film level is refused.
 
 `campaign::mission_opening` binds the first insertion to its script-selected zone, profile and four player poses. A vehicle insertion supplies the pre-boarding poses. It does not place a player in a seat.
 
@@ -390,7 +390,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--h3x DIR]... [--no-h3x] [--
 | `--h3x DIR` | the [loose maps](#loose-maps) in `DIR` and its subfolders, repeatable; a folder with none is an error. The default is the loose maps in the disc's folder and its subfolders; `--no-h3x` leaves them out |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
-| `--map NAME` | a multiplayer map or a gameplay mission for [experimental opening export](#sierra-117-opening-export), repeatable. The default selects all multiplayer maps and all nine gameplay missions. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
+| `--map NAME` | a multiplayer map, a film level or a gameplay mission for [experimental opening export](#sierra-117-opening-export), repeatable. The default selects all multiplayer maps and all 11 campaign levels. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
 | needs | Halo 2 tags exported with `h2 tags extract`, the sandbox rows and optional multiplayer overrides in `content/halo3/levels/<map>.toml`. Multiplayer scenarios name collections by tag key. The build reads the required gameplay variants from the store |
 | errors | `<store>/halo3/errors.txt` records each conversion error by level, tag key and converter version. This includes unresolved placements, failed exports and failed writes. Optional omissions and approximations stay in the loss report. An unreadable map leaves the other maps free to import. The explicit command exits with a nonzero status for a failed listing, failed map or unresolved tag error, including shared cast errors and cached diagnostics. It finishes independent maps and keeps usable output. A registered scenario can still have conversion errors. Automatic preparation marks a map with unresolved tag errors as failed, including when the store returns a cached report. The workspace retries that map on a new input or converter key or with `--force`. Shared cast errors appear once in the import summary without failing unrelated map units. |
 | error lifetime | A change to a part that converts every map whole ([Converter parts](#converter-parts)) or `--force` drops unversioned and older errors, including those on maps outside the request, and any refusals left without a cause. A level retains its errors until its next conversion. A shared character export replaces its own diagnostics on refresh. Writing or reusing the same tag key from a different source cannot clear either report. |
@@ -597,7 +597,7 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 
 The command in `crates/apps/cmd-h1/src/h3_store_import.rs` parses native paths and flags. It calls the same `h3_import::h3_store_import::import` as the browser. Both hosts open independent cursors through `h1_import::disc::DiscRef`.
 
-The map list is tested on an invented disc with the retail listing (`default_import_selects_multiplayer_then_the_nine_playable_missions`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list all 20 maps and check the multiplayer menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes). `disc_every_map_enters_and_builds_under_each_sandbox` checks the command result and each install unit on a fresh import and a cached pass before building the maps.
+The map list is tested on an invented disc with the retail listing (`default_import_selects_multiplayer_then_the_missions_then_the_films`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list all 22 maps and check the multiplayer menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes). `disc_every_map_enters_and_builds_under_each_sandbox` checks the command result and each install unit on a fresh import and a cached pass before building the maps.
 
 ### After boot
 

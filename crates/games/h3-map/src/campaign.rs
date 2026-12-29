@@ -8,6 +8,8 @@ use crate::level_info::{self, LevelInfo};
 use crate::tag::Struct;
 use crate::{Error, FourCc, H3Map, MapType, Result, Tag, TagId, def, disc};
 
+mod cutscene;
+pub use cutscene::{Cutscene, Stand, StandKind, campaign_map, cutscene, cutscene_level};
 mod openings;
 pub use openings::{mission_opening, playable_mission};
 pub mod scripts;

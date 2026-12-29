@@ -251,13 +251,13 @@ pub mod page {
 mod tests {
     use super::*;
     use crate::disc::BytesDisc;
-    use h3_import::fixtures::{RETAIL_MISSIONS, RETAIL_MULTIPLAYER, fixture_disc, retail_listing};
+    use h3_import::fixtures::{fixture_disc, retail_listing, retail_maps};
 
     #[test]
     fn a_halo_3_disc_lists_what_can_be_played() {
         let extras = ExtraDiscs::none().with(Kind::Halo3, BytesDisc(fixture_disc(&retail_listing())));
         let found = on_disc(Kind::Halo3, &extras, &[]).unwrap();
-        assert_eq!(found.len(), RETAIL_MULTIPLAYER.len() + RETAIL_MISSIONS.len());
+        assert_eq!(found.len(), retail_maps().len());
         assert!(found.iter().any(|l| l.stem == "guardian") && !found.iter().any(|l| l.stem == "mainmenu"));
     }
 

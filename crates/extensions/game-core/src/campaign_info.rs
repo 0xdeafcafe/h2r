@@ -158,14 +158,15 @@ impl Info {
 
     /// An installed campaign with per-profile progress in its current map IDs.
     pub fn ours(b: &Built, progress: &[CampaignProgress]) -> Self {
-        let missions: Vec<_> = b
-            .levels
+        // A film level has no progress and is no mission.
+        let played = b.missions();
+        let missions: Vec<_> = played
             .iter()
             .map(|level| (level.map_id, level.names[0].as_str()))
             .collect();
         // With no entry in the progress file, this campaign has no recorded clear.
         let finished = merge_finished(progress.iter().map(|p| p.finished).chain([[-1; 4]]), |id| {
-            b.levels.iter().any(|level| level.map_id == id)
+            played.iter().any(|level| level.map_id == id)
         });
         Info {
             name: b.names[0].clone(),
@@ -351,6 +352,22 @@ mod tests {
             CampaignManifest::parse(FIXTURE).unwrap(),
         ];
         cl::build(&ms, &[1], &[0x65]).unwrap()
+    }
+
+    #[test]
+    fn films_are_not_counted_as_missions() {
+        let ms = [CampaignManifest::parse(cl::HALO3).unwrap()];
+        let b = cl::build(&ms, &[1], &[0x65]).unwrap().remove(0);
+        assert_eq!(b.levels.len(), 11);
+        assert_eq!(Info::ours(&b, &[]).levels, Some(9));
+        // The last mission beats the campaign, though Epilogue follows it.
+        let done = CampaignProgress {
+            finished: [-1, i64::from(b.levels[9].map_id), -1, -1],
+            ..CampaignProgress::default()
+        };
+        let info = Info::ours(&b, &[done]);
+        assert_eq!(info.progress.unwrap().beaten, Some(1));
+        assert_eq!(info.furthest_completed.as_deref(), Some("Halo"));
     }
 
     /// The level select's rule, per campaign: finished levels and the next

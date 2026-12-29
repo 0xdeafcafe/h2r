@@ -25,6 +25,7 @@
 //! the material keys) are references to tags of the store, not Halo 2
 //! templates.
 
+pub mod floors;
 pub mod instance_clusters;
 pub mod wide;
 pub mod zone;

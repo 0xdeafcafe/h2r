@@ -83,13 +83,27 @@ fn disc_campaign_source_scenarios() {
     let mut count = 0;
     for entry in source::inventory(image().unwrap()).unwrap() {
         let stem = entry.info.scenario.as_str();
-        if stem == "010_jungle" || !source::playable_mission(stem) {
+        if stem == "010_jungle" || !source::campaign_map(stem) {
             continue;
         }
         let mut set = h3_map::disc::open_set(image, stem).unwrap();
         let map = &mut set.main;
         let mission = source::read_mission(map, &entry).unwrap();
-        let opening = source::mission_opening(map, &mission).unwrap();
+        let film = source::cutscene_level(stem);
+        let opening = if film {
+            let scene = source::cutscene(map, &mission).unwrap();
+            let bsp_index = scene.members[0].bsp_index;
+            // The floor itself needs the collision, which this test leaves out.
+            scene.opening(std::array::from_fn(|_| source::PlayerStart {
+                player_type: 0,
+                bsp_index,
+                flag_index: source::PlayerStart::NO_FLAG,
+                position: [0.; 3],
+                facing: [0.; 2],
+            }))
+        } else {
+            source::mission_opening(map, &mission).unwrap()
+        };
         let prefix = Game::Halo3.prefix();
         let bsps: Vec<_> = opening
             .members
@@ -137,6 +151,10 @@ fn disc_campaign_source_scenarios() {
             "050_floodvoi" => {}
             "070_waste" => ark::check(&c.root, map, &mission, opening.script_pitch),
             "100_citadel" => covenant::check(&c.root, map, &mission, &opening),
+            _ if film => {
+                let scenario = fade::tests::decode(&c.root);
+                assert!(scenario.script("film_level_start").is_some(), "{stem}");
+            }
             _ => check_handoff(&c.root, stem, opening.script_pitch),
         }
         let scenario = &mission.scenario.root;
@@ -144,7 +162,7 @@ fn disc_campaign_source_scenarios() {
         assert_eq!(block(&c.root, 0x100).0, 4, "{stem}");
         assert_eq!(
             block(&c.root, PROFILES).0 as usize,
-            rows(scenario, "player_starting_profile").unwrap().len(),
+            rows(scenario, "player_starting_profile").unwrap().len().max(usize::from(film)),
             "{stem}"
         );
         let (n, volumes) = block(&c.root, flocks::TRIGGER_VOLUMES);
@@ -174,5 +192,5 @@ fn disc_campaign_source_scenarios() {
         }
         count += 1;
     }
-    assert_eq!(count, 8);
+    assert_eq!(count, 10);
 }

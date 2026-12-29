@@ -21,6 +21,7 @@ pub(crate) use covenant::{check_covenant_slots, check_tower};
 mod crows_nest;
 pub use crows_nest::schedule_hangar;
 mod ending;
+mod film;
 #[path = "campaign_fade.rs"]
 mod fade;
 #[path = "campaign_objects.rs"]
@@ -266,6 +267,7 @@ fn radius(extents: [f32; 3]) -> f32 {
 }
 
 fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &mut Block, changes: slots::Changes) -> Result<()> {
+    let film = h3_map::campaign::cutscene_level(&map.header().name);
     let volumes = rows(scenario, "trigger_volumes")?;
     let kills = rows(scenario, "scenario_kill_triggers")?;
     let object_names = rows(scenario, "object_names")?;
@@ -307,7 +309,8 @@ fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &m
     let mut flags = Vec::new();
     for flag in rows(scenario, "cutscene_flags")? {
         let mut b = Block::zeroed(0x38);
-        name32(&mut b, 4, string(map, flag, "name")?)?;
+        let name = string(map, flag, "name")?;
+        name32(&mut b, 4, if film { film::flag_name(name) } else { name })?;
         put3(&mut b, 0x24, floats(flag, "position")?);
         let [yaw, pitch] = floats(flag, "facing")?;
         b.put_f32(0x30, yaw).put_f32(0x34, pitch);
@@ -568,17 +571,23 @@ fn build<R: Read + Seek>(
         })?;
     }
     let source_profiles = rows(s, "player_starting_profile")?;
-    if src.profiles.len() != source_profiles.len()
-        || opening.solo_profile >= source_profiles.len()
-        || opening.coop_profile >= source_profiles.len()
-    {
-        return Err(invalid("incomplete campaign starting profiles"));
-    }
-    let profiles = source_profiles
-        .iter()
-        .zip(&src.profiles)
-        .map(|(r, p)| profile(r, p, level.items, &mut refs))
-        .collect::<Result<Vec<_>>>()?;
+    let film = h3_map::campaign::cutscene_level(&map.header().name);
+    let mut lost = Vec::new();
+    let profiles = if film {
+        film::profiles(source_profiles, &src.profiles, level.items, &mut refs, &mut lost)?
+    } else {
+        if src.profiles.len() != source_profiles.len()
+            || opening.solo_profile >= source_profiles.len()
+            || opening.coop_profile >= source_profiles.len()
+        {
+            return Err(invalid("incomplete campaign starting profiles"));
+        }
+        source_profiles
+            .iter()
+            .zip(&src.profiles)
+            .map(|(r, p)| profile(r, p, level.items, &mut refs))
+            .collect::<Result<Vec<_>>>()?
+    };
     put_block(&mut root, PROFILES, PROFILE, profiles);
     let target_homes = std::mem::take(&mut changes.homes);
     let return_slot = if map.header().name == "110_hc" && steps.len() > 4 {
@@ -614,6 +623,13 @@ fn build<R: Read + Seek>(
         Sections { members: &placement_members, homes: Some(&placement_homes) }
     };
     objects::write(map, s, src, level, mask, sections, &mut root, &mut refs, &mut report)?;
+    report.unmapped.extend(lost.into_iter().map(|why| Unmapped {
+        key: TagKey::new(level.key.group, &format!(r"{}\player_starting_profile", level.key.path)),
+        why,
+        dropped: false,
+        count: 1,
+    }));
+    report.unmapped.sort();
     if map.header().name == "020_base" {
         crows_nest::write(&mut root, map, mission, opening.script_pitch, steps)?;
     } else if map.header().name == "030_outskirts" {
@@ -628,6 +644,8 @@ fn build<R: Read + Seek>(
         halo::write(&mut root, map, mission, opening.script_pitch, steps)?;
     } else if map.header().name == "100_citadel" {
         covenant::write(&mut root, map, mission, opening)?;
+    } else if film {
+        film::startup(&mut root)?;
     } else if !matches!(map.header().name.as_str(), "010_jungle" | "050_floodvoi") {
         return Err(invalid(format!("no campaign opening for {}", map.header().name)));
     }

@@ -143,6 +143,7 @@ fn catalogue(root: &Path) -> Vec<Row> {
             Kind::Halo3Xbox,
             Some(StoreGame::Halo3),
             [
+                ("005_intro", "Arrival"),
                 ("010_jungle", "Sierra 117"),
                 ("020_base", "Crow’s Nest"),
                 ("030_outskirts", "Tsavo Highway"),
@@ -152,6 +153,7 @@ fn catalogue(root: &Path) -> Vec<Row> {
                 ("100_citadel", "The Covenant"),
                 ("110_hc", "Cortana"),
                 ("120_halo", "Halo"),
+                ("130_epilogue", "Epilogue"),
                 ("construct", "Construct"),
                 ("salvation", "Epitaph"),
                 ("guardian", "Guardian"),
@@ -167,7 +169,7 @@ fn catalogue(root: &Path) -> Vec<Row> {
             .into_iter()
             .enumerate()
             .map(|(i, (stem, title))| {
-                let group = if i < 9 {
+                let group = if i < 11 {
                     Group::Campaign
                 } else {
                     Group::Multiplayer
@@ -324,8 +326,8 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         Catalogue::Converting | Catalogue::Compact => {
             rows[H3].state = State::Converting(Some(37));
             rows[H3 + 1].state = State::Next("Halo 3".into());
-            rows[H3].levels[3].state = LevelState::Now;
-            rows[H3].levels[15].left_out = 6_655;
+            rows[H3].levels[4].state = LevelState::Now;
+            rows[H3].levels[17].left_out = 6_655;
             selected = Some("chill");
             far = Some(Far {
                 source: HALO3.into(),
@@ -387,7 +389,7 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         }
         Catalogue::Done => {
             rows[H3].state = State::Ready;
-            rows[H3].levels[15].left_out = 6_655;
+            rows[H3].levels[17].left_out = 6_655;
             selected = Some("chill");
             HALO3
         }
@@ -527,8 +529,8 @@ mod tests {
         assert_eq!(app.games_picked(&rows).unwrap().id, HALO3);
         assert_eq!(app.imports.picked.as_deref(), Some("chill"));
         assert_eq!(rows.len(), 9);
-        assert_eq!(rows.iter().map(|row| row.levels.len()).sum::<usize>(), 103);
-        assert_eq!(app.games_picked(&rows).unwrap().levels.len(), 20);
+        assert_eq!(rows.iter().map(|row| row.levels.len()).sum::<usize>(), 105);
+        assert_eq!(app.games_picked(&rows).unwrap().levels.len(), 22);
         assert!(
             app.games_left_out(StoreGame::Halo3, &["chill".into()])
                 .iter()

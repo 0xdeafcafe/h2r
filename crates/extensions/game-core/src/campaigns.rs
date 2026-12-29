@@ -761,6 +761,17 @@ impl CampaignProgress {
         })
     }
 
+    /// Where Resume goes: the last level played, and `true`. A film level
+    /// has nothing to resume, so after one it is the next mission, and
+    /// `false`: a checkpoint is not that mission's.
+    pub(crate) fn resumed<'a>(&self, game: &'a Built) -> Option<(&'a cl::BuiltLevel, bool)> {
+        let last = self.level(game)?;
+        if last.film && let Some(next) = game.mission_after(last.map_id) {
+            return Some((next, false));
+        }
+        Some((last, true))
+    }
+
     fn fresh() -> Self {
         CampaignProgress {
             finished: [-1; 4],
@@ -1135,6 +1146,12 @@ impl State {
             None => campaign,
         };
         (want != campaign).then_some(want)
+    }
+    /// Before the next-level lookup (`0x19c440`): the map to ask about
+    /// instead, when a film level follows `map`. A film has no ending, so
+    /// the campaign goes on to the next mission, or ends.
+    pub fn next_from(&self, map: u32) -> Option<u32> {
+        campaign_of(&self.built, map)?.past_films(map)
     }
     /// Before the menu's campaign start: the campaign of the selected map.
     pub fn fix_selection<M: Gm>(&self, m: &mut M) -> Option<u32> {
