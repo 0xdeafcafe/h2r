@@ -81,7 +81,7 @@ impl App {
     /// Stop, and the line is said with it.
     pub(crate) fn film_stop_record(&mut self) -> Result<String, String> {
         let recorder = self.film.recorder.take().ok_or("Nothing is being recorded")?;
-        let take = recorder.take.filter(|t| t.frames() > 0).ok_or("The microphone heard nothing. Look at which one is chosen in the Mac's Sound settings")?;
+        let take = recorder.take.filter(|t| t.frames() > 0).ok_or_else(|| host_shell::words::fixed("The microphone heard nothing. Look at which one is chosen in this Mac's Sound settings"))?;
         let wave = take.wave();
         self.film_keep_take(recorder.line, wave)
     }

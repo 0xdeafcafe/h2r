@@ -4,6 +4,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
+use host_shell::words::{fixed, say};
 use short_film::{Id, Person};
 use sound_edit::Wave;
 
@@ -38,7 +39,7 @@ impl App {
 
     /// Why `voice` says no typed line, or None when it can.
     pub(super) fn film_voice_off(&self, voice: &str) -> Option<String> {
-        self.voice_status(voice).is_none_or(|v| v.is_announcer()).then(|| format!("There is no voice called {voice} that stays on this Mac"))
+        self.voice_status(voice).is_none_or(|v| v.is_announcer()).then(|| say(&format!("There is no voice called {voice} that stays on this Mac")).into_owned())
     }
 
     /// The voice `person` has: the one picked for them, or their own.
@@ -60,7 +61,7 @@ impl App {
         let Some(voice) = self.film_voice_of(person) else { return Some(format!("Pick a voice for {} first, or record the line", person.name)) };
         let maker = self.voice_maker(Engine::Clone);
         if !maker.stays() {
-            return Some("That voice would send the words away from this Mac".to_owned());
+            return Some(fixed("That voice would send the words away from this Mac").to_owned());
         }
         maker.standing(&voice).say.err().map(|why| format!("{why}. Until then, record the line"))
     }
