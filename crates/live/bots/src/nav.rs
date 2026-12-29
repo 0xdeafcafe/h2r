@@ -7,7 +7,8 @@
 //!
 //! - **step**: a boundary edge whose far side is another walkable polygon
 //!   at nearly the same height (a seam between surfaces that do not share
-//!   an edge);
+//!   an edge). It goes both ways, so a floor that runs on under a ramp or
+//!   a stair reaches its foot;
 //! - **drop**: the far side is lower, within [`Build::max_drop`];
 //! - **jump**: the far side is higher, within [`Build::max_jump_up`], or
 //!   across a gap of up to [`Build::max_gap`]; a ledge too high for the
@@ -919,6 +920,15 @@ impl NavMesh {
         // each group is the order of the original collision links.
         let mut edges: Vec<_> = chunks.iter().flat_map(|(walk, _)| walk).copied().collect();
         edges.extend(chunks.into_iter().flat_map(|(_, boundary)| boundary));
+        // A floor that runs on under what stands on it has no edge of its
+        // own at the foot of a ramp or a step: that seam is walked back too.
+        let known: FxHashSet<_> = edges.iter().map(|e| (e.from, e.to)).collect();
+        let back: Vec<_> = edges
+            .iter()
+            .filter(|e| e.kind == Kind::Walk && !known.contains(&(e.to, e.from)))
+            .map(|e| Edge { from: e.to, to: e.from, ..*e })
+            .collect();
+        edges.extend(back);
         mesh.set_edges(edges);
         mesh
     }
@@ -1630,7 +1640,7 @@ impl Follower {
 
 /// The cache file's first bytes and version.
 pub const MAGIC: &[u8; 4] = b"H2NV";
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// A polygon's flag byte in the file: out of the map.
 const FLAG_OUT_OF_MAP: u8 = 1;

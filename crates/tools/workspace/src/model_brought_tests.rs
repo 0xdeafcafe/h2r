@@ -55,8 +55,8 @@ fn a_mesh_file_is_a_model_and_all_it_is_made_of() {
     let p = package(&[("models/crate.glb", r"mine\crate", &glb)]);
     assert_eq!(check_package(&p), vec![]);
     let (built, report) = build_map(&fixture(0), &[p], &court()).unwrap();
-    // A picture and a shader, and the four shapes.
-    assert_eq!(report.added.len(), 6, "{:?}", report.added);
+    // A picture and a shader, the four shapes, and the graph.
+    assert_eq!(report.added.len(), 7, "{:?}", report.added);
     let mut map = Map::from_reader(Cursor::new(built.as_slice())).unwrap();
     let set = TagSet::from_map(&mut map).unwrap();
     for group in [b"mode", b"coll", b"phmo", b"jmad", b"hlmt"] {

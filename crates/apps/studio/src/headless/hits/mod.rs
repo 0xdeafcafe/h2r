@@ -610,6 +610,8 @@ impl<'p> Hand<'p> {
         // parts: a section that opened moves those under it.
         let now = self.parts();
         came.shows.extend(still.into_iter().filter(|(window, all)| now.get(window) != Some(all)).map(|(window, _)| window));
+        // A notice comes and goes by the clock, not by the press.
+        came.shows.retain(|name| !name.contains("toast"));
         // SAFETY: reads the one context's state between two frames.
         came.types = unsafe { (*sys::igGetIO_Nil()).WantTextInput };
         let open: Vec<_> = crate::probe::popups().into_iter().filter(|name| !lists.contains(name)).collect();

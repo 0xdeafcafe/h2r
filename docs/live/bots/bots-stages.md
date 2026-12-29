@@ -83,7 +83,7 @@ Sections 5 and 6 describe the join and action path.
   `.verified`, `.learned` and `.ghosts` follow the same key. Magic `H2BT`, format
   version 4, the **stamp** (the generator version
   `cache::GENERATOR` and the source map's fingerprint), then the mesh
-  (`nav::NavMesh::to_bytes`, magic `H2NV`, version 2: each polygon's
+  (`nav::NavMesh::to_bytes`, magic `H2NV`, version 3: each polygon's
   vertices and a flag byte, bit 0 out of the map; then the links),
   the walls, the breakable glass (`glass::Pane`: each breakable
   surface's index and outline) and the tactical places. The data comes from the disc, so it stays on this

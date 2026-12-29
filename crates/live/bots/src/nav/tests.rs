@@ -370,6 +370,22 @@ fn a_ledge_is_dropped_off_but_not_climbed() {
 }
 
 #[test]
+fn a_stair_standing_on_an_uncut_floor_is_walked_up() {
+    // The floor runs on under the treads, as a block-out's does.
+    let m = floors(&[
+        (-6.0, -6.0, 6.0, 6.0, 0.0),
+        (0.0, 0.0, 1.0, 2.0, 0.1),
+        (1.0, 0.0, 2.0, 2.0, 0.2),
+    ]);
+    assert_eq!(kinds(&m, 0, 1), vec![Kind::Walk; kinds(&m, 1, 0).len()]);
+    assert!(kinds(&m, 1, 0).contains(&Kind::Walk));
+    let up = m.path([-3.0, 1.0, 0.0], [1.5, 1.0, 0.2]).expect("a way up");
+    assert!(up.iter().all(|w| w.kind == Kind::Walk), "{up:?}");
+    let mut marked = m.clone();
+    assert_eq!(marked.mark_out_of_map(&[[-3.0, 1.0, 0.0]]), 0);
+}
+
+#[test]
 fn a_low_ledge_is_jumped_onto_and_a_seam_is_walked() {
     let m = floors(&[
         (0.0, 0.0, 2.0, 2.0, 0.0),
