@@ -632,6 +632,7 @@ the right inside a wide field, and once for a name and its field. An empty state
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
 | Find box | Opens the command pane, and is lit while it is open; the typing happens there. A right press has **Paste and search**, and a tag dropped on it lists what uses it | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
+| The status bar's last cell (`bar::seat`) | A picture with no words, 32 wide against the window's edge. `bar::status_with_seat` fits the other cells before it. A right press opens its menu | | Return, and the menu key |
 | Text of several lines (`field::area`) | Edit or select text. A read-only box still allows copying | Selects text | Return begins a line. Tab leaves the field, or types a tab when the editor accepts literal tabs |
 | Script text (`code::editor`) | Edits the source under the syntax overlay | Selects source | The editor handles completion and checking. Escape closes completion or leaves the editor |
 | [Dialog](#dialog-commands) (`dialog::Dialog`) | Close cancels. Double-clicking a row takes it | Only the body scrolls | Return runs the main action. Escape cancels. Tab stays inside |

@@ -68,7 +68,8 @@ Each kind of item has one place, and none is listed in two (a test in
 | Documents that do not fit | the list at the end of the tabs, which names every open one; no tab is drawn past the window's edge |
 | Where you have been | the list beside **Back** ([The chain](#the-chain)) |
 | Work running, a device build among it | the status bar |
-| The running game | the status bar's last cell: a press opens its session menu |
+| The running game | the status bar's last cell but one: a press opens its session menu |
+| Guilty Spark | the status bar's last cell: a press puts him away or brings him back ([spark.md](spark.md#his-place-in-the-corner)) |
 | The Live account | **Tools > Live account** |
 | World tools | the tool strip and the [World's dock](#the-worlds-dock) |
 | The face or pixel picked in the picture | the Inspect pane beside the World |
@@ -187,6 +188,7 @@ and purple in the empty document area or while Home needs the first disc.
 | Home | the name of the disc or folder, or **No disc** while choosing the first source |
 | Nothing open | in the empty document area |
 | The game | one short connection state. The tooltip includes pending edits and reloads. A press opens the session menu |
+| Guilty Spark's place | his picture, filled while he is in it and an outline while he is out, in every window however narrow. A press puts him away or brings him back, and a right click says how much he speaks |
 
 The empty document area opens the command pane from its large search field. **Carry on** shows the last three levels from the recent work on Home, with their level pictures and an **Everything recent** link. **Open a level** and **New level** sit below.
 
