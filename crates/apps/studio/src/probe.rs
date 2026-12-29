@@ -273,9 +273,13 @@ pub fn cut_last_item(shown: &str, whole: &str) {
     });
 }
 
-/// Tells the probe what the last item's tooltip says, line by line.
-pub fn tip_last_item(said: [&str; 3]) {
-    let tip = said.join("\n");
+/// Tells the probe what the last item's tooltip says, line by line, and
+/// under it why the item is off.
+pub fn tip_last_item(said: [&str; 3], off: Option<&str>) {
+    let mut tip = said.join("\n");
+    if let Some(why) = off {
+        tip = format!("{}\n{why}", tip.trim_end_matches('\n'));
+    }
     let mut its = None;
     last_item(|item| {
         item.tip.clone_from(&tip);

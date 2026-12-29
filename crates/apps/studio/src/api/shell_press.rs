@@ -171,14 +171,15 @@ mod tests {
         }
     }
 
-    /// An isolated API over an empty App, and what `script` answers. None
-    /// where there is no GPU.
-    fn pressed(script: &str) -> Option<Value> {
+    /// What `script` answers on `page` of an empty App, and the App after
+    /// it. None where there is no GPU.
+    fn pressed(page: &str, script: &str) -> Option<(App, Value)> {
         let tmp = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.set_data_root(tmp.path().join("data"));
+        app.open_page(page).unwrap();
         match Api::isolated().call(&mut app, METHOD.name, json!({"do": script})) {
-            Ok(got) => Some(got),
+            Ok(got) => Some((app, got)),
             Err(error) if error.code == code::NO_GPU => None,
             Err(error) => panic!("{error}"),
         }
@@ -186,7 +187,7 @@ mod tests {
 
     #[test]
     fn a_part_asked_for_by_its_id_has_its_tip_too() {
-        let Some(got) = pressed("hover ###bar-studio; wait 2") else { return };
+        let Some((_, got)) = pressed("settings", "hover ###bar-studio; wait 2") else { return };
         let items = got["items"].as_array().unwrap();
         let bar: Vec<_> = items.iter().filter(|i| i["label"].as_str().is_some_and(|l| l.ends_with("###bar-studio"))).collect();
         assert!(!bar.is_empty());
@@ -195,9 +196,20 @@ mod tests {
 
     #[test]
     fn the_keys_shown_while_option_is_held_are_words_on_screen() {
-        let Some(got) = pressed("hold alt; sleep 500; wait 3") else { return };
+        let Some((_, got)) = pressed("settings", "hold alt; sleep 500; wait 3") else { return };
         let words: Vec<_> = got["words"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
         assert!(words.iter().any(|w| w.contains('K')) && words.contains(&"Everywhere"), "{words:?}");
+    }
+
+    #[test]
+    fn what_is_off_cannot_be_pressed_and_its_tip_says_why() {
+        let script = "click ##settings-section-spark; wait 3; click ###spark-speaks-2; wait 3; click ###spark-often-2; wait 3";
+        let Some((app, got)) = pressed("settings", script) else { return };
+        assert_eq!(app.spark.choices().often, spark_guide::pace::Often::Sometimes);
+        let items = got["items"].as_array().unwrap();
+        let often: Vec<_> = items.iter().filter(|i| i["label"].as_str().is_some_and(|l| l.ends_with("spark-often-2"))).collect();
+        assert!(!often.is_empty());
+        assert!(often.iter().all(|i| i["tip"].as_str().is_some_and(|tip| tip.ends_with("He gives no hints now"))), "{often:?}");
     }
 
     #[test]

@@ -519,7 +519,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         TIPS.with(|s| s.borrow_mut().nameless.push(format!("{min:?}")));
     }
     #[cfg(feature = "native")]
-    crate::probe::tip_last_item([tip.name, tip.does, tip.note]);
+    crate::probe::tip_last_item([tip.name, tip.does, tip.note], crate::ui::kit::touch::disabled::off_now().as_deref());
     // SAFETY: reads the last item's state on the UI thread's context.
     let (id, visible) = unsafe { (sys::igGetItemID(), sys::igIsItemVisible()) };
     #[cfg(test)]
