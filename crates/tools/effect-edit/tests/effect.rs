@@ -1097,6 +1097,31 @@ fn markers_are_named_and_added_once() {
 }
 
 #[test]
+fn where_the_effect_is_has_the_games_own_name() {
+    let names = |r: &Record| -> Vec<Val> {
+        let Some(Val::Block(rows)) = r.get("locations") else {
+            panic!("no locations")
+        };
+        rows.iter()
+            .map(|l| l.get("marker").cloned().expect("a marker"))
+            .collect()
+    };
+    let mut e = open();
+    assert_eq!(names(e.record()), [Val::text(""), Val::text("muzzle")]);
+    for marker in [None, Some("up".to_owned())] {
+        e.apply(&Edit::Marker {
+            item: SMOKE,
+            marker,
+        })
+        .expect("the effect's own place");
+        assert_eq!(names(e.record()), [Val::text("up"), Val::text("muzzle")]);
+        let line = time(&e);
+        assert_eq!(line.markers, [None, Some("muzzle".into())]);
+        assert_eq!(line.items[2].marker, None);
+    }
+}
+
+#[test]
 fn plain_fields_are_set_by_name() {
     let mut e = open();
     let set = |emitter, field: &str, value| Edit::Field {

@@ -447,6 +447,21 @@ pub(crate) fn scatter_records(
     first
 }
 
+/// The lights a `World` row wrote, back into the guest as the row ends. The rows after the
+/// lights' own are `World` rows too, so no seam row sends them before the next tick's open
+/// reads the array again, which takes the guest's copy for the truth
+/// ([`crate::light_writes`]): a flicker, a fade or a dimming by damage was lost each tick.
+pub(crate) fn leave_lights(
+    writes: StoreSet,
+    m: &mut dyn guest_layout::memory::GuestMemory,
+    lights: &Mutex<sim_objects::LightTable>,
+) -> Result<(), MemFault> {
+    if !writes.contains(StoreId::Lights) {
+        return Ok(());
+    }
+    scatter_lights(m, lights)
+}
+
 fn scatter_stores(
     stores: StoreSet,
     world: &World,

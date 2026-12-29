@@ -685,15 +685,18 @@ pub fn install_rigged_variants(
         }
         None => animation.map(|m| m.id),
     };
-    let regions = shapes.render.regions.iter().zip(&shapes.of).map(|(r, of)| {
+    let regions = shapes.render.regions.iter().zip(&shapes.of).enumerate().map(|(i, (r, of))| {
+        // The game makes the bodies the regions name, and none without one:
+        // the first region has the model's one body.
+        let body = if i == 0 { 0 } else { -1 };
         // The first of a part's pieces has the whole part's shape to hit.
         let first = shapes.of.iter().position(|o| o == of).is_some_and(|i| shapes.render.regions[i].name == r.name);
         let collision = if first { *of as i8 } else { -1 };
         rebuild::Region {
             name: r.name.clone(),
             collision,
-            physics: -1,
-            permutations: vec![rebuild::Permutation { name: BASE.to_owned(), collision: if first { 0 } else { -1 }, physics: -1, not_random: false }],
+            physics: body,
+            permutations: vec![rebuild::Permutation { name: BASE.to_owned(), collision: if first { 0 } else { -1 }, physics: body, not_random: false }],
         }
     });
     let hlmt = rebuild::model(&rebuild::Model {

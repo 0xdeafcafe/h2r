@@ -322,11 +322,16 @@ pub(crate) fn events(effect: &Record) -> Result<Vec<EventView>> {
         .collect()
 }
 
-/// The markers' names.
+/// The game's name for where an effect is. Every effect has it, whether an
+/// impact, an object or a detonation starts it. The game finds no place for
+/// a location without a name, and plays nothing there.
+pub(crate) const PLACE: &str = "up";
+
+/// The markers' names. None is where the effect is.
 pub(crate) fn markers(effect: &Record) -> Result<Vec<Option<String>>> {
     Ok(block(effect, "locations")?
         .iter()
-        .map(|l| text(l.get("marker")))
+        .map(|l| text(l.get("marker")).filter(|name| name != PLACE))
         .collect())
 }
 

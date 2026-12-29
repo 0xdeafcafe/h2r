@@ -338,6 +338,7 @@ impl sim_tick::Seam for WorldSeam {
     ) -> Result<(), guest_layout::memory::MemFault> {
         engine::players_seam::leave(row, world, m)?;
         engine::ai_update::row::leave(row, world, m)?;
+        crate::world::leave_lights(row.writes, m, &sim_objects::store::LIGHTS)?;
         if row.step == Some(Phase::FirstPerson) {
             world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }

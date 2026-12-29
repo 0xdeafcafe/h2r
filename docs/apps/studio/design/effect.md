@@ -99,7 +99,7 @@ the saved tag has, or the disc's when it is saved.
 
 | Part | Does |
 |---|---|
-| Fired from | Starts with the closest object that refers to the effect, if there is one. Each particle starts at the object's named marker. The game's own directions (`up`, `gravity`, `normal`, `forward`, `backward`, `reflection`) appear in words such as "upwards" |
+| Fired from | Starts with the closest object that refers to the effect, if there is one. Each particle starts at the object's named marker. **Where the effect is** is the game's own `up`, which every effect has; a location without a name plays nothing, so none is written. The game's other directions (`gravity`, `normal`, `forward`, `backward`, `reflection`) appear in words such as "downwards" |
 | Drag, wheel, F | Turns, zooms, frames the visible effect. A [controller](../component-kit.md#a-controller) flies it |
 | Show | Grid, light background, emission shapes, paths, bounds, ground, scale figure, preview mode and dependencies |
 | Again | Plays it once more from the start |

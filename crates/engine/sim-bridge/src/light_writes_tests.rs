@@ -169,6 +169,34 @@ fn a_callout_scatters_the_lights_only_when_its_callee_declares_them() {
     assert_eq!(word(&g, owner_at), 78, "a seam row sends them whatever its sets");
 }
 
+/// What the lights row leaves is in the guest's array before the next tick's open reads it again: no row after it
+/// is a seam row, and the read takes the guest's copy for the truth.
+#[test]
+fn what_the_lights_row_wrote_is_still_there_at_the_next_tick() {
+    let row = engine::lights_seam::row();
+    let mut g = guest();
+    let table = Mutex::new(LightTable::default());
+    let mut reads = LightReads::new("test lights row");
+    reads.sync(&mut g, &table);
+    let owner = |t: &Mutex<LightTable>| {
+        let t = lock_lights(t);
+        t.get(t.handle_at(0).unwrap()).unwrap().owner()
+    };
+    let write = |t: &Mutex<LightTable>, v: u32| {
+        let mut t = lock_lights(t);
+        let h = t.handle_at(0).unwrap();
+        t.get_mut(h).unwrap().set_u32(field::OWNER, v);
+    };
+    write(&table, 77);
+    crate::world::leave_lights(row.writes, &mut g, &table).unwrap();
+    reads.sync(&mut g, &table);
+    assert_eq!(owner(&table), 77);
+    // A row that does not write the lights sends nothing.
+    write(&table, 78);
+    crate::world::leave_lights(sim_world::StoreSet::EMPTY, &mut g, &table).unwrap();
+    assert_eq!(word(&g, DATA + field::OWNER as u32), 77);
+}
+
 /// xorshift64.
 struct Rng(u64);
 

@@ -4,7 +4,7 @@ use tags::defs::{Record, Val};
 
 use crate::fields::{block, block_mut, int, slot};
 use crate::place::{Need, Place, event_at, event_mut, join, need_of, remove_event};
-use crate::view::{ItemId, List, events, item, markers};
+use crate::view::{ItemId, List, PLACE, events, item, markers};
 use crate::{Result, refuse};
 
 /// Items copied from an effect, with their curves, their times apart and
@@ -129,16 +129,20 @@ pub fn add(effect: &mut Record, event: usize, list: List, r: Record) -> Result<I
 
 /// The number of a marker, which the effect gets when it has not got it.
 pub fn marker_index(effect: &mut Record, name: Option<&str>) -> Result<i64> {
-    let name = name.filter(|n| !n.is_empty());
+    let name = name.filter(|n| !n.is_empty() && *n != PLACE);
     let all = markers(effect)?;
     if let Some(i) = all.iter().position(|m| m.as_deref() == name) {
+        if name.is_none() {
+            // One without a name would play nothing.
+            *slot(&mut block_mut(effect, "locations")?[i], "marker")? = Val::text(PLACE);
+        }
         return Ok(i as i64);
     }
     if all.len() >= i16::MAX as usize {
         return refuse("the effect has as many markers as it can");
     }
     let mut r = tags::defs::default_record(crate::place::definition("locations")?);
-    *slot(&mut r, "marker")? = Val::text(name.unwrap_or(""));
+    *slot(&mut r, "marker")? = Val::text(name.unwrap_or(PLACE));
     block_mut(effect, "locations")?.push(r);
     Ok(all.len() as i64)
 }

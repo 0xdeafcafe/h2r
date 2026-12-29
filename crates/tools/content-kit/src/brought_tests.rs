@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
 use map::Map;
+use tags::defs::{self, Defs, Record, Val};
 use tags::model::RenderModelGeometry;
 
 use super::*;
@@ -119,6 +120,22 @@ fn the_tags_go_into_a_map_and_read_back() {
     for s in &read.sections {
         assert_eq!(s.geometry.parts.iter().map(|p| s.geometry.part_triangles(p).len()).sum::<usize>(), 12);
     }
+
+    // The first region names the model's one body, or it would fall through
+    // the ground.
+    let hlmt = set.find(FourCC(*b"hlmt"), path).and_then(|id| set.tag(id)).unwrap();
+    let TagPayload::Built(root) = &hlmt.payload else { panic!("not made here") };
+    let model = defs::from_built(Defs::builtin().group(FourCC(*b"hlmt")).unwrap(), root).unwrap();
+    let rows = |r: &Record, name: &str| match r.get(name) {
+        Some(Val::Block(rows)) => rows.clone(),
+        other => panic!("{name}: {other:?}"),
+    };
+    let bodies: Vec<_> = rows(&model, "regions")
+        .iter()
+        .map(|r| (r.get("physics_region").cloned(), rows(r, "permutations")[0].get("physics_permutation").cloned()))
+        .collect();
+    assert_eq!(bodies[0], (Some(Val::Int(0)), Some(Val::Int(0))));
+    assert!(bodies.len() > 1 && bodies[1..].iter().all(|b| *b == (Some(Val::Int(-1)), Some(Val::Int(-1)))), "{bodies:?}");
 }
 
 #[test]
