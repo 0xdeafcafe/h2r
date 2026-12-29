@@ -91,7 +91,8 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
     let save_label = format!("{save}###pending-save-all");
     let cancel = Button::from_label("Cancel###pending-cancel", ButtonKind::Secondary)
         .does("Goes back to your work. Nothing is saved or lost");
-    let discard = Button::from_label(if closing_level { "Don’t save" } else { &discard_label }, ButtonKind::Danger)
+    let discard_label = format!("{}###pending-discard", if closing_level { "Don’t save" } else { &discard_label });
+    let discard = Button::from_label(&discard_label, ButtonKind::Danger)
         .does("Carries on without these edits, which are lost");
     let save = Button::from_label(&save_label, ButtonKind::Primary)
         .does("Writes each edit to its file, then carries on").off(none_save);

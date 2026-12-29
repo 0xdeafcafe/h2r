@@ -1702,17 +1702,17 @@ impl Studio {
                     && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)));
             let save = match tool {
                 Surface::Scene | Surface::Playlists => Some(if direct_save {
-                    let label = if closing_level { "Save and close".to_owned() } else { format!("{} Save", icon::SAVE) };
+                    let label = if closing_level { "Save and close###pending-save-all".to_owned() } else { format!("{} Save###pending-save-all", icon::SAVE) };
                     (label, "Saves the changes, then carries on")
                 } else {
-                    (format!("{} Export map...", icon::SAVE), "Writes the whole map to a file you pick, then carries on")
+                    (format!("{} Export map...###pending-save-all", icon::SAVE), "Writes the whole map to a file you pick, then carries on")
                 }),
-                Surface::Hud => Some((format!("{} Save as...", icon::SAVE), "Writes the HUD to a file you pick, then carries on")),
+                Surface::Hud => Some((format!("{} Save as...###pending-save-all", icon::SAVE), "Writes the HUD to a file you pick, then carries on")),
                 Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => None,
             };
-            let cancel = Button::from_label("Cancel", ButtonKind::Ghost)
+            let cancel = Button::from_label("Cancel###pending-cancel", ButtonKind::Ghost)
                 .does("Goes back to your work. Nothing is saved or lost");
-            let discard = Button::from_label(if closing_level { "Don’t save" } else { "Discard" }, ButtonKind::Danger)
+            let discard = Button::from_label(if closing_level { "Don’t save###pending-discard" } else { "Discard###pending-discard" }, ButtonKind::Danger)
                 .does("Carries on without these changes, which are lost");
             let picked = if let Some((label, tip)) = &save {
                 let save = Button::from_label(label, ButtonKind::Primary).does(tip);
