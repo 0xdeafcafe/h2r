@@ -108,7 +108,7 @@ fn tab_param<'a>(p: &'a P) -> Result<Option<&'a str>, RpcError> {
 }
 
 /// Runs a tab command; a failure is refused with the log's reason.
-fn run(app: &mut App, action: Action, discard: bool) -> Result<Vec<String>, RpcError> {
+pub(super) fn run(app: &mut App, action: Action, discard: bool) -> Result<Vec<String>, RpcError> {
     app.perform(action, discard).map_err(|r| match r {
         Refused::Failed(e) => err(code::REFUSED, e),
         other => refused(other),

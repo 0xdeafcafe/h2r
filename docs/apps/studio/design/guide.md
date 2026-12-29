@@ -150,7 +150,7 @@ window. Until then its place in the list is grey and says so.
 | Sky and fog | Turn day to night | The hour, sun and moon, clouds, mist, look at it from the ground | [water-and-sky.md](../water-and-sky.md), [clouds-editor.md](../clouds-editor.md) |
 | A model or a vehicle | Change a Warthog and drive it | A new look, a part, how it breaks, how it drives | [model.md](model.md) |
 | Colours and textures | Recolour a level, paint a weapon | Many at once, paint on the model, the wrap, this level only | [colour.md](colour.md), [wrap.md](wrap.md) |
-| A sound | Trim a door and hear it there | Trim, fade, even out, put it in | [sound.md](sound.md) |
+| A sound | Trim a gate and hear it there | Trim, fade, even out, put it in | [sound.md](sound.md) |
 | A voice line | A new line, and their mouth | Whose voice, the words, takes, the mouth, where it plays | [voice.md](voice.md) |
 | A cinematic | Three shots with a line in them | Shots, people, words, music, play it | [cinematic.md](cinematic.md) |
 | A HUD | Move the shield bar | A piece, split screen, a state, a menu's words | [hud-ui.md](hud-ui.md) |

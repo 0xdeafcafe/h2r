@@ -5,6 +5,7 @@ use host_shell::words::say;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::shell::run;
 use super::{P, Reply, err};
 use crate::app::guide::{self, KEYS, Line, START, Shelf, Topic};
 use crate::app::practice::{PRACTICE, PracticeAct};
@@ -26,8 +27,8 @@ pub(super) fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
             if let Some(why) = app.try_off(topic) {
                 return Err(err(code::REFUSED, why));
             }
-            app.dispatch(Action::TryIt { id: topic.id.to_owned(), landed: false });
-            Ok(json!({"trying": topic.name, "saves_to": app.patch_package(None)}))
+            let log = run(app, Action::TryIt { id: topic.id.to_owned(), landed: false }, false)?;
+            Ok(json!({"trying": topic.name, "saves_to": app.patch_package(None), "log": log}))
         }
         m::GUIDE_PRACTICE => {
             if let Some(act) = p.opt_str("act")? {

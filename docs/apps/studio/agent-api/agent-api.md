@@ -218,7 +218,7 @@ Both are `REFUSED` for an `id` that is not on the list.
 | Call | Does |
 |---|---|
 | `guide.read {page?}` | Every page (`pages`: `id`, `title`, `folder`), or the words of one: `lead`, `opens`, `sections`, `next`. A page of something to make has `tries`: its `id`, `steps`, `level`, `needs`, and `off`, why it cannot be tried now |
-| `guide.try {id}` | **Try it**, by the topic's id (`sound`) or its page's (`make-sound`): saves go to the Practice package, the topic's level opens and then its editor. A level that loads in the background lands after the answer. `REFUSED` with the reason `off` gives |
+| `guide.try {id}` | **Try it**, by the topic's id (`sound`) or its page's (`make-sound`): saves go to the Practice package, the topic's level opens and then its editor. A level that loads in the background lands after the answer. `log` is what ick said while it opened it, and what could not be opened is refused. `REFUSED` with the reason `off` gives |
 | `guide.practice {act?}` | How Practice is: `things` (`null` for no package), `saves`, `before` and `put_back`. `act` is `again`, `throw`, `leave` or `back`. `REFUSED` with unsaved changes |
 
 ## content.list

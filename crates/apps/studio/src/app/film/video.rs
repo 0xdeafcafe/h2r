@@ -346,7 +346,7 @@ impl App {
     }
 
     /// Once a frame: how far the video is.
-    pub(super) fn film_videos_tick(&mut self) {
+    pub(crate) fn film_videos_tick(&mut self) {
         if let Some((film, make)) = self.film.videos.waits.take() {
             let clips = if make.sound { self.film_clips(&film) } else { Ok(Vec::new()) };
             #[cfg(not(feature = "native"))]

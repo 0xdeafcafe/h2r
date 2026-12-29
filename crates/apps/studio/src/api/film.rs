@@ -63,6 +63,8 @@ fn state(app: &mut App, params: &Value) -> Reply {
         Some(_) => return Err(err(code::INVALID_PARAMS, "find is words to search for")),
     };
     app.film_found();
+    // With no window there are no frames to tell how far the video is.
+    app.film_videos_tick();
     let start_off = if app.film.desk.is_none() { app.film_start_off() } else { None };
     let voices: Vec<Value> = app.film_voices().into_iter().map(|(id, name)| json!({"voice": id, "name": name})).collect();
     let files = app.film_names();

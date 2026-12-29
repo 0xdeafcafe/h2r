@@ -366,7 +366,7 @@ pub static TOPICS: [Topic; 10] = [
         name: "A sound",
         about: "Cut, mix, hear it",
         line: "Cut it, mix it and hear it where it is in the level",
-        lead: "Take a door of the game, trim it, take the quiet end off, and hear it on the door in Zanzibar.",
+        lead: "Take a gate of the game, trim it, take the quiet end off, and hear it on the gate in Zanzibar.",
         steps: [
             "Drag over the quiet end and press `Delete`",
             "Fade the start in with `[`",
@@ -375,8 +375,8 @@ pub static TOPICS: [Topic; 10] = [
         ],
         editor: "sound",
         level: "zanzibar",
-        tries: Tries::Sound(&["door", "open"]),
-        opens: &[opens("sound", "A door that opens", "your changes go to Practice"), opens("level", "zanzibar", "to hear it in")],
+        tries: Tries::Sound(&["gate", "open"]),
+        opens: &[opens("sound", "A gate that opens", "your changes go to Practice"), opens("level", "zanzibar", "to hear it in")],
         needs: GAME_LAST,
     },
     Topic {
@@ -532,7 +532,7 @@ impl App {
             }
             Tries::Sound(words) => {
                 let sounds = self.tags.tags().iter().filter(|t| t.group == map::FourCC(*b"snd!")).map(|t| (t.id, t.name.as_str()));
-                let tag = best(sounds, words).ok_or("This level has no door that makes a sound")?;
+                let tag = best(sounds, words).ok_or("This level has no such sound")?;
                 self.mix_open_sound(tag, 0, 0).map(drop)
             }
             Tries::GameType(name) => {
@@ -668,7 +668,7 @@ mod tests {
 
     #[test]
     fn a_page_is_found_by_what_it_says() {
-        assert!(says("make-sound", "zanzibar door") && says("sound", "drop a wav"));
+        assert!(says("make-sound", "zanzibar gate") && says("sound", "drop a wav"));
         assert!(!says("sound", "warthog") && says(START, "getting"));
     }
 }
