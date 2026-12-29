@@ -183,8 +183,8 @@ impl Request {
         if request.drive_frame.is_some() && request.game != Some(Game::Drive) {
             return Err(err(code::INVALID_PARAMS, "drive_frame needs game: drive"));
         }
-        if request.assistant_scene && !matches!(request.assistant, Some(Assistant::Conversation)) {
-            return Err(err(code::INVALID_PARAMS, "assistant_scene needs assistant: conversation"));
+        if request.assistant_scene && !matches!(request.assistant, Some(Assistant::Conversation | Assistant::At(_))) {
+            return Err(err(code::INVALID_PARAMS, "assistant_scene needs an assistant with a change to show, such as conversation"));
         }
         if request.job_state.is_some() && request.jobs != Some(true) {
             return Err(err(code::INVALID_PARAMS, "job_state needs jobs: true"));
@@ -840,6 +840,24 @@ mod tests {
         api.call(&mut app, METHOD, json!({"clear":true})).unwrap();
         assert_eq!(app.jobs.running().count(), 0);
         assert!(app.profiler.files.list().is_empty());
+        assert!(app.assistant.shown.is_none());
+    }
+
+    #[test]
+    fn each_moment_of_the_assistant_is_a_stand_in() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(root.path().join("data"));
+        let mut api = super::super::Api::isolated();
+        let names = ["working", "answered", "opened", "asking", "failed", "empty"];
+        for (name, at) in names.into_iter().zip(assistant::moments::Moment::ALL) {
+            api.call(&mut app, METHOD, json!({"assistant": name})).unwrap();
+            assert_eq!(app.assistant.shown.as_deref(), Some(at.id()), "{name}");
+        }
+        assert!(api.call(&mut app, METHOD, json!({"assistant": "no-such-moment"})).is_err());
+        assert!(api.call(&mut app, METHOD, json!({"assistant_scene": true})).is_err());
+        assert!(api.call(&mut app, METHOD, json!({"assistant": "answered", "assistant_scene": true})).is_err(), "no level is open");
+        api.call(&mut app, METHOD, json!({"clear":true})).unwrap();
         assert!(app.assistant.shown.is_none());
     }
 

@@ -127,7 +127,7 @@ pub(crate) fn moment(app: &mut App, at: Moment, step: Option<u64>) -> Result<(As
         }
         card
     };
-    let entries = match at {
+    let mut entries = match at {
         Moment::Working => {
             let mut all = before();
             all.push(you(ASKED));
@@ -156,6 +156,14 @@ pub(crate) fn moment(app: &mut App, at: Moment, step: Option<u64>) -> Result<(As
         }
         Moment::Empty => Vec::new(),
     };
+    if at == Moment::Opened {
+        // What is open is known by its name, and the next moment is shut.
+        for entry in &mut entries {
+            if let Entry::Used { id, .. } = entry {
+                id.insert_str(0, "opened-");
+            }
+        }
+    }
     let chat = Conversation {
         id: at.id().into(),
         title: if at == Moment::Empty { String::new() } else { "Cover at red base".into() },
@@ -183,7 +191,7 @@ pub(crate) fn moment(app: &mut App, at: Moment, step: Option<u64>) -> Result<(As
     match at {
         Moment::Working => assistant.tour_talk(at.id()).since = Instant::now().checked_sub(Duration::from_secs(5)),
         Moment::Failed => assistant.tour_talk(at.id()).held = true,
-        Moment::Opened => assistant.opens = vec![steps::fold("base"), "way".into()],
+        Moment::Opened => assistant.opens = vec![steps::fold("opened-base"), "opened-way".into()],
         _ => {}
     }
     Ok((assistant, files))
