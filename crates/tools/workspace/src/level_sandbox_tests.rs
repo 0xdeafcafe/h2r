@@ -1515,12 +1515,13 @@ fn level_sandbox_sweep_drops_images_of_another_revision() {
     assert_eq!(entry.revisions.get("halo1"), Some(&entry.revision));
     assert_eq!((entry.builders, entry.build), (BUILDERS_VERSION, SANDBOX_BUILD_VERSION));
     // The current revision keeps both.
-    assert!(sweep(&fx.images, &fx.root).is_empty());
+    assert!(sweep(&fx.images, &fx.root, std::time::Duration::ZERO).is_empty());
     // Another revision drops the images built from the old one.
     let revision = fx.root.join("halo1").join("revision");
     let old = std::fs::read_to_string(&revision).unwrap();
     std::fs::write(&revision, "not the revision").unwrap();
-    let gone = sweep(&fx.images, &fx.root);
+    assert!(sweep(&fx.images, &fx.root, std::time::Duration::from_secs(600)).is_empty(), "somebody may be opening one");
+    let gone = sweep(&fx.images, &fx.root, std::time::Duration::ZERO);
     assert_eq!(gone.len(), 2, "{gone:?} for {:?} and {:?}", a.id, h2.id);
     assert!(read_entry(&fx.images, &a.id).is_none());
     std::fs::write(&revision, old).unwrap();
@@ -1538,11 +1539,11 @@ fn level_sandbox_sweep_keeps_one_image_of_a_level_at_one_revision() {
     let oldest = copy_image(&fx, &a.id, &dupe('2'), 7200, |_| {});
     // Another sandbox of the level is not a duplicate.
     let other = copy_image(&fx, &a.id, &dupe('3'), 7200, |e| e.sandbox = "aa".into());
-    let gone = sweep(&fx.images, &fx.root);
+    let gone = sweep(&fx.images, &fx.root, std::time::Duration::ZERO);
     assert_eq!(gone.iter().copied().collect::<BTreeSet<_>>(), BTreeSet::from([older, oldest]));
     assert!(read_entry(&fx.images, &a.id).is_some() && read_entry(&fx.images, &other).is_some());
     assert!(!image_paths(&fx.images, &older).1.exists());
-    assert!(sweep(&fx.images, &fx.root).is_empty());
+    assert!(sweep(&fx.images, &fx.root, std::time::Duration::ZERO).is_empty());
 }
 
 #[test]
@@ -1569,7 +1570,7 @@ fn level_sandbox_sweep_compares_each_games_revision_and_the_builder() {
         e.level = "builder".into();
         e.builders = BUILDERS_VERSION - 1;
     });
-    let gone: BTreeSet<_> = sweep(&fx.images, &fx.root).into_iter().collect();
+    let gone: BTreeSet<_> = sweep(&fx.images, &fx.root, std::time::Duration::ZERO).into_iter().collect();
     assert_eq!(gone, BTreeSet::from([behind, builder]));
     assert!(read_entry(&fx.images, &mixed).is_some() && read_entry(&fx.images, &a.id).is_some());
 }

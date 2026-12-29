@@ -518,7 +518,7 @@ The VFS checks build ids only for maps it has served. For each sandbox tag and `
 - a game revision it recorded (`ImageEntry::revisions`, by game folder) is not that game's current `<store>/<game>/revision`; each game is compared by itself, so an image built from both `halo1` and `halo3` stays while both are current; or
 - another image of the same level, sandbox and revisions has a newer entry: the newest stays, so a level built twice at one revision keeps one image.
 
-An image that read no imported tag records no revision and is subject to the first and last rules only. A level removed from or failing in the store changes its game's revision, so its images go with the next sweep.
+An image that read no imported tag records no revision and is subject to the first and last rules only. A level removed from or failing in the store changes its game's revision, so its images go with the next sweep. An image built or opened in the last ten minutes stays until the sweep after: Studio may be reading it.
 
 Campaign images built from scenarios use [slots 4 and 5](../../runtime/cache-slots.md#converted-campaign-slots), including Halo 2 under any sandbox.
 Both the initial build and package pass (`onto::build_sandbox_items`) use `level_sandbox::file_size_limit`, bounded by `map::writer::store_campaign_file_limit`: `VIEW_STORE_CAMPAIGN_FILE_LIMIT` (`0x2bc0_0000`) with `map-copy.alias`, else `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` (`0x2800_0000`) ([rows past the host files](../../runtime/cache-slots.md#rows-past-the-host-files)).

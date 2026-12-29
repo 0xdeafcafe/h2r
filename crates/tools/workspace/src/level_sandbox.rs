@@ -1370,8 +1370,13 @@ pub fn revisions_of(
 /// [`sweep`] for the data root `data`: the images under `<data>/store/images`
 /// against the store at `<data>/tags`.
 pub fn sweep_data(data: &Path) -> Vec<LevelId> {
-    sweep(&data.join(crate::level::IMAGES_DIR), &content::store::tags_root(data))
+    sweep(&data.join(crate::level::IMAGES_DIR), &content::store::tags_root(data), OPENING)
 }
+
+/// How long an image nothing builds any more is kept after it was built or
+/// last opened: Studio may be reading it while an import runs beside it.
+/// The next sweep takes it.
+const OPENING: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Delete the images nothing builds any more, after an import or an
 /// extraction changed the store at `store` (`h2 import halo1`, `h2 import
@@ -1386,8 +1391,9 @@ pub fn sweep_data(data: &Path) -> Vec<LevelId> {
 ///   entry (the newest stays).
 ///
 /// An image that read no imported tag records no revision and is only
-/// subject to the first and last rules. Returns the ids deleted.
-pub fn sweep(images: &Path, store: &Path) -> Vec<LevelId> {
+/// subject to the first and last rules. One built or opened less than
+/// `grace` ago stays. Returns the ids deleted.
+pub fn sweep(images: &Path, store: &Path, grace: std::time::Duration) -> Vec<LevelId> {
     let Ok(dir) = hostfs::read_dir(images) else {
         return Vec::new();
     };
@@ -1438,6 +1444,11 @@ pub fn sweep(images: &Path, store: &Path) -> Vec<LevelId> {
     let mut gone = Vec::new();
     for id in doomed {
         let (sp, xp) = image_paths(images, &id);
+        // An open renews the table's time.
+        let opened = hostfs::metadata(&xp).and_then(|m| m.modified()).ok();
+        if opened.and_then(|t| t.elapsed().ok()).is_some_and(|since| since < grace) {
+            continue;
+        }
         // The table first: without it the image is not used.
         if hostfs::remove_file(&xp).is_ok() {
             let _ = hostfs::remove_file(&sp);
