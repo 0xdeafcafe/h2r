@@ -6,7 +6,7 @@ use host_shell::Host;
 use host_shell::words::this_computer;
 use serde_json::{Value, json};
 
-use crate::devices::{Beside, Board, Crash, Device, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, SetUp, Sort, Stage, Stands, Step, Store, Trouble, View};
+use crate::devices::{Beside, Board, Crash, Device, Holds, Item, Joins, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, SetUp, Sort, Stage, Stands, Step, Store, Trouble, View};
 
 /// This computer at the start of a line: `This Mac`.
 pub fn here() -> String {
@@ -267,6 +267,7 @@ pub fn mend(of: &Mend) -> (&'static str, &'static str) {
         Mend::ChooseDisc => ("Choose the disc…", "Picks the Halo 2 disc image, then does it again"),
         Mend::MakeRoom => ("See what is on it", "Shows what takes the room, so some of it can go"),
         Mend::Signing => ("Pick who signs it", "Opens Details at who signs the game"),
+        Mend::Open => ("Open it there", "Brings the game to the device's screen as it is, and connects to it. Nothing is built or sent"),
     }
 }
 
@@ -285,6 +286,25 @@ pub fn kind_off(kind: Kind, host: Host) -> Option<String> {
     }
     let here = if host == Host::Windows { "Windows" } else { "Linux" };
     (kind.apple() && host != Host::Mac).then(|| format!("{} needs a Mac: Apple's tools run nowhere else. From {here}, ick plays on a Quest and an Xbox", kind.words()))
+}
+
+/// How it stands with a game that may run there already, for the device's
+/// row. A device that is not here has that to say, and no more.
+pub fn joins(of: &Joins, reach: Reach) -> Option<&'static str> {
+    match of {
+        Joins::Tries if matches!(reach, Reach::Away(_)) => Some("Looking for it…"),
+        Joins::Tries => Some("Looking for its game…"),
+        Joins::Away(_) if matches!(reach, Reach::Away(_)) => None,
+        Joins::Away(_) => Some("Can't be reached"),
+        Joins::Behind(_) => Some("Game in the background"),
+        Joins::Shut(why) if why.mend == Some(Mend::Link) => Some("Not linked"),
+        Joins::Shut(_) => Some("Game doesn't answer"),
+    }
+}
+
+/// What keeps it from connecting and what to do, for a tooltip.
+pub fn joins_help(of: &Joins) -> Option<String> {
+    of.trouble().map(|t| format!("{}. {}", t.what, t.todo))
 }
 
 /// How much of a run is done, by its steps, for a bar too small to have
@@ -368,7 +388,18 @@ pub fn device_json(board: &Board, of: &Device, goes: bool) -> Value {
     json!({
         "id": of.id, "name": of.name, "kind": of.kind.key(), "model": of.model, "code": of.code, "os": of.os,
         "reach": reach, "holds": holds, "never": of.never, "state": state, "target": goes,
+        "joins": board.joins(&of.id).map(joins_json),
     })
+}
+
+fn joins_json(of: &Joins) -> Value {
+    let state = match of {
+        Joins::Tries => "looking",
+        Joins::Away(_) => "away",
+        Joins::Behind(_) => "background",
+        Joins::Shut(_) => "refused",
+    };
+    json!({ "state": state, "trouble": of.trouble().map(trouble) })
 }
 
 pub fn run_json(of: &Run) -> Value {
@@ -487,6 +518,18 @@ mod tests {
         assert_eq!(super::left(4.0), "A few seconds left");
         assert_eq!(super::left(31.0), "About 40 s left");
         assert_eq!(super::left(130.0), "About 2 min left");
+    }
+
+    #[test]
+    fn a_row_says_why_it_is_not_connected_and_an_absent_device_only_that_it_is_absent() {
+        let behind = stand_in::behind("Living Room");
+        assert_eq!(super::joins(&behind, Reach::Network), Some("Game in the background"));
+        assert!(joins_help(&behind).unwrap().contains("Open it on the device"));
+        assert_eq!(mend(&behind.trouble().unwrap().mend.clone().unwrap()).0, "Open it there");
+        let away = Joins::Away(behind.trouble().unwrap().clone());
+        assert_eq!(super::joins(&away, Reach::Away(None)), None);
+        assert_eq!(super::joins(&away, Reach::Network), Some("Can't be reached"));
+        assert_eq!(joins_help(&Joins::Tries), None);
     }
 
     #[test]

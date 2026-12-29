@@ -2373,6 +2373,7 @@ impl Play {
             let pairing = &mut app.pairing;
             if let Some(sample) = &pairing.shown {
                 pairing.path.record(sample);
+                pairing.players = Some(sample.players.len());
             }
             if let Some(sample) = &app.pairing.shown
                 && (previous_epoch != Some(sample.epoch) || now >= self.next_live_status)

@@ -12,17 +12,18 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::board::{
-    Ask, Board, Crash, Device, Kind, Level, Line, Live, Mend, Reach, Run, Sends, SetUp, Stage,
+    Ask, Board, Crash, Device, Joins, Kind, Level, Line, Live, Mend, Reach, Run, Sends, SetUp, Stage,
     Stands, Store, Trouble,
 };
 use crate::build::Places;
 use crate::content::Hashes;
 use crate::driver::{self, Driver};
 use crate::find::{self, Found};
+use crate::joining::{After, Due, Joining};
 use crate::kept::Memory;
 use crate::live::Following;
 use crate::remedy;
-use crate::run::{self, Order, Progress, Reached, What, With};
+use crate::run::{self, Came, Order, Progress, Reached, There, What, With};
 use crate::talk::Way;
 use crate::tools::{Fail, Real, Stop, Tools};
 use crate::{crashes, debugger, items, relay, setup, xbox};
@@ -72,6 +73,8 @@ struct Inner {
 
 enum News {
     Found(Found),
+    /// What a look for a game that runs already found.
+    Came(Device, Came),
     Forgotten(String),
     Crashes(String, Vec<Crash>),
     Store(String, Store),
@@ -116,6 +119,7 @@ pub struct Machine {
     reads: BTreeSet<String>,
     /// What is on its way, by the device.
     moving: Vec<(String, Vec<String>)>,
+    joining: Joining,
 }
 
 type AllSends = BTreeMap<&'static str, Sends>;
@@ -142,6 +146,25 @@ impl Machine {
             failed: Vec::new(),
             reads: BTreeSet::new(),
             moving: Vec::new(),
+            joining: Joining::default(),
+        }
+    }
+
+    /// From here on it connects by itself to a game that runs on a device
+    /// that is linked with this computer, whoever started it: now, and every
+    /// few minutes for as long as this is polled.
+    pub fn joins(&mut self) {
+        self.joining.on = true;
+        self.joining.known = self.inner.memory.with_away(Vec::new());
+        self.list(Instant::now());
+    }
+
+    /// Has the devices that can have a game looked at. One that was away and
+    /// is here now is looked at at once.
+    fn list(&mut self, now: Instant) {
+        let can = |d: &&Device| d.never.is_none() && d.reach != Reach::Untrusted && (self.inner.config.drivers)(d.kind).is_some();
+        for device in self.found.devices.iter().chain(&self.joining.known.clone()).filter(can) {
+            self.joining.add(&device.id, now);
         }
     }
 
@@ -209,7 +232,24 @@ impl Machine {
         sends: &dyn Fn(Kind) -> Sends,
     ) -> Result<(), String> {
         match ask {
-            Ask::Look => self.look(sends),
+            Ask::Look => {
+                self.joining.again(Instant::now());
+                self.look(sends)
+            }
+            Ask::Open { device } => {
+                let of = self.device(device)?;
+                if (self.inner.config.drivers)(of.kind).is_none() {
+                    return Err(format!("A game on {} can't be opened from here", of.name));
+                }
+                if self.runs.iter().any(|g| g.order.device.id == *device) {
+                    return Err(format!("The game is on its way to {}", of.name));
+                }
+                if self.following(device).is_ok() {
+                    return Err(format!("The game on {} is connected already", of.name));
+                }
+                self.joining.open(device, Instant::now());
+                Ok(())
+            }
             Ask::Play { device, .. } => {
                 let device = self.device(device)?;
                 let what = what.ok_or("There is nothing open to play")?;
@@ -312,6 +352,7 @@ impl Machine {
                 let of = self.device(device)?;
                 setup::link_to(&self.inner.memory, &of.id, of.kind)?;
                 self.failed.retain(|r| r.device != *device);
+                self.joining.soon(device, Instant::now());
                 Ok(())
             }
             Ask::Mended { device } => {
@@ -402,6 +443,7 @@ impl Machine {
             .map(|at| self.live.remove(at).0.way());
         let forgot = self.inner.memory.forget(device);
         forgot.map_err(|e| format!("It is not kept: {e}"))?;
+        self.joining.forget(device);
         let _ = self.to.send(News::Forgotten(device.to_owned()));
         let mut found = (*self.found).clone();
         found.devices.retain(|d| d.id != device);
@@ -509,6 +551,8 @@ impl Machine {
         }
         self.finish(board);
         self.follow(board);
+        self.join();
+        board.joins = self.joining.stands();
         board.runs = self.runs.iter().map(|g| g.progress.run()).collect();
         board.runs.extend(self.failed.iter().cloned());
         board.looks = self.looks;
@@ -565,8 +609,17 @@ impl Machine {
                 board.ended.retain(|l| l.device != id);
                 board.timings.remove(&id);
             }
-            News::Found(found) => {
+            News::Came(device, came) => self.came(device, came, board),
+            News::Found(mut found) => {
                 self.looks = false;
+                // The list is older than what a device said meanwhile.
+                for device in &mut found.devices {
+                    let plays = self.live.iter().any(|(f, _)| f.device == device.id);
+                    let before = self.found.devices.iter().find(|d| d.id == device.id);
+                    if plays && matches!(device.reach, Reach::Away(_)) {
+                        device.reach = before.map_or(Reach::Network, |d| d.reach);
+                    }
+                }
                 board.looked = true;
                 // One that is back needs no word about how it was away.
                 self.failed.retain(|run| {
@@ -579,7 +632,17 @@ impl Machine {
                     .map(|d| (d.id.clone(), self.timings(&d.id)))
                     .collect();
                 board.blind.clone_from(&found.blind);
+                let now = Instant::now();
+                for device in found.devices.iter().filter(|d| d.reach.here()) {
+                    let was = self.found.devices.iter().find(|d| d.id == device.id);
+                    // One that came is looked at now, not when its turn is.
+                    if was.is_some_and(|d| !d.reach.here()) && self.joining.on {
+                        self.joining.soon(&device.id, now);
+                    }
+                }
+                self.joining.known.retain(|d| !found.devices.iter().any(|f| f.id == d.id));
                 self.found = Arc::new(found);
+                self.list(now);
             }
             News::Crashes(device, crashes) => {
                 board.crashes.retain(|(d, _)| *d != device);
@@ -645,26 +708,7 @@ impl Machine {
                 Ok(Outcome::Runs(reached)) => {
                     self.clean.remove(&id);
                     self.has(&id, board);
-                    let plays = going.order.what.words();
-                    let pid = reached.status.pid;
-                    let same = self
-                        .live
-                        .iter_mut()
-                        .find(|(f, p)| f.device == id && *p == pid);
-                    if let Some((following, _)) = same {
-                        following.plays(plays);
-                        continue;
-                    }
-                    self.live.retain(|(f, _)| f.device != id);
-                    board.live.retain(|l| l.device != id);
-                    board.ended.retain(|l| l.device != id);
-                    let relay =
-                        relay::Relay::open_in(&self.inner.config.agents, &id, reached.way.clone())
-                            .inspect_err(|e| eprintln!("devices: no socket here for the game: {e}"))
-                            .ok();
-                    let wake = Arc::clone(&self.inner.config.wake);
-                    let following = Following::with(&id, plays, &reached, relay, wake);
-                    self.live.push((following, pid));
+                    self.followed(&id, going.order.what.words(), &reached, board);
                 }
                 Ok(Outcome::Sent) => {
                     self.clean.remove(&id);
@@ -692,6 +736,117 @@ impl Machine {
                 }
             }
         }
+    }
+
+    /// Follows the game there from now on.
+    fn followed(&mut self, id: &str, plays: &str, reached: &Reached, board: &mut Board) {
+        let pid = reached.status.pid;
+        let same = self.live.iter_mut().find(|(f, p)| f.device == id && *p == pid);
+        if let Some((following, _)) = same {
+            following.plays(plays);
+            return;
+        }
+        self.live.retain(|(f, _)| f.device != id);
+        board.live.retain(|l| l.device != id);
+        board.ended.retain(|l| l.device != id);
+        let relay = relay::Relay::open_in(&self.inner.config.agents, id, reached.way.clone())
+            .inspect_err(|e| eprintln!("devices: no socket here for the game: {e}"))
+            .ok();
+        let wake = Arc::clone(&self.inner.config.wake);
+        let following = Following::with(id, plays, reached, relay, wake);
+        self.live.push((following, pid));
+    }
+
+    /// Whether nothing of ick's own is with the game on `id`.
+    fn free(&self, id: &str) -> bool {
+        !self.runs.iter().any(|g| g.order.device.id == id) && self.following(id).is_err()
+    }
+
+    /// Looks for the games that run already, where it is time.
+    fn join(&mut self) {
+        let now = Instant::now();
+        let busy: Vec<String> = self.joining.ids().filter(|id| !self.free(id)).map(str::to_owned).collect();
+        for due in self.joining.due(now, |id| !busy.iter().any(|b| b == id)) {
+            self.look_at(&due, now);
+        }
+        self.joining.waits(&self.inner.config.wake);
+    }
+
+    fn look_at(&mut self, due: &Due, now: Instant) {
+        let mut all = self.found.devices.iter().chain(&self.joining.known);
+        let Some(device) = all.find(|d| d.id == due.id).cloned() else {
+            self.joining.forget(&due.id);
+            return;
+        };
+        // One that isn't linked has no game that lets this computer in. It is
+        // only woken, when somebody looks for it.
+        let linked = self.inner.memory.of(&device.id).pairing.is_some();
+        if !linked && !(due.asked && matches!(device.reach, Reach::Away(_))) {
+            let stands = due.opens.then(|| Joins::Shut(run::unlinked(&device)));
+            self.joining.done(&due.id, now, After::Away, stands);
+            return;
+        }
+        let opens = due.opens;
+        let looks = self.later("device-join", move |inner, to| {
+            let came = joined(inner, &device, opens);
+            let _ = to.send(News::Came(device, came));
+        });
+        if let Err(e) = looks {
+            eprintln!("devices: {e}");
+            self.joining.done(&due.id, now, After::Away, None);
+        }
+    }
+
+    /// What a look for a game found.
+    fn came(&mut self, device: Device, came: Came, board: &mut Board) {
+        let id = device.id.clone();
+        if let Some(reach) = came.reach {
+            self.answers(device, reach, board);
+        }
+        let after = match (&came.found, came.reach) {
+            (There::Runs(_), _) => After::Runs,
+            (There::Starts, _) => After::Starts,
+            (_, Some(_)) => After::Here,
+            (_, None) => After::Away,
+        };
+        // A run that began meanwhile says all there is to say.
+        let free = self.free(&id);
+        let mut stands = None;
+        match came.found {
+            There::Runs(reached) if free => {
+                self.lost(&id);
+                let plays = level(reached.status.start.level.as_deref());
+                self.followed(&id, &plays, &reached, board);
+            }
+            There::Not(why) if free => {
+                self.lost(&id);
+                stands = Some(why);
+            }
+            _ => {}
+        }
+        self.joining.done(&id, Instant::now(), after, stands);
+    }
+
+    /// What was said of a game that was lost sight of goes: more is known now.
+    fn lost(&mut self, id: &str) {
+        self.failed.retain(|run| run.device != id || run.at().is_none_or(|s| s.stage != Stage::Connect));
+    }
+
+    /// The device answered, which a list from before may not know.
+    fn answers(&mut self, mut device: Device, reach: Reach, board: &mut Board) {
+        let mut found = (*self.found).clone();
+        for all in [&mut found.devices, &mut board.devices] {
+            match all.iter_mut().find(|d| d.id == device.id) {
+                Some(listed) if matches!(listed.reach, Reach::Away(_)) => listed.reach = reach,
+                Some(_) => {}
+                None => {
+                    device.reach = reach;
+                    all.push(device.clone());
+                }
+            }
+        }
+        self.joining.known.retain(|d| d.id != device.id);
+        self.found = Arc::new(found);
     }
 
     fn timings(&self, id: &str) -> Vec<(Stage, f32)> {
@@ -752,6 +907,8 @@ impl Machine {
             };
             if !asked {
                 self.failed.push(ended(&device, plays.unwrap_or_default()));
+                // It may only be behind another app, or the tunnel to it gone.
+                self.joining.soon(&id, Instant::now());
                 self.crashed(&device);
             }
         }
@@ -853,6 +1010,38 @@ fn goes(inner: &Inner, progress: &Progress, order: &Order) -> Outcome {
             },
         ),
     }
+}
+
+/// What plays, by the level it was started with. A game that opened its own
+/// menu says no more here.
+fn level(name: Option<&str>) -> String {
+    let Some(name) = name.filter(|n| !n.is_empty()) else {
+        return What::Game.words().to_owned();
+    };
+    let name = name.replace('_', " ");
+    let mut letters = name.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+fn joined(inner: &Inner, device: &Device, opens: bool) -> Came {
+    let config = &inner.config;
+    let Some(driver) = (config.drivers)(device.kind) else {
+        return Came { reach: None, found: There::None };
+    };
+    let order = Order {
+        device: device.clone(),
+        sends: Sends::default(),
+        what: What::Game,
+        clean: false,
+    };
+    let with = With {
+        tools: &*config.tools,
+        driver: &*driver,
+        places: &config.places,
+        hashes: &inner.hashes,
+        memory: &inner.memory,
+    };
+    run::join(&Progress::new(&order, &inner.memory), &order, &with, opens)
 }
 
 /// A way to the app on `device`: the one it is followed on, or that of an app

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use device_link::pairing::{Listens, new};
 
 use crate::board::{
-    Ask, Beside, Board, Kind, Live, Mend, Need, Play, Sends, Sort, Stage, Stands, Still, View,
+    Ask, Beside, Board, Joins, Kind, Live, Mend, Need, Play, Reach, Sends, Sort, Stage, Stands, Still, View,
 };
 use crate::build::Places;
 use crate::build::tests::{device, places};
@@ -268,6 +268,8 @@ fn until(machine: &mut Machine, board: &mut Board, what: &str, is: impl Fn(&Boar
     }
 }
 
+/// One test at a time has [`DEVICE`].
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 // The machine makes its drivers from a function, which holds nothing.
 static DEVICE: std::sync::Mutex<Option<Arc<StandIn>>> = std::sync::Mutex::new(None);
 
@@ -296,6 +298,7 @@ fn only_the_latest_ended_game_survives_and_it_cannot_be_controlled() {
 
 #[test]
 fn the_board_follows_a_game_from_play_to_stop() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let desk = desk("m");
     *DEVICE.lock().unwrap() = Some(Arc::clone(&desk.device));
     let sends = |_: Kind| Sends::default();
@@ -422,4 +425,77 @@ impl Desk {
     fn memory_of_file(&self) -> Option<device_link::pairing::Kept> {
         Memory::open(&self.temp.0).of(ID).pairing
     }
+}
+
+/// A game somebody else started is there from the moment ick is: nothing is
+/// built, sent or started for it, and one that can't be reached says why.
+#[test]
+fn a_game_that_runs_already_is_connected_to_whoever_started_it() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let desk = desk("joins");
+    *DEVICE.lock().unwrap() = Some(Arc::clone(&desk.device));
+    desk.go(&desk.order(desk.front(1))).1.expect("it plays");
+    let seen = |of: &mut crate::kept::Of| {
+        of.seen.kind = Kind::Quest.key().into();
+        of.seen.name = "Loft".into();
+    };
+    desk.memory.change(ID, seen).unwrap();
+    let sends = |_: Kind| Sends::default();
+    let start = |name: &str| {
+        let tools = Acted::default()
+            .says("devices -l", format!("List\n{ID} device usb:1\n"))
+            .says("shell getprop", "Quest 3\n14\nLoft\n")
+            .fails("devicectl", "no");
+        let mut machine = Machine::new(Config {
+            places: desk.places.clone(),
+            home: desk.temp.0.clone(),
+            agents: desk.temp.0.join(name),
+            tools: Arc::new(tools),
+            drivers,
+            wake: Arc::new(|| {}),
+        });
+        machine.joins();
+        (machine, Board::default())
+    };
+    let set = |flag: &std::sync::atomic::AtomicBool, on| flag.store(on, Ordering::Relaxed);
+
+    let (mut machine, mut board) = start("a");
+    until(&mut machine, &mut board, "live", |b| b.live(ID).is_some());
+    assert!(!board.looked, "no list was asked for");
+    assert_eq!((board.devices[0].name.as_str(), board.devices[0].reach), ("Loft", Reach::Usb));
+    assert_eq!(board.live(ID).unwrap().plays, "Coagulation");
+    assert_eq!(board.live(ID).unwrap().socket, machine.socket(ID));
+    assert!(board.joins.is_empty() && board.runs.is_empty());
+    let open = Ask::Open { device: ID.into() };
+    assert!(machine.ask(&open, None, &sends).is_err(), "it is connected");
+    drop(machine);
+
+    // Behind another app its port is shut, and a press brings it back.
+    set(&desk.device.behind, true);
+    let (mut machine, mut board) = start("b");
+    until(&mut machine, &mut board, "behind", |b| matches!(b.joins(ID), Some(Joins::Behind(_))));
+    let mend = board.joins(ID).and_then(Joins::trouble).unwrap().mend.clone();
+    assert_eq!(mend, Some(Mend::Open));
+    assert!(board.live.is_empty());
+    machine.ask(&open, None, &sends).unwrap();
+    until(&mut machine, &mut board, "live again", |b| b.live(ID).is_some());
+    assert!(board.joins.is_empty());
+    drop(machine);
+
+    // One that is off is asked again at once when somebody looks again.
+    set(&desk.device.away, true);
+    let (mut machine, mut board) = start("c");
+    until(&mut machine, &mut board, "away", |b| matches!(b.joins(ID), Some(Joins::Away(_))));
+    set(&desk.device.away, false);
+    machine.ask(&Ask::Look, None, &sends).unwrap();
+    until(&mut machine, &mut board, "back", |b| b.live(ID).is_some());
+    assert_eq!(desk.count(), [1, 1, 1], "nothing was built, sent or started");
+
+    // Without the pairing a person made there is nothing to connect with.
+    drop(machine);
+    desk.memory.change(ID, |of| of.pairing = None).unwrap();
+    let (mut machine, mut board) = start("d");
+    machine.ask(&Ask::Look, None, &sends).unwrap();
+    until(&mut machine, &mut board, "looked", |b| b.looked && !b.looks && b.joins.is_empty());
+    assert!(board.live.is_empty());
 }

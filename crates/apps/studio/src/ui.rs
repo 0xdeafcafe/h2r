@@ -396,7 +396,9 @@ impl Studio {
                 true => self.play.play.request(Request::Need(Need::Values)),
                 false => self.play.play.request(Request::StartOwn),
             },
-            Fix::PairGame => self.play.open_link_menu = true,
+            // Beside the button that was pressed; a key or the agent API has
+            // none, and gets the status bar's.
+            Fix::PairGame => self.play.open_connection(crate::ui::kit::touch::pressed_here(ui)),
             Fix::ShowLog => {
                 let _ = ui;
                 self.console.open_log();

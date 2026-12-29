@@ -182,6 +182,8 @@ pub enum Mend {
     MakeRoom,
     /// Who signs the app is picked.
     Signing,
+    /// The app is brought to the device's screen ([`Ask::Open`]).
+    Open,
 }
 
 /// Why something with a device failed, in words for the person.
@@ -194,6 +196,30 @@ pub struct Trouble {
     pub mend: Option<Mend>,
     /// The tool's own words, for Details.
     pub said: String,
+}
+
+/// How it stands with connecting to a game that runs on a device already,
+/// whoever started it. A device that has none is on no list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Joins {
+    /// It is being looked for, for the first time or because it was asked.
+    Tries,
+    /// The device can't be reached.
+    Away(Trouble),
+    /// The app is open there behind another, where its system lets it answer
+    /// nobody.
+    Behind(Trouble),
+    /// The app is open and doesn't let this computer in.
+    Shut(Trouble),
+}
+
+impl Joins {
+    pub fn trouble(&self) -> Option<&Trouble> {
+        match self {
+            Self::Tries => None,
+            Self::Away(trouble) | Self::Behind(trouble) | Self::Shut(trouble) => Some(trouble),
+        }
+    }
 }
 
 /// The game on its way to a device, until it answers.
@@ -322,6 +348,9 @@ pub struct Live {
     /// The device's id.
     pub device: String,
     pub plays: String,
+    /// Where the game answers on this computer, for the rest of ick to
+    /// connect to; nothing when its socket could not be made.
+    pub socket: Option<std::path::PathBuf>,
     /// How long it has run.
     pub for_s: f32,
     pub view: View,
@@ -571,6 +600,8 @@ pub struct Board {
     pub runs: Vec<Run>,
     /// Those that run and answer.
     pub live: Vec<Live>,
+    /// Why no game is connected, by the device's id, where one may run.
+    pub joins: Vec<(String, Joins)>,
     /// Last ended game per device. Never used as a control target.
     pub ended: Vec<Live>,
     /// By the device's id, newest first.
@@ -602,6 +633,10 @@ impl Board {
 
     pub fn live(&self, id: &str) -> Option<&Live> {
         self.live.iter().find(|l| l.device == id)
+    }
+
+    pub fn joins(&self, id: &str) -> Option<&Joins> {
+        self.joins.iter().find(|(device, _)| device == id).map(|(_, joins)| joins)
     }
 
     pub fn crashes(&self, id: &str) -> &[Crash] {
@@ -656,6 +691,9 @@ pub enum Ask {
     /// Builds what is not current, sends what is missing, starts it and
     /// connects to it.
     Play { device: String, play: Play },
+    /// Brings the game to the device's screen as it is there, and connects
+    /// to it. Nothing is built or sent.
+    Open { device: String },
     /// Ends the run, or the game that runs.
     Stop { device: String },
     Pause { device: String },

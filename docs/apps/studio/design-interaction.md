@@ -132,8 +132,14 @@ layout items after its button wraps them in
 
 The status bar's game cell opens its menu over it with right edges level,
 and the level picker opens under the toolbar's **Open**
-(`chain_row::popup_at`). A page can open the game's menu with a state's
-button (`Fix::PairGame`).
+(`chain_row::popup_at`).
+
+**Choose a game** and **Manage connection…** (`Fix::PairGame`) open the
+connection menu beside the button that was pressed
+(`kit::touch::pressed_here`, `ui::play::connect`): the connected game with
+**Disconnect**, the games on this computer, those on your devices and
+**Pair over lab…**. The session's own controls stay in the status bar's
+menu, which opens when `Fix::PairGame` came from a key or the agent API.
 
 The menu key and Shift+F10 open the same context menu as a right click.
 It opens beside its tab, row, card or node using the item's rectangle

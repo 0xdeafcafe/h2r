@@ -2,13 +2,23 @@
 //! install and start the app, and the folder both ends reach before the app
 //! listens.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use device_link::pairing::{Listens, Where};
 
-use crate::board::Kind;
+use crate::board::{Kind, Reach};
 use crate::build::{App, Job};
 use crate::tools::Fail;
+
+/// A device that answers its tool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Awake {
+    pub reach: Reach,
+    /// The device's end of the tool's own tunnel, where it has one. It works
+    /// over a cable, the network or from device to device, whatever address
+    /// the device has.
+    pub tunnel: Option<IpAddr>,
+}
 
 pub trait Driver: Send + Sync {
     /// What has to be there before anything begins. Quick.
@@ -41,6 +51,18 @@ pub trait Driver: Send + Sync {
 
     /// Opens the app. One that is open is ended first.
     fn start(&self, job: &Job, app: &App) -> Result<(), Fail>;
+
+    /// Brings the tool's connection to the device up, which finds one that
+    /// its list has as away. Short: a device that is off is waited for no
+    /// longer than one that answers takes.
+    fn wake(&self, job: &Job) -> Result<Awake, Fail>;
+
+    /// Whether the app is open there, on its screen or behind another.
+    fn runs(&self, job: &Job, app: &App) -> Result<bool, Fail>;
+
+    /// Brings the app to the device's screen. One that is open goes on where
+    /// it was.
+    fn bring(&self, job: &Job, app: &App) -> Result<(), Fail>;
 
     /// Where the port the app says it listens on is reached from here.
     fn reach(&self, job: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail>;

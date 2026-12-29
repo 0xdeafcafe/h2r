@@ -12,7 +12,7 @@ use crate::board::{Device, Holds, Kind, Reach};
 use crate::build::{
     App, Job, Part, Receipt, commit, copy, file, image, key, make, pack, sources,
 };
-use crate::driver::Driver;
+use crate::driver::{Awake, Driver};
 use crate::made_of;
 use crate::tools::{Call, Fail, Stop, Tools};
 
@@ -184,6 +184,15 @@ pub fn adb(tools: &dyn Tools) -> Call {
 
 fn on(job: &Job) -> Call {
     adb(job.tools).args(["-s", &job.device.id])
+}
+
+/// Opens the app, or brings the one that is open back.
+fn open(job: &Job) -> Result<(), Fail> {
+    let said = job.text(&on(job).args(["shell", "am", "start", "-W", "-n", ACTIVITY]))?;
+    if said.contains("Error") {
+        return Err(Fail::Said(said));
+    }
+    Ok(())
 }
 
 /// `run-as` lets a computer that is allowed onto the headset be the app, in
@@ -667,11 +676,37 @@ impl Driver for Quest {
 
     fn start(&self, job: &Job, _: &App) -> Result<(), Fail> {
         job.run(&on(job).args(["shell", "am", "force-stop", BUNDLE]))?;
-        let said = job.text(&on(job).args(["shell", "am", "start", "-W", "-n", ACTIVITY]))?;
-        if said.contains("Error") {
-            return Err(Fail::Said(said));
+        open(job)
+    }
+
+    fn wake(&self, job: &Job) -> Result<Awake, Fail> {
+        let id = &job.device.id;
+        // One on the network is let go of when it sleeps, and comes back when
+        // it is asked for. One on a cable is there or not.
+        let network = id.contains(':');
+        let state = || job.text(&on(job).arg("get-state"));
+        let mut now = state();
+        if network && !matches!(now.as_deref(), Ok("device")) {
+            job.run(&adb(job.tools).args(["connect", id]))?;
+            now = state();
         }
-        Ok(())
+        match now?.as_str() {
+            "device" => Ok(Awake {
+                reach: if network { Reach::Network } else { Reach::Usb },
+                tunnel: None,
+            }),
+            state => Err(Fail::Said(format!("device offline: {state}"))),
+        }
+    }
+
+    fn runs(&self, job: &Job, _: &App) -> Result<bool, Fail> {
+        // It fails where there is none, which is an answer.
+        let said = job.text(&on(job).args(["shell", "pidof", BUNDLE, "||", "true"]))?;
+        Ok(!said.trim().is_empty())
+    }
+
+    fn bring(&self, job: &Job, _: &App) -> Result<(), Fail> {
+        open(job)
     }
 
     fn reach(&self, job: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail> {

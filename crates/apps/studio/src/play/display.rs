@@ -64,10 +64,10 @@ impl DisplayState {
         };
         let cut = self.segment != Some(segment);
         let age = store.age_ticks(now);
-        let stale = store.stale(header, now);
+        let stale = store.stale(now);
         let stable = if header.paused || latest {
             Some(StablePose::Exact(header.seq))
-        } else if stale && (header.tick as f64 + age - 2.0) - header.tick as f64 >= 1.0 {
+        } else if age - 2.0 >= 1.0 {
             Some(StablePose::Extrapolated(header.seq))
         } else {
             None

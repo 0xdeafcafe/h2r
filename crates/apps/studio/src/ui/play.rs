@@ -2,6 +2,7 @@
 
 pub(in crate::ui) mod changes;
 mod roster;
+pub(in crate::ui) mod connect;
 mod lab;
 pub(super) mod launch_options;
 mod level;
@@ -254,9 +255,10 @@ pub struct PlayUi {
     /// Native file dialogs (**Locate h2...**). Off in
     /// headless renders and tests.
     pub dialogs: bool,
-    /// Open the game link menu on the next frame: a page's **Pair a
-    /// game...** (`Fix::PairGame`) asks for it from outside the bar.
+    /// Open the game link menu on the next frame: `Fix::PairGame`
+    /// asks for it where no button was pressed (a key, the agent API).
     pub open_link_menu: bool,
+    connection: connect::Connection,
     pub(super) director_requested: bool,
 }
 
@@ -279,6 +281,7 @@ impl Default for PlayUi {
             lab: Default::default(),
             dialogs: true,
             open_link_menu: false,
+            connection: Default::default(),
             director_requested: false,
         }
     }
@@ -476,6 +479,7 @@ impl PlayUi {
     pub(super) fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
         let clicked = clicked || std::mem::take(&mut self.open_link_menu);
         self.link_popup(ui, app, view, clicked, anchor);
+        self.connection_menu(ui, app, view);
         self.lab_dialog(ui, app, view);
         const ASK: &str = "Playtest";
         let mut want = app.pairing.prompt.is_some();
@@ -967,20 +971,10 @@ impl PlayUi {
             };
             fact("play-game-type", "Game type", "The mode reported by the running game", kind);
         }
-        if let Some(sample) = app.pairing.shown.as_ref().filter(|s| !s.stale && view.paired) {
-            let total = sample.players.len();
-            let roster = &self.play.roster;
-            let players = match &roster.bots {
-                Some(list) if roster.read_error.is_none() => {
-                    let joined = list.iter().filter(|bot| bot.player.is_some()).count();
-                    match joined {
-                        1 if total >= 1 => format!("{total} including 1 bot"),
-                        n if n > 1 && n <= total => format!("{total} including {n} bots"),
-                        _ => total.to_string(),
-                    }
-                }
-                _ => total.to_string(),
-            };
+        // For as long as a game is connected: a late capture has the last
+        // count that was good, and a game nobody has joined yet has 0.
+        if view.paired {
+            let players = self.play.roster.counted(app.pairing.players.unwrap_or(0));
             fact("play-players", "Players", "Players in the running game, including bots", &players);
         }
         let keys = if app.pairing.input.captured() { "With the game" } else { "With ick" };

@@ -116,9 +116,55 @@ and Studio's pairing work on it as on a game that runs here.
 ## In ick
 
 `device_machine::begin` gives the app its `Machine`, for the window and for
-`--serve`. After Play sent a level, ick connects to the game there and edits
+`--serve`. The window also connects by itself to a game that runs already
+([below](#a-game-that-runs-already)); a `--serve` beside it does not, for a
+game has one socket here. After Play sent a level, ick connects to the game there and edits
 go to it. It does not leave a game it is connected to already: then the next
 Play sends the edits.
+
+## A game that runs already
+
+A device that is linked with this computer may have the game open, whoever
+started it: an ick that has ended since, or the person on the device itself.
+`Machine::joins` looks for it, on threads, and follows it as after Play.
+Nothing is built, sent, ended or opened for that.
+
+```text
+ wake the device ─> where the app listens ─> connect ─> follow it, with its log,
+ (brings Apple's     (state.json, by the      tunnel      picture and socket here
+  tunnel up)          same tool)               first
+```
+
+| When | What is looked at |
+|---|---|
+| ick starts | every device that is remembered and linked, with no list made first |
+| Look again, or R | all of them at once, and one that is away and not linked is woken |
+| A list has a device that was away | that one, at once |
+| A followed game falls silent | that one, at once |
+| Else | each after 30 s, then after twice as long each time: 2 minutes at most for one that answers, 5 for one that is away (`joining.rs`) |
+
+One sleeping thread wakes the window for the next look. A look that is not the
+first and that nobody asked for changes no words while it goes on.
+
+- **Waking** is `devicectl device info details` with 20 s to answer. It finds
+  an Apple device that the list has as `unavailable`, and brings up the tunnel,
+  which goes over a cable, the network or from device to device. A headset on
+  the network is connected to again (`adb connect`).
+- **Addresses** are the tunnel's first, then the device's own from
+  `state.json`. A refusal in the tunnel ends the look: it is that device for
+  certain.
+- **The pairing** is the person's own. A device without one listens on
+  nothing, and is woken at most.
+
+What keeps ick from connecting is on the device's row, on the page and in
+`devices.list` as `joins` (`board::Joins`):
+
+| `joins` | Is | What helps |
+|---|---|---|
+| `looking` | the first look, or one that was asked for | |
+| `away` | the tool can't reach the device | wake it, same network |
+| `background` | the app runs and its port refuses: its system let it sleep behind another app | **Open it there** (`Ask::Open`, `device.open`): the app is brought to the screen as it is, not started again |
+| `refused` | the app runs and does not answer, or has another computer's pairing | the words say which |
 
 ## From a terminal
 
@@ -154,8 +200,14 @@ self-contained app of [quest.md](../h2host/quest.md).
 ## Not verified
 
 - That `devicectl` installs only the files of an app that changed.
-- That an app's port is reached over Apple's tunnel, and what macOS's Local
-  Network permission does to it.
+- That an app's port is reached over Apple's tunnel while the app is on the
+  screen. A real Apple TV refused it there and on its own address with the
+  app's process alive, which is taken to be the app asleep behind another.
+- What macOS's Local Network permission does to ick's own connections. The
+  bundle says what they are for (`NSLocalNetworkUsageDescription`).
+- That `devicectl device process launch` brings an open app to the screen and
+  does not start it again, and how long the tunnel stays up with nobody using
+  the tool.
 - That `devicectl manage pair` takes an Apple TV's code on its input.
 - That the module loads from the app's private folder on a Quest, and that
   `lldb-server` starts there through `run-as`.

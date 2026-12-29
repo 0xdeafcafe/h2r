@@ -11,6 +11,11 @@ Tests: `ui::screens::devices`, `app::device_hub`, `api::tests::devices_tests`, `
 | Other computers | Frame times and memory | Maps, packages and saves |
 | Connection and Details | Game log and Command | Next start with Play latest, Crashes |
 
+A game that runs on a linked device already is connected to by itself, whoever
+started it ([device-play.md](../../device-play/device-play.md#a-game-that-runs-already)).
+Where that can't be, the row says why in a few words, its tooltip and the
+document say what to do, and a game behind another app has **Open it there**.
+
 When the game stops the document shows the device, Play and the stages of
 the last command. Details opens in that space too. The game log has its own
 search and level filter. Switching tabs or hiding a pane leaves the game alone.
@@ -50,7 +55,7 @@ can't reach devices here.
 | Part | Is |
 |---|---|
 | `Board` | The devices, the runs, the games that answer, crashes, what is on each, a set-up |
-| `Ask` | Look, play, stop, pause, step, debugger, read, send, remove, bring, clean, forget, and the steps of a set-up |
+| `Ask` | Look, play, open, stop, pause, step, debugger, read, send, remove, bring, clean, forget, and the steps of a set-up |
 | `Hub::goes` | Where Play goes, kept in `play-on.json` |
 | `Hub::mission` | The mission a device was last sent, for each new start there until its game has ended |
 | `Hub::sends` | What goes to each kind of device and who signs it, kept in `device-sends.json` |
@@ -60,8 +65,11 @@ can't reach devices here.
 
 `kit::device::Model` draws every device, on one lighter plate, since many are
 black. A linked computer has a plain frame. Studio never substitutes another
-model's picture. Other computers opens the remote game chooser or the linked
-game. It cannot install a build or change where Play goes.
+model's picture. Under Other computers, **Choose a game…** and **Manage
+connection…** open the connection menu beside the button (`ui::play::connect`):
+the connected game with **Disconnect**, the games here, on the devices and
+**Pair over lab…**. A linked computer has a row, which opens its game. Neither
+can install a build or change where Play goes.
 
 **Add a device** opens the same pictured chooser while discovery is running
 or after it finishes. Each card names a device kind and its usual input. The
