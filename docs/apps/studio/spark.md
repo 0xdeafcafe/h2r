@@ -41,7 +41,7 @@ numbers (`spark_portrait::ball`), and Settings says why.
 | Lights on him | The green of the multipurpose map |
 | Eye | A small white core, one crisp ring and blue glass. It narrows as he thinks |
 | Light in him | Blue: on the metal round the eye, through every opening, and in the air round him, gone before his picture ends. It comes up while he talks or the pointer is on him, and has the eye's red |
-| Something is wrong | He keeps his own shape and wears 2401 Penitent Tangent's colours: that monitor's red eye, a third of that red in and round him, duller metal with rust in patches, and no blue edge light. The values are measured from the `lens` tags and the metal of Halo 2's `08b_deltacontrol` monitor |
+| Something is wrong | He keeps his own shape and wears 2401 Penitent Tangent's colours: that monitor's red eye, a third of that red in and round him, duller metal with rust in patches, and no blue edge light. The values are measured from the `lens` tags and the metal of his model in Halo 2 |
 | Shadow | A soft dark round behind him. It goes against the float |
 
 The numbers are in `body.wgsl` and `finish.wgsl`. He is drawn at twice the
