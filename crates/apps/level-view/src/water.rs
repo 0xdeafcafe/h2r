@@ -25,9 +25,10 @@ use gfx::external::{ExternalAttachments, ExternalEncoded};
 use level_frame::SceneLayer;
 use level_objects::ground::{CELLS, Rock, Sheet, draws_built};
 use level_packs::water_authored::Doc;
+use level_picture::dress::{Dressing, Pool};
 use level_water::Pictures;
 use level_water::h2;
-use level_water::light::{self, Baked};
+use level_water::light::{self, Baked, LightMap};
 use level_water::shore::{self, Ground};
 use level_water::surfaces;
 use map::TagId;
@@ -62,7 +63,7 @@ struct Source {
     /// it was built from lies there; none when it has no such part.
     bare: Option<Ground>,
     /// The light on what it draws whole.
-    baked: Baked,
+    baked: Arc<Baked>,
 }
 
 /// A BSP's water, and as it is drawn.
@@ -101,6 +102,9 @@ impl PartialEq for Asked {
 /// stood in for.
 type Styled = (h2::Built, Vec<String>);
 
+/// The corners of a poured pool and the light at each.
+type LitPool = (Vec<[f32; 5]>, Vec<[f32; 3]>);
+
 /// The water of the open level.
 pub struct Water {
     device: wgpu::Device,
@@ -119,6 +123,11 @@ pub struct Water {
     started: Instant,
     /// The clock of its waves, in place of the time since then.
     clock: Option<f64>,
+    /// The light on every BSP, with water or without.
+    baked: Vec<Arc<Baked>>,
+    /// The poured water that was lit last, and what the map wears with it.
+    poured: Vec<LitPool>,
+    worn: Option<(Arc<Dressing>, Arc<Dressing>)>,
 }
 
 impl Water {
@@ -135,7 +144,11 @@ impl Water {
         let mut decoder = ScenePalette::decoder(palette);
         let mut imported = false;
         let mut bsps = Vec::new();
+        let mut lights = Vec::new();
         for part in parts {
+            let lit = part.solid.iter().map(|s| (s.lightmap, s.first_index, s.index_count));
+            let baked = Arc::new(Baked::of(&part.world.vertices, &part.world.indices, lit, &|key| part.pages.get(&key).cloned()));
+            lights.push(Arc::clone(&baked));
             let halo3 = |shader: &TagId| {
                 let tag = map.tag(*shader).ok();
                 let name = tag.and_then(|t| t.name.as_deref()).unwrap_or_default();
@@ -160,8 +173,6 @@ impl Water {
                     shore::faces_of(&part.world.vertices, &part.world.indices, kept.map(|s| (s.first_index, s.index_count)))
                 };
                 let bare = ours.contains(&true).then(|| ground(true));
-                let lit = part.solid.iter().map(|s| (s.lightmap, s.first_index, s.index_count));
-                let baked = Baked::of(&part.world.vertices, &part.world.indices, lit, &|key| part.pages.get(&key).cloned());
                 let source = Arc::new(Source { built, ground: ground(false), bare, baked });
                 bsps.push(Bsp {
                     tag: part.bsp,
@@ -184,6 +195,9 @@ impl Water {
             skipped: Vec::new(),
             started: Instant::now(),
             clock: None,
+            baked: lights,
+            poured: Vec::new(),
+            worn: None,
         };
         water.lay(&Arc::default(), None, None);
         Ok(water)
@@ -225,6 +239,31 @@ impl Water {
             Ok(_) => self.coming = Some(coming),
             Err(e) => self.skipped.push(format!("its shore could not be measured: {e}")),
         }
+    }
+
+    /// `worn` with the water poured on the level in the light round it. A
+    /// level with a sky of its own has that sky's light on it as it is.
+    pub fn lit(&mut self, worn: &Arc<Dressing>) -> Arc<Dressing> {
+        if worn.sky.is_some() || worn.water.is_empty() {
+            return Arc::clone(worn);
+        }
+        if let Some((of, lit)) = &self.worn
+            && Arc::ptr_eq(of, worn)
+        {
+            return Arc::clone(lit);
+        }
+        let baked: Vec<&Baked> = self.baked.iter().map(Arc::as_ref).collect();
+        if self.worn.is_none() && baked.iter().all(|b| b.is_empty()) {
+            eprintln!("level-view: the level has no baked light: the water poured on it is lit in white");
+        }
+        self.poured = worn.water.iter().map(|pool| light_of(pool, &baked, &self.poured)).collect();
+        let mut lit = Dressing::clone(worn);
+        for (pool, (_, light)) in lit.water.iter_mut().zip(&self.poured) {
+            pool.light.clone_from(light);
+        }
+        let lit = Arc::new(lit);
+        self.worn = Some((Arc::clone(worn), Arc::clone(&lit)));
+        lit
     }
 
     /// Whether the last [`Self::lay`] is still being measured.
@@ -274,6 +313,22 @@ impl Water {
         let skipped = self.skipped.iter().map(|why| format!("water: {why}"));
         self.gaps.iter().cloned().chain(skipped).collect()
     }
+}
+
+/// The light at each corner of `pool` by `baked`: what it says itself where it
+/// says any, and none on a level with no baked light, which is white. One of
+/// `known` with the same corners is not measured again.
+fn light_of(pool: &Pool, baked: &[&Baked], known: &[LitPool]) -> LitPool {
+    if !pool.light.is_empty() {
+        return (Vec::new(), pool.light.clone());
+    }
+    if let Some(same) = known.iter().find(|(corners, _)| *corners == pool.corners) {
+        return same.clone();
+    }
+    let places: Vec<[f32; 3]> = pool.corners.iter().map(|&[x, y, z, ..]| [x, y, z]).collect();
+    let map = LightMap::over(baked, &places);
+    let light = map.map(|map| places.iter().map(|&[x, y, _]| map.at([x, y])).collect());
+    (pool.corners.clone(), light.unwrap_or_default())
 }
 
 /// The water of `source` as `asked`, Halo 3's with its maps from `data`.
@@ -401,6 +456,33 @@ mod tests {
         assert!(!shows(&[1], 3));
     }
 
+    /// Poured water on ground whose page is an eighth is as dark as the ground.
+    #[test]
+    fn poured_water_has_the_light_of_the_ground_round_it() {
+        let corner = |[x, y]: [f32; 2]| native_render::world::WorldVertex { position: [x, y, 0.0], normal: [0.0, 0.0, 1.0], ..Default::default() };
+        let floor = [[-9.0, -9.0], [9.0, -9.0], [9.0, 9.0]].map(corner);
+        let key = LightmapKey { page: 0, palette: None };
+        let baked = Baked::of(&floor, &[0, 1, 2], [(Some(key), 0, 3)], &|_| Some(Image::solid([32, 32, 32, 255])));
+        let mut pool = Pool {
+            colour: [0.1; 3],
+            light: vec![],
+            clarity: 4.0,
+            ripples: 0.5,
+            shine: 0.02,
+            waves: [0.0; 2],
+            shore: [0.5, 0.25],
+            corners: vec![[0.0, 0.0, 1.0, 1.0, 0.0], [4.0, 0.0, 1.0, 1.0, 0.0], [4.0, 4.0, 1.0, 1.0, 0.0]],
+            triangles: vec![[0, 1, 2]],
+        };
+        let lit = light_of(&pool, &[&baked], &[]);
+        assert_eq!(lit.1.len(), 3);
+        assert!(lit.1.iter().flatten().all(|v| (v - 0.063).abs() < 1e-3), "{lit:?}");
+        assert_eq!(light_of(&pool, &[], std::slice::from_ref(&lit)), lit, "measured once for the same corners");
+        assert!(light_of(&pool, &[], &[]).1.is_empty(), "white with no baked light");
+        pool.light = vec![[0.5; 3]];
+        assert_eq!(light_of(&pool, &[&baked], &[]).1, [[0.5; 3]]);
+    }
+
     /// A pond at height 2 in a hollow: what somebody digs under it is what its
     /// shore is measured from, and the ground the map was built with is not.
     #[test]
@@ -423,7 +505,7 @@ mod tests {
             built: h2::Built { pack, textures: Default::default(), parts: HashSet::new(), dropped: 0, lights: Vec::new() },
             ground: floor,
             bare: Some(Ground::default()),
-            baked: Baked::default(),
+            baked: Arc::default(),
         };
         // Half a unit down for each unit along x, from 6 at 0, in 1/512ths.
         let slope = |up: i32| {

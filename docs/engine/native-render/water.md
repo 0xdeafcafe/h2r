@@ -269,7 +269,9 @@ The reflected cube is dimmed as Halo 3 dims it and no more: the light, past `sha
 
 A [sheet](#sheets) is measured for only where its document has no `sky`: with one, its colour has that sky's light in it already, and its foam is lit in white.
 
-**Tests:** `level-water/src/light_tests.rs`.
+Studio's picture of poured and placed water is lit the same on a level with no sky of the map's own, corner by corner (`level-view/src/water.rs`, `Water::lit`).
+
+**Tests:** `level-water/src/light_tests.rs`, `poured_water_has_the_light_of_the_ground_round_it` (`level-view`).
 
 ### Sheets
 
