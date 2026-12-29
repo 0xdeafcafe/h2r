@@ -389,7 +389,18 @@ pub struct LevelLights(Vec<NativeLoad>);
 impl LevelLights {
     /// The lights of `loads`, indexed here so no later sample waits for it.
     pub fn of(loads: &[NativeLoad]) -> Self {
-        let lights = Self(loads.iter().map(NativeLoad::floors).collect());
+        Self::indexed(loads.iter().map(NativeLoad::floors).collect())
+    }
+
+    /// [`Self::of`] for BSPs that are drawn as sketches
+    /// ([`sketch::Shape::plain_sketch`]), whose pages are not as they are
+    /// stored. `images` has their base maps.
+    pub fn of_shapes(shapes: &[sketch::Shape], images: &HashMap<TagId, Image>) -> Self {
+        Self::indexed(shapes.iter().map(|shape| shape.floors(images)).collect())
+    }
+
+    fn indexed(floors: Vec<NativeLoad>) -> Self {
+        let lights = Self(floors);
         lights.at([0.0; 3]);
         lights
     }

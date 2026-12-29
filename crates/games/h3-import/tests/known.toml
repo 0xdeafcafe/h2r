@@ -7,3 +7,1341 @@
 # maps = ["020_base"]
 # fault = "BSP 4 *: ..."   # `*` stands for any text
 # reason = "why it stands"
+
+[[known]]
+part = "models"
+maps = ["ghosttown"]
+fault = 'levels\dlc\shared\decorators\broad_fat_leaf\broad_fat_leaf.mode: levels\dlc\shared\decorators\broad_fat_leaf\broad_fat_leaf: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
+
+[[known]]
+part = "models"
+maps = ["ghosttown"]
+fault = 'levels\dlc\shared\decorators\rubble_pile\rubble_pile.mode: levels\dlc\shared\decorators\rubble_pile\rubble_pile: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
+
+[[known]]
+part = "models"
+maps = ["ghosttown"]
+fault = 'levels\dlc\shared\decorators\small_low_fern\small_low_fern.mode: levels\dlc\shared\decorators\small_low_fern\small_low_fern: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
+
+[[known]]
+part = "models"
+maps = ["020_base"]
+fault = 'levels\shared\decorators\cracked_ground\cracked_ground.mode: levels\shared\decorators\cracked_ground\cracked_ground: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
+
+[[known]]
+part = "models"
+maps = ["005_intro", "010_jungle"]
+fault = 'levels\shared\decorators\foliage\rocks_river\rocks_river.mode: levels\shared\decorators\foliage\rocks_river\rocks_river: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
+
+[[known]]
+part = "models"
+maps = ["100_citadel"]
+fault = 'levels\solo\100_citadel\decorators\pine_tree_dead\pine_tree_dead.mode: levels\solo\100_citadel\decorators\pine_tree_dead\pine_tree_dead: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'levels\solo\120_halo\sky\sky_02\sky_02.mode: levels\solo\120_halo\sky\sky_02\sky_02: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this sky in any map, and no part of the level uses it."
+
+[[known]]
+part = "models"
+maps = ["050_floodvoi"]
+fault = 'objects\characters\civilians\civilian_fem\civilian_fem.mode: objects\characters\civilians\civilian_fem\civilian_fem: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["110_hc"]
+fault = 'objects\characters\flood_infection\flood_infection_banger.mode: objects\characters\flood_infection\flood_infection_banger: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["020_base"]
+fault = 'objects\cinematics\human\cigar\cigar_bent\cigar_bent.mode: objects\cinematics\human\cigar\cigar_bent\cigar_bent: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["020_base"]
+fault = 'objects\cinematics\human\cigar\cigar_new\cigar_new.mode: objects\cinematics\human\cigar\cigar_new\cigar_new: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\gear\forerunner\forerunner_door_b40\forerunner_door_b40\forerunner_door_b40.mode: objects\gear\forerunner\forerunner_door_b40\forerunner_door_b40\forerunner_door_b40: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\gear\forerunner\forerunner_door_frost_b40\forerunner_door_frost_b40.mode: objects\gear\forerunner\forerunner_door_frost_b40\forerunner_door_frost_b40: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["110_hc"]
+fault = 'objects\levels\shared\flood_cov_bones\bones_skull_grunt\bones_skull_grunt.mode: objects\levels\shared\flood_cov_bones\bones_skull_grunt\bones_skull_grunt: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["010_jungle"]
+fault = 'objects\levels\solo\010_jungle\river_phantom\river_phantom.mode: objects\levels\solo\010_jungle\river_phantom\river_phantom: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map. The level places this crate once, and Halo 3 has nothing to draw there."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\020_base\caverock_medium_a\caverock_medium_a.mode: objects\levels\solo\020_base\caverock_medium_a\caverock_medium_a: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_a\dry_stick_a.mode: objects\levels\solo\070_waste\dry_stick_a\dry_stick_a: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_b\dry_stick_b.mode: objects\levels\solo\070_waste\dry_stick_b\dry_stick_b: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_clump\dry_stick_clump.mode: objects\levels\solo\070_waste\dry_stick_clump\dry_stick_clump: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_med\dry_stick_med.mode: objects\levels\solo\070_waste\dry_stick_med\dry_stick_med: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\lightbridge_thin\lightbridge_thin.mode: objects\levels\solo\070_waste\lightbridge_thin\lightbridge_thin: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\lightbridge\lightbridge.mode: objects\levels\solo\070_waste\lightbridge\lightbridge: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\thorn_sticks_a\thorn_sticks_a.mode: objects\levels\solo\070_waste\thorn_sticks_a\thorn_sticks_a: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\thorn_sticks_b\thorn_sticks_b.mode: objects\levels\solo\070_waste\thorn_sticks_b\thorn_sticks_b: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\thorn_sticks_c\thorn_sticks_c.mode: objects\levels\solo\070_waste\thorn_sticks_c\thorn_sticks_c: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic_piece1\hallway_pillar_basic_piece1.mode: objects\levels\solo\120_halo\hallway_pillar_basic_piece1\hallway_pillar_basic_piece1: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic_piece2\hallway_pillar_basic_piece2.mode: objects\levels\solo\120_halo\hallway_pillar_basic_piece2\hallway_pillar_basic_piece2: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic_piece3\hallway_pillar_basic_piece3.mode: objects\levels\solo\120_halo\hallway_pillar_basic_piece3\hallway_pillar_basic_piece3: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic\hallway_pillar_basic.mode: objects\levels\solo\120_halo\hallway_pillar_basic\hallway_pillar_basic: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece1\hallway_pillar_piece1.mode: objects\levels\solo\120_halo\hallway_pillar_piece1\hallway_pillar_piece1: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece2\hallway_pillar_piece2.mode: objects\levels\solo\120_halo\hallway_pillar_piece2\hallway_pillar_piece2: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece3\hallway_pillar_piece3.mode: objects\levels\solo\120_halo\hallway_pillar_piece3\hallway_pillar_piece3: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece4\hallway_pillar_piece4.mode: objects\levels\solo\120_halo\hallway_pillar_piece4\hallway_pillar_piece4: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar\hallway_pillar.mode: objects\levels\solo\120_halo\hallway_pillar\hallway_pillar: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\girder_piece_mid\girder_piece_mid.mode: objects\levels\solo\120_halo\plates\girder_piece_mid\girder_piece_mid: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\girder_piece_small\girder_piece_small.mode: objects\levels\solo\120_halo\plates\girder_piece_small\girder_piece_small: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\girder_piece\girder_piece.mode: objects\levels\solo\120_halo\plates\girder_piece\girder_piece: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_flat_bump\plate_flat_bump.mode: objects\levels\solo\120_halo\plates\plate_flat_bump\plate_flat_bump: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_edge_left01\plate_ramp_edge_left01.mode: objects\levels\solo\120_halo\plates\plate_ramp_edge_left01\plate_ramp_edge_left01: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_edge01\plate_ramp_edge01.mode: objects\levels\solo\120_halo\plates\plate_ramp_edge01\plate_ramp_edge01: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_down\plate_ramp_tunnel_ramp_down.mode: objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_down\plate_ramp_tunnel_ramp_down: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_up\plate_ramp_tunnel_ramp_up.mode: objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_up\plate_ramp_tunnel_ramp_up: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "models"
+maps = ["020_base"]
+fault = 'objects\weapons\turret\machinegun_turret\machinegun_turret_undeployed\machinegun_turret_undeployed.mode: objects\weapons\turret\machinegun_turret\machinegun_turret_undeployed\machinegun_turret_undeployed: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'fx\scenery_fx\flares\light_flashing\light_flashing_red.efsc: halo3\fx\scenery_fx\flares\light_flashing\light_flashing_red.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'fx\scenery_fx\flares\light_flashing\light_flashing_voibuilding.efsc: halo3\fx\scenery_fx\flares\light_flashing\light_flashing_voibuilding.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'fx\scenery_fx\flares\light_flashing\light_flashing_yellow.efsc: halo3\fx\scenery_fx\flares\light_flashing\light_flashing_yellow.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'fx\scenery_fx\flares\light_steady\light_steady_blue_sm.efsc: halo3\fx\scenery_fx\flares\light_steady\light_steady_blue_sm.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'fx\scenery_fx\flares\light_steady\light_steady_red.efsc: halo3\fx\scenery_fx\flares\light_steady\light_steady_red.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'fx\scenery_fx\flares\light_steady\light_steady_voibuilding.efsc: halo3\fx\scenery_fx\flares\light_steady\light_steady_voibuilding.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'fx\scenery_fx\flares\light_steady\light_steady_yellow.efsc: halo3\fx\scenery_fx\flares\light_steady\light_steady_yellow.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["020_base"]
+fault = 'fx\scenery_fx\steam\steam_slow_heavy_medium\steam_slow_heavy_medium.efsc: halo3\fx\scenery_fx\steam\steam_slow_heavy_medium\steam_slow_heavy_medium.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["sandbox"]
+fault = 'levels\dlc\sandbox\fx\tower_light\tower_light.efsc: halo3\levels\dlc\sandbox\fx\tower_light\tower_light.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["020_base"]
+fault = 'levels\solo\020_base\fx\wind_tunnel\shaft_dust_vertical\shaft_dust_vertical.efsc: halo3\levels\solo\020_base\fx\wind_tunnel\shaft_dust_vertical\shaft_dust_vertical.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'levels\solo\040_voi\fx\lightning\lightning_big.efsc: halo3\levels\solo\040_voi\fx\lightning\lightning_big.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["040_voi"]
+fault = 'levels\solo\040_voi\fx\lightning\lightning.efsc: halo3\levels\solo\040_voi\fx\lightning\lightning.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'levels\solo\070_waste\fx\frigate_dust_curtain\frigate_dust_curtain_screenfx.efsc: halo3\levels\solo\070_waste\fx\frigate_dust_curtain\frigate_dust_curtain_screenfx.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["100_citadel"]
+fault = 'levels\solo\100_citadel\fx\beam_deactivation\beam_deactivation_large.efsc: halo3\levels\solo\100_citadel\fx\beam_deactivation\beam_deactivation_large.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["100_citadel"]
+fault = 'levels\solo\100_citadel\fx\beam_deactivation\beam_deactivation_small.efsc: halo3\levels\solo\100_citadel\fx\beam_deactivation\beam_deactivation_small.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["110_hc"]
+fault = 'levels\solo\110_hc\fx\flood_pollen_area\flood_pollen_area\flood_pollen_area.efsc: halo3\levels\solo\110_hc\fx\flood_pollen_area\flood_pollen_area\flood_pollen_area.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'levels\solo\120_halo\sky\sky_02\sky_02.scen: levels\solo\120_halo\sky\sky_02\sky_02: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this sky in any map, and no part of the level uses it."
+
+[[known]]
+part = "objects"
+maps = ["110_hc"]
+fault = 'objects\characters\flood_infection\flood_infection_banger.crea: objects\characters\flood_infection\flood_infection_banger: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["040_voi", "120_halo"]
+fault = 'objects\cinematics\cinematic_fx_anchor\cinematic_fx_anchor.efsc: halo3\objects\cinematics\cinematic_fx_anchor\cinematic_fx_anchor.efsc: no effect Halo 2 plays; it would play nothing'
+reason = "Lost: it is made only of lights, screen effects or parts Halo 2's effects have no part for, so nothing plays where Halo 3 plays it."
+
+[[known]]
+part = "objects"
+maps = ["020_base"]
+fault = 'objects\cinematics\human\cigar\cigar_bent\cigar_bent.scen: objects\cinematics\human\cigar\cigar_bent\cigar_bent: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["020_base"]
+fault = 'objects\cinematics\human\cigar\cigar_new\cigar_new.scen: objects\cinematics\human\cigar\cigar_new\cigar_new: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\gear\forerunner\forerunner_door_b40\forerunner_door_b40.scen: objects\gear\forerunner\forerunner_door_b40\forerunner_door_b40\forerunner_door_b40: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\gear\forerunner\forerunner_door_frost_b40\forerunner_door_frost_b40.mach: objects\gear\forerunner\forerunner_door_frost_b40\forerunner_door_frost_b40: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["110_hc"]
+fault = 'objects\levels\shared\flood_cov_bones\bones_skull_grunt\bones_skull_grunt.bloc: objects\levels\shared\flood_cov_bones\bones_skull_grunt\bones_skull_grunt: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["020_base", "070_waste", "100_citadel", "110_hc"]
+fault = 'objects\levels\shared\pathfinding\pathfinding_tiny\pathfinding_tiny.scen: halo3\objects\levels\shared\pathfinding\pathfinding_tiny\pathfinding_tiny.hlmt: no render model'
+reason = "A path marker with no model: Halo 3 shows nothing for it."
+
+[[known]]
+part = "objects"
+maps = ["030_outskirts", "040_voi", "070_waste", "100_citadel"]
+fault = 'objects\levels\shared\pathfinding\pathfinding_vehicle\pathfinding_vehicle.scen: halo3\objects\levels\shared\pathfinding\pathfinding_vehicle\pathfinding_vehicle.hlmt: no render model'
+reason = "A path marker with no model: Halo 3 shows nothing for it."
+
+[[known]]
+part = "objects"
+maps = ["010_jungle"]
+fault = 'objects\levels\solo\010_jungle\river_phantom\river_phantom.bloc: objects\levels\solo\010_jungle\river_phantom\river_phantom: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map. The level places this crate once, and Halo 3 has nothing to draw there."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\020_base\caverock_medium_a\caverock_medium_a.bloc: objects\levels\solo\020_base\caverock_medium_a\caverock_medium_a: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_a\dry_stick_a.scen: objects\levels\solo\070_waste\dry_stick_a\dry_stick_a: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_b\dry_stick_b.scen: objects\levels\solo\070_waste\dry_stick_b\dry_stick_b: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_clump\dry_stick_clump.scen: objects\levels\solo\070_waste\dry_stick_clump\dry_stick_clump: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\dry_stick_med\dry_stick_med.scen: objects\levels\solo\070_waste\dry_stick_med\dry_stick_med: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\lightbridge_thin\lightbridge_thin.mach: objects\levels\solo\070_waste\lightbridge_thin\lightbridge_thin: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\lightbridge\lightbridge.mach: objects\levels\solo\070_waste\lightbridge\lightbridge: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\thorn_sticks_a\thorn_sticks_a.scen: objects\levels\solo\070_waste\thorn_sticks_a\thorn_sticks_a: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\thorn_sticks_b\thorn_sticks_b.scen: objects\levels\solo\070_waste\thorn_sticks_b\thorn_sticks_b: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["070_waste"]
+fault = 'objects\levels\solo\070_waste\thorn_sticks_c\thorn_sticks_c.scen: objects\levels\solo\070_waste\thorn_sticks_c\thorn_sticks_c: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic_piece1\hallway_pillar_basic_piece1.bloc: objects\levels\solo\120_halo\hallway_pillar_basic_piece1\hallway_pillar_basic_piece1: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic_piece2\hallway_pillar_basic_piece2.bloc: objects\levels\solo\120_halo\hallway_pillar_basic_piece2\hallway_pillar_basic_piece2: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic_piece3\hallway_pillar_basic_piece3.bloc: objects\levels\solo\120_halo\hallway_pillar_basic_piece3\hallway_pillar_basic_piece3: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_basic\hallway_pillar_basic.scen: objects\levels\solo\120_halo\hallway_pillar_basic\hallway_pillar_basic: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece1\hallway_pillar_piece1.bloc: objects\levels\solo\120_halo\hallway_pillar_piece1\hallway_pillar_piece1: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece2\hallway_pillar_piece2.bloc: objects\levels\solo\120_halo\hallway_pillar_piece2\hallway_pillar_piece2: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece3\hallway_pillar_piece3.bloc: objects\levels\solo\120_halo\hallway_pillar_piece3\hallway_pillar_piece3: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar_piece4\hallway_pillar_piece4.bloc: objects\levels\solo\120_halo\hallway_pillar_piece4\hallway_pillar_piece4: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\hallway_pillar\hallway_pillar.scen: objects\levels\solo\120_halo\hallway_pillar\hallway_pillar: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\girder_piece_mid\girder_piece_mid.bloc: objects\levels\solo\120_halo\plates\girder_piece_mid\girder_piece_mid: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\girder_piece_small\girder_piece_small.bloc: objects\levels\solo\120_halo\plates\girder_piece_small\girder_piece_small: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\girder_piece\girder_piece.bloc: objects\levels\solo\120_halo\plates\girder_piece\girder_piece: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_chunk_03\plate_chunk_03.bloc: halo3\objects\levels\solo\120_halo\plates\plate_chunk_03\plate_chunk_03.bloc: no model (hlmt)'
+reason = "The tag names no model in Halo 3 either."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_flat_bump\plate_flat_bump.bloc: objects\levels\solo\120_halo\plates\plate_flat_bump\plate_flat_bump: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_flat_bump\plate_flat_bump.scen: objects\levels\solo\120_halo\plates\plate_flat_bump\plate_flat_bump: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_edge_left01\plate_ramp_edge_left01.bloc: objects\levels\solo\120_halo\plates\plate_ramp_edge_left01\plate_ramp_edge_left01: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_edge_left01\plate_ramp_edge_left01.scen: objects\levels\solo\120_halo\plates\plate_ramp_edge_left01\plate_ramp_edge_left01: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_edge01\plate_ramp_edge01.bloc: objects\levels\solo\120_halo\plates\plate_ramp_edge01\plate_ramp_edge01: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_edge01\plate_ramp_edge01.scen: objects\levels\solo\120_halo\plates\plate_ramp_edge01\plate_ramp_edge01: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_down\plate_ramp_tunnel_ramp_down.bloc: objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_down\plate_ramp_tunnel_ramp_down: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_down\plate_ramp_tunnel_ramp_down.scen: objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_down\plate_ramp_tunnel_ramp_down: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_up\plate_ramp_tunnel_ramp_up.bloc: objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_up\plate_ramp_tunnel_ramp_up: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_up\plate_ramp_tunnel_ramp_up.scen: objects\levels\solo\120_halo\plates\plate_ramp_tunnel_ramp_up\plate_ramp_tunnel_ramp_up: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for it in any map, and its level places none."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'sky 2 (levels\solo\120_halo\sky\sky_02\sky_02): levels\solo\120_halo\sky\sky_02\sky_02: empty render geometry resource *, no exact disc index match'
+reason = "The disc holds no shape for this sky in any map, and no part of the level uses it."
+
+[[known]]
+part = "objects"
+maps = ["120_halo"]
+fault = 'sound\levels\120_halo\sound_scenery\empty_for_pillar2.ssce: halo3\sound\levels\120_halo\sound_scenery\empty_for_pillar2.ssce: no looping sound converted; it would play nothing'
+reason = "Its one sound is an empty loop."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc"]
+fault = 'sound\characters\brute\brute_resurrect.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\alert_pistol_move_front.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\crouch_pistol_move_back.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\crouch_pistol_move_front.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\crouch_pistol_move_left.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\crouch_pistol_move_right.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\crouch_pistol_turn.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\flaming_pistol_idle.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\h_turret_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\play_on_player_elite_shortmove.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\rifle_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\spectre_b_d_board.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_airborne.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_dive_front.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_evade_left.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_evade_right.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_idle_var1.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_idle_var12.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_idle_var2.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_idle_var3.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_idle_var4.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_land_hard.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_land_soft.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_move_back.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_move_front.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_move_left.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_move_right.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_surprise_back.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\stand_pistol_surprise_front.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\wraith_b_b_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\wraith_b_l_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\wraith_b_l_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\wraith_b_r_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\wraith_d_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\elite\wraith_d_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\combat_human_attach.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\combat_leap_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\combat_rifle_melee_var0.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\combat_rifle_smash.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\ghost_b_b_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\ghost_b_b_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\ghost_b_h_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\ghost_b_h_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\ghost_d_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\scorpion_d_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\scorpion_d_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\spectre_d_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["050_floodvoi", "100_citadel", "110_hc", "120_halo"]
+fault = 'sound\characters\flood\combat_human\spectre_d_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\c_turret_ap_d_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\c_turret_ap_d_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\creep_d_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\creep_d_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\creep_g_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\creep_g_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\creep_p_r02_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\creep_p_r02_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\gt_gunner_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\gt_gunner_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\h_turret_mp_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel", "120_halo"]
+fault = 'sound\characters\grunt\h_turret_mp_exit.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "040_voi", "070_waste", "100_citadel"]
+fault = 'sound\characters\hunter\melee_var4.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel"]
+fault = 'sound\characters\jackal\creep_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "070_waste", "100_citadel"]
+fault = 'sound\characters\jackal\flaming_pistol_move_front.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue"]
+fault = 'sound\characters\marines\hornet_g_any_enter_jmm.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue"]
+fault = 'sound\characters\marines\hornet_g_any_exit_jmm.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue"]
+fault = 'sound\characters\marines\idle_2_combat_move_front.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue"]
+fault = 'sound\characters\marines\marine_resurrect.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\masterchief\mc_ghost_b_l_enter.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\masterchief\mc_mauler_b_p_r_and_board_1.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\masterchief\mc_scorpion_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\masterchief\mc_throne_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\masterchief\mc_turret_land.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\masterchief\mc_wraith_b_b_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\characters\masterchief\mc_wraith_b_l_melee.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "130_epilogue"]
+fault = 'sound\dialog\combat\civilian1\23_idle\cowering.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\01_alert\hrdfoe_idle.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\03_strike\strk_blt.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\04_search\hrdfoe_old.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\05_postcombat\sndoff_re.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\05_postcombat\sndoff.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\07_exclaim\chr_deadvcl.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\08_judge\scld_plr_vclabndn.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\08_judge\scld_plr_vclcrash.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\11_group\ask_re.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\12_respond\scrn_plr_onlyst.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\14_vehicle\grt_intovcl_his.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "070_waste", "100_citadel"]
+fault = 'sound\dialog\combat\marine1\14_vehicle\invt_vcl_drvr.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base"]
+fault = 'sound\levels\020_base\bugger_pick_up_marine.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base"]
+fault = 'sound\levels\020_base\sound_scenery\pelican_hover_point\track1\loop.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["descent"]
+fault = 'sound\levels\dlc\descent\scarab_factory\small_puff.l.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "120_halo", "130_epilogue"]
+fault = 'sound\vehicles\pelican\pelican_hatch_close.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["070_waste", "100_citadel", "deadlock", "sandbox", "shrine", "sidewinder", "snowbound"]
+fault = 'sound\vehicles\spectre\close.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["070_waste", "100_citadel", "deadlock", "sandbox", "shrine", "sidewinder", "snowbound"]
+fault = 'sound\vehicles\spectre\open.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["110_hc"]
+fault = 'sound\visual_fx\flood_pollen_spurt.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "030_outskirts", "040_voi", "120_halo"]
+fault = 'sound\visual_fx\sparks_large_loop\track1\loop.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base"]
+fault = 'sound\visual_fx\steam_light\track1\loop.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base"]
+fault = 'sound\visual_fx\steam_med\track1\loop.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["020_base", "040_voi"]
+fault = 'sound\visual_fx\steam_small\track1\loop.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "bunkerworld", "chill", "chillout", "construct", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "salvation", "sandbox", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\weapons\covenant_carbine\carbine_posing1.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "bunkerworld", "chill", "chillout", "construct", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "salvation", "sandbox", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\weapons\covenant_carbine\carbine_posing3.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["005_intro", "010_jungle", "020_base", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\weapons\energy_sword\energy_sword_depletion.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\weapons\flag\flag_melee_var3.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\weapons\flag\flag_posing_var2.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["100_citadel"]
+fault = 'sound\weapons\plasma_grenade\plasma_expl.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "sounds"
+maps = ["010_jungle", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc", "120_halo", "armory", "bunkerworld", "chill", "chillout", "construct", "cyberdyne", "deadlock", "descent", "docks", "fortress", "ghosttown", "guardian", "isolation", "lockout", "midship", "riverworld", "salvation", "sandbox", "shrine", "sidewinder", "snowbound", "spacecamp", "warehouse", "zanzibar"]
+fault = 'sound\weapons\rocket_launcher\rocket_posing.snd!: no playable sound: empty resource *, no populated entry in the disc index'
+reason = "Its slot is blank in every map that names it: the disc has no samples, and Halo 3 plays nothing for it (docs/games/h3/sound.md)."
+
+[[known]]
+part = "structure"
+maps = ["docks"]
+fault = 'BSP 0 (docks): water: levels\dlc\docks\shaders\water\dock_water_2: foam_height (animated type 0): not drawn animated'
+reason = "The foam height moves in Halo 3; its resting value is drawn."
+
+[[known]]
+part = "structure"
+maps = ["isolation"]
+fault = "BSP 0 (isolation): instanced definition 14: collision: surface 672: vertices are 0.099999905 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["isolation"]
+fault = "BSP 0 (isolation): instanced definition 15: collision: surface 672: vertices are 0.10000038 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["isolation"]
+fault = "BSP 0 (isolation): instanced definition 16: collision: surface 450: vertices are 0.10000181 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["isolation"]
+fault = "BSP 0 (isolation): instanced definition 22: collision: surface 675: vertices are 4.545315 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["sandbox"]
+fault = "BSP 0 (sandbox): collision: surface 9284: vertices are 258.57892 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["130_epilogue"]
+fault = "BSP 1 (130_epilogue_space): instanced definition 13: collision: surface 50: vertices are 0.8999939 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["130_epilogue"]
+fault = "BSP 1 (130_epilogue_space): instanced definition 7: collision: surface 175: vertices are 0.059999466 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["130_epilogue"]
+fault = "BSP 1 (130_epilogue_space): instanced definition 9: collision: surface 409: vertices are 1.5909221 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["130_epilogue"]
+fault = "zone 0, slot 0: instanced definition 63: collision: surface 175: vertices are 0.059999466 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["130_epilogue"]
+fault = "zone 0, slot 0: instanced definition 65: collision: surface 409: vertices are 1.5909221 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."
+
+[[known]]
+part = "structure"
+maps = ["130_epilogue"]
+fault = "zone 0, slot 0: instanced definition 69: collision: surface 50: vertices are 0.8999939 off its plane"
+reason = "The disc's own surface: planes and corners are carried bit for bit."

@@ -94,6 +94,14 @@ retain their source structure. Placement origins and authored water
 triangle centres use the collision trees. The compositor takes the
 nearest surface, desaturates and dims the faded group, and tints the
 highlight with a one-pixel inner outline. The sky keeps its colour.
+
+Structures that meet both have the ground there, at depths that differ a
+little between their pictures. The compositor (`bsp_mix.rs`) gives such a
+surface to the highlight, then to the structure being edited: another covers it
+only when it is nearer by a margin, a fixed one and half of what the depth
+changes by from a pixel to the next. A faded pixel that carries on a surface of
+the edited structure beside it takes that one's colour.
+
 The [World picker](bsp-editing.md#the-rendered-bsp) drives the same
 groups in native Studio and the browser. The menu draws its own plan
 from the opening meshes in `atlas.rs` and `atlas_picture.rs`, independently

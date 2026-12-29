@@ -55,5 +55,10 @@ shaders = { path = "../../formats/shaders", optional = true }
 [dev-dependencies]
 xiso.workspace = true
 
+# What a level's baked light takes in the browser: it reads a disc.
+[[example]]
+name = "level_light"
+required-features = ["native-preview"]
+
 [lints]
 workspace = true

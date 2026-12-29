@@ -30,7 +30,7 @@ use crate::save::{MapReader, MapSource};
 /// as the game does. The game doubles what its programs multiply; the fixed
 /// pass, which the debug views share, does not. A texel over half keeps its
 /// colour and stops at full.
-pub(super) fn as_bright(pages: &HashMap<LightmapKey, Image>) -> HashMap<LightmapKey, Image> {
+pub(super) fn as_bright<'a>(pages: impl IntoIterator<Item = (&'a LightmapKey, &'a Image)>) -> HashMap<LightmapKey, Image> {
     let double = |level: &Vec<u8>| {
         let mut level = level.clone();
         for texel in level.chunks_exact_mut(4) {
@@ -42,7 +42,7 @@ pub(super) fn as_bright(pages: &HashMap<LightmapKey, Image>) -> HashMap<Lightmap
         level
     };
     let page = |p: &Image| Image::from_rgba(p.width, p.height, double(&p.rgba), p.mips.iter().map(double).collect());
-    pages.iter().map(|(key, p)| (*key, page(p))).collect()
+    pages.into_iter().map(|(key, p)| (*key, page(p))).collect()
 }
 
 /// What stands for a base map that is not there.
@@ -233,11 +233,36 @@ impl Shape {
     /// [`Self::sketch`] for a picture that stays one: a part with no base
     /// map at all is grey too, and leaves no hole.
     pub fn plain_sketch(&self, images: &HashMap<TagId, Image>) -> NativeLoad {
+        self.sketch_of(self.loaded.world.clone(), images)
+    }
+
+    /// The sketch of `world`, some of the BSP or all of it, with the pages its
+    /// parts are lit by.
+    pub(super) fn sketch_of(&self, world: World, images: &HashMap<TagId, Image>) -> NativeLoad {
+        let draws = world.draws.iter().filter_map(|d| d.lightmap);
+        let lit_by: HashSet<LightmapKey> = draws.chain(world.transparents.iter().filter_map(|t| t.lightmap)).collect();
+        let pages = as_bright(self.pages.iter().filter(|(key, _)| lit_by.contains(key)));
         NativeLoad {
             sketch: true,
             names: Arc::clone(&self.names),
-            ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), self.grey_base(images), self.pages.clone())
+            ..NativeLoad::new(self.loaded.bsp, world, self.grey_base(images), pages)
         }
+    }
+
+    /// What an object that stands on the BSP is lit by: its parts, their base
+    /// maps in `images`, and its pages as they are stored. A sketch's are
+    /// brighter, for the pass that draws it.
+    pub(super) fn floors(&self, images: &HashMap<TagId, Image>) -> NativeLoad {
+        let world = &self.loaded.world;
+        let mut floors = NativeLoad::new(self.loaded.bsp, World::default(), HashMap::new(), self.pages.clone());
+        floors.base = self.grey_base(images);
+        floors.world = World {
+            vertices: world.vertices.clone(),
+            indices: world.indices.clone(),
+            draws: world.draws.clone(),
+            ..World::default()
+        };
+        floors
     }
 
     fn page(&self, files: &mut ResourceFiles, key: LightmapKey) -> Option<Image> {

@@ -436,11 +436,13 @@ impl Job {
                     self.part("the water", load, Step::Water)
                 })
             };
+            // The picture's pages are doubled for the eye; the game lights an
+            // object by the page as it is stored.
+            let lights = self.stage("the floors' light", || LevelLights::of_shapes(&shapes, &coarse))?;
             let lit = {
                 let (facts, floors) = (Arc::clone(&facts), drawn(&coarse));
                 threads.spawn(move || {
                     let load = || {
-                        let lights = LevelLights::of(&floors);
                         let ground = ShadowGround::of(floors.iter().map(NativeLoad::world));
                         drop(floors);
                         let (placed, sun) = (&facts.objects, facts.sunlight);
