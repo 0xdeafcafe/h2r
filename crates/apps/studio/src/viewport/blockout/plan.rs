@@ -7,9 +7,12 @@ use dear_imgui_wgpu::ExternalTextureId;
 use super::*;
 use crate::viewport::Gpu;
 use crate::viewport::bsp_area::{CHIP_FILL, CHIP_TEXT};
+use crate::viewport::picture_depth::Depth;
 
 const PLAN: [f32; 4] = [0.45, 0.75, 1.0, 0.95];
 const PLAN_QUIET: [f32; 4] = [0.75, 0.75, 0.75, 0.8];
+/// How large the dot of a point is, points.
+const POINT: f32 = 4.0;
 
 /// The Plan tool's pointer (`app::plan_marks`): a drag on the ground makes
 /// a region, clicks a path (a double-click or Enter ends it), a click a
@@ -196,14 +199,77 @@ fn round_length(about: f64) -> f64 {
     [5.0, 2.0, 1.0].into_iter().map(|k| k * ten).find(|l| *l <= about).unwrap_or(ten)
 }
 
+/// How wide a part of the sketch is on the picture at most, points: a quad
+/// of the draw list has no perspective in it.
+const SKETCH_PART: f32 = 64.0;
+/// And one that something stands half in front of.
+const SKETCH_EDGE: f32 = 8.0;
+/// The smallest part, of the sketch's side.
+const SKETCH_LEAST: f32 = 1.0 / 256.0;
+/// How strong the sketch is on open ground, and behind the level.
+const SKETCH_INK: [f32; 2] = [0.8, 0.2];
+
+/// A part of the sketch as the picture has it: its corners there and in the
+/// sketch, 0 to 1, and whether the ground it lies on is seen.
+struct SketchPart {
+    at: [[f32; 2]; 4],
+    uv: [[f32; 2]; 4],
+    seen: bool,
+}
+
+/// The parts of the sketch between `corners` that are on the picture, from
+/// the one that begins at `from` and is `side` wide. A sketch is often larger
+/// than the view, so some of it is behind the eye.
+fn sketch_parts(s: &Screen<'_>, depth: &Depth, corners: &[[f64; 2]; 4], from: [f32; 2], side: f32, out: &mut Vec<SketchPart>) {
+    let uv = [from, [from[0] + side, from[1]], [from[0] + side, from[1] + side], [from[0], from[1] + side]];
+    let world = |q: [f32; 2]| -> Vec3 {
+        let [c, x, _, y] = corners;
+        let at = |k: usize| (c[k] + (x[k] - c[k]) * f64::from(q[0]) + (y[k] - c[k]) * f64::from(q[1])) as f32;
+        [at(0), at(1), 0.01]
+    };
+    let on = uv.map(|q| s.at(world(q)));
+    // All of a flat part is behind the eye when its corners are.
+    if on.iter().all(Option::is_none) {
+        return;
+    }
+    let least = side <= SKETCH_LEAST;
+    if let [Some(a), Some(b), Some(c), Some(d)] = on {
+        let at = [a, b, c, d];
+        let low: [f32; 2] = std::array::from_fn(|k| at.iter().map(|p| p[k]).fold(f32::INFINITY, f32::min));
+        let high: [f32; 2] = std::array::from_fn(|k| at.iter().map(|p| p[k]).fold(f32::NEG_INFINITY, f32::max));
+        if (0..2).any(|k| high[k] < s.origin[k] || low[k] > s.origin[k] + s.size[k]) {
+            return;
+        }
+        let wide = (high[0] - low[0]).max(high[1] - low[1]);
+        let seen = uv.map(|q| depth.visible(world(q)));
+        let is_mixed = seen.iter().any(|v| *v != seen[0]);
+        if least || wide <= SKETCH_EDGE || (wide <= SKETCH_PART && !is_mixed) {
+            out.push(SketchPart { at, uv, seen: seen.iter().filter(|v| **v).count() > 1 });
+            return;
+        }
+    }
+    if least {
+        return;
+    }
+    let half = side * 0.5;
+    for [x, y] in [[0.0, 0.0], [half, 0.0], [0.0, half], [half, half]] {
+        sketch_parts(s, depth, corners, [from[0] + x, from[1] + y], half, out);
+    }
+}
+
 /// The draft's sketch on the ground (`underlay` is its texture), outlined,
-/// with a scale bar in world units along its south edge.
-fn paint_underlay(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, u: &crate::app::plan_draft::Underlay, underlay: Option<TextureId>) {
+/// with a scale bar in world units along its south edge. What stands on the
+/// ground is before it: the sketch is faint there.
+fn paint_underlay(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, u: &crate::app::plan_draft::Underlay, underlay: Option<TextureId>, depth: &Depth) -> Option<[f32; 4]> {
     let ground = |q: [f64; 2]| [q[0] as f32, q[1] as f32, 0.01];
     let corners = u.transform.corners();
-    let on_screen = corners.map(|c| s.at(ground(c)));
-    if let (Some(tex), [Some(a), Some(b), Some(c), Some(d)]) = (underlay, on_screen) {
-        list.add_image_quad(tex, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [1.0, 1.0, 1.0, 0.8]);
+    if let Some(tex) = underlay {
+        let mut parts = Vec::new();
+        sketch_parts(s, depth, &corners, [0.0; 2], 1.0, &mut parts);
+        for SketchPart { at: [a, b, c, d], uv, seen } in parts {
+            let ink = SKETCH_INK[usize::from(!seen)];
+            list.add_image_quad(tex, a, b, c, d, uv[0], uv[1], uv[2], uv[3], [1.0, 1.0, 1.0, ink]);
+        }
     }
     for i in 0..4 {
         line(list, s, ground(corners[i]), ground(corners[(i + 1) % 4]), PLAN_QUIET, 1.0);
@@ -217,14 +283,18 @@ fn paint_underlay(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, u: &crate::ap
     for end in [from, to] {
         line(list, s, ground([end[0], end[1] - length * 0.04]), ground([end[0], end[1] + length * 0.04]), CHIP_TEXT, 2.0);
     }
-    if let Some(q) = s.at(ground(from)) {
-        let text = format!("{length} world units");
-        let at = [q[0], q[1] + 4.0];
-        let size = ui.calc_text_size(&text);
-        list.add_rect(at, [at[0] + size[0] + 6.0, at[1] + size[1] + 2.0], CHIP_FILL).filled(true).build();
-        list.add_text([at[0] + 3.0, at[1] + 1.0], CHIP_TEXT, &text);
-        crate::ui::kit::overlay::record_overlay(&text, at, size);
-    }
+    let q = s.at(ground(from))?;
+    Some(chip(ui, list, [q[0], q[1] + 4.0], CHIP_TEXT, &format!("{length} world units")))
+}
+
+/// `text` on a plate of its own, to be read over any ground: where that is.
+fn chip(ui: &Ui, list: &DrawListMut<'_>, at: [f32; 2], colour: [f32; 4], text: &str) -> [f32; 4] {
+    let size = ui.calc_text_size(text);
+    let end = [at[0] + size[0] + 6.0, at[1] + size[1] + 2.0];
+    list.add_rect(at, end, CHIP_FILL).filled(true).build();
+    list.add_text([at[0] + 3.0, at[1] + 1.0], colour, text);
+    crate::ui::kit::overlay::record_overlay(text, at, size);
+    [at[0], at[1], end[0], end[1]]
 }
 
 /// The Plan layer (`app::blockout_plan`): the Plan bench draft's sketch
@@ -233,7 +303,7 @@ fn paint_underlay(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, u: &crate::ap
 /// place with why when the latest proposal makes nothing of it
 /// (unsupported, unread, a conflict); the brushes that proposal adds or
 /// changes as wire.
-pub(super) fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, desk: &Desk<'_>, underlay: Option<TextureId>) {
+pub(super) fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, desk: &Desk<'_>, underlay: Option<TextureId>, depth: &Depth) {
     use crate::app::blockout_plan::drawn;
     use plan_gen::Status;
     let p = desk.plan;
@@ -241,9 +311,7 @@ pub(super) fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, desk: 
         return;
     };
     let draft = desk.plan.draft_of(map);
-    if let Some(u) = draft.and_then(|d| d.underlay.as_ref()) {
-        paint_underlay(ui, list, s, u, underlay);
-    }
+    let scale = draft.and_then(|d| d.underlay.as_ref()).and_then(|u| paint_underlay(ui, list, s, u, underlay, depth));
     let package = p.plan.as_ref().filter(|_| p.map.as_deref() == Some(map));
     if p.tool.active() {
         paint_plan_tool(list, s, &p.tool, draft.and_then(|d| d.plan.as_ref()));
@@ -253,6 +321,7 @@ pub(super) fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, desk: 
     };
     let ready = p.ready(map).and_then(|g| g.outcome.as_ref().ok());
     let ground = |q: [f32; 2]| [q[0], q[1], 0.02];
+    let mut labels: Vec<([f32; 2], [f32; 4], String)> = Vec::new();
     for m in drawn(plan, ready.map(|r| &r.receipt)) {
         let colour = match m.status {
             Some(Status::Unsupported | Status::Unread) => PLAN_QUIET,
@@ -269,12 +338,21 @@ pub(super) fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, desk: 
             for d in [[0.3, 0.0], [0.0, 0.3]] {
                 line(list, s, ground([at[0] - d[0], at[1] - d[1]]), ground([at[0] + d[0], at[1] + d[1]]), colour, 2.0);
             }
+            // The cross is of the world and small from afar: the dot is not.
+            if let Some(q) = s.at(ground(*at)) {
+                list.add_circle(q, POINT + 1.5, crate::theme::BG).filled(true).build();
+                list.add_circle(q, POINT, colour).filled(true).build();
+            }
         }
         if let Some(q) = m.points.first().and_then(|q| s.at(ground(*q))) {
-            let at = [q[0] + 4.0, q[1] - 16.0];
-            list.add_text(at, colour, &m.label);
-            crate::ui::kit::overlay::record_overlay(&m.label, at, ui.calc_text_size(&m.label));
+            labels.push(([q[0] + 6.0, q[1] - 22.0], colour, m.label.clone()));
         }
+    }
+    // Marks that begin at one place have their names under one another.
+    let wanted: Vec<_> = labels.iter().map(|(at, _, text)| (at[0], at[1], ui.calc_text_size(text)[0] + 6.0)).collect();
+    let ys = stack_labels(&wanted, ui.calc_text_size("Ag")[1] + 4.0, scale.as_slice());
+    for ((at, colour, text), y) in labels.iter().zip(ys) {
+        chip(ui, list, [at[0], y], *colour, text);
     }
     if let Some(r) = ready {
         for b in r.receipt.changed.iter().filter_map(|id| r.document.brush(id)) {
@@ -404,5 +482,48 @@ pub(super) fn plan_world(desk: &Desk<'_>, marks: &mut crate::viewport::world_mar
         for b in r.receipt.changed.iter().filter_map(|id| r.document.brush(id)) {
             marks.wire_box(brush_corners(b), PLAN, 1.5);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scenario_edit::geometry::Tri;
+
+    fn parts(camera: &Camera, depth: &Depth, half: f64) -> Vec<SketchPart> {
+        let s = Screen { camera, aspect: 1.6, origin: [0.0; 2], size: [800.0, 500.0], by_game: false };
+        let corners = [[-half, half], [half, half], [half, -half], [-half, -half]];
+        let mut out = Vec::new();
+        sketch_parts(&s, depth, &corners, [0.0; 2], 1.0, &mut out);
+        out
+    }
+
+    /// A hundred units of paper round a camera 26 units off: some of it is
+    /// behind the eye.
+    #[test]
+    fn a_sketch_larger_than_the_view_is_drawn() {
+        let camera = Camera { target: [1.0, 3.0, 1.0], yaw: 0.7, pitch: 0.52, distance: 26.0, ..Camera::default() };
+        let s = Screen { camera: &camera, aspect: 1.6, origin: [0.0; 2], size: [800.0, 500.0], by_game: false };
+        assert!([[-51.0, 51.0], [51.0, 51.0], [51.0, -51.0], [-51.0, -51.0]].iter().any(|c| s.at([c[0], c[1], 0.01]).is_none()));
+        let parts = parts(&camera, &Depth::default(), 51.0);
+        assert!(!parts.is_empty() && parts.len() < 4000, "{}", parts.len());
+        assert!(parts.iter().all(|p| p.seen), "nothing stands on it");
+        // The middle of the picture is on one of them.
+        let holds = |p: &SketchPart, k: usize, to: f32| p.at.iter().any(|q| q[k] <= to) && p.at.iter().any(|q| q[k] >= to);
+        assert!(parts.iter().any(|p| holds(p, 0, 400.0) && holds(p, 1, 250.0)));
+    }
+
+    #[test]
+    fn the_sketch_is_behind_what_stands_on_the_ground() {
+        let camera = Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.2, distance: 20.0, ..Camera::default() };
+        // The top of a block 4 high.
+        let at = |x: f32, y: f32| [x, y, 4.0];
+        let n = [0.0, 0.0, 1.0];
+        let top = [
+            Tri { p: [at(-2.0, -2.0), at(2.0, -2.0), at(2.0, 2.0)], n },
+            Tri { p: [at(-2.0, -2.0), at(2.0, 2.0), at(-2.0, 2.0)], n },
+        ];
+        let parts = parts(&camera, &Depth::draw(&top, &camera, 1.6), 10.0);
+        assert!(parts.iter().any(|p| !p.seen) && parts.iter().any(|p| p.seen));
     }
 }
