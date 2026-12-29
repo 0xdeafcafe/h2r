@@ -111,8 +111,8 @@ pub type Steps = mpsc::Receiver<Result<Step, String>>;
 
 /// Why a read stops when a newer open takes its place; nobody is told.
 const SUPERSEDED: &str = "a newer open took its place";
-/// Why a level has no picture here: Halo 3's materials are one case, whose
-/// stage is the game's.
+/// Why a level has no picture here: neither its materials nor an imported
+/// structure in their place can be drawn without the game.
 const NO_MATERIAL: &str = "The renderer can draw none of this level's materials without the game";
 
 /// One line of the log: what took how long, and when it was done.
@@ -480,15 +480,17 @@ impl Job {
                 readers.worlds(shapes, palette.as_ref(), &decoded)
             })?;
             drop(decoded);
-            if bare && loads.iter().all(|load| load.render_gap().is_some()) {
-                return Err(NO_MATERIAL.into());
-            }
             // A level read again is shown once, with all that stands in it.
             // A new one is not kept waiting for that.
             let survey = || self.stage("the camera and the collision", || joined(survey))?;
             // It draws what the world of an imported level leaves out: with the
             // world on show first there would be nothing but the objects.
             let imported = self.stage("the imported world", || joined(imported))?;
+            // An imported level's own structures draw in the world's place.
+            let stands_in = imported.as_ref().is_ok_and(|i| !lock(i).draws().is_empty());
+            if bare && !stands_in && loads.iter().all(|load| load.render_gap().is_some()) {
+                return Err(NO_MATERIAL.into());
+            }
             let ((sky, lit, decals, plants, water), survey) = if self.open.keep {
                 let read = (layers()?, survey()?);
                 self.world(source, &mut loads, &haze, &imported, gaps.clone())?;
