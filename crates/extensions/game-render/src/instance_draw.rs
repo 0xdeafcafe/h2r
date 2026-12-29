@@ -652,7 +652,8 @@ mod tests {
 
     #[test]
     fn zanzibar_water_slopes_cross_signed_zero_before_filtering() {
-        use crate::native_water_h2::{slope_texels, stacked};
+        use crate::native_water_h2::slope_texels;
+        use level_packs::texture_pack::stacked;
         let format = tags::PixelFormat::V8U8;
         let desc = gfx::TextureDesc::new(assets::d3d_format(format, false).unwrap(), gfx::texture::TextureKind::D2, 2, 2, 1, 1);
         // Alternating (-1, 0) and (0, -1) on an almost-flat crest.
