@@ -418,8 +418,9 @@ fn first_track(line: &mut Timeline, kind: Kind) -> Result<(), Refusal> {
 /// for one without a call.
 pub fn calls_of(doc: &Cinematic) -> Option<(Cinematic, Vec<String>)> {
     let mut line = doc.timeline.clone()?;
-    let mut clips = line.all_sequences().flat_map(|(_, s)| &s.tracks).flat_map(|t| &t.clips);
-    if !clips.any(|c| matches!(c.what, What::Event(_))) {
+    let calls = |t: &Track| t.clips.iter().any(|c| matches!(c.what, What::Event(_)));
+    let any = line.all_sequences().any(|(_, s)| s.tracks.iter().any(calls));
+    if !any {
         return None;
     }
     let player = Player::new(doc).ok()?;
