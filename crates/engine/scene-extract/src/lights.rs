@@ -38,7 +38,7 @@ fn handles(m: &dyn GuestMemory) -> Option<Vec<u32>> {
         return None;
     }
     let count = usize::from(m.u16(list.checked_add(COUNT)?).ok()?);
-    if count > m.u32(list).ok()? as usize || count > light::MAXIMUM_COUNT as usize {
+    if count > m.u32(list).ok()? as usize {
         return None;
     }
     if count == 0 {
@@ -93,11 +93,11 @@ pub fn candidates_with_weights(
     }
     let array = DatumArray::at(m.u32(light::ARRAY_POINTER).ok()?);
     let header = array.header(m).ok()?;
-    if header.element_size != light::RECORD_SIZE as i32 || header.maximum_count != light::MAXIMUM_COUNT {
+    if header.element_size != light::RECORD_SIZE as i32 || !light::is_capacity(header.maximum_count) {
         return None;
     }
     let mut out = Vec::with_capacity(list.len().max(guest.len()));
-    let mut seen = [false; light::MAXIMUM_COUNT as usize];
+    let mut seen = vec![false; header.maximum_count as usize];
     for &handle in list.iter().chain(guest) {
         let Some(seen) = seen.get_mut(handle as u16 as usize) else { continue };
         if *seen {

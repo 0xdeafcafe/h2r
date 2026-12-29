@@ -61,8 +61,17 @@ pub mod light {
     pub const ARRAY_POINTER: u32 = 0x004e_030c;
     /// Element size (`0x000bffc4`, and `imul esi,110h` in every reader).
     pub const RECORD_SIZE: usize = 0x110;
-    /// Capacity passed to the array initializer (`0x000bffc9`).
+    /// Capacity the original passes to the array initializer
+    /// (`0x000bffc9`).
     pub const MAXIMUM_COUNT: i32 = 350;
+    /// Capacity this game makes the array with, unless `H2_POOLS=original`
+    /// (docs/engine/pool-sizes/pool-sizes.md).
+    pub const LARGER_COUNT: i32 = pool_sizes::Pool::Lights.here() as i32;
+
+    /// Whether a light array has `count` places in this game.
+    pub const fn is_capacity(count: i32) -> bool {
+        count == MAXIMUM_COUNT || count == LARGER_COUNT
+    }
 
     /// Record flag bits (`+0x02`, u16). Names are ours.
     pub mod flags {
@@ -261,7 +270,7 @@ pub mod light {
     ) -> Result<Option<Result<LightRecord, LightError>>, MemFault> {
         let array = DatumArray::at(m.u32(ARRAY_POINTER)?);
         let header = array.header(m)?;
-        if header.element_size != RECORD_SIZE as i32 || header.maximum_count != MAXIMUM_COUNT {
+        if header.element_size != RECORD_SIZE as i32 || !is_capacity(header.maximum_count) {
             return Ok(Some(Err(LightError::BadArray {
                 element_size: header.element_size,
                 maximum_count: header.maximum_count,
@@ -720,6 +729,15 @@ mod tests {
         assert_eq!(light::read(&m, DatumHandle::new(0x8002, 2)).unwrap(), None);
         assert_eq!(light::read(&m, DatumHandle::new(0x8001, 5)).unwrap(), None);
         assert_eq!(light::read(&m, DatumHandle::NONE).unwrap(), None);
+    }
+
+    #[test]
+    fn a_light_reads_from_the_larger_array_and_from_no_other_size() {
+        let at = DatumHandle::new(0x8001, 2);
+        let larger = light::read(&memory_with(RECORD_SIZE as i32, light::LARGER_COUNT, 0x8001), at).unwrap();
+        assert_eq!(larger.unwrap().unwrap().salt, 0x8001);
+        let other = light::read(&memory_with(RECORD_SIZE as i32, light::LARGER_COUNT + 1, 0x8001), at).unwrap();
+        assert!(matches!(other, Some(Err(LightError::BadArray { .. }))));
     }
 
     #[test]

@@ -54,7 +54,7 @@ fn headlights(m: &dyn GuestMemory, parent: u32) -> Option<Lamp> {
     let header = array.header(m).ok()?;
     if !header.valid
         || header.element_size != light::RECORD_SIZE as i32
-        || header.maximum_count != light::MAXIMUM_COUNT
+        || !light::is_capacity(header.maximum_count)
         || header.high_water > header.maximum_count
     {
         return None;

@@ -184,6 +184,19 @@ fn twenty_candidates_keep_the_guests_five_and_both_constant_sets() {
     }
 }
 
+/// A shot's flash is the first light of many levels. The array it is in
+/// has the size this game makes it with, not the original's.
+#[test]
+fn the_larger_light_array_gives_the_same_lights() {
+    let mut m = guest();
+    let list = |m: &FlatMemory| candidates(m, FPU, handles(m).as_deref(), &DRAWN, |_, _, _| Some(true));
+    let original = list(&m).unwrap().iter().map(|l| l.handle).collect::<Vec<_>>();
+    m.set_u32(ARRAY + datum::MAXIMUM_COUNT, light::LARGER_COUNT as u32).unwrap();
+    assert_eq!(list(&m).unwrap().iter().map(|l| l.handle).collect::<Vec<_>>(), original);
+    m.set_u32(ARRAY + datum::MAXIMUM_COUNT, 351).unwrap();
+    assert!(list(&m).is_none(), "an array of another size is not the lights");
+}
+
 #[test]
 fn light_candidate_scene_hash_is_independent_of_lighting_setting() {
     let hash = |mode| {
