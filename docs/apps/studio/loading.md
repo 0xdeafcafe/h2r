@@ -68,7 +68,9 @@ App::poll_details -> Session::install_detail               UI thread
    `studio: <level> read: the scenario <n> ms, the structure <n> ms, …`.
 4. `App::poll_loads` takes the result between frames and lands it
    (`App::land`): the read becomes the open level, the log says
-   `opened <map>: ...`, and the tabs follow (`sync_tool_tabs`). A failed
+   `opened <map>: ...`, and the tabs follow (`sync_tool_tabs`). A map the
+   New map dialog had built takes its first tool here, Ground or Block-out
+   (`Loads::lands_new_map`, `App::land_new_map`). A failed
    read logs `<map>: <why>` and, for a map of the source, shows its tags
    in the Tags tool when they read.
 5. The open finishes here for the window and agent calls.
