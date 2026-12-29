@@ -65,8 +65,11 @@ impl AudioSink for Paced {
         self.owed +=
             now.duration_since(self.last).as_secs_f64() * f64::from(self.sink.sample_rate());
         self.last = now;
-        let n = (self.owed as usize).min(self.sink.queued_frames());
-        self.owed -= n as f64;
+        let queued = self.sink.queued_frames();
+        let n = (self.owed as usize).min(queued);
+        // A device with nothing left to play plays nothing: the time it was
+        // silent for is not owed to the sound after.
+        self.owed = if n == queued { 0.0 } else { self.owed - n as f64 };
         if n > 0 {
             self.sink.advance(n);
         }

@@ -5,7 +5,7 @@
 use std::io;
 use std::time::Instant;
 
-use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{Condition, Key, MouseButton, PopupQueryFlags, StyleVar, Ui, WindowFlags};
 use spark_guide::lines::{self, Act, Lost};
 use spark_guide::look::Control;
 use spark_guide::pace::{Busy, Speaks};
@@ -596,14 +596,16 @@ impl Studio {
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let [l, top] = [home[0] - tall * 0.5, home[1] - tall * 0.5];
         let host = Host::rect([l, top, tall, tall]);
-        let mut flags = WindowFlags::NO_DECORATION | WindowFlags::NO_BACKGROUND | WindowFlags::NO_FOCUS_ON_APPEARING | WindowFlags::ALWAYS_AUTO_RESIZE;
+        let mut flags = WindowFlags::NO_DECORATION | WindowFlags::NO_BACKGROUND | WindowFlags::NO_FOCUS_ON_APPEARING;
         // A button he hangs over is still pressed: he only takes what is his.
         let under = app.spark.screen.iter().filter(|c| !c.hidden).map(|c| c.rect);
         if !self.spark.menu && place::gives_way([l, top, l + tall, top + tall], ui.io().mouse_pos(), under) {
             flags |= WindowFlags::NO_MOUSE_INPUTS;
         }
         let (mut asks, mut menu_open) = (false, false);
-        anchored::anchored_window(ui, monitor::WINDOW, host, Anchor::TopLeft, [0.0, 0.0], flags).build(|| {
+        // As large as he is now: one that fitted itself would be a frame behind
+        // him as he grows.
+        anchored::anchored_window(ui, monitor::WINDOW, host, Anchor::TopLeft, [0.0, 0.0], flags).size([tall.ceil(); 2], Condition::Always).build(|| {
             let does = if app.spark.talk.is_none() { lines::NO_HINT } else { "Press him to put his box away." };
             let tip = Tip::new("Ask Guilty Spark", does).note("Right click puts him away")
                 .key(Bound::Shell(Command::Row(ASK)));
