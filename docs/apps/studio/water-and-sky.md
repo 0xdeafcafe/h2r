@@ -87,7 +87,8 @@ takes its place.
 `halo 3 water` is the game's `halo3` water style
 ([water.md](../../engine/native-render/water.md#presets)) in these numbers. A
 sheet draws through that style, so its waves, foam on crests, colour, depth and
-shine are Halo 3's. It needs no Halo 3 disc.
+shine are Last Resort's: nothing is seen through it. Its maps come from the
+Halo 3 levels you imported, and are made in code without one.
 
 ### The surface
 

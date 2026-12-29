@@ -1,7 +1,7 @@
 # Water surfaces
 
 Status: Partly built. Halo 3's water (`rmw `) and Halo 2's water (a structure part of a `water` shader template) draw through it. Halo 3's draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. Its ripples draw (stamp and step passes before the water), and the underwater view draws (the eye under a surface). Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/level-water/src/h2.rs` (the Halo 2 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/formats/level-packs/src/water_authored.rs` (placed water), `crates/extensions/game-render/src/native_water_authored.rs`, `crates/extensions/level-water/src/styles.rs` (the presets), `crates/formats/water-shore` and `crates/extensions/level-water/src/shore.rs` (the shore), `crates/games/h3-render/src/water/style.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`, `level-water/src/h2.rs` (its `tests`), `level-water/src/styles.rs`, `h3-render/src/water/style.rs`, `h1-render/src/lib.rs` (`the_preset_ripples_cross_and_climb`).
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/level-water/src/h2.rs` (the Halo 2 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/formats/level-packs/src/water_authored.rs` (placed water), `crates/extensions/game-render/src/native_water_authored.rs`, `crates/extensions/level-water/src/styles.rs` (the presets), `crates/formats/water-shore` and `crates/extensions/level-water/src/shore.rs` (the shore), `crates/games/h3-water` (Halo 3's water on other levels), `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`, `level-water/src/h2.rs` (its `tests`), `level-water/src/styles.rs`, `h3-water/src/tests.rs`, `h3-water/src/stand_in.rs`, `h1-render/src/lib.rs` (`the_preset_ripples_cross_and_climb`).
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game: each game feeds it a pack and a light (Halo 3's from the converter, Halo 2's from the loaded BSP). The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -156,13 +156,13 @@ The `freshwater` treatment for built-in parts (`game_render::level_water::surfac
 
 On a pool with layered slopes, depth refraction and no displacement map, `water::look_block` enables continuous river reflections in `reflect.z`. Cube-only looks and displaced waves keep their own reflection paths. The river’s surface normal sets the Fresnel weight even under Full. Ripples bend the image and the look’s reflection coefficient scales both baked and live reflections.
 
-Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`level_water::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
+Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`level_water::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Halo 1's and 2's maps are made in code, the same bytes on every run. Halo 3's are the player's own ([below](#halo-3s-water-elsewhere)).
 
 | Preset | Built by | Draws through | Maps |
 |---|---|---|---|
 | `halo1` | `level_water::h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
 | `halo2` | `level_water::h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
-| `halo3` | `h3_render::water::style::make` | normalized amplitude `sqrt(2) / 10` over the displacement array with crests about 0.12 units high, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
+| `halo3` | `h3_water::looks::LAST_RESORT` | Last Resort's own settings: waves 0.26 units from trough to crest and 0.94 apart, pulled forward; the main, second and detail slopes; foam on the crests and where the shore has it; a body nothing is seen through (murkiness 200); the cube with a sun spot | the player's own: two 128 arrays of 16 slices, a 512 foam, a 128 cube |
 
 For a flat lake with the Halo 3 preset, `level_water::surfaces::paint`
 uses world XY at `UV_PER_UNIT` with the same tangent frame as placed
@@ -191,11 +191,28 @@ world again when the row changes and that world has water nobody chose for
 (`Laid::keep_up`). Ripples, inlets and the effects of things in the water keep
 to the water as it was made.
 
-The bumps and Halo 3's arrays are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. Halo 3's sines also turn whole times over the 16 slices, so the 8 s main and 5.3 s aux loops have no seam.
+The bumps are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. The skies are gradients with a sun glow, stored as the square root of the linear colour because the shader squares a cube's texels. Halo 1's and 2's cubes are opaque (their cut is 1: all sky), and their values are chosen (**S**), not read from a retail shader.
 
-Foam is ridged value noise on a lattice that wraps. The skies are gradients with a sun glow, stored as the square root of the linear colour because the shader squares a cube's texels. Halo 1's and 2's cubes are opaque (their cut is 1: all sky). Each preset's values are chosen (**S**), not read from a retail shader.
+Limits: the vertex values are constant over a surface, so a preset by itself ends in a hard line at its bank; [the shore](#the-shore) is what fades it. Halo 3's waves are drawn only: the simulation still gets no wave body for placed water, so things float on the flat plane. A preset is made again at each load.
 
-Limits: the vertex values are constant over a surface, so a preset by itself ends in a hard line at its bank; [the shore](#the-shore) is what fades it. Halo 3's waves are drawn only: the simulation still gets no wave body for placed water, so things float on the flat plane. A preset is made again at each load: Halo 3's maps take a few milliseconds and about 1.9 MiB with mips.
+### Halo 3's water elsewhere
+
+Halo 3's water is on a level that is not Halo 3's only where a person put it there. It has Last Resort's settings, whole (`crates/games/h3-water`).
+
+| Of it | Where it comes from |
+|---|---|
+| every option and number | `looks`, read from the `rmw ` tag ([the note](../../games/h3/notes/2026-12-29-water-settings.md)) |
+| waves, slopes, foam, reflected cube | the player's imported Halo 3 (`Pictures::imported`: `<data>/materials/<map>-bsp0/textures.h2tp` of any of the three levels), by the path the tag names |
+| any of those that is not imported | a map made in code (`stand_in`), held to the mean and spread of the one it stands in for |
+| shape and colour maps | never Halo 3's, which are painted for one shoreline: a texel of open water, until [the shore](#the-shore) is measured |
+| depth below the surface | 4 for every vertex, past the depth its waves are whole at |
+| splashes | `ripple`: its three ripple definitions, and the sizes each liquid makes ([Ripples](#ripples)) |
+
+**Size.** Its own level lays a tile of its texture coordinates over about `amplitude` world units, a placed surface lays half a tile over one (`UV_PER_UNIT`). `Settings::placed` scales the transforms and the amplitude by what lies between, so a wave has the height and the length it has on Last Resort.
+
+**What stood in is said.** `Pictures::why` is a sentence that names the maps and what to import. The game logs it and answers it as `stood_in` in `water.state`; the level view has it among the gaps `level.status` lists.
+
+`looks` also holds Valhalla's and High Ground's water. No style offers them. Another water is another row there.
 
 ### The shore
 
@@ -239,7 +256,7 @@ Ground sculpted in Studio moves the shore in a running game only once the level 
 
 ### Sheets
 
-A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `level_water::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own. That look is the `halo3` preset with the sheet's numbers. A sheet whose `look.style` is `halo1` or `halo2` has that preset instead: flat, with the ripples' strength, Halo 1's tint and the way it flows from the sheet, and the map's own sky in its cube.
+A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `level_water::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own. That look is the `halo3` preset with the sheet's numbers; `water_edit`'s `halo 3 water` has Last Resort's. A sheet whose `look.style` is `halo1` or `halo2` has that preset instead: flat, with the ripples' strength, Halo 1's tint and the way it flows from the sheet, and the map's own sky in its cube.
 
 | Of a sheet | In the pack |
 |---|---|
@@ -247,13 +264,13 @@ A `water` item may also hold bodies with a mesh of their own (`level_packs::wate
 | corner: share of the waves, share of the foam | water values 6 and 7, read through a ramp as the look's shape map (red and green along u, blue along v) |
 | `shore` | with `measured`, a map from the ground in place of the ramp ([The shore](#the-shore)) |
 | waves: height, length, speed | the `halo3` preset's arrays: a tile of two lengths, the period its speed gives, the amplitude its height |
-| ripples | the detail slope's steepness and one slope layer |
+| ripples | the detail slope's steepness, as Halo 3's at 0.5; over that, one more slope layer |
 | colour, clarity | the flat water colour, and a murkiness that leaves a twentieth of the bed's light at `clarity` |
 | foam on crests | where on a wave the height foam starts |
 | shine | the Fresnel coefficient |
 | drift | added to every scroll of the look |
 | `material` | the level's own look of that name in place of all of these, lying flat |
-| the document's `sky` (`Mirror`) | the environment cube, its alpha over the sunspot cut round the sun |
+| the document's `sky` (`Mirror`) | the environment cube, its alpha over the sunspot cut round the sun, with a reflection coefficient of 1: Halo 3's cube is dark, and its 15 makes up for that |
 
 A sheet is lit by no page, so its colour is what the document gives. It gives the simulation no waves: nothing floats on it and an eye under it sees no fog.
 
@@ -538,6 +555,8 @@ On the Halo 1/2 adapter, built-in parts styled `freshwater` bind one generated 3
 A decal or light within 0.14 world units of the water starts a ring. Coincident events in one draw share a stamp. An impact without a part event produces no ring.
 
 The frame callback records local user 0’s biped position or the root of its mounted vehicle. Movement of 0.16 world units on foot or 0.30 in a vehicle can start a wake when the feet or hull intersect the surface. Changing handles or moving at least two units in one step resets the trail.
+
+**Halo 3's ripples elsewhere.** A pack with Halo 3's water laid in it and no ripples of its own takes Halo 3's definitions and shapes (`level_water::surfaces::apply_from`). A contact with such water stamps the definition of its size with the tag's numbers: radius, height, first shape, the middle of its life, and the width its speed gives it (`Interactions::halo3_impacts`). The rise and fall curves, the scatter and the change of shape over its life have no input in `Stamp`. A biped's or a vehicle's motion makes no wake in it. A level with `freshwater` too draws that water's rings through the first of Halo 3's shapes, for a level has one array of them.
 
 These visual stamps share the ripple window and leave simulation height and buoyancy unchanged. Other objects and the Halo 3 adapter have no motion feed.
 

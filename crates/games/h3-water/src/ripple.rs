@@ -1,6 +1,6 @@
 //! Halo 3's ripples: the three `rwrd` definitions its liquids name, whole,
 //! and which liquid makes which (docs/engine/native-render/water.md,
-//! "Halo 3's ripples elsewhere"). All five liquids name the same three.
+//! "Ripples"). All five liquids name the same three.
 
 use level_packs::texture_pack::Texture;
 use level_packs::water_pack::{self, Layout, MapRef, RippleDefinition, RippleMaterial};
