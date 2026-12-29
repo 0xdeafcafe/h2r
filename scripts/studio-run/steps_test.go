@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,7 +78,7 @@ func TestTheMadeUpFilesAreWhereAStepLooks(t *testing.T) {
 	if err := giveFiles("data", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{out + "/frames.csv", out + "/dolly.jma", out + "/gen.go", out + "/any.png", data + "/studio/profiler/1.h2perf", data + "/studio/profiler/2.h2perf"} {
+	for _, p := range []string{out + "/frames.csv", out + "/dolly.jma", out + "/gen.go", out + "/any.png", out + "/skill/SKILL.md", data + "/studio/profiler/1.h2perf", data + "/studio/profiler/2.h2perf"} {
 		if !isFile(p) {
 			t.Fatal(p)
 		}
@@ -290,5 +292,46 @@ func TestAPressKeepsItsOwnPicture(t *testing.T) {
 	s.Method = "shell.open"
 	if r.pictured(f, ft, s) != s {
 		t.Error("another call takes no out")
+	}
+}
+
+func TestTheMadeUpMatchReadsBack(t *testing.T) {
+	data := t.TempDir()
+	if err := giveMatch(data); err != nil {
+		t.Fatal(err)
+	}
+	film, err := os.ReadFile(data + "/films/made-up.h2film")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The header is longer than 255 bytes and the index is not: both kinds of
+	// frame are here. Each holds its JSON as it is, behind its own header.
+	size := binary.LittleEndian.Uint32(film[4:])
+	head, index := film[8:8+size], film[16+size:]
+	if string(film[:4]) != "HEAD" || string(film[8+size:12+size]) != "INDX" {
+		t.Fatal("the chunks are not where the reader looks")
+	}
+	for name, frame := range map[string][]byte{"head": head, "index": index} {
+		at, said := 6, int(frame[5])
+		if frame[4] == 0x60 {
+			at, said = 7, 256+int(binary.LittleEndian.Uint16(frame[5:]))
+		}
+		block := int(frame[at]) | int(frame[at+1])<<8 | int(frame[at+2])<<16
+		body := frame[at+3:]
+		if said != len(body) || block != len(body)<<3|1 || !json.Valid(body) {
+			t.Fatalf("%s: %d bytes said, %d there", name, said, len(body))
+		}
+	}
+	f, err := os.Open(data + "/screenshots/made-up.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := png.Decode(f); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(data + "/screenshots/made-up.png")
+	if !strings.Contains(string(b), "h2:map\x00coagulation") || !strings.Contains(string(b), "h2:camera\x00"+pictureFrom) {
+		t.Fatal("the picture does not say where it was taken")
 	}
 }
