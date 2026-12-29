@@ -103,7 +103,7 @@ pub fn binaries(places: &Places, kind: Kind) -> Vec<(&'static str, PathBuf)> {
 /// Xcode's folder of tools. The one that is selected when it is a whole
 /// Xcode; the command line tools alone build for no device.
 fn developer_dir(tools: &dyn Tools) -> Result<PathBuf, Fail> {
-    let whole = |dir: &Path| dir.join("usr/bin/xcodebuild").is_file() || (cfg!(test) && dir == Path::new("/Xcode"));|dir: &Path| dir.join("usr/bin/xcodebuild").is_file();
+    let whole = |dir: &Path| dir.join("usr/bin/xcodebuild").is_file() || (cfg!(test) && dir == Path::new("/Xcode"));
     if let Some(dir) = std::env::var_os("DEVELOPER_DIR").map(PathBuf::from) {
         return Ok(dir);
     }

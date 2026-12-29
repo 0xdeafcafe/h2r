@@ -57,8 +57,10 @@ pub fn look(with: &With, kind: Kind, trouble: Option<Trouble>) -> SetUp {
     }
 }
 
-/// The device the set-up is about: the one that was picked, or one that is not linked yet before one
-/// that is, and one that is here before one that was.
+/// The device the set-up is about: the one that was picked, or one that is
+/// not linked yet before one that is, and one that is here before one that
+/// was. An Apple TV that waits to be paired comes first of all: it is seen only
+/// while somebody has its page for that open.
 fn candidate(with: &With, kind: Kind) -> Option<String> {
     let picked = with.picked.and_then(|own| with.found.apple.iter().find(|l| l.own == own));
     if let Some(picked) = picked.filter(|l| l.device.kind == kind) {
@@ -70,7 +72,10 @@ fn candidate(with: &With, kind: Kind) -> Option<String> {
         .iter()
         .filter(|d| d.kind == kind && !matches!(d.reach, Reach::Away(_)))
         .collect();
-    all.sort_by_key(|d| with.memory.of(&d.id).pairing.is_some());
+    all.sort_by_key(|d| {
+        let offered = d.kind == Kind::AppleTv && d.reach == Reach::Untrusted;
+        (!offered, with.memory.of(&d.id).pairing.is_some())
+    });
     all.first().map(|d| d.id.clone())
 }
 
@@ -109,13 +114,11 @@ fn met(with: &With, kind: Kind, need: Need, id: Option<&str>) -> Met {
         },
         Need::Connect => match device {
             Some(d) if d.reach == Reach::Usb => Met::Yes(format!("{}, on a cable", d.name)),
+            Some(d) if !certain(with, kind, &d.id) => Met::Yes(format!("Several of them, {} is one", d.name)),
             Some(d) => Met::Yes(format!("{}, on the network", d.name)),
             None => Met::No,
         },
-        // The machine does it, since it waits for the code (`apple_pair`).
-        Need::PairCode => unpaired(with).map(|_| ()),
-        Need::Trust => trust(with, kind, doing),
-        Need::Connect if kind == Kind::AppleTv => open(LOCAL_NETWORK),| Need::Trust => match listed {
+        Need::PairCode | Need::Trust => match listed {
             Some(l) if l.paired => Met::Yes("It trusts this computer".to_owned()),
             _ => Met::No,
         },
@@ -218,7 +221,10 @@ pub fn act(
             // It shows its licence and installs its parts when it is opened.
             _ => open("/Applications/Xcode.app"),
         },
-        Need::PairCode | Need::Trust => pair(with, kind, typed, doing),
+        // The machine does it, since it waits for the code (`apple_pair`).
+        Need::PairCode => unpaired(with).map(|_| ()),
+        Need::Trust => trust(with, kind, doing),
+        Need::Connect if kind == Kind::AppleTv => open(LOCAL_NETWORK),
         Need::DeveloperMode if kind == Kind::Quest => open(
             "https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/",
         ),
@@ -403,7 +409,7 @@ fn percent(line: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-        use crate::build::tests::{device, places};
+    use crate::build::tests::{device, places};
     use crate::temp::Temp;
     use crate::tools::acted::Acted;
 
