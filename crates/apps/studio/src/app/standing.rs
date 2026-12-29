@@ -122,7 +122,8 @@ struct Ground {
 
 /// What the build's opening of the map puts back.
 struct Back {
-    camera: Camera,
+    /// None once somebody looked elsewhere in the map that opened.
+    camera: Option<Camera>,
     picked: Option<u32>,
 }
 
@@ -177,6 +178,14 @@ impl Standing {
         if self.package.as_deref() == Some(name) {
             self.leave();
             self.seen = None;
+        }
+    }
+
+    /// The camera was put somewhere: a map that was just built is not looked
+    /// at from where it was before.
+    pub(in crate::app) fn looked(&mut self) {
+        if let Some(back) = &mut self.back {
+            back.camera = None;
         }
     }
 
@@ -333,9 +342,11 @@ impl App {
         self.read_shapes();
         self.show_structures();
         if let Some(back) = back {
-            *self.session.camera_mut() = back.camera;
-            #[cfg(feature = "native")]
-            self.keep_level_camera();
+            if let Some(camera) = back.camera {
+                *self.session.camera_mut() = camera;
+                #[cfg(feature = "native")]
+                self.keep_level_camera();
+            }
             if back.picked.is_some() {
                 self.pick_structure(back.picked);
             }
@@ -911,7 +922,7 @@ impl App {
                 self.standing.built = placed.clone();
             }
             let picked = self.session.selected_stood().map(|s| s.id);
-            self.standing.back = Some(Back { camera: *self.session.camera(), picked });
+            self.standing.back = Some(Back { camera: Some(*self.session.camera()), picked });
         }
         open
     }
