@@ -234,13 +234,18 @@ pub(super) fn entries<'a>(package: &str, name: &str, changes: impl Iterator<Item
             }
             continue;
         };
+        // Some of the changes saved together, or all of them.
+        let taken: HashSet<&str> = out[n].1.iter().filter_map(|c| c.reverts.as_deref()).collect();
+        let part: Vec<&Change> = out[at].1.iter().copied().filter(|c| taken.contains(c.id.as_str())).collect();
+        let part = (part.len() < out[at].1.len()).then(|| says::of(part.iter().flat_map(|c| &c.rows)).0);
         let of = out[at].0.clone();
         let back = &mut out[n].0;
         if !back.named {
-            back.words = match of.words.strip_prefix("Undid: ") {
-                Some(words) => format!("Did again: {words}"),
-                None => format!("Undid: {}", of.words),
+            let (did, was) = match of.words.strip_prefix("Undid: ") {
+                Some(words) => ("Did again", words),
+                None => ("Undid", of.words.as_str()),
             };
+            back.words = format!("{did}: {}", part.as_deref().unwrap_or(was));
         }
         out[at].0.about = format!("Undone {}", crate::app::dates::date_line(out[n].0.at));
     }
@@ -865,6 +870,16 @@ mod tests {
         assert_eq!([all[0].0.stands, all[1].0.stands, all[2].0.stands], [Stands::Kept, Stands::Undone, Stands::Kept]);
         assert_eq!(all[2].0.words, "Did again: Battle rifle hits harder");
         assert!(all[0].0.about.is_empty());
+    }
+
+    #[test]
+    fn one_of_two_saved_together_is_undone_by_its_own_name() {
+        let back = Change { reverts: Some("c-0001".into()), name: "Reverted \"c-0001\"".into(), ..change(3, "11:00:00", "damage") };
+        let list = [change(1, "10:00:00", "damage"), change(2, "10:00:01", "mass"), back];
+        let all = entries("br", "BR", list.iter());
+        assert_eq!(all[0].0.words, "Battle rifle hits harder and is heavier");
+        assert_eq!(all[1].0.words, "Undid: Battle rifle hits harder", "the other stands");
+        assert_eq!(all[0].0.stands, Stands::Kept);
     }
 
     #[test]
