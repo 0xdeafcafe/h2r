@@ -71,7 +71,30 @@ The five `liquid_thin_water` materials each name small, medium and large for the
 | centre of the window, in half-widths | the view's level direction, reversed, x 0.95 x min(level length / sine of the half angle to the view's corner, 1) | written at 0x82165fa8, 0.95 at 0x8202215c |
 | tessellation's `k_vs_tess_camera_diagonal` (c134) | x the sine and y the cosine of the angle from the view's middle to its corner | written at 0x82165f9c and 0x82165f90, set at 0x8244c660 |
 
-The camera's position goes to the tessellation in world units, so its distances are world units. The diagonal is under 1 at any field of view: at 70 degrees across a 16:9 view the sine is 0.63 and the cosine 0.78, so 100 / diagonal is 160 or 128. **S**: which of the two the shader divides by.
+The camera's position goes to the tessellation in world units, so its distances are world units. The diagonal is under 1 at any field of view: at 70 degrees across a 16:9 view the sine is 0.63 and the cosine 0.78, so 100 / diagonal is 160 or 128. The factor divides by c134.x, the sine: 160.
+
+## The volumes
+
+**V**, from the levels' `sddt` and `sky ` atmosphere tags on the disc.
+
+| Value | Last Resort | Valhalla |
+|---|---|---|
+| volumes | 1 | 14, one a bend and two for the sea |
+| planes | 6 | 6, the waterfall's 7 |
+| bottom and top, z | -6.71977, -2.96168 | -3 for all; 0.758 upstream, -0.369 at the sea |
+| flow | (0.428, -0.904, 0) | length 1, along the bend; the sea's two still |
+| slope | 0 | 0, the waterfall's 0.355 rad |
+| murkiness | 1 | 1 |
+| fog, linear | 0.0353, 0.1333, 0.1294 | 0.318, 0.459, 0.659 once, 0.345, 0.580, 0.596 for the other thirteen |
+
+An `sddt` root is 0x40 bytes: the names at 0x28, the instances at 0x34, 0x2c bytes each (name i16; flow at 0x04; slope at 0x10; planes at 0x14, a point inside where `n · p <= d`).
+
+**V**, from the executable:
+
+| Fact | Value | Address |
+|---|---|---|
+| the test of a point | every plane of a volume; the height of the water is its lid, with no waves | 0x821b9f00 |
+| speed of a flow, world units a second | direction x (0.5 + 3.0 x slope x 2/π) | 0x8274b548, 0x8274b54c, 0x82000ad0 |
 
 Not found: the size of the two ripple buffers (surfaces 0x38 and 0x39). The rings' speed and count and the foam's radius and fade are no constants of the engine: they are each definition's (0x28, 0x2c, 0x3c, 0x40).
 

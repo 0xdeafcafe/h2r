@@ -19,6 +19,7 @@ use crate::ui::shell::Cx;
 /// bottomless.
 const DEEPEST: f32 = 256.0;
 const NOT_YET: &str = "The game does not do this yet: it is kept for when it does";
+const FLOATS: &str = "Things float in Halo 3's water, on its waves, and are carried where it flows. Under it the view is fogged. Nothing floats in Halo 1's or Halo 2's";
 
 /// What was found of the picked water where it lies.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -325,7 +326,7 @@ pub(super) fn under(cx: &mut Cx<'_, '_>, on: &Target, was: &Under, floats: bool)
         next.drown = n == 1;
         changed |= next.drown != was.drown;
     }
-    changed |= land::tick(cx.ui, "water-floats", "Things", "Float on it", NOT_YET, &mut floats);
+    changed |= land::tick(cx.ui, "water-floats", "Things", "Float on it", FLOATS, &mut floats);
     if changed {
         on.under(cx, next, floats);
     }

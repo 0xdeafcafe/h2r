@@ -597,6 +597,26 @@ mod tests {
         assert!(wet > 0, "some points are under the water");
     }
 
+    /// Water with volumes is in them alone, its waves over their lids, and
+    /// runs as the first that holds a point does.
+    #[test]
+    fn water_with_volumes_is_inside_them_and_runs_as_they_do() {
+        let planes = |x: [f32; 2]| vec![[1.0, 0.0, 0.0, x[1]], [-1.0, 0.0, 0.0, -x[0]], [0.0, 0.0, 1.0, 10.0], [0.0, 0.0, -1.0, -6.0]];
+        let still = Volume { planes: planes([0.0, 4.0]), flow: [0.0; 3] };
+        let river = Volume { planes: planes([3.0, 6.0]), flow: [0.0, 2.0, 0.0] };
+        // The waves' top, over the lid at 10.
+        let body = WaveBody { surfaces: vec![surface(flat([0, 0, 255, 255]))], volumes: vec![still, river] };
+        let at = |x: f32, z: f32| body.sample_under([x, 4.0, z], 0).map(|s| s.flow);
+        assert_eq!(at(1.0, 8.0), Some([0.0; 3]));
+        assert_eq!(at(3.5, 8.0), Some([0.0; 3]), "in both: the first's");
+        assert_eq!(at(5.0, 8.0), Some([0.0, 2.0, 0.0]));
+        assert_eq!(at(5.0, 10.5), Some([0.0, 2.0, 0.0]), "in a crest over the lid");
+        assert_eq!(at(7.0, 8.0), None, "beside them");
+        assert_eq!(at(5.0, 5.0), None, "under the bottom");
+        let open = WaveBody { volumes: Vec::new(), ..body.clone() };
+        assert_eq!(open.sample_under([7.0, 4.0, -90.0], 0).map(|s| s.flow), Some([0.0; 3]), "with none, all of it");
+    }
+
     #[test]
     fn tiny_and_heavily_overlapping_sheets_keep_the_full_walk() {
         let mut s = surface(flat([0, 0, 0, 255]));
