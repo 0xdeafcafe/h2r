@@ -24,6 +24,18 @@ fn sites_are_ordered_disjoint_and_complete() {
 }
 
 #[test]
+fn a_flush_thread_with_nothing_to_do_gives_way_every_turn() {
+    let mut mem = Guest::new();
+    mem.map_zeroed(0x51_0000, 0x8_0000, Permissions::RW).unwrap();
+    mem.map_zeroed(WORLD, 0x1000, Permissions::RW).unwrap();
+    mem.set_u32(FLUSH_THREAD, 9).unwrap();
+    let mut cpu = CpuAbi { esp: WORLD + 0x100, ..CpuAbi::default() };
+    let turn = wait_for_flush(&mut cpu, &mut mem, 0x21_3fa0).unwrap();
+    assert_eq!(turn, TransferAbi::jump(0x21_3fa0));
+    assert_eq!((mem.u8(0x55_bd20).unwrap(), cpu.esp), (1, WORLD + 0x100));
+}
+
+#[test]
 fn inline_strcmp_leaves_retails_cursors() {
     let mut mem = Guest::new();
     mem.map_zeroed(0x610000, 0x1000, Permissions::RW).unwrap();
@@ -240,7 +252,7 @@ fn case_of(entry: u32, r: &mut Random) -> (Writes, CpuAbi) {
         0x21_38f0 => (cpu.eax, args[0]) = (r.pick(&[0, 1, 3]), r.pick(&[0, 2, 3])),
         0x21_3fa0 => {
             w.push(word(FLUSH_THREAD, r.pick(&[0, 9])));
-            // Clear, a live thread spins without a call.
+            // Clear, a live thread goes round again without a call.
             w.push((0x55_bd0c, vec![1]));
         }
         0x21_3fe0 | 0x21_4030 => {

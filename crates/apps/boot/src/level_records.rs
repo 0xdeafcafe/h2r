@@ -835,19 +835,17 @@ fn wait_for_flush(cpu: &mut CpuAbi, mem: &mut Guest, _: u32) -> Exit {
     if test(cpu, cpu.eax) == 0 {
         return mem.ret(cpu, 8);
     }
-    loop {
-        let busy = mem.u8(0x55_bd0c)?;
-        low(&mut cpu.eax, busy);
-        test8(cpu, cpu.eax);
-        mem.set_u8(0x55_bd20, 1)?;
-        if busy != 0 {
-            return mem.call(cpu, 0x21_41f0, 0x21_3fc5);
-        }
-        cpu.eax = mem.u32(FLUSH_THREAD)?;
-        if test(cpu, cpu.eax) == 0 {
-            return mem.ret(cpu, 8);
-        }
+    let busy = mem.u8(0x55_bd0c)?;
+    low(&mut cpu.eax, busy);
+    test8(cpu, cpu.eax);
+    mem.set_u8(0x55_bd20, 1)?;
+    if busy != 0 {
+        return mem.call(cpu, 0x21_41f0, 0x21_3fc5);
     }
+    // Nothing to flush: retail's thread goes round again. Each turn goes back
+    // through the runner, where the other threads get theirs. A loop in here
+    // never gives way, and the game stands still.
+    Ok(TransferAbi::jump(0x21_3fa0))
 }
 
 fn create_flush_thread(cpu: &mut CpuAbi, mem: &mut Guest) -> Exit {

@@ -6261,6 +6261,8 @@ mod mirror_presence {
 
         // The last published status is still Edit when the two socket calls arrive.
         // The ordered window requests turn off Edit before the move reaches the game.
+        // The log joins two equal errors in a row: a line between keeps them apart.
+        app.info("the second move");
         call(&mut api, &mut app, m::GAME_EDIT, json!({"enabled":false}));
         call(
             &mut api,

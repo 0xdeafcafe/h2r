@@ -730,7 +730,7 @@ fn pairing_accepts_the_cache_identity_of_a_renamed_document() {
 
     game.edits.lock().unwrap().checksum ^= 1;
     until(&mut play, &mut app, "different cache checksum", |p, a| {
-        p.edit_refusal(a).is_some_and(|why| why.contains("checksum"))
+        p.edit_refusal(a).is_some_and(|why| why.contains("other changes"))
     });
 }
 
@@ -739,13 +739,13 @@ fn client_live_and_different_checksums_stay_in_view() {
     for (label, kind) in [
         ("client", SessionKind::MpClient),
         ("live", SessionKind::Local),
-        ("checksum", SessionKind::Local),
+        ("other changes", SessionKind::Local),
     ] {
         let (_t, game, mut app, mut play) = paired(label, "example", kind);
         {
             let mut state = game.edits.lock().unwrap();
             state.external_live = label == "live";
-            state.checksum = u32::from(label == "checksum");
+            state.checksum = u32::from(label == "other changes");
         }
         until(
             &mut play,
@@ -1710,19 +1710,19 @@ fn playtest_refuses_a_clean_document_with_a_different_checksum() {
     let (_t, game, mut app, mut play) = paired("f5-checksum", "example", SessionKind::Local);
     game.edits.lock().unwrap().checksum ^= 1;
     until(&mut play, &mut app, "checksum refusal", |p, a| {
-        matches!(p.link_view(a).state, LinkState::Blocked { ref why } if why.contains("checksum"))
+        matches!(p.link_view(a).state, LinkState::Blocked { ref why } if why.contains("other changes"))
     });
     assert!(app.pairing.pending.is_empty());
     let mut api = crate::api::Api::new();
     for method in [studio_proto::method::GAME_PLAY, studio_proto::method::GAME_PLAY] {
         let err = api.call(&mut app, method, Value::Null).unwrap_err();
         assert_eq!(err.code, studio_proto::code::REFUSED);
-        assert!(err.message.contains("checksum"));
+        assert!(err.message.contains("other changes"));
     }
-    assert!(play.playtest(&mut app, None).unwrap_err().contains("checksum"));
+    assert!(play.playtest(&mut app, None).unwrap_err().contains("other changes"));
     app.pairing.shown = None;
     play.teleport(&mut app, [1., 2., 3.]);
-    assert!(app.status().unwrap().text().contains("checksum"));
+    assert!(app.status().unwrap().text().contains("other changes"));
     assert!(game.calls(agent_proto::sim::method::STATE_SET).is_empty());
     assert!(game.calls("editor.focus").is_empty());
 }
