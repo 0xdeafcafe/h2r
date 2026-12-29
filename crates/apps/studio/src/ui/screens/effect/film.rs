@@ -631,11 +631,14 @@ impl Film {
             stage.show_as(ui, area.size(), &faces, flies.then_some(Does { slides: true, picked: Some("Frames it here") }))
         }) else { return };
         if hit.moved() {
+            // Only the picture itself shows it.
+            crate::ui::kit::touch::acted("turn");
             self.centre = view.slid(hit.slid.map(|v| v / room[1].max(1.0)));
             self.turn = [self.turn[0] - hit.turn[0], (self.turn[1] + hit.turn[1]).clamp(-STEEP, STEEP)];
             self.away = Some((away / hit.nearer).clamp(AWAY[0], AWAY[1]));
         }
         if hit.picked {
+            crate::ui::kit::touch::acted("fit");
             self.fit();
         }
         self.keys(ui, length);
