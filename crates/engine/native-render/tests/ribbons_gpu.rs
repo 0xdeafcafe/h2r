@@ -364,5 +364,6 @@ fn a_weather_plate_samples_one_mip_over_the_whole_sheet() {
     }
     // Magnified: level 0. A span past every level: the last.
     assert!(plate_pixels(&ctx, 0.25, [0.0; 2])[0].abs_diff(under_level(0)) <= 1);
-    assert!(plate_pixels(&ctx, f32::MAX, [0.0; 2])[0].abs_diff(under_level(4)) <= 1);
+    let far = plate_pixels(&ctx, f32::MAX, [0.0; 2])[0];
+    assert!(far.abs_diff(under_level(4)) <= 1, "{far}, where the levels are {:?}", std::array::from_fn::<u8, 5, _>(under_level));
 }

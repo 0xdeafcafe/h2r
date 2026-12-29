@@ -129,11 +129,11 @@ fn a_clear_of_some_colour_channels_writes_only_those() {
     };
     let mut f = frame(vec![clear([1.0, 0.0, 0.0, 0.0]), masked([1.0, 1.0, 1.0, 1.0], 0b1000)]);
     let captured = renderer.capture_frame(&mut f, (640, 480));
-    assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 0, 0, 255]), "alpha only");
+    assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 0, 0, 255]), "alpha only: {:?}", &captured.rgba[..4]);
 
     let mut f = frame(vec![clear([0.0, 0.0, 1.0, 1.0]), masked([1.0, 1.0, 0.0, 0.0], 0b0011)]);
     let captured = renderer.capture_frame(&mut f, (640, 480));
-    assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]), "red and green");
+    assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]), "red and green: {:?}", &captured.rgba[..4]);
 }
 
 /// `render.capture` and `H2_BOOT_GFX`: a frame that carries a readback is
