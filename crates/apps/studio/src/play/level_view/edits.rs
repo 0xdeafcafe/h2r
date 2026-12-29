@@ -4,6 +4,7 @@
 //! ```text
 //!  a paint stroke, a recoloured picture ─> level.image, at once
 //!  tag, geometry, bitmap ─> settled? ─> the edited copy, written on a thread
+//!                                            ├─ what the level places and its map lacks
 //!                                            └─> level.open {keep}
 //! ```
 
@@ -48,6 +49,11 @@ struct Mark {
     bitmaps: BTreeMap<u32, (u64, u64)>,
     /// Placed objects whose models the level was read without.
     objects: BTreeSet<u32>,
+    /// The tags the level places that its map lacks.
+    brought: BTreeSet<u32>,
+    /// `TagDoc::rev`, when the document has tags of its own: no patch of the
+    /// map says what is edited in one.
+    own_tags: Option<u64>,
     /// The recipe of each recoloured picture that only a copy shows.
     recoloured: BTreeMap<u32, Recolour>,
     /// Bitmaps dropped with their edits so far: the picture has pixels of
@@ -61,11 +67,22 @@ fn is_painted(app: &App, tag: TagId) -> bool {
     app.textures.open.get(&tag).is_some_and(|open| app.textures.edited(open))
 }
 
+/// A copy that was written.
+#[derive(Debug)]
+struct Written {
+    light: Light,
+    /// The numbers in it of the tags its map lacks, by those the level places
+    /// them by.
+    numbers: BTreeMap<u32, u32>,
+    /// Why it has none of those.
+    lacks: Option<String>,
+}
+
 /// A copy being written.
 #[derive(Debug)]
 struct Writing {
     mark: Mark,
-    copy: Receiver<Result<Light, String>>,
+    copy: Receiver<Result<Written, String>>,
     /// The open to make of it.
     job: Option<Job>,
 }
@@ -85,12 +102,15 @@ pub(super) struct Edits {
     /// The number of each recoloured picture last sent.
     recoloured: HashMap<TagId, u64>,
     dropped: u64,
+    /// The tags and placements [`Mark::brought`] and [`Mark::own_tags`] were
+    /// read at, and those.
+    brought: ((u64, u64), BTreeSet<u32>, Option<u64>),
     /// Copies begun, and the last one's file.
     copies: u64,
     file: Option<PathBuf>,
     /// Copies given to the process.
     handed: u64,
-    /// Why the last copy was not written.
+    /// Why the last copy was not written, or lacks what the map lacks.
     why: Option<String>,
 }
 
@@ -126,6 +146,7 @@ impl Edits {
         if self.writing.is_some() {
             return;
         }
+        self.see_brought(app);
         let mark = self.mark(app, status);
         if !self.settled(mark, now) || reading || app.textures.stroke.is_some() {
             return;
@@ -165,17 +186,27 @@ impl Edits {
         };
         let Writing { mark, job, .. } = self.writing.take()?;
         self.sent = mark;
-        let light = match done {
-            Ok(light) => light,
+        let Written { light, numbers, lacks } = match done {
+            Ok(written) => written,
             Err(why) => {
                 self.why = Some(why);
                 return None;
             }
         };
-        self.why = None;
+        self.why = lacks;
         let job = job?;
         self.handed += 1;
-        Some((job, light))
+        Some((Job { numbers, ..job }, light))
+    }
+
+    /// What the level places that its map lacks, looked for again when a tag
+    /// or a placement changed.
+    fn see_brought(&mut self, app: &App) {
+        let at = (app.tags.rev(), app.session.placement_rev());
+        if self.brought.0 != at {
+            let own = (!app.tags.copies().is_empty()).then_some(at.0);
+            self.brought = (at, app.brought_placed().into_iter().map(|id| id.0).collect(), own);
+        }
     }
 
     /// The edits as they stand. An object or a bitmap a copy was once
@@ -199,6 +230,8 @@ impl Edits {
                 .filter(|o| textures.edited(o) && !by_image(o))
                 .map(|o| (o.tag.0, textures.stamp(o)))
                 .collect(),
+            brought: self.brought.1.clone(),
+            own_tags: self.brought.2,
             objects: self.sent.objects.iter().chain(&status.unread).copied().collect(),
             recoloured: app
                 .colours
@@ -258,13 +291,15 @@ impl Edits {
     /// Starts the edited copy and gives the open to make of it. The bitmaps
     /// are encoded here, as a save encodes them; the file is written on a
     /// thread.
-    fn write(&mut self, app: &mut App, files: &Path, recoloured: Vec<(TagId, Recolour)>) -> Result<(Receiver<Result<Light, String>>, Job), String> {
+    fn write(&mut self, app: &mut App, files: &Path, recoloured: Vec<(TagId, Recolour)>) -> Result<(Receiver<Result<Written, String>>, Job), String> {
         app.sync_modeling();
         app.sync_play_tags();
         let Job { mut params, .. } = Job::of(app).ok_or("no level is open")?;
         let source = app.session.source().ok_or("no level is open")?.clone();
         let scenario = app.session.scenario().ok_or("the level has no scenario")?;
         let snapshot = PreviewSnapshot::showing(scenario, &app.geometry_seen(), &app.bitmap_changes());
+        // What cannot be put in is said with the picture of the rest.
+        let brought = app.brought_to_draw();
         self.copies += 1;
         let map = files.join(format!("edit-{}.map", self.copies));
         let last = self.file.replace(map.clone());
@@ -279,13 +314,16 @@ impl Edits {
                     let snapshot = snapshot.with_pictures(pictures);
                     snapshot.write_like(&source, &map, last.as_deref()).map_err(|e| e.to_string())
                 });
-                // The level is drawn all the same with no baked light.
                 let written = written.map(|_| {
+                    let laid = brought.and_then(|brought| brought.map_or_else(|| Ok(BTreeMap::new()), |brought| brought.into_copy(&map)));
+                    let (numbers, lacks) = laid.map_or_else(|why| (BTreeMap::new(), Some(why)), |numbers| (numbers, None));
+                    // The level is drawn all the same with no baked light.
                     let light = level.map_or(Ok(Light::None), |level| play_copy::stage(&level, &map));
-                    light.unwrap_or_else(|why| {
+                    let light = light.unwrap_or_else(|why| {
                         eprintln!("studio: the level view's copy has no baked light: {why}");
                         Light::None
-                    })
+                    });
+                    Written { light, numbers, lacks }
                 });
                 // The process has read the copy before this one.
                 if let Some(last) = last {
@@ -294,7 +332,7 @@ impl Edits {
                 let _ = done.send(written);
             })
             .map_err(|e| format!("starting the copy: {e}"))?;
-        Ok((copy, Job { params, bytes: None }))
+        Ok((copy, Job { params, bytes: None, numbers: BTreeMap::new() }))
     }
 }
 

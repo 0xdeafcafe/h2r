@@ -90,3 +90,38 @@ fn an_unread_object_asks_for_one_copy() {
     edits.sent = asked.clone();
     assert_eq!(edits.mark(&app, &Status::default()), asked);
 }
+
+/// What the level places and its map lacks is in the copy, and the placements
+/// are told by the numbers the copy has for it.
+#[test]
+fn a_copy_has_the_tags_the_map_lacks_under_numbers_of_its_own() {
+    use crate::app::{Action, own_tags::tests as rifles};
+
+    let t = Temp::new("level-edits-brought");
+    let file = t.map("example");
+    std::fs::write(&file, rifles::level()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(file));
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.sync_tags();
+    let (mut edits, now) = (Edits::default(), Instant::now());
+    edits.see_brought(&app);
+    assert_eq!(edits.mark(&app, &Status::default()).own_tags, None, "it has all it places");
+
+    rifles::one_rifle(&mut app);
+    let placed = app.brought_placed();
+    assert_eq!(placed.len(), 1, "the rifle that has its own model");
+    let rifle = placed.first().unwrap().0;
+    let mut wanted = Wanted::default();
+    edits.step(&mut app, &Status::default(), false, &t.0, now, &mut wanted);
+    let copy = finish(&mut edits, &mut app, &t.0, now + SETTLE).expect("a copy");
+    assert_eq!(edits.why(), None);
+    let number = copy.numbers[&rifle];
+    let map = ::map::Map::open(&copy.params.map).unwrap();
+    let there = map.tags().iter().find(|tag| tag.id.0 == number).expect("the number is one of the copy's tags");
+    assert_eq!(there.name, app.tags.tag(TagId(rifle)).map(|tag| tag.name.clone()));
+
+    let said = super::super::Said { numbers: copy.numbers, ..Default::default() };
+    assert_eq!((said.number(rifle), said.number(7)), (number, 7), "and the map's own keep theirs");
+}

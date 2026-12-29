@@ -206,6 +206,37 @@ impl Bring {
         out.extend_from_slice(&areas);
         Ok(Some((out, report.added.len())))
     }
+
+    /// The numbers the tags of its placements have in the map `built`, by
+    /// those they have in the open level: a build gives a tag the next free one.
+    fn numbers_in(&self, built: &[u8]) -> Result<BTreeMap<u32, u32>, String> {
+        let held = Map::from_reader(Cursor::new(built)).map_err(|e| e.to_string())?;
+        let there: BTreeMap<_, _> = held.tags().iter().filter_map(|t| Some(((t.group.0, t.name.as_ref()?.to_ascii_lowercase()), t.id.0))).collect();
+        let number = |id: &TagId| {
+            let tag = self.level.tags.get(id)?;
+            let key = (tag.group.0, tag.name.as_ref()?.to_ascii_lowercase());
+            Some((id.0, *there.get(&key)?))
+        };
+        Ok(self.placed.iter().filter_map(number).collect())
+    }
+}
+
+/// What the World's picture gets of what the level places and its map lacks
+/// ([`App::brought_to_draw`]), to be put in a copy of the level on any thread.
+pub(crate) struct ToDraw(Bring);
+
+impl ToDraw {
+    /// Put it in the copy `file`, which no one has read yet. The numbers its
+    /// tags have there, by those the open level places them by. The copy is as
+    /// it was when this fails.
+    pub(crate) fn into_copy(&self, file: &Path) -> Result<BTreeMap<u32, u32>, String> {
+        let said = |e: String| format!("what the map does not hold is not drawn: {e}");
+        let copy = std::fs::read(file).map_err(|e| said(format!("{}: {e}", file.display())))?;
+        let Some((built, _)) = self.0.into_map(copy).map_err(said)? else { return Ok(BTreeMap::new()) };
+        let there = self.0.numbers_in(&built).map_err(said)?;
+        std::fs::write(file, &built).map_err(|e| said(format!("{}: {e}", file.display())))?;
+        Ok(there)
+    }
 }
 
 fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
@@ -341,15 +372,8 @@ impl App {
             (false, false) => format!("the tags the map does not hold are not in this play copy: {e}"),
             (false, true) => format!("the tags the map does not hold, and the flocks, are not in this play copy: {e}"),
         };
-        let mut adds = self.takes_to_add(&placed);
-        let mut left = Vec::new();
-        if !lines.is_empty() || placed.iter().any(|id| self.tags.copied(*id).is_some()) {
-            let (copies, not) = self.copies_to_add(map).map_err(what)?;
-            adds.extend(copies);
-            left = not;
-        }
-        let level = self.session.scenario().ok_or("no level is open")?.clone();
-        let bring = Bring { map: map.to_owned(), level, placed, adds, lines, flocks, plants, tree: self.tags_root() };
+        let (tags, left) = self.tags_of(map, placed, lines).map_err(what)?;
+        let bring = Bring { flocks, plants, ..tags };
         let laid = bring.plants.as_ref().map(|d| d.plants.count());
         let copy = std::fs::read(file).map_err(|e| what(format!("{}: {e}", file.display())))?;
         let Some((built, added)) = bring.into_map(copy).map_err(what)? else { return Ok(None) };
@@ -369,6 +393,38 @@ impl App {
             said.push_str(&format!(", {} of the tags' fields are not ({first})", left.len()));
         }
         Ok(Some(said))
+    }
+
+    /// What a build over a copy of the level adds for the tags `placed` that
+    /// it was written without, and for `lines` of its structures, with what of
+    /// the document's copies no line says.
+    fn tags_of(&self, map: &str, placed: BTreeSet<TagId>, lines: Vec<TagEdit>) -> Result<(Bring, Vec<String>), String> {
+        let mut adds = self.takes_to_add(&placed);
+        let mut left = Vec::new();
+        if !lines.is_empty() || placed.iter().any(|id| self.tags.copied(*id).is_some()) {
+            let (copies, not) = self.copies_to_add(map)?;
+            adds.extend(copies);
+            left = not;
+        }
+        let level = self.session.scenario().ok_or("no level is open")?.clone();
+        let bring = Bring { map: map.to_owned(), level, placed, adds, lines, flocks: None, plants: None, tree: self.tags_root() };
+        Ok((bring, left))
+    }
+
+    /// What the level places that its map lacks, for the World's picture:
+    /// `None` when that is nothing. The flocks and the plants are not in it:
+    /// the picture is told of those itself.
+    pub(crate) fn brought_to_draw(&mut self) -> Result<Option<ToDraw>, String> {
+        let (placed, lines) = (self.brought_placed(), self.structure_lines());
+        if placed.is_empty() && lines.is_empty() {
+            return Ok(None);
+        }
+        let map = self.session.map_name().ok_or("no level is open")?.to_owned();
+        let (bring, left) = self.tags_of(&map, placed, lines)?;
+        if let Some(first) = left.first() {
+            self.log_only(format!("{} fields of the tags the map does not hold are not in the level's picture ({first})", left.len()));
+        }
+        Ok(Some(ToDraw(bring)))
     }
 
     /// The takes of the tags to come among `placed`, for a build to add.
