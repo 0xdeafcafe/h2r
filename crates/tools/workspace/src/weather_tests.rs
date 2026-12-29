@@ -294,3 +294,22 @@ fn the_tag_has_the_documents_numbers() {
     assert_eq!(light, heavier);
     assert!(more > seen, "{more} over {seen}");
 }
+
+/// Retail closes a level with surfaces of no material: they are its sky.
+#[test]
+fn rain_falls_through_the_sky_that_closes_a_level() {
+    use tags::collision::{Edge, Plane, Surface, Vertex};
+    let surface = |material: u16, flags: u8| Surface { plane: 0x8000, first_edge: 0, flags, breakable_surface: 0xff, material };
+    let edge = |n: u16| Edge { start_vertex: n, end_vertex: (n + 1) % 3, forward_edge: (n + 1) % 3, reverse_edge: 0, left_surface: 0, right_surface: 9 };
+    let corner = |x: f32, y: f32| Vertex { point: [x, y, 9.0], edge: 0 };
+    let made = |material, flags| Bsp {
+        planes: vec![Plane([0.0, 0.0, 1.0, 9.0])],
+        surfaces: vec![surface(material, flags)],
+        edges: (0..3).map(edge).collect(),
+        vertices: vec![corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0)],
+        ..Bsp::default()
+    };
+    assert_eq!(faces_of(&made(4, 0)).len(), 1, "a ceiling");
+    assert!(faces_of(&made(NO_MATERIAL, 0)).is_empty(), "the sky");
+    assert!(faces_of(&made(4, INVISIBLE)).is_empty(), "a wall no one sees");
+}

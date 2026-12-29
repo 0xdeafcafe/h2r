@@ -67,6 +67,8 @@ const MOST_SYSTEMS: usize = 8;
 /// A collision surface nothing is drawn of: the walls round a level and the
 /// lid over it. Rain falls through.
 const INVISIBLE: u8 = 0x02;
+/// The material of the sky's surfaces.
+const NO_MATERIAL: u16 = u16::MAX;
 
 /// The disc's map and tag the weather of `sky` is made from.
 pub fn weather_source(sky: &Sky) -> Option<(&'static str, TagKey)> {
@@ -352,8 +354,10 @@ fn faces(view: &TagView<'_>) -> Result<Vec<Face>, tags::Error> {
     Ok(out)
 }
 
+/// The surfaces rain stops at. A level is closed by its sky, whose surfaces
+/// have no material: that is no roof.
 fn faces_of(bsp: &Bsp) -> Vec<Face> {
-    let seen = bsp.surfaces.iter().enumerate().filter(|(_, s)| s.flags & INVISIBLE == 0);
+    let seen = bsp.surfaces.iter().enumerate().filter(|(_, s)| s.flags & INVISIBLE == 0 && s.material != NO_MATERIAL);
     seen.filter_map(|(i, s)| {
         let tags::collision::Plane(plane) = *bsp.planes.get(usize::from(s.plane & 0x7fff))?;
         let turned = if s.plane & 0x8000 != 0 { -1.0 } else { 1.0 };

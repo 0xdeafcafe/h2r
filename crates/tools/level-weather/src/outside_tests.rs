@@ -72,14 +72,3 @@ fn a_surface_faces_the_way_it_is_said_to() {
     // Turned over about x.
     assert_eq!(Face::of(ring).placed(|[x, y, z]| [x, -y, -z]).up, -1.0);
 }
-
-/// Coagulation is closed by one face far over it that looks down.
-#[test]
-fn the_lid_over_a_level_is_not_a_roof() {
-    let mut faces = vec![flat(GROUND, 0.0, true), flat(GROUND, 40.0, false)];
-    faces.extend(slab([-5.0, 5.0, -5.0, 5.0], [3.0, 3.5]));
-    let level = Level::new(&faces, &[sky(FIELD)]);
-    assert_eq!(level.outside(), [true]);
-    assert_eq!(covered(&level, [10.0, 0.0]), None);
-    assert!(covered(&level, [0.0, 0.0]).is_some());
-}

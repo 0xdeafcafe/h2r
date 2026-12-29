@@ -37,11 +37,6 @@ impl Face {
         Face::of(ring)
     }
 
-    /// Whether it looks down on the level from over every room of it.
-    fn lid(&self, over: f32) -> bool {
-        self.up < 0.0 && self.ring.iter().all(|p| p[2] > over)
-    }
-
     /// It moved and turned.
     pub fn placed(&self, to: impl Fn([f32; 3]) -> [f32; 3]) -> Face {
         Face::of(self.ring.iter().map(|&p| to(p)).collect())
@@ -114,7 +109,7 @@ impl Level {
         // One point more on each side, in the open, so an edge has both.
         out.from = [x0 - out.step, y0 - out.step];
         out.size = [x1 - x0, y1 - y0].map(|v| ((v / out.step).ceil() as usize + 3).min(ALONG));
-        let hits = out.hits(faces, over(clusters));
+        let hits = out.hits(faces);
         out.highest = hits.iter().map(|h| h.first().map(|h| h.0)).collect();
         out.covered = (0..hits.len()).map(|i| out.under(out.at(i), &hits[i])).collect();
         out
@@ -126,11 +121,10 @@ impl Level {
     }
 
     /// The surfaces under each point, the highest first, and whether each is
-    /// a floor. A face over `over` that looks down is the lid that keeps
-    /// people in the level, and the sky is under it.
-    fn hits(&self, faces: &[Face], over: f32) -> Vec<Vec<(f32, bool)>> {
+    /// a floor.
+    fn hits(&self, faces: &[Face]) -> Vec<Vec<(f32, bool)>> {
         let mut out = vec![Vec::new(); self.size[0] * self.size[1]];
-        for face in faces.iter().filter(|f| f.up.abs() > WALL && !f.lid(over)) {
+        for face in faces.iter().filter(|f| f.up.abs() > WALL) {
             let (Some(n), Some(on)) = (normal(&face.ring), face.ring.first()) else { continue };
             let side = |axis: usize| {
                 let of = face.ring.iter().map(|p| p[axis]);
@@ -205,11 +199,6 @@ impl Level {
         }
         out
     }
-}
-
-/// The height over which there is no room.
-fn over(clusters: &[Cluster]) -> f32 {
-    clusters.iter().map(|c| c.bounds[5]).fold(f32::MIN, f32::max) + HEADROOM
 }
 
 /// The normal of a ring that goes round it counter-clockwise.

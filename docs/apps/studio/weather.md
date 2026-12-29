@@ -9,7 +9,8 @@ into a level as Halo 2's own weather: a `weat` tag, the clusters it falls in
 and the places kept dry. The tag is the disc's, read from the person's own copy
 when the level is built and scaled by the document's numbers. Nothing of it is
 in the repo. Rain never falls where the level has a roof: when in doubt, a
-place is dry.
+place is dry. The surfaces that close a level have no material: they are its sky,
+and rain falls through them.
 
 ## Two kinds of weather
 
