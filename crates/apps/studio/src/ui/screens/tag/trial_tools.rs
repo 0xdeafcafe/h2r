@@ -41,11 +41,31 @@ pub(super) fn weapon_to_fire(ui: &Ui, app: &App, gun: &mut Option<TagId>, width:
 }
 
 pub(super) fn trial_wait(cx: &mut Cx<'_, '_>, mut dock: Dock<'_>, words: &str, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2])) {
-    dock.top(size::PANE_TOOLS, |row| {
-        feedback::message(cx.ui, Level::Info, words, row.width());
-        crate::ui::kit::tips::on_last(cx.ui, words);
-    });
+    let tall = feedback::explained_height(cx.ui, Level::Info, words, dock.rest().width()).max(size::PANE_TOOLS);
+    dock.top(tall, |row| feedback::explain(cx.ui, Level::Info, words, row.width()));
     dock.fill(|body| still(cx, body.size()));
+}
+
+/// What it is at, whole and at the foot of `over`, on as many lines as it
+/// takes. It never takes a press from the picture under it. `clear` is left
+/// free under it; a picture too low for it goes without.
+pub(super) fn notice(ui: &Ui, over: Area, clear: f32, level: Level, words: &str) {
+    let place = notice_place(ui, over, clear, level, words);
+    if place.height() < size::MESSAGE_ROW {
+        return;
+    }
+    place.overlay(ui, |area| {
+        bar::plate(ui, area.size());
+        area.pad(Pad::sides(space::word(), 0.0)).draw(ui, |row| feedback::explain(ui, level, words, row.width()));
+    });
+}
+
+fn notice_place(ui: &Ui, over: Area, clear: f32, level: Level, words: &str) -> Area {
+    let side = space::word();
+    let room = over.pad(Pad { bottom: clear, ..Pad::all(side) });
+    let width = (feedback::state_width(ui, words) + size::ICON + space::WORD + 1.0).min(room.width());
+    let tall = feedback::explained_height(ui, level, words, width - 2.0 * side);
+    room.stick(Stick::BottomLeft, [width, tall])
 }
 
 /// Why it did not go, whole and at the foot of `over`: nobody has to find a
@@ -142,4 +162,23 @@ pub(super) fn drive_buttons(ui: &Ui, app: &App) -> Option<Op> {
         }
     }
     op
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use super::*;
+    use crate::headless::{Headless, ONE_CONTEXT};
+
+    #[test]
+    fn a_notice_wider_than_the_picture_takes_the_lines_it_needs() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else { return };
+        h.draw(|ui| {
+            let words = crate::play::pair::GAME_NEVER;
+            let tall = |wide: f32| notice_place(ui, Area::here(ui, [wide, 300.0]), 40.0, Level::Info, words).height();
+            assert_eq!(tall(1200.0), size::MESSAGE_ROW, "one line where there is room");
+            assert!(tall(340.0) > size::MESSAGE_ROW, "more where there is not");
+            assert!(tall(240.0) > tall(340.0));
+        }).unwrap();
+    }
 }

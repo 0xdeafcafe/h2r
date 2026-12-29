@@ -7,13 +7,13 @@
 use dear_imgui_rs::{Key, TextureId, Ui};
 use map::TagId;
 
-use super::trial_tools::{drive_buttons, launch_words, refusal, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
+use super::trial_tools::{drive_buttons, launch_words, notice, refusal, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
 use crate::app::App;
 use crate::play::try_it::{self, Kind, Op};
 use crate::ui::interact;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::stage::Stage;
@@ -178,17 +178,5 @@ fn said(cx: &Cx<'_, '_>, state: &TrialUi, kind: Kind, id: TagId, room: [f32; 2])
     if level == Level::Error {
         return refusal(ui, Area::here(ui, room), size::PANE_TOOLS + space::word(), &words);
     }
-    let width = (feedback::state_width(ui, &words) + size::ICON + space::WORD).min(room[0] - 2.0 * space::word());
-    let pad = Pad { bottom: size::PANE_TOOLS + space::word(), ..Pad::all(space::word()) };
-    let notice = Area::here(ui, room).inset(Stick::BottomLeft, [width, size::MESSAGE_ROW], pad);
-    if notice.height() != size::MESSAGE_ROW {
-        return;
-    }
-    notice.overlay(ui, |area| {
-        bar::plate(ui, area.size());
-        area.pad(Pad::sides(space::word(), 0.0)).draw(ui, |row| {
-            feedback::message(ui, level, &words, row.width());
-            crate::ui::kit::tips::on_last(ui, &words);
-        });
-    });
+    notice(ui, Area::here(ui, room), size::PANE_TOOLS + space::word(), level, &words);
 }
