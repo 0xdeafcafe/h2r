@@ -55,6 +55,39 @@ left "a person at the window"
 	}
 }
 
+func TestAStructureIsCutIntoTheDataFolder(t *testing.T) {
+	f, bad := file(t, "area A\nfeature 1 x\nlimit 60\nstructure coagulation-base\n")
+	if len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	s := f.Features[0].Steps[0]
+	if s.Kind != "structure" || s.Method != "coagulation-base" || s.Limit != 60*time.Second {
+		t.Fatalf("%+v", s)
+	}
+	if _, bad := file(t, "area A\nfeature 1 x\nstructure --all\n"); len(bad) != 1 {
+		t.Fatal("a key is no switch")
+	}
+	dir := t.TempDir()
+	o := &Options{studio: filepath.Join(dir, "h2studio"), data: filepath.Join(dir, "d"), disc: "x.iso"}
+	if err := o.structure(s.Method, s.Limit); err == nil {
+		t.Fatal("no h2 to cut it")
+	}
+	told := filepath.Join(dir, "told")
+	script := "#!/bin/sh\necho \"$@\" > '" + told + "'\n[ \"$4\" = coagulation-base ] || { echo no such key; exit 1; }\n"
+	if err := os.WriteFile(filepath.Join(dir, "h2"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.structure(s.Method, s.Limit); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(told); strings.TrimSpace(string(b)) != "structures pack --only coagulation-base --data "+o.data+" --disc x.iso" {
+		t.Fatalf("%s", b)
+	}
+	if err := o.structure("nothing", s.Limit); err == nil || !strings.Contains(err.Error(), "no such key") {
+		t.Fatal(err)
+	}
+}
+
 func TestUntilIsForTheNextStepAlone(t *testing.T) {
 	f, bad := file(t, "area A\nfeature 1 x\nuntil 60\nc make.code.result\nwant .state == done\nc doc.list\n")
 	if len(bad) > 0 {

@@ -34,8 +34,8 @@ type Feature struct {
 
 // A Step is one thing to do and the lines about it that follow.
 type Step struct {
-	Kind   string // c, g, left, reset, restart, note
-	Method string
+	Kind   string // c, g, left, reset, restart, structure, note
+	Method string // of a structure line, its key
 	Params string // JSON as written, with its $NAMEs
 	Why    string // of a left line
 	All    bool   // of `reset all`: the packages of earlier areas off too
@@ -195,6 +195,12 @@ func parseFile(path string) (*File, []error) {
 				fail("%s takes nothing but all, after reset: %s", word, rest)
 			}
 			add(&Step{Kind: word, All: rest == "all"})
+		case "structure":
+			if !structureKey.MatchString(rest) {
+				fail("structure takes the key of one in recipes/structures.toml: %s", rest)
+				continue
+			}
+			add(&Step{Kind: word, Method: rest})
 		case "left":
 			add(&Step{Kind: word, Why: strings.Trim(rest, `"`)})
 			last = nil
@@ -227,6 +233,8 @@ func parseFile(path string) (*File, []error) {
 	}
 	return f, bad
 }
+
+var structureKey = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 var takesText = map[string]bool{"area": true, "feature": true, "see": true, "left": true, "c": true, "g": true, "want": true}
 
