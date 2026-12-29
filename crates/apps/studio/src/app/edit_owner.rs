@@ -18,7 +18,8 @@
 //! its steps named "Undo Rotate l_forearm"), is the whole chain, and a step it lacks is off rather than taken
 //! from an editor behind the page. The VR page is the same with its own
 //! history ([`EditOwner::Vr`]), and so is the Strings page
-//! ([`EditOwner::Strings`]). The Cinematics page is the cinematic's
+//! ([`EditOwner::Strings`]), with the changes of the level's names in their
+//! place in it ([`EditOwner::Names`]). The Cinematics page is the cinematic's
 //! history alone ([`EditOwner::Cinematic`]). In Forge mode the open variant
 //! is the whole chain. The game type page's Presets lens is its
 //! own history (`App::presets_step`). A document drawn over the Engine bench
@@ -91,6 +92,9 @@ pub enum EditOwner {
     /// The strings that are not saved (`app::string_drafts`), or the labels
     /// on the map (`app::map_text`), while the page of either is in front.
     Strings,
+    /// A change of the level's names, while the Strings page is in front and
+    /// it is the newest there and on the map (`App::names_next`).
+    Names,
     /// The file of the package's HUD in front (`app::package_hud`).
     PackageHud,
     /// The saved clips, while the Captures page is in front
@@ -157,7 +161,8 @@ impl App {
         if self.strings_in_front() {
             // A string table's tab has the tag's own steps after those.
             let tag = self.undo_target().map(EditOwner::Doc);
-            return std::iter::once(EditOwner::Strings).chain(tag).collect();
+            let names = (!self.map_text.front).then_some(EditOwner::Names);
+            return names.into_iter().chain([EditOwner::Strings]).chain(tag).collect();
         }
 
         // Home and a link page (Session, Devices, ...) show no
@@ -292,6 +297,7 @@ impl App {
             EditOwner::ShortFilm => self.film.can(),
             EditOwner::Strings if self.map_text.front => self.map_text.can_step(),
             EditOwner::Strings => self.string_drafts.can_step(),
+            EditOwner::Names => (self.names_next(true).is_some(), self.names_next(false).is_some()),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
             EditOwner::Captures => self.films.can_step(),
             EditOwner::LevelChecks => self.play_check.known_can(),
@@ -469,7 +475,7 @@ impl App {
             EditOwner::Faces => "My face".into(),
             #[cfg(feature = "native")]
             EditOwner::ShortFilm => self.film.title(),
-            EditOwner::Strings => "Strings".into(),
+            EditOwner::Strings | EditOwner::Names => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
             EditOwner::LevelChecks => "Level checks".into(),
@@ -541,6 +547,9 @@ impl App {
                     Err(why) => self.error(why),
                 }
             }
+            Some(EditOwner::Names) => {
+                self.names_step(undo);
+            }
             Some(EditOwner::PackageHud) => {
                 if let Some(name) = self.package_hud_front()
                     && let Err(why) = self.package_step(&name, undo)
@@ -590,7 +599,7 @@ impl App {
             #[cfg(feature = "native")]
             EditOwner::Recolour => {}
             // It owns a step only while it is in front.
-            EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings | EditOwner::Faces | EditOwner::LevelChecks => {}
+            EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings | EditOwner::Names | EditOwner::Faces | EditOwner::LevelChecks => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver
