@@ -290,6 +290,7 @@ pages! {
     world_sound: "world-sound", "Sounds of the level", level, Go::With(WorldTool::Sound), SELECT;
     world_decal: "world-decal", "Decals", level, Go::With(WorldTool::Decal), SELECT;
     world_camera: "world-camera", "Cameras", level, Go::With(WorldTool::Camera), SELECT;
+    world_slice: "world-slice", "Slice", level, Go::With(WorldTool::Slice), SELECT;
     world_measure: "world-measure", "Measure", level, Go::With(WorldTool::Measure), SELECT;
     world_inspect: "world-inspect", "Inspect", level, Go::With(WorldTool::Inspect), SELECT;
     scripts: "scripts", "Level scripts", level, Go::To("scripts"), SHORTCUTS;

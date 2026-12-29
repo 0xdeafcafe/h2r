@@ -1298,4 +1298,4 @@ fn whole_turn(turn: f32) -> f32 {
 
 #[cfg(all(test, feature = "native"))]
 #[path = "standing_tests.rs"]
-mod tests;
+pub(crate) mod tests;

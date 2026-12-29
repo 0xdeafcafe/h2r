@@ -1,9 +1,11 @@
 //! Structures moved by hand, over the invented level and a tower no disc has.
 use scenario_edit::{BlockKind, Command, Value};
-use starter_map::placed::{Plane, load_waiting};
+use starter_map::placed::{HandFace, Plane, Share, Wear, load_waiting};
+use structure_pack::joining::Surface;
 
 use super::super::Action;
 use super::super::shell_tests::{Temp, level_app};
+use super::edges::Joining;
 use super::*;
 
 const PLACED: &str = "format = 1\n\n[[placed]]\nid = 1\nkey = \"tower\"\nat = [10.0, 2.0, 0.5]\nturn = 90.0\n\n\
@@ -639,4 +641,125 @@ fn a_mirror_of_the_ground_stands_the_tower_on_the_other_half_and_leaves_its_thin
     app.desk_mut().terrain_undo_redo(false);
     app.terrain_along();
     assert_eq!(app.session.stood().len(), 2);
+}
+
+/// All six sides of a hall 10 by 4 and 4 high, on the ground at `x`, 20.
+pub(crate) fn hall(x: f32) -> Vec<HandFace> {
+    let wear = Wear { shader: r"shaders\human\stone_wall".into(), kind: building_kit::MaterialKind::Metal, picture: None, cut_out: false, own: false };
+    let corner = |n: usize| [x + if n & 1 == 0 { -5.0 } else { 5.0 }, 20.0 + if n & 2 == 0 { -2.0 } else { 2.0 }, if n & 4 == 0 { 0.0 } else { 4.0 }];
+    let sides = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+    let face = |[a, b, c]: [usize; 3]| HandFace { wear: wear.clone(), corners: [a, b, c].map(|n| { let [x, y, z] = corner(n); [x, y, z, x, y] }) };
+    sides.iter().flat_map(|[a, b, c, d]| [face([*a, *b, *c]), face([*a, *c, *d])]).collect()
+}
+
+/// Lets what stands there be read, and shows it.
+fn read(app: &mut App) {
+    let ids: Vec<u32> = app.standing.now.placed.iter().map(|p| p.id).collect();
+    app.shapes_are_read(&ids).unwrap();
+    app.show_structures();
+}
+
+#[test]
+fn what_is_made_by_hand_stands_like_any_other_thing_in_one_step() {
+    let (_t, mut app) = yard("standing-hand");
+    let id = app.stand_handmade("Hall", &hall(0.0)).unwrap();
+    read(&mut app);
+    assert_eq!((id, app.standing.steps.len()), (2, 1));
+    assert_eq!(app.session.selected_stood().map(|s| (s.id, s.name.clone())), Some((2, "Hall".to_owned())));
+    let [low, high] = reach(&app, 2);
+    assert!(close(low, [-5.0, 18.0, 0.0]) && close(high, [5.0, 22.0, 4.0]), "it stands where it was made: {low:?} {high:?}");
+    let about = app.standing.about(2).unwrap();
+    assert_eq!((about.solids > 0, about.triangles, about.level), (true, 12, false));
+    app.run_stand(StandAction::Duplicate(2));
+    assert_eq!(app.structure_name(3).as_deref(), Ok("Hall 2"));
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.session.stood().len(), 1);
+    assert!(app.stand_handmade("Nothing", &[]).is_err());
+}
+
+/// The hall cut across its middle, with the part behind 3.4 away.
+fn parted(app: &mut App) {
+    app.stand_handmade("Hall", &hall(0.0)).unwrap();
+    read(app);
+    let across = Plane { at: [0.0; 3], normal: [1.0, 0.0, 0.0] };
+    assert_eq!(app.slice_structures(&[2], &across, true).unwrap().parts, [[2, 3]]);
+    let [x, y, z] = at(app, 3).unwrap();
+    app.run_stand(StandAction::Drag { id: 3, at: [x - 3.4, y, z], turn: 0.0 });
+    app.run_stand(StandAction::Release);
+    read(app);
+    app.pick_structure(Some(2));
+    app.follow_openings(2);
+}
+
+#[test]
+fn an_open_edge_is_bridged_to_the_nearest_part_and_shut_by_it() {
+    let (_t, mut app) = yard("standing-bridge");
+    parted(&mut app);
+    let [one] = app.standing.openings(2).unwrap() else { panic!("{:?}", app.standing.openings(2)) };
+    let near = one.near.unwrap();
+    assert!((one.size[0] - 4.0).abs() < 0.01 && (one.size[1] - 4.0).abs() < 0.01, "{one:?}");
+    assert!(near.id == 3 && (near.apart - 3.4).abs() < 0.01 && near.up.abs() < 0.01, "{near:?}");
+    let (line, steps) = (one.line, app.standing.steps.len());
+
+    app.try_join(2, line, false).unwrap();
+    let joining = app.standing.joining().unwrap();
+    assert_eq!((joining.name(), joining.of.as_str(), joining.faces.len()), ("Bridge", "Hall 2 and Hall", 8));
+    assert_eq!((app.session.stood().len(), app.standing.steps.len()), (3, steps), "nothing stands there until it is kept");
+    app.dress_join(Surface { size: 2.0, ..Surface::default() }).unwrap();
+    app.drop_join();
+    assert!(app.standing.joining().is_none() && app.keep_join().is_err());
+
+    app.try_join(2, line, false).unwrap();
+    assert_eq!(app.keep_join(), Ok(4));
+    read(&mut app);
+    assert_eq!(app.standing.steps.len(), steps + 1);
+    assert_eq!(app.session.selected_stood().map(|s| s.id), Some(2), "its next edge is asked for");
+    app.follow_openings(2);
+    assert_eq!(app.standing.openings(2).map(<[_]>::len), Some(0));
+    assert!(app.next_join().is_err());
+    app.dispatch(Action::Undo);
+    app.follow_openings(2);
+    assert_eq!(app.standing.openings(2).map(<[_]>::len), Some(1), "one step takes it away");
+}
+
+#[test]
+fn an_open_edge_with_nothing_near_is_filled() {
+    let (_t, mut app) = yard("standing-fill");
+    parted(&mut app);
+    app.run_stand(StandAction::Remove(3));
+    app.pick_structure(Some(2));
+    app.follow_openings(2);
+    let [one] = app.standing.openings(2).unwrap() else { panic!("{:?}", app.standing.openings(2)) };
+    assert_eq!(one.near, None);
+    let line = one.line;
+    assert!(app.try_join(2, line, false).unwrap_err().contains("fill it"));
+    app.next_join().unwrap();
+    assert_eq!(app.standing.joining().map(Joining::name), Some("Fill"));
+    app.pick_structure(Some(1));
+    app.follow_join();
+    assert!(app.standing.joining().is_none(), "it is of what is selected");
+}
+
+#[test]
+fn several_things_are_deleted_and_copied_in_one_step() {
+    let (_t, mut app) = yard("standing-several");
+    app.run_stand(StandAction::Duplicate(1));
+    app.pick_structures(&[1, 2]);
+    let ids = |app: &App| app.session.stood().iter().map(|s| s.id).collect::<Vec<_>>();
+    app.run_stand(StandAction::DuplicatePicked);
+    assert_eq!((ids(&app), app.standing.steps.len()), (vec![1, 2, 3, 4], 2));
+    assert_eq!(app.picked_structures().len(), 2, "the new ones are selected");
+    app.run_stand(StandAction::RemovePicked);
+    assert_eq!((ids(&app), app.standing.steps.len()), (vec![1, 2], 3));
+}
+
+#[test]
+fn what_comes_along_is_chosen_one_kind_at_a_time() {
+    let (_t, mut app) = yard("standing-played");
+    app.run_stand(StandAction::Played { id: 1, share: Share::Starts, on: true });
+    let has = |app: &App| Share::ALL.map(|share| app.standing.get(1).unwrap().played.has(share));
+    assert_eq!(has(&app), [false, true, false]);
+    app.dispatch(Action::Undo);
+    assert_eq!(has(&app), [false; 3]);
 }

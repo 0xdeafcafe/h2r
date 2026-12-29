@@ -73,6 +73,8 @@ mod takes;
 pub(super) mod view;
 pub(in crate::ui) use view::{request_camera, request_show};
 mod water;
+#[cfg(feature = "native")]
+mod whole;
 
 #[cfg(feature = "native")]
 use game_values::limits::Near;

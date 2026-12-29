@@ -14,7 +14,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Len};
+use crate::ui::kit::layout::{self, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, RowHit};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -96,16 +96,19 @@ fn answer(cx: &mut Cx<'_, '_>, ask: Ask) {
     }
 }
 
-/// A row with something to press at its right end, `name` and what it does.
-fn row_with(ui: &Ui, row: Row<'_>, id: &str, [name, does]: [&str; 2]) -> (RowHit, bool) {
+/// A row `high` tall with something to press at its right end, `name` and what
+/// it does.
+pub(super) fn row_with(ui: &Ui, row: Row<'_>, high: f32, id: &str, [name, does]: [&str; 2]) -> (RowHit, bool) {
     let link = format!("{id}-act");
-    let button = Button::new(&link, name, does).tone(Tone::Link);
+    let button = Button::new(&link, name, does).tone(Tone::Link).beside_field();
     let (mut hit, mut pressed) = (RowHit::default(), false);
-    let room = [ui.content_region_avail()[0], size::row()];
-    let end = Len::Is(button.natural(ui) + space::EDGE);
-    layout::across(ui, room, &[Len::REST, end], space::word(), |n, cell| match n {
-        0 => hit = row.show_width(ui, cell.width()),
-        _ => pressed = button.show(ui),
+    let wide = button.natural(ui);
+    let ends = [Len::REST, Len::Is(wide + space::EDGE)];
+    layout::across(ui, [ui.content_region_avail()[0], high], &ends, space::word(), |n, cell| match n {
+        0 => hit = row.pitch(high).show_width(ui, cell.width()),
+        _ => {
+            cell.stick(Stick::Left, [wide, size::field()]).draw(ui, |_| pressed = button.show(ui));
+        }
     });
     (hit, pressed)
 }
@@ -179,7 +182,7 @@ impl OpenEdges {
         }
         let words = if open == 1 { "1 edge still open".to_owned() } else { format!("{} edges still open", thousands(open)) };
         let row = Row::new("join-left", &words).list().icon(Level::Info.icon()).does("Edges of the same thing that meet nothing yet");
-        let (_, next) = row_with(ui, row, "join-left", ["Next one", "Puts this one back and tries the next open edge. The key is Tab"]);
+        let (_, next) = row_with(ui, row, size::row(), "join-left", ["Next one", "Puts this one back and tries the next open edge. The key is Tab"]);
         if next {
             answer(cx, Ask::Next);
         }
@@ -198,7 +201,7 @@ fn opening(cx: &mut Cx<'_, '_>, id: u32, o: &Opening) {
         Some(_) => ["Bridge", "Shows faces from this edge to the nearest one, before they are kept"],
         None => ["Fill", "Shows faces over this opening, before they are kept"],
     };
-    let (hit, pressed) = row_with(ui, row, &row_id, act);
+    let (hit, pressed) = row_with(ui, row, size::row(), &row_id, act);
     if hit.at.hovered || hit.at.focused {
         cx.studio.viewport.tools.edges.hot = Some(o.line);
     }
@@ -241,7 +244,7 @@ fn surface(cx: &mut Cx<'_, '_>, j: &Joining) {
 /// The light on what stands there, and the way to bake it.
 pub(super) fn light(cx: &mut Cx<'_, '_>) {
     let row = Row::new("structure-light", "Light").list().icon(Icon::Light).note("Flat until baked").does("New faces are lit evenly until the level's light is baked");
-    let (_, pressed) = row_with(cx.ui, row, "structure-light", ["Open Light", "Takes the Light tool, which bakes it"]);
+    let (_, pressed) = row_with(cx.ui, row, size::row(), "structure-light", ["Open Light", "Takes the Light tool, which bakes it"]);
     if pressed && let Err(why) = cx.app.take_world_tool(WorldTool::Light) {
         cx.app.info(why);
     }
