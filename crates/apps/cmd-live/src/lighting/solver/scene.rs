@@ -10,6 +10,7 @@ use super::{
 use anyhow::{Context, Result, bail, ensure};
 use assets::ResourceFiles;
 use bvh::{Bvh, Triangle};
+use level_geo::WideSection;
 use level_geo::store::StructureSections;
 use h1_assets::sky::h2::{LightParams, Sky};
 use map::{Map, TagId};
@@ -24,7 +25,7 @@ use std::{
     io::{Read, Seek},
 };
 use tags::{
-    geometry::{Section, TagView, Vertices},
+    geometry::{TagView, Vertices},
     model::RenderModelGeometry,
     structure::StructureRender,
     wire::BinaryRecord,
@@ -305,7 +306,7 @@ fn world_geometry<R: Read + Seek>(
     let mut world = Vec::new();
     let sections = structure_sections(map, files, bsp)?;
     for (ci, c) in bsp.clusters.iter().enumerate() {
-        if let Some(section) = sections.cluster(ci, &c.geometry, &mut Raw(files), Some(shaders.len()))? {
+        if let Some(section) = sections.wide_cluster(ci, &c.geometry, &mut Raw(files), Some(shaders.len()))? {
             let v = section.vertices(None)?;
             add_section(
                 map,
@@ -325,7 +326,7 @@ fn world_geometry<R: Read + Seek>(
         .iter()
         .enumerate()
         .map(|(di, d)| {
-            let Some(section) = sections.definition(di, &d.geometry, &mut Raw(files), Some(shaders.len()))? else {
+            let Some(section) = sections.wide_definition(di, &d.geometry, &mut Raw(files), Some(shaders.len()))? else {
                 return Ok(None);
             };
             let v = section.vertices(None)?;
@@ -357,7 +358,7 @@ fn add_section<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     materials: &mut Materials,
-    s: &Section,
+    s: &WideSection,
     v: &Vertices,
     shaders: &[TagId],
     object: bool,
@@ -378,8 +379,8 @@ fn add_section<R: Read + Seek>(
         );
         if materials.gi && materials.water[material] {
             // Water takes no part in the trace; its triangles are senders.
-            for tri in s.part_triangles(part) {
-                let indices = tri.map(usize::from);
+            for tri in s.part_triangles(part).unwrap_or_default() {
+                let indices = tri.map(|i| i as usize);
                 if indices.iter().all(|&i| i < positions.len()) {
                     materials.water_tris.push(Triangle {
                         positions: indices.map(|i| positions[i]),
@@ -398,8 +399,8 @@ fn add_section<R: Read + Seek>(
             ),
             Coverage::Solid => (),
         }
-        for tri in s.part_triangles(part) {
-            let indices = tri.map(usize::from);
+        for tri in s.part_triangles(part).unwrap_or_default() {
+            let indices = tri.map(|i| i as usize);
             ensure!(
                 indices.iter().all(|&i| i < positions.len()),
                 "caster triangle has an out-of-bounds vertex"
@@ -563,7 +564,7 @@ fn scenery_geometry<R: Read + Seek>(
                     map,
                     files,
                     materials,
-                    &s.geometry,
+                    &WideSection::from_retail(&s.geometry),
                     &s.vertices,
                     &shaders,
                     true,
@@ -662,7 +663,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
         tris.extend(out.drain(..).map(|t| GiTri { positions: t.positions, uv: t.uv, material: t.material, cluster }));
     };
     for (c, cluster) in bsp.clusters.iter().enumerate() {
-        if let Some(section) = sections.cluster(c, &cluster.geometry, &mut Raw(files), Some(shaders.len()))? {
+        if let Some(section) = sections.wide_cluster(c, &cluster.geometry, &mut Raw(files), Some(shaders.len()))? {
             let v = section.vertices(None)?;
             add_section(map, files, &mut materials, &section, &v, &shaders, false, &v.positions, &mut out)?;
             take(&mut tris, &mut out, Some(c));
@@ -672,7 +673,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
     for (i, instance) in bsp.instances.iter().enumerate() {
         let def = usize::try_from(instance.definition).context("negative placement definition")?;
         let d = bsp.instance_definitions.get(def).with_context(|| format!("placement {i} has no definition {def}"))?;
-        let Some(section) = sections.definition(def, &d.geometry, &mut Raw(files), Some(shaders.len()))? else { continue };
+        let Some(section) = sections.wide_definition(def, &d.geometry, &mut Raw(files), Some(shaders.len()))? else { continue };
         let v = section.vertices(None)?;
         let positions = v.positions.iter().map(|&p| placed_position(instance, p)).collect::<Vec<_>>();
         add_section(map, files, &mut materials, &section, &v, &shaders, false, &positions, &mut out)?;

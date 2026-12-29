@@ -99,7 +99,7 @@ no section needs nothing: the twin keeps every other `sbsp` field.
 
 | Reader | Takes | On a twin |
 |---|---|---|
-| The lightmap bake's scene (`cmd-live` `lighting/solver/scene.rs`: `world_geometry`, `gi_geometry`), and live GI through it (`lighting/gi`) | `StructureSections` | the `wgeo` sections |
+| The lightmap bake's scene (`cmd-live` `lighting/solver/scene.rs`: `world_geometry`, `gi_geometry`), and live GI through it (`lighting/gi`) | `StructureSections::wide_cluster`, `wide_definition` | the `wgeo` sections, of any size |
 | The bake's pages and receivers (`lighting/solver/input.rs`), and through it GI's receiver mesh (`gi/receivers_mesh.rs`, `solver/gi_inputs.rs`) and `h2 lighting seams` (`lighting/seams.rs`) | `StructureSections`; a placement's opaque-vertex count from `StructureSections::opaque_vertices` | the `wgeo` sections; the count from the render block section's opaque-vertex count, which the twin copies from section info `+0xc` (zeroed in the `sbsp`) |
 | The lighting census (`lighting/census.rs`) | as above | the `wgeo` sections and their opaque-vertex counts |
 | The web viewer's level (`cmd-live` `live_geometry.rs`, `bsp_geometry`) | `StructureSections` | the `wgeo` sections |
