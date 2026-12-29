@@ -457,7 +457,7 @@ pub use commands::Refused;
 pub use playlist_edit::PlaylistEdit;
 pub use playlist_save::PlaylistPlace;
 pub use edit_target::{EditChoice, EditState, Picker};
-pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
+pub use log::{LOG_LIMIT, Log, LogLine, STATUS_ERROR_SECS, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
@@ -2355,8 +2355,9 @@ impl App {
         self.log_mut().error(msg);
     }
 
-    /// The newest error the footer keeps until it is seen: opened in the
-    /// Console or dismissed ([`Self::error_seen`]).
+    /// The newest error the footer shows: until it is opened in the Console
+    /// or dismissed ([`Self::error_seen`]), and no longer than
+    /// [`STATUS_ERROR_SECS`].
     pub fn unseen_error(&self) -> Option<&str> {
         self.log.unseen_error()
     }

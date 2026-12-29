@@ -184,6 +184,12 @@ fn markers_are_edited_by_name_as_one_undo_step() {
     assert_eq!((&other["region"], &other["permutation"], &other["scale"]), (&json!(0), &json!(1), &json!(0.5)));
     let muzzle = find(&done, "muzzle", 0);
     assert_eq!((&muzzle["bone"], &muzzle["at"]), (&json!(1), &json!([0.0, 0.0, 1.0])));
+    // The Model page has them before the level is saved.
+    let model = crate::app::tag_api::find_tag(app.shown_tags(), MODEL).unwrap();
+    let drawn = app.model_view_pose(model).unwrap().markers;
+    let at: Vec<_> = drawn.iter().filter(|(name, _)| name == "badge").map(|(_, m)| m.position).collect();
+    assert_eq!(at, [[1.5, 0.0, 0.25], [0.0, 0.0, 0.0]]);
+    assert!(drawn.iter().any(|(name, _)| name == "muzzle") && drawn.iter().all(|(name, _)| name != "turret"));
 
     let one = json!({"tag": MODEL, "edits": [{"do": "remove", "name": "badge", "index": 0}]});
     let left = call(&mut api, &mut app, m::RIG_MARKERS, one);

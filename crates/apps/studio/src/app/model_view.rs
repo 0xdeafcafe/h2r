@@ -636,6 +636,8 @@ struct Source {
     turn: u64,
     regions: Vec<ModelRegion>,
     markers: Vec<ModelMarker>,
+    /// The revision of the tags `markers` are of ([`App::model_marks`]).
+    marked: Option<u64>,
     /// The graph chain, and how many session documents it listed.
     chain: Option<(usize, Result<Chain, String>)>,
     /// What was painted on the level's pictures when it was read, and what
@@ -955,6 +957,7 @@ impl App {
             nodes: pickable.nodes(),
             pickable: Arc::new(Mutex::new(pickable)),
             markers,
+            marked: None,
             chain: None,
             painted,
             built: None,
@@ -1440,6 +1443,7 @@ impl App {
         } else {
             Default::default()
         };
+        self.model_marks();
         let source = self.model_view.source.as_ref().expect("read above");
         let markers = source
             .markers
@@ -1460,6 +1464,20 @@ impl App {
             frame,
             notes,
         })
+    }
+
+    /// Takes the markers of the model that is read as its tag has them now. The
+    /// map it was read of has no room yet for one that was added
+    /// ([`App::open_shown_map_edited`]).
+    fn model_marks(&mut self) {
+        let rev = self.shown_tags().rev();
+        let Some(source) = self.model_view.source.as_ref().filter(|s| s.marked != Some(rev)) else { return };
+        let now = self.model_markers(source.target.mode);
+        let Some(source) = self.model_view.source.as_mut() else { return };
+        source.marked = Some(rev);
+        if let Ok(now) = now {
+            source.markers = now.into_iter().map(|m| ModelMarker { name: m.name, node: usize::from(m.bone), translation: m.at, rotation: m.turn }).collect();
+        }
     }
 
     /// Applies a setup change to `tag`'s model; the writes are one undo

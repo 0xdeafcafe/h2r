@@ -718,7 +718,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | A sound on tracks | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
 | The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Fog, Light, Squad, Creature, Event, Building and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
-| Status bar | the page's hint, what is being read, the newest error nobody has seen |
+| Status bar | the page's hint, what is being read, the newest error nobody has seen, for 30 seconds |
 
 Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; the ground has its own while Ground or Paint is in hand, water has its own while Water is, the sky and the time of day have theirs while Sky is, and a material of your own, the script or a sound in front has one too. The panes start in the same places every visit.
 

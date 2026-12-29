@@ -1433,7 +1433,8 @@ asks for it (`PictureMarks::asked_for`):
 | The selection | its model or marker with the blue silhouette |
 | The pointer | the model or marker under it, with a thin blue outline and a caption |
 | The Outliner | the kind whose group row was picked last, by a click or the arrows, while the group is open; **AI and objectives** counts as the netgame flags, and the **Volumes** row shows all three kinds of volume |
-| An armed tool | the kind it places: Place, a ground label, the Forge palette, Scatter, **Draw trigger volume** |
+| An armed tool | the kind it places: Place, a ground label, the Forge palette, Scatter |
+| The Volume tool | all three kinds of volume for as long as it is in hand, in **Box** and in **Faces**, with the handles of the selected one (`ViewportView::volume_tool`). **Isolate** leaves only the selected one |
 | **Show**, beside **View** | each kind that is switched on, whatever else is going on |
 
 Every other kind is quiet (`Layers::marked` is false): no shape, dot, count or
@@ -1442,6 +1443,10 @@ hovered and picked with a click as near as a drawn one is
 (`Projected::keep_targets`, 48 units). A kind hidden by its eye in the Outliner
 or its row in **View** is neither drawn nor picked. Volumes have no quiet
 state: they are hidden until they are shown.
+
+What the level stands in front of is left out. With **X-ray** (`Layers::xray`)
+the fallback draws it at a quarter of its strength, and captions show through
+walls.
 
 **Show** has a switch for each kind of placement, for the live objects (their
 crosses, links, players' names and views) and for each kind of volume

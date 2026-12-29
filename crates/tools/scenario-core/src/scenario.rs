@@ -1936,7 +1936,7 @@ impl Scenario {
             return Err(Error::Value("trigger_volume", "choose a world-space trigger volume"));
         }
         if self.volumes.switches.iter().any(|switch| switch.volume == link.volume && switch.from == link.from) {
-            return Err(Error::Value("trigger_volume", "already leads on from this BSP: use another trigger volume"));
+            return Err(Error::Declined("this volume already leads on from that part of the level. Use another volume".into()));
         }
         Ok(())
     }

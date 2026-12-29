@@ -728,6 +728,11 @@ impl App {
             params["memory"] = json!("low");
         }
         let job = self.start_job(BAKE_LIGHTMAPS, &params)?;
+        // A queue that ended says nothing of this bake: the Lightmaps page
+        // would go on showing it as stopped.
+        if !ask.background && !self.light_bake.queue.active() {
+            self.light_bake.queue = super::light_queue::Queue::default();
+        }
         let recipe_saves = self.light_bake.recipe_saves;
         self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false, applied_ms: None, reload_skipped: None });
         Ok(job)

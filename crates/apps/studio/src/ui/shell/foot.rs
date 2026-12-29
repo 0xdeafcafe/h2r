@@ -18,7 +18,7 @@ use crate::ui::kit::lines;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::Studio;
 
-/// The widest the work's words and an error's are drawn.
+/// The widest the words of the work and of the devices are drawn.
 const WORDS_MAX: f32 = size::LIST_SIDE_MIN * 2.0;
 
 /// What pressing a cell does.
@@ -129,7 +129,8 @@ impl Studio {
         let mut cells = work_cells(&tasks);
         cells.extend(error_cells(app.unseen_error()));
         for cell in &mut cells {
-            cell.words = crate::ui::kit::words::fit(ui, &cell.words, WORDS_MAX);
+            let room = if cell.does == Does::Error { bar::error_room(area.width()) } else { WORDS_MAX };
+            cell.words = crate::ui::kit::words::fit(ui, &cell.words, room);
         }
         let said = std::mem::take(&mut self.chrome.said);
         cells.extend(said.cells.iter().enumerate().map(|(n, c)| Cell { acts: c.acts, ..Cell::new(Does::Screen(n), c.id, plain::shown(&c.words).into_owned(), c.does) }));
@@ -346,6 +347,19 @@ mod tests {
             h.step(&mut app, &Step::Click(restart.into(), Button::Left)).unwrap();
             assert!(app.update.relaunch_requested());
         }
+    }
+
+    /// An error of a sentence is read whole in a window of the usual width.
+    #[test]
+    fn a_sentence_of_an_error_is_not_cut() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1440.0, 700.0], 1.0) else { return };
+        let mut app = App::new();
+        let error = "This volume already leads on from that part of the level";
+        app.error(error);
+        h.frames(&mut app, 2).unwrap();
+        let shown = h.scene.items.iter().find(|i| i.window == "##status-row" && i.label.contains("###status-error"));
+        assert!(shown.is_some_and(|i| i.label.starts_with(error)), "{:?}", shown.map(|i| &i.label));
     }
 
     /// The game's cell and the words of the panes put away stay in the

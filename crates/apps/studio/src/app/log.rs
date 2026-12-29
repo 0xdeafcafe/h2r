@@ -21,6 +21,10 @@ pub const LOG_LIMIT: usize = 500;
 /// line supersedes it.
 pub const STATUS_INFO_SECS: f64 = 12.0;
 
+/// How long the footer keeps an error nobody opened or dismissed. The Console
+/// has it after that.
+pub const STATUS_ERROR_SECS: f64 = 30.0;
+
 /// A log line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LogLine {
@@ -48,9 +52,10 @@ pub struct Log {
     lines: Vec<LogLine>,
     /// Lines ever logged (the log drops its oldest past [`LOG_LIMIT`]).
     logged: u64,
-    /// The newest error line nobody has seen: the footer keeps it until
-    /// it is opened or dismissed ([`Self::error_seen`]).
-    unseen_error: Option<String>,
+    /// The newest error line nobody has seen, and when it was last met: the
+    /// footer keeps it for [`STATUS_ERROR_SECS`], or until it is opened or
+    /// dismissed ([`Self::error_seen`]).
+    unseen_error: Option<(String, f64)>,
     started: Instant,
     /// The tab in front, which each line is marked with.
     pub(super) front: Option<Doc>,
@@ -92,7 +97,7 @@ impl Log {
     /// (`front`).
     pub fn status_for(&self, front: Option<Doc>) -> Option<&Status> {
         let line = self.latest()?;
-        status_current(line, front, self.started.elapsed().as_secs_f64()).then_some(&line.status)
+        status_current(line, front, self.now()).then_some(&line.status)
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
@@ -123,7 +128,7 @@ impl Log {
             self.logged += 1;
             // Met again: it shows again, even when it was dismissed.
             if let Status::Error(e) = status {
-                self.unseen_error = Some(e);
+                self.unseen_error = Some((e, self.now()));
             }
             return;
         }
@@ -137,10 +142,21 @@ impl Log {
         self.push(Status::Error(msg), false).notice = true;
     }
 
-    /// The newest error the footer keeps until it is seen: opened in the
-    /// Console or dismissed ([`Self::error_seen`]).
+    /// The newest error the footer shows: until it is opened in the Console
+    /// or dismissed ([`Self::error_seen`]), and no longer than
+    /// [`STATUS_ERROR_SECS`].
     pub fn unseen_error(&self) -> Option<&str> {
-        self.unseen_error.as_deref()
+        self.unseen_error_at(self.now())
+    }
+
+    fn unseen_error_at(&self, now: f64) -> Option<&str> {
+        let (error, at) = self.unseen_error.as_ref()?;
+        (now - at <= STATUS_ERROR_SECS).then_some(error)
+    }
+
+    /// Seconds since the app started.
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
     }
 
     /// The footer's error was opened or dismissed: it leaves the footer
@@ -161,8 +177,9 @@ impl Log {
 
     fn push(&mut self, status: Status, quiet: bool) -> &mut LogLine {
         self.logged += 1;
+        let at = self.now();
         if let (Status::Error(e), false) = (&status, quiet) {
-            self.unseen_error = Some(e.clone());
+            self.unseen_error = Some((e.clone(), at));
         }
         if self.lines.len() >= LOG_LIMIT {
             let extra = self.lines.len() + 1 - LOG_LIMIT;
@@ -170,7 +187,7 @@ impl Log {
         }
         self.lines.push(LogLine {
             status,
-            at: self.started.elapsed().as_secs_f64(),
+            at,
             quiet,
             debug: false,
             notice: false,
@@ -223,6 +240,21 @@ mod tests {
             log.info(format!("{i}"));
         }
         assert_eq!((log.lines().len(), log.since(mark).len()), (LOG_LIMIT, LOG_LIMIT));
+    }
+
+    /// An error nobody touches leaves the footer by itself, and shows again
+    /// when it is met again. The Console keeps it all along.
+    #[test]
+    fn an_error_leaves_the_footer_after_a_while() {
+        let mut log = Log::default();
+        log.error("refused");
+        let at = log.lines()[0].at;
+        assert_eq!(log.unseen_error_at(at + STATUS_ERROR_SECS), Some("refused"));
+        assert_eq!(log.unseen_error_at(at + STATUS_ERROR_SECS + 0.1), None);
+        log.unseen_error = Some(("refused".into(), at - STATUS_ERROR_SECS));
+        log.error("refused");
+        assert_eq!(log.unseen_error_at(at + STATUS_ERROR_SECS), Some("refused"), "met again");
+        assert_eq!(log.lines().len(), 1);
     }
 
     #[test]
