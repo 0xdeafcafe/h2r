@@ -91,7 +91,10 @@ their wide form, the `wgeo` `lit` block
 
 Every reader of a structure's sections in the map file goes through
 `level_geo::store`: `StructureSections::read` once per structure, then
-`cluster(i, ..)` and `definition(i, ..)` per owner. A reader that reads
+`cluster(i, ..)` and `definition(i, ..)` per owner. Those hand back retail's
+form, which a room of more than 65,535 vertices doesn't have: they refuse it.
+`wide_cluster` and `wide_definition` hand back every room at its full width
+(`WideSection`). A reader that reads
 no section needs nothing: the twin keeps every other `sbsp` field.
 
 | Reader | Takes | On a twin |
@@ -100,7 +103,8 @@ no section needs nothing: the twin keeps every other `sbsp` field.
 | The bake's pages and receivers (`lighting/solver/input.rs`), and through it GI's receiver mesh (`gi/receivers_mesh.rs`, `solver/gi_inputs.rs`) and `h2 lighting seams` (`lighting/seams.rs`) | `StructureSections`; a placement's opaque-vertex count from `StructureSections::opaque_vertices` | the `wgeo` sections; the count from the render block section's opaque-vertex count, which the twin copies from section info `+0xc` (zeroed in the `sbsp`) |
 | The lighting census (`lighting/census.rs`) | as above | the `wgeo` sections and their opaque-vertex counts |
 | The web viewer's level (`cmd-live` `live_geometry.rs`, `bsp_geometry`) | `StructureSections` | the `wgeo` sections |
-| Studio's world view (`scenario_edit::geometry::world_parts_lit`), area pick (`geometry_edit::areas::read_areas`), `structure-import`, the debug views (`agent` `debug_views/debug_static.rs`) | `StructureSections` | the `wgeo` sections |
+| Studio's world view (`scenario_edit::geometry::world_parts_lit`), area pick (`geometry_edit::areas::read_areas`), `structure-import`, `level-read` | `StructureSections::wide_cluster`, `wide_definition` | the `wgeo` sections, of any size |
+| The debug views (`agent` `debug_views/debug_static.rs`) | `StructureSections` | the `wgeo` sections |
 | Studio's modeling targets and the face inspector (`geometry_edit::list`, `GeometrySession::open`; Studio `app/inspect.rs` through it) | `structure_geo` for the listed counts; `StructureSections` for the opened mesh | the `wgeo` sections, viewed; an edit's check and save are refused with `store::WIDE_WRITE_REFUSAL`, since the `sbsp` block is a part table |
 | The browser build's boot load (`h2-web` `boot.rs`) | `StructureSections` | the `wgeo` sections |
 | The package's geometry hash (`scenario_edit::package::geometry_hash`) | the raw block bytes, and `store::render_block` | hashes the `wgeo` render block after the `sbsp` blocks, and not the collision or path refs blocks: the hash keys drawn geometry for the 3D viewer, and peers agree on a map by its `MapId` ([maps.md](../formats/content/maps.md#the-geometry-hash)) |

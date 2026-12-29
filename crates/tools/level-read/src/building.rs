@@ -126,7 +126,7 @@ pub(crate) fn read_open<R: Read + Seek>(
 
         let materials = Some(render.material_count as usize);
         for (i, c) in render.clusters.iter().enumerate() {
-            match sections.cluster(i, &c.geometry, raw, materials) {
+            match sections.wide_cluster(i, &c.geometry, raw, materials) {
                 Ok(None) => {}
                 Ok(Some(s)) => {
                     match section_parts(&s, &shaders, lit.cluster(i), None, &|p| p, &|n| n) {
@@ -149,7 +149,7 @@ pub(crate) fn read_open<R: Read + Seek>(
                 let times = placed(&render.instances, i).count() as u32;
                 builder.structure.times.insert(i as u32, times);
             }
-            match sections.definition(i, &d.geometry, raw, materials) {
+            match sections.wide_definition(i, &d.geometry, raw, materials) {
                 Ok(None) => {}
                 Ok(Some(s)) => {
                     for (number, at) in stands {
@@ -160,7 +160,7 @@ pub(crate) fn read_open<R: Read + Seek>(
                             Placements::First => (None, None),
                             Placements::Every => (
                                 lit.instance(number as usize),
-                                lit.instance_uvs(number as usize, s.vertex_count()),
+                                lit.instance_uvs(number as usize, s.vertex_count as usize),
                             ),
                         };
                         match section_parts(&s, &shaders, page, own, &place, &turn) {

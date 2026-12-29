@@ -9,12 +9,14 @@ use hostfs::PathExt;
 use crate::layout::{BlockKind, Role};
 use crate::save::MapSource;
 use crate::scenario::{Scenario, Value};
+use level_geo::WideSection;
 use level_geo::store::StructureSections;
 use map::{Map, RawPointer, ResourceFile, TagId};
+use std::borrow::Cow;
 use std::io::{Read, Seek};
 use std::path::Path;
 use std::sync::LazyLock;
-use tags::geometry::{RawSource, Section, TagView};
+use tags::geometry::{RawSource, TagView};
 use tags::structure::streams::{BucketStreams, bucket_slice, bucket_streams, instance_run};
 use tags::structure::{Lightmap, LightmapGroup, LightmapRenderInfo, StructureRender};
 
@@ -588,7 +590,7 @@ fn read_shaders<R: Read + Seek>(
 /// A section's drawn parts, placed by `place` (points) and `turn`
 /// (normals). `None` when its vertices do not decode.
 pub fn section_parts(
-    s: &Section,
+    s: &WideSection,
     shaders: &[TagId],
     lightmap: Option<LightmapRef>,
     own_uvs: Option<&[[f32; 2]]>,
@@ -596,7 +598,7 @@ pub fn section_parts(
     turn: &dyn Fn(Vec3) -> Vec3,
 ) -> Option<Vec<WorldPart>> {
     let v = s.vertices(None).ok()?;
-    if v.positions.len() != s.vertex_count() {
+    if v.positions.len() != s.vertex_count as usize {
         return None;
     }
     // A placement's own coordinates (its bucket run), else the section's.
@@ -619,8 +621,8 @@ pub fn section_parts(
                     ..WorldPart::default()
                 };
                 let mut remap = std::collections::HashMap::new();
-                for t in s.part_triangles(part) {
-                    if t.iter().any(|&i| usize::from(i) >= v.positions.len())
+                for t in s.part_triangles(part).unwrap_or_default() {
+                    if t.iter().any(|&i| i as usize >= v.positions.len())
                         || t[0] == t[1]
                         || t[1] == t[2]
                         || t[0] == t[2]
@@ -629,7 +631,7 @@ pub fn section_parts(
                     }
                     let tri = t.map(|i| {
                         *remap.entry(i).or_insert_with(|| {
-                            let i = usize::from(i);
+                            let i = i as usize;
                             out.positions.push(place(v.positions[i]));
                             out.normals
                                 .push(v.normals.get(i).map_or([0.0; 3], |&n| normalize(turn(n))));
@@ -676,7 +678,7 @@ fn bsp_parts(
 ) -> usize {
     let materials = Some(bsp.material_count as usize);
     let mut failed = 0;
-    let mut push = |s: &Section,
+    let mut push = |s: &WideSection,
                     lm: Option<LightmapRef>,
                     own: Option<&[[f32; 2]]>,
                     place: &dyn Fn(Vec3) -> Vec3,
@@ -687,18 +689,18 @@ fn bsp_parts(
     };
     for (ci, c) in bsp.clusters.iter().enumerate() {
         let lm = lit.cluster(ci);
-        match sections.cluster(ci, &c.geometry, raw, materials) {
+        match sections.wide_cluster(ci, &c.geometry, raw, materials) {
             Ok(Some(s)) => failed += usize::from(push(&s, lm, None, &|p| p, &|n| n)),
             Ok(None) => {}
             Err(_) => failed += 1,
         }
     }
-    let defs: Vec<Option<Section>> = bsp
+    let defs: Vec<Option<Cow<WideSection>>> = bsp
         .instance_definitions
         .iter()
         .enumerate()
         .map(|(di, d)| {
-            sections.definition(di, &d.geometry, raw, materials).unwrap_or_else(|_| {
+            sections.wide_definition(di, &d.geometry, raw, materials).unwrap_or_else(|_| {
                 failed += 1;
                 None
             })
@@ -716,7 +718,7 @@ fn bsp_parts(
             failed += 1;
             continue;
         }
-        let own = lit.instance_uvs(ii, s.vertex_count());
+        let own = lit.instance_uvs(ii, s.vertex_count as usize);
         failed += usize::from(push(s, lm, own, &|p| inst.transform(p), &|n| inst.rotate(n)));
     }
     failed

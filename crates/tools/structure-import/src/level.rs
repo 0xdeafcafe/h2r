@@ -130,7 +130,7 @@ pub fn export<R: Read + Seek>(
     let mut groups: Vec<(String, Vec<WorldPart>)> = Vec::new();
 
     for (i, c) in render.clusters.iter().enumerate() {
-        match sections.cluster(i, &c.geometry, raw, materials) {
+        match sections.wide_cluster(i, &c.geometry, raw, materials) {
             Ok(Some(s)) => match section_parts(&s, &shaders, None, None, &place_none, &place_none) {
                 Some(parts) => groups.push((format!("cluster_{i}"), parts)),
                 None => notes.push(format!("cluster {i}: vertices do not decode")),
@@ -141,7 +141,7 @@ pub fn export<R: Read + Seek>(
     }
     let mut defs = Vec::new();
     for (i, d) in render.instance_definitions.iter().enumerate() {
-        defs.push(match sections.definition(i, &d.geometry, raw, materials) {
+        defs.push(match sections.wide_definition(i, &d.geometry, raw, materials) {
             Ok(s) => s,
             Err(e) => {
                 notes.push(format!("instance definition {i}: {e}"));

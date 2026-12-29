@@ -7,9 +7,10 @@
 use std::io::{Read, Seek};
 use std::ops::Range;
 
+use level_geo::WideSection;
 use level_geo::store::StructureSections;
 use map::{FourCC, Map, Tag, TagId};
-use tags::geometry::{RawSource, Section};
+use tags::geometry::RawSource;
 use tags::structure::StructureRender;
 
 use crate::target::{Target, TargetInfo, TargetKind};
@@ -305,7 +306,7 @@ impl StructureAreas {
         let mut out = Vec::new();
         for (i, c) in self.render.clusters.iter().enumerate().take(clusters.end).skip(clusters.start) {
             let materials = Some(self.render.material_count as usize);
-            let Ok(Some(section)) = self.sections.cluster(i, &c.geometry, raw, materials) else {
+            let Ok(Some(section)) = self.sections.wide_cluster(i, &c.geometry, raw, materials) else {
                 continue;
             };
             let geom = AreaGeom::new(Target::new(TargetKind::Cluster, self.bsp, i as u32), drawn_triangles(&section, None));
@@ -326,14 +327,14 @@ impl StructureAreas {
         let materials = Some(self.render.material_count as usize);
         if target.kind == TargetKind::Cluster {
             return self.render.clusters.get(index)
-                .and_then(|c| self.sections.cluster(index, &c.geometry, raw, materials).ok().flatten())
+                .and_then(|c| self.sections.wide_cluster(index, &c.geometry, raw, materials).ok().flatten())
                 .map_or_else(Vec::new, |section| drawn_triangles(&section, part));
         }
         if target.kind != TargetKind::InstanceDef {
             return Vec::new();
         }
         let Some(section) = self.render.instance_definitions.get(index)
-            .and_then(|d| self.sections.definition(index, &d.geometry, raw, materials).ok().flatten())
+            .and_then(|d| self.sections.wide_definition(index, &d.geometry, raw, materials).ok().flatten())
         else {
             return Vec::new();
         };
@@ -346,13 +347,13 @@ impl StructureAreas {
 
 }
 
-fn drawn_triangles(section: &Section, part: Option<u32>) -> Vec<[Vec3; 3]> {
+fn drawn_triangles(section: &WideSection, part: Option<u32>) -> Vec<[Vec3; 3]> {
     let Ok(vertices) = section.vertices(None) else { return Vec::new() };
     section.parts.iter().enumerate()
         .filter(|(i, p)| p.is_drawn() && part.is_none_or(|part| part as usize == *i))
-        .flat_map(|(_, p)| section.part_triangles(p))
+        .flat_map(|(_, p)| section.part_triangles(p).unwrap_or_default())
         .filter_map(|t| {
-            let [a, b, c] = t.map(|i| vertices.positions.get(usize::from(i)).copied());
+            let [a, b, c] = t.map(|i| vertices.positions.get(i as usize).copied());
             Some([a?, b?, c?])
         })
         .collect()

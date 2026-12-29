@@ -10,6 +10,7 @@
 //! retail form (the lightmap bake's scene, Studio's geometry tools,
 //! `structure-import`, the debug views).
 
+use std::borrow::Cow;
 use std::io::{Read, Seek};
 
 use map::{Map, RawPointer, ResourceFile, TagId};
@@ -17,6 +18,7 @@ use tags::geometry::{RawSource, Section, TagView};
 use tags::structure::{GeometryHeader, StructureRender};
 
 use crate::limits::GeoCaps;
+use crate::render::WideSection;
 use crate::{shared, wgeo};
 use crate::LevelGeo;
 
@@ -300,6 +302,55 @@ impl StructureSections {
         self.load(self.clusters + index, header, raw, materials)
     }
 
+    /// Cluster `index`'s section at its full width, for a reader that needs
+    /// no retail form: a room of more than 65,535 vertices has none.
+    pub fn wide_cluster(
+        &self,
+        index: usize,
+        header: &GeometryHeader,
+        raw: &mut dyn RawSource,
+        materials: Option<usize>,
+    ) -> tags::Result<Option<Cow<'_, WideSection>>> {
+        self.load_wide(index, header, raw, materials)
+    }
+
+    /// Instanced definition `index`'s section at its full width
+    /// ([`Self::wide_cluster`]).
+    pub fn wide_definition(
+        &self,
+        index: usize,
+        header: &GeometryHeader,
+        raw: &mut dyn RawSource,
+        materials: Option<usize>,
+    ) -> tags::Result<Option<Cow<'_, WideSection>>> {
+        self.load_wide(self.clusters + index, header, raw, materials)
+    }
+
+    fn load_wide(
+        &self,
+        section: usize,
+        header: &GeometryHeader,
+        raw: &mut dyn RawSource,
+        materials: Option<usize>,
+    ) -> tags::Result<Option<Cow<'_, WideSection>>> {
+        let Some(geo) = &self.wide else {
+            return Ok(header.load(raw, materials)?.map(|s| Cow::Owned(WideSection::from_retail(&s))));
+        };
+        let s = geo
+            .sections
+            .get(section)
+            .ok_or(tags::Error::Invalid("the wgeo render block has no section for this owner"))?;
+        if s.is_empty() {
+            return Ok(None);
+        }
+        if let Some(n) = materials
+            && s.parts.iter().any(|p| p.material != u16::MAX && usize::from(p.material) >= n)
+        {
+            return Err(tags::Error::Invalid("part material outside the material block"));
+        }
+        Ok(Some(Cow::Borrowed(s)))
+    }
+
     fn load(
         &self,
         section: usize,
@@ -357,6 +408,43 @@ mod tests {
             limits: GeoLimits::RETAIL,
             sections: parts.iter().map(|&n| section(n)).collect(),
         }
+    }
+
+    #[test]
+    fn a_room_past_retails_vertices_is_read_at_its_full_width() {
+        let mut room = section(1);
+        room.vertex_count = 70_000;
+        room.indices = vec![0, 1, 69_999];
+        room.parts[0].flags = tags::geometry::PART_FLAG_TRIANGLE_LIST;
+        room.parts[0].index_count = 3;
+        let held = StructureSections::from_wide(LevelGeo { limits: GeoLimits::RETAIL, sections: vec![room, section(0)] }, 1);
+        struct Nothing;
+        impl RawSource for Nothing {
+            fn read_raw(&mut self, _: RawPointer, _: u32) -> tags::Result<Vec<u8>> {
+                Err(tags::Error::Invalid("nothing is read"))
+            }
+        }
+        let header = GeometryHeader {
+            info: tags::structure::SectionInfo::decode(&[0; 0x28]).unwrap(),
+            block: tags::geometry::GeometryBlockInfo {
+                block: None,
+                block_size: 0,
+                section_size: 0,
+                resource_size: 0,
+                resources: Vec::new(),
+                owner: TagId::NULL,
+                runtime_block_offset: 0,
+                runtime_loaded: 0,
+                unknown_1f: 0,
+                runtime_cache_handle: u32::MAX,
+            },
+            embedded_section: None,
+        };
+        assert!(held.cluster(0, &header, &mut Nothing, Some(1)).is_err(), "retail has no form for it");
+        let s = held.wide_cluster(0, &header, &mut Nothing, Some(1)).unwrap().unwrap();
+        assert_eq!(s.part_triangles(&s.parts[0]).unwrap(), [[0, 1, 69_999]]);
+        assert!(held.wide_definition(0, &header, &mut Nothing, Some(1)).unwrap().is_none(), "nothing in it");
+        assert!(held.wide_cluster(0, &header, &mut Nothing, Some(0)).is_err(), "a material the map lacks");
     }
 
     #[test]
