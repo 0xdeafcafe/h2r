@@ -18,6 +18,7 @@ mod catalogue;
 mod fixture;
 mod known;
 mod page;
+mod place;
 pub(crate) use page::View;
 pub(crate) use catalogue::Entry;
 
@@ -72,6 +73,7 @@ pub(crate) struct PlayCheck {
     error: Option<String>,
     opening: Option<Open>,
     opened: Option<Value>,
+    place: Option<place::Place>,
 }
 
 struct Open {
@@ -86,6 +88,7 @@ struct Open {
     overview: Vec<[f32; 3]>,
     physics: Option<Game>,
     thing: Option<String>,
+    message: String,
     play: bool,
 }
 
@@ -459,9 +462,11 @@ impl App {
             },
             physics: check.and_then(|row| row.requested_physics),
             thing: check.and_then(|row| row.thing.clone()),
+            message: check.map(|row| row.message.clone()).unwrap_or_default(),
             play,
         };
         self.play_check.opened = None;
+        self.play_check.place = None;
         self.play_check.opening = Some(open);
         Ok(())
     }
@@ -497,12 +502,21 @@ impl App {
                 }
                 let picked = open.thing.as_deref().and_then(placement).filter(|(kind, index)| {
                     self.session.scenario().is_some_and(|level| *index < level.block(*kind).len())
+                }).or_else(|| {
+                    let at = open.position.filter(|_| open.thing.is_none())?;
+                    place::nearest(self.session.markers(), at)
                 });
                 self.perform(Action::Select(picked), false).map_err(|why| why.to_string())?;
                 if let Some(camera) = page::route_camera(&open.overview) {
                     *self.session.camera_mut() = camera;
                 } else if let Some(at) = open.position {
-                    *self.session.camera_mut() = crate::camera::frame_sphere(self.session.camera(), at, 1.8);
+                    self.look_at_check(at);
+                    self.play_check.place = (!open.preview).then(|| place::Place {
+                        map: open.map.clone(),
+                        at,
+                        words: open.message.clone(),
+                        picked: self.session.selected(),
+                    });
                 }
                 if open.preview && self.play_check.page.view != View::Levels {
                     self.open_link_page(super::shell::LinkPage::LevelChecks);

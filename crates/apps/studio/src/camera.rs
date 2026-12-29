@@ -437,6 +437,7 @@ pub fn retarget(cam: &mut Camera, p: Vec3) {
     cam.yaw = (-f[1]).atan2(-f[0]);
     cam.distance = len;
     cam.target = p;
+    cam.exact = None;
 }
 
 /// Orbit the eye about `pivot` by yaw `dx` and pitch `dy` radians.
@@ -478,13 +479,15 @@ pub fn fly(cam: &mut Camera, step: Vec3) {
 }
 
 /// A camera looking at a sphere (`center`, `radius`) the way `cam` looks,
-/// near enough that it fills most of the view.
+/// near enough that it fills most of the view. An exact pose is let go of: it
+/// would keep the eye where it was.
 pub fn frame_sphere(cam: &Camera, center: Vec3, radius: f32) -> Camera {
     let half = (cam.fov_y * 0.5).max(0.1);
     let distance = (radius.max(0.25) / half.sin() * 1.15).max(2.0);
     Camera {
         target: center,
         distance,
+        exact: None,
         ..*cam
     }
 }
@@ -942,6 +945,10 @@ mod tests {
         // The sphere's silhouette fits in the vertical field of view.
         assert!((4.0 / f.distance).asin() < c.fov_y * 0.5);
         assert!(f.distance < 4.0 / (c.fov_y * 0.5).sin() * 1.3);
+        // The exact pose a level opens at does not hold the eye back.
+        let opened = camera_at([100.0, 0.0, 40.0], [0.0; 3]).unwrap();
+        let to = frame_sphere(&opened, [1.0, 2.0, 3.0], 4.0);
+        assert!((dot(sub(to.eye(), to.target), sub(to.eye(), to.target)).sqrt() - to.distance).abs() < 1e-3);
         // A tiny glyph still gets some room.
         assert!(frame_sphere(&c, [0.0; 3], 0.0).distance >= 2.0);
         let p = [50.0, 50.0, 0.0];
