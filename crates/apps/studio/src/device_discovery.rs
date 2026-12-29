@@ -78,7 +78,7 @@ fn apple_unavailable(target: Option<Target>, simulator: bool, pairing: &str, tun
         return (!target.takes_simulator(Action::Install)).then(|| SIMULATOR.into());
     }
     if pairing != "paired" {
-        return Some(words::fixed("Not paired: trust this Mac on the device, then Refresh").into());
+        return Some(words::fixed("Not paired: unlock the device, tap Trust when it asks about this Mac, then Refresh").into());
     }
     if tunnel == "unavailable" {
         return Some(words::fixed("Unavailable: unlock it or connect it to this Mac's network, then Refresh").into());

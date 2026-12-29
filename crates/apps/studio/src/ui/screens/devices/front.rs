@@ -177,7 +177,7 @@ impl Devices {
             if big(Button::new("device-set-up", &words, "Goes through what it needs, step by step").tone(Tone::Primary), room) {
                 self.set_up(cx.app, device.kind);
             }
-            return None;
+            return told::untrusted_how(device.kind).map(str::to_owned);
         }
         let link = cx.app.devices.unlinked(&device.id);
         let words = if link { format!("Link and play on {name}") } else { format!("Play on {name}") };
