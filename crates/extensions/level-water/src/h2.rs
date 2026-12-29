@@ -45,7 +45,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use gfx::external::ExternalAttachments;
 use h1_render::water_ripples::{self as water, Ripple};
-use level_packs::texture_pack::{self, Curve, Format, Texture};
+use level_packs::texture_pack::{self, Curve, Format, Texture, stacked};
 use level_packs::water_pack::{self, Layout, Look, MapRef, Options, Pack, Surface, Vertex};
 use map::{Map, TagId};
 use native_render::gpu::{GpuWorld, Image};
@@ -248,39 +248,6 @@ pub fn slope_texels(bump: &Bump) -> Vec<u8> {
         (128.0 + 127.0 * (0.5 + d / 2.0)).round().clamp(0.0, 255.0) as u8
     };
     bump.rgba.chunks_exact(4).flat_map(|t| [byte(t[0]), byte(t[1]), 128, 255]).collect()
-}
-
-/// The levels of a stacked texture from per-slice base levels `slices`
-/// (each `side` x `side` RGBA8): level 0 the slices stacked down, then each
-/// smaller level the 2x2 box mean of the one before, per slice, down to one
-/// texel a slice (the layout of `h3_convert::water::stacked`, which a game
-/// crate cannot reach from here).
-pub fn stacked(side: u32, slices: &[Vec<u8>]) -> Vec<Vec<u8>> {
-    let mut levels = vec![slices.concat()];
-    let mut cur: Vec<Vec<u8>> = slices.to_vec();
-    let mut s = side as usize;
-    while s > 1 {
-        let h = s / 2;
-        cur = cur
-            .iter()
-            .map(|sl| {
-                let mut o = vec![0u8; h * h * 4];
-                for y in 0..h {
-                    for x in 0..h {
-                        for c in 0..4 {
-                            let at = |yy: usize, xx: usize| u32::from(sl[(yy * s + xx) * 4 + c]);
-                            let sum = at(2 * y, 2 * x) + at(2 * y, 2 * x + 1) + at(2 * y + 1, 2 * x) + at(2 * y + 1, 2 * x + 1);
-                            o[(y * h + x) * 4 + c] = ((sum + 2) / 4) as u8;
-                        }
-                    }
-                }
-                o
-            })
-            .collect();
-        s = h;
-        levels.push(cur.concat());
-    }
-    levels
 }
 
 /// A pack texture of `slices` square slices of `side`, stacked.

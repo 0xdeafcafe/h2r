@@ -16,6 +16,7 @@
 //! last of them is the next.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
 use frame_types::{RenderCamera, Slot};
@@ -23,6 +24,7 @@ use gfx::external::{ExternalAttachments, ExternalEncoded};
 use level_frame::SceneLayer;
 use level_objects::ground::{CELLS, Rock, Sheet, draws_built};
 use level_packs::water_authored::Doc;
+use level_water::Pictures;
 use level_water::h2;
 use level_water::shore::{self, Ground};
 use level_water::surfaces;
@@ -91,7 +93,8 @@ impl PartialEq for Asked {
     }
 }
 
-/// A BSP's water in its styles and with its shores, and what was left out.
+/// A BSP's water in its styles and with its shores, and what was left out or
+/// stood in for.
 type Styled = (h2::Built, Vec<String>);
 
 /// The water of the open level.
@@ -99,6 +102,7 @@ pub struct Water {
     device: wgpu::Device,
     queue: wgpu::Queue,
     bsps: Arc<Mutex<Vec<Bsp>>>,
+    data: Option<PathBuf>,
     /// What the water was last laid by, once it was, or is being measured for.
     laid: Option<Asked>,
     /// Each BSP's, from the thread that measures them.
@@ -115,11 +119,13 @@ pub struct Water {
 
 impl Water {
     /// The water among `parts`, by the shaders of the level at `source`.
+    /// `data` is the game's data folder, where the player's Halo 3 is.
     pub fn load(
         ctx: &gfx::GfxContext,
         source: &MapSource,
         palette: Option<&ScenePalette>,
         parts: Vec<SeeThrough>,
+        data: Option<&Path>,
     ) -> Result<Self, String> {
         let (mut map, mut raw) = files(source)?;
         let mut decoder = ScenePalette::decoder(palette);
@@ -164,6 +170,7 @@ impl Water {
             device: ctx.device.clone(),
             queue: ctx.queue.clone(),
             bsps: Arc::new(Mutex::new(bsps)),
+            data: data.map(Path::to_owned),
             laid: None,
             coming: None,
             shown: Vec::new(),
@@ -196,7 +203,8 @@ impl Water {
         }
         let sources: Vec<_> = lock(&self.bsps).iter().map(|b| Arc::clone(&b.source)).collect();
         let first = self.laid.replace(asked.clone()).is_none();
-        let styled = move || sources.iter().map(|source| styled(source, &asked)).collect::<Vec<_>>();
+        let data = self.data.clone();
+        let styled = move || sources.iter().map(|source| styled(source, &asked, data.as_deref())).collect::<Vec<_>>();
         if first {
             self.wear(styled());
             return;
@@ -221,7 +229,11 @@ impl Water {
     fn wear(&mut self, styled: Vec<Styled>) {
         self.skipped.clear();
         for (bsp, (built, skipped)) in lock(&self.bsps).iter_mut().zip(styled) {
-            self.skipped.extend(skipped);
+            for why in skipped {
+                if !self.skipped.contains(&why) {
+                    self.skipped.push(why);
+                }
+            }
             let pages = &bsp.pages;
             bsp.drawn = h2::new(&self.device, &self.queue, &built, &|key| pages.get(&key).cloned());
         }
@@ -258,8 +270,8 @@ impl Water {
     }
 }
 
-/// The water of `source` as `asked`.
-fn styled(source: &Source, asked: &Asked) -> Styled {
+/// The water of `source` as `asked`, Halo 3's with its maps from `data`.
+fn styled(source: &Source, asked: &Asked, data: Option<&Path>) -> Styled {
     let sheet = asked.sheet.as_deref().filter(|sheet| !sheet.is_empty());
     let ground = match (sheet, &source.bare) {
         (Some(_), Some(bare)) => bare,
@@ -281,7 +293,10 @@ fn styled(source: &Source, asked: &Asked) -> Styled {
         }
         ground
     });
-    let (done, _, extra) = surfaces::apply(&mut pack, &asked.doc, &h2::plain_look, Some(dug.as_ref().unwrap_or(ground)));
+    let mut pictures = data.map_or_else(Pictures::none, Pictures::imported);
+    let ground = Some(dug.as_ref().unwrap_or(ground));
+    let (mut done, _, extra) = surfaces::apply_from(&mut pack, &asked.doc, &h2::plain_look, ground, &mut pictures);
+    done.skipped.extend(pictures.why());
     let mut textures = source.built.textures.clone();
     textures.textures.extend(extra);
     (h2::Built { pack, textures, parts: HashSet::new(), dropped: 0 }, done.skipped)
@@ -410,8 +425,8 @@ mod tests {
         let doc = Arc::new(Doc { styles: [("bsp:000000af:0".to_owned(), "halo3".to_owned())].into(), ..Doc::default() });
         let shape = |sheet: Option<Arc<Sheet>>| {
             let asked = Asked { doc: Arc::clone(&doc), sheet, rock: None };
-            let (built, skipped) = styled(&source, &asked);
-            assert!(skipped.is_empty(), "{skipped:?}");
+            let (built, skipped) = styled(&source, &asked, None);
+            assert!(skipped.len() == 1 && skipped[0].contains("stand-ins"), "no Halo 3 is here: {skipped:?}");
             let look = &built.pack.looks[usize::from(built.pack.surfaces[0].look)];
             assert_eq!(look.options.bank_alpha, 2);
             built.textures.textures.iter().find(|t| t.key == look.maps[map::SHAPE].key).unwrap().levels[0].clone()
@@ -427,7 +442,7 @@ mod tests {
         assert!(asked(&sheet) == asked(&sheet) && asked(&sheet) != asked(&slope(0)), "measured once for a sheet");
 
         let untouched = Asked { doc: Arc::default(), sheet: Some(sheet), rock: None };
-        let (built, skipped) = styled(&source, &untouched);
+        let (built, skipped) = styled(&source, &untouched, None);
         assert!(skipped.is_empty(), "{skipped:?}");
         assert!(built.pack == source.built.pack, "with no style it is as it was made");
     }

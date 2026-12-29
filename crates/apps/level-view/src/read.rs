@@ -411,8 +411,9 @@ impl Job {
             let water = {
                 let palette = palette.clone();
                 let parts: Vec<_> = shapes.iter().filter_map(Shape::see_through).collect();
+                let data = self.open.bakes.as_ref().map(|b| b.data.as_path());
                 threads.spawn(move || {
-                    let load = || Water::load(&self.ctx, source, palette.as_ref(), parts);
+                    let load = || Water::load(&self.ctx, source, palette.as_ref(), parts, data);
                     self.part("the water", load, Step::Water)
                 })
             };

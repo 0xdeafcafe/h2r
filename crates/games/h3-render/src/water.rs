@@ -19,7 +19,6 @@
 //! The atmosphere (`water_fog`): `h3_scatter` in the vertex stage under
 //! [`level_atmosphere`], as the family's surfaces take it.
 
-pub mod style;
 
 use level_packs::lightmap_bundle::{Bundle, ShLevel, f16_pack};
 use h3_tags::shader::{ATMOSPHERE_OFF, Atmosphere};

@@ -6,6 +6,8 @@
 //! was made (`authored::ORIGINAL`), under every lighting.
 use std::collections::{BTreeMap, HashSet};
 
+use h3_water::Pictures;
+use h3_water::looks::LAST_RESORT;
 use level_packs::texture_pack::{Pack as Textures, Texture};
 use level_packs::water_authored::{self as authored, Appended, ShoreKind};
 use level_packs::water_pack::{Layout, Look, Pack, Surface};
@@ -110,14 +112,27 @@ pub fn freshwater(source: &Look) -> Look {
 /// including when a package references a look on another surface.
 ///
 /// `ground` is what the level has under its water: Halo 3's gets its shore from
-/// it ([`crate::shore`]), and with none stays as it was made.
+/// it ([`crate::shore`]), and with none stays as it was made. Its maps are made
+/// in code: [`apply_from`] takes the player's own.
 pub fn apply(
     pack: &mut Pack,
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
     ground: Option<&Ground>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
-    apply_with(pack, doc, plain, ground, crate::styles::make)
+    apply_from(pack, doc, plain, ground, &mut Pictures::none())
+}
+
+/// [`apply`], with Halo 3's maps from `pictures`, which then says what of them
+/// was made in code.
+pub fn apply_from(
+    pack: &mut Pack,
+    doc: &authored::Doc,
+    plain: &dyn Fn() -> Look,
+    ground: Option<&Ground>,
+    pictures: &mut Pictures,
+) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
+    lay(pack, doc, plain, ground, pictures, crate::styles::make_from)
 }
 
 pub fn apply_with(
@@ -126,6 +141,17 @@ pub fn apply_with(
     plain: &dyn Fn() -> Look,
     ground: Option<&Ground>,
     mut make: impl FnMut(&str, u64) -> Option<(Look, Vec<Texture>, [f32; 9])>,
+) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
+    lay(pack, doc, plain, ground, &mut Pictures::none(), |style, first, _| make(style, first))
+}
+
+fn lay(
+    pack: &mut Pack,
+    doc: &authored::Doc,
+    plain: &dyn Fn() -> Look,
+    ground: Option<&Ground>,
+    pictures: &mut Pictures,
+    mut make: impl FnMut(&str, u64, &mut Pictures) -> Option<(Look, Vec<Texture>, [f32; 9])>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
     let mut done = Appended::default();
     let mut built = Vec::new();
@@ -147,7 +173,7 @@ pub fn apply_with(
         while (0..KEYS).any(|n| used.contains(&(first + n))) {
             first -= KEYS;
         }
-        let Some((look, textures, wave)) = make(style, first) else {
+        let Some((look, textures, wave)) = make(style, first, pictures) else {
             skipped.push(format!("{id}: unknown water style {style:?}"));
             return None;
         };
@@ -185,14 +211,14 @@ pub fn apply_with(
             row.style = style.to_owned();
         }
         if row.style == "halo3" {
-            wanted.push(Wanted { surface: i, shore: shore_of(&row.id), waves: crate::sheets::PRESET_HEIGHT });
+            wanted.push(Wanted { surface: i, shore: shore_of(&row.id), waves: LAST_RESORT.height() });
         } else if row.style == authored::ORIGINAL && made_by_halo3(&row.look) {
             // Its own map is Bungie's, and nothing measured is as good.
             let mut shore = shore_of(&row.id);
             if shore.kind == ShoreKind::Measured {
                 shore.kind = ShoreKind::Made;
             }
-            wanted.push(Wanted { surface: i, shore, waves: crate::sheets::PRESET_HEIGHT });
+            wanted.push(Wanted { surface: i, shore, waves: LAST_RESORT.height() });
         }
         built.push(row);
     }
@@ -205,7 +231,7 @@ pub fn apply_with(
             let mut surface = authored::surface_of(s, look);
             paint(&mut surface, look, wave);
             if style == "halo3" {
-                wanted.push(Wanted { surface: pack.surfaces.len(), shore: shore_of(&id), waves: crate::sheets::PRESET_HEIGHT });
+                wanted.push(Wanted { surface: pack.surfaces.len(), shore: shore_of(&id), waves: LAST_RESORT.height() });
             }
             pack.surfaces.push(surface);
             done.added += 1;
@@ -219,9 +245,34 @@ pub fn apply_with(
             done.skipped.extend(result.skipped);
         }
     }
-    wanted.extend(crate::sheets::lay(pack, doc, &mut done, &mut extra));
+    wanted.extend(crate::sheets::lay(pack, doc, &mut done, &mut extra, pictures));
     crate::shore::lay(pack, &wanted, ground, &mut extra, &mut done);
+    ripples(pack, &mut extra, pictures);
     (done, built, extra)
+}
+
+/// Gives a pack with Halo 3's water in it Halo 3's ripples, where it has none.
+fn ripples(pack: &mut Pack, extra: &mut Vec<Texture>, pictures: &mut Pictures) {
+    if pack.ripples.is_some() || of_halo3(pack).surfaces.is_empty() {
+        return;
+    }
+    let mut used = map_keys(pack);
+    used.extend(extra.iter().map(|t| t.key));
+    let mut key = u64::MAX;
+    while used.contains(&key) {
+        key -= 1;
+    }
+    extra.push(h3_water::ripple::shapes(key, pictures));
+    pack.ripples = Some(h3_water::ripple::packed(key));
+}
+
+/// The surfaces of `pack` drawn as Halo 3's water, with every look. No other
+/// game's has an array of waves.
+pub fn of_halo3(pack: &Pack) -> Pack {
+    use level_packs::water_pack::map::DISPLACEMENT;
+    let waves = |s: &&Surface| pack.looks.get(usize::from(s.look)).is_some_and(|l| l.maps[DISPLACEMENT].layout == Layout::Array);
+    let surfaces: Vec<Surface> = pack.surfaces.iter().filter(waves).cloned().collect();
+    Pack { structure_checksum: pack.structure_checksum, looks: pack.looks.clone(), surfaces, ..Pack::default() }
 }
 
 /// Whether the look `name` is one a Halo 3 level came with.

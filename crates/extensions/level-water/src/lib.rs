@@ -5,7 +5,8 @@
 //! ```text
 //!  the BSP's water shaders ─> h2::discover ─> h2::build ─┐
 //!  the package's document: styles, rectangles, sheets ───┼─> surfaces::apply ─> h2::new, h2::encode
-//!  the level's faces ─> shore::ground_of ─────────────────┘
+//!  the level's faces ─> shore::ground_of ─────────────────┤
+//!  the player's imported Halo 3 ─> Pictures ──────────────┘
 //! ```
 //!
 //! [`surfaces::BuiltIn`] is a water of the level's own as it is listed,
@@ -18,3 +19,6 @@ mod sheets;
 pub mod shore;
 pub mod styles;
 pub mod surfaces;
+
+/// Halo 3's maps from the player's own, and its ripples.
+pub use h3_water::{Pictures, ripple};

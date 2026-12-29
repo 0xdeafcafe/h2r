@@ -262,6 +262,38 @@ impl Texture {
     }
 }
 
+/// The levels of a stacked texture from per-slice base levels `slices`
+/// (each `side` x `side` RGBA8): level 0 the slices stacked down, then each
+/// smaller level the 2x2 box mean of the one before, per slice, down to one
+/// texel a slice (`water_pack::Layout`).
+pub fn stacked(side: u32, slices: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut levels = vec![slices.concat()];
+    let mut cur: Vec<Vec<u8>> = slices.to_vec();
+    let mut s = side as usize;
+    while s > 1 {
+        let h = s / 2;
+        cur = cur
+            .iter()
+            .map(|sl| {
+                let mut o = vec![0u8; h * h * 4];
+                for y in 0..h {
+                    for x in 0..h {
+                        for c in 0..4 {
+                            let at = |yy: usize, xx: usize| u32::from(sl[(yy * s + xx) * 4 + c]);
+                            let sum = at(2 * y, 2 * x) + at(2 * y, 2 * x + 1) + at(2 * y + 1, 2 * x) + at(2 * y + 1, 2 * x + 1);
+                            o[(y * h + x) * 4 + c] = ((sum + 2) / 4) as u8;
+                        }
+                    }
+                }
+                o
+            })
+            .collect();
+        s = h;
+        levels.push(cur.concat());
+    }
+    levels
+}
+
 /// One texture of an index: its layout and the hash of its pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {

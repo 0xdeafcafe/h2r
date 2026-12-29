@@ -38,6 +38,7 @@ window:
 
 | What | Where | Whose |
 |---|---|---|
+| The settings of Halo 3's water: the numbers, option names and bitmap paths of three waters and three ripples | `crates/games/h3-water/src/looks.rs` and `ripple.rs` | Bungie's Halo 3, read from the owner's disc. The pictures they name are not included: they come from each player's own disc |
 | ick's app icon and splash portrait | `crates/apps/app-icon/assets/ick.png` and `crates/apps/studio/assets/about/cortana.png` (also on `splash.png` there) | Cortana from Bungie's Halo 2, rendered from the owner's disc in Studio and on Cairo Station. The character belongs to Microsoft. |
 | The room's game case cover, the disc's face and the dashboard's orb | `web/public/halo2/room/cover.webp` | The retail Halo 2 box art: the owner's own picture, supplied with `room:cover` |
 | The browser menu's score | `web/src/halo2/assets/menu-score.mp3` | The retail `mainmenu.map` cue, extracted from the owner's disc |

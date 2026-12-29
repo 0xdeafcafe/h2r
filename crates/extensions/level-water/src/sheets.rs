@@ -2,9 +2,8 @@
 //! surface of the level's water pack, under a look made from its document's
 //! numbers.
 //!
-//! The look is the `halo3` preset ([`crate::styles`]) with its numbers set
-//! ([`look_of`]): the same waves, slopes and foam lace, sized to the
-//! document. Its shape map is a ramp ([`ramp`]), so what a corner says of
+//! The look is Halo 3's water ([`crate::styles`]) with its numbers set
+//! ([`look_of`]): the same waves, slopes and foam, sized to the document. Its shape map is a ramp ([`ramp`]), so what a corner says of
 //! its waves and foam (water values 6 and 7) is what it gets, and its cube is
 //! the map's own sky when the document has one ([`cube`]).
 //!
@@ -14,7 +13,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use level_packs::texture_pack::{Curve, Format, Texture};
+use h3_water::Pictures;
+use h3_water::looks::LAST_RESORT;
+use level_packs::texture_pack::{Curve, Format, Texture, stacked};
 use level_packs::water_authored::{self as authored, Appended};
 use level_packs::water_pack::{Layout, Look, MapRef, Pack, map, param as q};
 use level_packs::water_sheets::{Mirror, Sheet};
@@ -24,14 +25,11 @@ use crate::styles::{self, KEYS};
 
 /// Texels a side of the ramp.
 const RAMP: u32 = 32;
-/// From trough to crest of the preset at its own numbers, world units, and
-/// how far apart its crests read (half a tile).
-pub(crate) const PRESET_HEIGHT: f32 = 0.24;
-const PRESET_LENGTH: f32 = 8.0;
-/// Its vertex amplitude over its transform's scale.
-const PRESET_AMPLITUDE: f32 = std::f32::consts::SQRT_2 * 0.1;
-/// Ten times the most its crests rise, the measure foam starts by.
-const PRESET_TOP: f32 = 1.2;
+/// How high waves are over how far apart, from which on they are as steep as
+/// Halo 3's own. Lower ones are flatter.
+const STEEP: f32 = 0.03;
+/// The cube's alpha off the sun where the map's own sky is in it.
+const SKY_ALPHA: f32 = 0.8;
 /// How strong the ripples of a look are where a flat preset is as it came.
 const PRESET_RIPPLES: f32 = 0.5;
 /// The depth over which water fades in at its shore, world units.
@@ -40,7 +38,7 @@ const SHORE: f32 = 0.12;
 /// Lays the document's sheets into `pack`, with the textures their looks
 /// name. Nothing changes without one. Those of Halo 3's water that say how they
 /// meet their bank are returned.
-pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>) -> Vec<Wanted> {
+pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>, pictures: &mut Pictures) -> Vec<Wanted> {
     let mut wanted = Vec::new();
     if doc.sheets.is_empty() {
         return wanted;
@@ -49,19 +47,26 @@ pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
     used.extend(extra.iter().map(|t| t.key));
     let first = free_keys(&used);
     used.extend((0..KEYS).map(|n| first + n));
-    let Some((mut base, mut textures, _)) = styles::make("halo3", first) else { return wanted };
+    let Some((mut base, mut textures, _)) = styles::make_from("halo3", first, pictures) else { return wanted };
     if let Some(sky) = &doc.sky {
         match cube(sky) {
             Ok(levels) => {
                 if let Some(t) = textures.iter_mut().find(|t| t.key == base.maps[map::ENVIRONMENT].key) {
-                    (t.width, t.height, t.levels) = (sky.side, sky.side * 6, levels);
+                    let (key, width, height) = (t.key, sky.side, sky.side * 6);
+                    *t = Texture { key, width, height, format: Format::Rgba8, curve: Curve::Linear, levels };
                 }
+                // This sky is as bright as the map's, where Halo 3's cube is
+                // dark and its settings make up for it.
+                base.params[q::REFLECTION_COEFFICIENT] = 1.0;
+                base.params[q::SUNSPOT_CUT] = SKY_ALPHA;
+                base.params[q::SHADOW_INTENSITY_MARK] = 0.25;
             }
             Err(why) => done.skipped.push(format!("the sky the water reflects: {why}")),
         }
     }
     let key = first + map::SHAPE as u64;
     base.maps[map::SHAPE] = MapRef { key, layout: Layout::Flat, layers: 1, clamp: true };
+    textures.retain(|t| t.key != key);
     textures.push(Texture {
         key,
         width: RAMP,
@@ -196,7 +201,6 @@ fn ramp() -> Vec<u8> {
 /// The map's sky as the preset's cube is stored: every texel sky, the alpha
 /// over [`q::SUNSPOT_CUT`] where the sun's glint is.
 fn cube(sky: &Mirror) -> Result<Vec<Vec<u8>>, String> {
-    use h3_render::water::style::{SKY_ALPHA, cube_direction};
     let bytes = sky.bytes()?;
     let texels = (sky.side * sky.side) as usize;
     let faces: Vec<Vec<u8>> = (0..6usize)
@@ -204,7 +208,7 @@ fn cube(sky: &Mirror) -> Result<Vec<Vec<u8>>, String> {
             (0..texels)
                 .flat_map(|i| {
                     let at = (face * texels + i) * 3;
-                    let d = cube_direction(face, i as u32 % sky.side, i as u32 / sky.side, sky.side);
+                    let d = styles::cube_direction(face, i as u32 % sky.side, i as u32 / sky.side, sky.side);
                     let long = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
                     let near = sky.sun.map_or(0.0, |s| (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]) / long);
                     let t = ((near - 0.96) / 0.0395).clamp(0.0, 1.0);
@@ -214,10 +218,11 @@ fn cube(sky: &Mirror) -> Result<Vec<Vec<u8>>, String> {
                 .collect()
         })
         .collect();
-    Ok(crate::h2::stacked(sky.side, &faces))
+    Ok(stacked(sky.side, &faces))
 }
 
-/// The preset with a sheet's numbers, and the amplitude its vertices take.
+/// Halo 3's water with a sheet's numbers, and the amplitude its vertices
+/// take. With [`LAST_RESORT`]'s own numbers it is Last Resort's.
 fn look_of(base: &Look, sheet: &Sheet) -> (Look, f32) {
     let numbers = &sheet.look;
     let [height, length, speed] = numbers.waves;
@@ -229,23 +234,35 @@ fn look_of(base: &Look, sheet: &Sheet) -> (Look, f32) {
     // A tile has two crests or so across it.
     let tile = 2.0 * length;
     let scale = 1.0 / (tile * authored::UV_PER_UNIT);
+    let base_scale = (base.params[q::DISPLACEMENT_XFORM] * base.params[q::DISPLACEMENT_XFORM + 1]).sqrt();
+    let longer = base_scale / scale;
     // The waves' slope goes with the root of their height, so steepness is
     // in the height and the size is made up for in the amplitude.
-    let steep = ((height / length) / (PRESET_HEIGHT / PRESET_LENGTH)).powi(2).clamp(0.04, 2.0);
-    let amplitude = if height > 0.0 { PRESET_AMPLITUDE * scale * height / PRESET_HEIGHT / steep } else { 0.0 };
-    let steep = if height > 0.0 { steep } else { 0.0 };
+    let steep = if height > 0.0 { (height / length / STEEP).powi(2).clamp(0.04, 1.0) } else { 0.0 };
     let p = &mut look.params;
-    let aux = [p[q::SLOPE_XFORM], p[q::SLOPE_XFORM + 1]].map(|v| v * scale / base.params[q::DISPLACEMENT_XFORM]);
-    p[q::DISPLACEMENT_XFORM..q::DISPLACEMENT_XFORM + 2].fill(scale);
-    p[q::SLOPE_XFORM..q::SLOPE_XFORM + 2].copy_from_slice(&aux);
     p[q::WAVE_HEIGHT] *= steep;
     p[q::WAVE_HEIGHT_AUX] *= steep;
-    // Flat water's ripples still move.
-    let period = |tile: f32| if speed > 0.0 { (tile / speed).clamp(0.5, 120.0) } else { 0.0 };
-    let (main, second) = if height > 0.0 { (period(tile), period(tile * 0.66)) } else { (12.0, 8.0) };
+    let rises = p[q::DISPLACEMENT_RANGE + 2] * (p[q::WAVE_HEIGHT] + p[q::WAVE_HEIGHT_AUX]);
+    let amplitude = if height > 0.0 { height * scale / rises } else { 0.0 };
+    for at in [q::DISPLACEMENT_XFORM, q::SLOPE_XFORM] {
+        p[at] /= longer;
+        p[at + 1] /= longer;
+    }
+    let aux = [p[q::SLOPE_XFORM], p[q::SLOPE_XFORM + 1]];
+    let own = [p[q::DISPLACEMENT_XFORM], p[q::DISPLACEMENT_XFORM + 1]];
+    // They are seen as far off as they are long.
+    p[q::WAVE_VISUAL_DAMPING_DISTANCE] *= longer;
+    // Flat water's ripples still move, as slowly as waves that long do.
+    let main = if height == 0.0 {
+        (p[q::TIME_WARP_PERIOD] * longer.sqrt()).clamp(0.5, 120.0)
+    } else if speed > 0.0 {
+        (tile / speed).clamp(0.5, 120.0)
+    } else {
+        0.0
+    };
+    p[q::TIME_WARP_AUX_PERIOD] *= main / p[q::TIME_WARP_PERIOD];
     p[q::TIME_WARP_PERIOD] = main;
-    p[q::TIME_WARP_AUX_PERIOD] = second;
-    p[q::DETAIL_SLOPE_STEEPNESS] = 0.36 * numbers.ripples;
+    p[q::DETAIL_SLOPE_STEEPNESS] *= numbers.ripples / PRESET_RIPPLES;
     p[q::LAYER..q::LAYER + q::LAYER_FLOATS].copy_from_slice(&[
         2.17,
         3.13,
@@ -253,7 +270,7 @@ fn look_of(base: &Look, sheet: &Sheet) -> (Look, f32) {
         0.14,
         -0.024,
         0.017,
-        0.4 * numbers.ripples,
+        0.8 * (numbers.ripples - PRESET_RIPPLES).max(0.0),
     ]);
     // What it does to what is under it.
     p[q::WATER_COLOR_PURE..q::WATER_COLOR_PURE + 3].copy_from_slice(&numbers.colour);
@@ -265,11 +282,12 @@ fn look_of(base: &Look, sheet: &Sheet) -> (Look, f32) {
     p[q::BANKALPHA_INFLUENCE_DEPTH] = SHORE;
     p[q::FRESNEL_COEFFICIENT] = numbers.shine;
     // The more of it, the lower on a wave it starts.
-    p[q::FOAM_HEIGHT] = (1.0 - 0.75 * numbers.crests) * PRESET_TOP * height / PRESET_HEIGHT;
+    // The shader holds ten times the rise against it.
+    p[q::FOAM_HEIGHT] = (1.0 - 0.75 * numbers.crests) * 5.0 * height;
     // Its pattern goes with the water: what was upstream is sampled later.
     let drift = sheet.drift.map(|v| -v * authored::UV_PER_UNIT);
     for (at, by) in [
-        (q::DISPLACEMENT_SCROLL, [scale; 2]),
+        (q::DISPLACEMENT_SCROLL, own),
         (q::SLOPE_SCROLL, aux),
         (q::FOAM_SCROLL, [p[q::FOAM_XFORM], p[q::FOAM_XFORM + 1]]),
         (q::FOAM_DETAIL_SCROLL, [p[q::FOAM_DETAIL_XFORM], p[q::FOAM_DETAIL_XFORM + 1]]),
@@ -319,7 +337,7 @@ mod tests {
 
     fn laid(doc: &authored::Doc) -> (Pack, Appended, Vec<Texture>) {
         let (mut pack, mut done, mut extra) = (pack(), Appended::default(), Vec::new());
-        lay(&mut pack, doc, &mut done, &mut extra);
+        lay(&mut pack, doc, &mut done, &mut extra, &mut Pictures::none());
         (pack, done, extra)
     }
 
@@ -354,59 +372,49 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_presets_own_numbers_come_out_as_the_preset() {
-        let (base, _, wave) = styles::make("halo3", 0).expect("the preset");
-        let (look, amplitude) = look_of(&base, &sheet("a", None));
-        assert!((amplitude - wave[0]).abs() < 1e-6, "{amplitude} and {}", wave[0]);
-        for at in [q::DISPLACEMENT_XFORM, q::SLOPE_XFORM, q::WAVE_HEIGHT, q::WAVE_HEIGHT_AUX, q::TIME_WARP_PERIOD] {
-            assert!((look.params[at] - base.params[at]).abs() < 1e-5, "{at}: {}", look.params[at]);
+    /// Last Resort's water in a sheet's numbers, as `water_edit::Look::presets`
+    /// has it.
+    fn last_resort() -> SheetLook {
+        SheetLook {
+            material: None,
+            style: None,
+            colour: LAST_RESORT.values.water_color_pure,
+            clarity: 0.015,
+            waves: [0.263, 0.94, 0.94],
+            ripples: 0.5,
+            crests: 0.928,
+            shine: 0.1,
         }
+    }
+
+    #[test]
+    fn last_resort_s_own_numbers_come_out_as_last_resort_s_water() {
+        let (base, _, wave) = styles::make("halo3", 0).expect("the preset");
+        let mut own = sheet("a", None);
+        own.look = last_resort();
+        let (look, amplitude) = look_of(&base, &own);
+        assert!((amplitude / wave[0] - 1.0).abs() < 2e-3, "{amplitude} and {}", wave[0]);
+        for at in 0..q::COUNT {
+            // How far and how deep it is seen into is the sheet's to say, and
+            // at this clarity nothing is.
+            if [q::REFRACTION_DEPTH_DOMINANT_RATIO, q::REFRACTION_EXTINCT_DISTANCE, q::BANKALPHA_INFLUENCE_DEPTH].contains(&at) || (q::LAYER..q::LAYER + q::LAYER_FLOATS).contains(&at) {
+                continue;
+            }
+            let (got, want) = (look.params[at], base.params[at]);
+            assert!((got - want).abs() <= want.abs() * 5e-3, "{at}: {got} and {want}");
+        }
+        assert_eq!(look.params[q::LAYER + 6], 0.0, "and no layer it has not");
         // Waves twice as high on the same water rise twice as far.
-        let mut high = sheet("a", None);
+        let mut high = own.clone();
         high.look.waves[0] *= 2.0;
         let rise = |(l, a): &(Look, f32)| a * l.params[q::WAVE_HEIGHT] / l.params[q::DISPLACEMENT_XFORM];
+        let amplitude = look_of(&base, &own).1;
         let (one, two) = (rise(&(look, amplitude)), rise(&look_of(&base, &high)));
         assert!((two / one - 2.0).abs() < 1e-4, "{one} {two}");
         // Flat water has none, and its ripples go on.
         high.look.waves = [0.0, 4.0, 0.0];
         let (flat, still) = look_of(&base, &high);
         assert!(still == 0.0 && flat.params[q::WAVE_HEIGHT] == 0.0 && flat.params[q::TIME_WARP_PERIOD] > 0.0);
-    }
-
-    /// The water tool's `halo 3 water` look (`water_edit::Look::presets`) is
-    /// the Halo 3 style: its waves, foam, colour, depth and shine.
-    #[test]
-    fn the_halo_3_look_of_the_water_tool_is_the_halo_3_style() {
-        let (base, _, wave) = styles::make("halo3", 0).expect("the preset");
-        let mut lake = sheet("a", None);
-        lake.look = SheetLook {
-            material: None,
-            style: None,
-            colour: [0.012, 0.055, 0.065],
-            clarity: 6.657,
-            waves: [0.24, 8.0, 2.0],
-            ripples: 0.5,
-            crests: 0.6,
-            shine: 0.02,
-        };
-        let (look, amplitude) = look_of(&base, &lake);
-        assert!((amplitude - wave[0]).abs() < 1e-6);
-        for at in [
-            q::DISPLACEMENT_XFORM,
-            q::WAVE_HEIGHT,
-            q::WAVE_HEIGHT_AUX,
-            q::TIME_WARP_PERIOD,
-            q::DETAIL_SLOPE_STEEPNESS,
-            q::WATER_COLOR_PURE,
-            q::WATER_COLOR_PURE + 1,
-            q::WATER_COLOR_PURE + 2,
-            q::FRESNEL_COEFFICIENT,
-        ] {
-            assert!((look.params[at] - base.params[at]).abs() < 1e-5, "{at}: {} and {}", look.params[at], base.params[at]);
-        }
-        assert!((look.params[q::WATER_MURKINESS] - base.params[q::WATER_MURKINESS]).abs() < 1e-3);
-        assert!((look.params[q::FOAM_HEIGHT] / base.params[q::FOAM_HEIGHT] - 1.0).abs() < 0.1, "{} and {}", look.params[q::FOAM_HEIGHT], base.params[q::FOAM_HEIGHT]);
     }
 
     #[test]

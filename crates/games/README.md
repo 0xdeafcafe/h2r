@@ -29,3 +29,4 @@ Every crate for one game other than Halo 2 (Halo 1, Halo 3 and later), plus Halo
 | [`h3-sim`](h3-sim/) | Halo 3 biped movement and a hit's aftermath behind `sim-objects`'s `MovementStep` and `DamageStep` seams ([h3-bipeds.md](../../docs/games/h3/bipeds.md)) |
 | [`h1-tags`](h1-tags/) | Halo 1's tag layouts and script slots: the effect attachment, glow and lightning words, the AI slots and conversation wire contract, the weapon glyph set (docs/dev/multi-game.md). |
 | [`h3-tags`](h3-tags/) | Halo 3's stored shader root (docs/games/h3/materials.md). |
+| [`h3-water`](h3-water/) | Halo 3's water on other levels: settings, ripples, the player's own maps and stand-ins ([water.md](../../docs/engine/native-render/water.md)) |

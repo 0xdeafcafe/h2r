@@ -1,0 +1,220 @@
+//! The settings of Halo 3's waters, a row each (docs/games/h3/notes/2026-12-29-water-settings.md
+//! says where every number was read). The names are the tag's, spelled
+//! right. A value the picks do not read is 0, as the converter leaves it.
+//!
+//! Another water is another row: nothing else in the crate names one.
+
+use crate::{Foam, Maps, Picks, Settings, Values, Waves, Wrap};
+
+/// The waves' two arrays, which all three waters share.
+const DISPLACEMENT: &str = r"rasterizer\water\wave_test1\wave_test1_displ_water";
+const SLOPE: &str = r"rasterizer\water\wave_test1\wave_test1_slope_water";
+/// The foam two of them share.
+const WAVE_FOAM: &str = r"levels\shared\bitmaps\nature\water\wave_foam";
+
+/// Last Resort's beach, the water a `halo3` style is.
+pub const LAST_RESORT: Settings = Settings {
+    name: "Last Resort",
+    level: "zanzibar",
+    method: r"levels\multi\zanzibar\shaders\zanzibar_water_awesome",
+    picks: Picks {
+        waveshape: "default",
+        watercolor: "pure",
+        reflection: "static",
+        refraction: "dynamic",
+        bankalpha: "paint",
+        appearance: "default",
+        global_shape: "depth",
+        foam: "both",
+    },
+    values: Values {
+        waves: Waves {
+            slope_range: [1.39, 0.84],
+            displacement: [2.31, 1.78, 0.0, 0.0],
+            displacement_scroll: [0.0, 0.0],
+            slope: [0.97, 1.3237, 0.0, 0.0],
+            slope_scroll: [0.0, 0.0],
+            detail_slope_scale: [8.0, 8.0, 2.0],
+            detail_slope_steepness: 0.35,
+            displacement_range: [0.14, 0.07, 0.14],
+            height: 0.5,
+            height_aux: 0.5,
+            choppiness: [2.0, 1.0, 0.5],
+            visual_damping_distance: 6.0,
+            minimal_disturbance: 0.2,
+            period: 2.0,
+            period_aux: 1.8,
+        },
+        global_shape_influence_depth: 0.6,
+        water_color_pure: [0.035_294_12, 0.133_333_34, 0.129_411_77],
+        watercolor_coefficient: 1.0,
+        reflection_coefficient: 15.0,
+        sunspot_cut: 0.01,
+        shadow_intensity_mark: 0.5,
+        refraction_texcoord_shift: 0.1,
+        murkiness: 200.0,
+        refraction_extinct_distance: 120.0,
+        refraction_depth_dominant_ratio: 0.0,
+        bankalpha_influence_depth: 0.0,
+        fresnel_coefficient: 0.1,
+        water_diffuse: [0.0, 0.0, 0.0],
+        foam: Foam {
+            texture: [1.0, 1.0, 0.0, 0.0],
+            scroll: [-0.1, 0.0],
+            detail: [2.0, 2.0, 0.0, 0.0],
+            detail_scroll: [-0.2, 0.1],
+            height: 0.4,
+            pow: 2.0,
+        },
+    },
+    maps: Maps {
+        displacement: DISPLACEMENT,
+        slope: SLOPE,
+        shape: (r"levels\multi\zanzibar\bitmaps\zanzibar_water_awesome_chop", Wrap::Wrap),
+        watercolor: (r"levels\multi\zanzibar\bitmaps\zanzibar_water_awesome_alpha", Wrap::Wrap),
+        environment: r"levels\multi\zanzibar\bitmaps\zanzibar_cubemap_beach",
+        foam: WAVE_FOAM,
+        foam_detail: WAVE_FOAM,
+    },
+    amplitude: 3.811_503_9,
+    // The colour map is read for its alpha alone.
+    painted_colour: None,
+};
+
+/// Valhalla's river.
+pub const VALHALLA: Settings = Settings {
+    name: "Valhalla",
+    level: "riverworld",
+    method: r"levels\multi\riverworld\shaders\riverworld_water_rough",
+    picks: Picks {
+        waveshape: "default",
+        watercolor: "texture",
+        reflection: "static",
+        refraction: "dynamic",
+        bankalpha: "depth",
+        appearance: "default",
+        global_shape: "paint",
+        foam: "both",
+    },
+    values: Values {
+        waves: Waves {
+            slope_range: [0.5, 0.4],
+            displacement: [1.0, 3.0, 0.0, 0.0],
+            displacement_scroll: [0.0, 0.0],
+            slope: [2.0, 2.0, 0.0, 0.0],
+            slope_scroll: [-0.033_333_335, 0.05],
+            detail_slope_scale: [10.0, 3.0, 3.0],
+            detail_slope_steepness: 0.5,
+            displacement_range: [0.3, 0.2, 0.3],
+            height: 0.5,
+            height_aux: 0.6,
+            choppiness: [1.0, 0.5, 0.4],
+            visual_damping_distance: 8.0,
+            minimal_disturbance: 1.0,
+            period: 0.8,
+            period_aux: 1.2,
+        },
+        global_shape_influence_depth: 0.0,
+        water_color_pure: [0.0, 0.0, 0.0],
+        watercolor_coefficient: 1.0,
+        reflection_coefficient: 600.0,
+        sunspot_cut: 0.01,
+        shadow_intensity_mark: 0.5,
+        refraction_texcoord_shift: 0.12,
+        murkiness: 3.0,
+        refraction_extinct_distance: 1000.0,
+        refraction_depth_dominant_ratio: 0.95,
+        bankalpha_influence_depth: 0.22,
+        fresnel_coefficient: 0.1,
+        water_diffuse: [0.066_666_67, 0.113_725_5, 0.137_254_91],
+        foam: Foam {
+            texture: [2.0, 1.0, 0.0, 0.0],
+            scroll: [-0.333_333_34, -0.045_454_547],
+            detail: [3.0, 1.5, 0.0, 0.0],
+            detail_scroll: [-0.333_333_34, 0.045_454_547],
+            height: 0.5,
+            pow: 2.0,
+        },
+    },
+    maps: Maps {
+        displacement: DISPLACEMENT,
+        slope: SLOPE,
+        shape: (r"levels\multi\riverworld\bitmaps\riverworld_water_multipurpose", Wrap::Clamp),
+        watercolor: (r"levels\multi\riverworld\bitmaps\riverworld_water_diffuse", Wrap::Clamp),
+        environment: r"levels\multi\riverworld\bitmaps\z_cubemap_temp",
+        foam: r"levels\multi\riverworld\bitmaps\riverworld_water_foam_dif",
+        foam_detail: r"levels\multi\riverworld\bitmaps\riverworld_water_foam_dif",
+    },
+    amplitude: 3.177_561_3,
+    painted_colour: Some([0.0031, 0.0158, 0.0183]),
+};
+
+/// High Ground's shore, stored as `deadlock`.
+pub const HIGH_GROUND: Settings = Settings {
+    name: "High Ground",
+    level: "deadlock",
+    method: r"levels\multi\deadlock\shaders\deadlock_water_awesome",
+    picks: Picks {
+        waveshape: "default",
+        watercolor: "texture",
+        reflection: "static",
+        refraction: "dynamic",
+        bankalpha: "paint",
+        appearance: "default",
+        global_shape: "depth",
+        foam: "both",
+    },
+    values: Values {
+        waves: Waves {
+            slope_range: [1.39, 0.84],
+            displacement: [1.7779, 1.7779, 0.0, 0.0],
+            displacement_scroll: [0.0, 0.0],
+            slope: [0.7773, 1.3237, 0.0, 0.0],
+            slope_scroll: [0.0, 0.0],
+            detail_slope_scale: [16.0, 8.0, 3.0],
+            detail_slope_steepness: 0.3,
+            displacement_range: [0.14, 0.07, 0.14],
+            height: 0.3,
+            height_aux: 0.3,
+            choppiness: [5.0, 3.0, 3.0],
+            visual_damping_distance: 8.0,
+            minimal_disturbance: 0.2,
+            period: 1.537,
+            period_aux: 1.137,
+        },
+        global_shape_influence_depth: 0.2,
+        water_color_pure: [0.0, 0.0, 0.0],
+        watercolor_coefficient: 0.35,
+        reflection_coefficient: 30.0,
+        sunspot_cut: 0.01,
+        shadow_intensity_mark: 0.5,
+        refraction_texcoord_shift: 0.12,
+        murkiness: 12.0,
+        refraction_extinct_distance: 30.0,
+        refraction_depth_dominant_ratio: 0.0,
+        bankalpha_influence_depth: 0.0,
+        fresnel_coefficient: 0.15,
+        water_diffuse: [0.054_901_965, 0.086_274_51, 0.098_039_225],
+        foam: Foam {
+            texture: [5.0, 4.0, 1.0, 1.0],
+            scroll: [-0.016_635_891, 0.003_333_333_4],
+            detail: [1.97, 1.377, 1.0, 0.0],
+            detail_scroll: [-0.010_227_145, 0.009_930_487],
+            height: 0.1,
+            pow: 2.0,
+        },
+    },
+    maps: Maps {
+        displacement: DISPLACEMENT,
+        slope: SLOPE,
+        shape: (r"levels\multi\deadlock\bitmaps\deadlock_water_awesome_chop", Wrap::Wrap),
+        watercolor: (r"levels\multi\deadlock\bitmaps\deadlock_water_awesome_alpha_dif", Wrap::Wrap),
+        environment: r"levels\multi\deadlock\bitmaps\deadlock_cubemap_water",
+        foam: WAVE_FOAM,
+        foam_detail: WAVE_FOAM,
+    },
+    amplitude: 2.515_930_2,
+    painted_colour: Some([0.0557, 0.0920, 0.1033]),
+};
+
+pub const ALL: [&Settings; 3] = [&LAST_RESORT, &VALHALLA, &HIGH_GROUND];

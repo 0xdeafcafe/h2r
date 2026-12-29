@@ -1,0 +1,22 @@
+[package]
+name = "h3-water"
+description = "Halo 3's water on a level that is not Halo 3's: the settings of its three multiplayer waters and its ripples, their maps read from the player's own Halo 3, and maps made in code for when there is none (docs/engine/native-render/water.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No renderer: a look is the water pack's.
+[dependencies]
+# A map's key in a texture pack (`h3_tags::shader::map_key`).
+h3-tags.workspace = true
+# The look, the water pack's values and the imported maps.
+level-packs.workspace = true
+
+[dev-dependencies]
+# The converter the settings are held against, and its picks (`ACCEPTED`).
+h3-convert = { path = "../h3-convert" }
+h3-map = { path = "../h3-map" }
+
+[lints]
+workspace = true

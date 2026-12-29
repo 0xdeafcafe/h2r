@@ -45,7 +45,7 @@ The tool is off with a reason when no level is open (`Open a level first: water 
 
 ## Styles
 
-To use Halo 3 water on a Halo 1 or Halo 2 map, take **Water** and choose **Halo 3** for the desired scope. The preset generates its own wave, foam and reflection maps. It needs no donor map.
+To use Halo 3 water on a Halo 1 or Halo 2 map, take **Water** and choose **Halo 3** for the desired scope. It has the settings of Last Resort's water. Its waves, foam and reflection come from the Halo 3 levels you imported; with none, Studio makes stand-ins and the level's gaps say which ([water.md](../../engine/native-render/water.md#halo-3s-water-elsewhere)).
 
 | Scope | Control | Studio API |
 |---|---|---|

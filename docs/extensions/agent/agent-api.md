@@ -472,7 +472,7 @@ loaded. The game's process bakes nothing.
 
 ## water: the packages' placed water
 
-`water.state` (read) answers what the last BSP load did with the `water` items of the package stack: `loaded`, `map` (bare), `looks` (the water looks the level's own pack has, by name: what a placed surface may name beside `plain`), `plain`, `placed` (surfaces the packages gave), `added` (laid into the level's water), `skipped` (each with why: a look the level lacks), `from` (`<package>:<source>` of each item read) and `problems` (a package or item that did not read).
+`water.state` (read) answers what the last BSP load did with the `water` items of the package stack: `loaded`, `map` (bare), `looks` (the water looks the level's own pack has, by name: what a placed surface may name beside `plain`), `plain`, `placed` (surfaces the packages gave), `added` (laid into the level's water), `skipped` (each with why: a look the level lacks), `from` (`<package>:<source>` of each item read) `problems` (a package or item that did not read) and `stood_in` (which of Halo 3's maps were made in code for its water here and what to import, or null).
 
 `built_in` lists the BSP's original surfaces. Each entry gives its `id`
 (`bsp:<eight hexadecimal checksum digits>:<index>`), source `look`, `centre`

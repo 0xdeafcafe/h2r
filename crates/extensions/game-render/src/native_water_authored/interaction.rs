@@ -1,4 +1,4 @@
-//! Built-in freshwater on the H1/H2 adapter. The game thread publishes the
+//! Built-in freshwater, and Halo 3's water a person laid, on the H1/H2 adapter. The game thread publishes the
 //! local unit's root. The draw tests motion and effect positions against
 //! the mesh bound with that world, independently of mirrors or buoyancy.
 use super::surfaces::BuiltIn;
@@ -8,13 +8,18 @@ use level_packs::{
     texture_pack::{Curve, Format, Texture},
     water_pack::{Layout, MapRef, Ripples},
 };
+use level_water::ripple::RIPPLES;
+use native_render::water::MIRROR_REACH;
 use native_render::water::ripple::{self, Contact, Stamp};
+use native_render::world::WaterPlane;
 use std::sync::{Arc, Mutex};
 
 pub(crate) mod generated;
 
 pub(crate) struct Interactions {
     rows: Arc<[BuiltIn]>,
+    /// Where Halo 3's water lies flat.
+    halo3: Vec<WaterPlane>,
     motion: Mutex<Motion>,
 }
 
@@ -129,12 +134,14 @@ pub(super) fn bind_pattern(pack: &mut super::Pack, textures: &mut Vec<Texture>) 
 
 impl Interactions {
     pub(super) fn bind(built: &mut Built, rows: Arc<[BuiltIn]>) -> Option<Self> {
-        if !rows.iter().any(|row| row.style == "freshwater") {
+        let halo3 = native_render::water::planes(&super::surfaces::of_halo3(&built.pack));
+        if halo3.is_empty() && !rows.iter().any(|row| row.style == "freshwater") {
             return None;
         }
         bind_pattern(&mut built.pack, &mut built.textures.textures);
         Some(Self {
             rows,
+            halo3,
             motion: Mutex::default(),
         })
     }
@@ -198,12 +205,46 @@ impl Interactions {
         out
     }
 
+    /// Halo 3's ripple for each contact with its water: the definition of its
+    /// size, with the numbers the tag has. What the renderer has no input for
+    /// stays out: the rise and fall curves, the scatter, and the change of
+    /// shape over its life.
+    fn halo3_impacts(&self, contacts: &[Contact]) -> Vec<Stamp> {
+        use h3_render::water::{SAME_IMPACT, size_of};
+        let wet = |[x, y, z]: [f32; 3]| {
+            self.halo3.iter().any(|p| {
+                (z - p.height).abs() <= MIRROR_REACH
+                    && (p.bounds.min[0]..=p.bounds.max[0]).contains(&x)
+                    && (p.bounds.min[1]..=p.bounds.max[1]).contains(&y)
+            })
+        };
+        let mut out: Vec<Stamp> = Vec::new();
+        for &Contact { position, scale } in contacts {
+            let [x, y, _] = position;
+            let same = |s: &Stamp| (s.position[0] - x).abs() < SAME_IMPACT && (s.position[1] - y).abs() < SAME_IMPACT;
+            if !scale.is_finite() || !wet(position) || out.iter().any(same) {
+                continue;
+            }
+            let ripple = &RIPPLES[size_of(scale)];
+            out.push(Stamp {
+                position: [x, y],
+                radius: ripple.start.radius,
+                strength: ripple.strength(),
+                rings: 0.0,
+                pattern: ripple.shape.from as u32,
+                life: ripple.seconds(),
+                spread: ripple.widens(),
+            });
+        }
+        out
+    }
+
     pub(crate) fn draw(&self, ripples: &ripple::Ripples, contacts: &[Contact]) {
         let moved = self.motion.lock().unwrap_or_else(|e| e.into_inner()).step();
         if let Some(wake) = moved.and_then(|m| self.wake(m)) {
             ripples.spawn(wake);
         }
-        for impact in self.impacts(contacts) {
+        for impact in self.impacts(contacts).into_iter().chain(self.halo3_impacts(contacts)) {
             ripples.spawn(impact);
         }
     }
@@ -272,6 +313,30 @@ mod tests {
         ]);
         assert_eq!(stamps.len(), 1);
         assert_eq!(stamps[0].position, [2., 1.]);
+    }
+
+    /// Water a person made Halo 3's ripples with Halo 3's numbers, and a splash
+    /// beside it makes none.
+    #[test]
+    fn halo_3_s_water_ripples_by_the_definition_of_the_splash_s_size() {
+        let (mut built, _) = setup(false);
+        for vertex in &mut built.pack.surfaces[0].vertices {
+            vertex.position[2] = 1.;
+        }
+        let mut doc = Doc::default();
+        doc.styles.insert("bsp:00000000:0".into(), "halo3".into());
+        let (_, rows, extra) = surfaces::apply(&mut built.pack, &doc, &plain_look, None);
+        built.textures.textures.extend(extra);
+        let key = built.pack.ripples.as_ref().expect("Halo 3's ripples").pattern.key;
+        let sea = Interactions::bind(&mut built, rows.into()).expect("water to touch");
+        assert_eq!(built.pack.ripples.as_ref().unwrap().pattern.key, key);
+        assert_eq!(built.textures.get(key).unwrap().height, built.textures.get(key).unwrap().width * 3);
+        let at = |x, scale| Contact { position: [x, 1., 1.], scale };
+        let stamps = sea.halo3_impacts(&[at(1., 0.1), at(3., 0.9), at(3.1, 0.9), at(9., 0.9)]);
+        let sizes: Vec<_> = stamps.iter().map(|s| (s.radius, s.strength, s.pattern)).collect();
+        assert_eq!(sizes, [(0.05, RIPPLES[0].strength(), 1), (0.2, RIPPLES[2].strength(), 1)]);
+        assert!((stamps[1].life - 1.0).abs() < 1e-6 && stamps[1].spread == RIPPLES[2].widens());
+        assert!(sea.impacts(&[at(1., 0.1)]).is_empty(), "it is no freshwater");
     }
 
     #[test]
