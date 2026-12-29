@@ -830,7 +830,8 @@ const SOUNDS_AHEAD: usize = 64;
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
 
-pub(crate) type SourceReader = xiso::FileSlice<h1_import::disc::Stream>;
+/// A map file opened from the disc or loose ([`Maps::open_map`]).
+pub type SourceReader = xiso::FileSlice<h1_import::disc::Stream>;
 type SourceResources = Arc<h3_map::resource_index::ResourceIndex<SourceReader>>;
 
 /// Each worker needs its own seek position. Share the resource catalogue
@@ -1551,7 +1552,9 @@ fn source_pack_stem(stem: &str, composed: bool) -> String {
     if composed { format!("{stem}-source") } else { stem.to_owned() }
 }
 
-fn read_campaign(
+/// The mission or film of campaign map `stem`: its opening and the zones it
+/// goes on to, no structure converted yet.
+pub fn read_campaign(
     iso: &DiscRef,
     set: &mut h3_map::resource::MapSet<SourceReader>,
     stem: &str,
@@ -1577,7 +1580,8 @@ fn read_campaign(
     Ok((Campaign { mission, opening, film, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
 }
 
-fn route_bsp_mask(campaign: &Campaign) -> u32 {
+/// The structures of every zone the import takes, a bit each.
+pub fn route_bsp_mask(campaign: &Campaign) -> u32 {
     campaign.required().fold(0, |mask, member| mask | (1 << member.bsp_index))
 }
 
@@ -1610,6 +1614,22 @@ fn opening_member(
     }
 }
 
+/// The structure slots of zone `zone`, joined from `source`, its members'
+/// structures in the zone's order, each with the zone's skies.
+pub fn compose_zone(
+    set: &mut h3_map::resource::MapSet<SourceReader>,
+    campaign: &Campaign,
+    zone: usize,
+    source: Vec<structure::Converted>,
+) -> Result<Vec<structure::zone::ActiveSlot>> {
+    let mission = &campaign.mission;
+    let mut slots = structure::zone::compose_slots(&mut set.main, mission, zone, Game::Halo3.prefix(), source)?;
+    for slot in &mut slots {
+        apply_zone_skies(mission, zone, route_bsp_mask(campaign), &mut slot.geometry.structure)?;
+    }
+    Ok(slots)
+}
+
 /// The opening's structure slots and those of each later zone, their
 /// lighting written. For a film level also where its players start, found on
 /// the first slot's floor.
@@ -1620,9 +1640,7 @@ fn compose_opening(
     campaign: &Campaign,
     mut members: Members,
 ) -> Result<(Vec<structure::zone::ActiveSlot>, Option<Placed>)> {
-    let mission = &campaign.mission;
     let opening = &campaign.opening;
-    let prefix = Game::Halo3.prefix();
     let base = usize::from(campaign.direct_opening());
     let mut uses = BTreeMap::<usize, usize>::new();
     let mut zones = Vec::new();
@@ -1640,10 +1658,7 @@ fn compose_opening(
         let source = active.iter()
             .map(|m| opening_member(&mut members, &mut uses, stem, m.bsp_index, zone))
             .collect::<Result<Vec<_>>>()?;
-        let mut composed = structure::zone::compose_slots(&mut set.main, mission, zone, prefix, source)?;
-        for slot in &mut composed {
-            apply_zone_skies(mission, zone, route_bsp_mask(campaign), &mut slot.geometry.structure)?;
-        }
+        let composed = compose_zone(set, campaign, zone, source)?;
         anyhow::ensure!(slots.len() + base + composed.len() <= 16,
             "{stem}: zone {zone} exceeds the scenario's 16 structure slots");
         slots.extend(composed);
@@ -1669,7 +1684,7 @@ fn compose_opening(
         } else {
             insertion
         };
-        let mut bundle = packing.convert(set, slot, stem, prefix, start)?;
+        let mut bundle = packing.convert(set, slot, stem, Game::Halo3.prefix(), start)?;
         anyhow::ensure!(bundle.manifest.structure_checksum == slot.geometry.structure.checksum,
             "{stem}: composed lighting does not match structure {index}");
         bundle.manifest.bsp = u16::try_from(index)?;
@@ -2480,7 +2495,7 @@ fn bitmap_key(name: &str) -> TagKey {
 /// The stored stem's block addresses are offsets into its own packed data.
 /// We need only the binding ranges. The particle converter supplies the
 /// stem datum from its own reference table when it writes a particle.
-fn halo2_particle_shaders(repo: &TagRepo) -> Result<Vec<h1_objects::particles::ParticleShader>> {
+pub fn halo2_particle_shaders(repo: &TagRepo) -> Result<Vec<h1_objects::particles::ParticleShader>> {
     use h1_objects::particles::{ParticleShader, particle_stem};
     use tags::shader::{Metadata, ShaderTemplate};
 
@@ -2498,6 +2513,30 @@ fn halo2_particle_shaders(repo: &TagRepo) -> Result<Vec<h1_objects::particles::P
         template.validate().with_context(|| key.to_string())?;
         Ok(ParticleShader::from_template(key.path, map::TagId::NULL, template.clone()))
     }).collect()
+}
+
+/// BSP `n` of the map as the import writes it, before its global materials
+/// are named ([`structure::Converted::to_store`]): `sounds` says which sound
+/// tags are in the store, as a palette element whose tag is not is left out.
+pub fn convert_structure(
+    set: &mut h3_map::resource::MapSet<SourceReader>,
+    n: usize,
+    fogged: bool,
+    campaign: Option<&Campaign>,
+    sounds: impl Fn(&TagKey) -> bool,
+) -> h3_convert::Result<structure::Converted> {
+    let prefix = Game::Halo3.prefix();
+    let mut c = structure::convert(set, n, prefix)?;
+    let alone = campaign.filter(|plan| plan.opening.members.len() == 1);
+    if let Some(plan) = alone && n == 0 {
+        c = structure::zone::compose_members(&mut set.main, &plan.mission, plan.opening.zone_index, prefix, vec![c])?.structure;
+    }
+    c.fogged = fogged;
+    c.acoustics = c.acoustics.keeping(sounds);
+    if let Some(plan) = alone && plan.opening.members[0].bsp_index == n {
+        apply_zone_skies(&plan.mission, plan.opening.zone_index, route_bsp_mask(plan), &mut c)?;
+    }
+    Ok(c)
 }
 
 /// Every structure BSP of the map: the `sbsp` and its `ltmp`, its clusters
@@ -2537,18 +2576,7 @@ fn structures(
     let stored = report.sounds.stored.clone();
     let prepare = |set: &mut Reader, n: usize| -> Prepared {
         catch_unwind(AssertUnwindSafe(|| {
-            let mut c = structure::convert(set, n, prefix)?;
-            if let Some(plan) = campaign && plan.opening.members.len() == 1 && n == 0 {
-                c = structure::zone::compose_members(&mut set.main, &plan.mission, plan.opening.zone_index, prefix, vec![c])?.structure;
-            }
-            c.fogged = fogged;
-            // A palette element whose tag did not store is left out.
-            c.acoustics = c.acoustics.keeping(|k| stored.contains(k));
-            if let Some(plan) = campaign
-                && plan.opening.members.len() == 1 && plan.opening.members[0].bsp_index == n
-            {
-                apply_zone_skies(&plan.mission, plan.opening.zone_index, route_bsp_mask(plan), &mut c)?;
-            }
+            let mut c = convert_structure(set, n, fogged, campaign, |k| stored.contains(k))?;
             let pair = c.to_store(globals)?;
             // The next zone may reuse this BSP with a different camera PVS.
             c.visibility.skies.clear();

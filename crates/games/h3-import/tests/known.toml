@@ -1,0 +1,9 @@
+# Faults of the Halo 3 import that are known, each with why it stands
+# (docs/tools/import-check/import-check.md, "Known faults"). A new fault
+# fails `cargo xtask import-check`, and so does one listed here that is gone.
+#
+# [[known]]
+# part = "structure"       # or "whole", the import of the level
+# maps = ["020_base"]
+# fault = "BSP 4 *: ..."   # `*` stands for any text
+# reason = "why it stands"

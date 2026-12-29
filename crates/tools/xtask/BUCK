@@ -62,6 +62,7 @@ workspace_binary(
         "//crates/formats/xenos-ucode:xenos-ucode",
         "//crates/formats/xiso:xiso",
         "//crates/recompiler/analyze:analyze",
+        "//crates/tools/import-check:import-check",
     ],
 )
 
@@ -91,5 +92,6 @@ workspace_test(
         "//crates/formats/xenos-ucode:xenos-ucode",
         "//crates/formats/xiso:xiso",
         "//crates/recompiler/analyze:analyze",
+        "//crates/tools/import-check:import-check",
     ],
 )

@@ -354,6 +354,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [terrain-patches.md](engine/sim-collision/terrain-patches.md): terrain patches: 65 x 65 height grids on a 32 wu lattice, the set and its slot generations, and the ray, point, box and track queries over them, and the draw's light: the sun and the sky baked a vertex
 - [notes/2026-12-03-collision-cache-churn.md](engine/sim-collision/notes/2026-12-03-collision-cache-churn.md): under AI waves the collision world flushed every tick and decoded every shape again, before and after the byte compare
 - [collision-queries-entries.md](engine/sim-collision/collision-queries-entries.md): the per-entry contracts of the collision queries (E, F, G, H, I, J) and the sphere pretest
+- [import-check.md](tools/import-check/import-check.md): `cargo xtask import-check`: the importers over every map of the discs, part by part and whole, with no ick build; the known faults
 - [asset-store.md](tools/workspace/asset-store.md): the asset store (slices AS1 to AS5 built, not run on the disc): every disc tag extracted once into a shared, deduplicated store; levels assembled from it as images and extents; assets by hash; mods as packages of patches and new assets; `LevelId`
 - [level-colours.md](tools/workspace/level-colours.md): a package's recipes that recolour a level's own pictures (`colours` item), made into pixels by the build
 - [asset-store-packages.md](tools/workspace/asset-store-packages.md): how packages lay over the asset store, conflicts, and level identity on the network and in films

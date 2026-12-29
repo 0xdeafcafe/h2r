@@ -6767,6 +6767,8 @@ dependencies = [
  "h3-map",
  "h3-tags",
  "hostfs",
+ "import-check",
+ "level-geo",
  "level-packs",
  "map",
  "sha2 0.10.9",
@@ -7519,6 +7521,15 @@ name = "imagesize"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edcd27d72f2f071c64249075f42e205ff93c9a4c5f6c6da53e79ed9f9832c285"
+
+[[package]]
+name = "import-check"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "toml 0.9.12+spec-1.1.0",
+]
 
 [[package]]
 name = "incursion-live"
@@ -17597,6 +17608,7 @@ dependencies = [
  "host-dirs",
  "iced-x86",
  "image",
+ "import-check",
  "regex",
  "serde",
  "serde_json",

@@ -1,0 +1,20 @@
+[package]
+name = "import-check"
+description = "What a test of an importer over one map of a disc reports: every fault it met, judged against a checked-in list of known ones"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["tools/import-check/import-check.md"]
+
+[dependencies]
+# The list of known faults.
+serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
