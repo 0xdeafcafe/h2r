@@ -1284,7 +1284,7 @@ pub struct App {
     /// `shell.capture` asked of the window ([`window_capture`]).
     pub window_capture: window_capture::WindowCapture,
     source: Option<MapSource>,
-    maps: Vec<String>,
+    pub(crate) maps: Vec<String>,
     h2_map_groups: HashMap<String, MapGroup>,
     /// The map loaded into the scenario session, by name.
     loaded: Option<String>,

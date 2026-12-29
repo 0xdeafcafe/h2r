@@ -549,7 +549,7 @@ mod tests {
             }
             let (_, [x, y]) = h.scene.find("###menus-strip-all").unwrap();
             press(h, app, "###menus-strip-all", Button::Left);
-            let over = |w: &&crate::script::Window| w.rect[0] <= x && x <= w.rect[2] && w.rect[1] <= y && y <= w.rect[3];
+            let over = |w: &&crate::probe::Window| w.rect[0] <= x && x <= w.rect[2] && w.rect[1] <= y && y <= w.rect[3];
             let over: Vec<_> = h.scene.windows.iter().filter(over).map(|w| &w.name).collect();
             assert!(h.scene.find("Show fewer###menus-strip-all").is_ok(), "the press opens the strip: {over:?} at {x}, {y}");
             audit(h, "##menus-shelf-all", "###menus-plate-", Some(1));

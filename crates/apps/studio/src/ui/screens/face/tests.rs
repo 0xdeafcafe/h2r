@@ -139,7 +139,8 @@ fn the_line_gets_the_take_by_two_presses() {
         h.into_sight(app, "pane-face-put", "pane-face-put>###face-put");
         press(h, app, "pane-face-put>###face-put");
         let put = app.faces.doc().is_some_and(|d| d.edits.now().is_put());
-        assert!(put, "said {:?}, off {:?}, on {:?}", app.faces.said, app.faces_put_off(), app.faces.step);
+        let off = app.faces_put_off();
+        assert!(put, "said {:?}, off {off:?}, on {:?}", app.faces.said, app.faces.step);
     });
 }
 

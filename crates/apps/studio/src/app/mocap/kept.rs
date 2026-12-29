@@ -167,7 +167,7 @@ impl App {
         (bench.bones, bench.mirror, bench.snap, bench.show) = (was.bones, was.mirror, was.snap, was.show);
         (bench.cameras, bench.from) = (was.cameras.take(), was.from.take());
         bench.kept = Some(kept);
-        *was = bench;
+        **was = bench;
         Ok(said)
     }
 
