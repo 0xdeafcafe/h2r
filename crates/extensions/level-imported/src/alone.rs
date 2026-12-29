@@ -31,7 +31,7 @@ use native_render::program::{ProgramSet, ViewInputs, split_lighting_clusters};
 use native_render::stage_images::LayeredImages;
 use native_render::water::Mode;
 use native_render::world::{Aabb, Owner, World as Structure3d, keep_draws};
-use native_render::{Stage, StageWork, debug_mode, layers_load, options, passes, water};
+use native_render::{Stage, StageWork, debug_mode, layers_load, options, passes};
 use tags::collision::Bsp;
 use tags::geometry::{RawSource, TagView};
 use tags::pathfinding::SBSP_COLLISION_FIELD;

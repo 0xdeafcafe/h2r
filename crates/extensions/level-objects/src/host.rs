@@ -1874,7 +1874,7 @@ mod tests {
                 slot: frame_types::SlotAt { slot: AfterLights, view: 0 }, stage: Box::new(Pass("overlay")),
             }],
             sorted: Some(Box::new(Pass("glass"))),
-            warming: false, held: HashSet::new(), issued: [0; 2], placed: Placed::default(),
+            warming: false, held: HashSet::new(), issued: [0; 2], placed: Placed::default(), imported: Vec::new(),
         };
         let order: Vec<_> = draw.into_ops().into_iter().map(|(slot, op)| match op {
             FrameOp::Clear { .. } => (slot, "clear"),
@@ -1891,7 +1891,7 @@ mod tests {
     /// has stays not given, so a pass that reads it is refused.
     #[test]
     fn the_item_layers_are_given_the_way_the_camera_looks() {
-        let mut scene = scene_of_its_own().unwrap();
+        let scene = scene_of_its_own().unwrap();
         let forward = scene.open().map(|(_, view)| view.camera.forward);
         let inputs = item_inputs(Some(2.0), None, forward);
         assert_eq!((inputs.time, inputs.vector(0)), (Some(2.0), Some([1.0, 0.0, 0.0])));
