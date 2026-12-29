@@ -875,6 +875,8 @@ impl Level {
             | Step::Plants(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
+            // Late: it would take the whole world's place.
+            Step::Sketch(_) if self.whole => return false,
             Step::Sketch(worlds) => self.coming.put(worlds, false),
             Step::World { worlds, fog, gaps } => {
                 self.coming.put(worlds, true);

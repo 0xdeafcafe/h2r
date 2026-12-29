@@ -153,6 +153,7 @@ pub fn start(
                 serial,
                 open,
                 steps,
+                whole: Mutex::default(),
             };
             if let Err(why) = job.run()
                 && job.is_current()
@@ -189,6 +190,9 @@ struct Job {
     serial: u64,
     open: OpenParams,
     steps: mpsc::Sender<Result<Step, String>>,
+    /// The whole world was told of: a sketch still uploading then is late,
+    /// and would take its place.
+    whole: Mutex<bool>,
 }
 
 impl Job {
@@ -240,6 +244,10 @@ impl Job {
 
     fn sketch(&self, what: &str, loads: &[NativeLoad]) {
         let worlds = self.timed(what, || self.upload(loads));
+        let whole = lock(&self.whole);
+        if *whole {
+            return;
+        }
         self.send(Step::Sketch(Arc::new(Mutex::new(worlds))));
     }
 
@@ -317,6 +325,8 @@ impl Job {
             .reduce(Result::or)
             .unwrap_or_else(|| Err("no world".into()));
         let fog = Fog::load(&self.ctx, haze, ramp).map(|fog| Arc::new(Mutex::new(fog)));
+        let mut whole = lock(&self.whole);
+        *whole = true;
         self.send(Step::World {
             worlds: Arc::new(Mutex::new(worlds)),
             fog,
@@ -965,7 +975,9 @@ mod tests {
         }
         assert_eq!(first.iter().filter(|s| **s == "world").count(), 1);
         assert_eq!(first.last(), Some(&"world"), "{first:?}");
-        assert_eq!(first.iter().filter(|s| **s == "sketch").count(), 3);
+        // The last sketch is left out when the world is there before it.
+        let sketches = first.iter().filter(|s| **s == "sketch").count();
+        assert!((2..=3).contains(&sketches), "{first:?}");
 
         let again = without_imported(steps(&ctx, &shared, &kept, &open));
         let drawn = [
