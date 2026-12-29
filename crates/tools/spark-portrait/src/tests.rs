@@ -1,5 +1,6 @@
 use super::*;
 use crate::layer::{Layer, Put};
+use spark_motion::pulse;
 
 fn pose() -> Pose {
     Pose { at: [70.3, 71.8], yaw: 0.0, pitch: 0.0, roll: 0.0, glow: 1.0, open: 1.0, red: 0.0, float: [0.0; 2] }
@@ -111,7 +112,7 @@ fn the_layer_puts_him_over_the_page_and_changes_nothing_else() {
         assert!(layer.has(&window) && without.iter().all(|p| *p == without[0]));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let picture = portrait.texture().unwrap();
-        layer.put(&gpu.device, &mut encoder, &window, Some(Put { picture, rect: drawn.rect, scale: 2.0, seen: 1.0 }));
+        layer.put(&gpu.device, &mut encoder, &window, Some(Put { picture, rect: drawn.rect, scale: 2.0, seen: 1.0, rings: &[], but: None }));
         gpu.queue.submit([encoder.finish()]);
         let with = read(&gpu, &window);
         let [l, t, r, b] = drawn.rect.map(|v| (v * 2.0) as usize);
@@ -125,7 +126,7 @@ fn the_layer_puts_him_over_the_page_and_changes_nothing_else() {
         // Over a page drawn into the window itself he is the same.
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         layer.put(&gpu.device, &mut encoder, &window, None);
-        layer.over(&gpu.device, &mut encoder, &window, Put { picture, rect: drawn.rect, scale: 2.0, seen: 1.0 });
+        layer.over(&gpu.device, &mut encoder, &window, Put { picture, rect: drawn.rect, scale: 2.0, seen: 1.0, rings: &[], but: None });
         gpu.queue.submit([encoder.finish()]);
         assert!(!layer.keeps() && !layer.has(&window), "an old page would be shown");
         assert_eq!(read(&gpu, &window), with);
@@ -135,5 +136,20 @@ fn the_layer_puts_him_over_the_page_and_changes_nothing_else() {
         let own = all[(middle - 30) * (r - l) + middle];
         let shown = with[(t + middle - 30) * 400 + l + middle];
         assert!((0..3).all(|c| own[c].abs_diff(shown[c]) <= 2), "{format:?}: {own:?} {shown:?}");
+        // His ring goes out behind him, and behind his box.
+        let rings: Vec<_> = pulse::drawn(pulse::Ring { out: 1.9, seen: 1.0 }, &pose(), 60.0).collect();
+        let but = Some([0.0, 0.0, 40.0, 200.0]);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        layer.page(&gpu.device, &window);
+        layer.put(&gpu.device, &mut encoder, &window, Some(Put { picture, rect: drawn.rect, scale: 2.0, seen: 1.0, rings: &rings, but }));
+        gpu.queue.submit([encoder.finish()]);
+        let ringed = read(&gpu, &window);
+        let near = |all: &[[u8; 4]], x: f32, y: f32| all[(y * 2.0) as usize * 400 + (x * 2.0) as usize];
+        let line = 1.9 * 30.0;
+        let [x, y] = pose().at;
+        assert!(bright(near(&ringed, x + line, y)) > bright(near(&with, x + line, y)) + 25.0, "{format:?}: no ring");
+        assert_eq!(near(&ringed, x - line, y), near(&with, x - line, y), "{format:?}: over his box");
+        let (now, was) = (near(&ringed, x, y), near(&with, x, y));
+        assert!((0..3).all(|c| now[c].abs_diff(was[c]) <= 2), "{format:?}: over him, {now:?} {was:?}");
     }
 }

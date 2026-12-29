@@ -13,7 +13,7 @@ use spark_motion::beam::Rect;
 use spark_motion::nest::{self, Nest};
 use spark_motion::place::{self, Stand};
 use spark_motion::sound::{Moment, Sound};
-use spark_motion::{Body, FRAME, Mood, Pose, Want};
+use spark_motion::{Body, FRAME, Mood, Pose, Shape, Want, pulse};
 use spark_portrait::Size;
 use spark_portrait::layer::Put;
 
@@ -90,6 +90,10 @@ pub(super) struct SparkUi {
     /// He went off the page, and is not back on it.
     out_there: bool,
     size: Option<Size>,
+    /// The light that goes out from him as he is drawn, and whether it is
+    /// kept off what is read or pressed near him.
+    rings: Vec<Shape>,
+    hushed: bool,
     /// The window draws him itself ([`Studio::floats_spark`]).
     floats: bool,
     /// When he last moved with no frame built, and how far that took him.
@@ -115,6 +119,21 @@ impl SparkUi {
         let flight = nest::fly(&mut pose, self.from, self.nest.way());
         self.faint = flight.seen;
         (pose, Size { tall: size.tall * flight.size, ..size })
+    }
+
+    /// The rings round him at `pose`: none on the way in and out, and none
+    /// over a tip or a menu.
+    fn pulses(&mut self, pose: &Pose, tall: f32) {
+        self.rings.clear();
+        if self.nest.is_out() && !self.hushed {
+            self.rings.extend(self.body.pulse().rings().flat_map(|ring| pulse::drawn(ring, pose, tall)));
+        }
+    }
+
+    /// Him and his rings for the window to draw.
+    fn put(&self) -> Option<Put<'_>> {
+        let but = self.stand.and_then(|stand| stand.words);
+        self.portrait.put(self.shows()).map(|put| Put { rings: &self.rings, but, ..put })
     }
 
     /// The system's Reduce Motion.
@@ -265,7 +284,7 @@ impl Studio {
         if !w.here || !w.floats {
             return None;
         }
-        w.portrait.put(w.shows())
+        w.put()
     }
 
     /// Him a moment after the last frame, with nothing else built. None
@@ -282,8 +301,9 @@ impl Studio {
         w.seen = (w.seen + dt * COMES).min(1.0);
         let pose = w.body.drift(dt)?;
         let (pose, size) = w.held(pose, size);
+        w.pulses(&pose, size.tall);
         w.portrait.again(device, queue, &pose, size);
-        w.portrait.put(w.shows())
+        w.put()
     }
 
     /// Bring what the step is about to the front: its page, its pane, and
@@ -447,8 +467,12 @@ impl Studio {
                 monitor::outline(on);
             }
         }
+        // The pointer on him, or on a thing near enough to have its tip here.
+        w.hushed = met || w.menu || busy.typing || busy.dragging || far < tall * 3.0 && ui.is_any_item_hovered();
+        w.pulses(&pose, drawn.tall);
         w.portrait.draw(gpu, him, &pose, drawn);
         if !w.floats {
+            monitor::rings(ui, &w.rings, w.shows(), stand.words);
             w.portrait.paint(gpu, w.shows());
         }
         self.spark_press(ui, app, home, tall);
@@ -477,6 +501,7 @@ impl Studio {
         let want = Want { at: stand.at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false };
         let pose = w.body.step(want, dt);
         let (pose, size) = w.held(pose, size);
+        w.rings.clear();
         w.portrait.draw(gpu, him, &pose, size);
         if !w.floats {
             w.portrait.paint(gpu, w.shows());

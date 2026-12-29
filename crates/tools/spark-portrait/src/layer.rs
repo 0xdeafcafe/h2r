@@ -2,6 +2,7 @@
 //! kept without him, so that he can float while nothing else is built or
 //! drawn (docs/apps/studio/spark.md, "What the float costs").
 
+use spark_motion::{Shape, pulse};
 use wgpu::util::DeviceExt;
 
 /// Him, for one picture of the window.
@@ -14,6 +15,10 @@ pub struct Put<'a> {
     pub scale: f32,
     /// How much of him shows, 0 to 1.
     pub seen: f32,
+    /// The light that goes out behind him, in points, and the part of the
+    /// window it does not go over: his box.
+    pub rings: &'a [Shape],
+    pub but: Option<[f32; 4]>,
 }
 
 #[repr(C)]
@@ -27,6 +32,15 @@ struct Pipes {
     format: wgpu::TextureFormat,
     page: wgpu::RenderPipeline,
     him: wgpu::RenderPipeline,
+    rings: wgpu::RenderPipeline,
+}
+
+/// A corner of a ring, in the target's pixels.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Corner {
+    at: [f32; 2],
+    ink: [f32; 4],
 }
 
 /// The window's last picture without him.
@@ -112,6 +126,18 @@ impl Layer {
         };
         let page = page.map(|page| bound(&pipes.page, page, [0.0, 0.0, size[0], size[1]], 1.0));
         let his = him.map(|him| bound(&pipes.him, him.picture, him.rect.map(|v| (v * him.scale).round()), him.seen));
+        let rings = him.filter(|him| !him.rings.is_empty()).map(|him| {
+            let corners: Vec<Corner> = him.rings.iter().flat_map(|shape| {
+                [0, 1, 2, 0, 2, 3].map(|n| Corner { at: shape.points[n].map(|v| v * him.scale), ink: shape.inks[n] })
+            }).collect();
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("spark rings"),
+                contents: bytemuck::cast_slice(&corners),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            let but = him.but.map(|b| b.map(|v| (v * him.scale).round()));
+            (buffer, corners.len() as u32, pulse::around([0.0, 0.0, size[0], size[1]], but))
+        });
         let view = target.create_view(&Default::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("the page and him"),
@@ -129,6 +155,17 @@ impl Layer {
             pass.draw(0..4, 0..1);
         }
         if let Some(his) = &his {
+            if let Some((corners, count, pieces)) = rings {
+                pass.set_pipeline(&pipes.rings);
+                pass.set_bind_group(0, his, &[]);
+                pass.set_vertex_buffer(0, corners.slice(..));
+                for piece in pieces {
+                    let [l, t, r, b] = piece.map(|v| v as u32);
+                    pass.set_scissor_rect(l, t, r - l, b - t);
+                    pass.draw(0..count, 0..1);
+                }
+                pass.set_scissor_rect(0, 0, target.width(), target.height());
+            }
             pass.set_pipeline(&pipes.him);
             pass.set_bind_group(0, his, &[]);
             pass.draw(0..4, 0..1);
@@ -157,12 +194,19 @@ fn pipes(device: &wgpu::Device, format: wgpu::TextureFormat) -> Pipes {
         bind_group_layouts: &[Some(&reads)],
         immediate_size: 0,
     });
-    let pipe = |entry, blend| {
+    let pipe = |entry, vertex, blend| {
+        let corners = wgpu::VertexBufferLayout {
+            array_stride: size_of::<Corner>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
+        };
+        // A picture has no corners of its own.
+        let (strip, buffers) = (vertex == "vs", [Some(corners)]);
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(entry),
             layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(vertex), compilation_options: Default::default(), buffers: &buffers[usize::from(strip)..] },
+            primitive: wgpu::PrimitiveState { topology: if strip { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList }, ..Default::default() },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
@@ -175,5 +219,6 @@ fn pipes(device: &wgpu::Device, format: wgpu::TextureFormat) -> Pipes {
             cache: None,
         })
     };
-    Pipes { format, page: pipe("page", None), him: pipe("him", Some(wgpu::BlendState::ALPHA_BLENDING)) }
+    let over = Some(wgpu::BlendState::ALPHA_BLENDING);
+    Pipes { format, page: pipe("page", "vs", None), him: pipe("him", "vs", over), rings: pipe("ring", "ring_corner", over) }
 }

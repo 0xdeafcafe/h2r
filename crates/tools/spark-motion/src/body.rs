@@ -1,6 +1,8 @@
 //! Springs. Time goes in fixed steps, so the pose does not depend on how
 //! often a frame is drawn.
 
+use crate::pulse::Pulse;
+
 /// The most often he asks to be drawn, in seconds between two frames.
 pub const FRAME: f32 = 1.0 / 30.0;
 
@@ -11,6 +13,11 @@ const BEAT: f64 = 1.6;
 const LONGEST: f32 = 0.25;
 /// He may look round once in each stretch of this many seconds.
 const GLANCES: f64 = 9.0;
+/// This long after anybody had to do with him he sends out no more rings by
+/// himself, only while he thinks or flies.
+const ALONE: f32 = 60.0;
+/// He flies, and does not only settle, from this many points a second.
+const FLIES: f32 = 90.0;
 /// How long one look round takes.
 const GLANCE: f32 = 2.6;
 /// How far his float takes him from his place, right and down, in points.
@@ -101,6 +108,10 @@ pub struct Body {
     time: f64,
     left: f32,
     want: Option<Want>,
+    pulse: Pulse,
+    /// How long nobody had to do with him, in seconds, and whether he flies.
+    alone: f32,
+    flies: bool,
 }
 
 impl Body {
@@ -148,6 +159,11 @@ impl Body {
         (0.5 - 0.5 * (self.time * std::f64::consts::TAU / BEAT).cos()) as f32
     }
 
+    /// The rings that go out from him. Held still he has none.
+    pub fn pulse(&self) -> &Pulse {
+        &self.pulse
+    }
+
     /// Let him come in from `from`, instead of being there at once.
     pub fn enter(&mut self, from: [f32; 2], want: Want) {
         self.want = Some(want);
@@ -186,6 +202,7 @@ impl Body {
         ] {
             spring.put(to);
         }
+        (self.pulse, self.alone, self.flies) = (Pulse::default(), 0.0, false);
     }
 
     fn once(&mut self, want: &Want) {
@@ -202,6 +219,11 @@ impl Body {
         self.open.step(open, 9.0, 0.9);
         self.red.step(red, 6.0, 1.0);
         self.sway.step(1.0, 2.0, 1.0);
+        self.alone = if want.met || want.mood == Mood::Speaking { 0.0 } else { (self.alone + STEP).min(ALONE) };
+        let flies = self.at[0].v.hypot(self.at[1].v) > FLIES;
+        let sets_off = flies && !std::mem::replace(&mut self.flies, flies);
+        self.flies = flies;
+        self.pulse.step(STEP, flies || want.mood == Mood::Thinking || self.alone < ALONE, sets_off);
     }
 
     /// A look round, to one side and back: not each time, and never twice
@@ -290,6 +312,28 @@ mod tests {
         }
         assert!(leant > 0.1, "he did not lean: {leant}");
         assert!((last.at[0] - 600.0).abs() < 4.0, "{last:?}");
+    }
+
+    #[test]
+    fn left_alone_he_pulses_only_while_he_thinks_or_flies() {
+        let mut b = Body::default();
+        let home = [300.0, 200.0];
+        let rings = |b: &mut Body, want: Want, seconds: usize| {
+            (0..seconds * 30).filter(|_| {
+                b.step(want, FRAME);
+                b.pulse().rings().next().is_some()
+            }).count()
+        };
+        assert!(rings(&mut b, want(home), 50) > 300);
+        rings(&mut b, want(home), 15);
+        assert_eq!(rings(&mut b, want(home), 60), 0, "nobody is there to see it");
+        assert!(rings(&mut b, Want { mood: Mood::Thinking, ..want(home) }, 10) > 50);
+        rings(&mut b, want(home), 3);
+        assert_eq!(rings(&mut b, want(home), 10), 0);
+        assert!(rings(&mut b, want([900.0, 200.0]), 2) > 20, "he flies");
+        rings(&mut b, Want { met: true, ..want([900.0, 200.0]) }, 1);
+        assert!(rings(&mut b, want([900.0, 200.0]), 30) > 150);
+        assert_eq!(rings(&mut b, Want { still: true, ..want(home) }, 5), 0);
     }
 
     #[test]

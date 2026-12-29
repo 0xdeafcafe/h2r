@@ -7,7 +7,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use spark_motion::beam::{self, Rect};
-use spark_motion::{Pose, monitor};
+use spark_motion::{Pose, Shape, monitor, pulse};
 use spark_portrait::layer::Put;
 use spark_portrait::{Drawn, Him, Size};
 
@@ -73,7 +73,7 @@ impl Portrait {
     pub(crate) fn put(&self, seen: f32) -> Option<Put<'_>> {
         let stands = self.0.as_ref()?;
         let (_, size, drawn) = stands.was?;
-        Some(Put { picture: stands.picture.texture()?, rect: drawn.rect, scale: size.scale, seen })
+        Some(Put { picture: stands.picture.texture()?, rect: drawn.rect, scale: size.scale, seen, rings: &[], but: None })
     }
 
     /// Him in the interface's own picture, where no window draws him.
@@ -103,6 +103,18 @@ pub(crate) fn shine(pose: &Pose, tall: f32, on: Rect, time: f32, out: f32, still
     }
     for mote in &light.motes {
         dl.add_circle(mote.at, mote.radius, theme::value_ink(mote.ink)).build();
+    }
+}
+
+/// The light that goes out behind him, but not over `but`, his box.
+pub(crate) fn rings(ui: &Ui, rings: &[Shape], seen: f32, but: Option<Rect>) {
+    let dl = theme::paint_over_all();
+    let [r, b] = ui.io().display_size();
+    for [l, top, r, b] in pulse::around([0.0, 0.0, r, b], but) {
+        let _piece = dl.clip([l, top], [r, b]);
+        for shape in rings {
+            dl.shaded(&shape.points, &shape.inks.map(|[r, g, b, solid]| [r, g, b, solid * seen]));
+        }
     }
 }
 

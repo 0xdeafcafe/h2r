@@ -21,6 +21,27 @@ fn page(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 @fragment
 fn him(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(picture, vec2<i32>(at.xy - put.rect.xy), 0);
-    let light = select(pow((c.rgb + 0.055) / 1.055, vec3<f32>(2.4)), c.rgb / 12.92, c.rgb <= vec3<f32>(0.04045));
-    return vec4<f32>(select(c.rgb, light, put.size.w > 0.5), c.a * put.size.z);
+    return vec4<f32>(taken(c.rgb), c.a * put.size.z);
+}
+
+// sRGB as numbers, as the target takes it.
+fn taken(c: vec3<f32>) -> vec3<f32> {
+    let light = select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+    return select(c, light, put.size.w > 0.5);
+}
+
+struct Ring {
+    @builtin(position) at: vec4<f32>,
+    @location(0) ink: vec4<f32>,
+};
+
+@vertex
+fn ring_corner(@location(0) at: vec2<f32>, @location(1) ink: vec4<f32>) -> Ring {
+    let p = at / put.size.xy;
+    return Ring(vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0), ink);
+}
+
+@fragment
+fn ring(r: Ring) -> @location(0) vec4<f32> {
+    return vec4<f32>(taken(r.ink.rgb), r.ink.a * put.size.z);
 }

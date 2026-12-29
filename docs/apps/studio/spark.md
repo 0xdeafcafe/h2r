@@ -6,7 +6,7 @@ somebody through it one step at a time, hovering beside the real control.
 
 | Part | Where |
 |---|---|
-| How he moves, where he and his box go, the way in and out of his place, the beam, when he makes a sound | `crates/tools/spark-motion` |
+| How he moves, where he and his box go, the way in and out of his place, the beam, his pulse, when he makes a sound | `crates/tools/spark-motion` |
 | How he looks, the stand-in ball, the layer he floats on | `crates/tools/spark-portrait` |
 | All his words, the hints, the ready-made walks, when a hint may come | `crates/tools/spark-guide` |
 | What he says now, the walk under way, the person's choices | `crates/apps/studio/src/app/spark.rs` |
@@ -135,6 +135,27 @@ down, and now and then a look round.
 - He moves only in a window that is in front. Behind another, or put away, he
   stops as he is.
 - The system's Reduce Motion holds him still.
+
+### His pulse
+
+A blue ring goes out from him, fades and is followed by the next
+(`spark_motion::pulse`). It is the effect he has in the game, `monitor glow
+rings`, with its size and life and a look made of flat shapes in the code.
+To have to do with him is to point at him or to have him speak.
+
+| What | How much |
+|---|---|
+| Size | From 0.77 to 2.31 of his half height |
+| One ring lasts | 1 to 1.5 seconds: in sight in 0.1, going for the last 0.8 |
+| The next comes | 3 to 4 seconds after it, where the game has 1.25 to 1.45 |
+| One comes at once | When he sets off to another place |
+| Nobody had to do with him for a minute | None, but while he thinks or flies |
+| Something is wrong | It is red, as the rest of him |
+
+- It lies behind him and behind his box.
+- There is none with Reduce Motion, on his way in or out, under the pointer,
+  near a tip or his menu, or while somebody types or drags.
+- It is drawn in the frames he floats in, and asks for none of its own.
 
 ### What the float costs
 
