@@ -23,6 +23,10 @@ mod read;
 /// A piece's picture, twice as large as its card shows it.
 const TILE: [usize; 2] = [176, 104];
 
+/// How many places a side each pixel of a still card is looked at: a ring is
+/// thinner than one from one end of its card to the other.
+const FINE: usize = 4;
+
 /// A piece on the shelf.
 #[derive(Clone, Debug)]
 pub struct Shelved {
@@ -151,9 +155,9 @@ const BACKGROUND: [f32; 3] = [0.13, 0.14, 0.17];
 pub(super) fn tile_of(shown: &Shown) -> Option<Picture> {
     let (piece, paint) = (shown.scene.pieces.first()?, shown.paints.first()?);
     let camera = Camera::on(&piece.shape, TILE);
-    let mut canvas = Canvas::new(TILE[0], TILE[1], BACKGROUND);
+    let mut canvas = Canvas::new(TILE[0] * FINE, TILE[1] * FINE, BACKGROUND);
     canvas.shape(&camera, &piece.shape, paint);
-    Some(picture_of(&canvas))
+    Some(picture_of(&canvas.shrunk(FINE)))
 }
 
 pub fn picture_of(canvas: &Canvas) -> Picture {

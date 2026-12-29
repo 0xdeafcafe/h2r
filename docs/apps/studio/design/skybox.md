@@ -181,6 +181,10 @@ name and its level's. The skies are read the first time the pane is in front,
 one after another, and the pieces show as they come. **Mine** has the meshes
 of the package and an **Add a mesh** card, which takes a `.glb`.
 
+A card has every picture of the piece's shader laid as the game lays it, by the
+texture slot its binding names (`skybox::look::row_of`). It is drawn four times
+as large and shrunk, so a ring thinner than a pixel is one line.
+
 | Gesture | Does |
 |---|---|
 | Hover a picture | Shows its level, face count and source picture sizes. Once the source sky is ready the card turns around the piece |

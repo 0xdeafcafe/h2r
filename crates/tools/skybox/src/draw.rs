@@ -281,6 +281,18 @@ impl Canvas {
         }
     }
 
+    /// It `by` times smaller a side, each pixel the mean of those it was, so
+    /// that what is thinner than a pixel is faint and not in bits.
+    pub fn shrunk(&self, by: usize) -> Canvas {
+        let by = by.max(1);
+        let (width, height) = (self.width / by, self.height / by);
+        let mean = |x: usize, y: usize| {
+            let all = (0..by * by).map(|k| self.pixels[(y * by + k / by) * self.width + x * by + k % by]);
+            all.fold([0.0; 3], |sum: [f32; 3], p| std::array::from_fn(|i| sum[i] + p[i] / (by * by) as f32))
+        };
+        Canvas { width, height, pixels: (0..width * height).map(|k| mean(k % width, k / width)).collect() }
+    }
+
     /// 4 bytes a pixel, rows from the top.
     pub fn rgba8(&self) -> Vec<u8> {
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -393,6 +405,25 @@ mod tests {
             assert_eq!(at(x, y), [0, 0, 255], "{x} {y}");
         }
         assert_eq!(all_round(&Scene::default(), &[], &blue), blue);
+    }
+
+    #[test]
+    fn a_band_thinner_than_a_pixel_has_no_gaps_once_it_is_shrunk() {
+        // A ring far off: a band a quarter of a pixel high, a little aslant.
+        let band = |a: f32, b: f32| Point { at: [100.0, a * 90.0, a * 9.0 + b * 0.4], ..Point::default() };
+        let shape = Shape {
+            points: vec![band(1.0, 1.0), band(-1.0, 1.0), band(1.0, -1.0), band(-1.0, -1.0)],
+            triangles: vec![[0, 1, 2], [1, 3, 2]],
+        };
+        let empty = |fine: usize| {
+            let mut canvas = Canvas::new(SIZE[0] * fine, SIZE[1] * fine, [0.0; 3]);
+            canvas.each(&ahead(0.0, 0.0), &shape, |pixel, _| pixel[0] = 1.0);
+            let small = canvas.shrunk(fine);
+            assert_eq!([small.width, small.height], SIZE);
+            (8..56).filter(|x| (0..SIZE[1]).all(|y| small.pixels[y * SIZE[0] + x][0] == 0.0)).count()
+        };
+        assert!(empty(1) > 20, "one place a pixel leaves most of it out: {}", empty(1));
+        assert_eq!(empty(4), 0);
     }
 
     #[test]
