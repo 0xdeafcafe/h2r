@@ -443,6 +443,10 @@ pub fn part_kind(group: FourCc, blend: h3_tags::shader::BlendMode) -> u16 {
     }
 }
 
+/// What a structure with more breakable panes than Halo 2's mask has bits
+/// loses ([`collision::Dropped::joined_panes`]).
+pub const PANES_JOINED: &str = "breakable panes that break with the rest of their set (by design: Halo 2's mask holds 255 panes for a structure)";
+
 /// The path a structure material naming no render method takes: its
 /// placeholder key is `<prefix>shaders\invalid.shad`.
 pub const NO_RENDER_METHOD: &str = "shaders\\invalid";
@@ -846,6 +850,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         Ok(())
     };
     let mut left_out = BTreeMap::new();
+    if losses.structure.joined_panes > 0 {
+        left_out.insert(PANES_JOINED.to_owned(), losses.structure.joined_panes);
+    }
     let mut water = Vec::new();
     for (c, &mi) in cluster_meshes.iter().enumerate() {
         if mi < 0 {

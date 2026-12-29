@@ -118,6 +118,12 @@ fn breakable_panes_are_local_to_their_source_set_and_member() {
     assert!(decode(&[(0, -1)]).is_err());
     assert!(decode(&[(-1, 2)]).is_err());
     assert!(decode(&(0..256).map(|set| (set, 1)).collect::<Vec<_>>()).is_err());
+    // A pane has its own bit up to the last one. Past it, a set has one.
+    let last = decode(&(0..255).map(|bit| (bit / 128, bit % 128)).collect::<Vec<_>>()).unwrap();
+    assert_eq!(ids(&last), (0..255).collect::<Vec<u8>>());
+    let tiled: Vec<_> = (0..300).map(|i| (i / 30, i % 30)).collect();
+    let joined = decode(&tiled).unwrap();
+    assert_eq!(ids(&joined), (0..300).map(|i| (i / 30) as u8).collect::<Vec<_>>());
     let mut full = floor().collision;
     full.surfaces[0].flags |= 8;
     full.surfaces[0].breakable_surface = 254;
