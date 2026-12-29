@@ -568,6 +568,9 @@ impl Devices {
             if go {
                 self.need(cx, kind, need);
             }
+            if (kind, need) == (Kind::AppleTv, Need::Connect) && row.show(in_xcode()) {
+                self.ask(cx.app, "", &Ask::PairInXcode);
+            }
             if *met == Met::Unseen && (act.is_none() || shows) && !need.typed() {
                 let does = "ick can't see this one from here, so you say when it is done";
                 if row.show(Button::new("device-need-said", "It is done", does).tone(Tone::Primary)) {
@@ -630,13 +633,16 @@ impl Devices {
             None => hub.board.devices.iter().filter(|d| told::unpaired(d)).map(|d| (d.id.clone(), d.name.clone())).collect(),
         };
         let (words, does) = told::need_act(Need::PairCode, Kind::AppleTv).unwrap_or_default();
-        let mut picked = None;
+        let (mut picked, mut xcode) = (None, false);
         match all.as_slice() {
             [] => looks(ui, room, "ick looks for it, and goes on when it is there"),
             [(id, _)] => {
-                if Button::new("device-need-act", words, does).tone(Tone::Primary).show(ui) {
-                    picked = Some(id);
-                }
+                bar::action_group_spaced(ui, space::icon(), |row| {
+                    if row.show(Button::new("device-need-act", words, does).tone(Tone::Primary)) {
+                        picked = Some(id);
+                    }
+                    xcode = row.show(in_xcode());
+                });
             }
             several => {
                 words::coloured(ui, t::DIM, words::fit(ui, "Several are not paired yet. Pick the one to set up.", room));
@@ -651,6 +657,8 @@ impl Devices {
         }
         if let Some(id) = picked {
             self.pair(cx.app, id);
+        } else if xcode || (all.len() != 1 && in_xcode().show(ui)) {
+            self.ask(cx.app, "", &Ask::PairInXcode);
         }
     }
 
@@ -663,6 +671,11 @@ impl Devices {
         };
         self.ask(cx.app, "", &Ask::Need { kind, need, typed });
     }
+}
+
+/// Pairs an Apple TV in Xcode, for when it does not come up here.
+fn in_xcode() -> Button<'static> {
+    Button::new("device-pair-xcode", "Pair in Xcode…", "Opens Xcode's Device Hub. Press + there, then Pair Nearby Device… and the Apple TV")
 }
 
 /// Draw the current check's feedback and say whether it can take a command.

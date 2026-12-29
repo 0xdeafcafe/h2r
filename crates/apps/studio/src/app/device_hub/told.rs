@@ -225,11 +225,11 @@ pub fn need_how(of: Need, kind: Kind) -> &'static str {
     match (of, kind) {
         (Need::Tools, k) if k.apple() => "Apple's Xcode builds and signs the game. It is free in the App Store, and large. Open it once when it is there.",
         (Need::Tools, _) => "The Android tools send the game to a headset. ick can install them; Google asks you to accept its terms.",
-        (Need::Connect, Kind::AppleTv) => "Turn the Apple TV on, on the same network as this Mac. If the two were never paired, open Settings > Remotes and Devices > Remote App and Devices on it and leave that page open: until it is paired it can be seen only from there. If it still doesn't come up, macOS may keep ick from the network. ick can't see whether it does, so look that ick is on under Local Network.",
+        (Need::Connect, Kind::AppleTv) => "Turn the Apple TV on, on the same network as this Mac. If the two were never paired, open Settings > Remotes and Devices > Remote App and Devices on it and leave that page open: until it is paired it can be seen only from there. Xcode can pair it too: press Pair in Xcode…, then + and Pair Nearby Device… there, and ick goes on by itself. If it still doesn't come up, macOS may keep ick from the network. ick can't see whether it does, so look that ick is on under Local Network.",
         (Need::Connect, Kind::Quest) => "Plug the headset into this computer with its USB cable, and put it on.",
         (Need::Connect, _) => "Plug it into this computer with a cable, and unlock it. Later it can come over the network.",
         (Need::Trust, _) => "Unlock it. A question comes up on its screen: Trust This Computer? Tap Trust and type its passcode.",
-        (Need::PairCode, _) => "Leave Settings > Remotes and Devices > Remote App and Devices open on the Apple TV. It shows a code once ick asks it to pair, and the code is typed here.",
+        (Need::PairCode, _) => "Leave Settings > Remotes and Devices > Remote App and Devices open on the Apple TV. It shows a code once ick asks it to pair, and the code is typed here. Or press Pair in Xcode…, then + and Pair Nearby Device… there. ick goes on by itself when it is paired.",
         (Need::DeveloperMode, Kind::Phone | Kind::Tablet) => "On the device, open Settings > Privacy & Security > Developer Mode and turn it on. It restarts.",
         (Need::DeveloperMode, Kind::AppleTv) => "On the Apple TV, open Settings > Privacy and Security > Developer Mode and turn it on. It restarts.",
         (Need::DeveloperMode, Kind::Quest) => "In the Meta Horizon app on your phone, pick the headset, then Headset settings > Developer Mode. Meta asks for a developer account, which is free.",

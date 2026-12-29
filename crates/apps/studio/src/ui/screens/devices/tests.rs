@@ -379,6 +379,8 @@ fn a_television_that_is_not_seen_says_where_it_can_be() {
         h.capture(app, 3).unwrap();
         press(h, app, "Local Network settings…###device-need-act");
         assert!(asked.borrow().iter().any(|op| matches!(op, Ask::Need { kind: Kind::AppleTv, need: Need::Connect, .. })));
+        press(h, app, "###device-pair-xcode");
+        assert_eq!(asked.borrow().last(), Some(&Ask::PairInXcode));
     });
 }
 

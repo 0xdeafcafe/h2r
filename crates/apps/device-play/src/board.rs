@@ -768,6 +768,8 @@ pub enum Ask {
     Code { code: Code },
     /// Ends the pairing that is under way.
     StopPair,
+    /// Opens the app of Xcode that pairs an Apple TV, to do it there.
+    PairInXcode,
     /// The person says a need that can't be seen is done.
     Said { kind: Kind, need: Need },
     LeaveSetUp,

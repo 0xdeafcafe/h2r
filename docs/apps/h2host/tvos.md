@@ -97,8 +97,9 @@ Your team id is in Xcode (Settings, Accounts, the team) or in
 1. Put the Mac and the Apple TV on the same network.
 2. On the Apple TV: Settings > Remotes and Devices > Remote App and Devices.
    Leave that screen open.
-3. In Xcode: Window > Devices and Simulators. The Apple TV appears under
-   Discovered; select it and click Pair, then type the code the TV shows.
+3. In Xcode's Device Hub: press **+**, then **Pair Nearby Device…** and Apple TV.
+   Select yours, click Next, then type the code the TV shows. (Xcode 26 and
+   older: Window > Devices and Simulators, under Discovered.)
 4. Check from a terminal: `xcrun devicectl list devices` lists it as
    `available (paired)`. Use the name it shows below (here, `Living Room`).
 

@@ -401,6 +401,7 @@ impl Machine {
                 doing.ok_or("No Apple TV is being paired")?.stop.stop();
                 Ok(())
             }
+            Ask::PairInXcode => crate::apple_pair::in_xcode(&*self.inner.config.tools),
             Ask::Said { kind, need } => {
                 let said = self.inner.memory.say(*kind, *need);
                 said.map_err(|e| format!("It is not kept: {e}"))?;

@@ -312,7 +312,7 @@ impl Machine for Pretend {
                 Ask::Link { device } => board.unlinked.retain(|id| *id != device),
                 Ask::Open { device } => board.joins.retain(|(of, _)| *of != device),
                 Ask::Mended { device } => board.runs.retain(|r| r.device != device || !r.failed()),
-                Ask::Look | Ask::Step { .. } | Ask::Debugger { .. } | Ask::Read { .. } | Ask::Bring { .. } | Ask::Clean { .. } => {}
+                Ask::Look | Ask::PairInXcode | Ask::Step { .. } | Ask::Debugger { .. } | Ask::Read { .. } | Ask::Bring { .. } | Ask::Clean { .. } => {}
             }
         }
     }

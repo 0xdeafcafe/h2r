@@ -222,7 +222,9 @@ whether the signing team can provision the app.
 It offers itself only while **Settings > Remotes and Devices > Remote App and
 Devices** is open on it. The network step says so, and looks every three seconds.
 macOS tells no app whether it may see the network, so **Local Network settings…**
-is always beside it.
+is always beside it, and so is **Pair in Xcode…**, which opens Xcode's Device Hub
+(`apple_pair::in_xcode`): press **+** there, then **Pair Nearby Device…**. The
+steps tick themselves off once the list has it paired.
 
 ```
 seen                asked                   it shows a code       typed

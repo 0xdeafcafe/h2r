@@ -9,10 +9,24 @@ use std::time::{Duration, Instant};
 use crate::apple::{self, Listed};
 use crate::board::{Code, Kind, Met, Trouble};
 use crate::setup::{With, need_trouble};
-use crate::tools::{Answer, Fail};
+use crate::tools::{Answer, Fail, Tools};
 
 /// The page of an Apple TV that offers it to be paired, only while it is open.
 pub const PAGE: &str = "Settings > Remotes and Devices > Remote App and Devices";
+
+/// The app of Xcode 27 and later that pairs devices, and Xcode itself.
+const DEVICE_HUB: &str = "/Applications/Xcode.app/Contents/Applications/DeviceHub.app";
+const XCODE: &str = "/Applications/Xcode.app";
+
+/// Opens the app of Xcode that pairs an Apple TV, for a person who does it
+/// there. An older Xcode has it in a window of its own, which is then said.
+pub fn in_xcode(tools: &dyn Tools) -> Result<(), String> {
+    if tools.open(DEVICE_HUB).is_ok() {
+        return Ok(());
+    }
+    tools.open(XCODE).map_err(|_| "Xcode is not in the Applications folder. Get it from the App Store first".to_owned())?;
+    Err("This Xcode has no Device Hub. Pair the Apple TV in its Window > Devices and Simulators".to_owned())
+}
 
 /// How long the code is waited for.
 const LASTS: Duration = Duration::from_secs(180);
@@ -110,7 +124,7 @@ fn pair_within(with: &With, tv: &Listed, codes: &Receiver<Code>, lasts: Duration
     } else if said.is_none() {
         (
             format!("{name} is still not paired"),
-            "Xcode's tool said it is done and asked for no code. Pair it in Xcode: Window > Devices and Simulators, pick it and type the code it shows. ick goes on by itself then".to_owned(),
+            "Xcode's tool said it is done and asked for no code. Press Pair in Xcode…, then + and Pair Nearby Device… there, and type the code the Apple TV shows. ick goes on by itself then".to_owned(),
         )
     } else {
         (
@@ -264,7 +278,14 @@ mod tests {
     fn done_is_believed_only_when_the_list_has_it_paired() {
         let tools = tools(vec![tv(false)], [Turn::Says("Paired with device: Loft\n")]);
         let why = went("pair-false", &tools, &[], LONG).done.unwrap_err();
-        assert!(why.what.contains("still not paired") && why.todo.contains("Devices and Simulators"), "{why:?}");
+        assert!(why.what.contains("still not paired") && why.todo.contains("Pair Nearby Device"), "{why:?}");
+    }
+
+    #[test]
+    fn xcode_is_opened_where_it_pairs_devices() {
+        let tools = Acted::default();
+        in_xcode(&tools).unwrap();
+        assert_eq!(tools.asked("DeviceHub.app"), 1);
     }
 
     #[test]

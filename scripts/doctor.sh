@@ -90,7 +90,7 @@ for plat in tvOS iOS; do
   if [ -n "$found" ]; then
     ok "paired $plat device(s): $found"
   else
-    miss "a paired $plat device" "pair it in Xcode > Window > Devices and Simulators; xcrun devicectl list devices should show it (docs/apps/h2host/$(echo "$plat" | tr '[:upper:]' '[:lower:]').md)"
+    miss "a paired $plat device" "pair it in Xcode's Device Hub (+, Pair Nearby Device); xcrun devicectl list devices should show it (docs/apps/h2host/$(echo "$plat" | tr '[:upper:]' '[:lower:]').md)"
   fi
 done
 if have xcodegen; then ok "xcodegen (only to regenerate the Xcode projects)"; else
