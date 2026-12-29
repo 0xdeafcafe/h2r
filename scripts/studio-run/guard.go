@@ -6,7 +6,7 @@ package main
 
 // Calls that start the game, or matches of it, as a process of ick's own.
 var startsGame = map[string]bool{
-	"game.start": true, "game.play": true, "playtest.run": true, "train.start": true, "train.watch": true,
+	"game.start": true, "game.play": true, "playtest.run": true, "train.start": true,
 	"play_check.start": true,
 }
 
