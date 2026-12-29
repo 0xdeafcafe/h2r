@@ -10,9 +10,10 @@ use device_link::pairing::{Listens, Where};
 
 use crate::board::{Device, Holds, Kind, Reach};
 use crate::build::{
-    App, Job, Part, Receipt, commit, copy, file, game_sources, image, key, make, pack, sources,
+    App, Job, Part, Receipt, commit, copy, file, image, key, make, pack, sources,
 };
 use crate::driver::Driver;
+use crate::made_of;
 use crate::tools::{Call, Fail, Stop, Tools};
 
 pub const BUNDLE: &str = "com.h2recomp.quest.game";
@@ -360,13 +361,13 @@ impl Quest {
     /// All that an app is made of. Nothing where Git does not say.
     fn whole(job: &Job) -> Result<Option<String>, Fail> {
         let around = sources(job, AROUND)?;
-        let (Some(game), Some(around)) = (game_sources(job)?, around) else {
+        let (Some(game), Some(around)) = (made_of::game(job, "quest-host")?, around) else {
             return Ok(None);
         };
         let Ok(iso) = image(&job.iso()) else {
             return Ok(None);
         };
-        Ok(Some(key([&*game, &around, &iso])))
+        Ok(Some(key([game.runtime.as_str(), &game.module, &around, &iso])))
     }
 
     /// The runtime, for the headset.
@@ -547,7 +548,7 @@ impl Driver for Quest {
         let sdk = Sdk::here();
         let out = job.places.work.join("quest");
         let mut receipt = Receipt::read(job.places, "quest");
-        let sources_now = game_sources(job)?;
+        let game = made_of::game(job, "quest-host")?;
 
         // Its own copy: a recipe that builds for others leaves another where
         // Cargo puts them, without the link.
@@ -556,7 +557,7 @@ impl Driver for Quest {
             job,
             &receipt.runtime,
             Part {
-                key: sources_now.as_deref().map(|s| key([s, "link"])),
+                key: game.as_ref().map(|g| key([g.runtime.as_str(), "link"])),
                 leaves: &[&host],
                 make: &|| self.runtime(job, &sdk, &host),
             },
@@ -571,7 +572,7 @@ impl Driver for Quest {
             job,
             &receipt.module,
             Part {
-                key: sources_now.as_deref().map(|s| key([s, &iso])),
+                key: game.as_ref().map(|g| key([g.module.as_str(), &iso])),
                 leaves: &[&module, &stamp],
                 make: &|| {
                     pack(

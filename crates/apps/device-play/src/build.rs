@@ -14,23 +14,6 @@ use crate::board::{Device, Sends};
 use crate::content::Hashes;
 use crate::tools::{Call, Fail, Stop, Tools};
 
-/// What the runtime and the module are built of. The editor, the site and the
-/// documents are not in it, so a change to them builds nothing for a device.
-const SOURCES: &[&str] = &[
-    "Cargo.lock",
-    "Cargo.toml",
-    "rust-toolchain.toml",
-    ".cargo",
-    "crates",
-    "content",
-    "third_party",
-    ":(exclude)crates/apps/studio",
-    ":(exclude)crates/apps/studio-web",
-    ":(exclude)crates/apps/device-play",
-    ":(exclude)crates/apps/h2-lab",
-    ":(exclude)crates/live/live-server",
-];
-
 /// The folders the work is done in.
 #[derive(Clone, Debug)]
 pub struct Places {
@@ -240,11 +223,6 @@ pub fn make(job: &Job, had: &str, part: Part) -> Result<String, Fail> {
     }
 }
 
-/// What the runtime and the module are made of.
-pub fn game_sources(job: &Job) -> Result<Option<String>, Fail> {
-    sources(job, SOURCES)
-}
-
 /// Which disc image a file is, without reading it.
 pub fn image(path: &Path) -> Result<String, Fail> {
     let meta = fs::metadata(path)
@@ -392,7 +370,7 @@ pub(crate) mod tests {
         let temp = Temp::new("build-sources");
         let of = |tools: Acted| {
             with_job(&temp, &tools, Kind::Phone, |job| {
-                sources(job, SOURCES).unwrap()
+                sources(job, &["crates"]).unwrap()
             })
         };
         let clean = of(Acted::default().says("ls-files -s", "100644 aa 0\tcrates/a.rs"));
@@ -415,11 +393,5 @@ pub(crate) mod tests {
         fs::write(temp.0.join("checkout/crates/new.rs"), b"two").unwrap();
         assert_ne!(of(new()), one);
         assert_eq!(of(Acted::default().fails("git", "not a repository")), None);
-    }
-
-    #[test]
-    fn the_editor_is_not_a_part_of_the_game() {
-        assert!(SOURCES.contains(&":(exclude)crates/apps/studio"));
-        assert!(!SOURCES.contains(&"docs"));
     }
 }

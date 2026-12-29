@@ -552,8 +552,11 @@ impl Does<'_> {
             out.push(Parcel::new(Set::Module, pieces, true));
         }
         let mut seed = hashes.folder(&app.cache, &mut told("Reading the first analysis"))?;
-        if whole && let Some(imports) = crate::seed::make(self.job)? {
-            seed.extend(hashes.folder_in(&imports, "h2data", &mut told("Reading the maps"))?);
+        if whole {
+            for part in crate::seed::make(self.job)? {
+                let mut told = told("Reading the maps");
+                seed.extend(hashes.some_in(&part.dir, &part.names, "h2data", &mut told)?);
+            }
         }
         out.push(Parcel::new(Set::Seed, seed, whole));
         let (much, copy) = match &self.order.what {
@@ -739,8 +742,8 @@ impl Does<'_> {
     fn ended(&self, said: &str) -> Trouble {
         Trouble {
             what: format!("The game ended while it started on {}", self.name()),
-            todo: "Crashes says what happened. Try again, or send everything anew".into(),
-            mend: Some(Mend::Clean),
+            todo: "Crashes says what happened. What was built and sent is kept".into(),
+            mend: Some(Mend::Again),
             said: said.to_owned(),
         }
     }

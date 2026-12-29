@@ -238,6 +238,7 @@ fn what_is_wrong_is_said_in_a_sentence_with_what_mends_it() {
     let (progress, done) = desk.go(&desk.order(What::Game));
     let trouble = done.unwrap_err().unwrap();
     assert!(trouble.what.contains("ended while it started"));
+    assert_eq!(trouble.mend, Some(Mend::Again), "what is there is kept");
     assert_eq!(trouble.said, "no picture");
     assert_eq!(progress.run().at().unwrap().stage, Stage::Start);
 

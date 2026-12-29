@@ -264,12 +264,7 @@ impl Devices {
         match (mend, device) {
             (Mend::Link, Some(device)) => self.link_and_play(cx.app, device),
             (Mend::Again, Some(device)) => self.play(cx.app, device),
-            (Mend::Clean, Some(device)) => {
-                if self.ask(cx.app, &device.id, &Ask::Clean { device: device.id.clone() }) {
-                    self.play(cx.app, device);
-                }
-            }
-            (Mend::Again | Mend::Clean | Mend::Link, None) => self.look(cx.app),
+            (Mend::Again | Mend::Link, None) => self.look(cx.app),
             (Mend::SetUp(kind, _), _) => self.set_up(cx.app, *kind),
             (Mend::ChooseDisc, _) => {
                 if self.choose_disc(cx, kind)

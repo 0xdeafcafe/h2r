@@ -222,6 +222,23 @@ impl Hashes {
         Ok(pieces)
     }
 
+    /// The files and folders `names` of `dir`, in the folder `under` there.
+    pub fn some_in(&self, dir: &Path, names: &[&str], under: &str, told: Told) -> Result<Vec<Piece>> {
+        let mut files = Vec::new();
+        for name in names {
+            let path = dir.join(name);
+            if path.is_file() {
+                files.push((path.clone(), 0, path.metadata()?.len(), (*name).to_owned()));
+            } else {
+                walk(&path, &format!("{name}/"), &mut files)?;
+            }
+        }
+        for file in &mut files {
+            file.3 = format!("{under}/{}", file.3);
+        }
+        self.pieces(files, told)
+    }
+
     /// `file` alone, called `name` there.
     pub fn file(&self, file: &Path, name: &str, told: Told) -> Result<Piece> {
         let size = fs::metadata(file)
@@ -509,6 +526,10 @@ pub(crate) mod tests {
         let pieces = hashes.folder(&dir, &mut |_, _, _| true).unwrap();
         let paths: Vec<&str> = pieces.iter().map(|p| p.want.path.as_str()).collect();
         assert_eq!(paths, ["analysis.h2a", "h2data/maps/a.map"]);
+        let names = ["analysis.h2a", "h2data/maps", "gone"];
+        let some = hashes.some_in(&dir, &names, "in", &mut |_, _, _| true).unwrap();
+        let paths: Vec<&str> = some.iter().map(|p| p.want.path.as_str()).collect();
+        assert_eq!(paths, ["in/analysis.h2a", "in/h2data/maps/a.map"]);
         let none = hashes.folder(&temp.0.join("none"), &mut |_, _, _| true);
         assert!(none.unwrap().is_empty());
         let stopped = hashes

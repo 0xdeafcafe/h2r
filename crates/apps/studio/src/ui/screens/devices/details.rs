@@ -334,7 +334,7 @@ impl Devices {
     fn over(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let ui = cx.ui;
         let busy = cx.app.devices.under_way(&device.id).is_some().then_some("The game is on its way there");
-        let anew = "The next Play builds everything again and sends all of it, which takes much longer";
+        let anew = "The next Play builds the app again and sends all of it. Levels are made again only where they changed";
         let gone = "It leaves the list until it is found again, and is linked again the next time. What is on it stays";
         let (mut clean, mut forget) = (false, false);
         prop("device-over", Tip::new("Start over", "For when something on it is stuck")).form(ui, |_, _| {

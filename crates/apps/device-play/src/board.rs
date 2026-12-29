@@ -182,8 +182,6 @@ pub enum Mend {
     MakeRoom,
     /// Who signs the app is picked.
     Signing,
-    /// Everything is built and sent anew.
-    Clean,
 }
 
 /// Why something with a device failed, in words for the person.

@@ -11,11 +11,12 @@ use serde_json::Value;
 
 use crate::board::{Device, Holds, Kind, Reach};
 use crate::build::{
-    App, Job, Part, Places, Receipt, commit, copy, file, game_sources, image, key, make, pack,
+    App, Job, Part, Places, Receipt, commit, copy, file, image, key, make, pack,
     sources,
 };
 use crate::driver::Driver;
 use crate::kept;
+use crate::made_of;
 use crate::tools::{Call, Fail, Stop, Tools};
 
 /// Where the app keeps what a computer reaches, in its container.
@@ -425,13 +426,13 @@ impl Apple {
     /// All that an app is made of. Nothing where Git does not say.
     fn whole(job: &Job, project: &Project) -> Result<Option<String>, Fail> {
         let around = sources(job, &Self::around(project))?;
-        let (Some(game), Some(around)) = (game_sources(job)?, around) else {
+        let (Some(game), Some(around)) = (made_of::game(job, "h2host")?, around) else {
             return Ok(None);
         };
         let Ok(iso) = image(&job.iso()) else {
             return Ok(None);
         };
-        Ok(Some(key([&*game, &around, &iso, job.sends.team.trim()])))
+        Ok(Some(key([game.runtime.as_str(), &game.module, &around, &iso, job.sends.team.trim()])))
     }
 
     fn around(project: &Project) -> [&'static str; 2] {
@@ -478,7 +479,7 @@ impl Driver for Apple {
         lay_out(job.places, &project, &dir)?;
         let out = dir.join("build");
         let mut receipt = Receipt::read(job.places, project.name);
-        let sources_now = game_sources(job)?;
+        let game = made_of::game(job, "h2host")?;
         let xcode = developer_dir(job.tools)?;
 
         let lib = out.join("libh2host.a");
@@ -487,7 +488,7 @@ impl Driver for Apple {
             job,
             &receipt.runtime,
             Part {
-                key: sources_now.as_deref().map(|s| key([s, &linked])),
+                key: game.as_ref().map(|g| key([g.runtime.as_str(), &linked])),
                 leaves: &[&lib],
                 make: &|| {
                     (job.told)("Building the game for the device", None);
@@ -517,7 +518,7 @@ impl Driver for Apple {
             job,
             &receipt.module,
             Part {
-                key: sources_now.as_deref().map(|s| key([s, &iso])),
+                key: game.as_ref().map(|g| key([g.module.as_str(), &iso])),
                 leaves: &[&framework],
                 make: &|| {
                     pack(

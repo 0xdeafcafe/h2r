@@ -22,7 +22,7 @@ person paired with this computer; nothing here makes a package for others.
 | Stage | Nothing to do when | Stopped, or cut off |
 |---|---|---|
 | Check | never skipped, and quick | begins again |
-| Build | the sources, the disc and the team are those of the last build (`build::Receipt`) | each part that was finished counts |
+| Build | the crates it is built of, the disc and the team are those of the last build (`build::Receipt`) | each part that was finished counts |
 | Install | the device has that app (`Driver::has`) | is done again |
 | Content | every file there has the wanted hash | goes on with the blocks that are missing |
 | Start | the same level runs with nothing under it changed: it is reloaded in place | begins again |
@@ -32,6 +32,26 @@ Each stage says what it does, how far it is when that is known, and what it
 took the last time on that device (`Progress`, `kept::Memory`). A failure is a
 `Trouble`: what is wrong, what to do, and which button mends it. `remedy.rs`
 turns the tools' words into one.
+
+## What is used again
+
+| What | Made again when |
+|---|---|
+| The runtime | a crate `h2host` (or `quest-host`) is built of changed, or `content/` |
+| The translated module | a crate `device-pack` is built of changed, or the disc |
+| The app | the bytes of either changed, or who signs it |
+| The Map Pack | its disc changed |
+| Halo 1's and Halo 3's levels | their disc or Halo 2's changed, or that game no longer goes |
+
+- `made_of.rs` asks Cargo which crates those are, and takes from `Cargo.lock`
+  only what they use. A crate's tests' own needs do not count.
+- The levels stay where they were made, in `seed/levels`, and only the files
+  that go are picked out of it (`seed::Part`). One that was stopped goes on
+  from there, and another game is added to it. The converters leave a level
+  alone that they would make the same.
+- A game that ends while it starts is tried again with all of that. **Build it
+  all again** in Details builds the app and sends every file anew, once; it is
+  also what takes in a newer converter's levels.
 
 ## What goes over
 

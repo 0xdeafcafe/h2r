@@ -675,6 +675,8 @@ impl Machine {
                     let step = run.at().map(|s| s.stage);
                     self.failed.push(run);
                     if matches!(step, Some(Stage::Start | Stage::Connect)) {
+                        // All of it was built and sent anew by then.
+                        self.clean.remove(&id);
                         self.crashed(&device);
                     }
                 }

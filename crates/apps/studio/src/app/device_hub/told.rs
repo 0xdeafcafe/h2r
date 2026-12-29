@@ -267,7 +267,6 @@ pub fn mend(of: &Mend) -> (&'static str, &'static str) {
         Mend::ChooseDisc => ("Choose the disc…", "Picks the Halo 2 disc image, then does it again"),
         Mend::MakeRoom => ("See what is on it", "Shows what takes the room, so some of it can go"),
         Mend::Signing => ("Pick who signs it", "Opens Details at who signs the game"),
-        Mend::Clean => ("Build it all again", "Builds and sends everything anew, which takes longer"),
     }
 }
 
