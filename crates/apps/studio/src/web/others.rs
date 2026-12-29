@@ -151,6 +151,12 @@ pub fn is_converted(path: &str) -> bool {
     path.starts_with(CONVERTED)
 }
 
+/// The game a converted level's path is of, by its id; none for a map of the
+/// disc.
+pub fn game_of(path: &str) -> Option<&str> {
+    path.strip_prefix(CONVERTED)?.split('/').next()
+}
+
 fn path_of(row: &Converted) -> String {
     format!("{CONVERTED}{}/{}.map", row.game.id(), row.map)
 }
@@ -177,6 +183,13 @@ impl Others {
     /// The converted levels that open.
     pub fn maps(&self) -> &[DiscMap] {
         &self.maps
+    }
+
+    /// What the converted level of the map file `map` (`halo1_a10`) is called,
+    /// as Games lists it.
+    pub fn title(&self, map: &str) -> Option<String> {
+        let row = self.told.rows.iter().find(|row| row.map.eq_ignore_ascii_case(map))?;
+        Some(level(row.game, &row.stem, 0, Some(row), None).title)
     }
 
     /// Which set of converted levels [`Self::maps`] is.
@@ -286,6 +299,11 @@ mod tests {
         others.take(told("null"));
         assert_eq!(others.maps().iter().map(|m| m.file()).collect::<Vec<_>>(), ["halo1_a10.map", "halo1_my_map.map"]);
         assert!(others.maps().iter().all(|m| is_converted(&m.path)));
+        assert_eq!(others.maps().iter().map(|m| game_of(&m.path)).collect::<Vec<_>>(), [Some("halo1"), Some("halo1")]);
+        assert_eq!(game_of("/maps/zanzibar.map"), None);
+        assert_eq!(others.title("halo1_a10").as_deref(), Some("Pillar of Autumn"));
+        assert_eq!(others.title("halo1_my_map").as_deref(), Some("Mine"));
+        assert_eq!(others.title("coagulation"), None);
         let was = others.rev();
         others.take(told("null"));
         assert_eq!(others.rev(), was, "the same levels");

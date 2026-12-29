@@ -29,7 +29,7 @@ use super::App;
 use super::content_sources::opens;
 use super::imports_titles::evolved_title;
 use super::store_levels::store_game;
-use super::map_cards::Card;
+use super::map_cards::{Card, place};
 
 pub use ark_install::discovery::registry;
 
@@ -344,12 +344,7 @@ fn with_file(stem: &str, says: Option<String>) -> Option<String> {
 }
 
 fn sorted(entries: &mut [Entry<'_>], mode: Mode) {
-    // Campaigns in play order (the stems sort that way), the rest by title.
-    if mode == Mode::Campaign {
-        entries.sort_by_cached_key(|e| e.id.clone());
-    } else {
-        entries.sort_by_cached_key(|e| (e.title.to_lowercase(), e.id.clone()));
-    }
+    entries.sort_by_cached_key(|e| place(mode == Mode::Campaign, &e.title, &e.id));
 }
 
 impl App {

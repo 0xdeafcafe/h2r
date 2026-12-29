@@ -7,6 +7,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::made::{MadeHere, NO_DISC, section_actions};
 use super::parts;
 use crate::app::App;
+use crate::app::frame::plural;
 use crate::app::guide::START;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Command;
@@ -21,8 +22,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{feedback, field, find, form::Property, words};
 use crate::ui::screens::parts::buttons;
 use crate::ui::shell::{Cx, Screen, Status, level_drag};
-use crate::web::shell::DiscMap;
-use crate::web::start::Ask;
+use crate::web::start::{Ask, Listed};
 
 /// The search over the levels, and the least it is.
 const FIND: [f32; 2] = [size::HOME_SEARCH, 4.0 * size::ROW];
@@ -39,7 +39,7 @@ const WAYS: [(&str, Icon, &str, &str, Ask); 4] = [
 /// What there is to do here, from the disc to what somebody takes away.
 const STEPS: [(&str, &str); 4] = [
     ("Add your Halo 2 disc", "A disc image, or a folder with the game's maps in it. It is read where it is, a few kilobytes at a time, and never changed."),
-    ("Open a level", "Its tags open first, then the level itself."),
+    ("Open a level", "It comes to the front once it is read. You can look at other pages until then."),
     ("Change something", "Pick a rock and drag it, or change a field of a tag."),
     ("Save it", "Cmd+S keeps your changes in a package in this browser. File, then Save patched copy, downloads the map with them in it."),
 ];
@@ -234,9 +234,10 @@ fn disc_storage(ui: &Ui, app: &mut App, col: &mut Column<'_>, change: &mut bool)
             field::Shown::new(id, tip, value, width).show(ui);
         });
     };
-    let ask = col.inset(Pad { top: 0.0, ..Pad::all(INSET) }, |inner| {
+    let ask = col.inset(Pad::all(INSET), |inner| {
         if !storage.message.is_empty() {
             inner.put(|w| words::paragraph(ui, &storage.message, t::TEXT, w));
+            inner.space(space::WORD);
         }
         let mut ask = None;
         if storage.handles {
@@ -270,6 +271,7 @@ fn disc_storage(ui: &Ui, app: &mut App, col: &mut Column<'_>, change: &mut bool)
         }
         if !storage.keep_note.is_empty() {
             inner.put(|w| words::paragraph(ui, &storage.keep_note, t::DIM, w));
+            inner.space(space::WORD);
         }
         if let Some(percent) = storage.progress {
             let words = format!("Copying the disc ({percent}%)");
@@ -389,13 +391,15 @@ impl Maps {
 
     fn draw_levels(&mut self, ui: &Ui, app: &mut App, col: &mut Column<'_>, focused: bool, reveal: bool) {
         let Some(disc) = &app.start.disc else { return };
-        let shown: Vec<&DiscMap> = app.start.maps().filter(|m| find::fits(&format!("{} {} {}", m.name, m.file(), m.kind), &self.find).is_some()).collect();
-        let picked = shown.iter().find(|m| Some(&m.path) == self.picked.as_ref());
-        let words = picked.map_or_else(|| "Open".to_owned(), |m| format!("Open {}", m.name));
+        let levels = app.listed_levels();
+        let fits = |l: &&Listed| find::fits(&format!("{} {} {}", l.title, l.map.file(), l.map.kind), &self.find).is_some();
+        let shown: Vec<&Listed> = levels.iter().filter(fits).collect();
+        let picked = shown.iter().find(|l| Some(&l.map.path) == self.picked.as_ref());
+        let words = picked.map_or_else(|| "Open".to_owned(), |l| format!("Open {}", l.title));
         let why = busy(app).or(picked.is_none().then_some("Pick a level first"));
         let open = Button::new("start-open", &words, "Reads the level's tags, then the level").tone(Tone::Primary).off(why);
-        let title = format!("{}, {} levels", disc.name, app.start.maps().count());
-        let mut ask = if self.head(ui, col, &title, open, reveal) { picked.map(|m| m.path.clone()) } else { None };
+        let title = format!("{}, {}", disc.name, plural(levels.len(), "level", "levels"));
+        let mut ask = if self.head(ui, col, &title, open, reveal) { picked.map(|l| l.map.path.clone()) } else { None };
         if shown.is_empty() {
             col.band(size::ROW * 10.0, |a| feedback::empty(ui, "start-none", Icon::Search, "No level matches", "Try part of its name", None, a.size()));
             return;
@@ -445,16 +449,16 @@ impl Maps {
         })
     }
 
-    fn list(&self, ui: &Ui, app: &App, col: &mut Column<'_>, shown: &[&DiscMap], focused: bool) -> (Option<String>, Option<String>) {
+    fn list(&self, ui: &Ui, app: &App, col: &mut Column<'_>, shown: &[&Listed], focused: bool) -> (Option<String>, Option<String>) {
         let columns = [("Level", 0.0), ("File", 9.0 * size::ROW), ("Kind", 5.0 * size::PROPERTY), ("Size", size::VALUE_ROW_NUMBER)]
             .map(|(title, width)| row::Column { title, width, right: title == "Size" });
         col.put(|_| row::table_head(ui, "start-maps", &columns, None));
         let (mut to, mut go) = (None, None);
-        for m in shown {
+        for Listed { map: m, title } in shown {
             let here = app.start.file.as_deref() == Some(m.file());
             let icon = if here { Icon::Done } else { Icon::Level };
             let bytes = megabytes(m.bytes);
-            let cells = [m.name.as_str(), m.file(), m.kind.as_str(), bytes.as_str()];
+            let cells = [title.as_str(), m.file(), m.kind.as_str(), bytes.as_str()];
             col.put(|_| {
                 let on = row::table_row_with(ui, &format!("start-map-{}", m.path), Some(icon), &columns, &cells, self.picked.as_ref() == Some(&m.path), focused, None);
                 if (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.key(ui, Key::Enter) {
@@ -463,7 +467,7 @@ impl Maps {
                 if on.clicked {
                     to = Some(m.path.clone());
                 }
-                level_drag::carry(ui, &on, &m.name, None, || busy(app).map_or_else(|| Ok(Ask::Map(m.path.clone())), |why| Err(why.to_owned())));
+                level_drag::carry(ui, &on, title, None, || busy(app).map_or_else(|| Ok(Ask::Map(m.path.clone())), |why| Err(why.to_owned())));
             });
         }
         (to, go)

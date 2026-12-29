@@ -329,6 +329,41 @@ mod tests {
         assert!(s.take_requests().is_empty());
     }
 
+    /// The names of the levels are in the disc's main menu, and Home lists
+    /// them before a map is open.
+    #[test]
+    fn the_menu_of_the_disc_is_read_with_no_map_open() {
+        use h2_web::on_demand::{Wait, read_parts};
+        use std::io::Read;
+        use std::sync::Arc;
+        let menu: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+        let mut s = WebStudio::new();
+        let map = DiscMap { bytes: menu.len() as u64, ..disc_map("/maps/MainMenu.map") };
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), map], executable: 0, fonts: vec![] });
+        s.take_requests();
+        let mut wait = Wait::default();
+        let first = |s: &WebStudio, wait: &mut Wait| {
+            let disc = s.editor().start().menu.clone().expect("the disc has a menu");
+            let files = super::files::Files::new().with_disc(&disc).unwrap();
+            disc.read(wait, || {
+                let mut out = [0; 4];
+                files.scoped(|| hostfs::portable::File::open("/maps/mainmenu.map")).unwrap().read_exact(&mut out).unwrap();
+                out
+            })
+        };
+        assert_eq!(first(&s, &mut wait), None);
+        s.ask_bytes();
+        let asked = s.take_requests();
+        let [Request::ReadNames(ask)] = asked.as_slice() else { panic!("{asked:?}") };
+        assert_eq!(ask.files[0].name, "mainmenu.map");
+        let got = read_parts(vec![("mainmenu.map".into(), Arc::new(menu.clone()), ask.files[0].runs.clone())]);
+        s.incoming(Incoming::Bytes { id: ask.id, got });
+        assert_eq!(first(&s, &mut wait), Some(Ok([0, 1, 2, 3])));
+        // A disc without one has nothing to read.
+        s.incoming(Incoming::Disc { name: "loose".into(), maps: vec![disc_map("/maps/a.map"), disc_map("/maps/b.map")], executable: 0, fonts: vec![] });
+        assert!(s.editor().start().menu.is_none());
+    }
+
     #[test]
     fn a_package_that_is_picked_or_dropped_is_no_picture_or_sound() {
         let mut s = WebStudio::new();

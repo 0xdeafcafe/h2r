@@ -457,11 +457,6 @@ impl App {
         self.start.ask(Ask::Copy);
     }
 
-    /// What to call map `name`: the page reads no level cards.
-    pub(crate) fn name_of_map(&self, name: &str) -> String {
-        name.to_owned()
-    }
-
     /// The tags opened of late, the latest first. The browser keeps no
     /// favourites.
     pub(crate) fn saved_tags(&self, recent: bool) -> Vec<TagId> {

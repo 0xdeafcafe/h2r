@@ -483,6 +483,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopRead => host_request("stopRead", "", None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
+        Request::ReadNames(ask) => host_request("readNames", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::Patch { text, changes } => host_request("patch", &text, Some(Uint8Array::from(&changes[..]))),
         Request::Sum => host_request("sum", "", None),

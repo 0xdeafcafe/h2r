@@ -182,9 +182,10 @@ export function levelFiles<M extends { path: string }>(maps: readonly M[], level
 
 /** Every map of the level's disc, for Studio to ask for runs of: the level
  * under its own name, the others under theirs in small letters, as Studio
- * lists them (crates/apps/studio/src/web/shell.rs, `disc_bytes`). */
-export function discFiles<M extends { path: string }>(maps: readonly M[], level: M): { name: string; map: M }[] {
-  const out = [{ name: fileName(level.path), map: level }];
+ * lists them (crates/apps/studio/src/web/shell.rs, `disc_bytes`). With no
+ * level, all of them are in small letters. */
+export function discFiles<M extends { path: string }>(maps: readonly M[], level: M | null): { name: string; map: M }[] {
+  const out: { name: string; map: M }[] = level ? [{ name: fileName(level.path), map: level }] : [];
   for (const map of maps) {
     const name = fileName(map.path).toLowerCase();
     if (!out.some((f) => f.name.toLowerCase() === name)) out.push({ name, map });

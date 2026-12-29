@@ -108,7 +108,7 @@ A screen builds in the browser when it names only what these two files have. The
 | The guide | the native one ([guide.md](../studio/design/guide.md#in-the-browser)), where a try is on the level that is open |
 | World | the native one, with every tool of `world::hand::all`. A part of one that needs the game, a bake or a package says "Not in the browser" where it would show. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus |
-| Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
+| Properties | the native ones of the level, with its name, its words and its picture as the game lists them, of placements (one or many) and of a volume, a flag's area among them. A mission's objectives are read when they are shown (`App::follow_facts`) |
 | Home | `home/browser` |
 | Games | `games/browser` ([games.md](../studio/design/games.md#narrow-and-in-the-browser)) |
 | Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures, models and sounds (`ui::tags::preview`, `app::model_view`, `app::audition`). A part that needs the running game or a package says "Not in the browser" where it would show |
@@ -151,7 +151,6 @@ What each waits for:
 | Skybox and Sky: other clouds for a level the game gives some | a level has one `clds` tag, which `h2studio` writes ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)) |
 | Light: the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | a bake blocks on the GPU ([Limits](web-editor.md#limits)); the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in its light or in its plain colours, and the choice beside it Retail or Evolve ([below](#the-levels-live-light)) |
-| Properties: the level's name | the level cards |
 | Cinematic: played in the game, a look through a shot there, a take | a running game |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
 | Preview: Drive, Fire and live Damage | The browser has no running game. The controls are disabled with an explanation beside the still (`ui/screens/tag/browser.rs`) |

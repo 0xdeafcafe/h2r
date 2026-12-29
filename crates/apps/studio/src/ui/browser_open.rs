@@ -4,7 +4,7 @@ use super::kit::{self, dialog::{Dialog,PreviewPane}, field::Combo, icon::Icon, l
 use super::{map_list::MapListUi, open_parts};
 use crate::viewport::Gpu;
 use crate::app::{Action,App};
-use crate::web::start::Ask;
+use crate::web::start::{Ask, Listed};
 
 #[derive(Default)]
 pub(crate) struct Open {
@@ -63,8 +63,8 @@ impl Open {
                 if reset { d.select(0); }
                 let query = self.query.to_lowercase();
                 match self.kind {
-                    0 => for m in app.start.maps() {
-                            rows.push((m.name.clone(),m.kind.clone(),m.path.clone(),Icon::Level,Pick::File(Ask::Map(m.path.clone()))));
+                    0 => for Listed { map: m, title } in app.listed_maps() {
+                            rows.push((title,m.kind.clone(),m.path.clone(),Icon::Level,Pick::File(Ask::Map(m.path.clone()))));
                     },
                     1 => for t in app.shown_tags().tags() {
                         if !query.is_empty() && !t.name.to_lowercase().contains(&query) && !t.group_label().contains(&query) { continue; }
@@ -93,8 +93,11 @@ impl Open {
                 selected = d.selection(rows.len());
                 let (one, many) = [("level","levels"), ("tag","tags"), ("package","packages"), ("recent source","recent sources")][self.kind];
                 d.note(crate::app::frame::plural(rows.len(), one, many));
-                let mut photo = |title: &str, pick: &Pick| match pick {
-                    Pick::File(Ask::Map(_)) => pictures.level_picture(gpu, app, title),
+                let mut photo = |pick: &Pick| match pick {
+                    Pick::File(Ask::Map(path)) => {
+                        let stem = app.start.maps().find(|m| m.path == *path)?.stem().to_ascii_lowercase();
+                        pictures.level_picture(gpu, app, &stem)
+                    }
                     _ => None,
                 };
                 d.split_preview(["##open-list","open-divider","##open-detail"],&mut self.side,|pane,room| match pane {
@@ -102,11 +105,11 @@ impl Open {
                         if rows.is_empty() { words::muted(ui,"No matches here. Choose another list or browse for a file."); }
                         open_parts::choices(ui, rows.len(), selected, room[1], reset, |i| {
                             let (title, note, detail, icon, pick) = &rows[i];
-                            if d.pick(Row::new(&format!("open-{i}"),title).photo(photo(title, pick)).icon(*icon).note(note).does(detail),i == selected) { selected = i; }
+                            if d.pick(Row::new(&format!("open-{i}"),title).photo(photo(pick)).icon(*icon).note(note).does(detail),i == selected) { selected = i; }
                         });
                     }
                     PreviewPane::Detail => if let Some((title,note,detail,icon,pick)) = rows.get(selected) {
-                        let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(title,"Opens the selection"),note:"",picture:photo(title, pick),icon:*icon,off:None };
+                        let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(title,"Opens the selection"),note:"",picture:photo(pick),icon:*icon,off:None };
                         let description = (title != detail && note != detail).then_some(detail.as_str());
                         preview = open_parts::detail(ui, room[0], shot, note, description).clicked;
                     }

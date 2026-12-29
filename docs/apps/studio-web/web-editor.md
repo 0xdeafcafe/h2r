@@ -147,9 +147,9 @@ sequenceDiagram
   folders are composed as images for the worker and can be copied this
   way. The copy starts only when requested. The disc and its name stay
   in this browser.
-- **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. Studio asks for the map of a disc with one at once.
+- **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home ([below](#what-a-level-is-called)). Studio asks for the map of a disc with one at once.
 - **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`). It records the header, tag index, strings and ordinary metadata. It reads outgoing references from that metadata and the BSPs. The BSP payloads stay on the worker. `h2w_doc_open` transfers one buffer (`Ranges::encode`, `"H2RR"`, version 2) with the map's base and length, the container's length, the runs and a length-prefixed list of references in map order. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into shared memory. The shell keeps the links for the Library and makes the runs into `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`). `TagDoc::load` opens it by path. A read outside the ranges reports the offset. Closing the map removes its file.
-- **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
+- **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). The page in front stays there while it is read, and Home says what is being read; the level takes its place unless the visitor has gone to another page (`Editor::waits`, `web/editor.rs`). No tab of the level's scenario tag opens beside it. The tag opens when the level cannot be read or its reading is stopped, and a shared map, which has no level, opens its first tag.
 - **Unsaved edits.** Picking another map while the open one has edits warns and says which are lost, a changed shape's among them; picking it again opens it. The tags' edits are offered when the first map opens again ([Saving](#saving)). One thing is read at a time.
 
 Between Studio and the host (`globalThis.h2rStudioHost`):
@@ -157,9 +157,23 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 | Direction | Form | Kinds |
 |---|---|---|
 | host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `cutting {level, doing, done, of}`, `cut {level, bytes: Uint8Array, kept, unkept?}` or `cut {level, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `discStorage {data}` (JSON settings and progress), `discNote {text}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickIsoFolder`, `pickMap`, `continue`, `selectDiscIso` (relative path), `forgetDiscPlace`, `keepDisc`, `cancelDiscCopy`, `removeDiscCopy`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickMesh`, `pickScript`, `pickSound`, `pickText` (the endings it takes), `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickIsoFolder`, `pickMap`, `continue`, `selectDiscIso` (relative path), `forgetDiscPlace`, `keepDisc`, `cancelDiscCopy`, `removeDiscCopy`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `readNames` (the same, of the disc's `mainmenu.map` with no map open), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickMesh`, `pickScript`, `pickSound`, `pickText` (the endings it takes), `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
+
+### What a level is called
+
+`App::name_of_map` (`app/browser/level_names.rs`) names a level for Home, Games, **Open**, the tabs, the Level pane, Properties and the window's title, as the native `app/level_names.rs` does:
+
+| A map | Its name |
+|---|---|
+| a level of the disc | the one `mainmenu.map` lists it by, the campaign's list first (`LevelCards` in `app/browser/campaign_levels.rs`) |
+| a level converted from another game | the one Games lists it by |
+| one made here | the title it was given |
+| the menus and the shared maps | `map_cards::shared_map_name` |
+| any other, and every level until the lists are read | its file's |
+
+Home lists the campaign in play order, then the multiplayer levels by title, then each other game's (`Start::levels`, by `map_cards::place`, which orders the native lists too). The **File** column keeps the file's name. The menus and the shared maps are listed in **Open** alone, unless nothing else is open.
 
 ## Bytes read on demand
 
@@ -182,6 +196,7 @@ sequenceDiagram
 | Part | Where |
 |---|---|
 | the files, what is kept of them, what is asked for | `h2_web::on_demand::DiscBytes`, held by `Start::bytes` and laid over `/maps` by `Files::with_disc` |
+| the disc's main menu, for the names of its levels | a `DiscBytes` of its own, held by `Start::menu` from when the disc is listed until another is. It asks with `readNames`, which needs no map open, and is answered with `bytes`. It keeps 16 MiB at most |
 | one read's place in the queue | `h2_web::on_demand::Wait`, kept by who reads; dropping it gives its bytes up |
 | the worker's half | `h2w_files_read` (`h2_web::on_demand::read_parts`) |
 
@@ -422,7 +437,7 @@ A HUD of another map is shown once that map is the open one. The page has no map
 
 | Part | In the browser |
 |---|---|
-| The levels a mission can be | the campaign levels of the disc that is open (`App::campaign_levels` in `crates/apps/studio/src/app/browser/campaign_levels.rs`). They have the names and pictures of `mainmenu.map` once a map is open, a picture at a time, and are called by their files before |
+| The levels a mission can be | the campaign levels of the disc that is open (`App::campaign_levels` in `crates/apps/studio/src/app/browser/campaign_levels.rs`). They have the names and pictures of `mainmenu.map`, a picture at a time, and are called by their files until those are read |
 | A mission of Halo or Halo 3, in a campaign made elsewhere | stays in it, and says that `h2studio` converts its level |
 | **Open its level** | opens it on the page. **Start the mission** is off, with why |
 
@@ -706,7 +721,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 |---|---|
 | Menu bar | File (Open, Open game folder, Open map files, New, New level from mesh, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists, Save the strings, Download the font or Keep the pose while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game types, Game type script, Skulls, Campaigns, Playlists, Strings, Fonts, Skybox, Changes, Scripts, Cinematics, New camera track, Pose a character, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
-| Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
+| Home | what to open, and the open disc's levels [by name](#what-a-level-is-called): double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
 | Library | Objects and their parts, tags by folder or class, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). **New from this** in its menu, and **Make a copy** in the Library's, make a tag of a path of its own in the package saves go to. A map opens on its scenario's tag until the level is read |

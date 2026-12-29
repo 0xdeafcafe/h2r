@@ -589,6 +589,15 @@ impl Editor {
         self.level_front = self.level.is_some();
     }
 
+    pub fn wait_for_level(&mut self) {}
+
+    pub fn level_unread(&mut self) {}
+
+    /// The name of the level in `file`: no list is read here.
+    pub fn name_of(&self, file: &str) -> String {
+        file.to_owned()
+    }
+
     pub fn show_home(&mut self) {
         self.level_front = false;
     }

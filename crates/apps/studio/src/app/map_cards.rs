@@ -132,8 +132,10 @@ fn map_entries<'a>(
 }
 
 mod file_picture;
+mod listed;
 pub(super) use file_picture::file_picture;
 pub use file_picture::package_picture;
+pub use listed::{place, shared_map_name};
 pub use super::flat_picture::picture;
 
 /// Cards by key (a map file stem, or a package directory), any case.
@@ -551,18 +553,6 @@ pub fn halo2_note(map: &str) -> &'static str {
         }
         _ => "Not in the main menu's level lists, so it has no name or picture of its own.",
     }
-}
-
-/// The name of a map that is not a level (the menus, the shared maps), by
-/// its file stem: none of the game's level lists name it, so this does.
-pub fn shared_map_name(stem: &str) -> Option<&'static str> {
-    Some(match stem.to_ascii_lowercase().as_str() {
-        "mainmenu" => "Main menu",
-        "shared" => "Shared",
-        "single_player_shared" => "Single-player shared",
-        "ui" => "Menus",
-        _ => return None,
-    })
 }
 
 /// [`halo2_note`] for a Halo 1 map.
