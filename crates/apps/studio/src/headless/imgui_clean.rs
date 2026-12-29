@@ -223,25 +223,32 @@ fn every_page(h: &mut Headless, app: &mut App, opened: &mut Opened) {
     menus(h, app, "Home");
 }
 
-#[test]
-fn every_page_menu_and_popup_draws_with_no_imgui_error() {
+fn every_page_menu_and_popup(size: [f32; 2]) {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    for size in SIZES {
-        let Some(mut h) = super::gate::renderer(size, 1.0) else {
-            return;
-        };
-        let t = crate::app::shell_tests::Temp::new(&format!("imgui-clean-{}", size[0]));
-        super::tests::browser_tree(&t.0.join("data"));
-        let (mut app, _, _) =
-            crate::app::tag_tests::opened_with_registry(&t.0, crate::app::tag_tests::map(), crate::app::shell_tests::registry());
-        app.frame.world_beside = Some(false);
-        let mut opened = Opened::new();
-        every_page(&mut h, &mut app, &mut opened);
-        let weapon = crate::app::tag_tests::weap_id();
-        tag_tabs(&mut h, &mut app, &mut opened, b"weap", "objects\\test\\blaster", weapon);
-    }
+    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+        return;
+    };
+    let t = crate::app::shell_tests::Temp::new(&format!("imgui-clean-{}", size[0]));
+    super::tests::browser_tree(&t.0.join("data"));
+    let (mut app, _, _) =
+        crate::app::tag_tests::opened_with_registry(&t.0, crate::app::tag_tests::map(), crate::app::shell_tests::registry());
+    app.frame.world_beside = Some(false);
+    let mut opened = Opened::new();
+    every_page(&mut h, &mut app, &mut opened);
+    let weapon = crate::app::tag_tests::weap_id();
+    tag_tabs(&mut h, &mut app, &mut opened, b"weap", "objects\\test\\blaster", weapon);
     drop(turn);
     told();
+}
+
+#[test]
+fn every_page_menu_and_popup_draws_with_no_imgui_error() {
+    every_page_menu_and_popup(SIZES[0]);
+}
+
+#[test]
+fn every_page_menu_and_popup_draws_small_with_no_imgui_error() {
+    every_page_menu_and_popup(SIZES[1]);
 }
 
 /// The disc image the disc tests read.

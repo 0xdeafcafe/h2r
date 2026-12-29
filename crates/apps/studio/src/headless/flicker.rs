@@ -41,10 +41,21 @@ fn animated(size: [f32; 2]) -> Option<(std::sync::MutexGuard<'static, ()>, Headl
     Some((turn, h))
 }
 
+/// The work in the background, whose name and seconds the status bar shows,
+/// is over, or a minute has gone by.
+fn at_rest(h: &mut Headless, app: &mut App) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !app.activity().is_empty() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.frames(app, 1).unwrap();
+    }
+}
+
 /// Settle `app`, then draw [`STILL`] more frames with nothing changing:
 /// each must be the first one's pixels. A difference is noted in `found`.
 fn still(h: &mut Headless, app: &mut App, name: &str, found: &mut Vec<String>) {
     h.frames(app, 30).unwrap();
+    at_rest(h, app);
     let (first, [w, _]) = h.capture(app, 1).unwrap();
     for n in 1..=STILL {
         let (next, _) = h.capture(app, 1).unwrap();
