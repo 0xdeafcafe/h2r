@@ -39,6 +39,9 @@ pub(super) struct State {
     /// The person moved the choice with the arrow keys. Until then it is the
     /// first tag of the list, whatever the background work puts there.
     moved: bool,
+    /// A kind was just pressed: typing goes on in the search box and the list
+    /// beside it starts at its top.
+    pressed: bool,
     pub(super) text: Option<crate::app::localized_strings::PickerTextJob>,
 }
 
@@ -259,8 +262,9 @@ pub(super) fn draw(
         "Find a tag".into()
     };
     let wide = ui.content_region_avail()[0];
+    let pressed = std::mem::take(&mut open.links.pressed);
     let (changed, _) = Search::new("pick-link-search", &hint, wide)
-        .input(ui, &mut open.query, &mut false, opening, dear_imgui_rs::InputTextFlags::empty());
+        .input(ui, &mut open.query, &mut false, opening || pressed, dear_imgui_rs::InputTextFlags::empty());
     let every = super::tags_for(doc, Some(open.tag), takes, None, &open.query, available_text);
     let all: Vec<_> = every.iter().copied().filter(|tag| kept.is_none_or(|kind| tag.group == kind)).collect();
     st.listed = all.iter().map(|tag| tag.name.clone()).collect();
@@ -370,10 +374,14 @@ pub(super) fn draw(
         if let Some(kind) = kind_list(ui, parts[0], &rows, kept) {
             open.kind = kind;
             open.links.moved = false;
+            open.links.pressed = true;
         }
         place = parts[1];
     }
     place.draw(ui, |place| window::scroll(ui, "##link-candidates", place.size(), WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, "The picker owns its arrow keys", || {
+        if pressed {
+            ui.set_scroll_y(0.0);
+        }
         if let Some(note) = pending {
             words::muted(ui, note);
         }
