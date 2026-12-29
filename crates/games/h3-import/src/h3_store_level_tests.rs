@@ -726,3 +726,32 @@ fn unlisted_items_export_once_without_adding_their_materials_to_the_level() {
     assert!(objects.library_materials.contains(&key));
     assert!(object_methods(&objects.materials).is_empty());
 }
+
+/// A film level takes the player an imported mission wrote when its own
+/// does not convert, and says so. A mission, or a store with no player yet,
+/// keeps the error.
+#[test]
+fn only_a_film_level_borrows_the_player_a_mission_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let source = |stem: &str| Source {
+        kind: h1_store::SourceKind::Disc,
+        stem: stem.into(),
+        level: LevelKind::Campaign,
+        file: None,
+    };
+    let chief = key(b"bipd", r"halo3\objects\characters\masterchief\masterchief");
+    let mut out = Objects::default();
+    let failed = || Err("no Chief here".to_owned());
+    assert!(stand_in(&store, &source("005_intro"), &mut out, chief.clone(), Ok(())).is_ok());
+    let missing = stand_in(&store, &source("005_intro"), &mut out, chief.clone(), failed()).unwrap_err();
+    assert!(missing.contains("no Chief here") && missing.contains("no imported mission"), "{missing}");
+    let root = map::build::Block::new(vec![0; 8]);
+    let tag = Built::new_in(Game::Halo3, chief.clone(), &root, &[], None, &h1_store::Refs::new(), None).unwrap();
+    store.put_built(&source("010_jungle"), 1, &tag).unwrap();
+    assert!(stand_in(&store, &source("020_base"), &mut out, chief.clone(), failed()).is_err());
+    assert!(out.losses.is_empty());
+    stand_in(&store, &source("130_epilogue"), &mut out, chief.clone(), failed()).unwrap();
+    assert_eq!(out.losses.len(), 1);
+    assert!(out.losses[0].0 == chief && out.losses[0].1.contains("no Chief here"));
+}

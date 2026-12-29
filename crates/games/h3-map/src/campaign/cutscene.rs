@@ -62,6 +62,19 @@ pub struct Cutscene {
 }
 
 impl Cutscene {
+    /// The opening before a floor is found: every start at the origin of the
+    /// first structure. The import replaces the starts.
+    pub fn unplaced(&self) -> Opening {
+        let bsp_index = self.members.first().map_or(0, |m| m.bsp_index);
+        self.opening(std::array::from_fn(|_| PlayerStart {
+            player_type: 0,
+            bsp_index,
+            flag_index: PlayerStart::NO_FLAG,
+            position: [0.0; 3],
+            facing: [0.0; 2],
+        }))
+    }
+
     /// The opening these `starts` make. The scenario equips nobody, so both
     /// profiles are the first and no script sets a pitch.
     pub fn opening(&self, starts: [PlayerStart; 4]) -> Opening {

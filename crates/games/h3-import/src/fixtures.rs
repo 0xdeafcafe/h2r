@@ -69,13 +69,20 @@ pub const RETAIL_MISSIONS: [&str; 9] = [
     "070_waste", "100_citadel", "110_hc", "120_halo",
 ];
 
+/// The two campaign levels that hold only a film, in story order: before
+/// the nine missions and after them.
+pub const RETAIL_FILMS: [&str; 2] = ["005_intro", "130_epilogue"];
+
+/// Every map of the retail disc that imports, in the import's order.
+pub fn retail_maps() -> Vec<&'static str> {
+    [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice(), RETAIL_FILMS.as_slice()].concat()
+}
+
 /// The retail disc's `maps/` as its headers type it: campaign levels (0),
 /// the multiplayer maps (1), `mainmenu` (2), `shared` (3), `campaign` (4);
 /// and two files that are no map.
 pub fn retail_listing() -> Vec<(String, Vec<u8>)> {
     let mut files: Vec<(String, Vec<u8>)> = [
-        ("005_intro.map", h3_header(0)),
-        ("130_epilogue.map", h3_header(0)),
         ("campaign.map", h3_header(4)),
         ("mainmenu.map", h3_header(2)),
         ("shared.map", h3_header(3)),
@@ -86,7 +93,7 @@ pub fn retail_listing() -> Vec<(String, Vec<u8>)> {
     .into_iter()
     .map(|(n, b)| (n.to_owned(), b))
     .collect();
-    files.extend(RETAIL_MISSIONS.iter().rev().map(|m| (format!("{m}.map"), h3_header(0))));
+    files.extend(RETAIL_MISSIONS.iter().chain(&RETAIL_FILMS).rev().map(|m| (format!("{m}.map"), h3_header(0))));
     files.extend(
         RETAIL_MULTIPLAYER
             .iter()

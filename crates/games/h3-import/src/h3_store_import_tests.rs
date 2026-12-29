@@ -954,7 +954,7 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
 use crate::fixtures::*;
 
 #[test]
-fn explicit_campaign_source_requires_a_unique_playable_header() {
+fn explicit_campaign_source_requires_a_unique_known_header() {
     use std::io::Cursor;
     let mut maps = disc::map_kinds(Cursor::new(fixture_disc(&retail_listing()))).unwrap();
     let source = select_source(&maps, "010_Jungle").unwrap();
@@ -962,10 +962,12 @@ fn explicit_campaign_source_requires_a_unique_playable_header() {
     assert_eq!(source.level, LevelKind::Campaign);
     assert_eq!(select_source(&maps, "Guardian").unwrap().level, LevelKind::Multiplayer);
     assert_eq!(select_source(&maps, "100_citadel").unwrap().level, LevelKind::Campaign);
-    maps.push(disc::DiscMap { stem: "missing_insertion".into(), kind: Ok(h3_map::MapType::Campaign) });
-    for stem in ["005_intro", "130_epilogue", "missing_insertion"] {
-        assert!(select_source(&maps, stem).is_err(), "{stem}");
+    // The two film levels have no player insertion, and import all the same.
+    for stem in RETAIL_FILMS {
+        assert_eq!(select_source(&maps, stem).unwrap().level, LevelKind::Campaign, "{stem}");
     }
+    maps.push(disc::DiscMap { stem: "999_unknown".into(), kind: Ok(h3_map::MapType::Campaign) });
+    assert!(select_source(&maps, "999_unknown").is_err());
     for rejected in ["mainmenu", "campaign", "shared", "broken", "missing"] {
         assert!(select_source(&maps, rejected).is_err(), "{rejected}");
     }
@@ -1389,12 +1391,12 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
 }
 
 #[test]
-fn default_import_selects_multiplayer_then_the_nine_playable_missions() {
+fn default_import_selects_multiplayer_then_the_missions_then_the_films() {
     let dir = tempfile::tempdir().unwrap();
     let iso = dir.path().join("halo3.iso");
     std::fs::write(&iso, fixture_disc(&retail_listing())).unwrap();
     let maps = disc_maps(&DiscRef::Path(iso.clone())).unwrap();
-    assert_eq!(maps, [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat());
+    assert_eq!(maps, retail_maps());
     // A partial source selects only the missions it actually holds.
     std::fs::write(&iso, fixture_disc(&[("010_jungle.map".into(), h3_header(0))])).unwrap();
     assert_eq!(disc_maps(&DiscRef::Path(iso)).unwrap(), ["010_jungle"]);
@@ -1444,7 +1446,7 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
         return;
     };
     let maps = disc_maps(&DiscRef::Path(iso.clone())).unwrap();
-    assert_eq!(maps, [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat());
+    assert_eq!(maps, retail_maps());
     let content = crate::repo_root().join("content");
     for m in &maps[..RETAIL_MULTIPLAYER.len()] {
         let menu = crate::h3_store_info::read(|| File::open(&iso).map(BufReader::new), m);

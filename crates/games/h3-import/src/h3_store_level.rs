@@ -587,6 +587,9 @@ impl LevelStep {
 pub struct Campaign {
     pub mission: h3_map::campaign::Mission,
     pub opening: h3_map::campaign::Opening,
+    /// A film level's named places, which the starts of `opening` are
+    /// worked out from once its structures convert. `None` for a mission.
+    pub film: Option<h3_map::campaign::Cutscene>,
     /// Authored automatic changes in order, each with a complete destination.
     pub onward: Vec<h3_map::campaign::transition::Switch>,
     /// Empty when the source structure can be loaded directly.
@@ -609,6 +612,12 @@ impl Campaign {
 
     pub fn composed(&self) -> bool {
         !self.onward.is_empty() || self.opening.members.len() > 1
+    }
+
+    /// Whether a later step reads the converted structure `bsp_index`
+    /// itself: to join a zone, or to find a film level's floor.
+    pub fn keeps(&self, bsp_index: usize) -> bool {
+        (self.composed() || self.film.is_some()) && self.required().any(|m| m.bsp_index == bsp_index)
     }
 }
 
@@ -853,6 +862,10 @@ fn convert_and_enter<R: Read + Seek>(
     if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
             "campaign AI orders, dialogue and music are not installed".into()));
+    }
+    if inputs.campaign.is_some_and(|c| c.film.is_some()) {
+        objects.losses.push((losses_key(&path),
+            "the film is not converted: the level can be walked, and its cutscene does not play".into()));
     }
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     effect_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
@@ -2270,7 +2283,9 @@ fn character_step<R: Read + Seek>(
     use h3_convert::characters::{Character, CHIEF, CRATER_ACTORS, ELITE, SPARTAN};
     let player = match source.level {
         LevelKind::Campaign => {
-            unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
+            let chief = unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles);
+            let key = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), CHIEF.biped));
+            stand_in(store, source, out, key, chief)?;
             if source.stem == "020_base" {
                 for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter().chain([h3_convert::characters::JACKAL_ACTOR]) {
                     unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
@@ -2323,8 +2338,31 @@ fn character_step<R: Read + Seek>(
     // Both sheets are required to publish the campaign player. Multiplayer
     // keeps its own per-character losses for alternate sandbox selections.
     if source.level == LevelKind::Campaign {
-        player.and(globals)?;
+        let key = TagKey::new(FourCC(*b"matg"), format!("{}globals\\globals", Game::Halo3.prefix()));
+        player.and(stand_in(store, source, out, key, globals))?;
     }
+    Ok(())
+}
+
+/// A film level need not hold the player's body or sheet, or hold all of
+/// them. The missions' own, once in the store, serve it: the loss is named
+/// and the level goes on. A mission must convert its own.
+fn stand_in(
+    store: &Store,
+    source: &Source,
+    out: &mut Objects,
+    key: TagKey,
+    made: Result<(), String>,
+) -> Result<(), String> {
+    let Err(why) = made else { return Ok(()) };
+    if !h3_map::campaign::cutscene_level(&source.stem) {
+        return Err(why);
+    }
+    let held = TagSource::read(store.repo(), &key).map_err(|e| format!("{key}: {e}"))?;
+    if held.is_none() {
+        return Err(format!("{why}; no imported mission supplies {key} either"));
+    }
+    out.losses.push((key, format!("{why}; the one an imported mission wrote is used")));
     Ok(())
 }
 

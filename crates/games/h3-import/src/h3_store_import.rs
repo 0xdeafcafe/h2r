@@ -49,6 +49,7 @@ use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
 use h3_assets::store::{Ctx, ReadBitmap, Sink};
 use h3_convert::scenario::{BspRef, apply_zone_skies};
 use h3_convert::structure;
+use h3_convert::structure::floors::{Ground, Placed};
 use h3_map::bitmap::Pages;
 use crate::h3_store_level::Campaign;
 use h3_map::disc;
@@ -74,7 +75,8 @@ pub const CONVERTER: u32 = 262;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
-/// order for shared tags, and switches gameplay templates just once.
+/// order for shared tags, and switches gameplay templates just once. The
+/// two film levels come last, when the missions have written the player.
 pub fn disc_maps(iso: &DiscRef) -> Result<Vec<String>> {
     source_maps(Maps::disc(iso))
 }
@@ -83,15 +85,16 @@ pub fn disc_maps(iso: &DiscRef) -> Result<Vec<String>> {
 /// ([`crate::h3_store_maps`]).
 pub fn source_maps(source: Maps) -> Result<Vec<String>> {
     let mut maps = playable(source)?;
-    maps.sort_by_key(|stem| h3_map::campaign::playable_mission(stem));
+    maps.sort_by_key(|stem| (campaign_level(stem), h3_map::campaign::cutscene_level(stem)));
     Ok(maps)
 }
 
-/// Whether the playable map `stem` is a campaign mission (not a
+/// Whether the map `stem` is a campaign level, a mission or one of the two
+/// that hold only a film (not a
 /// multiplayer map): what the import before boot leaves for later when it
 /// is stale (docs/games/h3/import.md, "Prepare").
 pub fn campaign_level(stem: &str) -> bool {
-    h3_map::campaign::playable_mission(&stem.to_ascii_lowercase())
+    h3_map::campaign::campaign_map(&stem.to_ascii_lowercase())
 }
 
 /// All playable map headers shared by native and browser imports, sorted by stem.
@@ -101,7 +104,7 @@ pub fn playable_maps(iso: &DiscRef) -> Result<Vec<String>> {
 
 /// [`playable_maps`] of the disc and the loose maps beside it. A loose map
 /// is there to be imported: one whose header does not read, or that is
-/// not a multiplayer map or a playable mission, is an error naming it.
+/// not a multiplayer map or a campaign level, is an error naming it.
 pub fn playable(source: Maps) -> Result<Vec<String>> {
     let list = source.kinds()?;
     let mut maps = Vec::new();
@@ -109,14 +112,14 @@ pub fn playable(source: Maps) -> Result<Vec<String>> {
         let file = format!("{}.map", map.stem);
         let playable = match &map.kind {
             Ok(h3_map::MapType::Multiplayer) => true,
-            Ok(h3_map::MapType::Campaign) => h3_map::campaign::playable_mission(&map.stem.to_ascii_lowercase()),
+            Ok(h3_map::MapType::Campaign) => campaign_level(&map.stem),
             _ => false,
         };
         if !playable {
             if let Some(path) = source.loose_file(&file) {
                 return Err(match &map.kind {
                     Err(why) => anyhow!("{}: header: {why}", path.display()),
-                    Ok(kind) => anyhow!("{}: a {kind:?} map, not a multiplayer map or a playable mission", path.display()),
+                    Ok(kind) => anyhow!("{}: a {kind:?} map, not a multiplayer map or a campaign level", path.display()),
                 });
             }
             continue;
@@ -400,17 +403,17 @@ pub fn converter_version() -> String {
     crate::h3_store_parts::converter_version()
 }
 
-/// Select the source by its disc header. The intro and epilogue have no player insertion.
+/// Select the source by its disc header.
 fn select_source(list: &[disc::DiscMap], stem: &str) -> Result<Source> {
     use h3_map::MapType;
     let mut matches = list.iter().filter(|m| m.stem.eq_ignore_ascii_case(stem));
     let map = matches.next().with_context(|| format!("missing maps/{stem}.map"))?;
     anyhow::ensure!(matches.next().is_none(), "duplicate maps/{stem}.map");
-    let mission = h3_map::campaign::playable_mission(&map.stem.to_ascii_lowercase());
+    let campaign = campaign_level(&map.stem);
     let level = match map.kind.as_ref().map_err(|why| anyhow!("{stem}.map header: {why}"))? {
-        MapType::Campaign if mission => LevelKind::Campaign,
-        MapType::Campaign => return Err(anyhow!("{stem}: no playable campaign insertion")),
-        MapType::Multiplayer if !mission => LevelKind::Multiplayer,
+        MapType::Campaign if campaign => LevelKind::Campaign,
+        MapType::Campaign => return Err(anyhow!("{stem}: a campaign map this import does not know")),
+        MapType::Multiplayer if !campaign => LevelKind::Multiplayer,
         kind => return Err(anyhow!("{stem}.map: unexpected map type {kind:?}")),
     };
     Ok(source_of(&map.stem, level))
@@ -1349,9 +1352,9 @@ pub fn import_lightmaps(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summ
     let open = |stem: &str| -> Result<_> {
         let mut set = indexed_set(r.source(), stem, &mut bitmaps, &mut |line| warnings.push(line))?;
         let stem = stem.to_ascii_lowercase();
-        let playable = h3_map::campaign::playable_mission(&stem);
+        let known = campaign_level(&stem);
         let composed = match set.main.header().map_type {
-            h3_map::MapType::Campaign if playable => {
+            h3_map::MapType::Campaign if known => {
                 let (campaign, _) = read_campaign(r.iso, &mut set, &stem)?;
                 if !campaign.composed() {
                     return Ok((set, false));
@@ -1366,7 +1369,7 @@ pub fn import_lightmaps(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summ
                 compose_opening(r.data, &stem, &mut set, &campaign, members)?;
                 true
             }
-            h3_map::MapType::Multiplayer if !playable => false,
+            h3_map::MapType::Multiplayer if !known => false,
             kind => return Err(anyhow!("{stem}.map: unsupported map type {kind:?}")),
         };
         Ok((set, composed))
@@ -1508,7 +1511,7 @@ fn read_campaign(
     set: &mut h3_map::resource::MapSet<SourceReader>,
     stem: &str,
 ) -> Result<(Campaign, crate::h3_store_info::Menu)> {
-    use h3_map::campaign::{inventory, mission_opening, read_mission};
+    use h3_map::campaign::{cutscene, cutscene_level, inventory, mission_opening, read_mission};
     let mut image = iso.stream()?;
     let entry = inventory(&mut image)?.into_iter()
         .find(|entry| entry.info.scenario == stem)
@@ -1516,17 +1519,26 @@ fn read_campaign(
     let points = h3_map::level_info::read_rally_points(&mut image, stem)
         .with_context(|| format!("{stem}: reading campaign rally points"))?;
     let mission = read_mission(&mut set.main, &entry)?;
-    let opening = mission_opening(&set.main, &mission)?;
+    let film = cutscene_level(stem).then(|| cutscene(&set.main, &mission)).transpose()?;
+    let opening = match &film {
+        Some(film) => film.unplaced(),
+        None => mission_opening(&set.main, &mission)?,
+    };
     if opening.members.len() == 1 {
         anyhow::ensure!(opening.members.first().is_some_and(|m| m.bsp_index == 0),
             "{stem}: a single opening structure must occupy slot zero");
     }
     let onward = h3_map::campaign::transition::opening_switches(&set.main, &mission, &opening)?;
-    Ok((Campaign { mission, opening, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
+    Ok((Campaign { mission, opening, film, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
 }
 
 fn route_bsp_mask(campaign: &Campaign) -> u32 {
     campaign.required().fold(0, |mask, member| mask | (1 << member.bsp_index))
+}
+
+/// Where the players of film level `stem` start, on `ground`.
+fn place(stem: &str, ground: &Ground<'_>, film: &h3_map::campaign::Cutscene) -> Result<Placed> {
+    ground.place(&film.stands).with_context(|| format!("{stem}: no structure is whole in its first slot"))
 }
 
 /// The converted structures a composed opening reads, by BSP index
@@ -1553,13 +1565,16 @@ fn opening_member(
     }
 }
 
+/// The opening's structure slots and those of each later zone, their
+/// lighting written. For a film level also where its players start, found on
+/// the first slot's floor.
 fn compose_opening(
     data: &Path,
     stem: &str,
     set: &mut h3_map::resource::MapSet<SourceReader>,
     campaign: &Campaign,
     mut members: Members,
-) -> Result<Vec<structure::zone::ActiveSlot>> {
+) -> Result<(Vec<structure::zone::ActiveSlot>, Option<Placed>)> {
     let mission = &campaign.mission;
     let opening = &campaign.opening;
     let prefix = Game::Halo3.prefix();
@@ -1592,6 +1607,11 @@ fn compose_opening(
         let initial = h3_convert::lighting::convert(set, 0, stem)?;
         write_bundle(data, stem, 0, &initial.bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
     }
+    let placed = match (&campaign.film, slots.first()) {
+        (Some(film), Some(slot)) => Some(place(stem, &Ground::of_slot(slot), film)?),
+        _ => None,
+    };
+    let insertion = placed.as_ref().map_or(&opening.starts, |p| &p.starts)[0].bsp_index;
     let packing = h3_convert::lighting::zone::Packing::for_route(&slots, base == 1);
     for (i, slot) in slots.iter_mut().enumerate() {
         let index = base + i;
@@ -1602,7 +1622,7 @@ fn compose_opening(
             step.members.iter().find(|m| step.retained() & (1 << m.bsp_index) != 0)
                 .context("zone switch without shared structure")?.bsp_index
         } else {
-            opening.starts[0].bsp_index
+            insertion
         };
         let mut bundle = packing.convert(set, slot, stem, prefix, start)?;
         anyhow::ensure!(bundle.manifest.structure_checksum == slot.geometry.structure.checksum,
@@ -1610,7 +1630,7 @@ fn compose_opening(
         bundle.manifest.bsp = u16::try_from(index)?;
         write_bundle(data, stem, bundle.manifest.bsp, &bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
     }
-    Ok(slots)
+    Ok((slots, placed))
 }
 
 /// The most structure BSPs a level has, and so the packs one map can have
@@ -1829,9 +1849,14 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
                         _ => anyhow!("{}: opening BSP 0 did not convert", source.stem),
                     });
                 }
-                return Ok(Vec::new());
+                let placed = match (&campaign.film, members.get(&0)) {
+                    (Some(film), Some(Ok(c))) => Some(place(&source.stem, &Ground::of_structure(c, 0), film)?),
+                    (Some(_), _) => return Err(anyhow!("{}: opening BSP 0 was not kept", source.stem)),
+                    (None, _) => None,
+                };
+                return Ok((Vec::new(), placed));
             }
-            let mut slots = compose_opening(r.data, &source.stem, &mut set, &campaign, members)?;
+            let (mut slots, placed) = compose_opening(r.data, &source.stem, &mut set, &campaign, members)?;
             for (i, slot) in slots.iter_mut().enumerate() {
                 let index = i + usize::from(campaign.direct_opening());
                 // The scenario structure slot a wide slot's `wgeo` tag names.
@@ -1854,9 +1879,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
                 water_pack(r.data, &source.stem, index, c, &mut set, &mut report)?;
                 report.lightmaps.push(format!("{}: composed opening, {} seam faces", c.ltmp, geometry.seam_faces));
             }
-            Ok(slots)
+            Ok((slots, placed))
         })();
-        let slots = match result {
+        let (slots, placed) = match result {
             Ok(zone) => zone,
             Err(e) => {
                 let path = set.main.tag_name(campaign.mission.scenario.id).context("unnamed campaign scenario")?;
@@ -1868,6 +1893,15 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
             }
         };
         campaign.slots = slots;
+        if let Some(placed) = placed {
+            let line = format!("{}: no player insertion; the players start from {}", source.stem, placed.from);
+            if placed.on_floor {
+                report.structure_notes.push(line);
+            } else {
+                report.structure_losses.push(line);
+            }
+            campaign.opening.starts = placed.starts;
+        }
         Some(campaign)
     } else {
         None
@@ -2514,7 +2548,7 @@ fn structures(
             Err(why) => {
                 members.insert(n, Err(why));
             }
-            Ok(()) if campaign.is_some_and(|plan| plan.composed() && plan.required().any(|m| m.bsp_index == n)) => {
+            Ok(()) if campaign.is_some_and(|plan| plan.keeps(n)) => {
                 members.insert(n, Ok(c));
             }
             Ok(()) => {}
