@@ -125,6 +125,11 @@ func newRun(o *Options, files []*File) (*Run, error) {
 			}
 		}
 	}
+	if o.imports != "" {
+		if err := copyImports(o.imports, o.data); err != nil {
+			return nil, err
+		}
+	}
 	r.vars["O"], r.vars["DATA"], r.vars["DISC"], r.vars["H2_DISC"] = o.out, o.data, o.disc, o.disc
 	r.vars["GAME"] = filepath.Join(r.dir, "g")
 	r.pics = newShrinker(o.out)

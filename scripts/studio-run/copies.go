@@ -68,6 +68,22 @@ func (c *Copies) give(to string) error {
 	return os.Rename(to, filepath.Join(c.dir(), strconv.FormatInt(c.at.UnixNano(), 10)))
 }
 
+// copyImports copies what an import writes beside the tags from the data folder
+// from: the light, pictures and water of Halo 3 levels
+// (docs/dev/game-import.md). What to has of its own stays.
+func copyImports(from, to string) error {
+	for _, name := range []string{"lightmaps", "materials"} {
+		own := filepath.Join(to, name)
+		if _, err := os.Stat(own); err == nil {
+			continue
+		}
+		if err := copyTree(filepath.Join(from, name), own); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func copyTree(from, to string) error {
 	if clone(from, to) == nil {
 		return nil

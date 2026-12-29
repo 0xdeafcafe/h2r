@@ -95,6 +95,33 @@ func TestAKeptCopyIsMendedAndUsedAgain(t *testing.T) {
 	take(two, second, 0)
 }
 
+func TestImportsAreCopiedBesideTheTags(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	put := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join(from, "lightmaps", "made-bsp0", "light"), "theirs")
+	put(filepath.Join(from, "materials", "made-bsp0", "water"), "theirs")
+	put(filepath.Join(to, "lightmaps", "made-bsp0", "light"), "own")
+	if err := copyImports(from, to); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"lightmaps/made-bsp0/light": "own", "materials/made-bsp0/water": "theirs"} {
+		if got, _ := os.ReadFile(filepath.Join(to, path)); string(got) != want {
+			t.Errorf("%s is %q", path, got)
+		}
+	}
+	if err := copyImports(filepath.Join(from, "nowhere"), t.TempDir()); err == nil {
+		t.Error("a folder with no imports is an error")
+	}
+}
+
 func TestOnlySoManyCopiesAreKept(t *testing.T) {
 	c := &Copies{from: filepath.Join(t.TempDir(), "tags")}
 	for i := range keptCopies + 1 {
