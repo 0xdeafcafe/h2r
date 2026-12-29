@@ -429,7 +429,7 @@ impl Play {
             .map(|(_, s)| s)
             .or_else(|| app.session.source_checksum());
         if expected.is_none() || expected != self.edits.checksum {
-            return Some("map checksum differs or is unavailable".into());
+            return Some("the game runs this level with other changes than the ones open here: press Play to start it from ick".into());
         }
         if self.edits.epoch.is_none()
             || self.edits.world != Some(app.session.world_rev())

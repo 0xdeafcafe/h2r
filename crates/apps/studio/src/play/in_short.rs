@@ -86,7 +86,7 @@ mod tests {
             assert_eq!(said(LinkState::Blocked { why: why.into() }, true, Rest::Playing), STARTING, "{why}");
         }
         assert_eq!(said(LinkState::Blocked { why: "waiting for the session".into() }, false, Rest::Gone), CONNECTING);
-        for why in ["co-op guest", "map checksum differs or is unavailable", "no level is open"] {
+        for why in ["co-op guest", "the game runs this level with other changes than the ones open here: press Play to start it from ick", "no level is open"] {
             assert_eq!(said(LinkState::Blocked { why: why.into() }, true, Rest::Playing), "The game takes no edits", "{why}");
         }
     }
