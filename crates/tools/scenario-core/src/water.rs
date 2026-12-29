@@ -367,7 +367,7 @@ mod tests {
         water.add_sea(sea.clone(), &parts);
         let ids: Vec<&str> = water.bodies.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, ["bsp:000000af:0", "bsp:000000af:sea"]);
-        assert_eq!((water.bodies[1].look.as_str(), water.bodies[1].part, &water.seas[..]), (sea.look.as_str(), None, &[sea][..]));
+        assert_eq!((water.bodies[1].look.as_str(), water.bodies[1].part, &water.seas[..]), (sea.look.as_str(), None, &[sea.clone()][..]));
         assert!(water.bodies[1].centre[0] < 0.0 && water.bodies[1].centre[2] == -3.0, "in the water: {:?}", water.bodies[1].centre);
         let hit = |x: f32, limit| {
             let down = Ray { origin: [x, -10.0, 5.0], dir: [0.0, 0.0, -1.0] };
