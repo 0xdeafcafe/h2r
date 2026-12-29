@@ -251,8 +251,9 @@ impl App {
             return shown.clone();
         }
         let shown = self.picture_now();
-        let disc_waits = self.map_picture.slot.as_ref().is_some_and(|s| s.is_ok())
-            && self.map_picture.browser.original.is_none();
+        // The slot itself may still be on its way.
+        let disc_waits = self.level_picture_package().is_none()
+            && self.map_picture.slot.as_ref().is_none_or(|s| s.is_ok() && self.map_picture.browser.original.is_none());
         if shown.is_some() || !disc_waits {
             self.map_picture.browser.shown = Some((rev, shown.clone()));
         }

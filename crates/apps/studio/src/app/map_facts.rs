@@ -40,6 +40,9 @@ pub struct MapFacts {
     solid: std::collections::HashMap<usize, usize>,
     /// English objective strings in mission order. None means the list could not be read.
     pub(crate) objectives: Option<Vec<String>>,
+    /// They are still to be read: in the browser they are not with what was
+    /// sent of the level ([`App::follow_facts`]).
+    pub(crate) objectives_wait: bool,
 }
 
 /// How near the open level is to what a game holds: each count and its most.
@@ -140,7 +143,8 @@ impl App {
         let scenario = self.session.scenario()?;
         let mut map = self.session.source()?.open().ok()?;
         let kind = map.header().cache_type;
-        let objectives = if kind == map::CacheType::Campaign { mission_objectives(&mut map) } else { None };
+        let wanted = kind == map::CacheType::Campaign;
+        let objectives = if wanted && cfg!(feature = "native") { mission_objectives(&mut map) } else { None };
         let header = map.header();
         let game_types = supported_games(kind, || {
             placed_now(&self.session, scenario).iter().map(|p| p.marker.kind.name()).collect()
@@ -158,7 +162,39 @@ impl App {
             game_types,
             solid,
             objectives,
+            objectives_wait: wanted && !cfg!(feature = "native"),
         })
+    }
+
+    /// Reads what [`Self::map_facts`] left out of `facts`, once its bytes are
+    /// here. Called while the facts are shown.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn follow_facts(&self, facts: &mut MapFacts) {
+        if !facts.objectives_wait {
+            return;
+        }
+        let got = self.disc().read(("mission objectives", self.level), || {
+            let source = self.session.source().ok_or("no level is open")?;
+            let mut map = source.open().map_err(|e| e.to_string())?;
+            Ok(mission_objectives(&mut map))
+        });
+        if got.as_ref().is_err_and(|why| super::art_reads::is_reading(why)) {
+            return;
+        }
+        facts.objectives_wait = false;
+        facts.objectives = got.ok().flatten();
+    }
+
+    /// What the game's lists say of the open level.
+    #[cfg(feature = "native")]
+    pub(crate) fn level_says(&self) -> Option<String> {
+        self.level_card().map(|c| c.description.clone()).filter(|says| !says.is_empty())
+    }
+
+    /// The picture the game lists the open level by.
+    #[cfg(feature = "native")]
+    pub(crate) fn picture_thumbnail(&mut self) -> Option<std::sync::Arc<super::map_pack::Picture>> {
+        self.level_card()?.picture.clone()
     }
 
     /// What the open level is and where it is kept: `Multiplayer level, on
@@ -384,6 +420,7 @@ mod tests {
             game_types: Vec::new(),
             solid: [(0, 174), (1, 21)].into(),
             objectives: None,
+            objectives_wait: false,
         };
         assert_eq!(facts.solid_faces(0), Some(174));
         assert_eq!(facts.solid_faces(1), Some(21));
@@ -406,6 +443,7 @@ mod tests {
             game_types: vec!["Slayer", "Juggernaut"],
             solid: Default::default(),
             objectives: None,
+            objectives_wait: false,
         };
         let plays: Vec<&str> = facts.plays().filter(|p| p.1).map(|p| p.0).collect();
         assert_eq!((facts.plays().count(), plays), (GAME_TYPES.len(), vec!["Slayer", "Juggernaut"]));
