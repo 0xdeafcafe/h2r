@@ -94,6 +94,11 @@ jobs:
       - name: Build the site
         working-directory: web
         run: bun run build
+      # A module that builds can still stop at its start: open it once. It is
+      # no advice, so a page that does not open turns the run red.
+      - name: Open Studio in Chrome
+        if: steps.studio.outcome == 'success'
+        run: node scripts/ci/start-studio-web.mjs web/dist
       # Both advisory builds must succeed before Live can reuse the bundle.
       - name: Check browser modules for Live
         id: modules
