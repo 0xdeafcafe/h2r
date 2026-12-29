@@ -42,7 +42,7 @@ fn weigh(s: &(Section, GeometryBlockInfo), ops: &[MeshOp]) -> (SectionSource, Ex
 }
 
 fn grown(src: &SectionSource, e: &Export, skin: &Reskin) -> Grown {
-    let o = Options { compression: Some(&BOX), was: None, sky: false, visibility: false, skin: Some(skin) };
+    let o = Options { compression: Some(&BOX), was: None, sky: false, visibility: false, skin: Some(skin), brought: &[] };
     grow(src, e, &o).unwrap()
 }
 
