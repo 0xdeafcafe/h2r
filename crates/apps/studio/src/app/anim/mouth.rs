@@ -239,10 +239,12 @@ impl App {
                 "document {from} has the face at rest there"
             )));
         }
-        let into = match self.mouth_shape(id, shape)?.0 {
-            ShapeFrom::Draft(doc) => Some(doc),
-            ShapeFrom::Clip(index) => Some(self.anim_open(id, index)?),
-            _ => None,
+        self.ensure_anim(id)?;
+        let found = self.mouth_found(self.anim.loaded.as_ref().expect("loaded"), shape);
+        let into = match found {
+            Found::Draft(doc) => Some(doc),
+            Found::Clip(index, _) => Some(self.anim_open(id, index)?),
+            Found::None(_) => None,
         };
         let Some(into) = into else {
             // A copy, so the draft starts with nothing to undo.
