@@ -570,7 +570,9 @@ The Index-backed calls answer `NOT_YET` while it builds, with how far it is.
 A client that asked for progress ([agent-api.md](agent-api.md), "A call that
 takes long") is held instead, told `reading the tags of every level, 12 of
 30`, and answered when it is ready; the calls after it go on
-(`api/later.rs`). `tag.new_from` and `tag.take` are held for every client. When the reading
+(`api/later.rs`). `tag.new_from` and `tag.take` are held for every client. A copy that
+`tag.new_from` makes for the open level is a tag of it when the call answers
+(`App::open_new_copy`): the next call finds it. When the reading
 fails, what was held is answered with why.
 `chain.open` on a tag of the open level needs no Index.
 Node lookups

@@ -303,7 +303,8 @@ impl LevelSource {
 
 impl LevelWrites {
     /// The write of one block: patched in place, only the runs that
-    /// differ, when its count holds; else grown. `old` is the block and its
+    /// differ, when its count holds; its pair set to nothing when no element
+    /// is left, as a convex skin leaves no 2D node; else grown. `old` is the block and its
     /// bytes as read, `pair` where its pair is, `new` the count and bytes.
     pub(crate) fn block(
         &mut self,
@@ -322,6 +323,16 @@ impl LevelWrites {
                     was,
                 });
             }
+            return;
+        }
+        if count == 0 {
+            let pair_bytes = |count: u32, address: u32| [count.to_le_bytes(), address.to_le_bytes()].concat();
+            self.patches.push(RegionWrite {
+                space: pair_space,
+                address: pair,
+                bytes: pair_bytes(0, 0),
+                was: pair_bytes(old.count, old.address),
+            });
             return;
         }
         self.grown.push(GrownBlock {

@@ -31,7 +31,8 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
     }
 
     /// The read of `key` once it is in. Started when it is not under way and
-    /// there is room, by what `job` makes. Inline unless `aside`.
+    /// there is room, by what `job` makes. Unless `aside` it runs inline, and
+    /// one a worker is at already is waited for.
     pub(in crate::app) fn get<J>(
         &mut self,
         key: &K,
@@ -42,7 +43,9 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
         J: FnOnce() -> Got<V> + Send + 'static,
     {
         if let Some(i) = self.pending.iter().position(|(k, _)| k == key) {
-            let got = match self.pending[i].1.try_recv() {
+            let rx = &self.pending[i].1;
+            let read = if aside { rx.try_recv() } else { rx.recv().map_err(|_| TryRecvError::Disconnected) };
+            let got = match read {
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => Err("the read stopped".to_owned()),
                 Ok(got) => got,
@@ -187,6 +190,24 @@ mod tests {
             std::thread::yield_now();
         };
         assert_eq!((got, reads.busy()), (Ok(10), false));
+    }
+
+    #[test]
+    fn who_cannot_come_back_waits_for_a_read_under_way() {
+        let mut reads: Reads<u32, u32> = Reads::default();
+        let (go, gone) = mpsc::channel::<()>();
+        let slow = move || {
+            let _ = gone.recv();
+            Ok(7)
+        };
+        assert_eq!(reads.get(&3, true, || Ok(slow)), None);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            drop(go);
+        });
+        assert_eq!(read(&mut reads, 3, false), Some(Ok(7)), "the read under way, not another");
+        assert!(!reads.busy());
+        let _ = release.join();
     }
 
     #[test]

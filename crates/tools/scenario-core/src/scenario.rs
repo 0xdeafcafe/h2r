@@ -1465,7 +1465,7 @@ impl Scenario {
                 ));
             }
             if g.bytes.is_empty() || g.count == 0 {
-                return Err(Error::Refused("a grown block has no elements"));
+                return Err(Error::Refused("a list of a tag would be saved with no elements in it"));
             }
         }
         replace(&mut self.geometry, changes, &mut self.art_rev);
@@ -1699,7 +1699,7 @@ impl Scenario {
             return Err(Error::Refused("a grown block's pair is also patched"));
         }
         if bytes.is_empty() || count == 0 {
-            return Err(Error::Refused("a grown block has no elements"));
+            return Err(Error::Refused("a list of a tag would be saved with no elements in it"));
         }
         Ok(())
     }

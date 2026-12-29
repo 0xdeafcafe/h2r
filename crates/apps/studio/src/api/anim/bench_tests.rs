@@ -149,6 +149,26 @@ fn a_clip_picked_is_a_place_back_returns_from() {
 }
 
 #[test]
+fn a_call_is_about_the_graph_just_opened_before_its_page_is_drawn() {
+    let t = Temp::new("front");
+    let (mut app, mut api) = open(&t);
+    let e = api.call(&mut app, m::CLIP_VIEW, json!({ "clip": 0 })).unwrap_err();
+    assert!(e.message.contains("no animation graph is shown yet"), "{e}");
+    let opened = call(&mut api, &mut app, m::TAG_OPEN, json!({ "tag": GRAPH }));
+    assert_eq!(opened["tab"], "animation");
+    // No frame was drawn between the two.
+    let shown = call(&mut api, &mut app, m::CLIP_VIEW, json!({ "clip": 1 }));
+    assert_eq!(shown["clip"]["index"], json!(1));
+
+    let t = Temp::new("front-do");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::TAG_OPEN, json!({ "tag": GRAPH }));
+    if let Err(e) = api.call(&mut app, m::CLIP_DO, json!({ "do": "key" })) {
+        assert!(!e.message.contains("no animation graph is shown yet"), "{e}");
+    }
+}
+
+#[test]
 fn the_graph_and_the_table_come_in_front_when_asked() {
     let t = Temp::new("page");
     let (mut app, mut api) = open(&t);

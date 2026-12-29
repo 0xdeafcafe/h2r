@@ -361,6 +361,35 @@ fn a_package_keeps_the_copies_and_drops_them_when_they_are_given_back() {
 }
 
 #[test]
+fn a_copy_a_package_is_given_is_a_tag_of_the_open_level_at_once() {
+    let (t, mut app) = open("own-package-new");
+    set_distance(&mut app, &hlmt(GUN), 7.0);
+    let steps = app.tags.undo_steps();
+    let name = hlmt(r"objects\mine\crate");
+    let maps = content::package::Maps::Names(vec!["example".into()]);
+    let copy = ::workspace::patches::Patch::new_from("p-0009", &hlmt(GUN), r"objects\mine\crate", maps).unwrap();
+    app.patches_edit("mine", |list| {
+        list.push(copy);
+        Ok(())
+    })
+    .unwrap();
+    assert!(tag_api::lookup(&app.tags, &json!(name)).is_err());
+    app.open_new_copy("mine", "p-0009").unwrap();
+    let made = tag(&app, &name);
+    assert_eq!(app.tags.copied(made).map(|c| (c.like, c.filed)), Some((tag(&app, &hlmt(GUN)), true)));
+    assert_eq!(app.tags.undo_steps(), steps, "it is the package's: nothing to undo, and the edit before stays");
+    assert_eq!(distance(&app, &hlmt(GUN)), json!(7.0));
+    // Asked again it is the same one, and it is edited and saved like any.
+    app.open_new_copy("mine", "p-0009").unwrap();
+    assert_eq!(tag(&app, &name), made);
+    set_distance(&mut app, &name, 12.0);
+    app.dispatch(Action::Save);
+    assert!(!app.is_dirty(), "{:?}", app.save_receipt());
+    let app = again(&t);
+    assert_eq!(distance(&app, &name), json!(12.0));
+}
+
+#[test]
 fn an_undo_after_a_save_leaves_no_copy_in_the_package() {
     let (_t, mut app) = open("own-package-undo");
     one_rifle(&mut app);

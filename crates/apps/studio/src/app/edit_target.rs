@@ -1061,6 +1061,36 @@ impl App {
         doc.copy_tag(from, id, path, true)
     }
 
+    /// Put the copy that patch `id` of `pkg` makes, written since the level
+    /// was opened, among its tags: it is found and edited from here on, with
+    /// no reopening. One that is not for this level is left out.
+    #[cfg(feature = "native")]
+    pub(super) fn open_new_copy(&mut self, pkg: &str, id: &str) -> Result<(), String> {
+        self.sync_tags();
+        if !self.edits.armed || !self.tags.is_open() {
+            return Ok(());
+        }
+        let Some(map) = self.map_of(TagsOf::Open) else { return Ok(()) };
+        let made = self.patches_on(&map).into_iter().find(|(of, p)| of == pkg && p.id == id);
+        let Some((_, patch)) = made else { return Ok(()) };
+        let Some(like) = patch.new.and_then(|new| new.like) else { return Ok(()) };
+        let path = patch.tag.split_once(':').map_or(patch.tag.as_str(), |(_, path)| path);
+        let from = tag_by_ref(&self.tags, &like).ok_or_else(|| format!("{like}: the map has no such tag"))?;
+        let group = self.tags.tag(from).ok_or("no such tag")?.group;
+        // The level read the package as it opened, and has it already.
+        if tag_by_ref(&self.tags, &patch.tag).is_some() {
+            return Ok(());
+        }
+        let was_dirty = self.session.is_dirty();
+        let to = self.session.expect_tag(group, path).unwrap_or_else(|_| self.tags.copy_id());
+        self.tags.copy_packaged(from, to, path)?;
+        self.push_tag_patches();
+        if !was_dirty {
+            self.session.mark_saved();
+        }
+        Ok(())
+    }
+
     /// The id a copy at `path` has in `doc`, the tags of `map`: the one the
     /// open level places it by, so both name the same tag.
     pub(super) fn copy_id(&mut self, doc: &TagDoc, map: &str, group: map::FourCC, path: &str) -> TagId {

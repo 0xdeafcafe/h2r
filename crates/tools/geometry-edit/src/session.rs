@@ -260,8 +260,11 @@ pub struct Check {
     pub faces: usize,
     /// Faces whose baked light no longer fits them.
     pub lightmap_stale: usize,
-    /// Vertices whose stream bytes the save rewrites.
+    /// Vertices that stand elsewhere than in the source.
     pub moved: usize,
+    /// Vertices that follow other bones, or by other shares, than in the
+    /// source.
+    pub weighed: usize,
     /// Why a save refuses this target's edit, if it does.
     pub refused: Option<String>,
     pub ops: usize,
@@ -442,6 +445,10 @@ struct State {
     /// The bones a section's weights name once an edit added some
     /// ([`rig`]): its own node map and then the new ones.
     bones: Vec<(Target, Arc<Vec<u8>>)>,
+    /// The parts a plainer copy took from its near level because it had none
+    /// that draws the same ([`GeometrySession::auto_lower_lods`]), numbered
+    /// after its own.
+    parts: Vec<(Target, Arc<Vec<Vec<u8>>>)>,
     /// The number of the step that made this state
     /// ([`GeometrySession::step_serial`]).
     step: u64,
@@ -1722,6 +1729,8 @@ impl GeometrySession {
             }
             let mesh = self.mesh(o.target).expect("open");
             let (class, mut refused, export) = self.classify(o);
+            let coll = matches!(o.source, Source::Coll { .. });
+            let changed = |what: u8| if coll { 0 } else { export.corners.iter().filter(|c| c.dirty & what != 0).count() };
             if self.is_apart(o.target) {
                 refused = None;
             } else if refused.is_none() && class != WriteClass::Unchanged {
@@ -1745,15 +1754,8 @@ impl GeometrySession {
                     .face_ids()
                     .filter(|&f| mesh.face_flags(f) & face_flags::LIGHTMAP_STALE != 0)
                     .count(),
-                moved: if matches!(o.source, Source::Coll { .. }) {
-                    0
-                } else {
-                    export
-                        .corners
-                        .iter()
-                        .filter(|c| c.dirty & dirty::POSITION != 0)
-                        .count()
-                },
+                moved: changed(dirty::POSITION),
+                weighed: changed(dirty::SKIN),
                 refused,
                 ops: self.ops(o.target).len(),
             });
@@ -1806,6 +1808,7 @@ impl GeometrySession {
                             sky: false,
                             visibility: true,
                             skin: None,
+                            brought: &[],
                         },
                     )?;
                     grown_writes(
@@ -1974,6 +1977,7 @@ impl GeometrySession {
                             sky: model.sky,
                             visibility: false,
                             skin: skin.as_ref(),
+                            brought: self.brought_parts(target(s)),
                         },
                     )
                     .map_err(|r| refuse(s, r))?;

@@ -24,9 +24,9 @@ const NODE_MAP: u16 = 0x64;
 /// (`scene_extract::layout::object_nodes::MAX_PALETTE`).
 pub const MAX_BONES: usize = 40;
 /// A part's centroid bones and weights, and its most bones a vertex.
-const CENTROID_NODES: usize = 0x1c;
-const CENTROID_WEIGHTS: usize = 0x20;
-const PART_BONES: usize = 0xe;
+pub(crate) const CENTROID_NODES: usize = 0x1c;
+pub(crate) const CENTROID_WEIGHTS: usize = 0x20;
+pub(crate) const PART_BONES: usize = 0xe;
 
 /// A section's new stream and node map.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,7 +134,7 @@ pub(crate) fn plan(src: &SectionSource, held: &[u8], map: &[u8], e: &Export) -> 
     Ok(Some(Reskin { kind, map: written, skins, moved }))
 }
 
-fn parts(src: &SectionSource) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn parts(src: &SectionSource) -> impl Iterator<Item = &[u8]> {
     let bytes = src.layout.parts.and_then(|field| src.data.resource(ResourceKind::Block, field, 0));
     bytes.unwrap_or(&[]).chunks_exact(usize::from(src.layout.part_stride).max(1))
 }

@@ -62,7 +62,7 @@ fn channel(name: &str) -> Result<Kind, agent_proto::RpcError> {
 fn follow(app: &mut App, p: &P) -> Result<(), agent_proto::RpcError> {
     let tag = match p.get("tag") {
         Some(_) => anim_tag(app, p)?,
-        None => app.clip_graph().ok_or_else(|| invalid("tag: no animation graph is shown yet"))?,
+        None => app.clip_asked().ok_or_else(|| invalid("tag: no animation graph is shown yet"))?,
     };
     app.anim_info(tag).map_err(failed)?;
     app.clip_follow(tag);
@@ -252,7 +252,7 @@ fn answer(app: &mut App, open: bool) -> Reply {
 
 pub(super) fn act(app: &mut App, p: &P) -> Reply {
     let act: Act = read("", p.0)?;
-    let tag = app.clip_graph().ok_or_else(|| invalid("no animation graph is shown yet: clip.view shows one"))?;
+    let tag = app.clip_asked().ok_or_else(|| invalid("no animation graph is shown yet: clip.view shows one"))?;
     app.clip_follow(tag);
     let did = app.clip_act(&act).map_err(|e| err(code::REFUSED, e))?;
     // An edit of the graph gives it another key, and its clips again.

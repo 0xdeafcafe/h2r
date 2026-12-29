@@ -402,6 +402,15 @@ impl Mesh {
         self.f(f).group
     }
 
+    /// Gives every face the part number `part` makes of its own number and
+    /// its material.
+    pub fn renumber_groups(&mut self, mut part: impl FnMut(u16, u16) -> u16) {
+        for f in self.face_ids().collect::<Vec<_>>() {
+            let (group, material) = (self.face_group(f), self.face_material(f));
+            self.f_mut(f).group = part(group, material);
+        }
+    }
+
     pub fn face_flags(&self, f: FaceId) -> u8 {
         self.f(f).flags
     }
