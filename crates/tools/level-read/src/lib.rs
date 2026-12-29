@@ -9,6 +9,9 @@
 //!   in a cache folder, as `building_chunks` builds with them.
 //! - [`cutter`]: the structures and buildings a shared level names, cut again
 //!   on the machine of whoever builds it.
+//! - [`elsewhere`]: the levels a cut can be from, the disc's and those brought
+//!   from another game; [`wholes`]: each of them as one thing to stand in a
+//!   map.
 //! - [`palettes`]: everything the maps place, and the loose rocks and plants
 //!   in the levels' own geometry, sorted into `level_palettes::Catalogue`.
 //! - [`pack`]: the player's pack of structures, written to their data
@@ -26,6 +29,7 @@
 pub mod building;
 pub mod chunks;
 pub mod cutter;
+pub mod elsewhere;
 pub mod looks;
 pub mod pack;
 pub mod pack_levels;
@@ -35,6 +39,7 @@ pub mod rooms;
 mod side_by_side;
 pub mod sight;
 pub mod structures;
+pub mod wholes;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use side_by_side::alone;

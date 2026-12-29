@@ -1,6 +1,6 @@
 //! Structures moved by hand, over the invented level and a tower no disc has.
 use scenario_edit::{BlockKind, Command, Value};
-use starter_map::placed::load_waiting;
+use starter_map::placed::{Plane, load_waiting};
 
 use super::super::Action;
 use super::super::shell_tests::{Temp, level_app};
@@ -14,7 +14,7 @@ fn tower() -> Shape {
     let [a, b, c, d] = [[1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 3.0], [1.0, -1.0, 3.0]];
     let faces = vec![[a, b, c], [a, c, d]];
     let bounds = Bounds { min: [-1.0, -1.0, 0.0], max: [1.0, 1.0, 3.0] };
-    Shape { bounds, faces: Arc::new(faces.clone()), large: faces, edges: vec![[a, b]] }
+    Shape { bounds, faces: Arc::new(faces.clone()), large: faces, edges: vec![[a, b]], whole: None }
 }
 
 /// What a frame does but the build, which comes by the clock.
@@ -468,6 +468,119 @@ fn a_build_that_failed_says_why_and_waits_for_a_change_or_the_button() {
     app.structures_failed("yard", "the disc is gone".into());
     app.dispatch(Action::Undo);
     assert_eq!(app.stage(), Stage::Built);
+}
+
+const ACROSS: Plane = Plane { at: [10.0, 0.0, 0.0], normal: [1.0, 0.0, 0.0] };
+
+/// The least and the most x, y and z of what is shown of number `id`, in the
+/// map.
+fn reach(app: &App, id: u32) -> [Vec3; 2] {
+    let s = app.session.stood().iter().find(|s| s.id == id).unwrap();
+    let points: Vec<Vec3> = s.faces.iter().flatten().map(|p| s.point(*p)).collect();
+    [f32::min, f32::max].map(|most| std::array::from_fn(|k| points.iter().map(|p| p[k]).reduce(most).unwrap()))
+}
+
+fn close(a: Vec3, b: Vec3) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3)
+}
+
+#[test]
+fn a_slice_makes_two_things_that_stand_where_the_one_stood_in_one_step() {
+    let (_t, mut app) = yard("standing-slice");
+    let [low, high] = reach(&app, 1);
+    let sliced = app.slice_structures(&[1], &ACROSS, true).unwrap();
+    assert_eq!((sliced.parts.as_slice(), sliced.missed.as_slice()), ([[1, 2]].as_slice(), [].as_slice()));
+    assert_eq!(app.standing.steps.len(), 1);
+    let ([front, _], [_, back]) = (reach(&app, 1), reach(&app, 2));
+    assert!((front[0] - 10.0).abs() < 1e-3 && (back[0] - 10.0).abs() < 1e-3, "both end at the plane");
+    assert!(close(reach(&app, 1)[1], high) && close(reach(&app, 2)[0], low), "and nothing moved");
+    assert_eq!(app.session.selected_stood().map(|s| s.id), Some(1));
+    let kept = waiting(&app).unwrap();
+    assert_eq!(kept.placed.iter().map(|p| p.cuts.len()).collect::<Vec<_>>(), [1, 1], "the map keeps the cuts");
+    assert_ne!(app.stage(), Stage::Built);
+
+    app.dispatch(Action::Undo);
+    assert_eq!(app.session.stood().len(), 1);
+    assert_eq!(reach(&app, 1), [low, high]);
+    assert_eq!(app.stage(), Stage::Built, "the map has it whole");
+    app.dispatch(Action::Redo);
+    assert_eq!(app.session.stood().len(), 2);
+}
+
+#[test]
+fn a_part_is_moved_sliced_again_and_deleted_like_any_other_thing() {
+    let (_t, mut app) = yard("standing-part");
+    app.slice_structures(&[1], &ACROSS, true).unwrap();
+    let was = reach(&app, 1);
+    let [x, y, z] = at(&app, 2).unwrap();
+    app.run_stand(StandAction::Drag { id: 2, at: [x - 20.0, y, z], turn: 90.0 });
+    app.run_stand(StandAction::Release);
+    let moved = reach(&app, 2);
+    assert!((moved[1][0] + 10.0).abs() < 1e-3, "{moved:?}");
+    assert_eq!(reach(&app, 1), was, "the other part stays");
+
+    let level = Plane { at: [0.0, 0.0, 2.0], normal: [0.0, 0.0, 1.0] };
+    let sliced = app.slice_structures(&[1, 2], &level, true).unwrap();
+    assert_eq!(sliced.parts, [[1, 3], [2, 4]]);
+    assert_eq!(app.standing.steps.len(), 3, "both in one step");
+    for (id, low, high) in [(1, 2.0, 3.5), (2, 2.0, 3.5), (3, 0.5, 2.0), (4, 0.5, 2.0)] {
+        let [from, to] = reach(&app, id);
+        assert!((from[2] - low).abs() < 1e-3 && (to[2] - high).abs() < 1e-3, "{id}: {from:?} {to:?}");
+    }
+    app.run_stand(StandAction::Remove(3));
+    assert_eq!(app.session.stood().iter().map(|s| s.id).collect::<Vec<_>>(), [1, 2, 4], "nothing else goes with it");
+}
+
+#[test]
+fn a_plane_that_meets_nothing_is_no_step() {
+    let (_t, mut app) = yard("standing-miss");
+    let beside = Plane { at: [50.0, 0.0, 0.0], ..ACROSS };
+    assert!(app.slice_structures(&[1], &beside, true).unwrap_err().contains("does not go through"));
+    let none = Plane { normal: [0.0; 3], ..ACROSS };
+    assert!(app.slice_structures(&[1], &none, true).is_err());
+    assert!(app.slice_structures(&[], &ACROSS, true).unwrap_err().contains("Select"));
+    assert!(app.slice_structures(&[9], &ACROSS, true).unwrap_err().contains("no structure 9"));
+    assert!(app.standing.steps.is_empty() && app.stage() == Stage::Built);
+
+    app.run_stand(StandAction::Drag { id: 1, at: [50.0, 0.0, 0.5], turn: 90.0 });
+    app.run_stand(StandAction::Release);
+    app.run_stand(StandAction::Duplicate(1));
+    let sliced = app.slice_structures(&[1, 2], &beside, true).unwrap();
+    assert_eq!((sliced.parts, sliced.missed), (vec![[1, 3]], vec![2]), "one it does not meet stays as it is");
+}
+
+/// The tower is two triangles, and an upright cut through its middle crosses
+/// both.
+#[test]
+fn a_face_the_cut_crosses_is_counted_on_both_sides() {
+    let (_t, app) = yard("standing-sides");
+    assert_eq!(app.slice_sides(1, &ACROSS), Some([2, 2]));
+    let beside = Plane { at: [50.0, 0.0, 0.0], ..ACROSS };
+    assert_eq!(app.slice_sides(1, &beside), Some([0, 2]));
+    assert_eq!(app.slice_sides(9, &ACROSS), None);
+}
+
+#[test]
+fn what_is_more_than_a_map_can_hold_stops_the_build_and_nothing_else() {
+    use starter_map::takes::{Limit, Takes};
+    let (_t, mut app) = yard("standing-over");
+    app.slice_structures(&[1], &ACROSS, true).unwrap();
+    let faces = Limit { key: "solid_faces", what: "Solid faces", value: 40_000, max: 32_767 };
+    let takes = Takes { triangles: 90_000, limits: vec![faces] };
+    app.standing.count = Some(count::Count::known(app.standing.now.clone(), app.session.world_rev(), takes));
+    let Stage::TooMuch(over) = app.stage() else { panic!("{:?}", app.stage()) };
+    assert!(over.contains("40,000") && over.contains("7,233") && over.contains("32,767"), "{over}");
+    assert!(app.stage().words().starts_with("It is not built until it fits"));
+    app.standing.changed = None;
+    app.build_structures();
+    assert!(app.new_map_running().is_none() && app.standing.failed.is_none());
+
+    let level = Plane { at: [0.0, 0.0, 2.0], normal: [0.0, 0.0, 1.0] };
+    app.slice_structures(&[1], &level, true).unwrap();
+    app.run_stand(StandAction::Drag { id: 2, at: [0.0; 3], turn: 0.0 });
+    app.run_stand(StandAction::Release);
+    assert_eq!(at(&app, 2), Some([0.0; 3]));
+    assert!(!matches!(app.stage(), Stage::TooMuch(_)), "what stands there now is counted anew");
 }
 
 #[test]

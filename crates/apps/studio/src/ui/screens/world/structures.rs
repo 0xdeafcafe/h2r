@@ -158,6 +158,11 @@ fn none(ui: &Ui, find: &str, alone: bool, note: &str, why: &str) {
 fn groups(cx: &mut Cx<'_, '_>, pack: &Pack, shelf: &mut Shelf, find: &str, alone: bool) {
     let ui = cx.ui;
     let mut groups = pack.index.groups(find);
+    // Whole levels are listed by themselves, with everything in them
+    // (docs/apps/studio/whole-levels.md). A browser reads none yet.
+    if cfg!(feature = "native") {
+        groups.retain(|(kind, _)| *kind != Kind::Level);
+    }
     if groups.is_empty() && !alone && !find.is_empty() {
         return;
     }

@@ -490,6 +490,9 @@ pub fn share(data_root: &Path, name: &str, tools: &Tools) -> Result<Shared> {
     if crate::plants::read(&sources)?.is_some() {
         left_out.push("the plants you laid: the shared map has none".into());
     }
+    if !crate::made::read(&sources)?.is_empty() {
+        left_out.push("the faces you made in Geometry: the shared map has none".into());
+    }
     r.level = level_of(&bytes, was, name)?;
     // As whoever gets it reads it.
     let file = r.encode().map_err(|e| refused(e.to_string()))?;

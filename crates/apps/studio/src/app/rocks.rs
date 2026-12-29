@@ -216,7 +216,7 @@ impl Rocks {
     /// they are cut from.
     fn asked(&self, strokes: usize) -> (Vec<Add>, Vec<Recipe>) {
         let laid = || self.strokes[..strokes].iter().flat_map(|s| &s.laid);
-        let add = |l: &Laid| Add { key: self.known[l.rock].recipe.key.clone(), at: l.at, turn: l.turn };
+        let add = |l: &Laid| Add { key: self.known[l.rock].recipe.key.clone(), at: l.at, turn: l.turn, played: false };
         let used = (0..self.known.len()).filter(|n| laid().any(|l| l.rock == *n));
         (laid().map(add).collect(), used.map(|n| self.known[n].recipe.clone()).collect())
     }

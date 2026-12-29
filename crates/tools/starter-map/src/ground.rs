@@ -235,7 +235,7 @@ pub(crate) fn gone(recipe: &Recipe) -> Result<Ready> {
 }
 
 /// The triangles of `recipe`, each with its pair, and no picture yet.
-fn shaped(recipe: &Recipe) -> Result<Ready> {
+pub(crate) fn shaped(recipe: &Recipe) -> Result<Ready> {
     let ground = recipe.make().map_err(fail)?;
     let built = ground.triangles_keeping(&Budget::default(), &ground.meetings()).map_err(fail)?;
     if built.count() == 0 {

@@ -52,6 +52,11 @@ pub fn settle(
 ) -> (Taken, Settled) {
     let words = &words.of(recipe.kind);
     let taken = take(level, recipe, words);
+    if recipe.is_whole() {
+        // Nothing was cut, so nothing is closed.
+        let settled = with_the_rest(level, recipe, &taken, Settled::default(), words);
+        return (taken, settled);
+    }
     let edges = rim(level, &taken, words);
     let stood = Stood::new(level, &taken, words);
     let foot = stood.foot(stood.met(recipe, &stood.crossed(), &edges));
@@ -71,6 +76,11 @@ pub fn settle_moved(
 ) -> (Recipe, Taken, Settled) {
     let words = &words.of(recipe.kind);
     let (mut out, taken) = cut(level, recipe, words);
+    if recipe.is_whole() {
+        // Nothing was cut, so nothing is closed.
+        let settled = with_the_rest(level, recipe, &taken, Settled::default(), words);
+        return (out, taken, settled);
+    }
     let edges = rim(level, &taken, words);
     let stood = Stood::new(level, &taken, words);
     let crossed = stood.crossed();

@@ -88,7 +88,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     // What did not read keeps the structures it had.
     let mut index = match kept {
         Some(kept) => kept,
-        None if failed.is_empty() => Index::default(),
+        // Nor does the disc have the levels of another game, and they stay.
+        None if failed.is_empty() => pack::brought(&dir, &recipes),
         None => pack::had(&dir).unwrap_or_else(|why| {
             eprintln!("the pack that is there is left out: {why:#}");
             Index::default()

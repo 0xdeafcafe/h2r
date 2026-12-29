@@ -86,7 +86,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let off = || -> Result<OffDisc> {
         hud_kit::preview::guard(&data)?;
         let disc = o.disc.clone().map(Ok).unwrap_or_else(super::default_disc)?;
-        Ok(OffDisc { source: MapSource::open(&disc)?, cache: agent_proto::cache_dir() })
+        Ok(OffDisc { source: MapSource::open(&disc)?, cache: agent_proto::cache_dir(), elsewhere: None })
     };
     let start = Instant::now();
     match &o.what {

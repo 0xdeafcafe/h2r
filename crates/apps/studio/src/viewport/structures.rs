@@ -37,7 +37,7 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut Marks) {
 
 fn draw(standing: &Standing, shown: &[Stood], marks: &mut Marks) {
     for s in shown.iter().filter(|s| !standing.is_built(s)) {
-        if let Some(shape) = standing.get(s.id).and_then(|p| standing.shape(&p.key)) {
+        if let Some(shape) = standing.get(s.id).and_then(|p| standing.shape_of(p)) {
             ghost(s, shape, marks);
         }
     }

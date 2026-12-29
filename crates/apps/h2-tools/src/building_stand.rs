@@ -143,6 +143,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     let off = OffDisc {
         source,
         cache: agent_proto::cache_dir(),
+        elsewhere: None,
     };
     let template = Template::named(FIRST)?;
     let sun = sun(&template, &off)?;

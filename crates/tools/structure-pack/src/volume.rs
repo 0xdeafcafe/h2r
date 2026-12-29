@@ -12,7 +12,7 @@ use crate::level::{EMPTY, grow};
 use crate::recipe::Volume;
 
 /// How far off a side still counts as on it.
-const ON: f32 = 1e-4;
+pub(crate) const ON: f32 = 1e-4;
 
 /// Which side of a recipe's volume made an edge.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -32,6 +32,9 @@ pub struct Convex {
     /// Unit normals out of it and how far along them the side is.
     pub sides: Vec<(Vec3, f32)>,
     pub bounds: [Vec3; 2],
+    /// What lies in one of these sides, by number, is outside: it is in
+    /// what is on the other side of it.
+    pub open: Vec<u16>,
 }
 
 impl Convex {
@@ -50,6 +53,7 @@ impl Convex {
                     centre[2] + 0.5 * size[2],
                 ))
             }
+            Volume::Whole { .. } => Some(Convex::behind(Vec::new())),
             Volume::Rooms { .. } | Volume::Flats { .. } => None,
         }
     }
@@ -66,7 +70,38 @@ impl Convex {
         }
         sides.push(([0.0, 0.0, -1.0], -from));
         sides.push(([0.0, 0.0, 1.0], to));
-        Convex { sides, bounds }
+        Convex {
+            sides,
+            bounds,
+            open: Vec::new(),
+        }
+    }
+
+    /// What is behind every one of `planes`, each by its normal, how far along
+    /// it the plane is, and whether what lies in it is behind it too. It has
+    /// no other end.
+    pub(crate) fn behind(planes: Vec<(Vec3, f32, bool)>) -> Convex {
+        let open = planes.iter().enumerate().filter(|(_, (_, _, with))| !with);
+        Convex {
+            open: open.map(|(i, _)| i as u16).collect(),
+            sides: planes.iter().map(|(out, far, _)| (*out, *far)).collect(),
+            bounds: [[f32::NEG_INFINITY; 3], [f32::INFINITY; 3]],
+        }
+    }
+
+    /// Whether `p` is this one's, where each place is one's only.
+    pub fn owns(&self, p: Vec3) -> bool {
+        self.sides.iter().enumerate().all(|(plane, (out, far))| {
+            let off = dot(*out, p) - far;
+            off < 0.0 || (off == 0.0 && !self.open.contains(&(plane as u16)))
+        })
+    }
+
+    /// Whether `polygon` lies in side `plane`, and that is open.
+    fn is_beside(&self, polygon: &[Node], plane: usize) -> bool {
+        let (out, far) = self.sides[plane];
+        self.open.contains(&(plane as u16))
+            && polygon.iter().all(|n| (dot(out, n.at) - far).abs() <= ON)
     }
 
     pub fn holds(&self, p: Vec3) -> bool {
@@ -99,6 +134,9 @@ impl Convex {
         }
         let mut rest = polygon.clone();
         for (plane, &(out, far)) in self.sides.iter().enumerate() {
+            if self.is_beside(&rest, plane) {
+                return (None, vec![polygon]);
+            }
             let (within, beyond) = split(rest, out, far, side(plane as u16));
             outside.extend(beyond);
             match within {

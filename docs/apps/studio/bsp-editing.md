@@ -205,7 +205,7 @@ Light tool on its baked light ([light-lens.md](light-lens.md#bake)).
 | Map's home | Save does |
 |---|---|
 | A file Save As wrote (`doc.save_as`; Export map writes a copy and leaves Save where it was) | `Action::Save`, the whole map |
-| A map package | `Action::Save` into it |
+| A map package | `Action::Save` into it. One New map made keeps what Fill and Bridge made for its next build too ([whole-levels.md](whole-levels.md#joining-by-hand)) |
 | The disc (edit target) | a `map-patch` item in the edit target (else `scratch`) |
 
 For the edit target, `geometry_map` writes the geometry changes alone

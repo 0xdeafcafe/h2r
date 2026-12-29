@@ -8,26 +8,34 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use content::disc_mark;
 use ground_edit::{Join, Op as GroundOp};
 use map::Map;
 use scenario_edit::edit::Op;
-use scenario_edit::{BlockKind, Command, Role, Scenario, Session, SetField, Value};
+use scenario_edit::{
+    BlockKind, Command, FieldType, Role, Scenario, Session, SetField, TagRef, Value,
+};
 use serde::Serialize;
 use structure_import::join::{Corner, collision_of, join, mesh_of, solid_name};
 use structure_import::{Options, Scene};
 use structure_pack::along::{CHANNEL, FLAG_TYPE, GROUPS};
 use structure_pack::pack::{FOLDER, INDEX, file_of, picture_of};
 use structure_pack::placed::{Brought, FILE};
-use structure_pack::{Field, Index, Packed, Thing, ThingKind};
+use structure_pack::slice::Left;
+use structure_pack::{Field, Packed, Recipe, Thing, ThingKind};
 
 use crate::{Error, Result};
 
 pub use structure_pack::pack::{Row, Summary};
 pub use structure_pack::placed::{Add, Building, Change, Move, Placements};
-pub use structure_pack::{Placed, Sketch, Stand};
+pub use structure_pack::{Cut, Index, Keep, Placed, Plane, Sketch, Stand};
+
+/// What a multiplayer game puts about a level: collections of items and of
+/// vehicles.
+const PICKUPS: [[u8; 4]; 2] = [*b"itmc", *b"vehc"];
 
 /// The file beside [`FILE`] with what is not built yet.
 const WAITING: &str = "placing.toml";
@@ -248,22 +256,46 @@ pub fn keep_waiting(package_dir: &Path, name: &str, placed: Option<&Placements>)
 }
 
 /// Whether the player's pack has every structure of `placed`, cut as the map
-/// has it, so that a build can say so before it begins.
+/// has it, so that a build can say so before it begins. Whole levels are not
+/// looked for: they are cut for the build ([`uncut`]).
 pub fn in_the_pack(data_root: &Path, placed: &Placements) -> Result<()> {
-    read_all(data_root, placed).map(drop)
+    let mut others = placed.clone();
+    let is_whole = |p: &Placed| placed.recipe(&p.key).is_some_and(Recipe::is_whole);
+    others.placed.retain(|p| !is_whole(p));
+    read_all(data_root, &others).map(drop)
 }
 
-/// The structures of `placed` as the pack has them, one for each placed.
-/// One that the pack cut another way is refused: the map would not be the
-/// one its maker built.
+/// The whole levels of `placed` that the player's pack does not have yet.
+pub fn uncut(data_root: &Path, placed: &Placements) -> Vec<Recipe> {
+    let index = Pack::open(data_root).map(|p| p.index).unwrap_or_default();
+    let has = |r: &Recipe| {
+        let row = index.get(&r.key);
+        row.is_some_and(|row| row.summary.recipe.cuts_as(r))
+    };
+    let wholes = placed.recipes.iter().filter(|r| r.is_whole() && !has(r));
+    wholes.cloned().collect()
+}
+
+/// The structures of `placed` as the pack has them, one for each placed, with
+/// what each placed one's cuts left of it. One that the pack cut another way
+/// is refused: the map would not be the one its maker built.
 pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Packed>> {
+    read_with(data_root, placed, &BTreeMap::new())
+}
+
+/// The same with `known` in place of what the pack has by those keys.
+pub(crate) fn read_with(
+    data_root: &Path,
+    placed: &Placements,
+    known: &BTreeMap<String, Arc<Packed>>,
+) -> Result<Vec<Packed>> {
     if placed.placed.is_empty() {
         return Ok(Vec::new());
     }
     let mut pack = None;
     let mut read: BTreeMap<&str, Packed> = BTreeMap::new();
     for p in &placed.placed {
-        if read.contains_key(p.key.as_str()) {
+        if read.contains_key(p.key.as_str()) || known.contains_key(&p.key) {
             continue;
         }
         if let Some(b) = placed.building(&p.key) {
@@ -290,11 +322,8 @@ pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Pack
         }
         read.insert(&p.key, packed);
     }
-    Ok(placed
-        .placed
-        .iter()
-        .map(|p| read[p.key.as_str()].clone())
-        .collect())
+    let whole = |key: &str| known.get(key).map_or_else(|| &read[key], |own| &**own);
+    Ok(placed.placed.iter().map(|p| p.of(whole(&p.key))).collect())
 }
 
 /// `base` with every structure in it.
@@ -327,6 +356,22 @@ pub(crate) fn stand_in(
         let scene = scene_of(packed, &p.stand(), &|file| read.get(file).cloned());
         out =
             join(&out, options, &scene).map_err(|e| Error::Structure(format!("{}: {e}", p.key)))?;
+    }
+    Ok(out)
+}
+
+/// `base` with every one of `standing` in it, their pictures left out: enough
+/// to count what a map would take.
+pub(crate) fn stand_bare(
+    base: Scene,
+    options: &Options,
+    standing: &[(Stand, &Packed)],
+) -> Result<Scene> {
+    let mut out = base;
+    for (stand, packed) in standing {
+        let key = &packed.summary.recipe.key;
+        let scene = scene_of(packed, stand, &|_| None);
+        out = join(&out, options, &scene).map_err(|e| Error::Structure(format!("{key}: {e}")))?;
     }
     Ok(out)
 }
@@ -426,12 +471,18 @@ pub(crate) fn block_of(kind: ThingKind) -> BlockKind {
         ThingKind::Sound => BlockKind::SoundScenery,
         ThingKind::Light => BlockKind::LightFixtures,
         ThingKind::Decal => BlockKind::Decals,
-        ThingKind::Teleporter => BlockKind::NetgameFlags,
+        ThingKind::Teleporter | ThingKind::Flag => BlockKind::NetgameFlags,
+        ThingKind::Start => BlockKind::StartingLocations,
+        ThingKind::Vehicle => BlockKind::Vehicles,
+        ThingKind::Weapon => BlockKind::Weapons,
+        ThingKind::Equipment => BlockKind::Equipment,
+        ThingKind::Pickup => BlockKind::NetgameEquipment,
     }
 }
 
 /// Puts the things of each structure in the open map, moves those of one that
-/// was moved, and takes away those of one that is gone. `had` is what stood
+/// was moved, and takes away those of one that is gone. One that was sliced
+/// loses those of the other part, which brings them itself. `had` is what stood
 /// there before. Anything the map maker has moved or deleted since is theirs,
 /// and is left as it is.
 pub(crate) fn bring(
@@ -452,20 +503,17 @@ pub(crate) fn bring(
             let block = block_of(thing.kind);
             let row = scenario(session)?;
             if let Some(index) = there(row, block, thing.at) {
-                apply(
-                    session,
-                    "Take a structure's thing away",
-                    vec![Op::Remove { block, index }],
-                )?;
+                take_away(session, block, index)?;
             }
         }
     }
     for (p, packed) in placed.placed.iter_mut().zip(structures) {
         let stand = p.stand();
         let Some(before) = had.placed.iter().find(|q| same(p, q)) else {
-            p.things = add(session, packed, &stand, report)?;
+            p.things = add(session, packed, &packed.things, &stand, report)?;
             continue;
         };
+        let is_as = p.is_as(before);
         p.things.clear();
         for thing in &before.things {
             let row = scenario(session)?;
@@ -474,7 +522,12 @@ pub(crate) fn bring(
                 .things
                 .iter()
                 .find(|t| (t.kind, t.index) == (thing.kind, thing.index));
-            let (Some(index), Some(own)) = (index, own) else {
+            let Some(index) = index else { continue };
+            let Some(own) = own else {
+                // A pack that cuts it another way leaves the thing to the map.
+                if !is_as {
+                    take_away(session, block_of(thing.kind), index)?;
+                }
                 continue;
             };
             let own = own.stood(&stand);
@@ -487,9 +540,28 @@ pub(crate) fn bring(
                 ..*thing
             });
         }
+        if !is_as {
+            let came = newly(p, before, &packed.things);
+            p.things.extend(add(session, packed, &came, &stand, report)?);
+        }
     }
     report.things = placed.placed.iter().map(|p| p.things.len()).sum();
     Ok(())
+}
+
+fn take_away(session: &mut Session, block: BlockKind, index: usize) -> Result<()> {
+    let ops = vec![Op::Remove { block, index }];
+    apply(session, "Take a structure's thing away", ops)
+}
+
+/// Those of `things`, which `p` has, that it did not have as it was `before`:
+/// it was one part of a slice and is whole again, or what a game is played
+/// with is asked for.
+fn newly(p: &Placed, before: &Placed, things: &[Thing]) -> Vec<Thing> {
+    let had = Left::new(&before.cuts);
+    let own = |at: [f32; 3]| std::array::from_fn(|k| at[k] + p.middle[k]);
+    let was = |t: &Thing| had.owns(own(t.at)) && (before.played || !t.kind.is_played());
+    things.iter().filter(|t| !was(t)).cloned().collect()
 }
 
 fn scenario(session: &Session) -> Result<&Scenario> {
@@ -560,11 +632,12 @@ fn value_of(field: Field) -> Value {
     }
 }
 
-/// Adds a structure's things. One whose tag the map does not hold stays out
+/// Adds `things` of a structure. One whose tag the map does not hold stays out
 /// and is said.
 fn add(
     session: &mut Session,
     packed: &Packed,
+    things: &[Thing],
     stand: &Stand,
     report: &mut Report,
 ) -> Result<Vec<Brought>> {
@@ -572,7 +645,7 @@ fn add(
     let mut out = Vec::new();
     let mut numbers = Numbers::default();
     let mut missing: BTreeMap<String, usize> = BTreeMap::new();
-    for thing in &packed.things {
+    for thing in things {
         let thing = thing.stood(stand);
         let mut numbers_now = numbers.clone();
         let ops = match row(scenario(session)?, &thing, &mut numbers_now) {
@@ -611,6 +684,29 @@ struct Numbers {
     channels: BTreeMap<i64, i64>,
 }
 
+/// The field of a block that names a tag itself, as what lies about in a
+/// multiplayer game does. The others name a row of a palette.
+fn names_its_tag(scenario: &Scenario, block: BlockKind) -> Option<&'static str> {
+    let def = scenario.block(block).def;
+    if def.palette.is_some() {
+        return None;
+    }
+    let named = def.fields.iter().find(|f| f.ty == FieldType::TagRef);
+    named.map(|f| f.name)
+}
+
+/// The tag of `thing` as the map holds it.
+fn held_by(scenario: &Scenario, thing: &Thing) -> std::result::Result<TagRef, String> {
+    let is = |t: &scenario_edit::scenario::TagInfo| t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&thing.tag));
+    let found = scenario.tags.iter().find(|(_, t)| PICKUPS.contains(&t.group.0) && is(t));
+    let leaf = thing.tag.rsplit('\\').next().unwrap_or_default();
+    let found = found.ok_or_else(|| format!("the map does not have the {} {leaf}", thing.kind.name()))?;
+    Ok(TagRef {
+        group: found.1.group,
+        id: *found.0,
+    })
+}
+
 /// The operations that put `thing` in the scenario, or why it can't be.
 fn row(
     scenario: &Scenario,
@@ -622,7 +718,10 @@ fn row(
     let (def, index) = (rows.def, rows.len());
     let mut ops = Vec::new();
     let mut fields: Vec<(&'static str, Value)> = Vec::new();
-    if !thing.tag.is_empty() {
+    let own = names_its_tag(scenario, block).filter(|_| !thing.tag.is_empty());
+    if let Some(f) = own {
+        fields.push((f, Value::Tag(held_by(scenario, thing)?)));
+    } else if !thing.tag.is_empty() {
         let takes = |group: [u8; 4]| {
             def.palette
                 .as_ref()

@@ -168,7 +168,7 @@ features = [
   { name = "Decal", is = "A mark on a wall or the ground, with its size, turn and colour", at = "*Level > Decal*", keys = "D", browser = "decals of the open level", api = "tool.place, scenario.set" },
   { name = "Camera", is = "Looks through the level's own cameras, moves them, and puts one where you look. Guides for a picture's thirds", at = "*Level > Camera*", keys = "C", browser = "yes", api = "world.tool, cinematic.point.add" },
   { name = "Text in the level", is = "Words that stand in the level", at = "World > More", keys = "Shift+M", browser = "no" },
-  { name = "Ready structures", is = "Bases, bridges, towers and rooms cut from the game's levels, laid in yours. Two that fit join end to end", at = "Library > Structures", browser = "no", api = "structure.pack, structure.place, structure.placed" },
+  { name = "Ready structures", is = "Bases, bridges, towers and rooms cut from the game's levels, laid in yours. Two that fit join end to end", at = "Library > Structures", browser = "no", api = "structure.pack, structure.place, structure.placed, structure.levels, structure.slice, structure.limits" },
   { name = "Level picture", is = "Frames the picture the menu lists the level by, and writes its name and words", at = "*Level > Level picture*", keys = "Alt+Cmd+I", browser = "yes", api = "level.picture.set, level.picture.words, level.picture.frame, level.picture.render" },
 ]
 

@@ -9,6 +9,7 @@
 //! adds what a level is about to use ([`add`]).
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -24,9 +25,11 @@ use structure_pack::pack::{Drawn, FOLDER, INDEX, Row, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Kind, Level, Packed, Placements, Proposal, Recipes, Taken, Words, placed};
 
+use crate::elsewhere::{Sources, Stood, Then};
 use crate::looks::{Looks, Rgb, TEXTURES, keep};
 use crate::ready::Stop;
-use crate::{side_by_side, structures};
+use crate::side_by_side;
+use crate::structures::Structures;
 
 const MANIFEST: &str = "[package]
 format = 1
@@ -127,14 +130,77 @@ fn cut_while(
     portrait: Option<Portrait<'_>>,
     stop: Stop,
 ) -> Result<Option<Vec<Row>>> {
-    let read = structures::level(source, &row.name, false)?;
-    let mut looks = Looks::open(source, &row.name)?;
+    let watch = Watch {
+        stop,
+        say: &|_| {},
+    };
+    let cutting = Cutting {
+        row,
+        recipes,
+        dir,
+        portrait,
+        watch,
+    };
+    Sources::disc(source).read(&row.name, cutting)
+}
+
+/// Asked and told while structures are cut.
+#[derive(Copy, Clone)]
+pub struct Watch<'a> {
+    pub stop: Stop<'a>,
+    pub say: &'a (dyn Fn(Step) + Sync),
+}
+
+/// How far a cut is.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The level is being read.
+    Reading,
+    /// Its faces are being taken out.
+    Cutting,
+    /// This many of the materials' pictures are read, and how many there are.
+    Pictures(usize, usize),
+    Writing,
+}
+
+/// Structures to cut out of one level into the pack in `dir`.
+struct Cutting<'a> {
+    row: &'a LevelRow,
+    recipes: &'a [&'a Recipe],
+    dir: &'a Path,
+    portrait: Option<Portrait<'a>>,
+    watch: Watch<'a>,
+}
+
+impl Then<Option<Vec<Row>>> for Cutting<'_> {
+    fn with<R: Read + Seek>(
+        self,
+        read: Structures,
+        looks: Looks<R>,
+    ) -> Result<Option<Vec<Row>>> {
+        cut_open(&read, looks, &self)
+    }
+}
+
+fn cut_open<R: Read + Seek>(
+    read: &Structures,
+    mut looks: Looks<R>,
+    cutting: &Cutting<'_>,
+) -> Result<Option<Vec<Row>>> {
+    let Cutting {
+        row,
+        recipes,
+        dir,
+        portrait,
+        watch: Watch { stop, say },
+    } = *cutting;
     let words = row.words();
     if let Some(r) = recipes.iter().find(|r| r.bsp as usize >= read.levels.len()) {
         bail!("{}: no structure BSP {}", r.key, r.bsp);
     }
     let mut rows: Vec<Option<Row>> = vec![None; recipes.len()];
-    for (level, shaders) in read.levels.iter().zip(&read.shaders) {
+    let shaders = read.shaders.iter().zip(&read.checksums);
+    for (level, (shaders, checksum)) in read.levels.iter().zip(shaders) {
         let here = recipes.iter().enumerate();
         let here: Vec<(usize, &Recipe)> = here
             .filter(|(_, r)| r.bsp == level.structure.bsp)
@@ -143,11 +209,22 @@ fn cut_while(
         if here.is_empty() {
             continue;
         }
-        let library = Library::read_pieces(
-            &Style::of_level(&row.name),
-            std::slice::from_ref(&level.structure),
-            &building_kit::Settings::default(),
-        )?;
+        say(Step::Cutting);
+        looks.stand_in(Stood {
+            bsp: level.structure.bsp,
+            checksum: *checksum,
+        });
+        let style = Style::of_level(&row.name);
+        // Nothing of a whole level is cut open, so no piece closes it.
+        let library = if here.iter().all(|(_, r)| r.is_whole()) {
+            Library::of_modules(&style, Vec::new())
+        } else {
+            Library::read_pieces(
+                &style,
+                std::slice::from_ref(&level.structure),
+                &building_kit::Settings::default(),
+            )?
+        };
         let cut = side_by_side(AT_ONCE, here.len(), |i| {
             if stop() {
                 return None;
@@ -175,7 +252,9 @@ fn cut_while(
         });
         let used: BTreeSet<u16> = taken.collect();
         let mut pictures = Vec::new();
-        for material in used {
+        let all = used.len();
+        for (n, material) in used.into_iter().enumerate() {
+            say(Step::Pictures(n, all));
             if stop() {
                 return Ok(None);
             }
@@ -201,6 +280,7 @@ fn cut_while(
             words: &words,
             colours: &colours,
         };
+        say(Step::Writing);
         let written = side_by_side(AT_ONCE, cut.len(), |i| -> Result<Row> {
             let p = &cut[i];
             let packed = Packed::new(level, p, &row.title, &|m| textures.get(&m).cloned());
@@ -223,7 +303,11 @@ fn cut_while(
 /// pack when there is none. One it has already, cut the same way, stays as
 /// it is. Answers how many it cut.
 pub fn add(source: &MapSource, data: &Path, recipes: &[Recipe]) -> Result<usize> {
-    add_while(source, data, recipes, None, &|| false)?.context("the cut was stopped")
+    let watch = Watch {
+        stop: &|| false,
+        say: &|_| {},
+    };
+    add_from(Sources::disc(source), data, recipes, None, watch)?.context("the cut was stopped")
 }
 
 /// The same for as long as `stop` says no, each with a `portrait`. `None`
@@ -235,7 +319,22 @@ pub(crate) fn add_while(
     portrait: Option<Portrait<'_>>,
     stop: Stop,
 ) -> Result<Option<usize>> {
-    let known = Recipes::built_in().map_err(|e| anyhow!("the committed levels: {e}"))?;
+    let watch = Watch {
+        stop,
+        say: &|_| {},
+    };
+    add_from(Sources::disc(source), data, recipes, portrait, watch)
+}
+
+/// The same from any level there is, with word of how far it is. A level that
+/// is not on this machine is said before anything is cut.
+pub fn add_from(
+    sources: Sources<'_>,
+    data: &Path,
+    recipes: &[Recipe],
+    portrait: Option<Portrait<'_>>,
+    watch: Watch<'_>,
+) -> Result<Option<usize>> {
     let _held = hold(data)?;
     let dir = data.join(FOLDER);
     let mut index = had(&dir)?;
@@ -245,16 +344,24 @@ pub(crate) fn add_while(
     }
     let mut rows = Vec::new();
     let levels: BTreeSet<&str> = missing.iter().map(|r| r.level.as_str()).collect();
-    for name in levels {
-        let row = known
-            .level(name)
-            .with_context(|| format!("no structure is cut from a level called {name}"))?;
+    let levels = levels.into_iter().map(|name| sources.row(name));
+    let levels: Vec<LevelRow> = levels.collect::<Result<_>>()?;
+    for row in &levels {
+        let name = row.name.as_str();
         let here: Vec<&Recipe> = missing
             .iter()
             .copied()
             .filter(|r| r.level == name)
             .collect();
-        let done = cut_while(source, row, &here, &dir, portrait, stop);
+        (watch.say)(Step::Reading);
+        let cutting = Cutting {
+            row,
+            recipes: &here,
+            dir: &dir,
+            portrait,
+            watch,
+        };
+        let done = sources.read(name, cutting);
         match done.with_context(|| name.to_owned())? {
             Some(done) => rows.extend(done),
             None => return Ok(None),
@@ -328,6 +435,16 @@ pub fn with_used(mut recipes: Recipes, data: &Path) -> Recipes {
         }
     }
     recipes
+}
+
+/// The rows of the pack in `dir` that are of levels the disc does not have.
+/// Whoever builds the pack from a disc alone leaves them as they are.
+pub fn brought(dir: &Path, recipes: &Recipes) -> Index {
+    let mut index = had(dir).unwrap_or_default();
+    index
+        .structures
+        .retain(|row| recipes.level(&row.summary.recipe.level).is_none());
+    index
 }
 
 fn marked(png: &[u8]) -> Result<Vec<u8>> {

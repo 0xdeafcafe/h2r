@@ -67,6 +67,12 @@ fn facts(cx: &Cx<'_, '_>, id: u32, across: Option<Vec3>) {
         }
         return;
     }
+    if let Some((from, size, triangles)) = cx.app.standing.part(id) {
+        shown(ui, "structure-from", Tip::new("From", "What it is all of, or a part of"), &from);
+        shown(ui, "structure-size", Tip::new("Size", "Its width, its depth and its height"), &structures::size(size));
+        shown(ui, "structure-faces", Tip::new("Triangles", "What it adds to the level's shape"), &crate::ui::kit::words::thousands(triangles));
+        return;
+    }
     let Some(is) = cx.app.standing.summary(id) else {
         #[cfg(feature = "native")]
         let words = "Your pack of structures does not have this one. Run h2 structures pack to build it from your disc";
@@ -101,7 +107,7 @@ fn note(stage: &Stage) -> &'static str {
     match stage {
         Stage::Built => "built",
         Stage::Building { .. } => "building",
-        Stage::Failed(_) => "not built",
+        Stage::Failed(_) | Stage::TooMuch(_) => "not built",
         Stage::Soon | Stage::Unsaved | Stage::Waits(_) => "waits",
     }
 }
@@ -117,7 +123,7 @@ fn build(cx: &mut Cx<'_, '_>, stage: &Stage) {
     let (icon, ink) = match stage {
         Stage::Built => (Icon::Done, theme::OK),
         Stage::Failed(_) => (Icon::Error, theme::ERROR),
-        Stage::Unsaved => (Icon::Warning, theme::WARN),
+        Stage::Unsaved | Stage::TooMuch(_) => (Icon::Warning, theme::WARN),
         Stage::Soon | Stage::Building { .. } | Stage::Waits(_) => (Icon::Info, theme::TEXT),
     };
     let took = cx.app.structures_took();
@@ -149,7 +155,7 @@ fn build(cx: &mut Cx<'_, '_>, stage: &Stage) {
                 }
             });
         }
-        Stage::Built | Stage::Soon | Stage::Waits(_) => {}
+        Stage::Built | Stage::Soon | Stage::Waits(_) | Stage::TooMuch(_) => {}
     }
 }
 

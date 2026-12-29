@@ -59,6 +59,7 @@
 
 pub mod cell;
 pub mod coll;
+pub mod counts;
 pub mod disjoint;
 mod edges;
 pub mod from_render;
@@ -74,6 +75,7 @@ mod tree2d;
 pub mod verify;
 pub mod zones;
 
+pub use counts::{Counts, counts};
 pub use disjoint::{Disjoint, disjoint};
 pub use zones::{Idle, Leak, OpenLink, PortalCross, ZonePortal, Zoned, build_zoned};
 

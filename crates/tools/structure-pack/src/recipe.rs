@@ -233,6 +233,9 @@ pub enum Volume {
         #[serde(default)]
         turn: f32,
     },
+    /// All of a structure BSP: its ground and plants, all that stops things and
+    /// all that is placed (`crate::whole`). It is the only volume of its recipe.
+    Whole { whole: bool },
     /// Whole rooms, as the disc divides the level.
     Rooms { rooms: Vec<u32> },
     /// Whole flat sides of the level's rooms, each by a place on it.
@@ -381,6 +384,11 @@ impl Recipe {
         bare(self) == bare(other)
     }
 
+    /// Whether it is a structure BSP with everything in it.
+    pub fn is_whole(&self) -> bool {
+        self.cut.iter().any(|v| matches!(v, Volume::Whole { .. }))
+    }
+
     pub(crate) fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
         let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
@@ -392,6 +400,9 @@ impl Recipe {
         }
         if self.cut.is_empty() && self.placements.as_ref().is_none_or(Vec::is_empty) {
             out.push("nothing is cut: it needs a volume or placements".into());
+        }
+        if self.is_whole() && self.cut.len() > 1 {
+            out.push("a whole level is the only volume of its recipe".into());
         }
         if !self.ground.is_finite() || !self.front.is_finite() {
             out.push("ground and front are numbers".into());
@@ -503,6 +514,7 @@ impl Volume {
                 || !numbers(&[*turn])
                 || !size.iter().all(|s| *s > 0.0 && s.is_finite()))
             .then(|| "a box has a size above nothing each way".into()),
+            Volume::Whole { whole } => (!whole).then(|| "a whole level is all of it".into()),
             Volume::Rooms { rooms } => rooms.is_empty().then(|| "no rooms are named".into()),
             Volume::Flats { flats } => (flats.is_empty() || !numbers(flats.as_flattened()))
                 .then(|| "a flat side is named by a place on it".into()),
@@ -523,6 +535,7 @@ impl Volume {
                 list(size, |x| number(*x)),
                 number(*turn)
             ),
+            Volume::Whole { .. } => "{ whole = true }".into(),
             Volume::Rooms { rooms } => format!("{{ rooms = {} }}", list(rooms, u32::to_string)),
             Volume::Flats { flats } => {
                 format!("{{ flats = {} }}", list(flats, |p| list(p, |x| number(*x))))

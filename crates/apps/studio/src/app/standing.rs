@@ -26,8 +26,11 @@ use scenario_edit::geometry::{self, Bounds, Camera, Vec3};
 use starter_map::Kind;
 use timeline::host_clock::Instant;
 use starter_map::placed::{Add, Building, Change, Pack, Placed, Placements, Sketch, Stand, Summary, keep_waiting, load_waiting};
+use structure_pack::{Packed, Recipe};
 
+pub(crate) mod count;
 mod over;
+mod slicing;
 
 use super::shell::Page;
 use super::App;
@@ -71,6 +74,9 @@ pub(crate) enum Stage {
     /// The build is under way, for this many seconds. `again` says that
     /// another follows it, with what changed since.
     Building { secs: f32, again: bool },
+    /// What stands in the map is more than one can hold, and by how much. It
+    /// is built once it fits.
+    TooMuch(String),
     /// The map has edits to save first.
     Unsaved,
     /// Something else is in the way.
@@ -86,20 +92,24 @@ pub(crate) struct Shape {
     pub faces: Arc<Vec<[Vec3; 3]>>,
     pub large: Vec<[Vec3; 3]>,
     pub edges: Vec<[Vec3; 2]>,
+    /// All of a whole level as it was read, while the pack has no cut of it.
+    pub whole: Option<Arc<Packed>>,
 }
 
 impl From<Sketch> for Shape {
     fn from(s: Sketch) -> Shape {
         let [min, max] = s.bounds;
-        Shape { bounds: Bounds { min, max }, faces: Arc::new(s.faces), large: s.large, edges: s.edges }
+        Shape { bounds: Bounds { min, max }, faces: Arc::new(s.faces), large: s.large, edges: s.edges, whole: None }
     }
 }
 
 type Read = Option<Arc<Shape>>;
+/// What reads a shape gives it, or why there is none.
+type Answer = Result<Shape, String>;
 
 enum Reading {
     #[cfg(feature = "native")]
-    Coming(mpsc::Receiver<Read>),
+    Coming(mpsc::Receiver<Answer>),
     /// None for one that the pack does not have.
     There(Read),
 }
@@ -143,7 +153,12 @@ pub(crate) struct Standing {
     steps: Vec<Step>,
     undone: Vec<Step>,
     pack: Option<Arc<Pack>>,
+    /// By [`Placed::shape`]. What cuts left of a structure is made of all of
+    /// it, so that is here too.
     shapes: BTreeMap<String, Reading>,
+    /// Why whole levels did not read, by key.
+    unread: BTreeMap<String, String>,
+    count: Option<count::Count>,
     changed: Option<Instant>,
     failed: Option<String>,
     /// How many seconds the last build took.
@@ -167,6 +182,7 @@ impl Standing {
             seen: self.seen.take(),
             pack: self.pack.take(),
             shapes: std::mem::take(&mut self.shapes),
+            unread: std::mem::take(&mut self.unread),
             took: self.took,
             ..Standing::default()
         };
@@ -193,7 +209,7 @@ impl Standing {
     /// rocks of the brush or the Building tool. What that changed holds in
     /// every step too, so that no undo takes it back. Whether there was any.
     fn take_in(&mut self, built: &Placements) -> bool {
-        let same = |p: &Placed, q: &Placed| p.key == q.key && p.stand() == q.stand();
+        let same = |p: &Placed, q: &Placed| p.is_as(q) && p.stand() == q.stand();
         let put = built.placed.iter().filter(|p| !self.built.get(p.id).is_some_and(|q| same(p, q)));
         let put: Vec<u32> = put.map(|p| p.id).collect();
         let gone: Vec<u32> = self.built.placed.iter().map(|p| p.id).filter(|id| built.get(*id).is_none()).collect();
@@ -230,8 +246,58 @@ impl Standing {
         }
     }
 
+    /// The shape of what is left of `p`.
+    pub(crate) fn shape_of(&self, p: &Placed) -> Option<&Arc<Shape>> {
+        self.shape(&p.shape())
+    }
+
+    /// The shapes the map needs and nobody has asked for, each with one that
+    /// has it.
+    fn unasked(&self) -> Vec<(String, Placed)> {
+        let mut out: Vec<(String, Placed)> = Vec::new();
+        for p in self.now.placed.iter().chain(&self.built.placed) {
+            for shape in [p.key.clone(), p.shape()] {
+                if !self.shapes.contains_key(&shape) && out.iter().all(|(had, _)| *had != shape) {
+                    out.push((shape, p.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Takes what a reader answered for `shape`. Why there is none is said
+    /// once.
+    fn answered(&mut self, shape: String, answer: Answer) -> Option<String> {
+        self.stale = true;
+        let (read, why) = match answer {
+            Ok(read) => (Some(Arc::new(read)), None),
+            Err(why) => (None, Some(why)),
+        };
+        if let Some(why) = &why {
+            self.unread.insert(shape.clone(), why.clone());
+        }
+        self.shapes.insert(shape, Reading::There(read));
+        why
+    }
+
     pub(crate) fn get(&self, id: u32) -> Option<&Placed> {
         self.now.get(id)
+    }
+
+    fn recipe(&self, key: &str) -> Option<&Recipe> {
+        self.now.recipe(key).or_else(|| self.built.recipe(key))
+    }
+
+    /// What a whole level, or what cuts left of anything, is of, how large it
+    /// is and its triangles. None for a structure or a building as it is.
+    pub(crate) fn part(&self, id: u32) -> Option<(String, Vec3, usize)> {
+        let p = self.get(id)?;
+        let is_whole = self.recipe(&p.key).is_some_and(Recipe::is_whole);
+        if !is_whole && p.cuts.is_empty() {
+            return None;
+        }
+        let shape = self.shape_of(p)?;
+        Some((self.name(p).to_owned(), geometry::sub(shape.bounds.max, shape.bounds.min), shape.faces.len()))
     }
 
     /// What the pack says of it, once a shape of the map was read from it.
@@ -251,7 +317,7 @@ impl Standing {
     }
 
     fn stood(&self, p: &Placed) -> Stood {
-        let shape = self.shape(&p.key);
+        let shape = self.shape_of(p);
         Stood {
             id: p.id,
             name: self.name(p).to_owned(),
@@ -264,7 +330,7 @@ impl Standing {
 
     /// Whether the map was built with this one where it stands now.
     pub(crate) fn is_built(&self, s: &Stood) -> bool {
-        let same = |p: &Placed| self.now.get(s.id).is_some_and(|q| q.key == p.key);
+        let same = |p: &Placed| self.now.get(s.id).is_some_and(|q| q.is_as(p));
         self.built.get(s.id).is_some_and(|p| same(p) && p.at == s.position && p.turn.to_radians() == s.yaw)
     }
 
@@ -335,6 +401,7 @@ impl App {
         s.built = built;
         // One the pack did not have may be there since.
         s.shapes.retain(|_, r| !matches!(r, Reading::There(None)));
+        s.count = None;
         let back = s.back.take();
         if more {
             self.keep_structures();
@@ -364,21 +431,8 @@ impl App {
     /// that are in. The browser has no thread for it, so it reads one a frame.
     fn read_shapes(&mut self) {
         #[cfg(feature = "native")]
-        for reading in self.standing.shapes.values_mut() {
-            let Reading::Coming(rx) = reading else { continue };
-            let shape = match rx.try_recv() {
-                Ok(shape) => shape,
-                Err(mpsc::TryRecvError::Empty) => continue,
-                Err(mpsc::TryRecvError::Disconnected) => None,
-            };
-            *reading = Reading::There(shape);
-            self.standing.stale = true;
-        }
-        let missing = |s: &Standing| -> Vec<String> {
-            let all = s.now.placed.iter().chain(&s.built.placed).map(|p| &p.key);
-            all.filter(|key| !s.shapes.contains_key(*key)).cloned().collect()
-        };
-        if missing(&self.standing).is_empty() {
+        self.take_shapes();
+        if self.standing.unasked().is_empty() {
             return;
         }
         let pack = self.structure_shelf().ok().flatten();
@@ -390,40 +444,90 @@ impl App {
             self.standing.shapes.clear();
             self.standing.pack = pack.clone();
         }
-        #[cfg(feature = "native")]
-        let aside = self.aside();
-        let data = self.data_root();
         let at_once = if cfg!(feature = "native") { usize::MAX } else { 1 };
-        for key in missing(&self.standing).into_iter().take(at_once) {
-            let s = &self.standing;
-            let own = s.now.building(&key).or_else(|| s.built.building(&key)).is_some();
-            let (pack, data, of) = (pack.clone().filter(|_| !own), data.clone(), key.clone());
-            let read = move || -> Read {
-                let packed = match pack {
-                    Some(pack) => pack.read(&of),
-                    None if own => starter_map::placed::building(&data, &of),
-                    None => return None,
-                };
-                Some(Arc::new(Sketch::of(&packed.ok()?).into()))
-            };
-            #[cfg(not(feature = "native"))]
-            let reading = Reading::There(read());
+        for (shape, p) in self.standing.unasked().into_iter().take(at_once) {
+            // What cuts left waits for all of it.
+            if shape != p.key && !matches!(self.standing.shapes.get(&p.key), Some(Reading::There(_))) {
+                continue;
+            }
+            let read = self.shape_reader(&p, shape != p.key, pack.clone());
+            self.standing.stale = true;
             #[cfg(feature = "native")]
-            let reading = if aside {
+            if self.aside() {
                 let (tx, rx) = mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = tx.send(read());
                     super::new_map::wake();
                 });
-                Reading::Coming(rx)
-            } else {
-                Reading::There(read())
-            };
-            self.standing.shapes.insert(key, reading);
+                self.standing.shapes.insert(shape, Reading::Coming(rx));
+                continue;
+            }
+            let answer = read();
+            self.shape_answered(shape, answer);
         }
-        self.standing.stale = true;
-        if !missing(&self.standing).is_empty() {
+        #[cfg(not(feature = "native"))]
+        if !self.standing.unasked().is_empty() {
             crate::perf::keep_drawing("the structures' shapes");
+        }
+    }
+
+    /// Takes the shapes that are in.
+    #[cfg(feature = "native")]
+    fn take_shapes(&mut self) {
+        let mut came = Vec::new();
+        for (shape, reading) in &self.standing.shapes {
+            let Reading::Coming(rx) = reading else { continue };
+            match rx.try_recv() {
+                Ok(answer) => came.push((shape.clone(), answer)),
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => came.push((shape.clone(), Err("its reader stopped".into()))),
+            }
+        }
+        for (shape, answer) in came {
+            self.shape_answered(shape, answer);
+        }
+    }
+
+    fn shape_answered(&mut self, shape: String, answer: Answer) {
+        let is_whole = self.standing.recipe(&shape).is_some_and(Recipe::is_whole);
+        // The pane says of a structure that the pack does not have it.
+        let why = self.standing.answered(shape, answer).filter(|_| is_whole);
+        if let Some(why) = why {
+            self.error(format!("the level is not shown: {why}"));
+        }
+    }
+
+    /// What reads the shape of `p`, or of all its structure when it is no
+    /// `part`.
+    fn shape_reader(&self, p: &Placed, part: bool, pack: Option<Arc<Pack>>) -> impl FnOnce() -> Answer + Send + use<> {
+        let s = &self.standing;
+        let own = s.now.building(&p.key).or_else(|| s.built.building(&p.key)).is_some();
+        let has = pack.as_ref().is_some_and(|pack| pack.index.get(&p.key).is_some());
+        let whole = s.recipe(&p.key).filter(|r| r.is_whole() && !has).cloned();
+        #[cfg(feature = "native")]
+        let levels = whole.as_ref().map(|_| self.levels_here());
+        let all = part.then(|| s.shape(&p.key).map(|shape| shape.faces.clone()));
+        let (p, data) = (p.clone(), self.data_root());
+        move || {
+            if let Some(all) = all {
+                let all = all.ok_or("all of it did not read")?;
+                return Ok(Sketch::new(p.faces(all.to_vec())).into());
+            }
+            #[cfg(feature = "native")]
+            if let (Some(whole), Some(levels)) = (&whole, levels) {
+                let packed = levels.read(whole)?;
+                let shape = Shape::from(Sketch::of(&packed));
+                return Ok(Shape { whole: Some(Arc::new(packed)), ..shape });
+            }
+            if whole.is_some() {
+                return Err("the browser cuts no whole level yet".into());
+            }
+            let packed = match pack {
+                _ if own => starter_map::placed::building(&data, &p.key),
+                Some(pack) => pack.read(&p.key),
+                None => return Err("there is no pack of structures".into()),
+            };
+            Ok(Sketch::of(&packed.map_err(|e| e.to_string())?).into())
         }
     }
 
@@ -445,6 +549,11 @@ impl App {
         if !self.structures_disc() {
             return Some("Open your Halo 2 disc first");
         }
+        self.structures_shut()
+    }
+
+    /// Why nothing that stands in the open map can be changed, if it cannot.
+    fn structures_shut(&self) -> Option<&'static str> {
         if self.forge_mode_on() {
             return Some("Turn Forge mode off first");
         }
@@ -458,13 +567,17 @@ impl App {
         if let Some(why) = self.structures_off() {
             return Err(why.to_owned());
         }
+        #[cfg(feature = "native")]
+        if let Some(recipe) = self.whole_level(key, false)? {
+            return self.stand_whole(recipe, at);
+        }
         let pack = self.structure_shelf()?.ok_or("There is no pack of structures")?;
         let row = pack.index.get(key).ok_or_else(|| format!("the pack has no structure {key}"))?;
         let name = row.summary.recipe.name.clone();
         let turn = super::structure_shelf::facing(at, self.session.camera().eye());
         let seam = self.structure_seam(&pack, key, at, turn);
         let Stand { at, turn } = seam.as_ref().map_or(Stand { at, turn }, |seam| seam.stand);
-        let change = Change { add: vec![Add { key: key.to_owned(), at, turn }], ..Change::default() };
+        let change = Change { add: vec![Add { key: key.to_owned(), at, turn, played: false }], ..Change::default() };
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&pack.index, &change))?;
         self.structure_shelf.picked = None;
         self.pick_structure(ids.first().copied());
@@ -479,9 +592,28 @@ impl App {
         Ok(())
     }
 
+    /// Stands a whole level with its middle at `at`, the way its own map has
+    /// it, and selects it. It is shown once it is read, and cut into the pack
+    /// when the map is built with it.
+    #[cfg(feature = "native")]
+    fn stand_whole(&mut self, recipe: Recipe, at: Vec3) -> Result<(), String> {
+        let name = recipe.name.clone();
+        let add = Add { key: recipe.key.clone(), at, turn: 0.0, played: false };
+        let change = Change { add: vec![add], wholes: vec![recipe], ..Change::default() };
+        let nothing = starter_map::placed::Index::default();
+        let ids = self.change_structures(format!("stand {name}"), |all| all.change(&nothing, &change))?;
+        self.pick_structure(ids.first().copied());
+        self.info(format!("{name} stands there: {}", self.stage().words()));
+        Ok(())
+    }
+
     /// What letting structure `key` go at `at` would do, as
     /// [`App::stand_structure`] does it.
     pub(crate) fn structure_coming(&mut self, key: &str, at: Vec3) -> Option<super::structure_shelf::Coming> {
+        #[cfg(feature = "native")]
+        if let Ok(Some(recipe)) = self.whole_level(key, false) {
+            return Some(super::structure_shelf::Coming { name: recipe.name, joins: None });
+        }
         let pack = self.structure_shelf().ok().flatten()?;
         let name = pack.index.get(key)?.summary.recipe.name.clone();
         let turn = super::structure_shelf::facing(at, self.session.camera().eye());
@@ -498,7 +630,9 @@ impl App {
         if self.structure_shelf.loose {
             return None;
         }
-        let standing: Vec<(u32, String, Stand)> = self.standing.now.placed.iter().map(|p| (p.id, p.key.clone(), p.stand())).collect();
+        // The pack has the openings of whole structures only.
+        let whole = self.standing.now.placed.iter().filter(|p| p.cuts.is_empty());
+        let standing: Vec<(u32, String, Stand)> = whole.map(|p| (p.id, p.key.clone(), p.stand())).collect();
         for of in standing.iter().map(|(_, of, _)| of.as_str()).chain([key]) {
             let joins = pack.index.get(of).is_some_and(|row| row.summary.joints > 0);
             if joins && !self.structure_shelf.ends.contains_key(of) {
@@ -561,7 +695,7 @@ impl App {
         self.change_structures("take the pack's cut".into(), |all| all.change(&pack.index, &change)).map(drop)
     }
 
-    fn structure_name(&self, id: u32) -> Result<String, String> {
+    pub(crate) fn structure_name(&self, id: u32) -> Result<String, String> {
         let p = self.standing.get(id).ok_or_else(|| gone(id))?;
         Ok(self.standing.name(p).to_owned())
     }
@@ -759,6 +893,9 @@ impl App {
         if !s.waits {
             return Stage::Built;
         }
+        if let Some(over) = self.structures_over_limit() {
+            return Stage::TooMuch(over);
+        }
         if self.structures_unsaved() {
             return Stage::Unsaved;
         }
@@ -812,6 +949,10 @@ impl App {
         let (Some(name), built, now) = (s.package.clone(), s.built.clone(), s.now.clone()) else { return };
         self.standing.ground_waits = s.ground.is_some() || self.buildings_wait(&built, &now).is_some();
         if self.standing.ground_waits {
+            return;
+        }
+        // Seconds of counting save minutes of a build that cannot end well.
+        if now.has_whole_or_part() && !self.structures_fit() {
             return;
         }
         let kind = self.made_by_new_map(&name, "structures stand in").map(|(_, kind)| kind);
@@ -937,7 +1078,7 @@ impl App {
     /// Where the structures of package `name` are to stand, built or not, when
     /// it is the open one.
     #[cfg(feature = "native")]
-    pub(super) fn open_structures(&mut self, name: &str) -> Option<Placements> {
+    pub(crate) fn open_structures(&mut self, name: &str) -> Option<Placements> {
         self.follow_structures();
         (self.standing.package.as_deref() == Some(name)).then(|| self.standing.now.clone())
     }
@@ -960,6 +1101,7 @@ impl Stage {
             Stage::Soon => "The map is built again in a moment".into(),
             Stage::Building { secs, again: false } => format!("Building the map again, {secs:.0} s"),
             Stage::Building { secs, again: true } => format!("Building the map again, {secs:.0} s. It is built once more with what changed since"),
+            Stage::TooMuch(over) => format!("It is not built until it fits. {over}"),
             Stage::Unsaved => "The map is built again once its edits are saved".into(),
             Stage::Waits(why) => (*why).into(),
             Stage::Failed(why) => format!("The map was not built: {why}"),

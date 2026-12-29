@@ -83,7 +83,7 @@ fn plan(standing: &Standing, across: &Across<'_>) -> Moves {
     let mut copies = Vec::new();
     for p in &standing.now.placed {
         let name = standing.name(p);
-        let Some(shape) = standing.shape(&p.key) else {
+        let Some(shape) = standing.shape_of(p) else {
             out.stays.push(format!("{name} stays alone: its shape is not read"));
             continue;
         };
@@ -91,24 +91,24 @@ fn plan(standing: &Standing, across: &Across<'_>) -> Moves {
             Side::Stays => {}
             Side::Gone => out.gone.push(p.id),
             Side::Copied => match across_line(shape, &p.stand(), across) {
-                Some(stand) => copies.push((p.id, &p.key, stand)),
+                Some(stand) => copies.push((p, stand)),
                 None => out.stays.push(format!("{name} is not the same on both sides, so a mirror leaves it out: Turned half round takes it along")),
             },
         }
     }
     (out.copied, out.taken) = (copies.len(), out.gone.len());
-    for (id, key, stand) in copies {
+    for (p, stand) in copies {
         // One that stands there already is that.
         let same = |q: &Placed| {
             let round = (q.turn - stand.turn).rem_euclid(360.0);
-            q.key == *key && (0..3).all(|k| (q.at[k] - stand.at[k]).abs() < 0.01) && round.min(360.0 - round) < 0.01
+            q.is_as(p) && (0..3).all(|k| (q.at[k] - stand.at[k]).abs() < 0.01) && round.min(360.0 - round) < 0.01
         };
         let there = out.gone.iter().position(|g| standing.now.get(*g).is_some_and(same));
         match there {
             Some(at) => {
                 out.gone.swap_remove(at);
             }
-            None => out.add.push((id, stand)),
+            None => out.add.push((p.id, stand)),
         }
     }
     out
@@ -175,7 +175,7 @@ mod tests {
             }
         }
         let faces = corners.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
-        Shape { bounds, faces: Arc::new(faces), large: Vec::new(), edges: Vec::new() }
+        Shape { bounds, faces: Arc::new(faces), large: Vec::new(), edges: Vec::new(), whole: None }
     }
 
     /// Where the corners are of what stands so, in order.

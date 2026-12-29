@@ -3,7 +3,9 @@
 //! (docs/apps/studio/structure-pack.md, "What comes along").
 //!
 //! Never what a game is played with: where players start, flags, weapons
-//! and vehicles are the map maker's to place.
+//! and vehicles are the map maker's to place. Only a whole level
+//! brings them, and a map leaves them out until it is asked for them
+//! ([`crate::Placed::played`]).
 
 use std::collections::BTreeSet;
 
@@ -48,6 +50,16 @@ pub enum ThingKind {
     Decal,
     /// One end of one.
     Teleporter,
+    /// Where a player starts.
+    Start,
+    /// A flag, or another place a game is played at.
+    Flag,
+    Vehicle,
+    Weapon,
+    /// Grenades and the like.
+    Equipment,
+    /// What a multiplayer game puts there for players to pick up.
+    Pickup,
 }
 
 impl ThingKind {
@@ -61,7 +73,26 @@ impl ThingKind {
             ThingKind::Light => "light",
             ThingKind::Decal => "decal",
             ThingKind::Teleporter => "teleporter",
+            ThingKind::Start => "player start",
+            ThingKind::Flag => "flag or game place",
+            ThingKind::Vehicle => "vehicle",
+            ThingKind::Weapon => "weapon",
+            ThingKind::Equipment => "equipment",
+            ThingKind::Pickup => "pickup",
         }
+    }
+
+    /// Whether a game is played with it.
+    pub fn is_played(self) -> bool {
+        matches!(
+            self,
+            ThingKind::Start
+                | ThingKind::Flag
+                | ThingKind::Vehicle
+                | ThingKind::Weapon
+                | ThingKind::Equipment
+                | ThingKind::Pickup
+        )
     }
 }
 
@@ -142,29 +173,10 @@ pub fn along(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Al
     if level.things.is_empty() {
         return out;
     }
-    let cut = Volumes::new(level, &recipe.cut, false);
-    let leave = Volumes::new(level, &recipe.leave.volumes, true);
-    let faces = Near::new(ON_IT, taken.faces.iter().map(|f| points(&f.face)));
-    for (i, thing) in level.things.iter().enumerate() {
-        if !cut.nearly_hold(level, thing.at, PAST) || leave.nearly_hold(level, thing.at, 0.0) {
-            continue;
-        }
-        let near = match thing.kind {
-            ThingKind::Decal => DECAL,
-            _ => ON_IT,
-        };
-        if !faces.to(thing.at).is_some_and(|far| far <= near) {
-            continue;
-        }
-        let grows = matches!(thing.kind, ThingKind::Scenery | ThingKind::Crate) && {
-            let is = matter(&Material::new(&thing.tag, false), words);
-            matches!(is, Matter::Ground | Matter::Plant)
-        };
-        if grows && !recipe.keep_ground {
-            out.nature.push(i as u32);
-        } else {
-            out.things.push(i as u32);
-        }
+    if recipe.is_whole() {
+        out.things = all_there(level, recipe);
+    } else {
+        on_it(level, recipe, taken, words, &mut out);
     }
 
     let coming: BTreeSet<u32> = out.things.iter().copied().collect();
@@ -196,6 +208,49 @@ pub fn along(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Al
         }
     }
     out
+}
+
+/// The things in a level.
+fn all_there(level: &Level, recipe: &Recipe) -> Vec<u32> {
+    let leave = Volumes::new(level, &recipe.leave.volumes, true);
+    let things = level.things.iter().enumerate();
+    things
+        .map(|(i, t)| (i as u32, t))
+        .filter(|(i, _)| !level.elsewhere.contains(i))
+        .filter(|(_, t)| !leave.nearly_hold(level, t.at, 0.0))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The things on a structure, and the nature that stays with the ground.
+fn on_it(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words, out: &mut Along) {
+    let cut = Volumes::new(level, &recipe.cut, false);
+    let leave = Volumes::new(level, &recipe.leave.volumes, true);
+    let faces = Near::new(ON_IT, taken.faces.iter().map(|f| points(&f.face)));
+    for (i, thing) in level.things.iter().enumerate() {
+        if thing.kind.is_played() {
+            continue;
+        }
+        if !cut.nearly_hold(level, thing.at, PAST) || leave.nearly_hold(level, thing.at, 0.0) {
+            continue;
+        }
+        let near = match thing.kind {
+            ThingKind::Decal => DECAL,
+            _ => ON_IT,
+        };
+        if !faces.to(thing.at).is_some_and(|far| far <= near) {
+            continue;
+        }
+        let grows = matches!(thing.kind, ThingKind::Scenery | ThingKind::Crate) && {
+            let is = matter(&Material::new(&thing.tag, false), words);
+            matches!(is, Matter::Ground | Matter::Plant)
+        };
+        if grows && !recipe.keep_ground {
+            out.nature.push(i as u32);
+        } else {
+            out.things.push(i as u32);
+        }
+    }
 }
 
 #[cfg(test)]

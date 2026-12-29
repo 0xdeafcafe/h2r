@@ -14,6 +14,8 @@
 //! - [`build`]: a scene to a structure of faces, materials and collision
 //!   that `content_kit::stage::kit::install_with` writes as the level's
 //!   structure BSP.
+//! - [`build::limits`]: what a scene would take of what a map can hold,
+//!   counted before it is built.
 //! - [`join`]: one scene stood in another, and brushes as a scene.
 //! - [`glb`]: a scene written as a GLB, materials and pictures included.
 //! - [`level`]: one structure BSP of a Halo 2 map read into a scene.
@@ -35,6 +37,7 @@ pub mod sky;
 
 use std::path::Path;
 
+pub use build::limits::{Limit, Takes, takes};
 pub use build::{Built, IdleNote, MaterialRow, Options, Report, build};
 pub use scene::{Material, Mesh, Picture, Scene, Triangle, Up};
 

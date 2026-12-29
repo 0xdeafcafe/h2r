@@ -19,6 +19,7 @@ use std::time::Instant;
 use content::disc_mark::Way;
 use scenario_edit::{SaveJob, Saved};
 
+use super::modeling::made::Keeps;
 use super::side_reads::SHOWS;
 use super::{Action, App, SaveTarget, path_tool};
 
@@ -39,6 +40,8 @@ struct Running {
     started: Instant,
     /// The paths' recipes as the map was.
     paths: path_tool::Recipes,
+    /// The faces made by hand in it.
+    made: Option<Keeps>,
     rx: mpsc::Receiver<(SaveJob, Result<Saved, String>)>,
 }
 
@@ -160,7 +163,7 @@ impl App {
         let paths = self.paths_now();
         let saved = job.write().map_err(|e| e.to_string())?;
         let bytes = saved.bytes();
-        self.land_save(&job, Kind::Export(path.to_owned()), &paths, Ok(saved));
+        self.land_save(&job, Kind::Export(path.to_owned()), &paths, None, Ok(saved));
         Ok(bytes)
     }
 
@@ -181,9 +184,17 @@ impl App {
             Err(e) => return self.error(e),
         };
         let paths = self.paths_now();
+        let made = match &kind {
+            Kind::Package => self.made_faces(),
+            Kind::As(_) | Kind::Export(_) => Ok(None),
+        };
+        let made = match made {
+            Ok(made) => made,
+            Err(e) => return self.error(e),
+        };
         if !self.aside() {
             let r = job.write().map_err(|e| e.to_string());
-            return self.land_save(&job, kind, &paths, r);
+            return self.land_save(&job, kind, &paths, made, r);
         }
         let map = self.session.map_name().unwrap_or("the map");
         let label = match &kind {
@@ -200,7 +211,7 @@ impl App {
         if let Err(e) = spawned {
             return self.error(format!("the save did not start: {e}"));
         }
-        self.saves.running = Some(Running { kind, label, started: Instant::now(), paths, rx });
+        self.saves.running = Some(Running { kind, label, started: Instant::now(), paths, made, rx });
     }
 
     /// Take the write in flight once it is done. [`App::poll_loads`] calls
@@ -216,7 +227,7 @@ impl App {
         };
         let running = self.saves.running.take().expect("checked above");
         match done {
-            Some((job, r)) => self.land_save(&job, running.kind, &running.paths, r),
+            Some((job, r)) => self.land_save(&job, running.kind, &running.paths, running.made, r),
             None => {
                 #[cfg(feature = "native")]
                 self.spark_fault(spark_guide::lines::FAULT_SAVE, "it stopped halfway");
@@ -252,7 +263,7 @@ impl App {
     /// What follows a write: `paths`, the recipes of the paths in it, go
     /// beside it. One that lands on another map (its own was closed
     /// meanwhile) says what it wrote and leaves that map alone.
-    fn land_save(&mut self, job: &SaveJob, kind: Kind, paths: &path_tool::Recipes, r: Result<Saved, String>) {
+    fn land_save(&mut self, job: &SaveJob, kind: Kind, paths: &path_tool::Recipes, made: Option<Keeps>, r: Result<Saved, String>) {
         let saved = match r {
             Ok(saved) => saved,
             Err(e) => {
@@ -279,6 +290,9 @@ impl App {
             Kind::As(path) => self.info(format!("saved {} ({n} bytes)", path.display())),
             Kind::Package => {
                 self.game_maps_stale = true;
+                if let Some(made) = made {
+                    self.keep_made_faces(&made);
+                }
                 if self.session.landed(job, &saved) {
                     self.info(self.session.status().to_owned());
                     #[cfg(feature = "native")]

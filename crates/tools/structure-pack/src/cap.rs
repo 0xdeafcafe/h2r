@@ -649,7 +649,11 @@ impl Section {
             let normal = add(scale(self.plane.u, out[0]), scale(self.plane.v, out[1]));
             sides.push((normal, out[0] * a[0] + out[1] * a[1]));
         }
-        Convex { sides, bounds }
+        Convex {
+            sides,
+            bounds,
+            open: Vec::new(),
+        }
     }
 }
 

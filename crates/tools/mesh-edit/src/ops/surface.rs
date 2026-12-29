@@ -71,7 +71,7 @@ impl Mesh {
             corners,
             material: material.unwrap_or(0),
             group,
-            flags: face_flags::LIGHTMAP_STALE,
+            flags: face_flags::LIGHTMAP_STALE | face_flags::BY_HAND,
             src: None,
         };
         let f = self.add_face(&poly)?;
@@ -218,7 +218,7 @@ impl Mesh {
                 corners: corners.iter().map(|c| c.1.0).collect(),
                 material,
                 group,
-                flags: face_flags::LIGHTMAP_STALE,
+                flags: face_flags::LIGHTMAP_STALE | face_flags::BY_HAND,
                 src: None,
             };
             let f = self.add_face(&poly)?;

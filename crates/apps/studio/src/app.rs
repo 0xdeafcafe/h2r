@@ -70,6 +70,8 @@ pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
 pub(crate) mod structure_shelf;
+#[cfg(feature = "native")]
+pub(crate) mod whole_levels;
 pub(crate) mod object_pictures;
 pub(crate) mod new_map;
 pub(crate) mod replaced_map;
@@ -1457,6 +1459,8 @@ pub struct App {
     pub(crate) upscale: crate::upscale::Upscale,
     /// The ready-made structures of the open map, moved by hand.
     pub(crate) standing: standing::Standing,
+    #[cfg(feature = "native")]
+    pub(crate) whole_levels: whole_levels::WholeLevels,
     /// The open level's picture as the game lists it.
     pub(crate) map_picture: map_picture::MapPicture,
     pub(crate) object_thumbnails: object_pictures::ObjectPictures,
@@ -1964,6 +1968,8 @@ impl App {
             structure_shelf: Default::default(),
             upscale: crate::upscale::Upscale::at(content::store::default_data_root()),
             standing: Default::default(),
+            #[cfg(feature = "native")]
+            whole_levels: Default::default(),
             map_picture: Default::default(),
             object_thumbnails: Default::default(),
             water: Default::default(),

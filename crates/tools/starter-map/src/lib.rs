@@ -55,6 +55,7 @@ pub mod disc;
 pub mod fog;
 pub mod ground;
 pub mod incursion;
+pub mod made;
 pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
@@ -64,6 +65,7 @@ pub mod progress;
 pub mod replaced;
 pub mod shared;
 pub mod sky;
+pub mod takes;
 pub mod template;
 
 pub use build::{

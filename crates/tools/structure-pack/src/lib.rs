@@ -15,6 +15,8 @@
 //! - [`snap`]: a cut moved to the level's own corners and doorways.
 //! - [`collide`]: what of the level's collision is the structure's.
 //! - [`along`]: the doors, lights, scenery and the like that come with it.
+//! - [`whole`]: a level with everything there, as one more structure.
+//! - [`slice`]: flat cuts through what stands in a map.
 //! - [`settle`]: all of that done to a chosen structure.
 //! - [`pieces`]: a structure split into walls, floors and roofs.
 //! - [`pack`]: a structure on its own, as the pack holds it.
@@ -47,9 +49,11 @@ pub mod rim;
 pub mod settle;
 mod shell;
 pub mod sketch;
+pub mod slice;
 pub mod snap;
 pub mod take;
 pub mod volume;
+pub mod whole;
 
 #[cfg(test)]
 mod fixtures;
@@ -71,6 +75,7 @@ pub use recipe::{Close, Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
 pub use settle::{Extent, Settled};
 pub use sketch::Sketch;
+pub use slice::{Cut, Keep, Plane};
 pub use snap::snap;
 pub use take::{CutEdge, Taken, TakenFace, take};
 pub use volume::{Convex, Side};

@@ -48,6 +48,9 @@ pub struct Level {
     pub collision: Collision,
     /// What is placed in it that a structure may bring.
     pub things: Vec<Thing>,
+    /// Those of `things`, by number, that stand in another structure BSP of
+    /// the level and not in this one.
+    pub elsewhere: Vec<u32>,
     /// Places players start at and things they pick up lie at.
     pub played: Vec<Vec3>,
 }

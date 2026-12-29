@@ -19,6 +19,8 @@ use tags::collision::{PHMO, PhysicsModel, ShapeType};
 
 #[cfg(feature = "native")]
 mod in_game;
+#[cfg(feature = "native")]
+pub(super) mod made;
 mod meshes;
 mod own;
 mod section;
@@ -58,6 +60,10 @@ pub struct Modeling {
     collision_shown: Option<(u64, u64, bool)>,
     /// What is saved of the models made of files ([`own`]).
     own_saved: own::Saved,
+    /// The faces made by hand that the map was opened with, once one of its
+    /// saves asked ([`made`]).
+    #[cfg(feature = "native")]
+    made_was: Option<starter_map::made::Made>,
 }
 
 #[cfg(not(feature = "native"))]
@@ -248,6 +254,10 @@ impl App {
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
             self.modeling.own_saved.clear();
+            #[cfg(feature = "native")]
+            {
+                self.modeling.made_was = None;
+            }
             // The tool was open on the level that went. It would say it is
             // open with nothing in it, and never open the next one.
             if self.bsp.whole.is_some() {
