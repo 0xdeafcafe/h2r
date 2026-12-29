@@ -69,6 +69,7 @@ pub use vfs::level_map::NATIVE;
 
 pub mod preview;
 mod resources;
+pub mod size;
 mod variant;
 pub use preview::Serves;
 
@@ -929,6 +930,8 @@ struct Parts {
     sounds: usize,
     strings: usize,
     skies: usize,
+    /// The raw resources each sound added, by index in the set's.
+    samples: Vec<(TagKey, std::ops::Range<usize>)>,
 }
 
 // `h1_store::PAYLOAD_GROUPS`: the level import refuses a level tag of one
@@ -1013,6 +1016,7 @@ fn settle<S: TagSource>(
         None => Locales::new(),
     };
     let (mut sounds, mut strings, mut skies) = (0, 0, 0);
+    let mut sampled = Vec::new();
     for t in tags {
         let g = t.key.group;
         if ![SND, UNIC, SKY].contains(&g) {
@@ -1032,8 +1036,10 @@ fn settle<S: TagSource>(
         let why = |what: &str| format!("{}: {what}", t.key);
         match g {
             SND => {
+                let first = set.raw.len();
                 samples.place(&bytes, &mut gestalt, set, &mut block)
                     .map_err(|e| why(&e.to_string()))?;
+                sampled.push((t.key.clone(), first..set.raw.len()));
                 sounds += 1;
             }
             UNIC => {
@@ -1078,7 +1084,7 @@ fn settle<S: TagSource>(
         block.raw(0x198, map::build::RawRef::Local(index));
         block.raw(0x19c, map::build::RawRef::Local(blob));
     }
-    Ok(Parts { sounds, strings, skies })
+    Ok(Parts { sounds, strings, skies, samples: sampled })
 }
 
 // ---- assembling ----

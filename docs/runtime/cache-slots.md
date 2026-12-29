@@ -513,6 +513,8 @@ the boot sets it from the switches (`level_sandbox::set_slot_views`,
 `map_copy_direct::alias_enabled`), on until told. A build over it fails
 naming the level and the limit
 (`level <stem> under sandbox <s>: map exceeds the engine's cache size limit (…, limit …)`).
+`level_sandbox::size::measure` measures a level over the limit too, and the
+example `level_size` of `h3-import` prints what takes the room.
 
 Tests: `campaign_cache::tests::slot_views_raise_the_campaign_row_past_the_host_files`
 (the row, the raised files, the validator's answer and acceptance),

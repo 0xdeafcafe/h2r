@@ -50,6 +50,10 @@ The parts of Halo 3:
 
 Weapons, vehicles, characters, the HUD and the strings are written over Halo 2 tags from the store: the whole imports check them.
 
+No part knows how long a level's map is: that takes a store, so only a whole
+import checks it. Run `--whole --map <level>` after a change that adds to what
+a level holds.
+
 The parts of Halo 1 are `level` (the structures, lightmaps, scenario and
 scripts of every map) and `maps`. Its single assets are walked over every map
 by the disc tests of `h1-map`, `h1-assets`, `h1-objects`, `h1-convert` and
@@ -72,7 +76,10 @@ Each level is imported by itself, so its faults are its own:
 3. It is read back: the level's entry, every tag it reaches, its structures
    with their lightmaps and shaders, and Halo 3's texture packs, water packs
    and light bundles, each read whole.
-4. It is built under each sandbox the store offers, as the game loads it.
+4. Its map is laid out under each sandbox the store offers, as the build the
+   game loads does (`workspace::level_sandbox::size::measure`). One longer than
+   the engine takes is a fault with both sizes and the kinds of tag that take
+   the most, and so is one with too much tag memory.
 5. A second import must convert nothing and leave the store as it was.
 
 A film level of Halo 3 is imported after `010_jungle`, whose Chief and
