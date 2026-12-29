@@ -183,7 +183,12 @@ impl App {
             return self.name_in(Game::Halo1, bare, self.halo1_card(bare).map(|c| c.name.as_str()));
         }
         let own = self.halo2_card(bare).map(|c| c.name.as_str()).or_else(|| shared_map_name(bare));
-        own.or_else(|| self.read_name(Game::Halo2, bare)).unwrap_or(map).to_owned()
+        if let Some(name) = own.or_else(|| self.read_name(Game::Halo2, bare)) {
+            return name.to_owned();
+        }
+        // One somebody made has the name they gave it, not its file's.
+        let ours = self.packages().iter().find(|p| p.derived && p.map.eq_ignore_ascii_case(bare));
+        ours.map_or_else(|| map.to_owned(), |p| p.label())
     }
 
     /// The level `map` that was opened as `with`: the game is known by it
@@ -303,6 +308,26 @@ mod tests {
         let mut next = App::new();
         next.set_data_root(t.0.clone());
         assert_eq!(next.name_of_map("halo3_yard_v3"), "The Yard");
+    }
+
+    #[test]
+    fn a_level_of_ones_own_goes_by_the_name_it_was_given() {
+        let mut app = App::new();
+        assert_eq!(app.name_of_map("gulch_two"), "gulch_two");
+        app.packages.push(editor_core::packages::PackageEntry {
+            dir: "gulch_two".into(),
+            name: "Gulch two".into(),
+            map: "gulch_two".into(),
+            derived: true,
+            halo1: None,
+            description: None,
+            image: None,
+            studio_made: true,
+            author: None,
+            modified: 0,
+        });
+        assert_eq!(app.name_of_map("gulch_two"), "Gulch two");
+        assert_eq!(app.name_of_map("gulch_two.map"), "Gulch two");
     }
 
     fn names() -> LevelNames {

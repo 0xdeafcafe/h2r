@@ -1,20 +1,6 @@
 //! Where the last frame drew each labelled widget and window, for the
 //! headless screenshots' scripted input, crops and callouts: Dear ImGui's
-//! test-engine hooks (`ItemAdd` gives an pub fn tip_last_item(said: [&str; 3]) {
-    let tip = said.join("\n");
-    let mut its = None;
-    last_item(|item| {
-        item.tip.clone_from(&tip);
-        its = Some((item.label.clone(), item.rect, item.window.clone()));
-    });
-    let Some((label, rect, window)) = its else { return };
-    // One that was asked for by name ([`want`]) was recorded under that name too.
-    FRAME.with(|f| {
-        let mut f = f.borrow_mut();
-        let named = f.items.iter_mut().filter(|i| i.rect == rect && i.window == window && label.ends_with(&i.label));
-        named.for_each(|i| i.tip.clone_from(&tip));
-    });
-}'s rectangle and window,
+//! test-engine hooks (`ItemAdd` gives an item's rectangle and window,
 //! `ItemInfo` its label), switched on per frame by [`begin`]. The real
 //! window never calls [`begin`], so the hooks stay idle there.
 //!
@@ -289,7 +275,19 @@ pub fn cut_last_item(shown: &str, whole: &str) {
 
 /// Tells the probe what the last item's tooltip says, line by line.
 pub fn tip_last_item(said: [&str; 3]) {
-    last_item(|item| item.tip = said.join("\n"));
+    let tip = said.join("\n");
+    let mut its = None;
+    last_item(|item| {
+        item.tip.clone_from(&tip);
+        its = Some((item.label.clone(), item.rect, item.window.clone()));
+    });
+    let Some((label, rect, window)) = its else { return };
+    // One that was asked for by name ([`want`]) was recorded under that name too.
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        let named = f.items.iter_mut().filter(|i| i.rect == rect && i.window == window && label.ends_with(&i.label));
+        named.for_each(|i| i.tip.clone_from(&tip));
+    });
 }
 
 /// Tells the probe that what decides where the last item is and how wide is

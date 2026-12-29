@@ -523,8 +523,17 @@ impl App {
         let recent = self.recent_levels();
         let open: Vec<(String, String, Doc)> = self.tabs().iter().map(|t| (self.doc_key(t.doc), self.doc_id(t.doc), t.doc)).collect();
         let mut list = self.work.list.now().clone();
-        let known: Vec<_> = list.iter().filter(|i| i.kind == Kind::Level).filter_map(|i| i.opened()?.identity()).collect();
-        list.extend(recent.iter().filter(|r| r.with.identity().is_none_or(|id| !known.contains(&id))).filter_map(Item::of_level));
+        let mut known: Vec<_> = list.iter().filter(|i| i.kind == Kind::Level).filter_map(|i| i.opened()?.identity()).collect();
+        // The newest first: one that was opened by its name and from its disc
+        // is one level.
+        for level in &recent {
+            let id = level.with.identity();
+            if id.as_ref().is_some_and(|id| known.contains(id)) {
+                continue;
+            }
+            known.extend(id);
+            list.extend(Item::of_level(level));
+        }
         list.sort_by_key(|i| std::cmp::Reverse(i.at));
         let mut list: Vec<Item> = list.into_iter().map(|item| self.with_level_name(item)).collect();
         for item in &mut list {
