@@ -41,6 +41,12 @@ const TURN: [f32; 2] = [picture::YAW, picture::PITCH];
 const STEEP: f32 = 1.5;
 /// How near and how far it is looked at from.
 const AWAY: [f32; 2] = [0.05, 10_000.0];
+/// How much more room than it takes the first look gives an effect.
+const ROOM: f32 = 1.15;
+/// The least it is taken to reach, for a spark no wider than a point.
+const LEAST: f32 = 0.1;
+/// How many moments of its life an effect is measured at.
+const MOMENTS: usize = 90;
 /// The most a frame moves the clock, in seconds.
 const FRAME: f32 = 0.05;
 
@@ -102,6 +108,8 @@ pub(super) struct Film {
     turn: [f32; 2],
     /// None fits all of it.
     away: Option<f32>,
+    /// Fits every source, whichever is picked: how an effect opens.
+    whole: bool,
     /// What it is looked round: a controller slides it.
     centre: [f32; 3],
     light: bool,
@@ -133,6 +141,7 @@ impl Default for Film {
             speed: 1,
             turn: TURN,
             away: None,
+            whole: true,
             centre: [0.0; 3],
             light: false,
             grid: false,
@@ -186,6 +195,12 @@ fn dots(read: &Effect, t: f32, muted: &BTreeSet<ItemId>) -> Vec<Dot> {
     out
 }
 
+/// The particles an effect sends out at any time, each once.
+fn sent(read: &Effect) -> Vec<TagId> {
+    let of: BTreeSet<u32> = read.events.iter().flat_map(|e| &e.systems).map(|s| s.particle).filter(|p| *p != TagId::NULL).map(|p| p.0).collect();
+    of.into_iter().map(TagId).collect()
+}
+
 /// The closest object that refers to the effect, with direct users first.
 fn fired_from(doc: &TagDoc, effect: TagId) -> Option<TagId> {
     let scenario = doc.tags().iter().find(|t| t.group.0 == *b"scnr").map(|t| t.id);
@@ -205,30 +220,51 @@ fn fired_from(doc: &TagDoc, effect: TagId) -> Option<TagId> {
     None
 }
 
-/// Frame the visible burst, including room for sprites at a shared position.
-fn frame_burst(draws: &[Batch], systems: &HashMap<TagId, (u64, Got<render::System>)>, aspect: f32) -> Option<([f32; 3], f32)> {
-    let mut births = draws.iter().filter_map(|batch| {
-        let (_, system) = systems.get(&batch.particle)?;
-        Some((batch, &system.as_ref().ok()?.definition))
-    }).flat_map(|(batch, definition)| batch.births.iter().filter_map(move |birth| {
-        let (size, alpha, _) = particle_ranges::evaluate(definition, birth);
-        let radius = size * batch.look.size;
-        (radius.is_finite() && radius > 0.0 && alpha * batch.look.alpha > 0.0 && birth.position.iter().all(|v| v.is_finite()))
-            .then_some((birth.position, radius))
-    }));
-    let (start, first) = births.next()?;
-    let (low, high, sprite) = births.fold((start, start, first), |(low, high, sprite), (point, radius)| {
-        (
-            std::array::from_fn(|i| low[i].min(point[i])),
-            std::array::from_fn(|i| high[i].max(point[i])),
-            sprite.max(radius),
-        )
-    });
-    let centre = std::array::from_fn(|i| (low[i] + high[i]) * 0.5);
-    let reach = (0..3).map(|i| ((high[i] - low[i]) * 0.5).powi(2)).sum::<f32>().sqrt();
-    let half_view = (render::FOV * 0.5).tan() * aspect.clamp(0.1, 1.0);
-    let distance = reach + (reach + sprite).max(0.1) / (half_view / 3.0);
-    Some((centre, distance.clamp(AWAY[0], AWAY[1])))
+/// The moments an effect of `length` seconds is measured at: evenly over it,
+/// and as each event starts, for a flash that is gone a frame later.
+fn moments(read: &Effect, length: f32) -> Vec<f32> {
+    let length = length.clamp(0.0, picture::SEARCH);
+    let steps = ((length / preview::TICK).ceil() as usize).clamp(1, MOMENTS);
+    let starts = read.timeline().into_iter().map(|[start, _]| start).filter(|start| *start <= length);
+    (0..=steps).map(|n| length * n as f32 / steps as f32).chain(starts).collect()
+}
+
+/// The least box the particles of some draws are in, with their sprites.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Held(Option<([f32; 3], [f32; 3])>);
+
+impl Held {
+    /// Takes in what is seen of `draws`. A particle that is not read, or that
+    /// has no size or is clear at that age, is not seen.
+    fn take(&mut self, draws: &[Batch], systems: &HashMap<TagId, (u64, Got<render::System>)>) {
+        for batch in draws {
+            let Some((_, Ok(system))) = systems.get(&batch.particle) else { continue };
+            for birth in &batch.births {
+                let (size, alpha, _) = particle_ranges::evaluate(&system.definition, birth);
+                let radius = size * batch.look.size;
+                let seen = radius.is_finite() && radius > 0.0 && alpha * batch.look.alpha > 0.0;
+                if !seen || birth.position.iter().any(|v| !v.is_finite()) {
+                    continue;
+                }
+                let (low, high) = self.0.unwrap_or((birth.position, birth.position));
+                self.0 = Some((
+                    std::array::from_fn(|i| low[i].min(birth.position[i] - radius)),
+                    std::array::from_fn(|i| high[i].max(birth.position[i] + radius)),
+                ));
+            }
+        }
+    }
+
+    /// What it is looked round and from how far, so that all of it is in a
+    /// picture `aspect` as wide as it is high, however it is turned.
+    fn view(self, aspect: f32) -> Option<([f32; 3], f32)> {
+        let (low, high) = self.0?;
+        let centre = std::array::from_fn(|i| (low[i] + high[i]) * 0.5);
+        let reach = (0..3).map(|i| ((high[i] - low[i]) * 0.5).powi(2)).sum::<f32>().sqrt();
+        let half_view = ((render::FOV * 0.5).tan() * aspect.clamp(0.1, 1.0)).atan();
+        let away = reach.max(LEAST) * ROOM / half_view.sin();
+        Some((centre, away.clamp(AWAY[0], AWAY[1])))
+    }
 }
 
 impl Film {
@@ -261,6 +297,7 @@ impl Film {
         self.first = read.and_then(picture::first_burst);
         (self.time, self.playing) = (read.and_then(picture::peak_burst).or(self.first).unwrap_or(0.0), false);
         self.fit();
+        self.whole = true;
     }
 
     pub(super) fn play(&mut self, length: f32) {
@@ -270,9 +307,22 @@ impl Film {
         }
     }
 
-    /// Reframes the visible burst.
+    /// Frames what is picked over its life, or all of it.
     pub(super) fn fit(&mut self) {
-        (self.away, self.turn, self.centre) = (None, TURN, [0.0; 3]);
+        (self.away, self.turn, self.centre, self.whole) = (None, TURN, [0.0; 3], false);
+    }
+
+    /// Where the effect is seen from to have all of what is `picked` in the
+    /// picture over its life, or all there is when nothing is.
+    fn over_its_life(&self, read: &Effect, muted: &BTreeSet<ItemId>, picked: &[ItemId], length: f32, aspect: f32) -> Option<([f32; 3], f32)> {
+        let mut held = Held::default();
+        for at in moments(read, length) {
+            let mut some = dots(read, at, muted);
+            some.retain(|d| picked.is_empty() || picked.contains(&item_of(d.event, d.system)));
+            self.place(read, &mut some);
+            held.take(&render::births_by_particle(read, &some, at), &self.systems);
+        }
+        held.view(aspect)
     }
 
     pub(super) fn again(&mut self) {
@@ -357,15 +407,15 @@ impl Film {
         thing.markers.iter().find(|(marker, _)| marker == name).map(|(_, frame)| *frame)
     }
 
-    /// Asks for the particles in `draws`. Whether any is not in yet, and why
-    /// the game would not draw one.
-    fn fetch(&mut self, app: &mut App, draws: &[Batch]) -> (bool, Option<(TagId, String)>) {
+    /// Asks for `particles`. Whether any is not in yet, and why the game
+    /// would not draw one.
+    fn fetch(&mut self, app: &mut App, particles: Vec<TagId>) -> (bool, Option<(TagId, String)>) {
         let rev = app.shown_tags().rev();
         if self.prints.0 != rev {
             self.prints = (rev, HashMap::new());
         }
         let (mut busy, mut refused) = (false, None);
-        for tag in render::particles(draws) {
+        for tag in particles {
             let now = *self.prints.1.entry(tag).or_insert_with(|| print(app.shown_tags(), tag));
             if self.systems.get(&tag).is_none_or(|(was, _)| *was != now) {
                 match app.art_system(&(tag, now)) {
@@ -477,25 +527,38 @@ impl Film {
         } else {
             None
         };
-        let (busy, refused) = self.fetch(cx.app, &draws);
+        let (mut busy, refused) = self.fetch(cx.app, render::particles(&draws));
         let away = match (self.away, read, of) {
             (Some(away), ..) => away,
-            (None, Some(_), _) => {
-                let focus = match (of, some.as_deref()) {
-                    (Of::Effect { open, picked, .. }, Some(some)) if !picked.is_empty() => {
-                        let selected: Vec<_> = some.iter().copied().filter(|d| picked.contains(&item_of(d.event, d.system))).collect();
-                        let draws = render::births_by_particle(&open.read, &selected, self.time);
-                        frame_burst(&draws, &self.systems, aspect)
-                    }
-                    _ => None,
+            (None, Some((read, muted)), _) => {
+                // What comes later in it has to be in too, to know its size.
+                busy |= self.fetch(cx.app, sent(read)).0;
+                let placed = self.from.is_none() || self.thing.as_ref().is_some_and(|(of, _)| Some(*of) == self.from);
+                let ready = !busy && placed;
+                let picked = match of {
+                    Of::Effect { picked, .. } if !self.whole => picked,
+                    _ => &[],
                 };
-                if let Some((centre, away)) = focus.or_else(|| frame_burst(&draws, &self.systems, aspect)) {
+                let all = if ready {
+                    // One that is picked and is no particle has nothing to frame.
+                    self.over_its_life(read, muted, picked, length, aspect).or_else(|| self.over_its_life(read, muted, &[], length, aspect))
+                } else {
+                    // What is in, till the rest is.
+                    let mut now = Held::default();
+                    now.take(&draws, &self.systems);
+                    now.view(aspect)
+                };
+                if let Some((centre, away)) = all {
                     self.centre = centre;
-                    if !busy && (self.from.is_none() || self.thing.as_ref().is_some_and(|(of, _)| Some(*of) == self.from)) {
+                    if ready {
                         self.away = Some(away);
                     }
                     away
                 } else {
+                    // Nothing of it is ever seen: that is not measured again.
+                    if ready && !sent(read).is_empty() {
+                        self.away = Some(picture::DISTANCE);
+                    }
                     picture::DISTANCE
                 }
             }
@@ -716,7 +779,7 @@ impl Film {
         });
         if let Some(to) = to {
             self.from_manual = true;
-            (*from, self.away) = (to, None);
+            (*from, self.away, self.whole) = (to, None, true);
         }
     }
 
@@ -779,5 +842,112 @@ mod tests {
         assert!(film.playing && film.time < 1.0);
         film.go(-1.0);
         assert_eq!((film.time, film.playing), (0.0, false));
+    }
+
+    const EMBER: TagId = TagId(0xe100_0001);
+
+    /// A number that stays as it is, as an emitter keeps it.
+    fn still(offset: u32, value: f32) -> fx::Prop {
+        let mut data = vec![1u8, 0, 0, 0];
+        data.extend([value, value].map(f32::to_le_bytes).concat());
+        data.extend([0; 16]);
+        let function = tags::effects::function::Function::parse(&data).map_err(|e| e.to_string());
+        let record = tags::effects::Property { input: 0, range_input: 0, output_modifier: 0, modifier_input: -1, data };
+        fx::Prop { element: Vec::new(), offset, name: "still", record, function }
+    }
+
+    /// A source of embers that go one way at `speed` for a second, one a
+    /// tick while its event lasts.
+    fn source(index: u32, speed: f32) -> fx::System {
+        let props = [(0x08, 1.0), (0x18, 1.0), (0x28, speed), (0x7c, 0.0), (0x8c, 0.0)];
+        let emitter = fx::Emitter {
+            index: 0,
+            element: Vec::new(),
+            movement: TagId::NULL,
+            shape: 0,
+            offset: [0.0; 3],
+            direction: [0.0; 2],
+            props: props.map(|(offset, value)| still(offset, value)).to_vec(),
+        };
+        fx::System { index, element: Vec::new(), particle: EMBER, location: -1, environment: 0, emitters: vec![emitter] }
+    }
+
+    fn event(index: u32, systems: Vec<fx::System>) -> fx::Event {
+        fx::Event {
+            index,
+            element: Vec::new(),
+            skip_fraction: 0.0,
+            delay: [0.0; 2],
+            duration: [1.0; 2],
+            parts: Vec::new(),
+            beams: 0,
+            accelerations: 0,
+            systems,
+        }
+    }
+
+    /// A film with the ember in, a tenth of a unit across from its middle.
+    fn with_ember() -> Film {
+        use native_render::particle_system::{Definition, Property};
+        let definition = Definition {
+            size_scale: 1.0,
+            tint: [1.0; 4],
+            alpha: Property::constant(1.0),
+            size: Property::constant(0.1),
+            ..Definition::blank()
+        };
+        let ember = render::System {
+            particle: EMBER,
+            definition,
+            sprites: Vec::new(),
+            blend: native_render::particle_compute::Blend::Additive,
+            template: "",
+            bitmap: TagId::NULL,
+            image: native_render::gpu::Image::solid([255; 4]),
+        };
+        Film { systems: HashMap::from([(EMBER, (0, Ok(ember)))]), ..Film::default() }
+    }
+
+    #[test]
+    fn an_effect_opens_with_all_of_it_in_the_picture_for_its_whole_life() {
+        // A slow burst, then a jet that goes sixteen times as far.
+        let read = Effect {
+            locations: Vec::new(),
+            loop_start_event: -1,
+            looping_sound: TagId::NULL,
+            events: vec![event(0, vec![source(0, 0.5)]), event(1, vec![source(0, 8.0)])],
+        };
+        let film = with_ember();
+        let (none, length) = (BTreeSet::new(), 3.0);
+        assert!(moments(&read, length).contains(&1.0), "the start of each event is one of them");
+        assert_eq!(sent(&read), [EMBER]);
+
+        let kept = |view: ([f32; 3], f32), turn: [f32; 2], aspect: f32| {
+            let view = View { turn, centre: view.0, away: view.1, aspect };
+            (0..=90).all(|tick| {
+                dots(&read, tick as f32 * preview::TICK, &none).iter().all(|dot| {
+                    let on = Seg { from: dot.position, to: dot.position, ink: t::DIM };
+                    matches!(view.line(&on), Some(Over::Line { from, .. }) if from.iter().all(|v| (0.0..=1.0).contains(v)))
+                })
+            })
+        };
+        for aspect in [2.0, 1.0, 0.5] {
+            let whole = film.over_its_life(&read, &none, &[], length, aspect).unwrap();
+            for turn in [TURN, [0.0, 0.0], [std::f32::consts::FRAC_PI_2, 0.0], [2.5, -STEEP]] {
+                assert!(kept(whole, turn, aspect), "{aspect} {turn:?}: {whole:?}");
+            }
+            // The first source alone is nearer, and the jet is not in it.
+            let slow = film.over_its_life(&read, &none, &[item_of(0, 0)], length, aspect).unwrap();
+            assert!(slow.1 < whole.1 * 0.25, "{slow:?} {whole:?}");
+            assert!(!kept(slow, [std::f32::consts::FRAC_PI_2, 0.0], aspect));
+        }
+        // What is off is not made room for.
+        let off = BTreeSet::from([item_of(1, 0)]);
+        assert_eq!(
+            film.over_its_life(&read, &off, &[], length, 1.0),
+            film.over_its_life(&read, &none, &[item_of(0, 0)], length, 1.0),
+        );
+        // One the game would not draw holds nothing.
+        assert_eq!(Film::default().over_its_life(&read, &none, &[], length, 1.0), None);
     }
 }

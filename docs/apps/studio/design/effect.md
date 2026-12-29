@@ -28,7 +28,9 @@ between **Timeline** and **Form**. The lamp changes the level's light.
 Particles keep their own colours.
 
 An effect opens paused at the earliest tick with the most particles in
-the first 20 seconds. The camera frames that burst. The preview starts
+the first 20 seconds. The camera is as far away as it has to be for every
+particle of its whole life to be in the picture, however it is turned.
+**F** goes back to that for what is picked. The preview starts
 with a plain background. **Show** offers **Grid** and **Light background**.
 The particle draw samples the grid when blending and distorting its pixels.
 
