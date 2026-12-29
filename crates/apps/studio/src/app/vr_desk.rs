@@ -327,7 +327,7 @@ impl VrDesk {
             Err(why) => self.trouble = Some(why),
         }
         if self.hold.weapon.is_none()
-            && let Some(first) = self.hold.names.first().cloned()
+            && let Some(first) = self.hold.first().cloned()
             && let Err(why) = self.hold.choose(&root, &first)
         {
             self.trouble = Some(why);

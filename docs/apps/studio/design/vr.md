@@ -56,7 +56,7 @@ With no level open, **Choose a level** opens Home.
 | Drag the menu | Lifts and lowers its panel. Its lower right corner sets the width, scrolling the distance |
 | Drag the HUD's corner | Sets how wide it hangs. Scrolling sets how far |
 
-The right hand holds the weapon in front. Bring the left one to it and the gun
+The right hand holds the weapon in front, the magnum until one is picked. Bring the left one to it and the gun
 turns by both, as far as the reach allows. Walls and floors of the level stop a
 walk; its objects do not.
 

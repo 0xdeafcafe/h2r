@@ -456,12 +456,18 @@ pub fn frame_at(since: Duration, count: usize) -> usize {
 }
 
 impl Hold {
-    /// The weapons in `root`, and the first of them in front.
+    /// The weapons in `root`, by name.
     pub(super) fn list(&mut self, root: &Path) {
         let ending = ".grip.yaml";
         let files = std::fs::read_dir(root.join("grips")).into_iter().flatten().flatten();
         self.names = files.filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(ending)?.to_owned())).collect();
         self.names.sort();
+    }
+
+    /// The weapon in hand before one is picked: the first of the page's list,
+    /// not of the alphabet, which begins with the assault bomb.
+    pub(super) fn first(&self) -> Option<&String> {
+        self.names.iter().find(|n| *n == "magnum").or_else(|| self.names.first())
     }
 
     pub(super) fn choose(&mut self, root: &Path, name: &str) -> Result<(), String> {

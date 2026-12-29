@@ -240,6 +240,73 @@ fn the_copy_goes_on_making_the_scenery_it_has_no_clip_for() {
     assert!(!built.contains("(object_create_anew guide)"), "{built}");
 }
 
+/// What the calls of `doc` do as clips, read from the script a build makes.
+fn called(doc: &Cinematic) -> Cinematic {
+    let level = scene_level();
+    let (calls, made) = calls_of(doc).expect("it makes calls");
+    assert_eq!(made, ["guide"], "a build makes who has a clip");
+    let mut piece = read(&calls.compiled().source, "scene", &|_| false).unwrap();
+    for a in &mut piece.actors {
+        a.placed = level.object(&a.name).map(|n| n.position);
+    }
+    let mut theirs = Cinematic { timeline: None, ..calls };
+    let found = Found { level: &level, lenses: &[], cameras: &Cameras::new(), picture: true };
+    copied(&mut theirs, &piece, "", &found).unwrap();
+    theirs
+}
+
+#[test]
+fn a_copy_shows_what_its_calls_do_as_the_levels_own_does() {
+    use ::workspace::cinematic::Player;
+    let (disc, _) = scene(true);
+    let (mine, _) = scene(false);
+    let shown = doing(&mine, &called(&mine));
+    assert_eq!(shown.ticks(), mine.ticks());
+    let [disc, copy, bare] = [&disc, &shown, &mine].map(|doc| Player::new(doc).unwrap());
+    for t in [0.0, 10.0, 50.0, 99.0] {
+        assert_eq!(copy.at(t).camera, bare.at(t).camera, "the shots are its own");
+        for who in ["ship", "watcher"] {
+            let him = |player: &Player| {
+                let him = player.at(t).actors.into_iter().find(|a| a.actor == who).unwrap_or_else(|| panic!("no {who} at {t}"));
+                let body: Vec<_> = him.body.into_iter().map(|b| (b.body, b.time)).collect();
+                (him.position, him.yaw, body)
+            };
+            assert_eq!(him(&copy), him(&disc), "{who} at {t}");
+        }
+    }
+    let ship = copy.at(50.0).actors.into_iter().find(|a| a.actor == "ship").unwrap();
+    assert_eq!((ship.body.len(), ship.position), (1, [8.0, 0.0, 0.0]), "she flies, from the middle");
+    // What it holds itself is there once, by its own ids.
+    let was = mine.to_timeline();
+    let now = shown.to_timeline();
+    assert!(was.main.tracks.iter().flat_map(|t| &t.clips).all(|c| now.main.clip(c.id).is_ok()));
+    assert_eq!(now.cast.iter().filter(|a| a.object == "guide").count(), 1);
+}
+
+#[test]
+fn one_that_calls_nothing_is_shown_as_it_is() {
+    let doc = Cinematic::new("scene", "example");
+    assert!(calls_of(&doc).is_none());
+    let (mine, _) = scene(false);
+    let mut line = mine.to_timeline();
+    for t in &mut line.main.tracks {
+        t.clips.retain(|c| !matches!(c.what, What::Event(_)));
+    }
+    assert!(calls_of(&mine.with_timeline(line)).is_none());
+}
+
+/// A helper often makes the people right before they play: run after their
+/// animations have started, it would leave them standing.
+#[test]
+fn a_build_of_a_copy_runs_a_helper_before_who_plays_after_it() {
+    let source = SCENE.replace("(object_create_anew guide)", "(set_up)").replace("(object_create_anew watcher)", "");
+    let (mine, _) = scene_of(&source, false);
+    let built = mine.compiled().source;
+    let [set_up, plays] = ["(set_up)", "(custom_animation_relative guide"]
+        .map(|call| built.find(call).unwrap_or_else(|| panic!("no {call} in {built}")));
+    assert!(set_up < plays, "{built}");
+}
+
 #[test]
 fn a_shot_with_no_camera_to_be_had_stays_a_call() {
     let level = scene_level();

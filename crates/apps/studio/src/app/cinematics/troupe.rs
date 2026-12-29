@@ -16,7 +16,7 @@ use std::sync::Arc;
 use ::workspace::cinematic::{Key, Player};
 use ::workspace::cinematic::key_curves::mouth::{Amounts, Shape};
 use ::workspace::cinematic::play::Acting;
-use ::workspace::cinematic::timeline::{Actor, Body};
+use ::workspace::cinematic::timeline::{Actor, Body, Kind};
 use ::workspace::cinematic::walk::Mouth;
 use anim_edit::mouth::Face;
 use assets::ResourceFiles;
@@ -466,28 +466,34 @@ impl App {
     }
 
     /// The cast of the shown cinematic at `tick`: in one of the level's own,
-    /// those who are there then.
+    /// and in one that calls scripts, those who are there then.
     pub fn cinematic_people(&mut self, tick: u32) -> People {
         self.cinematic_tell();
         let mut people = People::default();
         let tool = &self.cinematics;
-        let disc = tool.disc.disc();
-        let own = tool.shown_authored().and_then(|i| tool.authored.docs.get(i)).or(disc.map(|d| &d.doc));
-        let whole = own.and_then(|doc| Some((Player::new(doc).ok()?, doc.to_timeline(), doc.script.clone())));
+        let disc = tool.disc.disc().or(tool.disc.called());
+        let own = tool.shown_authored().and_then(|i| tool.authored.docs.get(i));
+        // A package's own is there with what its calls do, once they read.
+        let whole = disc.map(|d| &d.doc).or(own).and_then(|doc| Some((Player::new(doc).ok()?, doc.to_timeline(), doc.script.clone())));
         let Some((player, line, script)) = whole else {
             people.notes.extend(tool.disc.why().map(str::to_owned));
             return people;
         };
         let at = f64::from(tick);
         let (mut frame, mouths) = (player.at(at), player.mouths(at));
+        if disc.is_none() {
+            people.notes.extend(tool.disc.why().map(str::to_owned));
+        }
         let there: Vec<bool> = line.cast.iter().map(|a| disc.is_none_or(|d| d.there(&a.object, tick))).collect();
         if let Some(disc) = disc {
             people.light = disc.light(tick);
             people.reading = disc.reading;
             people.notes.clone_from(&disc.notes);
             let flags = tool.level().map_or(&[][..], |l| l.flags.as_slice());
+            let walks = |name: &str| line.main.tracks.iter().any(|t| t.kind == Kind::Move && !t.clips.is_empty() && line.main.actor_of(t.id) == Some(name));
             for (actor, acting) in line.cast.iter().zip(&mut frame.actors) {
-                let placed = acting.body.iter().any(|b| matches!(b.body, Body::Animation { anchor: Some(_), .. }));
+                let anchored = acting.body.iter().any(|b| matches!(b.body, Body::Animation { anchor: Some(_), .. }));
+                let placed = anchored || walks(&actor.name);
                 if let Some(put) = disc.teleported(&actor.object, tick, flags).filter(|_| !placed) {
                     (acting.position, acting.yaw) = put;
                 }

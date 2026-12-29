@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use ::workspace::cinematic::key_curves::{Curve, Key as CurveKey};
 use ::workspace::cinematic::timeline::{
     Actor, Anchor, Body, Camera, Clip, Colour, Event, Fade, Kind, Line as Says, Look, MAIN, Sound, SoundSource, Spot, Stand, Timeline,
-    TitleCard, What,
+    TitleCard, Track, What,
 };
-use ::workspace::cinematic::{Change, Cinematic, Ease, Edge, Flag, Key, Keyed, Point, Ripple, Shot, valid_name};
+use ::workspace::cinematic::{Change, Cinematic, Ease, Edge, Flag, Key, Keyed, Player, Point, Ripple, Shot, Watching, valid_name};
 use scenario_edit::geometry::Vec3;
 
 use super::authored::Edit;
@@ -379,14 +379,14 @@ pub fn copied(doc: &mut Cinematic, piece: &SetPiece, source: &str, found: &Found
             }
         }
     }
-    // Before the rest, so the camera is the first track.
-    line.edit(MAIN).and_then(|mut e| e.add_track("Camera", Kind::Camera, None)).map_err(Refusal::Refused)?;
-    if let Some(camera) = line.main.tracks.last().map(|t| t.id)
-        && let Some(top) = line.main.tracks.first().map(|t| t.id)
-        && top != camera
-    {
-        line.edit(MAIN).and_then(|mut e| e.move_track(camera, None, Some(top))).map_err(Refusal::Refused)?;
+    // The calls go over whoever acts: of what starts at one tick a build runs
+    // the upper rows first, and a helper that makes somebody anew after their
+    // animation started would leave them standing.
+    if puts.iter().any(|p| matches!(p.what, What::Event(_))) {
+        first_track(&mut line, Kind::Event)?;
     }
+    // Before the rest, so the camera is the first track.
+    first_track(&mut line, Kind::Camera)?;
     let clips: Vec<Change> = puts.into_iter().map(clip_of).collect();
     line.apply(&clips).map_err(Refusal::Refused)?;
     line.main.length = Some(piece.ticks.max(1)).filter(|t| *t != line.main.content_end());
@@ -402,6 +402,86 @@ pub fn copied(doc: &mut Cinematic, piece: &SetPiece, source: &str, found: &Found
     doc.flags.retain(|f| seen.insert(f.name.to_ascii_lowercase()));
     *doc = doc.with_timeline(line);
     doc.check().map_err(Refusal::Refused)
+}
+
+/// A new track of `kind` over all the others.
+fn first_track(line: &mut Timeline, kind: Kind) -> Result<(), Refusal> {
+    let top = line.main.tracks.first().map(|t| t.id);
+    let mut edit = line.edit(MAIN).map_err(Refusal::Refused)?;
+    let made = edit.add_track(kind.name(), kind, None).map_err(Refusal::Refused)?;
+    let Some(top) = top else { return Ok(()) };
+    edit.move_track(made, None, Some(top)).map_err(Refusal::Refused)
+}
+
+/// What a build of `doc` runs besides its clips: `doc` with its calls alone,
+/// as long as it is, and the objects of those the build itself makes. None
+/// for one without a call.
+pub fn calls_of(doc: &Cinematic) -> Option<(Cinematic, Vec<String>)> {
+    let mut line = doc.timeline.clone()?;
+    let mut clips = line.all_sequences().flat_map(|(_, s)| &s.tracks).flat_map(|t| &t.clips);
+    if !clips.any(|c| matches!(c.what, What::Event(_))) {
+        return None;
+    }
+    let player = Player::new(doc).ok()?;
+    let made = line.cast.iter().filter(|a| player.acts(&a.name)).map(|a| a.object.clone()).collect();
+    line.main.length = Some(doc.ticks());
+    line.cast.clear();
+    for sequence in std::iter::once(&mut line.main).chain(line.sequences.values_mut()) {
+        for track in &mut sequence.tracks {
+            track.actor = None;
+            track.clips.retain(|c| matches!(c.what, What::Event(_) | What::Sequence(_)));
+        }
+    }
+    let calls = Cinematic { points: Vec::new(), flags: Vec::new(), watching: Watching::default(), timeline: Some(line), ..doc.clone() };
+    Some((calls, made))
+}
+
+/// `doc` as the picture has it: with what its calls do. `theirs` has that as
+/// clips, made by [`copied`] for the picture. The document's own clips keep
+/// their ids and are over those of the calls.
+pub fn doing(doc: &Cinematic, theirs: &Cinematic) -> Cinematic {
+    let mut line = doc.to_timeline();
+    let ticks = line.main.ticks();
+    let solo = line.main.tracks.iter().any(|t| t.solo);
+    let theirs = theirs.to_timeline();
+    // What the document calls each of theirs: who they are is their object.
+    let mut names: BTreeMap<&str, String> = BTreeMap::new();
+    for a in &theirs.cast {
+        let had = line.cast.iter().find(|m| m.object.eq_ignore_ascii_case(&a.object)).map(|m| m.name.clone());
+        let name = match had {
+            Some(name) => name,
+            None if line.actor(&a.name).is_some() => continue,
+            None => {
+                line.cast.push(a.clone());
+                a.name.clone()
+            }
+        };
+        names.insert(&a.name, name);
+    }
+    let mut tracks = Vec::new();
+    for t in theirs.main.tracks.iter().filter(|t| matches!(t.kind, Kind::Body | Kind::Dialogue | Kind::Title | Kind::Fade)) {
+        let actor = match theirs.main.actor_of(t.id) {
+            Some(actor) => match names.get(actor) {
+                Some(name) => Some(name.clone()),
+                None => continue,
+            },
+            None => None,
+        };
+        let mut track = Track { actor, solo, ..Track::new(line.new_id(), &t.name, t.kind) };
+        for c in &t.clips {
+            let mut clip = Clip { id: line.new_id(), ..c.clone() };
+            if let What::Dialogue(says) = &mut clip.what {
+                says.speaker = says.speaker.as_deref().and_then(|s| names.get(s).cloned());
+            }
+            track.clips.push(clip);
+        }
+        tracks.push(track);
+    }
+    // A later row has the say over an earlier one.
+    tracks.append(&mut line.main.tracks);
+    line.main.tracks = tracks;
+    line.main.length = Some(ticks);
+    doc.with_timeline(line)
 }
 
 /// Whoever is put somewhere the level knows, and then acts. The picture has
