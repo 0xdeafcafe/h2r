@@ -325,8 +325,8 @@ impl Job {
     fn run(&self) -> Result<(), String> {
         let key = Key::of(&self.open);
         let source = &source(&self.open)?;
-        if let Some(bakes) = &self.open.bakes {
-            level_objects::set_data_root(bakes.data.clone());
+        if let Some(data) = self.open.data() {
+            level_objects::set_data_root(data.to_owned());
         }
         if let Some(level) = key.as_ref().and_then(|key| self.kept.get(key)) {
             return self.again(source, &level);
@@ -342,8 +342,7 @@ impl Job {
             let executable =
                 threads.spawn(|| self.timed("the executable's tables", || tables(&self.open)));
             let imported = threads.spawn(move || {
-                let data = self.open.bakes.as_ref().map(|b| b.data.as_path());
-                let load = || Imported::of(&self.ctx, files(source)?, data);
+                let load = || Imported::of(&self.ctx, files(source)?, self.open.data());
                 self.part("the imported world", load, Step::Imported)
             });
             let readers = self.stage("the map", || {
@@ -427,9 +426,8 @@ impl Job {
             let water = {
                 let palette = palette.clone();
                 let parts: Vec<_> = shapes.iter().map(Shape::see_through).collect();
-                let data = self.open.bakes.as_ref().map(|b| b.data.as_path());
                 threads.spawn(move || {
-                    let load = || Water::load(&self.ctx, source, palette.as_ref(), parts, data);
+                    let load = || Water::load(&self.ctx, source, palette.as_ref(), parts, self.open.data());
                     self.part("the water", load, Step::Water)
                 })
             };
@@ -489,7 +487,9 @@ impl Job {
                 self.world(source, &mut loads, &haze, &imported, gaps.clone())?;
                 (layers()?, survey()?)
             };
-            if let Some(key) = key {
+            // What an import had not written may be there the next time.
+            let is_all_there = imported.as_ref().is_ok_and(|i| lock(i).gaps().is_empty());
+            if let Some(key) = key.filter(|_| is_all_there) {
                 self.kept.put(
                     key,
                     KeptLevel {
@@ -855,6 +855,7 @@ mod tests {
             shared: None,
             discs: Vec::new(),
             bakes: None,
+            data: None,
             custom: false,
             objects: Vec::new(),
             keep: false,
@@ -921,6 +922,7 @@ mod tests {
             shared: None,
             discs: Vec::new(),
             bakes: None,
+            data: None,
             custom: false,
             objects: Vec::new(),
             keep: false,

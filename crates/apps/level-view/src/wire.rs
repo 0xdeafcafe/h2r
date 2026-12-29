@@ -3,7 +3,7 @@
 //! (`agent_proto::picture`, `agent_proto_render`, `agent_proto::host_window`).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use level_picture::LevelLook;
 pub use level_picture::dress::Pool;
@@ -134,6 +134,10 @@ pub struct OpenParams {
     /// Where the level's light bakes are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bakes: Option<Bakes>,
+    /// The game's data folder, where an import writes a level's light,
+    /// pictures and water. Without it, the one the bakes name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<PathBuf>,
     /// The level is a custom one, lit by our bakes
     /// (`scenario_edit::Session::is_custom`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -148,6 +152,13 @@ pub struct OpenParams {
     /// good when it does not read. Refused for a level of another name.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep: bool,
+}
+
+impl OpenParams {
+    /// The game's data folder.
+    pub fn data(&self) -> Option<&Path> {
+        self.data.as_deref().or_else(|| Some(self.bakes.as_ref()?.data.as_path()))
+    }
 }
 
 /// A level's image in the tag store.

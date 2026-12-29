@@ -86,6 +86,7 @@ fn open_as(client: &mut Client, map: &Path, keep: bool) -> u64 {
         shared: None,
         discs: Vec::new(),
         bakes: None,
+        data: None,
         custom: false,
         objects: Vec::new(),
         keep,
