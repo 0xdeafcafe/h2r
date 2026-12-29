@@ -20,6 +20,7 @@ use super::conversation::{Choice, Way};
 use super::extras::{Server, Tool};
 use super::ollama::{self, Pull};
 use super::pipe::{Starter, system};
+use super::usage::{self, Usages};
 use crate::app::rush_bin;
 use crate::app::rush_run::{Invocation, Runner, path_env, system_runner};
 use crate::app::rush_session::{Harness, INSTALL_URL};
@@ -208,6 +209,8 @@ pub struct Machine {
     pub text: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
     /// Asks an added server, given its keys, what it brings.
     pub tools: Arc<dyn Fn(&Server, Vec<(String, String)>) -> Result<Vec<Tool>, String> + Send + Sync>,
+    /// Asks a program how much of its plan is used.
+    pub usage: usage::Reader,
 }
 
 impl Machine {
@@ -220,6 +223,7 @@ impl Machine {
                 let codex = inv.program.ends_with("codex") || inv.args.iter().any(|a| a == "codex");
                 Ok((true, if codex { "Logged in using ChatGPT" } else { r#"{"loggedIn":true}"# }.to_owned()))
             }),
+            usage: Arc::new(|choice, _, _| Ok(usage::stand_in(choice))),
             ..Self::empty()
         }
     }
@@ -239,6 +243,7 @@ impl Machine {
             ollama: Arc::new(ollama::Local),
             text: Arc::new(text),
             tools: Arc::new(super::serve::tools),
+            usage: usage::reader(system_runner(), system()),
         }
     }
 
@@ -268,6 +273,7 @@ impl Machine {
             keys: Arc::new(NoKeys),
             text: Arc::new(|_| Err("no web in a test".to_owned())),
             tools: Arc::new(|_, _| Err("no server in a test".to_owned())),
+            usage: Arc::new(|_, _, _| Err("no program in a test".to_owned())),
         }
     }
 }
@@ -357,11 +363,13 @@ pub struct Links {
     pub(crate) awaited: Option<Choice>,
     /// A model Ollama downloads.
     pub pull: Option<Pull>,
+    /// How much of each plan is used.
+    pub(crate) usage: Usages,
 }
 
 impl Default for Links {
     fn default() -> Self {
-        Self { machine: Machine::this(), seen: HashMap::new(), coming: HashMap::new(), awaited: None, pull: None }
+        Self { machine: Machine::this(), seen: HashMap::new(), coming: HashMap::new(), awaited: None, pull: None, usage: Usages::default() }
     }
 }
 
@@ -374,6 +382,7 @@ impl Links {
         Self {
             machine: Machine::signed_in_stand_in(),
             seen: Choice::ALL.into_iter().map(|choice| (choice, (Standing::Ready(SIGNED_IN), Some(Instant::now())))).collect(),
+            usage: Usages::stand_in(),
             ..Self::default()
         }
     }
@@ -398,6 +407,7 @@ impl Links {
                 ..Machine::empty()
             },
             seen: Choice::ALL.map(|c| (c, (of(c), Some(Instant::now())))).into(),
+            usage: Usages::stand_in(),
             ..Self::default()
         }
     }
@@ -433,9 +443,12 @@ impl Links {
     pub fn look_again(&mut self) {
         self.seen.clear();
         self.coming.clear();
+        // It can be another account from now on.
+        self.usage = Usages::default();
     }
 
     pub fn poll(&mut self) {
+        self.usage.poll();
         let seen = &mut self.seen;
         self.coming.retain(|choice, rx| {
             let standing = match rx.try_recv() {

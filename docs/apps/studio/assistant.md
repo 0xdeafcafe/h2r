@@ -1,7 +1,7 @@
 # The assistant
 
 Status: Built. A conversation with the owner's own Claude, Codex or Ollama, in a pane of the editor. Skills and MCP servers of the owner's own are added in Settings.
-Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `ollama.rs`, `pipe.rs`, `connect.rs`, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `steps.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs`, `ui/kit/motion.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, the captures in `headless/frame_shots.rs` and the layout in `headless/assistant_layout.rs`.
+Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `ollama.rs`, `pipe.rs`, `connect.rs`, `usage.rs` how much of each plan is used, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `steps.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs`, `ui/kit/motion.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, the captures in `headless/frame_shots.rs` and the layout in `headless/assistant_layout.rs`.
 Switch: none.
 
 ```text
@@ -166,6 +166,7 @@ the person has him ask an AI at all.
 | An API key is where the system keeps passwords and nowhere else: the macOS Keychain or Windows Credential Manager. | `host_shell::vault`, services `ick-assistant-claude` and `ick-assistant-codex`. The program gets it in its environment. `assistant.json` says only that there is one. |
 
 The CLI checks its own sign-in separately. Only the signed-in state is kept.
+How much of the plan is used is asked apart from it ([Usage](#usage)).
 The next check is after ten minutes, or 15 seconds when it cannot answer
 (`connect::STALE`), or 3 while Guilty Spark waits for it (`connect::SOON`). A reply in progress can finish after a settings change.
 The next message starts a fresh process with the current settings.
@@ -256,6 +257,32 @@ learns what a tool did from the reply of `tools.call` (`App::assistant_ran`):
 its rows, its undo step, its review, its picture, and a refusal with the
 owner's step in it. Without a socket (`--no-listen`) there are no tools, and
 the conversation says so.
+
+## Usage
+
+Each connected agent says itself how much of its plan is used
+(`assistant/usage.rs`). ick shows it and limits nothing: a used-up plan is the
+service's to refuse, and Send stays on.
+
+```text
+ what shows it (App::assistant_usage) ── Usages ── a thread ─┬─ claude -p /usage       a line with usage_report
+                                           ▲                 └─ codex app-server       account/rateLimits/read
+                                           └── while Codex answers: account/rateLimits/updated
+```
+
+| | |
+|---|---|
+| Asked | when something shows it and the last reading is over 5 minutes old, or over a minute once an answer or a job ended or a limit started again (`STALE`, `SOON`). Asking uses none of the plan. Nothing is asked at start, nor of an agent that is not connected |
+| Kept | in memory: each limit's percentage, its length, the model it is for and when it starts again. The account's name, number and sign-in are not kept, and what a program says when it fails is not quoted |
+| Shown first | a used-up limit that stops every answer, else the one the program marks, else the fullest (`Usage::lead`). A limit of one model comes last |
+| High, full | from 80%, or a warning of the program's; from 100%, or what it calls critical |
+| No limits | an API key is billed by its maker, Ollama runs here, and Rush picks an account for each conversation. The page says which |
+| Not read | the reason, in words. The last reading stays, and an answer never waits for it |
+
+A conversation keeps what its answers came to (`conversation::Cost`), in its
+file too. Claude Code estimates US dollars at the prices of the API; a plan
+pays for them already. Codex counts tokens. A program that begins again adds
+to what was there.
 
 ## Skills
 
@@ -474,7 +501,8 @@ Ollama is given no picture.
 | Method | Who | Does |
 |---|---|---|
 | `assistant.list {all?}` | anyone | the conversations of what is open, or all |
-| `assistant.read {conversation?, last?}` | anyone | what was said in one, with when each step began and ended, what waits, and its questions |
+| `assistant.read {conversation?, last?}` | anyone | what was said in one, with when each step began and ended, what waits, its questions and what it cost |
+| `ai.usage` | anyone | how much of each connected agent's plan is used ([Usage](#usage)) |
 | `shell.panel {panel:"assistant", conversation?}` | the window | opens a loaded conversation without sending a message. Use `connections:true` for Connections |
 | `assistant.send {text, conversation?}` | the owner | sends a message |
 | `assistant.stop {conversation?}` | the owner | ends the answer |

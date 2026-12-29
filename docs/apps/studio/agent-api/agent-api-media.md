@@ -618,6 +618,7 @@ above keep their own jobs and keys until they move onto it.
 | Method | Params | Result |
 |---|---|---|
 | `ai.providers` | none | Generators: kinds, privacy, `key_service`, `key_present` (boolean only) |
+| `ai.usage` | none | Each connected agent: `id`, `account`, `standing`, `meters [{name, percent, resets, level}]`, when they were `read`, `state` and `why` ([assistant.md](../assistant.md#usage)) |
 | `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, brief?` | `{id, state, cached}` |
 | `ai.estimate` | as `ai.generate` | `{usd, seconds, cached}` |
 | `ai.jobs`, `ai.job {id}` | | State, progress, cost, outputs, provenance, error |

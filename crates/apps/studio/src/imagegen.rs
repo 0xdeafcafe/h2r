@@ -510,6 +510,8 @@ pub struct ImageGen {
     root: PathBuf,
     jobs: Vec<Job>,
     next: u64,
+    /// Who made something since it was last asked: its plan is used some more.
+    used: Vec<&'static str>,
 }
 
 impl Default for ImageGen {
@@ -533,6 +535,7 @@ impl ImageGen {
             root,
             jobs: Vec::new(),
             next: 0,
+            used: Vec::new(),
         }
     }
 
@@ -701,11 +704,17 @@ impl ImageGen {
                 if let Some(r) = done {
                     job.state = State::Done(r);
                     let _ = job.write_provenance();
+                    self.used.push(job.generator);
                     any = true;
                 }
             }
         }
         any
+    }
+
+    /// Whose jobs ended since this was last asked.
+    pub(crate) fn take_used(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.used)
     }
 
     /// Whether any job is still running.

@@ -365,8 +365,9 @@ pub struct Set {
 }
 
 impl Set {
-    fn poll(&mut self) {
-        let Some(rx) = &self.rx else { return };
+    /// Whether it ended meanwhile.
+    fn poll(&mut self) -> bool {
+        let Some(rx) = &self.rx else { return false };
         let mut closed = false;
         loop {
             match rx.try_recv() {
@@ -387,6 +388,7 @@ impl Set {
                 }
             }
         }
+        closed
     }
 
     pub fn running(&self) -> bool {
@@ -530,6 +532,8 @@ pub struct Concepts {
     paid: Option<(Arc<dyn ImageSource>, String)>,
     estimates: Vec<Estimate>,
     pub sets: Vec<Set>,
+    /// Who made sets since it was last asked.
+    used: Vec<&'static str>,
 }
 
 impl Concepts {
@@ -594,8 +598,15 @@ impl Concepts {
     /// Collects what the sets' threads finished.
     pub fn poll(&mut self) {
         for s in &mut self.sets {
-            s.poll();
+            if s.poll() {
+                self.used.push(s.estimate.source);
+            }
         }
+    }
+
+    /// Whose sets ended since this was last asked.
+    pub(crate) fn take_used(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.used)
     }
 
     fn sample_dir(&self, key: &str) -> PathBuf {

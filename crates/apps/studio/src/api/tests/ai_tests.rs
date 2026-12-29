@@ -8,6 +8,8 @@ use super::*;
 use crate::ai::keys::{self, MemKeys};
 use crate::ai::provider::{Kind, Privacy, Request};
 use crate::ai::providers::fake::FakeProvider;
+use crate::assistant::connect::{self, Links, Standing};
+use crate::assistant::conversation::Choice;
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -171,6 +173,30 @@ fn providers_say_whether_a_key_is_there_and_never_what_it_is() {
     let after = call(&mut api, &mut app, "ai.providers", Value::Null);
     assert_eq!(after["providers"][0]["key_present"], true);
     assert!(!after.to_string().contains("sk-never-shown"));
+}
+
+#[test]
+fn usage_has_the_plan_of_each_connected_agent() {
+    let t = Temp::new("ai-usage");
+    let (mut api, mut app) = (Api::new(), App::default());
+    prepare(&mut app, &t);
+    app.assistant.links = Links::posed(&[
+        (Choice::ALL[0], Standing::Ready(connect::SIGNED_IN)),
+        (Choice::ALL[1], Standing::Ready(connect::KEYED)),
+        (Choice::OLLAMA, Standing::SignedOut),
+    ]);
+    let said = call(&mut api, &mut app, "ai.usage", Value::Null);
+    let agents = said["agents"].as_array().unwrap();
+    assert_eq!(agents.iter().map(|a| a["id"].as_str().unwrap()).collect::<Vec<_>>(), ["claude", "codex"]);
+    let (claude, openai) = (&agents[0], &agents[1]);
+    assert_eq!((claude["account"].as_str(), claude["standing"].as_str(), claude["state"].as_str()), (Some("Claude"), Some("Signed in"), Some("read")));
+    assert!(claude["why"].is_null() && claude["read"].is_u64());
+    let week = &claude["meters"][1];
+    assert_eq!((week["name"].as_str(), week["percent"].as_f64(), week["level"].as_str()), (Some("This week"), Some(62.0), Some("fine")));
+    assert!(week["resets"].is_u64());
+    assert_eq!((openai["account"].as_str(), openai["state"].as_str()), (Some("OpenAI"), Some("none")));
+    assert!(openai["meters"].as_array().unwrap().is_empty());
+    assert!(openai["why"].as_str().unwrap().starts_with("A key has no plan"));
 }
 
 #[test]

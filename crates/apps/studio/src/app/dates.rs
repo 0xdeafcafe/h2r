@@ -96,6 +96,42 @@ pub fn day_heading(ms: u64, now_ms: u64) -> String {
     }
 }
 
+/// A time to come, as it is said after a word: `at 17:10` today, else
+/// `Fri 1 Jan, 03:00`. Both are seconds since the epoch.
+pub fn coming(at: u64, now: u64) -> String {
+    let (y, m, d, h, min) = local_time(at * 1000);
+    let (ny, nm, nd, ..) = local_time(now * 1000);
+    if (y, m, d) == (ny, nm, nd) {
+        return format!("at {h:02}:{min:02}");
+    }
+    let day = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][civil_days(y, m, d).rem_euclid(7) as usize];
+    format!("{day} {d} {}, {h:02}:{min:02}", MONTHS[(m as usize).clamp(1, 12) - 1])
+}
+
+/// Seconds since the epoch of an ISO 8601 time with its offset
+/// (`2027-01-01T02:00:00+00:00`, `2027-01-01T02:00:00.5Z`).
+pub fn from_iso(text: &str) -> Option<u64> {
+    let (day, time) = text.split_once('T')?;
+    let mut ymd = day.splitn(3, '-').map(|p| p.parse::<i64>().ok());
+    let (y, m, d) = (ymd.next()??, ymd.next()??, ymd.next()??);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let (clock, offset) = time.split_at(time.find(['Z', '+', '-'])?);
+    let mut hms = clock.split(':').map(|p| p.split('.').next().and_then(|p| p.parse::<i64>().ok()));
+    let (h, min, s) = (hms.next()??, hms.next()??, hms.next().unwrap_or(Some(0))?);
+    let east = match offset.split_at(1) {
+        ("Z", _) => 0,
+        (sign, rest) => {
+            let mut parts = rest.split(':').map(|p| p.parse::<i64>().ok());
+            let minutes = parts.next()?? * 60 + parts.next().unwrap_or(Some(0))?;
+            if sign == "-" { -minutes } else { minutes }
+        }
+    };
+    let days = civil_days(y, m as u32, d as u32);
+    u64::try_from(days * 86_400 + h * 3600 + min * 60 + s - east * 60).ok()
+}
+
 /// Days since 1970-01-01 of a civil date.
 pub(in crate::app) fn civil_days(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };

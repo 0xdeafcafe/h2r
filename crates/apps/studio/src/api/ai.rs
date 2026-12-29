@@ -15,6 +15,9 @@ use crate::App;
 use crate::ai::provider::{Input, Kind, Media, Origin, Request};
 use crate::ai::AiError;
 use crate::asset_maker::references::{self, Send};
+use crate::assistant::connect::Standing;
+use crate::assistant::conversation::Choice;
+use crate::assistant::usage::account;
 
 /// The `ai.*` provider.
 pub struct AiApi;
@@ -27,6 +30,13 @@ const METHODS: &[MethodDef] = &[
         "Every generator: its kinds, whether it runs here or in the cloud, and whether its key is in the Keychain (a boolean, never the key). `codex` is always listed, with `state` (codex.status: installed, signed in, the account kind, the model, the fix when it cannot make a picture)",
         "{}",
         r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model,state?}]"}"#,
+        "null",
+    ),
+    def(
+        "ai.usage",
+        "How much of its plan each connected agent has used, as the agent itself says: `meters` with their percentage and when they start again (`resets`, seconds since the epoch), when they were read, and `why` there are none (a key, this computer) or nothing newer. An agent is asked at most every five minutes, or a minute after it did something, and asking uses none of the plan. `state` is looking until it has said: ask again. No account is named",
+        "{}",
+        r#"{"agents":"[{id: claude|codex|rush-claude|rush-codex|ollama, account, standing, state: looking|read|none, why, read, meters: [{name,percent,resets,level: fine|high|full}]}]"}"#,
         "null",
     ),
     def(
@@ -95,6 +105,7 @@ impl Provider for AiApi {
         let p = P(params);
         Some(match method {
             "ai.providers" => Ok(providers(app)),
+            "ai.usage" => Ok(usage(app)),
             "ai.generate" => {
                 register_codex(app, &p);
                 generate(app, &p)
@@ -111,6 +122,23 @@ impl Provider for AiApi {
             _ => return None,
         })
     }
+}
+
+/// The plans of the agents that are connected, and of those not yet known.
+fn usage(app: &mut App) -> Value {
+    let mut agents = Vec::new();
+    for choice in Choice::ALL {
+        let standing = app.assistant_standing(choice);
+        if !standing.ready() && standing != Standing::Looking {
+            continue;
+        }
+        let mut agent = app.assistant_usage(choice).json();
+        agent["id"] = json!(choice.id());
+        agent["account"] = json!(account(choice));
+        agent["standing"] = json!(standing.words());
+        agents.push(agent);
+    }
+    json!({"agents": agents})
 }
 
 fn bad(e: impl Into<String>) -> RpcError {

@@ -55,7 +55,11 @@ impl App {
     pub(crate) fn poll_join(&mut self) {
         self.join.sides.take(false);
         if let Some(run) = &mut self.join.run {
+            let was = run.is_working();
             run.poll();
+            if was && !run.is_working() {
+                self.assistant.links.usage.moved(run.choice);
+            }
         }
     }
 

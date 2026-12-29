@@ -30,6 +30,7 @@ pub mod requests;
 pub(crate) mod says;
 pub(crate) mod steps;
 pub mod serve;
+pub mod usage;
 pub mod wire;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1023,6 +1024,9 @@ impl App {
             return;
         }
         self.assistant.links.poll();
+        for choice in self.imagegen.take_used().into_iter().chain(self.concepts.take_used()).filter_map(Choice::of) {
+            self.assistant.links.usage.moved(choice);
+        }
         self.poll_extras();
         self.assistant_take_list();
         let ids: Vec<String> = self.assistant.talks.iter().filter(|(_, t)| t.run.is_some()).map(|(id, _)| id.clone()).collect();
@@ -1112,6 +1116,9 @@ impl App {
             Event::Dropped(ask) => talk.asks.retain(|o| o.ask.id != ask),
             Event::Turn(turn) => c.turn_is(turn),
             Event::Note(text) => c.note(text, false),
+            Event::Cost(all) => c.costs(all),
+            Event::Meters(meters) => self.assistant.links.usage.heard(c.choice, meters),
+            Event::Used => self.assistant.links.usage.moved(c.choice),
             Event::Ended(end) => self.assistant_ended(id, end),
         }
     }
@@ -1132,6 +1139,7 @@ impl App {
         talk.ran.clear();
         c.settle();
         c.used = dates::now();
+        self.assistant.links.usage.moved(c.choice);
         (talk.since, talk.stopping) = (None, false);
         talk.news |= self.assistant.shown.as_deref() != Some(id);
         match end {
