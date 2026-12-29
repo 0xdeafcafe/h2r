@@ -344,6 +344,8 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
         let (tick, track) = ("pane-sound-edit-properties>###sound-into-loops", "pane-sound-edit-properties>###sound-into-round");
         assert!(h.scene.find(tick).is_err(), "nothing goes round yet");
         app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
+        // How it joins is drawn above the tick once it is worked out.
+        app.mix_finish(id).unwrap();
         frames(h, app, 3);
         h.into_sight(app, "pane-sound-edit-properties", tick);
         press(h, app, tick);
@@ -371,6 +373,7 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
         assert!(app.mixes.get(id).unwrap().project().target.is_none());
 
         app.mix_edit(id, Edit::Target(Some(detail)), None).unwrap();
+        app.mix_finish(id).unwrap();
         frames(h, app, 3);
         h.into_sight(app, "pane-sound-edit-properties", tick);
         press(h, app, tick);
