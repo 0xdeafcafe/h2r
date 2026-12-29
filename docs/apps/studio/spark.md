@@ -8,9 +8,10 @@ somebody through it one step at a time, hovering beside the real control.
 |---|---|
 | How he moves, where he and his box go, the way in and out of his place, the beam, when he makes a sound | `crates/tools/spark-motion` |
 | How he looks, the stand-in ball, the layer he floats on | `crates/tools/spark-portrait` |
-| All his words, the hints, the ready-made walks, when a hint may come, which page asks whose mind he borrows | `crates/tools/spark-guide` |
+| All his words, the hints, the ready-made walks, when a hint may come, which page asks where his answers come from | `crates/tools/spark-guide` |
+| What he finds in the guide, with no AI | `crates/apps/studio/src/app/guide/search.rs`, what there is to find in `guide/index.rs` |
 | What he says now, the walk under way, the person's choices | `crates/apps/studio/src/app/spark.rs` |
-| Who can answer for him, and getting one ready | `crates/apps/studio/src/app/spark/meets.rs`, `crates/apps/studio/src/ui/spark/meets.rs` |
+| Which AI can answer for him, and getting one ready | `crates/apps/studio/src/app/spark/meets.rs`, `crates/apps/studio/src/ui/spark/meets.rs` |
 | His model, read from the person's Halo 1, else from Halo 2 | `crates/apps/studio/src/app/spark_model.rs`, `spark_model/halo2.rs` |
 | His sound, from there too | `crates/apps/studio/src/app/spark_sound.rs` |
 | His box and its buttons, his place in the status bar and its menu, when he is drawn | `crates/apps/studio/src/ui/spark.rs` |
@@ -62,42 +63,38 @@ control too.
 
 ### The first time
 
-Once he has arrived the first time ever, his box says who he is, and asks
-whose mind he may borrow: Codex, Claude or Ollama. By himself he knows 12
-walks. `spark_guide::meet::scene` picks the page from how the three stand and
-what was pressed. `App::spark_meets` follows that, once a frame.
+Once he has arrived the first time ever, his box says who he is, and asks where
+his answers are to come from. There are two, drawn alike, and neither is taken
+unasked. `spark_guide::meet::scene` picks the page from what was pressed and
+how the AIs stand. `App::spark_meets` follows that, once a frame.
 
 ```text
-                 one can answer already ──► ready ── Use another ──┐
- the first time ─┤                                                 ▼
-                 └ nobody can ───────────────────────────────►  first
-                                                                   │ a button
- a question he cannot answer ─────────────► question ──────────────┤
-                                                                   ▼
-          Pick another ◄── get ──► sign-in | asleep ──► model ──► connected
-                                                                   │
-                                      a kept question is asked ◄───┘
+ the first time ──► first ── Use the guide ──────────────► his field
+                      │ ▲ └─ Use Codex, where it is ready ─► connected
+           Choose one │ │ Back                                  ▲
+                      ▼ │                                       │
+ Ask an AI instead ► choose ── a button ─► get ─► sign-in | asleep ─► model
+                        ▲                                 │
+                        └────────────── Back ─────────────┘
 ```
 
 | Page | Says | Can be pressed |
 |---|---|---|
-| `first` | Who he is, and how each of the three stands | **Get Codex**, **Sign in** or **Use it**, as it stands; **Not now**, **Skip him** |
-| `ready` | Who answers for him already | **Ask something**, **Skip him**, **Use another** |
-| `get` | It is being installed, and he looks for it | **Open the page again**, **Pick another**, **Not now** |
-| `sign-in` | It is there, and signed out | **Sign in**, which opens the program's own, **Pick another**, **Not now** |
-| `asleep` | Ollama is there, and does not run | **Pick another**, **Not now** |
-| `model` | Ollama has no model that can do this | **Download**, with the model and its size over it, then **Stop**; **Pick another**, **Not now** |
+| `first` | Who he is. **The guide** searches the guide and shows how. **An AI** chats, and can do things: it names the one that can answer already, else the three there are | **Use the guide**, **Choose one** or **Use Codex**, **Skip him**, and **Use another AI** where one is ready |
+| `choose` | How each of the three stands | **Get Codex**, **Sign in** or **Use it**, as it stands; **Back** |
+| `get` | It is being installed, and he looks for it | **Open the page again**, **Back**, **Use the guide** |
+| `sign-in` | It is there, and signed out | **Sign in**, which opens the program's own, **Back**, **Use the guide** |
+| `asleep` | Ollama is there, and does not run | **Back**, **Use the guide** |
+| `model` | Ollama has no model that can do this | **Download**, with the model and its size over it, then **Stop**; **Back**, **Use the guide** |
 | `connected` | Who answers from now on | Three questions, each asked at once, and his field |
-| `question` | The question is kept in his field | The buttons of `first`, **Not now**, **Open the guide** |
-| `alone` | Who he is, while his answers are not to use an assistant | **Let him stay**, **Skip him** |
 
-- The blue button of the three is the first that is ready, else the first that
-  is installed, else Codex (`meet::first`).
+- `Choices::answers` keeps it. It is the guide until the person takes an AI and
+  that AI can answer.
 - He notices by himself. The one they are getting ready is looked for every 3
   seconds, and only while his box waits (`Links::awaited`).
-- The person's own choice under [Connections](assistant.md#connections) comes
-  first, and while it cannot answer nobody else does unasked. It changes when
-  one they pressed for is ready, and never before.
+- The person's own choice under [Connections](assistant.md#connections) is the
+  one he offers, and while it cannot answer no other does unasked. It changes
+  when one they pressed for is ready, and never before.
 - **Get Codex** opens its maker's page in the browser. ick installs nothing and
   has no sign-in of its own.
 - It counts as said as soon as it is shown (`Choices::introduced`), whatever is
@@ -107,7 +104,7 @@ what was pressed. `App::spark_meets` follows that, once a frame.
 - He waits until it is known who can answer, at most 4 seconds, so that he says
   one thing.
 - Shift+F1 puts the keyboard into the box, and pressed again closes it. Tab
-  goes down it, and Escape is **Not now**.
+  goes down it, and Escape puts it away.
 
 - It does not come to somebody who has chosen how he is, or who has a
   `spark.json` from before he said it.
@@ -278,8 +275,42 @@ stopped: plainly, with the program's own reason.
 
 Press him, or **Help > Guilty Spark** (Shift+F1).
 
-- With the person's own Claude, Codex or Ollama connected
-  ([assistant.md](assistant.md)), the question goes to a conversation of its
+### From the guide
+
+The question is looked up in the guide, with no AI and nothing sent
+(`App::spark_looks_up`). His box lists the best five at most under it.
+
+| A row | |
+|---|---|
+| Its title | A walk's, a feature's, or a page of the guide and the heading or step |
+| Under it | The one sentence that matched |
+| **Show me** | Begins the walk, one of 14 (`lines::WALKS`) |
+| **Open the guide** | Opens the page at that heading (`guide:tags/what-a-weapon-fires`) |
+
+With nothing found he says so and offers **Ask an AI instead**. That one
+question goes to the AI the person chose before. With none he shows `choose`,
+and the question stays in his field.
+
+#### How it finds
+
+`guide::search::Index` holds every sentence of the guide's pages, every line of
+`features.toml` and every walk with the words it is asked by. It is put together
+once, on a thread of its own when his box first opens. The search field of
+[the guide](design/guide.md#the-list-of-pages) is asked of the same index, in
+the browser too.
+
+| Asked | How it is met |
+|---|---|
+| Small words: how, do, I, my, make | Left out |
+| `rockets`, `firing`, `rainy` | Compared by their stem |
+| `snipr`, `rokets`, `libary` | A word nothing has is taken for the nearest: one letter off from four letters, two from eight, a swap counting as one |
+| Words in any order | Each counts by how few sentences have it, and more in a title |
+| Something else altogether | Nothing: the best answer has to have most of the question, or each of its words has to be some title's |
+
+### From an AI
+
+- With `Choices::answers` on an AI, the question goes to the person's own
+  Claude, Codex or Ollama ([assistant.md](assistant.md)), to a conversation of its
   own with his manner, six examples and the names of the controls on the page.
   No picture or sound goes. A question asked before ick knows whether one is
   connected waits until it does. An answer that ends in a `steps` block is followed
@@ -290,11 +321,9 @@ Press him, or **Help > Guilty Spark** (Shift+F1).
   times. A block opened with `steps last`, or an answer in words, ends it.
 - What the assistant points at itself with `spark.show` does not end its turn:
   its answer is still followed.
-- Without one, a ready-made walk is found by the question's words
-  (`spark_guide::ask`), 12 in all. Else the question stays in his field and is
-  kept while one is got ready ([above](#the-first-time), `question`), then
-  asked at once. **Not now** lets it go.
-- With **asks** off in Settings he offers nobody: he gives the guide's page.
+- Where it is signed out, gone or gives no answer, he says which
+  (`lines::without`) and lists what the guide has on the same question, with
+  **Sign in** or **Use another AI**. The choice stays as it is.
 
 **Go to chat** in his box opens the whole conversation in the Assistant. It
 shows the person's own words and the steps as a plain list, never what ick
@@ -320,9 +349,10 @@ such as `strip/ground`. The level's picture is `level/the-level`.
 | `spark.look` | The controls on screen: id, name, what each does, why one is off |
 | `spark.show` | Goes to `control` and says `words`; `step`, `of` and `done_when` are optional |
 | `spark.say` | Says `words`, with nothing to point at |
-| `spark.state` | What he says and points at, the page of [the first time](#the-first-time) that is open (`meeting`), how much he speaks (`speaks`), whether he is out of his place (`out`), and whether the last `spark.show` was done |
-| `spark.set` | How much he speaks: `speaks` is `on`, `faults` or `off`. It is kept |
-| `spark.introduce` | Opens his introduction, wherever it did not come by itself. `state` opens one page of it, with `who`: `first`, `ready`, `get`, `sign-in`, `asleep`, `model`, `download`, `connected` or `question` |
+| `spark.state` | What he says and points at, the page of [the first time](#the-first-time) that is open (`meeting`), where his answers come from (`answers`), what the guide gave to the last question (`found`), how much he speaks (`speaks`), whether he is out of his place (`out`), and whether the last `spark.show` was done |
+| `spark.set` | How much he speaks: `speaks` is `on`, `faults` or `off`. Where his answers come from: `answers` is `guide` or `ai`, and `ai` is refused while none can answer. Both are kept |
+| `spark.find` | What the guide has for `question`, as his box lists it. Nothing on screen changes |
+| `spark.introduce` | Opens his introduction, wherever it did not come by itself. `state` opens one page of it, with `who`: `first`, `ready` (`first` with one signed in), `choose`, `get`, `sign-in`, `asleep`, `model`, `download`, `connected`, and his answers: `results`, `nothing`, `lost` |
 | `spark.stop` | Puts his box and his beam away |
 
 A `state` has stand-ins for the programs behind it until `spark.stop`, so that a
@@ -341,7 +371,8 @@ be lost he is plain. A test holds each line to 170 letters.
 
 ## Settings
 
-Settings > Assistant > Guilty Spark: when he speaks, how often, whether he
-points, whether he makes his sound, whether questions go to the person's
-assistant, whether those conversations are listed, and all 24 hints.
+Settings > Assistant > Guilty Spark: **Answers from** (**The guide** or **An
+AI**, with the one that answers under it), when he speaks, how often, whether he
+points, whether he makes his sound, whether his conversations are listed, and
+all 24 hints. **An AI** with none connected opens `choose` in his box.
 They are kept in `<data>/studio/spark.json`.

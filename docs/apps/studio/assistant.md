@@ -111,7 +111,8 @@ name for each.
 
 New conversations are with the owner's choice (`Settings::choice`). `picked` says
 that they made one. While they made none, a question of
-[Guilty Spark](spark.md#the-first-time)'s goes to the first that can answer.
+[Guilty Spark](spark.md#from-an-ai)'s goes to the first that can answer, where
+the person has him ask an AI at all.
 
 | Rule | How it is kept |
 |---|---|
