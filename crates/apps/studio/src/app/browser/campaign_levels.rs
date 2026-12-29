@@ -1,8 +1,8 @@
 //! The levels a campaign's missions and a playlist's matches are played in,
 //! in the browser: those of the disc that is open, by the names and pictures
 //! its main menu gives them (docs/apps/studio-web/web-editor.md, "Skulls and
-//! campaigns", "Playlists"). The menu's map is read once a map of the disc is
-//! open, a picture at a time.
+//! campaigns", "Playlists"). The menu's map is read as soon as the disc is
+//! open: the names, then a picture at a time.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -15,14 +15,17 @@ use tags::ui_levels::{self, CampaignLevel, MpLevel};
 
 use super::App;
 use super::art_reads::{Got, is_reading};
+use super::disc_reads::{Disc, Waits};
 use super::flat_picture::picture;
 use super::game_setup::campaign::{LevelState, Pickable, Played};
 use super::map_pack::Picture;
 use super::script_page::NO_GAME;
+use crate::web::files::Files;
 use crate::web::shell::DiscMap;
 use crate::web::start::Ask;
 
 const HALO2: &str = "halo2";
+const MENU: &str = "mainmenu.map";
 
 /// What the main menu of a disc calls its levels.
 #[derive(Default)]
@@ -34,11 +37,25 @@ pub(super) struct LevelCards {
     matches: Option<Vec<MpLevel>>,
     /// Their pictures, by the bitmap, once each was read.
     pictures: HashMap<u32, Option<Arc<Picture>>>,
+    /// The reads of the menu that wait for its bytes.
+    waits: Waits,
 }
 
 impl LevelCards {
     fn named(&self, stem: &str) -> Option<&CampaignLevel> {
         self.levels.iter().flatten().find(|l| l.stem().is_some_and(|s| s.eq_ignore_ascii_case(stem)))
+    }
+
+    fn match_named(&self, stem: &str) -> Option<&MpLevel> {
+        self.matches.iter().flatten().find(|l| l.stem().is_some_and(|s| s.eq_ignore_ascii_case(stem)))
+    }
+
+    /// What the lists call the level of the map file `stem`, and what they say
+    /// of it: the campaign's first, as `map_cards::cards_from` has them.
+    pub(super) fn listed(&self, stem: &str) -> Option<(&str, &str)> {
+        let campaign = self.named(stem).map(|l| (&l.name[..], &l.description[..]));
+        let found = campaign.or_else(|| self.match_named(stem).map(|l| (&l.name[..], &l.description[..])));
+        found.filter(|(name, _)| !name.is_empty())
     }
 }
 
@@ -46,9 +63,12 @@ impl LevelCards {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelsFrom(u32, bool);
 
-pub(super) fn menu(bytes: &DiscBytes) -> Got<Map<hostfs::File>> {
-    let name = bytes.named("mainmenu.map").ok_or("the disc has no mainmenu.map")?;
-    let file = hostfs::File::open(maps_path(name)).map_err(|e| e.to_string())?;
+/// The main menu of the files `bytes` are of, whether a map of them is open
+/// or not.
+pub(super) fn menu(bytes: &DiscBytes) -> Got<Map<hostfs::portable::File>> {
+    let name = bytes.named(MENU).ok_or("the disc has no mainmenu.map")?;
+    let files = Files::new().with_disc(bytes).map_err(|e| e.to_string())?;
+    let file = files.scoped(|| hostfs::portable::File::open(maps_path(name))).map_err(|e| e.to_string())?;
     Map::from_reader(file).map_err(|e| e.to_string())
 }
 
@@ -62,8 +82,7 @@ pub(super) fn level_picture<R: Read + Seek>(map: &mut Map<R>, bitmap: u32) -> Go
 
 /// The name of a map's file without its ending, as a mission has it.
 fn stem(map: &DiscMap) -> String {
-    let file = map.file();
-    file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_ascii_lowercase()
+    map.stem().to_ascii_lowercase()
 }
 
 impl App {
@@ -72,43 +91,79 @@ impl App {
         self.start.disc.iter().flat_map(|disc| &disc.maps).filter(|m| m.kind == "campaign")
     }
 
-    /// The files of the disc, and what is read of its levels is this disc's.
+    /// The disc's main menu, and what is read of its levels is this disc's.
     fn cards_of_disc(&mut self) -> Option<DiscBytes> {
         if self.level_cards.of != self.start.discs {
             self.level_cards = LevelCards { of: self.start.discs, ..LevelCards::default() };
         }
-        self.start.bytes.clone()
+        self.start.menu.clone()
+    }
+
+    fn read_menu<T>(&self, bytes: &DiscBytes, what: super::art_reads::Place, job: impl FnOnce() -> Got<T>) -> Got<T> {
+        Disc::of(bytes.clone(), self.level_cards.waits.clone()).read(what, job)
+    }
+
+    /// Read what the disc calls its levels, which every list of them and the
+    /// open one's tab go by. Once a frame.
+    pub(crate) fn read_level_names(&mut self) {
+        let Some(bytes) = self.cards_of_disc().filter(|bytes| bytes.has(MENU)) else { return };
+        self.read_campaign_names(&bytes);
+        self.read_match_names(&bytes);
     }
 
     /// Read the first of the pictures `wanted` that is still missing.
     fn read_level_picture(&mut self, bytes: &DiscBytes, wanted: &[u32]) {
         let Some(id) = wanted.iter().copied().find(|id| !self.level_cards.pictures.contains_key(id)) else { return };
-        let got = self.disc().read(("level picture", u64::from(id)), || level_picture(&mut menu(bytes)?, id));
+        let got = self.read_menu(bytes, ("level picture", u64::from(id)), || level_picture(&mut menu(bytes)?, id));
         if !got.as_ref().is_err_and(|why| is_reading(why)) {
             self.level_cards.pictures.insert(id, got.ok().flatten());
             crate::perf::keep_drawing("level pictures");
         }
     }
 
+    fn read_campaign_names(&mut self, bytes: &DiscBytes) {
+        if self.level_cards.levels.is_some() {
+            return;
+        }
+        let read = || ui_levels::read_campaign(&mut menu(bytes)?).map_err(|e| e.to_string());
+        match self.read_menu(bytes, ("campaign levels", 0), read) {
+            Err(why) if is_reading(&why) => {}
+            Ok(levels) => {
+                self.level_cards.levels = Some(levels);
+                crate::perf::keep_drawing("level names");
+            }
+            // The levels go by the names of their files.
+            Err(why) => {
+                self.level_cards.levels = Some(Vec::new());
+                self.info(format!("the names of the campaign's levels: {why}"));
+            }
+        }
+    }
+
+    fn read_match_names(&mut self, bytes: &DiscBytes) {
+        if self.level_cards.matches.is_some() {
+            return;
+        }
+        let read = || ui_levels::read_mp(&mut menu(bytes)?).map_err(|e| e.to_string());
+        match self.read_menu(bytes, ("match levels", 0), read) {
+            Err(why) if is_reading(&why) => {}
+            Ok(levels) => {
+                self.playlist_levels(&levels);
+                self.level_cards.matches = Some(levels);
+                crate::perf::keep_drawing("level names");
+            }
+            Err(why) => {
+                self.level_cards.matches = Some(Vec::new());
+                self.info(format!("the names of the multiplayer levels: {why}"));
+            }
+        }
+    }
+
     /// Read what is still missing of the levels' names and pictures.
     fn read_level_cards(&mut self) {
         let Some(bytes) = self.cards_of_disc() else { return };
-        let Some(levels) = &self.level_cards.levels else {
-            let read = || ui_levels::read_campaign(&mut menu(&bytes)?).map_err(|e| e.to_string());
-            match self.disc().read(("campaign levels", 0), read) {
-                Err(why) if is_reading(&why) => {}
-                Ok(levels) => {
-                    self.level_cards.levels = Some(levels);
-                    crate::perf::keep_drawing("level names");
-                }
-                // The levels go by the names of their files.
-                Err(why) => {
-                    self.level_cards.levels = Some(Vec::new());
-                    self.info(format!("the names of the campaign's levels: {why}"));
-                }
-            }
-            return;
-        };
+        self.read_campaign_names(&bytes);
+        let Some(levels) = &self.level_cards.levels else { return };
         let wanted: Vec<u32> = levels.iter().filter_map(|l| l.picture).collect();
         self.read_level_picture(&bytes, &wanted);
     }
@@ -117,22 +172,8 @@ impl App {
     /// names, which an old playlist goes by, then their pictures.
     pub(crate) fn read_match_levels(&mut self) {
         let Some(bytes) = self.cards_of_disc() else { return };
-        let Some(levels) = &self.level_cards.matches else {
-            let read = || ui_levels::read_mp(&mut menu(&bytes)?).map_err(|e| e.to_string());
-            match self.disc().read(("match levels", 0), read) {
-                Err(why) if is_reading(&why) => {}
-                Ok(levels) => {
-                    self.playlist_levels(&levels);
-                    self.level_cards.matches = Some(levels);
-                    crate::perf::keep_drawing("level names");
-                }
-                Err(why) => {
-                    self.level_cards.matches = Some(Vec::new());
-                    self.info(format!("the names of the multiplayer levels: {why}"));
-                }
-            }
-            return;
-        };
+        self.read_match_names(&bytes);
+        let Some(levels) = &self.level_cards.matches else { return };
         let wanted: Vec<u32> = levels.iter().filter_map(|l| l.picture).collect();
         self.read_level_picture(&bytes, &wanted);
     }
@@ -154,8 +195,7 @@ impl App {
     pub fn campaign_levels(&self) -> Vec<Pickable> {
         let of = |m: &DiscMap| {
             let map = stem(m);
-            let name = self.level_cards.named(&map).map_or_else(|| self.name_of_map(&map), |l| l.name.clone());
-            Pickable { game: HALO2.to_owned(), map, name, state: LevelState::Ready }
+            Pickable { game: HALO2.to_owned(), name: self.name_of_map(&map), map, state: LevelState::Ready }
         };
         let mut levels: Vec<Pickable> = self.campaign_maps().map(of).collect();
         // The files are numbered in the order the game plays them.
@@ -219,20 +259,15 @@ impl App {
         let maps = self.start.disc.iter().flat_map(|disc| &disc.maps).filter(|m| m.kind == "multiplayer");
         maps.map(|m| {
             let map = stem(m);
-            let level = self.match_named(&map);
-            let name = level.map_or_else(|| self.name_of_map(&map), |l| l.name.clone());
+            let name = self.name_of_map(&map);
             let picture = self.test_level_picture(&map);
             let current = self.start.file.as_deref().is_some_and(|file| file.eq_ignore_ascii_case(m.file()));
             TestLevel { map, name, current, picture, path: m.path.clone() }
         }).collect()
     }
 
-    fn match_named(&self, map: &str) -> Option<&MpLevel> {
-        self.level_cards.matches.iter().flatten().find(|l| l.stem().is_some_and(|s| s.eq_ignore_ascii_case(map)))
-    }
-
     pub(crate) fn test_level_picture(&self, map: &str) -> Option<Arc<Picture>> {
-        self.level_cards.pictures.get(&self.match_named(map)?.picture?)?.clone()
+        self.level_cards.pictures.get(&self.level_cards.match_named(map)?.picture?)?.clone()
     }
 
     pub(crate) fn match_play_off(&self) -> Option<String> {

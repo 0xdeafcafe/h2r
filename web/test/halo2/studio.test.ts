@@ -154,6 +154,14 @@ describe("discFiles", () => {
     const maps = [map("/maps/zanzibar.map"), map("/old/Zanzibar.map")];
     expect(discFiles(maps, maps[0]!)).toEqual([{ name: "zanzibar.map", map: maps[0]! }]);
   });
+
+  test("with no level open, every map is in small letters", () => {
+    const maps = [map("/maps/MainMenu.map"), map("/maps/zanzibar.map")];
+    expect(discFiles(maps, null)).toEqual([
+      { name: "mainmenu.map", map: maps[0]! },
+      { name: "zanzibar.map", map: maps[1]! },
+    ]);
+  });
 });
 
 describe("askedFiles", () => {

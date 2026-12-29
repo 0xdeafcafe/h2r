@@ -45,13 +45,14 @@ pub struct Editor {
     saving: Option<SaveJob>,
     /// Files of the last visit came back since the last frame.
     came_back: bool,
-    /// The tag that came to the front with the map.
-    first: Option<Doc>,
+    /// The page that was in front when the level began to be read: the level
+    /// takes its place, unless the visitor has gone to another.
+    waits: Option<Page>,
 }
 
 impl Editor {
     pub fn new() -> Self {
-        Self { app: App::new(), details: None, first_frame: false, studio: Studio::new(), saving: None, came_back: false, first: None }
+        Self { app: App::new(), details: None, first_frame: false, studio: Studio::new(), saving: None, came_back: false, waits: None }
     }
 
     /// The page has the visitor's keys, or something else does.
@@ -94,8 +95,9 @@ impl Editor {
     }
 
     /// Open the tags of the map at `path` of `files`, in place of the map
-    /// that is open, which stays when they cannot be read. The level's own
-    /// tag comes to the front. Whether the map has a level to read.
+    /// that is open, which stays when they cannot be read. Whether the map has
+    /// a level to read: the page in front stays there until it is. A map
+    /// without one, a shared one, shows its first tag.
     pub fn open_tags(&mut self, files: &Files, path: &Path, background: bool) -> Result<bool, String> {
         let app = &mut self.app;
         let previous = app.front_page();
@@ -110,7 +112,8 @@ impl Editor {
         self.details = None;
         let tags = app.tags.tags();
         let scenario = tags.iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
-        self.first = scenario.or_else(|| tags.first().map(|t| t.id)).map(Doc::Tag);
+        let first = tags.first().map(|t| Doc::Tag(t.id));
+        self.waits = None;
         if background {
             if let Some(link) = link {
                 app.frame.chain.open(link);
@@ -118,7 +121,9 @@ impl Editor {
                 app.dispatch(Action::FocusDoc(doc));
             }
         } else {
-            if let Some(doc) = self.first {
+            if scenario.is_some() {
+                self.waits = Some(app.front_page());
+            } else if let Some(doc) = first {
                 app.dispatch(Action::OpenDoc(doc));
             }
             app.show_awaited();
@@ -136,8 +141,8 @@ impl Editor {
     pub fn open_level(&mut self, session: Session, mut details: Box<scenario_edit::session::ReadDetails>, background: bool) {
         let previous = self.app.front_page();
         let link = background.then(|| self.app.frame.chain.current().cloned()).flatten();
-        let waiting = match self.app.front_page() {
-            Page::Doc(doc) => Some(doc) == self.first,
+        let waiting = self.waits.take() == Some(previous) || match previous {
+            Page::Doc(_) => false,
             Page::Link(page) => page == LinkPage::Home,
             _ => true,
         };
@@ -191,7 +196,7 @@ impl Editor {
     pub fn close(&mut self) {
         self.details = None;
         self.saving = None;
-        self.first = None;
+        self.waits = None;
         self.app.close_map();
     }
 
@@ -1002,6 +1007,29 @@ impl Editor {
         self.app.dispatch(Action::Redo);
     }
 
+    /// The level is to come to the front once it is read, unless the visitor
+    /// goes to another page before that.
+    pub fn wait_for_level(&mut self) {
+        self.waits = Some(self.app.front_page());
+    }
+
+    /// The level that was waited for could not be read, or its reading was
+    /// stopped. The map's tags are open, so its scenario's stands in for it.
+    pub fn level_unread(&mut self) {
+        if self.waits.take() != Some(self.app.front_page()) {
+            return;
+        }
+        let scenario = self.app.tags.tags().iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
+        if let Some(id) = scenario {
+            self.app.dispatch(Action::OpenDoc(Doc::Tag(id)));
+        }
+    }
+
+    /// What the level in the map file `file` is called.
+    pub fn name_of(&self, file: &str) -> String {
+        self.app.name_of_map(file.strip_suffix(".map").unwrap_or(file))
+    }
+
     /// Bring the level's own page to the front.
     pub fn show_level(&mut self) {
         if let Err(why) = self.app.open_world() {
@@ -1059,6 +1087,7 @@ impl Editor {
             }
         }
         self.app.read_tables();
+        self.app.read_level_names();
         self.app.poll_mixes();
         self.app.brush_along();
         self.app.poll_reads();

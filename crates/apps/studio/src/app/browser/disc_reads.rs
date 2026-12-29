@@ -92,6 +92,11 @@ pub(crate) struct Disc {
 }
 
 impl Disc {
+    /// Files other than the open map's, with the places of the reads of them.
+    pub(super) fn of(from: DiscBytes, waits: Waits) -> Self {
+        Self { from: Some(from), waits }
+    }
+
     /// Whether the job that runs lacks bytes, so that it stops before it
     /// follows what may be zeroes.
     pub(crate) fn lacks(&self) -> bool {

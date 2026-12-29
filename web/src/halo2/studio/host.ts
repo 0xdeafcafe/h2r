@@ -288,13 +288,15 @@ async function openScenario() {
   });
 }
 
-/** Read the parts of the disc's files that Studio asks for. Every ask is
- * answered, so what waits for it can say why it has nothing. */
-async function readBytes(q: BytesAsk) {
+/** Read the parts of the disc's files that Studio asks for: of the open map
+ * and those beside it, or with `level` null of the disc itself, which needs no
+ * map open. Every ask is answered, so what waits for it can say why it has
+ * nothing. */
+async function readBytes(q: BytesAsk, level: MapReport | null | undefined) {
   try {
     const disc = opened;
-    if (!disc || !current) throw new Error("The disc this map came from is not open any more.");
-    const files: LevelFile[] = discFiles(maps, current).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
+    if (!disc || level === undefined) throw new Error("The disc this map came from is not open any more.");
+    const files: LevelFile[] = discFiles(maps, level).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
     if (disc.executable) files.push({ name: EXECUTABLE, handle: disc.executable.handle, inside: disc.executable.inside });
     for (const { path } of disc.report.fonts ?? []) files.push({ name: fontName(path), ...disc.font(path) });
     const r = await ask<FilesRead>({ op: "files.read", files: askedFiles(files, q) });
@@ -734,7 +736,10 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       await openScenario().catch(openFailed);
       break;
     case "readBytes":
-      await readBytes(JSON.parse(text) as BytesAsk);
+      await readBytes(JSON.parse(text) as BytesAsk, current ?? undefined);
+      break;
+    case "readNames":
+      await readBytes(JSON.parse(text) as BytesAsk, null);
       break;
     case "pickMaterial":
       for (const file of await input(".h2shader", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });

@@ -255,7 +255,7 @@ impl Games {
     fn halo2(&self, cx: &Cx<'_, '_>, column: &mut Column<'_>) {
         let ui = cx.ui;
         let Some(disc) = &cx.app.start.disc else { return };
-        let ready = format!("{}, ready", plural(disc.maps.len(), "level", "levels"));
+        let ready = format!("{}, ready", plural(cx.app.listed_levels().len(), "level", "levels"));
         let row = Thing {
             id: "games-disc",
             icon: Icon::Disc,

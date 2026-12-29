@@ -102,6 +102,10 @@ const SAVE_MAP: &str = "Save into the package";
 /// are drawn with are in it (`web/src/halo2/studio/model.ts`, `EXECUTABLE`).
 pub const EXECUTABLE: &str = "default.xbe";
 
+/// The map whose lists name a disc's levels, and the most kept of it.
+const MENU: &str = "mainmenu.map";
+const MENU_KEPT: u64 = 16 << 20;
+
 /// One map of the open disc image or game folder, as the disc worker
 /// reported it (`web/src/halo2/report.ts`, `MapReport`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +125,12 @@ impl DiscMap {
     /// The file name the path ends in.
     pub fn file(&self) -> &str {
         self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path)
+    }
+
+    /// That name without its ending: `03a_oldmombasa`.
+    pub fn stem(&self) -> &str {
+        let file = self.file();
+        file.rsplit_once('.').map_or(file, |(stem, _)| stem)
     }
 }
 
@@ -306,6 +316,9 @@ pub enum Request {
     OpenScenario,
     /// Read parts of the open map's files (`h2_web::on_demand`).
     ReadBytes(on_demand::Ask),
+    /// Read parts of the disc's main menu, whether a map is open or not:
+    /// [`super::start::Start::menu`]. Its answer is an [`Incoming::Bytes`] too.
+    ReadNames(on_demand::Ask),
     /// Write the open map with these changes (a level's,
     /// `h2_web::scenario::save_carried`, or the tag document's alone,
     /// `h2_web::ranges::encode_patches`) from the disc and download it as
@@ -630,6 +643,7 @@ impl WebStudio {
                 self.read();
                 self.map_requested = None;
                 self.awaits = None;
+                self.editor.level_unread();
                 self.input();
                 self.restart.pending = None;
                 self.restart.opening = false;
@@ -643,7 +657,10 @@ impl WebStudio {
             }
             Incoming::Scenario { file, files } => self.open_scenario(file, files),
             Incoming::Bytes { id, got } => {
-                if let Some(disc) = &self.editor.start().bytes {
+                // Asks are numbered across both: the one that did not ask
+                // leaves the answer alone.
+                let start = self.editor.start();
+                for disc in start.bytes.iter().chain(&start.menu) {
                     disc.landed(id, got.as_deref().map_err(Clone::clone));
                 }
             }
@@ -739,6 +756,7 @@ impl WebStudio {
                     self.finish_workspace();
                 } else {
                     self.say(Tone::Bad, why);
+                    self.editor.level_unread();
                 }
             }
             #[cfg(not(any(feature = "native", test)))]
@@ -848,8 +866,11 @@ impl WebStudio {
         self.read();
         self.switch_to = None;
         self.say(Tone::Info, format!("Opened {}: {} maps", disc.name, disc.maps.len()));
+        let menu = disc.maps.iter().find(|map| map.file().eq_ignore_ascii_case(MENU));
+        let menu = menu.map(|map| DiscBytes::new(vec![(MENU.to_owned(), map.bytes, None)], MENU_KEPT));
         let start = self.editor.start_mut();
         start.disc = Some(disc);
+        start.menu = menu;
         start.discs += 1;
         // A single map needs no pick.
         let only = match start.disc.as_ref().map(|disc| &disc.maps[..]) {
@@ -1025,6 +1046,7 @@ impl WebStudio {
         if self.scenario().is_some() {
             self.editor.show_level();
         } else {
+            self.editor.wait_for_level();
             self.ask_scenario();
         }
     }
@@ -1126,11 +1148,13 @@ impl WebStudio {
         self.editor.tell(reach)
     }
 
-    /// The window's title: the map, after `* ` while it has edits.
+    /// The window's title: the level by its name, after `* ` while it has
+    /// edits.
     pub fn title(&self) -> String {
-        match self.file() {
-            Some(file) if self.editor.level_edited() || self.editor.tags_edited() => crate::brand::title(Some(&format!("* {file}"))),
-            file => crate::brand::title(file),
+        let name = self.file().map(|file| self.editor.name_of(file));
+        match name {
+            Some(name) if self.editor.level_edited() || self.editor.tags_edited() => crate::brand::title(Some(&format!("* {name}"))),
+            name => crate::brand::title(name.as_deref()),
         }
     }
 
@@ -1279,7 +1303,10 @@ impl WebStudio {
 
     /// Ask the page for the parts of the disc the pages found missing.
     pub fn ask_bytes(&mut self) {
-        let asks = self.editor.start().bytes.as_ref().map(DiscBytes::take_asks).unwrap_or_default();
+        let start = self.editor.start();
+        let of = |disc: &Option<DiscBytes>| disc.as_ref().map(DiscBytes::take_asks).unwrap_or_default();
+        let (names, asks) = (of(&start.menu), of(&start.bytes));
+        self.requests.extend(names.into_iter().map(Request::ReadNames));
         self.requests.extend(asks.into_iter().map(Request::ReadBytes));
     }
 

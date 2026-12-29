@@ -6,8 +6,10 @@
 use h2_web::on_demand::DiscBytes;
 
 use super::made::Own;
-use super::others::{Game, Others};
+use super::others::{Game, Others, game_of};
 use super::shell::DiscMap;
+use crate::app::imports_titles::Group;
+use crate::app::map_cards::{place, shared_map_name};
 
 /// The open disc image or game folder.
 #[derive(Clone, Debug, Default)]
@@ -19,6 +21,13 @@ pub struct Disc {
     /// Its fonts as they are called beside the maps (`fonts/<name>`), and
     /// their sizes.
     pub fonts: Vec<(String, u64)>,
+}
+
+/// A map to open, by the name its level has in its game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub map: DiscMap,
+    pub title: String,
 }
 
 /// What a page asked for, Home's the most of them.
@@ -275,6 +284,10 @@ pub struct Start {
     pub laid: bool,
     /// Its files, for what is read of them when a screen needs it.
     pub bytes: Option<DiscBytes>,
+    /// The main menu of the disc, whose lists name its levels. It is there with
+    /// no level open, and is of the disc that is listed while a level of the
+    /// one before is still open.
+    pub menu: Option<DiscBytes>,
     asks: Vec<Ask>,
 }
 
@@ -294,8 +307,93 @@ impl Start {
         self.disc.iter().flat_map(|disc| &disc.maps).chain(self.others.maps())
     }
 
+    /// Every map that opens, `named` by its file, in the order the computer
+    /// has them: the campaign as it is played, the others by title, then the
+    /// files that are no level. Each other game's levels follow the disc's.
+    pub fn listed(&self, named: impl Fn(&str) -> String) -> Vec<Listed> {
+        let mut all: Vec<Listed> = self.maps().map(|map| Listed { title: named(map.stem()), map: map.clone() }).collect();
+        all.sort_by_cached_key(|l| {
+            let (group, stem) = (l.map.group(), l.map.stem().to_ascii_lowercase());
+            (game_of(&l.map.path).map(str::to_owned), group, place(group == Group::Campaign, &l.title, &stem))
+        });
+        all
+    }
+
+    /// [`Self::listed`] without the files that are no level, unless there is
+    /// nothing else to open.
+    pub fn levels(&self, named: impl Fn(&str) -> String) -> Vec<Listed> {
+        let all = self.listed(named);
+        if all.iter().all(|l| l.map.group() == Group::Other) {
+            return all;
+        }
+        all.into_iter().filter(|l| l.map.group() != Group::Other).collect()
+    }
+
     /// What was asked since the last time, in order.
     pub fn take(&mut self) -> Vec<Ask> {
         std::mem::take(&mut self.asks)
+    }
+}
+
+impl DiscMap {
+    /// The list it stands in: a campaign's, a match's, or that of the menus
+    /// and the shared resources.
+    fn group(&self) -> Group {
+        if shared_map_name(self.stem()).is_some() {
+            return Group::Other;
+        }
+        match self.kind.as_str() {
+            "campaign" => Group::Campaign,
+            "multiplayer" => Group::Multiplayer,
+            _ => Group::Other,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(path: &str, kind: &str) -> DiscMap {
+        DiscMap { path: path.into(), name: String::new(), kind: kind.into(), scenario: String::new(), bytes: 1 }
+    }
+
+    /// What an invented menu calls the maps of an invented disc.
+    fn named(stem: &str) -> String {
+        match stem {
+            "02_second" => "Alpha",
+            "01_first" => "Zulu",
+            "a_field" => "Tango",
+            "z_field" => "bravo",
+            other => shared_map_name(other).unwrap_or(other),
+        }
+        .to_owned()
+    }
+
+    fn start(maps: Vec<DiscMap>) -> Start {
+        Start { disc: Some(Disc { maps, ..Disc::default() }), ..Start::default() }
+    }
+
+    #[test]
+    fn levels_are_listed_by_name_in_the_order_the_computer_has_them() {
+        let mut start = start(vec![
+            map("/maps/a_field.map", "multiplayer"),
+            map("/maps/MainMenu.map", "main_menu"),
+            map("/maps/02_second.map", "campaign"),
+            map("/maps/z_field.map", "multiplayer"),
+            map("/maps/01_first.map", "campaign"),
+            map("/maps/shared.map", "multiplayer"),
+        ]);
+        let told = r#"{"games":[],"rows":[{"game":"halo1","stem":"a10","map":"halo1_a10","kind":"campaign","name":"","opens":true,"errors":0,"why":"","rev":"1"}],"job":null,"said":"","failed":false}"#;
+        start.others.take(serde_json::from_str(told).unwrap());
+        let titles = |list: Vec<Listed>| list.into_iter().map(|l| l.title).collect::<Vec<_>>();
+        assert_eq!(titles(start.listed(named)), ["Zulu", "Alpha", "bravo", "Tango", "Main menu", "Shared", "halo1_a10"]);
+        assert_eq!(titles(start.levels(named)), ["Zulu", "Alpha", "bravo", "Tango", "halo1_a10"]);
+    }
+
+    #[test]
+    fn a_shared_map_opened_alone_is_still_listed() {
+        let start = start(vec![map("shared.map", "shared")]);
+        assert_eq!(start.levels(named).len(), 1);
     }
 }

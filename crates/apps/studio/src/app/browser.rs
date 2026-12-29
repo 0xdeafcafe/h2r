@@ -152,6 +152,8 @@ pub mod controls;
 pub mod level_fog;
 pub mod looks;
 pub mod mist_places;
+#[path = "browser/level_names.rs"]
+mod level_names;
 pub mod level_tab;
 pub mod level_values;
 pub mod own_tags;
@@ -180,11 +182,13 @@ mod save_to_package;
 mod map_facts;
 pub(crate) mod map_picture;
 pub mod lsnd;
-/// A package's own picture.
+/// A package's own picture, and how a list of levels has them.
 pub mod map_cards {
     mod file_picture;
+    mod listed;
     pub(super) use file_picture::file_picture;
     pub use file_picture::package_picture;
+    pub use listed::{place, shared_map_name};
 }
 pub mod map_tags;
 mod map_undo;
