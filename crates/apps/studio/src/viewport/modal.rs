@@ -290,9 +290,12 @@ impl ViewportView {
         self.modal.is_some()
     }
 
-    /// Whether the selection has the keyboard: a run goes, or a handle is held
-    /// and Escape is what puts it back.
+    /// Whether the selection has the keyboard: a run goes, a handle is held
+    /// and Escape is what puts it back, or a bridge is tried.
     pub(crate) fn has_keys(&self, ui: &Ui) -> bool {
+        if self.tools.slice.under_way() || self.tools.edges.is_trying() {
+            return true;
+        }
         let held = self.let_go || self.drag.iter().any(Option::is_some);
         self.modal_active() || (held && ui.is_mouse_down(dear_imgui_rs::MouseButton::Left))
     }

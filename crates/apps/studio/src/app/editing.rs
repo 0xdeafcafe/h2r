@@ -151,6 +151,22 @@ impl App {
         });
     }
 
+    /// Several of them, the last one picked first.
+    pub(super) fn pick_structures(&mut self, ids: &[u32]) {
+        self.picking(!ids.is_empty(), |s| {
+            s.select_stoods(ids);
+            Ok(())
+        });
+    }
+
+    /// One of them beside those that are selected, or no longer.
+    pub(super) fn toggle_structure(&mut self, id: u32) {
+        self.picking(true, |s| {
+            s.toggle_stood(id);
+            Ok(())
+        });
+    }
+
     /// One frame of a drag, or an error line.
     pub(super) fn gesture<T>(&mut self, step: impl FnOnce(&mut Session) -> scenario_edit::Result<T>) {
         let r = step(&mut self.session);
@@ -198,8 +214,8 @@ impl App {
 
     /// Delete what is selected: the placements, else the trigger volume.
     pub(super) fn delete_picked(&mut self) {
-        if let Some(id) = self.session.selected_stood().map(|s| s.id) {
-            return self.run_stand(super::standing::StandAction::Remove(id));
+        if self.session.selected_stood().is_some() {
+            return self.run_stand(super::standing::StandAction::RemovePicked);
         }
         if self.session.selection().len() > 1 {
             return self.delete_selection();
@@ -213,8 +229,8 @@ impl App {
 
     /// Copy what is selected in place.
     pub(super) fn duplicate_picked(&mut self) {
-        if let Some(id) = self.session.selected_stood().map(|s| s.id) {
-            return self.run_stand(super::standing::StandAction::Duplicate(id));
+        if self.session.selected_stood().is_some() {
+            return self.run_stand(super::standing::StandAction::DuplicatePicked);
         }
         if self.session.selection().len() > 1 {
             return self.duplicate_selection();

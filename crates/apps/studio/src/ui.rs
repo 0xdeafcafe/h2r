@@ -1395,6 +1395,7 @@ impl Studio {
                 C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
+                C::Along(axis @ (0 | 1)) if app.world_tool() == WorldTool::Slice => self.viewport.tools.slice.stand_across(usize::from(axis)),
                 C::Along(axis) => {
                     // On a handle of the gizmo they begin its run, whatever the tool.
                     let run = arrange::run_of(app.world_tool()).or_else(|| self.viewport.handle_run());
@@ -1759,6 +1760,7 @@ pub(crate) fn dispatch_actions<A: Into<Action>>(app: &mut App, actions: Vec<A>) 
                     | Action::SelectSurface(_)
                     | Action::SelectNav(_)
                     | Action::SelectStructure(_)
+                    | Action::ToggleStructure(_)
             )
         {
             if let Err(e) = app.go(Dest::Tool(Surface::Scene.tool())) {

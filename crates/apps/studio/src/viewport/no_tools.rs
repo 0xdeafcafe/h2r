@@ -13,8 +13,8 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_tool, camera_track, cinematics, creatures, daylight, encounters, event_tool,
-    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, place_tools, pool_tool, sculpt, sky_tool, structures, terrain_tool, water_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_tool, camera_track, cinematics, creatures, daylight, edges_tool, encounters, event_tool,
+    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, place_tools, pool_tool, sculpt, sky_tool, slice_tool, structures, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -42,6 +42,10 @@ pub(crate) struct ToolView {
     pub(crate) event: event_tool::EventInput,
     /// What is measured ([`measure_tool`]).
     pub(crate) measure: measure_tool::MeasureInput,
+    /// The flat cut of the Slice tool ([`slice_tool`]).
+    pub(crate) slice: slice_tool::SliceInput,
+    /// The open edges of what was sliced ([`edges_tool`]).
+    pub(crate) edges: edges_tool::EdgesInput,
     /// The Camera tool's cameras ([`camera_tool`]).
     pub(crate) camera: camera_tool::CameraInput,
     /// The Squad tool's press ([`encounters`]).
@@ -65,13 +69,13 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
+        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way() || self.slice.under_way()
     }
 
     /// Escape is a tool's on the picture: it puts back what is dragged, or
     /// clears what is measured.
     pub(crate) fn takes_escape(&self) -> bool {
-        self.under_way() || self.measure.holds()
+        self.under_way() || self.edges.is_trying() || self.measure.holds()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -100,6 +104,8 @@ impl ToolView {
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
         structures::world(desk, marks);
+        self.slice.world(desk, marks);
+        self.edges.world(desk, marks);
         encounters::world(desk, marks);
         self.creature.world(desk, marks);
         self.event.world(desk, marks);
@@ -184,12 +190,15 @@ impl ViewportView {
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         // What is measured, with any tool in hand.
         self.measured(ui, &*stage, over);
+        // The Slice tool's cut, and the edges a slice left open.
+        let (over_cut, using_cut) = self.slice_run(ui, &*stage, over, free);
+        self.edges_run(ui, &*stage, over);
         // The level's own cameras, with the Camera tool.
         self.level_cameras(ui, &*stage, over);
         // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        (over_actor || over_brush || over_whole || over_day, using_brush || using_whole || using_day)
+        (over_actor || over_brush || over_whole || over_cut || over_day, using_brush || using_whole || using_cut || using_day)
     }
 
     /// The ready-made structure a plain click along `ray` would pick, in the
@@ -317,6 +326,10 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
+        // The cut has handles of its own.
+        if self.tools.slice.on {
+            return Some((false, false));
+        }
         // The open camera track's handles, once it rides on a placement.
         if let Some(used) = self.camera_track_gizmo(ui, stage, camera, origin, size, view, proj) {
             return Some(used);

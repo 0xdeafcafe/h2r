@@ -95,6 +95,10 @@ pub(in crate::ui) fn follow(app: &mut App, view: &ViewportView) {
 /// something selected, G, R and S begin their run ([`start`]). Else the key
 /// takes the tool alone.
 pub(in crate::ui) fn key(ui: &Ui, app: &mut App, view: &mut ViewportView, tool: WorldTool, now: f64) {
+    // The cut has them for itself.
+    if view.tools.slice.takes(tool) {
+        return;
+    }
     app.press_world_tool(tool, now);
     let free = view.hovered() && !view.tools.under_way() && app.desk().whole_trying().is_none();
     if free && app.world_tool() == tool && run_of(tool).is_some() && app.session.selected_transform().is_some() {

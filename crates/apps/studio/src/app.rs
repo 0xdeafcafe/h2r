@@ -753,6 +753,8 @@ pub enum Action {
     SelectSurface(Option<usize>),
     /// Select a ready-made structure that stands in the map, by its number.
     SelectStructure(Option<u32>),
+    /// One of them beside those that are selected, or no longer.
+    ToggleStructure(u32),
     /// Move, copy or take away one of them.
     Stand(standing::StandAction),
     /// Select a pathfinding sector, bot polygon, bot link or spot
@@ -2907,6 +2909,7 @@ impl App {
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
             Action::SelectStructure(id) => self.pick_structure(id),
+            Action::ToggleStructure(id) => self.toggle_structure(id),
             Action::Stand(action) => self.run_stand(action),
             Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
             Action::VolumeGesture(frame) => self.gesture(|s| s.volume_gesture(&frame)),

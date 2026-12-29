@@ -14,7 +14,7 @@ fn tower() -> Shape {
     let [a, b, c, d] = [[1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 3.0], [1.0, -1.0, 3.0]];
     let faces = vec![[a, b, c], [a, c, d]];
     let bounds = Bounds { min: [-1.0, -1.0, 0.0], max: [1.0, 1.0, 3.0] };
-    Shape { bounds, faces: Arc::new(faces.clone()), large: faces, edges: vec![[a, b]], whole: None }
+    Shape { bounds, faces: Arc::new(faces.clone()), large: faces, edges: vec![[a, b]], ..Sketch::new(Vec::new()).into() }
 }
 
 /// What a frame does but the build, which comes by the clock.

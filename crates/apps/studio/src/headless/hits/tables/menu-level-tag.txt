@@ -36,6 +36,10 @@ scale-gizmo (Level › Arrange: Size)
     menu -> action TakeTool(Scale)
     key S -> take_world_tool: tool=Scale
     key S -> show_pane: properties
+slice-tool (Level › Arrange: Slice)
+    menu -> action TakeTool(Slice)
+    key Shift+S -> take_world_tool: tool=Slice
+    key Shift+S -> show_pane: slice
 local-axes (Level › Arrange: Along its own axes)
     menu -> shows in tools-world
     key Alt+X -> shows in tools-world

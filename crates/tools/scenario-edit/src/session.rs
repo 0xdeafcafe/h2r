@@ -382,6 +382,8 @@ pub struct Session {
     stood: Vec<stood::Stood>,
     /// The number of the one selected. Cleared as the volume is.
     stood_selected: Option<u32>,
+    /// The others that are selected with it.
+    stood_also: Vec<u32>,
     camera: Camera,
     markers: Vec<Marker>,
     /// Bumped whenever the markers or the selection change, so a viewport
@@ -447,6 +449,7 @@ impl Session {
             nav: None,
             stood: Vec::new(),
             stood_selected: None,
+            stood_also: Vec::new(),
             camera: Camera::default(),
             markers: Vec::new(),
             markers_rev: 0,

@@ -81,6 +81,8 @@ impl Session {
         if self.selected_stood().is_none() {
             self.stood_selected = None;
         }
+        let there = |id: &u32| self.stood.iter().any(|s| s.id == *id);
+        self.stood_also.retain(there);
     }
 
     pub fn stood(&self) -> &[Stood] {
@@ -94,9 +96,40 @@ impl Session {
         self.stood.iter().find(|s| s.id == id)
     }
 
+    /// Every one that is selected, the last one picked first.
+    pub fn selected_stoods(&self) -> impl Iterator<Item = &Stood> {
+        let last = self.selected_stood();
+        let also = self.stood_also.iter().filter(move |_| last.is_some());
+        let also = also.filter_map(|id| self.stood.iter().find(|s| s.id == *id));
+        last.into_iter().chain(also)
+    }
+
+    /// Whether structure `id` is among those selected.
+    pub fn is_stood_selected(&self, id: u32) -> bool {
+        self.selected_stoods().any(|s| s.id == id)
+    }
+
+    /// Selects a structure beside those that are, or lets it go.
+    pub fn toggle_stood(&mut self, id: u32) {
+        let mut all: Vec<u32> = self.selected_stoods().map(|s| s.id).collect();
+        match all.iter().position(|had| *had == id) {
+            Some(at) => drop(all.remove(at)),
+            None => all.insert(0, id),
+        }
+        self.select_stoods(&all);
+    }
+
+    /// Selects structures, the last one picked first, and nothing else.
+    pub fn select_stoods(&mut self, ids: &[u32]) {
+        self.select_stood(ids.first().copied());
+        let there = |id: &&u32| self.stood.iter().any(|s| s.id == **id);
+        self.stood_also = ids.iter().skip(1).filter(there).copied().collect();
+    }
+
     /// Select a structure, clearing everything else, or none.
     pub fn select_stood(&mut self, id: Option<u32>) {
         self.select(None);
+        self.stood_also.clear();
         self.stood_selected = id.filter(|id| self.stood.iter().any(|s| s.id == *id));
     }
 
@@ -111,16 +144,28 @@ impl Session {
     }
 
     /// [`Self::gesture_set`] on the selected structure: it moves, and turns
-    /// about its upright.
+    /// about its upright. The others that are selected keep their place to it.
     pub(super) fn move_stood(&mut self, position: Vec3, yaw: f32) {
-        let Some(id) = self.selected_stood().map(|s| s.id) else {
+        let Some((from, was)) = self.selected_stood().map(|s| (s.position, s.yaw)) else {
             return;
         };
-        if let Some(s) = self.stood.iter_mut().find(|s| s.id == id)
-            && position.iter().chain([&yaw]).all(|x| x.is_finite())
-            && (s.position, s.yaw) != (position, yaw)
-        {
-            (s.position, s.yaw) = (position, yaw);
+        let is_place = position.iter().chain([&yaw]).all(|x| x.is_finite());
+        if !is_place || (from, was) == (position, yaw) {
+            return;
+        }
+        let ids: Vec<u32> = self.selected_stoods().map(|s| s.id).collect();
+        let (sin, cos) = (yaw - was).sin_cos();
+        for s in self.stood.iter_mut().filter(|s| ids.contains(&s.id)) {
+            if s.id == ids[0] {
+                (s.position, s.yaw) = (position, yaw);
+                continue;
+            }
+            let [x, y, z] = geometry::sub(s.position, from);
+            let turned = [cos * x - sin * y, sin * x + cos * y, z];
+            s.position = geometry::add(position, turned);
+            if yaw != was {
+                s.yaw += yaw - was;
+            }
         }
     }
 }
@@ -231,6 +276,37 @@ mod tests {
             s.selected_stood().is_none(),
             "a click on nothing lets it go"
         );
+    }
+
+    #[test]
+    fn several_are_picked_and_keep_their_places_to_each_other() {
+        let mut s = Session::new();
+        let there = vec![
+            wall(1, [0.0; 3], EAST),
+            wall(2, [10.0, 0.0, 0.0], EAST),
+            wall(3, [20.0, 0.0, 0.0], EAST),
+        ];
+        s.stand(there.clone());
+        let ids = |s: &Session| s.selected_stoods().map(|s| s.id).collect::<Vec<_>>();
+        s.toggle_stood(1);
+        s.toggle_stood(2);
+        assert_eq!(ids(&s), [2, 1], "the last one picked is first");
+        s.gesture_set([10.0, 5.0, 0.0], [NORTH, 0.0, 0.0]).unwrap();
+        s.end_gesture();
+        let one = &s.stood()[0];
+        assert!((one.position[0] - 10.0).abs() < 1e-3, "{:?}", one.position);
+        assert!((one.position[1] + 5.0).abs() < 1e-3, "{:?}", one.position);
+        assert_eq!((one.yaw, s.stood()[2].position), (NORTH, [20.0, 0.0, 0.0]));
+
+        s.toggle_stood(2);
+        assert_eq!(ids(&s), [1]);
+        s.toggle_stood(3);
+        s.stand(there[..1].to_vec());
+        assert!(ids(&s).is_empty(), "the last one picked is gone");
+        s.select_stoods(&[1, 9]);
+        assert_eq!(ids(&s), [1]);
+        s.select(None);
+        assert!(ids(&s).is_empty());
     }
 
     #[test]
