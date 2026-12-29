@@ -134,8 +134,8 @@ title (`opens_on`).
 **Make it mine** (`cine.mine`) copies the script into the package with the
 same cameras, lenses, titles, bars and people. A fade with both of its
 halves becomes a clip. What a document has no clip for stays a call: the
-helper scripts, scenery animations and a lens beside a shot that has no
-camera here. It asks to try again while a camera is still read from the disc.
+helper scripts, scenery animations with what makes and places that scenery,
+and a lens beside a shot that has no camera here. It asks to try again while a camera is still read from the disc.
 
 ### Play and stop
 
@@ -666,7 +666,7 @@ A line's sound moves the mouth as it is drawn in
 | Each animation starts at the actor's own place, or at the object it is played from | it doesn't go on from where the last one's first bone got to, as [the build](#an-actor-on-its-way) does, nor does the movement in the animation carry him |
 | Recordings, weapons and expressions don't show | the game has them |
 | In a level's own, what is tied to somebody (`objects_attach`), an object's size and camera shakes don't show, and everybody has the light | the document has nothing for them |
-| The scenery of a level's own has no pose in the copy **Make it mine** makes | its animation stays a call |
+| The scenery of a level's own has no pose in the copy **Make it mine** makes | its animation stays a call. The copy shows it standing at its placement from the first tick |
 | While Studio's own game shows the cutscene | the game draws its own people |
 
 ### Playing here
