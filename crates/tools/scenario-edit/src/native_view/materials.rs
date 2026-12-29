@@ -178,6 +178,13 @@ fn taken(world: &World, keep: &dyn Fn((Owner, u32), u16) -> bool, programs: bool
         (keep((d.owner, d.part), d.material) && take(&mut d.first_index, d.index_count)).then_some(d)
     });
     let transparents: Vec<_> = transparents.collect();
+    // As much as it takes and no more: a page that grows them a step at a time
+    // holds the old ones and the new ones at once.
+    let kept = went.iter().filter(|to| **to != u32::MAX).count();
+    out.vertices.reserve_exact(kept);
+    if programs {
+        out.program_vertices.reserve_exact(kept);
+    }
     // In the order they were in, so a section's stay together.
     for (i, to) in went.iter_mut().enumerate().filter(|(_, to)| **to != u32::MAX) {
         *to = out.vertices.len() as u32;

@@ -391,7 +391,7 @@ mod tests {
         let why = level_too_big("07a_highcharity.map", 66 * MIB, small).expect("over the limit");
         assert!(why.contains("takes 66 MiB, and the most is 32 MiB"), "{why}");
         // Its peak at the limit, as `max_level_bytes` counts it, fits.
-        for memory in [small, large] {
+        for memory in [small, large, 1024 * MIB] {
             assert!(64 * MIB + max_level_bytes(memory) * 5 < memory);
         }
     }

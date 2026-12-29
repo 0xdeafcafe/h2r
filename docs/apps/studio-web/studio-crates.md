@@ -302,14 +302,14 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 
 ### Memory
 
-Studio's module has a fixed 512 MiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. The first 64 MiB are below the provider's `GLOBAL_BASE`. Measured natively ([document-memory.md](notes/document-memory.md)):
+Studio's module has a fixed 1 GiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. The first 64 MiB are below the provider's `GLOBAL_BASE`. Measured natively ([document-memory.md](notes/document-memory.md)):
 
 | Document | Largest level needs | Fits | Refused above |
 |---|---|---|---|
 | tags | 9.6 MiB sent, about twice that held | 256 MiB | 32 MiB sent (`MAX_HELD_BYTES`) |
 | scenario, multiplayer | about 100 MiB in all | 256 MiB | `max_level_bytes`: 32 MiB sent |
 | scenario, campaign | about 375 MiB in all, before Dear ImGui's heap | 512 MiB | `max_level_bytes`: 74 MiB sent |
-| the viewport's level | not measured | set from a measurement | |
+| the level's picture (`level_art.rs`, `level_objects.rs`) | its shares come to about 450 MiB ([viewport-desk.md](viewport-desk.md)) | 1 GiB | each its own share, and any of them once less than 128 MiB are free (`shell::room_for`) |
 
 `memory_mib` in `scripts/studio-web.sh` is the one number: the module's `--max-memory`, and the constant the provider's build reads (`SHARED_MEMORY_SIZE`, set in the script's own clone and checked in a checkout it is given). Studio reads the memory it runs in (`shell::memory`) and works out a level's limit from it, so a 256 MiB build opens tags and multiplayer levels and refuses the campaign's with a message.
 

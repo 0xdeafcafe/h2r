@@ -37,10 +37,11 @@ fi
 
 # The one memory both modules share, in MiB: the module's --max-memory and
 # the provider's SHARED_MEMORY_SIZE. 256 holds the tag document and a
-# multiplayer level; a campaign level's scenario document needs 512
+# multiplayer level; a campaign level's scenario document needs 512, and its
+# surfaces, models and live light as much again
 # (docs/apps/studio-web/studio-crates.md, "Memory"). Studio's limits
 # follow it (crates/apps/studio/src/web/shell.rs, `max_level_bytes`).
-memory_mib=512
+memory_mib=1024
 
 # How many functions the one table both modules share holds. The provider
 # makes it this long before the module starts, and a browser refuses to start
