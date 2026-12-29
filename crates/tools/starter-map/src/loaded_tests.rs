@@ -104,7 +104,12 @@ fn someone_stands_on_the_ground_that_was_shaped() {
                 assert!(after.open([at[0], at[1], z + 0.7]), "{at:?}: no room for a head");
                 assert!(!after.open([at[0], at[1], z - 0.1]), "{at:?}: the ground is hollow");
             }
-            None => assert!(stands.is_none(), "{at:?} is a hole, and is stood on"),
+            // Nothing is under this hole. What a level has there is up to
+            // whoever cut it; until then nobody falls out of the world.
+            None => {
+                let shut = shaped.sheet_at(at).expect("on the sheet").z;
+                assert!(stands.is_some_and(|z| (z - shut).abs() < 0.02), "{at:?} is a hole at {shut}, stood on at {stands:?}");
+            }
         }
         moved += usize::from(match (before.floor(at), stands) {
             (Some(a), Some(b)) => (a - b).abs() > 0.1,
@@ -237,11 +242,12 @@ fn a_lake_lies_in_the_hollow_that_was_dug_for_it() {
     };
     let doc = Doc { sheets: vec![Sheet { id: "lake-1".into(), look: numbers, drift: [0.0; 2], shore: None, corners, triangles: mesh.triangles }], ..Doc::default() };
     let file = "water/front.water.yaml";
-    std::fs::create_dir_all(written.dir.join("water")).expect("a folder");
-    std::fs::write(written.dir.join(file), doc.to_yaml().expect("text")).expect("written");
-    let list = written.dir.join(content::manifest::MANIFEST_FILE);
-    let was = std::fs::read_to_string(&list).expect("its list");
-    std::fs::write(&list, format!("{was}\n[[item]]\nkind = \"water\"\nsource = \"{file}\"\nmaps = [\"{}\"]\n", written.name)).expect("written");
+    // The package its work is saved to, beside the map's own.
+    let pond = data.path().join("packages").join("pond");
+    std::fs::create_dir_all(pond.join("water")).expect("a folder");
+    std::fs::write(pond.join(file), doc.to_yaml().expect("text")).expect("written");
+    let list = format!("[package]\nformat = 1\nid = \"pond\"\nname = \"Pond\"\n\n[[item]]\nkind = \"water\"\nsource = \"{file}\"\nmaps = [\"{}\"]\n", written.name);
+    std::fs::write(pond.join(content::package::MANIFEST_FILE), list).expect("written");
 
     // As the game reads both: the map out of its package's layers, and the
     // water of the packages that take it.
@@ -270,8 +276,10 @@ fn a_cave_is_walked_into_and_has_a_roof() {
     let caves = ground.caves();
     let rings = caves[0].lining.rings();
     let mut roofed = 0;
-    for r in rings.iter().filter(|r| r.roofed) {
-        let eye = [r.at[0] + 1e-3, r.at[1] + 2e-3, r.at[2] + r.high * 0.5];
+    // The roof goes from one ring that has it to the next that has it too.
+    for [r, on] in rings.array_windows::<2>().filter(|two| two.iter().all(|r| r.roofed)) {
+        let half = |k: usize| (r.at[k] + on.at[k]) * 0.5;
+        let eye = [half(0) + 1e-3, half(1) + 2e-3, half(2) + r.high * 0.5];
         let to = |z: f32| level.hit(eye, [eye[0], eye[1], eye[2] + z]).map(|(t, _)| t * z.abs());
         assert!(level.open(eye), "{eye:?} is inside the rock");
         let (down, up) = (to(-4.0).expect("a floor"), to(6.0).expect("a roof"));
@@ -294,7 +302,10 @@ fn light(level: &Session, p: [f32; 3]) -> f32 {
     let lit = geometry::world_parts_lit(&mut map, &mut raw).expect("its world");
     let mut b = scene::SceneBuilder::new(&mut map, &mut raw, scene::resource_files(&source));
     b.world(&lit.parts, &lit.lightmaps);
-    b.finish().light_at(p).expect("a lit floor").iter().sum()
+    let scene = b.finish();
+    let at = scene.light_at(p);
+    let how = || format!("a lit floor at {p:?}: {} parts, {} failed, lit {:?}, {} pages, {:?} under it", lit.parts.len(), lit.failed, lit.bsps.iter().map(|l| &l.lighting).collect::<Vec<_>>(), lit.lightmaps.len(), scene.floor.under(p));
+    at.unwrap_or_else(|| panic!("{}", how())).iter().sum()
 }
 
 #[test]

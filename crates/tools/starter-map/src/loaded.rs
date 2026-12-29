@@ -39,8 +39,12 @@ impl GuestRead for Regions<'_> {
     }
 }
 
-/// The last region read lies over what was there before it.
+/// The last region read lies over what was there before it. A block with
+/// nothing in it points nowhere, and reading none of it is no fault.
 fn read(regions: &[(u32, Vec<u8>)], addr: u32, dst: &mut [u8]) -> Result<(), Fault> {
+    if dst.is_empty() {
+        return Ok(());
+    }
     for (base, bytes) in regions.iter().rev() {
         let Some(at) = addr.checked_sub(*base).map(|a| a as usize) else { continue };
         if let Some(from) = bytes.get(at..at + dst.len()) {

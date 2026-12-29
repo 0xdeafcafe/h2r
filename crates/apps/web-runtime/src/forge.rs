@@ -191,11 +191,11 @@ pub fn answer(
     match serde_json::from_str(text).map_err(|e| format!("Forge: an answer does not read: {e}"))? {
         Answer::Hash { map, hash } => {
             let hash = hash.map(|h| h.parse().map_err(|_| format!("Forge: {h:?} is not a hash"))).transpose()?;
-            map_variant::hash_answered(&map, hash);
+            map_variant::elsewhere::hash_answered(&map, hash);
         }
-        Answer::Says { id: of, doing } => map_variant::says(&id(&of)?, &doing),
+        Answer::Says { id: of, doing } => map_variant::elsewhere::says(&id(&of)?, &doing),
         Answer::Failed { id: of, code, sentence } => {
-            map_variant::build_answered(&id(&of)?, Err(refusal(&code, sentence)));
+            map_variant::elsewhere::build_answered(&id(&of)?, Err(refusal(&code, sentence)));
         }
         Answer::Built { id: of, files } => {
             let id = id(&of)?;
@@ -206,7 +206,7 @@ pub fn answer(
             // The start looks the package up in the list.
             crate::levels::publish();
             crate::levels::sync_data();
-            map_variant::build_answered(&id, built);
+            map_variant::elsewhere::build_answered(&id, built);
         }
         Answer::Doing { job, doing } => elsewhere::says(job, &doing),
         Answer::NotMade { job, sentence } => {

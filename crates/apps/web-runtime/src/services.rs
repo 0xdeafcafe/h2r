@@ -846,7 +846,7 @@ mod enabled {
             // A level the page built may be larger than the disc's own: its
             // cache slot is sized as an installed level's is.
             let mut cfg = vfs::Config::new(std::path::Path::new(""), mappack_layout::HALO2_TITLE);
-            let large = played_size > u64::from(game::campaign_cache::NATIVE_MULTIPLAYER_FILE_LIMIT);
+            let large = played_size > u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT);
             game::campaign_cache::configure(&mut features, rt, &mut cfg, &[], large, None, false)
                 .map_err(|e| format!("map cache: {e:#}"))?;
             web.grow_caches(cfg.extra_cache_bytes);

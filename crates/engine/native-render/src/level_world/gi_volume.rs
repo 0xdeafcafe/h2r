@@ -1576,7 +1576,8 @@ mod tests {
         let room = vec![(0, [-4.0, 4.0, -4.0, 4.0, 1.0, 3.0])];
         let looks = vec![MaterialLook { albedo: [0.5; 3], ..Default::default() }];
         let up = [0.0, 0.0, 1.0];
-        let low = unit([1.0, 0.0, 1.0]);
+        // One that is its own unit to the last bit: a poll makes it one again.
+        let low = unit([3.0, 0.0, 4.0]);
         let v = GiVolume::unbaked(quad(0.0, 20.0, true), room.clone(), looks.clone(), vec![], up).unwrap();
         assert!(matches!(v.lock().full, Full::Unasked), "nothing runs until a frame asks");
         assert!(!v.ready());
