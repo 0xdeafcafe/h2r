@@ -153,9 +153,9 @@ mod tests {
     fn called_back_he_sounds_and_a_swell_begins_and_ends_at_nothing() {
         let mut s = Sound::default();
         let talks = Moment { talks: true, ..HOME };
-        assert_eq!(run(&mut s, talks, 5.0), [CALLED]);
+        assert_eq!(run(&mut s, talks, 8.0), [CALLED]);
         s.gone();
-        assert_eq!(run(&mut s, talks, 5.0), [CALLED]);
+        assert_eq!(run(&mut s, talks, 8.0), [CALLED]);
         assert_eq!([CALLED.at(0.0), CALLED.at(1.0)], [0.0; 2]);
         assert!((CALLED.at(0.4) - CALLED.loud).abs() < 1e-6);
     }
