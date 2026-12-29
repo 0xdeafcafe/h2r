@@ -626,3 +626,86 @@ fn the_ground_meets_a_building_where_it_stands() {
     }
     assert_eq!(ground.joins(), std::slice::from_ref(rim));
 }
+
+#[test]
+fn what_a_game_is_played_with_comes_where_a_half_brings_it() {
+    let mut s = open(fixture::fixture_at_end());
+    let blocks = [
+        (ThingKind::Start, BlockKind::StartingLocations),
+        (ThingKind::Flag, BlockKind::NetgameFlags),
+    ];
+    let before = blocks.map(|(_, block)| s.scenario().unwrap().block(block).len());
+    let things = blocks.iter().enumerate();
+    let things = things.map(|(i, (kind, _))| thing(*kind, i as u32, "", [i as f32, 0.0, 0.0]));
+    let mut things: Vec<Thing> = things.collect();
+    // The map does not have it: it stays out and is said.
+    things.push(thing(ThingKind::Pickup, 7, r"multiplayer\nowhere", [5.0; 3]));
+    let mut want = placed([4.0, 0.0, 0.0], 0.0);
+    let mut report = Report::default();
+    let structures = [tower("tower", things)];
+    bring(
+        &mut s,
+        &Placements::default(),
+        &mut want,
+        &structures,
+        &mut report,
+    )
+    .unwrap();
+    let after = blocks.map(|(_, block)| s.scenario().unwrap().block(block).len());
+    assert_eq!(after, before.map(|n| n + 1));
+    assert_eq!((report.things, report.left_out.len()), (2, 1));
+    assert!(report.left_out[0].contains("pickup nowhere"), "{:?}", report.left_out);
+}
+
+/// A tower with `n` solid steps in place of its wall, no two at one height.
+fn stairs(key: &str, n: usize) -> Packed {
+    let mut out = tower(key, Vec::new());
+    let step = |i: usize| {
+        let [x, y] = [i % 200, i / 200].map(|v| v as f32);
+        let z = i as f32 * 0.01;
+        Solid {
+            ring: vec![[x, y, z], [x + 1.0, y, z], [x + 1.0, y + 1.0, z], [x, y + 1.0, z]],
+            material: Some(0),
+            flags: 0,
+            placement: None,
+        }
+    };
+    out.collision.solids = (0..n).map(step).collect();
+    out
+}
+
+#[test]
+fn two_halves_too_large_for_a_map_are_said_to_be_so_before_it_is_built() {
+    let half = stairs("half", 20_000);
+    let stand = |x: f32| Stand { at: [x, 0.0, 0.0], turn: 0.0 };
+    let solid = |takes: &crate::takes::Takes| *takes.limits.iter().find(|l| l.key == "solid_faces").unwrap();
+
+    let one = crate::takes::of(&[(stand(0.0), &half)]).unwrap();
+    assert!(one.fits(), "{:?}", one.limits);
+    assert_eq!(solid(&one).value, 20_000);
+    let two = crate::takes::of(&[(stand(0.0), &half), (stand(500.0), &half)]).unwrap();
+    let faces = solid(&two);
+    assert!(faces.is_passed());
+    assert_eq!((faces.value, faces.over()), (40_000, 40_000 - 32_767));
+    assert!(faces.said().contains("7,233 more than the 32,767"), "{}", faces.said());
+}
+
+#[test]
+fn a_map_s_own_floor_is_counted_with_what_stands_in_it() {
+    let data = tempfile::tempdir().unwrap();
+    let dir = content::store::maps_dir(data.path()).join("invented");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("report.json"),
+        r#"{"kind": "multiplayer", "template": "courtyard"}"#,
+    )
+    .unwrap();
+    write_pack(data.path(), &[tower("tower", Vec::new())]);
+    let solid = |placed: &Placements| {
+        let takes = crate::takes::of_map(data.path(), "invented", placed).unwrap();
+        takes.limits.iter().find(|l| l.key == "solid_faces").unwrap().value
+    };
+    let bare = solid(&Placements::default());
+    assert!(bare > 0);
+    assert_eq!(solid(&placed([90.0, 0.0, 40.0], 45.0)), bare + 1);
+}

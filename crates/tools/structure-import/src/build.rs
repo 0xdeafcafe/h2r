@@ -2936,6 +2936,9 @@ pub fn build(
     Ok(Built { brushed, report })
 }
 
+#[path = "limits.rs"]
+pub mod limits;
+
 #[cfg(test)]
 #[path = "build_tests.rs"]
 mod tests;

@@ -14,7 +14,9 @@ use content::disc_mark;
 use ground_edit::{Join, Op as GroundOp};
 use map::Map;
 use scenario_edit::edit::Op;
-use scenario_edit::{BlockKind, Command, Role, Scenario, Session, SetField, Value};
+use scenario_edit::{
+    BlockKind, Command, FieldType, Role, Scenario, Session, SetField, TagRef, Value,
+};
 use serde::Serialize;
 use structure_import::join::{Corner, collision_of, join, mesh_of, solid_name};
 use structure_import::{Options, Scene};
@@ -28,6 +30,10 @@ use crate::{Error, Result};
 pub use structure_pack::pack::{Row, Summary};
 pub use structure_pack::placed::{Add, Building, Change, Move, Placements};
 pub use structure_pack::{Placed, Sketch, Stand};
+
+/// What a multiplayer game puts about a level: collections of items and of
+/// vehicles.
+const PICKUPS: [[u8; 4]; 2] = [*b"itmc", *b"vehc"];
 
 /// The file beside [`FILE`] with what is not built yet.
 const WAITING: &str = "placing.toml";
@@ -331,6 +337,22 @@ pub(crate) fn stand_in(
     Ok(out)
 }
 
+/// `base` with every one of `standing` in it, their pictures left out: enough
+/// to count what a map would take.
+pub(crate) fn stand_bare(
+    base: Scene,
+    options: &Options,
+    standing: &[(Stand, &Packed)],
+) -> Result<Scene> {
+    let mut out = base;
+    for (stand, packed) in standing {
+        let key = &packed.summary.recipe.key;
+        let scene = scene_of(packed, stand, &|_| None);
+        out = join(&out, options, &scene).map_err(|e| Error::Structure(format!("{key}: {e}")))?;
+    }
+    Ok(out)
+}
+
 /// A structure where it stands, in the game's axes and units: what is drawn,
 /// and what is solid as the level had it.
 fn scene_of(
@@ -426,7 +448,12 @@ pub(crate) fn block_of(kind: ThingKind) -> BlockKind {
         ThingKind::Sound => BlockKind::SoundScenery,
         ThingKind::Light => BlockKind::LightFixtures,
         ThingKind::Decal => BlockKind::Decals,
-        ThingKind::Teleporter => BlockKind::NetgameFlags,
+        ThingKind::Teleporter | ThingKind::Flag => BlockKind::NetgameFlags,
+        ThingKind::Start => BlockKind::StartingLocations,
+        ThingKind::Vehicle => BlockKind::Vehicles,
+        ThingKind::Weapon => BlockKind::Weapons,
+        ThingKind::Equipment => BlockKind::Equipment,
+        ThingKind::Pickup => BlockKind::NetgameEquipment,
     }
 }
 
@@ -611,6 +638,29 @@ struct Numbers {
     channels: BTreeMap<i64, i64>,
 }
 
+/// The field of a block that names a tag itself, as what lies about in a
+/// multiplayer game does. The others name a row of a palette.
+fn names_its_tag(scenario: &Scenario, block: BlockKind) -> Option<&'static str> {
+    let def = scenario.block(block).def;
+    if def.palette.is_some() {
+        return None;
+    }
+    let named = def.fields.iter().find(|f| f.ty == FieldType::TagRef);
+    named.map(|f| f.name)
+}
+
+/// The tag of `thing` as the map holds it.
+fn held_by(scenario: &Scenario, thing: &Thing) -> std::result::Result<TagRef, String> {
+    let is = |t: &scenario_edit::scenario::TagInfo| t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&thing.tag));
+    let found = scenario.tags.iter().find(|(_, t)| PICKUPS.contains(&t.group.0) && is(t));
+    let leaf = thing.tag.rsplit('\\').next().unwrap_or_default();
+    let found = found.ok_or_else(|| format!("the map does not have the {} {leaf}", thing.kind.name()))?;
+    Ok(TagRef {
+        group: found.1.group,
+        id: *found.0,
+    })
+}
+
 /// The operations that put `thing` in the scenario, or why it can't be.
 fn row(
     scenario: &Scenario,
@@ -622,7 +672,10 @@ fn row(
     let (def, index) = (rows.def, rows.len());
     let mut ops = Vec::new();
     let mut fields: Vec<(&'static str, Value)> = Vec::new();
-    if !thing.tag.is_empty() {
+    let own = names_its_tag(scenario, block).filter(|_| !thing.tag.is_empty());
+    if let Some(f) = own {
+        fields.push((f, Value::Tag(held_by(scenario, thing)?)));
+    } else if !thing.tag.is_empty() {
         let takes = |group: [u8; 4]| {
             def.palette
                 .as_ref()

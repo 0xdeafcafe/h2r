@@ -64,6 +64,7 @@ pub mod progress;
 pub mod replaced;
 pub mod shared;
 pub mod sky;
+pub mod takes;
 pub mod template;
 
 pub use build::{

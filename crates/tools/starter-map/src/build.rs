@@ -1136,6 +1136,13 @@ pub fn rebuild_from<D: Disc>(
     rebuild(data_root, name, Change { placed, ..Change::default() }, disc)
 }
 
+/// What the build of package `name` in `dir` said of itself.
+pub(crate) fn own_report(dir: &Path, name: &str) -> Result<serde_json::Value> {
+    let at = dir.join("report.json");
+    let bytes = hostfs::read(&at).map_err(|e| Error::Package(format!("{}: {e}", at.display())))?;
+    serde_json::from_slice(&bytes).map_err(|e| Error::Package(format!("{name}'s report: {e}")))
+}
+
 /// What is solid in the built map of package `name` besides its ground, for a
 /// game that has the ground as live patches from here on. `brushes` are those
 /// it was built with, when they have changed since. The surfaces' materials
@@ -1149,10 +1156,7 @@ pub fn solid_besides_ground(
     let sources = dir.join("sources").join(name);
     let recipe = crate::ground::read_built(&sources)
         .ok_or_else(|| Error::Ground(format!("{name} has no ground built in it")))?;
-    let report = dir.join("report.json");
-    let report = hostfs::read(&report)
-        .map_err(|e| Error::Package(format!("{}: {e}", report.display())))
-        .and_then(|b| serde_json::from_slice(&b).map_err(|e| Error::Package(format!("{name}'s report: {e}"))))?;
+    let report = own_report(&dir, name)?;
     let (_, mut template) = own_template(&dir, name, &report)?;
     if let Some(doc) = brushes {
         template = template.with_structure(doc);
@@ -1233,7 +1237,7 @@ pub fn restructure(
 
 /// What package `name` in `dir` was made from, by its `report`: the template,
 /// with the brushes and the ground the package keeps, and no sky yet.
-fn own_template(dir: &Path, name: &str, report: &serde_json::Value) -> Result<(Kind, Template)> {
+pub(crate) fn own_template(dir: &Path, name: &str, report: &serde_json::Value) -> Result<(Kind, Template)> {
     let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
     let template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
     let sources = dir.join("sources").join(name);
@@ -1518,14 +1522,14 @@ fn rebuild<D: Disc>(
 }
 
 /// The structure a map has of its own.
-enum Own {
+pub(crate) enum Own {
     Mesh(Mesh),
     Brushes(Box<blockout_build::Built>),
     /// Nothing but its ground.
     Ground,
 }
 
-fn own_structure(mesh: Option<&Mesh>, template: &Template) -> Result<Own> {
+pub(crate) fn own_structure(mesh: Option<&Mesh>, template: &Template) -> Result<Own> {
     if let Some(mesh) = mesh {
         return Ok(Own::Mesh(mesh.clone()));
     }
