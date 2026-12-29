@@ -104,8 +104,8 @@ pub const EXTINCT_DISTANCE: f32 = 2000.0;
 pub const EXPOSURE: f32 = 1.0;
 
 /// A bump map: a square RGBA8 image whose red and green are the signed
-/// slopes biased by 128, as a `V8U8` bump decodes (**S**: a `P8` bump's
-/// palette is assumed to read the same).
+/// slopes biased by 128 ([`Bump::read`]; **S**: a `P8` bump's palette is
+/// assumed to read the same).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bump {
     pub side: u32,
@@ -202,7 +202,17 @@ pub fn fit_side(w: u32, h: u32, cap: u32) -> u32 {
 }
 
 impl Bump {
-    /// `image`'s base level kept square.
+    /// `image` as a bitmap stored as `format` decodes. A `V8U8` one keeps its
+    /// signed bytes, whose 0 is flat: they are biased before any texel is
+    /// blended with the next.
+    pub fn read(mut image: Image, format: tags::PixelFormat) -> Self {
+        if format == tags::PixelFormat::V8U8 {
+            native_render::program::bias_signed(&mut image, [true, true, false, false]);
+        }
+        Self::of(&image)
+    }
+
+    /// `image`'s base level kept square, its slopes biased already.
     pub fn of(image: &Image) -> Self {
         let side = fit_side(image.width, image.height, BUMP_SIDE);
         Self { side, rgba: resample(&image.rgba, image.width, image.height, side) }
@@ -592,7 +602,8 @@ pub fn discover<R: std::io::Read + std::io::Seek>(
         let mut source = MapStageSource { map: &mut *map, files: &mut *files, decoder: &mut *decoder, images: &mut images, layered: &mut layered };
         let bump = pp.bitmaps.get(BUMP_BITMAP).filter(|b| b.bitmap != TagId::NULL).and_then(|b| {
             let image = b.image.max(0) as u32;
-            let got = source.image(0, b.bitmap, image).map(|i| Bump::of(&i));
+            let format = tags::Image::read(&mut *source.map, b.bitmap, image as usize).ok().map(|i| i.format);
+            let got = source.image(0, b.bitmap, image).zip(format).map(|(i, format)| Bump::read(i, format));
             if got.is_none() {
                 let why = source.refusal(b.bitmap, image).unwrap_or_default();
                 logging::warn_once!(target: "native_world", "halo 2 water {name}: its bump map does not decode ({why}); the water draws flat");
@@ -944,6 +955,21 @@ mod tests {
         let image = Image::from_rgba(1024, 1024, vec![9; 1024 * 1024 * 4], Vec::new());
         let b = Bump::of(&image);
         assert_eq!((b.side, b.rgba.len(), b.rgba[0]), (512, 512 * 512 * 4, 9));
+    }
+
+    /// A flat place of a `V8U8` bump is stored as 0 and has no slope, and the
+    /// values either side of it are small slopes and not the steepest.
+    #[test]
+    fn a_signed_bump_is_flat_at_nought() {
+        let texels = [0u8, 0, 0, 255, 255, 1, 0, 255, 127, 129, 0, 255, 0, 0, 0, 255];
+        let image = || Image::from_rgba(2, 2, texels.to_vec(), Vec::new());
+        let bump = Bump::read(image(), tags::PixelFormat::V8U8);
+        let slopes: Vec<[u8; 2]> = bump.rgba.chunks_exact(4).map(|t| [t[0], t[1]]).collect();
+        assert_eq!(slopes, [[128, 128], [127, 129], [255, 1], [128, 128]]);
+        let shader = |b: u8| (f32::from(b) - 128.0) / 127.0 * SLOPE_RANGE - 0.5 * SLOPE_RANGE;
+        assert!(slope_texels(&bump)[..8].chunks_exact(4).all(|t| shader(t[0]).abs() < 0.01 && shader(t[1]).abs() < 0.01));
+        // Any other format is biased as it is stored.
+        assert_eq!(Bump::read(image(), tags::PixelFormat::P8Bump).rgba, texels);
     }
 
     fn h1_pool(h1: H1Water) -> Shader {

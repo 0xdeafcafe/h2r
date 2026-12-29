@@ -212,6 +212,15 @@ pub struct WorldState {
     pub picked_face: Option<(u64, usize, usize)>,
 }
 
+impl WorldState {
+    /// Another level is about to be shown: the camera, the structure and the
+    /// face that were picked are this one's.
+    #[cfg(feature = "native")]
+    pub(super) fn level_left(&mut self) {
+        (self.through, self.structure, self.picked_face) = (false, false, None);
+    }
+}
+
 /// What the next piece in Place's hand is picked from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PickFrom {

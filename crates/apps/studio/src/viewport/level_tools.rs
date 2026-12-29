@@ -275,7 +275,7 @@ impl ViewportView {
         self.area_overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.
         let underlay = self.tools.underlay.sync(gpu, &stage.desk());
-        blockout::overlay(ui, &stage.desk(), camera, origin, size, underlay, by_game);
+        blockout::overlay(ui, &stage.desk(), camera, origin, size, underlay, by_game, self.picture_marks.depth());
         // Scatter's area and points, and the selected launcher's arc.
         place_tools::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         // The Water tool's outlines and handles.

@@ -114,11 +114,14 @@ fn a_key_hides_what_is_picked_and_undo_shows_it_in_one_step() {
         let id = moon(app);
         app.sky_pick(vec![Item::Layer(id.clone())]);
         frames(h, app, 2);
+        assert!(picture::label(app).is_some());
         key(h, app, Key::H);
         assert!(hidden(app, &id));
+        assert_eq!(picture::label(app), None, "nothing in the picture has the name");
         app.dispatch(Action::Undo);
         frames(h, app, 2);
         assert!(!hidden(app, &id));
+        assert!(picture::label(app).is_some());
     });
 }
 

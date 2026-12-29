@@ -240,6 +240,23 @@ fn what_is_built_waits_no_longer_and_the_map_is_seen_from_where_it_was() {
     assert_eq!(at(&app, 1), Some([10.0, 2.0, 0.5]), "the step before it can still be undone");
 }
 
+/// A call can put the camera somewhere before the first frame of the map that
+/// was built.
+#[test]
+fn a_camera_put_in_the_map_that_was_built_is_not_taken_back() {
+    let (_t, mut app) = yard("standing-looked");
+    app.dispatch(Action::SelectStructure(Some(1)));
+    let asked = app.standing.now.clone();
+    assert!(app.structures_built("yard", &asked, 21.0));
+    app.dispatch(Action::Select(None));
+    app.session.camera_mut().target = [6.0, 7.0, 8.0];
+    app.keep_level_camera();
+    app.standing.seen = None;
+    look(&mut app);
+    assert_eq!(app.session.camera().target, [6.0, 7.0, 8.0]);
+    assert_eq!(app.session.selected_stood().map(|s| s.id), Some(1), "it is still picked");
+}
+
 #[test]
 fn what_waits_is_there_when_the_map_is_opened_again() {
     let (_t, mut app) = yard("standing-again");

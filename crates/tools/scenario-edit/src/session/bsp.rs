@@ -123,6 +123,11 @@ pub(super) fn encounters(
             .all(|(a,b)| start_position(a) == start_position(b))) {
             continue;
         }
+        // One the level keeps in no zone fights from none: a member of it that
+        // moves is no reason to give it one.
+        if squad.zone() < 0 && old.is_some_and(|s| s.zone() < 0 && !s.starts.is_empty()) {
+            continue;
+        }
         // A squad only has one zone. Do not silently move a shared zone
         // or rewrite scripts, orders or a split squad's other members.
         let bsp = if squad.starts.is_empty() && old.is_none() { current } else {
@@ -153,6 +158,7 @@ pub(super) fn encounters(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encounters::{Target, Val};
 
     #[test]
     fn one_undo_restores_the_position_and_its_structure() {
@@ -195,6 +201,20 @@ mod tests {
         let after = &s.encounters().unwrap().now;
         assert_eq!(zone_bsp(&after.zones[z].raw), Some(1));
         assert_eq!(after.squads.last().unwrap().zone(), z as i16);
+        assert!(s.undo());
+        assert_eq!(s.encounters().unwrap().now, before);
+        assert!(s.redo());
+
+        let guards = Target::Squad(s.encounters().unwrap().now.squads.len() - 1);
+        let Target::Squad(q) = guards else { unreachable!() };
+        s.edit_encounters("no zone", None, |e, limits| e.set(guards, "initial_zone", Val::Int(-1), &limits)).unwrap();
+        s.edit_encounters("move", None, |e, limits| {
+            e.set(Target::Start(q, 0), "position", Val::Vec3([3., 1., 2.]), &limits)
+        }).unwrap();
+        let moved = &s.encounters().unwrap().now.squads[q];
+        assert_eq!(start_position(&moved.starts[0]), [3., 1., 2.]);
+        assert_eq!(moved.zone(), -1, "a squad with no zone moves and still has none");
+        assert!(s.undo() && s.undo());
         assert!(s.undo());
         assert_eq!(s.encounters().unwrap().now, before);
         let _ = std::fs::remove_file(path);

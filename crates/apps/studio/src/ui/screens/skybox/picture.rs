@@ -1241,6 +1241,11 @@ fn sides(marks: &Over, view: &View, body: &Body, radius: f32) {
     }
 }
 
+#[cfg(test)]
+pub(super) fn label(app: &App) -> Option<(String, String)> {
+    facts(app, None)
+}
+
 /// The name of what is picked and where it is, with where it was dragged
 /// from. None of what is hidden: there is nothing in the picture to name.
 fn facts(app: &App, drag: Option<&Drag>) -> Option<(String, String)> {

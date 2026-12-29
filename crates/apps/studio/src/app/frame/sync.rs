@@ -141,6 +141,7 @@ impl App {
     /// level opened (`h2studio --serve`, whose first frame is a
     /// capture's).
     pub(crate) fn keep_level_camera(&mut self) {
+        self.standing.looked();
         if self.see_level().is_some() {
             self.frame.level_framed = true;
             self.frame.level_fit = None;

@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use scenario_edit::fixture;
+use scenario_edit::layers::LayerId;
 
 use super::*;
 use crate::app::tag_doc::Access;
@@ -211,6 +212,58 @@ fn cancelling_a_source_read_keeps_the_open_source_and_level() {
     assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
     assert_eq!(app.loaded_map(), Some("alpha"));
     assert!(matches!(app.take_source_outcome(), Some(Err(why)) if why.contains("cancelled")));
+}
+
+fn yard_brushes() -> blockout_build::Document {
+    starter_map::Template::named("courtyard").unwrap().structure.unwrap()
+}
+
+/// Building, Light and the rest hold things of the level they were taken in,
+/// and block-out follows one map's brushes.
+#[test]
+fn another_level_has_no_tool_of_the_last_ones_nor_its_block_out() {
+    use crate::app::world_tool::WorldTool;
+    for background in [true, false] {
+        let t = Temp::new(if background { "tools-worker" } else { "tools-inline" });
+        let mut app = folder_app(&t);
+        app.loads.background = background;
+        for held in [WorldTool::Building, WorldTool::Light, WorldTool::Sky, WorldTool::Squad, WorldTool::Fog] {
+            app.dispatch(Action::SelectMap("alpha".into()));
+            app.wait_loads();
+            app.take_world_tool(held).unwrap();
+            app.lighting_tool.selected = Some("placed:0".into());
+            app.world.through = true;
+            app.blockout.open_in_memory("yard", yard_brushes(), None);
+            app.plan.tool.path.push([0.0, 0.0]);
+            assert!(app.blockout.on && app.layer_count(LayerId::Blockout) > 0);
+
+            app.dispatch(Action::SelectMap("beta".into()));
+            app.wait_loads();
+            assert_eq!(app.loaded_map(), Some("beta"));
+            assert_eq!(app.world_tool(), WorldTool::Select, "{held:?}");
+            assert_eq!(app.lighting_tool.selected, None);
+            assert!(!app.world.through);
+            assert!(!app.blockout.on && app.blockout.doc().is_none() && app.plan.tool.path.is_empty());
+            assert_eq!(app.layer_count(LayerId::Blockout), 0, "the level's tree lists none");
+        }
+    }
+}
+
+#[test]
+fn a_level_that_closes_takes_its_tool_along_and_the_same_one_read_again_keeps_it() {
+    use crate::app::world_tool::WorldTool;
+    let t = Temp::new("tools-again");
+    let mut app = folder_app(&t);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.wait_loads();
+    app.take_world_tool(WorldTool::Building).unwrap();
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.wait_loads();
+    assert_eq!(app.world_tool(), WorldTool::Building);
+
+    app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
+    assert!(!app.session.is_open());
+    assert_eq!(app.world_tool(), WorldTool::Select);
 }
 
 #[test]

@@ -403,16 +403,10 @@ pub(crate) fn preload_incursion(
     Some(Preload { pictures, water })
 }
 
-// The asset decoder preserves the two's-complement bytes of V8U8.
-// Bump::of expects biased slopes, including when it filters the base
-// level. Convert once here, before resampling and building water mips.
 fn water_bump(format: tags::PixelFormat, levels: Vec<assets::Level>) -> Option<crate::native_water_h2::Bump> {
     let base = levels.into_iter().find(|l| l.face == 0 && l.level == 0 && l.depth == 1)?;
-    let mut image = Image::level(base.width, base.height, base.rgba)?;
-    if format == tags::PixelFormat::V8U8 {
-        native_render::program::bias_signed(&mut image, [true, true, false, false]);
-    }
-    Some(crate::native_water_h2::Bump::of(&image))
+    let image = Image::level(base.width, base.height, base.rgba)?;
+    Some(crate::native_water_h2::Bump::read(image, format))
 }
 
 

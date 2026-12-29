@@ -509,7 +509,17 @@ pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
 /// The gauges, the Draft preview and the picked brush over the
 /// picture `camera` drew, in block-out mode. `underlay` is the plan's sketch.
 #[cfg_attr(not(feature = "native"), allow(unused_variables))]
-pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], underlay: Option<TextureId>, by_game: bool) {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn overlay(
+    ui: &Ui,
+    desk: &Desk<'_>,
+    camera: &Camera,
+    origin: [f32; 2],
+    size: [f32; 2],
+    underlay: Option<TextureId>,
+    by_game: bool,
+    depth: &super::picture_depth::Depth,
+) {
     let b = desk.blockout;
     let Some(doc) = b.doc().filter(|_| b.on) else { return };
     let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size, by_game };
@@ -537,7 +547,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]), &handles);
     }
 
-    plan::paint_plan(ui, &list, &s, desk, underlay);
+    plan::paint_plan(ui, &list, &s, desk, underlay, depth);
     // Cuts are not in the built faces: shown as wire.
     for br in doc.of_form(blockout_build::Form::Cut) {
         wire_box(&list, &s, brush_corners(br), CUT, 1.0);

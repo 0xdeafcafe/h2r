@@ -56,6 +56,8 @@ fn a_plan_set_generated_and_accepted_over_the_socket_is_one_undo_step() {
     let id = g["id"].as_u64().unwrap();
     let r = api.call(&mut app, m::PLAN_RESULT, json!({"id": id})).expect("plan.result");
     assert_eq!(r["state"], json!("ready"));
+    let shown = app.plan_bench(MAP).proposal.expect("the pane offers it, though nobody drew a draft");
+    assert_eq!((shown.id, shown.ready), (id, true));
     assert_eq!(r["changed"], json!(["cargo-cover-b"]));
     assert_eq!(r["brushes"][0]["at"], json!([3.0, 0.6, 0.0]));
     assert_eq!(r["unsupported"], json!(["service-way"]));
@@ -73,6 +75,7 @@ fn a_plan_set_generated_and_accepted_over_the_socket_is_one_undo_step() {
     assert_eq!(a["waits"], json!(["blockout.build"]));
     assert_eq!(on_disk(&file), Document::parse(BOARDING_LOCK_PROPOSAL).unwrap());
     assert_eq!(app.plan.result(Some(id)).unwrap().state, crate::app::blockout_plan::State::Accepted);
+    assert_eq!(app.plan_bench(MAP).proposal, None, "taken, it is offered no more");
     let again = api.call(&mut app, m::PLAN_ACCEPT, json!({"id": id})).unwrap_err();
     assert_eq!(again.code, code::REFUSED);
 

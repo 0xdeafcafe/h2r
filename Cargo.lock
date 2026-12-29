@@ -8262,6 +8262,7 @@ dependencies = [
  "serde_json",
  "shaders",
  "sim-core",
+ "tags",
  "tags-material",
  "water-shore",
  "wgpu 30.0.2",

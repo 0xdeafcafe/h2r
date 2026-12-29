@@ -201,6 +201,14 @@ pub struct PlaceTools {
 }
 
 impl PlaceTools {
+    /// Another level is about to be shown: the area and the target are places
+    /// in this one.
+    #[cfg(feature = "native")]
+    pub(super) fn level_left(&mut self) {
+        (self.scatter.region, self.scatter.drawing) = (None, None);
+        self.launcher = LauncherTool::default();
+    }
+
     /// The launcher whose arc shows: the one the target is for, while it
     /// is selected.
     pub fn shown_launcher(&self, selected: Option<(BlockKind, usize)>) -> Option<(BlockKind, usize)> {

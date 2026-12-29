@@ -605,6 +605,7 @@ impl App {
         }
         // The level shows at once: the old one closes and the viewport
         // waits on the new one (docs/apps/studio/loading.md).
+        self.level_left(Some(&open));
         self.loads.details = None;
         self.session.close();
         self.forget_library_state();
@@ -878,6 +879,34 @@ impl App {
         self.apply_saved_baseline();
     }
 
+    /// The open level is about to go: closed, or `next` in its place. What a
+    /// tool of the World holds is of the level it was taken in, so Select is
+    /// in hand again and nothing of the last level is drawn or listed over
+    /// the next. The same level read again, as after its brushes or a
+    /// building were built into it, keeps the tool and what it holds.
+    pub(super) fn level_left(&mut self, next: Option<&Open>) {
+        let again = match next {
+            Some(Open::Map { name }) => self.opened_package.is_none() && self.loaded.as_deref() == Some(name.as_str()),
+            Some(Open::Package { key, .. } | Open::Derived { key, .. }) => self.opened_package.as_deref() == Some(key.as_str()),
+            Some(Open::Halo1 { name }) => self.h1_loaded.as_deref() == Some(name.as_str()),
+            Some(Open::Store { .. }) | None => false,
+        };
+        let package = match next {
+            Some(Open::Package { key, .. } | Open::Derived { key, .. }) => Some(key.as_str()),
+            _ => None,
+        };
+        self.blockout_left(package);
+        if again {
+            return;
+        }
+        if let Err(why) = self.take_world_tool(super::world_tool::WorldTool::Select) {
+            self.error(why);
+        }
+        self.lighting_tool.level_left();
+        self.place_tools.level_left();
+        self.world.level_left();
+    }
+
     /// Install a landed read; `Err` with what was logged when it opened
     /// short of what was asked.
     fn install_read(&mut self, open: &Open, landed: Landed, tool: ToolKind) -> Result<(), String> {
@@ -888,6 +917,10 @@ impl App {
         }
         // What was changed of a map made here is written before its session goes.
         super::environment::level_docs::flush(self);
+        // One read on the worker has closed the last level already.
+        if self.session.is_open() {
+            self.level_left(Some(open));
+        }
         self.forget_library_state();
         self.rocks_left();
         // A play copy and a drag are of the level that was open.

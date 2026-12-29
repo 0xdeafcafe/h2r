@@ -106,6 +106,9 @@ pub type Steps = mpsc::Receiver<Result<Step, String>>;
 
 /// Why a read stops when a newer open takes its place; nobody is told.
 const SUPERSEDED: &str = "a newer open took its place";
+/// Why a level has no picture here: Halo 3's materials are one case, whose
+/// stage is the game's.
+const NO_MATERIAL: &str = "The renderer can draw none of this level's materials without the game";
 
 /// One line of the log: what took how long, and when it was done.
 pub fn log(shared: &Shared, name: &str, what: &str, since: Instant) {
@@ -347,8 +350,6 @@ impl Job {
                 });
             }
 
-            // A level read again keeps its picture until the whole new one.
-            let sketches = !self.open.keep;
             let drawn = |images: &HashMap<map::TagId, native_render::gpu::Image>| {
                 shapes
                     .iter()
@@ -356,6 +357,10 @@ impl Job {
                     .collect::<Vec<_>>()
             };
             let (seen, hidden) = sketch::base_maps(&shapes, self.shared.view_from());
+            // With no base map a sketch is an empty picture, not a grey one.
+            let bare = seen.is_empty() && hidden.is_empty();
+            // A level read again keeps its picture until the whole new one.
+            let sketches = !self.open.keep && !bare;
             // The sketches' textures, whose colours light the objects too.
             let mut coarse = HashMap::new();
             if sketches {
@@ -459,6 +464,9 @@ impl Job {
                 readers.worlds(shapes, palette.as_ref(), &decoded)
             })?;
             drop(decoded);
+            if bare && loads.iter().all(|load| load.render_gap().is_some()) {
+                return Err(NO_MATERIAL.into());
+            }
             // A level read again is shown once, with all that stands in it.
             // A new one is not kept waiting for that.
             let survey = || self.stage("the camera and the collision", || joined(survey))?;

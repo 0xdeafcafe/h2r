@@ -58,7 +58,7 @@ Halo 2 has no water pack file: the load lifts the water out of the BSP it has re
 | part's vertices (position, uv, lightmap uv) | surface vertices; the frame is made square to the normal, the binormal chosen so `cross(binormal, tangent)` is the normal the shader rebuilds (`frame_of`); wave amplitude 0, so nothing displaces |
 | part's lightmap key | the surface's page (`page_code`: the page below 16 bits, the palette plus one above) |
 | one look per material | the shader's tag name; `Options` flat (no global shape, foam, bank or colour map), refraction 2 (the fixed bump offset below), reflection on when the shader has one |
-| bitmap 0, the bump | the slope array, kept at up to `BUMP_SIDE` (512) texels a side, a larger map box-filtered down (`resample`, not the nearest texel): red and green as signed slopes biased 128 re-biased so the shader's decode gives `d * SLOPE_RANGE / 2` (`slope_texels`), the aux wave at full weight |
+| bitmap 0, the bump | the slope array (a `V8U8` map's signed bytes are biased by 128 before anything blends them, `Bump::read`), kept at up to `BUMP_SIDE` (512) texels a side, a larger map box-filtered down (`resample`, not the nearest texel): red and green as signed slopes biased 128 re-biased so the shader's decode gives `d * SLOPE_RANGE / 2` (`slope_texels`), the aux wave at full weight |
 | vector 0 | the slope transform's scale (the bump's tile) |
 | bitmap 1, a cube | the environment cube, faces square (at most `CUBE_SIDE`, 256, box-filtered), alpha forced opaque so none of it is sun |
 | bitmap 1, a flat image | a cube of its mean colour |

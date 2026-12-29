@@ -125,6 +125,15 @@ impl Plans {
         self.results.iter().rev().find(|g| g.map == map && g.state == State::Ready)
     }
 
+    /// Another level is shown: the plan that is followed and the mark in hand
+    /// are of the last. Drafts and proposals know their map and wait for it.
+    pub(super) fn left(&mut self) {
+        (self.map, self.plan) = (None, None);
+        let tool = &mut self.tool;
+        (tool.kind, tool.picked, tool.drag, tool.scale) = (None, None, None, None);
+        tool.path.clear();
+    }
+
     /// Another map is called `map` now, which has no plan of this one's.
     pub(super) fn forget(&mut self, map: &str) {
         if self.map.as_deref() == Some(map) {

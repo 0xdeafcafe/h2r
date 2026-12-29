@@ -395,6 +395,7 @@ impl App {
                 self.tag_browse = None;
                 self.browse_kept.clear();
                 self.read_halo2_cards(path.to_owned());
+                self.level_left(None);
                 self.session.close();
                 self.loaded = None;
                 self.forget_library_state();
