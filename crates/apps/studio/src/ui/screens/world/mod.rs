@@ -663,14 +663,7 @@ impl Screen for World {
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
             level_picture::lend(cx, self.framing.take());
-            // Cinematics draws every shot as a square and a direction line.
-            // World has its own camera handles. Leave the director's choice intact.
-            let hidden = cx.app.cinematics.hide_points;
-            if cx.app.cinematics.shown_authored().is_none() {
-                cx.app.cinematics.hide_points = true;
-            }
-            cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
-            cx.app.cinematics.hide_points = hidden;
+            without_shots(cx, |cx| cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions));
             level_picture::take_back(cx, &mut self.framing);
             if self.framing.is_some()
                 && let Some(drawn) = cx.app.frame.world.drawn
@@ -1030,7 +1023,7 @@ impl World {
         cx.app.apply_camera_lens();
         level_picture::lend(cx, self.framing.take());
         let game = page_game::picture(cx);
-        let drawn = level_by(cx, game);
+        let drawn = without_shots(cx, |cx| level_by(cx, game));
         level_picture::take_back(cx, &mut self.framing);
         cx.app.capture_level_picture(cx.gpu, &cx.studio.picture, drawn && game.is_none());
         if !drawn {
@@ -1041,6 +1034,19 @@ impl World {
         self.moving = view.modal.is_some().then(|| view.tool_hint()).flatten();
         true
     }
+}
+
+/// `draw` the World's picture without what Cinematics puts in it: every shot
+/// as a square and a direction line, and the actors by name. World has its
+/// own camera handles. The director's choice is left as it was.
+fn without_shots<'a, 'b, R>(cx: &mut Cx<'a, 'b>, draw: impl FnOnce(&mut Cx<'a, 'b>) -> R) -> R {
+    let hidden = cx.app.cinematics.hide_points;
+    if cx.app.cinematics.shown_authored().is_none() {
+        cx.app.cinematics.hide_points = true;
+    }
+    let drawn = draw(cx);
+    cx.app.cinematics.hide_points = hidden;
+    drawn
 }
 
 /// The level drawn by the page from its camera, and the viewport over it, in
