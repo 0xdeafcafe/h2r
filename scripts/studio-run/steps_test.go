@@ -259,14 +259,26 @@ func TestAPackageMadeBeforeAResetIsStillThere(t *testing.T) {
 	}
 }
 
+func TestAPressThatDidPartOfItsWorkIsNotDoneAgain(t *testing.T) {
+	for said, again := range map[string]bool{
+		`step 1: the level is still being read`: true,
+		`step 6: the level is still being read`: false,
+		`step 1: no widget "x" drawn. On screen: Lockout | still opening`: false,
+	} {
+		if waits("shell.press", said) != again {
+			t.Errorf("%q: want %v", said, again)
+		}
+	}
+}
+
 func TestWorkUnderWayIsWaitedFor(t *testing.T) {
-	for said, waits := range map[string]bool{
+	for said, wait := range map[string]bool{
 		"the ground is still opening, 3 of 5 steps done":                                     true,
 		"the Building tool is at work (Making buildings, 48 of 1500): ask again in a little": true,
 		"Open a level first": false,
 	} {
-		if stillReading.MatchString(said) != waits {
-			t.Errorf("%q: want %v", said, waits)
+		if waits("ground.dig", said) != wait {
+			t.Errorf("%q: want %v", said, wait)
 		}
 	}
 }

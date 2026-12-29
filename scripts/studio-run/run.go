@@ -454,6 +454,20 @@ func (r *Run) frame() {
 
 var stillReading = regexp.MustCompile(`still (being read|being looked in|opening|reading)|ask again in a little`)
 
+// laterPress is a press refused after its first part was done.
+var laterPress = regexp.MustCompile(`step ([2-9]|[1-9][0-9]+): `)
+
+// waits says a refusal is only for now. The words on the screen that a press
+// lists are not the refusal, and a press that did some of its parts is not
+// done again: its first part would meet what the last one opened.
+func waits(method, said string) bool {
+	said, _, _ = strings.Cut(said, " On screen: ")
+	if method == "shell.press" && laterPress.MatchString(said) {
+		return false
+	}
+	return stillReading.MatchString(said)
+}
+
 func (r *Run) call(kind, method, params string, limit time.Duration) (any, error) {
 	p := r.ick
 	if kind == "g" {
@@ -474,7 +488,7 @@ func (r *Run) call(kind, method, params string, limit time.Duration) (any, error
 	for end := time.Now().Add(limit); ; time.Sleep(200 * time.Millisecond) {
 		v, err := p.conn.call(method, json.RawMessage(params), limit)
 		var said *rpcError
-		if !errors.As(err, &said) || !stillReading.MatchString(said.Message) || time.Now().After(end) {
+		if !errors.As(err, &said) || !waits(method, said.Message) || time.Now().After(end) {
 			if err == nil && kind == "c" && opensLevel[method] {
 				r.frame()
 			}
