@@ -693,6 +693,11 @@ impl Canvas<'_> {
         let (from, to) = (self.end(w.from)?, self.end(w.to)?);
         if w.bends.is_empty() && let Some(n) = self.node(w.from.node).filter(|n| n.screen) {
             let target = self.node(w.to.node)?;
+            // A closed area's dot is at its foot: a line comes up to it.
+            if folded(target) && slot(target) == MenuSlot::Opener {
+                let reach = ((from[0] - to[0]).hypot(from[1] - to[1]) * 0.5).min(4.0 * GRID);
+                return Some(vec![[from, [from[0] + reach, from[1]], [to[0], to[1] + reach], to]]);
+            }
             // Route the opener's other exits in the gutter, so a long wire
             // doesn't cut through a preview. Picking uses the very same path.
             if slot(n) == MenuSlot::Start && slot(target) == MenuSlot::Opener {
@@ -2149,6 +2154,21 @@ mod tests {
         let r = rect(&opener);
         assert_eq!(dot_at(&opener, end(1, 0, false)), [r.size[0] * 0.5, r.size[1]], "its lines do not go behind it");
         assert_eq!(dot_at(&screen, end(1, 0, true))[0], rect(&screen).right()[0]);
+    }
+
+    #[test]
+    fn a_line_back_to_a_closed_area_comes_up_to_its_foot() {
+        let mut area = Node { screen: true, icon: Icon::Folder, ..node(1, [0.0; 2], 1, 1) };
+        area.takes[0].now = Now::Menu { slot: MenuSlot::Opener, buttons: None };
+        let from = Node { screen: true, ..node(2, [400.0, 200.0], 1, 1) };
+        let nodes = [area, from];
+        let wires = [wire(end(2, 0, true), end(1, 0, false))];
+        let c = canvas(&nodes, &wires);
+        let pieces = c.curves(&wires[0]).unwrap();
+        let [_, _, near, foot] = pieces[0];
+        assert_eq!(foot, dot_at(&nodes[0], end(1, 0, false)));
+        assert_eq!(near[0], foot[0], "straight up");
+        assert!(near[1] > foot[1], "from below");
     }
 
     #[test]

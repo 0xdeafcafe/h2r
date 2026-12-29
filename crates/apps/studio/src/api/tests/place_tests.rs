@@ -595,7 +595,9 @@ fn plants_are_scattered_counted_and_taken_off_an_area() {
     assert_eq!(v["placed"], json!([]), "they are entries of no block");
 
     let v = call(&mut api, &mut app, m::PLACE_PLANTS, json!({}));
-    assert_eq!(v["sets"], json!([{"tag": &REEDS[4..], "count": 900}]));
+    assert_eq!(v["sets"], json!([{"tag": &REEDS[4..], "count": 900, "drawn": false}]));
+    app.place_tools.plants_drawn.insert(REEDS[4..].to_owned());
+    assert_eq!(call(&mut api, &mut app, m::PLACE_PLANTS, json!({}))["sets"][0]["drawn"], true);
     assert_eq!((&v["package"], &v["refusal"]), (&Value::Null, &Value::Null), "nothing is saved yet");
     let v = call(&mut api, &mut app, m::PLACE_UNPLANT, json!({"area": {"box": {"min": [0, -30, -1], "max": [30, 30, 1]}}, "tag": REEDS}));
     let (taken, left) = (v["taken"].as_u64().unwrap(), v["left"].as_u64().unwrap());

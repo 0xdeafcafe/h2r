@@ -1,0 +1,15 @@
+# The main menu, its first row lit. The tag has the list and its skin; the
+# game's code adds the rows, whose words are the screen's own strings, in the
+# order of its button handler (0x2308b8 to 0x230b10).
+screen: ui\screens\game_shell\main_menu_screen\main_menu
+panes:
+  0:
+    lists:
+      0:
+        focus: 0
+        rows:
+          - { string: campaign }
+          - { string: xbox_live }
+          - { string: splitscreen }
+          - { string: systemlink }
+          - { string: settings }

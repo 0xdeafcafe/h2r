@@ -316,3 +316,18 @@ fn sliding_the_texture_keeps_its_size_and_turn() {
     };
     assert_eq!(matrix, [[1.0, 0.0, 0.25], [0.0, 1.0, -0.5]]);
 }
+
+/// The name of the area that is edited stands in the picture's corner: what
+/// else is said there goes under it.
+#[test]
+fn the_name_of_an_open_area_keeps_its_corner() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("geometry-hand-corner");
+    let mut app = level(&t);
+    let target = app.bsp_groups()[0].clusters[0].target;
+    let mut h = window(&mut app, WorldTool::Select);
+    assert_eq!(h.studio.viewport.mesh_label_foot(), 0.0, "nothing is edited");
+    app.dispatch(Action::Model(crate::app::modeling::ModelAction::Open(target)));
+    h.step(&mut app, &Step::Wait(2)).unwrap();
+    assert!(h.studio.viewport.mesh_label_foot() > 0.0);
+}

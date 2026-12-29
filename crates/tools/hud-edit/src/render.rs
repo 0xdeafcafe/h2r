@@ -660,6 +660,33 @@ pub struct Placed {
     pub notes: Vec<String>,
 }
 
+impl Placed {
+    /// What it is called in words a person reads: its number in its list
+    /// where the tag gives it no name.
+    pub fn called(&self) -> String {
+        if !self.name.is_empty() {
+            return called(&self.name);
+        }
+        let sort = if self.key.kind == WidgetKind::Bitmap { "Picture" } else { "Text" };
+        format!("{sort} {}", self.key.index + 1)
+    }
+}
+
+/// The tag's name of a widget as a person says it.
+pub fn called(name: &str) -> String {
+    match name {
+        "frag_grenade_default" => "Frag grenade".into(),
+        "plasma_grenade_default" => "Plasma grenade".into(),
+        "shield_mask" => "Shield backing".into(),
+        "motion_tracker_background" => "Motion tracker".into(),
+        _ => {
+            let words = name.replace(['_', '-', '.'], " ");
+            let mut letters = words.chars();
+            letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+        }
+    }
+}
+
 /// A set of screen pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cover(Vec<u64>);

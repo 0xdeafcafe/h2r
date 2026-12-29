@@ -140,6 +140,16 @@ fn joining_rooms_welds_the_rim_keeps_other_caps_and_tests_the_floor() {
     s.state.snipped.extend([room(2.0), room(2.0), room(1.0)]);
     let rev = s.rev();
     assert!(s.join_snipped((0, 1), (2, 0)).is_err(), "different sizes");
+    // Both cut off a floor: a turn on the spot never brings them together.
+    let down = |room: &mut Snipped| {
+        let face = room.mesh.face_ids().find(|&f| room.mesh.face_normal(f)[2] < -0.99).unwrap();
+        room.caps = vec![face];
+    };
+    let mut floors = GeometrySession::new();
+    floors.state.snipped.extend([room(2.0), room(2.0)]);
+    floors.state.snipped.iter_mut().for_each(down);
+    let why = floors.join_snipped((0, 0), (1, 0)).unwrap_err().to_string();
+    assert!(why.contains("do not face each other"), "{why}");
     assert!(s.join_snipped((0, 1), (0, 0)).is_err(), "same placement");
     assert!(s.join_snipped((0, 2), (1, 0)).is_err(), "no such cap");
     assert_eq!(s.rev(), rev);

@@ -1213,7 +1213,7 @@ surface it meets before the landing. A flight past 10 s is refused.
 |---|---|
 | `place.scatter` `{item\|items, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, slope, height, walls, water, keep_clear, seed, bring, preview}` | The points (and with `preview` nothing else), or adds them as one undo step. `item` is `{block, palette?, like?}`, or `{tag}` (`tag:<group>:<path>` of the open level): the palette entry that lists it, or a new one added in the same undo step, as a tag dropped on the viewport is placed; REFUSED when no palette takes the tag's kind |
 | `place.brush` `{item\|items, radius, density, slope, height, on}` | Puts a brush in the person's hand for [Painting](#painting), or away. It places nothing |
-| `place.plants` | How many [plants](#plants) of each decorator set are laid, the package that has them, and why none can be laid, if none can |
+| `place.plants` | How many [plants](#plants) of each decorator set are laid and whether the World's picture has that set, the package that has them, and why none can be laid, if none can |
 | `place.unplant` `{area, tag?}` | Takes the laid plants off a box, a circle or a stroke, as one undo step |
 | `place.rocks` `{build?, clear?}` | The [rocks](#rocks) that wait. Builds them into the level, or takes them up |
 | `place.launcher` `{block, index, target, apex, axis, gravity, preview}` | The launch, its path, its first hit and the phantom type; unless `preview`, the turn and the speed |

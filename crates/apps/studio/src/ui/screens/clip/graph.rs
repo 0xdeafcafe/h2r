@@ -52,11 +52,13 @@ pub(super) struct Routes {
     made: Option<(u32, u32)>,
     pub(super) unavailable: Option<&'static str>,
     mode: usize,
+    /// The clip the set was chosen for.
+    of: Option<usize>,
 }
 
 impl Default for Routes {
     fn default() -> Self {
-        Self { set: [0; 3], view: View::walking(), picked: None, bands: Bands::default(), runs_folded: false, moved: BTreeMap::new(), joining: None, made: None, unavailable: None, mode: 0 }
+        Self { set: [0; 3], view: View::walking(), picked: None, bands: Bands::default(), runs_folded: false, moved: BTreeMap::new(), joining: None, made: None, unavailable: None, mode: 0, of: None }
     }
 }
 
@@ -162,6 +164,33 @@ impl Routes {
         self.view.fit(false);
     }
 
+    /// Goes to the set that plays clip `clip` when another one is picked, so
+    /// that the ways shown are its own. A set that has it stays, and so does
+    /// one that is chosen on the bar.
+    pub(super) fn follow(&mut self, graph: &Graph, clip: Option<usize>) {
+        if !self.showing() || self.of == clip {
+            return;
+        }
+        self.of = clip;
+        let Some(clip) = clip else { return };
+        if self.scope(graph).is_some_and(|(.., kind)| kind.has(|c| c.local() == Some(clip))) {
+            return;
+        }
+        if let Some(at) = graph.set_of(clip) {
+            self.set = at;
+            self.start_over();
+        }
+    }
+
+    /// Another set: nothing of the last one is picked or moved.
+    fn start_over(&mut self) {
+        self.view = View::walking();
+        self.moved.clear();
+        self.picked = None;
+        self.joining = None;
+        self.unavailable = None;
+    }
+
     fn scope<'a>(&self, graph: &'a Graph) -> Option<(&'a str, &'a str, &'a Type)> {
         let at = |n: usize, len: usize| self.set[n].min(len.saturating_sub(1));
         let mode = graph.modes.get(at(0, graph.modes.len()))?;
@@ -211,11 +240,7 @@ impl Routes {
             }
         }
         if changed {
-            self.view = View::walking();
-            self.moved.clear();
-            self.picked = None;
-            self.joining = None;
-            self.unavailable = None;
+            self.start_over();
         }
     }
 
@@ -691,6 +716,33 @@ mod tests {
         assert_eq!([1, 2, 4].map(|id| place(id, &runs)[1]), [0.0, 0.0, 116.0]);
         assert!(runs.iter().all(|id| place(*id, &runs)[0] > 396.0 + 198.0));
         assert_eq!(place(5, &[]), [198.0, 116.0]);
+    }
+
+    #[test]
+    fn the_set_goes_with_the_clip_that_is_picked() {
+        let play = |clip| anim_edit::graph::Play { name: "idle".into(), clip: ClipRef::own(clip) };
+        let kind = |clip| Type { name: "any".into(), actions: vec![play(clip)], ..Type::default() };
+        let mode = |name: &str, clip| anim_edit::graph::Mode {
+            name: name.into(),
+            classes: vec![anim_edit::graph::Class { name: "any".into(), types: vec![kind(clip)], ..Default::default() }],
+            ..Default::default()
+        };
+        let clip = |name: &str| Clip {
+            name: name.into(), kind: ClipType::Base, frames: 9, loop_from: 0, weight: 1.0, next: None, first: None, movement: 0, events: Vec::new(),
+        };
+        let graph = Graph { clips: vec![clip("idle"), clip("combat:idle")], modes: vec![mode("any", 0), mode("combat", 1)], ..Graph::default() };
+        let mut routes = Routes::default();
+        routes.follow(&graph, Some(1));
+        assert_eq!(routes.set, [0; 3], "the graph is not shown");
+        routes.show(1);
+        routes.follow(&graph, Some(1));
+        assert_eq!(routes.set, [1, 0, 0]);
+        // Another set is chosen on the bar: the clip that is picked does not take it back.
+        routes.set = [0; 3];
+        routes.follow(&graph, Some(1));
+        assert_eq!(routes.set, [0; 3]);
+        routes.follow(&graph, Some(0));
+        assert_eq!(routes.set, [0; 3], "this one has it");
     }
 
     #[test]

@@ -75,8 +75,8 @@ impl Building {
 }
 
 impl Building {
-    /// The building of single pieces and the piece in hand, textured, where
-    /// they would stand.
+    /// The building of single pieces, and the piece in hand as a ghost,
+    /// textured, where they would stand.
     fn drawn_in_the_level(&self, cx: &mut Cx<'_, '_>) {
         let tool = &cx.app.building;
         let Some(at) = tool.ghost().filter(|_| tool.rooms().is_some() && cx.app.session.is_open()) else { return };
@@ -85,9 +85,9 @@ impl Building {
         let [whole, piece] = cx.app.rooms_drawn();
         let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|way| at.vector(way));
         let stand = crate::viewport::ghost::Stand { at: at.at, axes, scale: 1.0 };
-        for piece in whole.filter(|_| !is_there).into_iter().chain(piece) {
-            cx.studio.viewport.tools.ghost.standing.push((piece, vec![stand]));
-        }
+        let ghost = &mut cx.studio.viewport.tools.ghost;
+        ghost.built.extend(whole.filter(|_| !is_there).map(|whole| (whole, vec![stand])));
+        ghost.standing.extend(piece.map(|piece| (piece, vec![stand])));
     }
 }
 

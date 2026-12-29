@@ -509,17 +509,9 @@ pub(super) fn of_hud(picture: &HudPicture, now: &Hud, was: Option<&Hud>) -> Vec<
         let sort = if p.key.kind == WidgetKind::Bitmap { Sort::Picture } else { Sort::Text };
         let point = p.point.unwrap_or([SIZE[0] * 0.5, SIZE[1] * 0.5]);
         let at = p.rect.map_or([point[0] - EMPTY, point[1] - EMPTY, point[0] + EMPTY, point[1] + EMPTY], |r| [r.x0, r.y0, r.x1, r.y1]);
-        let name = match w.name.as_str() {
-            "" => format!("{} {}", sort.words().0, p.key.index + 1),
-            "frag_grenade_default" => "Frag grenade".into(),
-            "plasma_grenade_default" => "Plasma grenade".into(),
-            "shield_mask" => "Shield backing".into(),
-            "motion_tracker_background" => "Motion tracker".into(),
-            other => plain(other),
-        };
         Some(Piece {
             id: id_of(p.key),
-            name,
+            name: p.called(),
             sort,
             at: at.map(f32::round),
             drawn: p.drawn,

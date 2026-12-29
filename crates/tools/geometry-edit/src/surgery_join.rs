@@ -49,7 +49,7 @@ impl GeometrySession {
         };
         if a.0 == b.0 || first.structure != second.structure || first.placements.len() != 1 || second.placements.len() != 1 {
             return Err(refuse(
-                "join needs two distinct definitions with one placement each in the same BSP".into(),
+                "Pick two pieces cut off the same part of the level, each standing in one place".into(),
             ));
         }
         join(first, left, second, right).map_err(refuse)
@@ -68,12 +68,15 @@ fn join(a: &Snipped, fa: FaceId, b: &Snipped, fb: FaceId) -> Result<Snipped, Str
     let snap = |p| add(ca, rot.apply_vector(math::sub(p, cb)));
     let (va, vb) = (a.mesh.face_verts(fa), b.mesh.face_verts(fb));
     let n = va.len();
-    if n != vb.len() || dot(na, rot.apply_vector(nb)) > -0.99999 {
-        return Err("the caps have different corner counts or do not face each other".into());
+    if n != vb.len() {
+        return Err(format!("The two cut ends do not match: one has {n} corners, the other {}", vb.len()));
+    }
+    if dot(na, rot.apply_vector(nb)) > -0.99999 {
+        return Err("The two cut ends do not face each other, so the pieces cannot meet there".into());
     }
     let depth = |p| dot(na, math::sub(p, ca));
     if va.iter().any(|&v| depth(a.mesh.position(v)).abs() > EPS) {
-        return Err("the joining cap is not flat".into());
+        return Err("The cut end is not flat".into());
     }
     // A cap may face into a room or out of a solid. In either case the
     // complete shells must be on opposite sides of the common plane.
@@ -89,12 +92,12 @@ fn join(a: &Snipped, fa: FaceId, b: &Snipped, fb: FaceId) -> Result<Snipped, Str
         hi = hi.max(z);
     }
     if lo < -EPS && hi > EPS || lo >= -EPS && hi <= EPS {
-        return Err("the pieces overlap the joining plane or have no depth".into());
+        return Err("The pieces would stand in one another where they join".into());
     }
     // Reverse winding and allow any starting corner. Never scale to fit.
     let start = (0..n)
         .find(|&offset| (0..n).all(|i| math::dist2(a.mesh.position(va[(offset + n - i) % n]), snap(b.mesh.position(vb[i]))) <= EPS * EPS))
-        .ok_or("cap outlines do not match")?;
+        .ok_or("The two cut ends have different outlines")?;
     let mut mesh = Mesh::new();
     let mut caps = Vec::new();
     let mut seam = BTreeMap::<VertId, VertId>::new();

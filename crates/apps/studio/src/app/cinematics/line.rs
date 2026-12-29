@@ -333,14 +333,20 @@ pub fn copied(doc: &mut Cinematic, piece: &SetPiece, source: &str, found: &Found
     let shots = || piece.calls.iter().filter(|c| SHOT_CALLS.iter().any(|s| s.eq_ignore_ascii_case(&c.call)));
     let filmed = !found.lenses.is_empty() && shots().count() > 0 && shots().all(|c| matches!(becomes(c, piece, found, &line), Becomes::Clip(..)));
     let covers = told::covers(&piece.calls, piece.ticks);
+    // Whoever only has calls no clip stands for (scenery) is made by the calls
+    // of the script: a build makes those with clips.
+    let plays = |who: &str| {
+        let body = |c: &Call| matches!(becomes(c, piece, found, &line), Becomes::Clip(_, _, _, What::Body(_)));
+        piece.calls.iter().any(|c| c.args.first().is_some_and(|a| a == who) && body(c))
+    };
     let mut puts: Vec<Put> = Vec::new();
     let mut put_down: Vec<&str> = Vec::new();
     // The document holds a title once.
     let mut titles = std::collections::BTreeSet::new();
     for (i, c) in piece.calls.iter().enumerate() {
         let who = c.args.first().filter(|a| line.actor(a).is_some());
-        // The document makes whoever acts, and puts them where they start.
-        let first = who.is_some_and(|who| !put_down.contains(&who.as_str()));
+        // The document makes whoever has a clip, and puts them where they start.
+        let first = who.is_some_and(|who| !put_down.contains(&who.as_str()) && (found.picture || plays(who)));
         let becomes = match c.call.as_str() {
             "object_create" | "object_create_anew" if first => Becomes::Nothing,
             "object_teleport" if first => {

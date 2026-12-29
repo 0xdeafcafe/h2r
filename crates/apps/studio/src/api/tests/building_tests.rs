@@ -29,6 +29,10 @@ fn a_building_is_offered_opened_and_changed() {
     call(&mut api, &mut app, m::BUILDING_OPEN, json!({"card": card["id"]}));
     let state = settled(&mut api, &mut app);
     assert_eq!((&state["hand"]["name"], &state["hand"]["stands"]), (&json!("invented-1"), &Value::Null));
+    assert_eq!(state["hand"]["at"], Value::Null, "no picture has had it yet");
+    app.building.set_ghost(Some(structure_pack::Stand { at: [4.0, -2.0, 1.0], turn: 0.0 }));
+    let state = call(&mut api, &mut app, m::BUILDING_GET, json!({}));
+    assert_eq!(state["hand"]["at"], json!([4.0, -2.0, 1.0]));
     let r = call(&mut api, &mut app, m::BUILDING_CHECKS, json!({}));
     assert_eq!(r["ok"], true, "{r}");
     let r = call(&mut api, &mut app, m::BUILDING_HANDLES, json!({}));

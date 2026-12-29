@@ -163,8 +163,12 @@ fn scene_level() -> Level {
 
 /// [`SCENE`] as a document.
 fn scene(picture: bool) -> (Cinematic, SetPiece) {
+    scene_of(SCENE, picture)
+}
+
+fn scene_of(source: &str, picture: bool) -> (Cinematic, SetPiece) {
     let level = scene_level();
-    let mut piece = read(SCENE, "scene", &|_| false).unwrap();
+    let mut piece = read(source, "scene", &|_| false).unwrap();
     for a in &mut piece.actors {
         a.placed = level.object(&a.name).map(|n| n.position);
     }
@@ -173,7 +177,7 @@ fn scene(picture: bool) -> (Cinematic, SetPiece) {
     let cameras = Cameras::from([shot("shot_one"), shot("shot_two")]);
     let lenses = told::lenses(&[], &piece.calls);
     let mut doc = Cinematic::new("scene", "example");
-    copied(&mut doc, &piece, SCENE, &Found { level: &level, lenses: &lenses, cameras: &cameras, picture }).unwrap();
+    copied(&mut doc, &piece, source, &Found { level: &level, lenses: &lenses, cameras: &cameras, picture }).unwrap();
     (doc, piece)
 }
 
@@ -219,6 +223,21 @@ fn the_picture_has_everybody_and_the_copy_keeps_what_it_cannot_make() {
     assert_eq!(calls, ["object_create_anew", "scenery_animation_start_relative", "sound_impulse_start"]);
     let source = mine.compiled().source;
     assert!(source.contains(r#"(custom_animation_relative guide "guide\\graph" "walk" false middle)"#), "{source}");
+}
+
+#[test]
+fn the_copy_goes_on_making_the_scenery_it_has_no_clip_for() {
+    let at = "(object_create_anew guide)";
+    let source = SCENE.replace(at, &format!("{at}\n    (object_create_anew ship)\n    (object_teleport ship flag_one)"));
+    let (mine, _) = scene_of(&source, false);
+    let events = clips(&mine.to_timeline(), Kind::Event).iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+    assert_eq!(events[..2], ["object_create_anew", "object_teleport"], "{events:?}");
+    let built = mine.compiled().source;
+    let [made, put, flies] = ["(object_create_anew ship)", "(object_teleport ship flag_one)", "(scenery_animation_start_relative ship"]
+        .map(|call| built.find(call).unwrap_or_else(|| panic!("no {call} in {built}")));
+    assert!(made < put && put < flies, "{built}");
+    assert_eq!(built.matches("(object_create guide)").count(), 1, "the guide has a clip, so the build makes him: {built}");
+    assert!(!built.contains("(object_create_anew guide)"), "{built}");
 }
 
 #[test]

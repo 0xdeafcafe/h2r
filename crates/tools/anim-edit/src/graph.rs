@@ -329,6 +329,23 @@ impl Type {
             &self.actions
         }
     }
+
+    /// Whether a state, an overlay or a way between states plays such a clip.
+    pub fn has(&self, is_it: impl Fn(ClipRef) -> bool) -> bool {
+        let plays = self.actions.iter().chain(&self.overlays).map(|p| p.clip);
+        let ways = self.transitions.iter().flat_map(|t| &t.to).map(|d| d.clip);
+        plays.chain(ways).any(is_it)
+    }
+}
+
+/// How many words of `set` the clip's name starts with, `any` left out at the
+/// end of the set. 0 when it starts otherwise.
+fn spells(clip: &str, set: [&str; 3]) -> usize {
+    let said = set.iter().rposition(|word| *word != ANY).map_or(0, |last| last + 1);
+    let mut words = clip.split(':');
+    let is_so = set[..said].iter().all(|word| words.next() == Some(*word));
+    // What is left names the state.
+    if is_so && words.next().is_some() { said } else { 0 }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -795,6 +812,32 @@ impl Graph {
             }
         }
         out
+    }
+
+    /// Where the set to see clip `clip` in stands, as its mode, class and type:
+    /// one that plays it, else the one its name spells (`combat:rifle:idle` is
+    /// of combat, rifle, any). Of several the one its name says most of.
+    pub fn set_of(&self, clip: usize) -> Option<[usize; 3]> {
+        let own = self.clips.get(clip)?;
+        let first = own.first.unwrap_or(clip);
+        let is_it = |c: ClipRef| c.local().is_some_and(|c| c == clip || c == first);
+        let mut best: Option<((bool, usize), [usize; 3])> = None;
+        for (m, mode) in self.modes.iter().enumerate() {
+            for (c, class) in mode.classes.iter().enumerate() {
+                for (t, kind) in class.types.iter().enumerate() {
+                    let says = spells(&own.name, [&mode.name, &class.name, &kind.name]);
+                    let is_played = kind.has(is_it);
+                    if !is_played && says == 0 {
+                        continue;
+                    }
+                    let score = (is_played, says);
+                    if best.is_none_or(|(had, _)| score > had) {
+                        best = Some((score, [m, c, t]));
+                    }
+                }
+            }
+        }
+        best.map(|(_, at)| at)
     }
 
     /// What plays clip `clip` of this graph, by its own number or as a
