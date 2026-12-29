@@ -62,7 +62,7 @@ set up. The written frame can be cropped and annotated:
 
 | Flag | Effect |
 | --- | --- |
-| `--do '<step>; <step>...'` | `hover`, `click`, `rclick`, `dclick` or `move` a target; `down`, `up`; `type <text>`; `key <name>[*n]`; `wait <frames>`; `sleep <ms>`; `wheel <dy>` |
+| `--do '<step>; <step>...'` | `hover`, `click`, `rclick`, `dclick` or `move` a target; `down`, `up`; `drag <target> => <target>`; `reveal <target>` scrolls it into sight; `type <text>`; `key [cmd+\|ctrl+\|shift+\|alt+]<name>[*n]`; `hold <key>` and `release <key>`; `until <target>` (it is drawn) and `gone <target>`, for 20 seconds at most; `wait <frames>`; `sleep <ms>`; `wheel <dy>` |
 | `--crop <target>` (repeatable) | write only the union of these targets' rectangles |
 | `--pad <points>` | grow the crop by this much (default 8) |
 | `--crop-height <points>` | make this tall from its top |
