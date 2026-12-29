@@ -1,0 +1,88 @@
+Animation
+
+splitter-below/resize
+    press -> nothing
+    drag down -> shows in document-tabs, pane-changes, pane-clip-changes, pane-clip-properties, splitter-below
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in clip-tracks, pane-clip-timeline, pane-timeline, screen-clip, splitter-foot, strip-clip
+pane-bones/moved
+    press -> shows in clip-bones, pane-bones
+clip-bones/arm
+    press -> shows in clip-bones, clip-side, clip-tracks, screen-clip
+    right press, pick "Key it here" -> clip_act: act=Key
+    right press, pick "Mirror it" -> clip_act: act=Mirror
+    right press, pick "Copy the keys" -> clip_act: act=Copy
+    right press, pick "Put them here" -> nothing
+    right press, pick "Put them on the other side" -> nothing
+    right press, pick "Only every other key" -> clip_act: act=Thin
+    right press, pick "Clear" -> clip_act: act=Clear
+pane-clip-bones/clips
+    press -> shows in clip-bones, clip-clips, pane-bones, pane-clip-bones, pane-clip-clips, pane-clips
+clip-side/at-frame-0
+    press -> shows in clip-side
+clip-side/name-2
+    press -> nothing
+clip-side/length-2
+    press -> takes the keyboard
+    type 30 -> clip_act: act=Length { frames: 30 }
+    drag right -> clip_act: act=Length { frames: 6003 }
+clip-side/plays
+    press -> nothing
+clip-side/goes-round-to-2
+    press -> takes the keyboard
+    type 30 -> clip_act: act=Repeats { from: 2 }
+    drag right -> clip_act: act=Repeats { from: 1 }
+clip-side/ends-in
+    press -> nothing
+pane-clip-changes/changes
+    press -> focus_pane: changes
+pane-clip-changes/put-it-away
+    press -> shows in clip-tracks, document-tabs, edge-row, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-properties, pane-clip-timeline, pane-timeline, screen-clip, splitter-below, splitter-foot, splitter-left, splitter-right, strip-clip
+pane-clip-changes/history
+    press -> shows in pane-changes, pane-clip-changes, pane-clip-history, pane-history
+pane-clip-timeline/put-it-away
+    press -> shows in clip-tracks, document-tabs, edge-row, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-properties, pane-clip-timeline, pane-timeline, screen-clip, splitter-below, splitter-foot, splitter-left, splitter-right, strip-clip
+pane-timeline/play
+    press -> shows in clip-side, clip-tracks, pane-timeline, screen-clip, status-row
+pane-timeline/go-round
+    press -> shows in pane-timeline
+pane-timeline/clips
+    press -> nothing
+pane-timeline/curves
+    press -> shows in clip-tracks, pane-timeline
+pane-timeline/put-them-here
+    off: Copy some keys first
+    press -> nothing
+clip-tracks/body
+    press -> shows in clip-bones, clip-side, clip-tracks, screen-clip, status-row
+    right press, pick "Copy the keys" -> clip_act: act=Copy
+    right press, pick "Put them here" -> nothing
+    right press, pick "Put them on the other side" -> nothing
+    right press, pick "key moment 1" -> clip_act: act=Moment { starts: Event(0), frame: Some(0) }
+    right press, pick "key moment 2" -> clip_act: act=Moment { starts: Event(1), frame: Some(0) }
+    right press, pick "left foot" -> clip_act: act=Moment { starts: Event(2), frame: Some(0) }
+    right press, pick "right foot" -> clip_act: act=Moment { starts: Event(3), frame: Some(0) }
+    right press, pick "change point A" -> clip_act: act=Moment { starts: Event(5), frame: Some(0) }
+    and 3 more to pick
+clip-tracks/key-2
+    press -> nothing
+    drag right -> shows in clip-tracks, pane-timeline
+clip-tracks/key-3
+    press -> shows in clip-bones, clip-side, clip-tracks, screen-clip, status-row
+clip-tracks/arm
+    press -> shows in clip-bones, clip-side, clip-tracks, screen-clip, status-row
+strip-clip/pick
+    press -> shows in strip-clip
+strip-clip/size
+    press -> shows in strip-clip
+strip-clip/mirror-it
+    press -> clip_act: act=Mirror
+tools-clip/both-sides
+    press -> shows in tools-clip
+tools-clip/hold
+    press -> shows in pane-bones, tools-clip
+tools-clip/on
+    press -> opens gun | stickman
+    pick "gun" -> clip_wearer: model=0
+    pick "stickman" -> clip_wearer: model=1

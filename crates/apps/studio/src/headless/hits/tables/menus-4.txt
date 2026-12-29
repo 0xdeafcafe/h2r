@@ -1,0 +1,29 @@
+Menus
+
+menus-tree/lab-takeover
+    press -> action Menus(Pick(Ours("lab.takeover")))
+menus-tree/lab-takeover-alongside
+    press -> action Menus(Pick(Ours("lab.takeover.alongside")))
+menus-tree/forge
+    press -> shows in menus-tree
+ui-screen-about/open-in-design
+    press -> action Menus(Design(Ours("browser.filters")))
+pane-timeline/time
+    press -> nothing
+menus-line-tracks/height
+    press -> nothing
+    drag down -> shows in menus-line-tracks, pane-timeline
+menus-line-tracks/height-3
+    press -> nothing
+    drag down -> shows in menus-line-tracks, pane-timeline
+screen-menus/language
+    press -> opens English | Japanese | German | French | Spanish | Italian | Korean | Chinese | …
+    pick "English" -> action Menus(Say(In(English)))
+    pick "Japanese" -> action Menus(Say(In(Japanese)))
+    pick "German" -> action Menus(Say(In(German)))
+    pick "French" -> action Menus(Say(In(French)))
+    pick "Spanish" -> action Menus(Say(In(Spanish)))
+    pick "Italian" -> action Menus(Say(In(Italian)))
+    pick "Korean" -> action Menus(Say(In(Korean)))
+    pick "Chinese" -> action Menus(Say(In(Chinese)))
+    and 3 more to pick

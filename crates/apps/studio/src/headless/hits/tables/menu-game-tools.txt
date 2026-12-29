@@ -1,0 +1,139 @@
+The Game, Animate and Tools menus
+
+play (Game › Run: Play)
+    off: ick is set never to start the game: change it under Start the game in the Game menu
+    menu -> nothing
+play-from-here (Game › Run: Play from here)
+    off: ick is set never to start the game: change it under Start the game in the Game menu
+    menu -> nothing
+    key Cmd+F5 -> says "ick is set never to start the game: change it under Start the game in the Game menu"
+play-setup (Game › Run: Play set-up…)
+    menu -> dialog_set: id="play-setup", open=true, fields=Null, window=true
+    menu -> opens Map native | The level's own | Mix sources… | Game mode default | Game mode default | Game mode default | Apply | Cancel | …
+pause (Game › Hold: Pause)
+    off: pair with a game first
+    menu -> nothing
+resume (Game › Hold: Resume)
+    off: pair with a game first
+    menu -> nothing
+step (Game › Hold: Step)
+    off: pair with a game first
+    menu -> nothing
+stop (Game › Hold: Stop)
+    off: the editor has no game of its own to stop
+    menu -> nothing
+rebuild-game (Game › Hold: Rebuild the game)
+    off: The game is not a build of your own source
+    menu -> nothing
+    key Cmd+B -> says "The game is not a build of your own source"
+play-headset (Game › Where: Play in the headset)
+    off: Play the level first: its running game draws the two eyes
+    menu -> nothing
+profiler (Game › Look: Profiler)
+    menu -> action OpenPage("profiler")
+    key Alt+Cmd+P -> action OpenPage("profiler")
+take-picture (Game › Look: Take a picture)
+    off: Play the level first: it takes the running game's picture
+    menu -> nothing
+    key Cmd+F12 -> says "Play the level first: it takes the running game's picture"
+hand-controller (Game › Control: Hand over the controller)
+    off: Play the level in ick and choose the Free cam first
+    menu -> nothing
+take-over (Game › Control: Get in or take over)
+    off: Play the level first (F5)
+    menu -> nothing
+give-back (Game › Control: Get out or give back)
+    off: Play the level first (F5)
+    menu -> nothing
+run-apart (Game › Control: Run a mission with no picture)
+    menu -> action Apart(Start(None))
+game-edit (Game › Live editing: Send edits to the game)
+    off: pair with a game first
+    menu -> nothing
+preview-in-game (Game › Live editing: Preview in game)
+    off: a map previews in the Scene tab; the World's Playtest pane runs it in the game
+    menu -> nothing
+    key Cmd+Enter -> says "a map previews in the Scene tab; the World's Playtest pane runs it in the game"
+game-content (Game › Game types: Game types)
+    menu -> action GameSetup(Hub(true))
+skulls (Game › Game types: Skulls)
+    menu -> action OpenPage("skulls")
+campaigns (Game › Game types: Campaigns)
+    menu -> action OpenPage("campaigns")
+firefight (Game › Game types: Firefight)
+    menu -> action GameSetup(OpenMode(Firefight))
+siege (Game › Game types: Siege)
+    menu -> action GameSetup(OpenMode(Siege))
+rules-script (Game › Game types: Rules script)
+    menu -> action OpenPage("rules")
+save-playlist (Game › Game types: Save playlist file)
+    off: Switch to Playlists
+    menu -> nothing
+export-playlist (Game › Game types: Export playlist file...)
+    off: Open an ick window to choose files
+    menu -> nothing
+pause-while-editing (Game › Switches: Pause the game while I edit)
+    menu -> nothing
+game-audio (Game › Switches: Game audio)
+    menu -> says "Game audio on: from the next start of the game"
+aim-select (Game › Switches: Aim select)
+    off: Wait for a live view of the open level
+    menu -> nothing
+game-start-auto (Game › Start the game: Start the game when needed)
+    menu -> shows in studio-bar
+game-warm-up (Game › Start the game: Get the game ready early)
+    off: Only when the game starts when needed
+    menu -> nothing
+game-start-background (Game › Start the game: Start the game with the level)
+    menu -> shows in screen-world, status-row, studio-bar
+game-start-play (Game › Start the game: Start the game on Play)
+    menu -> shows in studio-bar
+game-start-never (Game › Start the game: Never start the game)
+    menu -> nothing
+engine-patches (Game › Engine: Pending edits)
+    menu -> action Row(EnginePatches)
+engine-session (Game › Running game: Session)
+    menu -> action OpenPage("session")
+engine-rendering (Game › Running game: Rendering)
+    menu -> action OpenPage("rendering")
+engine-objects (Game › Running game: Objects)
+    menu -> action OpenPage("objects")
+engine-physics (Game › Inspect: Physics)
+    menu -> action Row(EnginePhysics)
+engine-vr (Game › Inspect: VR)
+    menu -> action OpenPage("vr")
+pose (Animate: Pose)
+    menu -> action OpenPage("pose")
+new-mocap (Animate: New motion capture)
+    menu -> action NewMocap
+new-short-film (Animate: New short film)
+    menu -> action NewShortFilm
+new-cinematic (Animate › Cinematics: New cinematic)
+    menu -> action OpenCinematicDrafts { create: true }
+cinematic-drafts (Animate › Cinematics: Cinematic drafts)
+    menu -> action OpenCinematicDrafts { create: false }
+films (Animate › Films: Captures)
+    menu -> action OpenPage("films")
+check (Tools: Check)
+    menu -> action RefreshProblems(None)
+device-builds (Tools: Devices)
+    menu -> action Go(Key("devices"))
+account (Tools: Live account)
+    menu -> opens dialog-close | live-gamertag | live-code | Sign in | Cancel
+history (Tools: History)
+    menu -> action OpenPage("history")
+training (Tools › Bots: Bots and training)
+    menu -> action OpenPage("training")
+blockout-materials (Tools › Materials: Block-out materials)
+    menu -> action New(BlockoutMaterials)
+concept-look (Tools › Materials: Material look from a concept)
+    menu -> action New(Look)
+allow-growth (Tools › Write rules: Allow growing full blocks)
+    menu -> action SetAllowGrowth(false)
+allow-unverified-geometry (Tools › Write rules: Allow unverified geometry writes)
+    menu -> action SetAllowUnverifiedGeometry(true)
+settings (Tools › Settings: Settings)
+    menu -> action OpenPage("settings")
+    key Cmd+, -> action OpenPage("settings")
+kit (Tools › Kit: Component kit)
+    menu -> action OpenPage("kit")

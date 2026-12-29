@@ -1,0 +1,168 @@
+Skybox
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-picked, pane-pieces, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-right, tools-skybox
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-pieces, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot
+pane-skybox-layers/in-this-sky
+    press -> focus_pane: layers
+pane-skybox-layers/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, level-rows, pane-layers, pane-level, pane-picked, pane-skybox-layers, pane-skybox-level, pane-skybox-picked, status-row
+    pick "Dock at the right, below" -> shows in Popup, level-rows, pane-layers, pane-level, pane-picked, pane-skybox-layers, pane-skybox-level, pane-skybox-picked, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, level-rows, pane-layers, pane-level, pane-pieces, pane-skybox-layers, pane-skybox-level, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-layers, pane-picked, pane-pieces, pane-skybox-layers, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, splitter-right, status-row, tools-skybox
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-layers, pane-pieces, pane-skybox-layers, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, status-row, tools-skybox
+    pick "Close" -> shows in Popup, document-tabs, level-rows, pane-layers, pane-level, pane-skybox-layers, pane-skybox-level, status-row
+pane-skybox-layers/put-it-away
+    press -> shows in document-tabs, edge-side, pane-layers, pane-pieces, pane-skybox-layers, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, tools-skybox
+pane-skybox-layers/close
+    press -> shows in document-tabs, level-rows, pane-layers, pane-level, pane-skybox-layers, pane-skybox-level
+pane-layers/change-this-sky
+    press -> sky_act: action=Take { map: None, path: None }
+pane-layers/open-one-of-the-game-s-skies
+    press -> opens skybox-open-close | skybox-open-find | Its own h… | All 1 | Multiplayer | Campaign | Mine | skybox-open-line | …
+    type 30 -> opens skybox-open-close | skybox-open-find | skybox-open-find-clear | Its own h… | All 1 | Multiplayer | Campaign | Mine | …
+    pick "skybox-open-close" -> shows in dialog-body, document-tabs, pane-skybox-layers, skybox-open-list, skybox-open-side, skybox-open-window, status-row
+    pick "skybox-open-find" -> takes the keyboard
+    pick "Its own h…" -> opens Its own hour | Dawn | Noon | Dusk | Midnight
+    pick "All 1" -> shows in dialog-body
+    pick "Multiplayer" -> shows in dialog-body
+    pick "Campaign" -> shows in dialog-body, skybox-open-list, skybox-open-side
+    pick "Mine" -> shows in dialog-body, skybox-open-list, skybox-open-side, skybox-open-window
+    pick "skybox-open-line" -> shows in dialog-body
+    and 5 more to pick
+pane-skybox-layers/level
+    press -> shows in document-tabs, level-rows, pane-layers, pane-level, pane-skybox-layers, pane-skybox-level
+pane-skybox-layers/in-this-sky-2
+    press -> nothing
+pane-skybox-layers/library
+    press -> shows in library-tree-here, pane-layers, pane-library, pane-skybox-layers, pane-skybox-library
+pane-skybox-picked/picked
+    press -> focus_pane: picked
+pane-skybox-picked/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-layers, pane-picked, pane-skybox-layers, pane-skybox-picked, pane-skybox-sky, skybox-sky, status-row, tools-skybox
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-picked, pane-skybox-picked, pane-skybox-sky, skybox-sky, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-picked, pane-pieces, pane-skybox-picked, pane-skybox-pieces, pane-skybox-sky, screen-skybox, sky-library, skybox-sky, splitter-foot, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-layers, pane-picked, pane-pieces, pane-skybox-layers, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, splitter-right, status-row, tools-skybox
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-layers, pane-picked, pane-pieces, pane-skybox-layers, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, splitter-right, status-row, tools-skybox
+    pick "Close" -> shows in Popup, document-tabs, pane-picked, pane-skybox-picked, pane-skybox-sky, skybox-sky, status-row
+pane-skybox-picked/put-it-away
+    press -> shows in document-tabs, edge-row, pane-layers, pane-picked, pane-pieces, pane-skybox-layers, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, splitter-right, tools-skybox
+pane-skybox-picked/close
+    press -> shows in document-tabs, pane-picked, pane-skybox-picked, pane-skybox-sky, skybox-sky
+pane-skybox-picked/picked-2
+    press -> nothing
+pane-skybox-picked/sky
+    press -> shows in document-tabs, pane-picked, pane-skybox-picked, pane-skybox-sky, skybox-sky
+pane-skybox-picked/history
+    press -> shows in pane-picked, pane-skybox-history, pane-skybox-picked, skybox-history
+pane-skybox-pieces/pieces-of-the-game-s-skies
+    press -> focus_pane: pieces
+pane-skybox-pieces/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, pane-day, pane-layers, pane-pieces, pane-skybox-day, pane-skybox-layers, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, status-row, tools-skybox
+    pick "Dock at the right" -> shows in Popup, document-tabs, pane-day, pane-picked, pane-pieces, pane-skybox-day, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-right, status-row, tools-skybox
+    pick "Dock at the right, below" -> shows in Popup, pane-day, pane-picked, pane-pieces, pane-skybox-day, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-below, splitter-foot, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-layers, pane-picked, pane-pieces, pane-skybox-layers, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, splitter-right, status-row, tools-skybox
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-layers, pane-picked, pane-pieces, pane-skybox-layers, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-day, pane-pieces, pane-skybox-day, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, status-row
+pane-skybox-pieces/put-it-away
+    press -> shows in document-tabs, edge-row, pane-layers, pane-picked, pane-pieces, pane-skybox-layers, pane-skybox-picked, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot, splitter-left, splitter-right
+pane-skybox-pieces/close
+    press -> shows in document-tabs, pane-day, pane-pieces, pane-skybox-day, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot
+pane-pieces/all
+    press -> nothing
+pane-pieces/hills
+    press -> shows in pane-pieces
+pane-pieces/clouds
+    press -> shows in pane-pieces
+pane-pieces/moons
+    press -> shows in pane-pieces
+pane-pieces/ring
+    press -> shows in pane-pieces
+pane-pieces/built
+    press -> shows in pane-pieces
+pane-pieces/glows
+    press -> shows in pane-pieces
+pane-pieces/backdrops
+    press -> shows in pane-pieces
+pane-pieces/mine
+    press -> shows in pane-pieces, sky-library
+pane-pieces/search-the-pieces
+    press -> takes the keyboard
+    type 30 -> shows in pane-pieces
+pane-pieces/the-day
+    press -> show_pane: day
+pane-skybox-pieces/the-day
+    press -> shows in document-tabs, pane-day, pane-pieces, pane-skybox-day, pane-skybox-pieces, screen-skybox, sky-library, splitter-foot
+pane-skybox-pieces/pieces-of-the-game-s-skies-2
+    press -> nothing
+pane-skybox-pieces/problems
+    press -> shows in pane-pieces, pane-problems, pane-skybox-pieces, pane-window-problems, screen-skybox, sky-library, splitter-foot
+document-tabs/example-sky
+    press -> open_page: key="sky:example"
+    right press, pick "Close" -> close_level_page: page=Sky
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-skybox/pick
+    press -> nothing
+tools-skybox/move
+    press -> shows in tools-skybox
+tools-skybox/turn
+    press -> shows in tools-skybox
+tools-skybox/size
+    press -> shows in tools-skybox
+tools-skybox/from-the-level
+    press -> nothing
+tools-skybox/from-outside
+    press -> shows in tools-skybox
+tools-skybox/standing-at
+    press -> opens The middle | Start 1 | Start 2
+    pick "The middle" -> shows in Popup, status-row, tools-skybox
+    pick "Start 1" -> shows in Popup, status-row, tools-skybox
+    pick "Start 2" -> shows in Popup, status-row, tools-skybox
+tools-skybox/run-the-day
+    press -> shows in pane-skybox-pieces, studio-bar, tools-skybox
+tools-skybox/show
+    press -> opens Preview as | Names | Player starts | Flags and goals | Volumes | Lights | Sounds | Collision | …
+    pick "Preview as" -> nothing
+    pick "Names" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Player starts" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Flags and goals" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Volumes" -> action SetLayers(Layers { hidden: {LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest(Flow), Playtest(Unvisited), Playt…
+    pick "Lights" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Sounds" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Collision" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest…
+    and 15 more to pick
+tools-skybox/light
+    press -> action SetLighting(Flat)
+tools-skybox/lighting
+    press -> opens Retail | Evolve
+    pick "Retail" -> shows in Popup, status-row, tools-skybox
+    pick "Evolve" -> shows in Popup, status-row, tools-skybox
+tools-skybox/build
+    off: There is no sky of the level's own to build
+    press -> nothing
+screen-skybox/draw-it-with-the-game
+    press -> shows in screen-skybox, status-row, studio-bar
+screen-skybox/change-this-sky
+    press -> sky_act: action=Take { map: None, path: None }
+screen-skybox/dismiss
+    press -> shows in screen-skybox
+pane-skybox-layers: 1 more that say "Shows this pane"
+pane-skybox-pieces: 6 more that say "Shows this pane"

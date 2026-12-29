@@ -1,0 +1,108 @@
+Make
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-about, pane-maker-about, screen-maker, splitter-right, tools-maker
+pane-maker-kinds/make
+    press -> focus_pane: kinds
+pane-maker-kinds/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-kinds, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, maker-kinds, pane-about, pane-kinds, pane-library, pane-maker-about, pane-maker-kinds, pane-maker-library, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, maker-kinds, pane-kinds, pane-library, pane-maker-about, pane-maker-kinds, pane-maker-library, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, maker-kinds, pane-kinds, pane-library, pane-maker-about, pane-maker-kinds, pane-maker-library, screen-maker, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, maker-kinds, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, maker-kinds, pane-about, pane-kinds, pane-maker-about, pane-maker-kinds, screen-maker, splitter-left, splitter-right, status-row, tools-maker
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, maker-kinds, pane-kinds, pane-maker-kinds, screen-maker, splitter-left, status-row, tools-maker
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, maker-kinds, pane-kinds, pane-library, pane-maker-kinds, pane-maker-library, status-row
+pane-maker-kinds/put-it-away
+    press -> shows in document-tabs, edge-side, maker-kinds, pane-kinds, pane-maker-kinds, screen-maker, splitter-left, tools-maker
+pane-maker-kinds/close
+    press -> shows in document-tabs, library-tree-here, maker-kinds, pane-kinds, pane-library, pane-maker-kinds, pane-maker-library
+pane-kinds/find-a-kind
+    press -> takes the keyboard
+    type 30 -> shows in maker-kinds, pane-kinds
+maker-kinds/art-and-sound
+    press -> shows in maker-kinds
+maker-kinds/picture
+    press -> nothing
+maker-kinds/sound
+    press -> shows in document-tabs, maker-choices, maker-kinds, pane-about, pane-maker-about, screen-maker, splitter-right, status-row, tools-maker
+maker-kinds/voice-line
+    press -> shows in document-tabs, maker-choices, maker-kinds, pane-about, pane-maker-about, screen-maker, splitter-right, status-row, tools-maker
+maker-kinds/game
+    press -> shows in maker-kinds
+pane-maker-kinds/level
+    press -> shows in level-rows, maker-kinds, pane-kinds, pane-level, pane-maker-kinds, pane-maker-level
+pane-maker-kinds/make-2
+    press -> nothing
+pane-maker-kinds/library
+    press -> shows in document-tabs, library-tree-here, maker-kinds, pane-kinds, pane-library, pane-maker-kinds, pane-maker-library
+pane-maker-about/properties
+    press -> focus_pane: about
+pane-maker-about/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, maker-kinds, pane-about, pane-kinds, pane-maker-about, pane-maker-kinds, screen-maker, splitter-right, status-row, tools-maker
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, pane-about, pane-maker-about, pane-maker-kinds, screen-maker, splitter-foot, splitter-left, splitter-right, status-row, tools-maker
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, maker-kinds, pane-about, pane-kinds, pane-maker-about, pane-maker-kinds, screen-maker, splitter-left, splitter-right, status-row, tools-maker
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-about, pane-maker-about, screen-maker, splitter-right, status-row, tools-maker
+    pick "Close" -> shows in Popup, document-tabs, pane-about, pane-maker-about, screen-maker, splitter-right, status-row, tools-maker
+pane-maker-about/put-it-away
+    press -> shows in document-tabs, edge-row, pane-about, pane-maker-about, screen-maker, splitter-right, tools-maker
+pane-maker-about/close
+    press -> shows in document-tabs, pane-about, pane-maker-about, screen-maker, splitter-right, tools-maker
+pane-about/new-picture
+    press -> shows in pane-about
+pane-about/name
+    press -> nothing
+pane-about/name-2
+    press -> takes the keyboard
+    type 30 -> shows in pane-about
+pane-about/not-changed
+    press -> nothing
+pane-about/used-as
+    press -> nothing
+pane-about/used-as-2
+    press -> opens Texture | Icon | Decal | Sprite
+    pick "Texture" -> shows in Popup, pane-about, status-row
+    pick "Icon" -> shows in Popup, pane-about, status-row
+    pick "Decal" -> shows in Popup, pane-about, status-row
+    pick "Sprite" -> shows in Popup, pane-about, status-row
+pane-about/not-changed-2
+    press -> nothing
+pane-about/kept-in
+    press -> nothing
+pane-about/kept-in-2
+    press -> shows in Popup, pane-about
+pane-about/not-changed-3
+    press -> nothing
+document-tabs/make
+    press -> open_page: key="make"
+    right press, pick "Close" -> close_link_page: page=Make
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-maker/blank
+    press -> open_page: key="new-asset"
+tools-maker/from-a-file
+    press -> nothing
+tools-maker/from-words
+    press -> open_page: key="make"
+    type 30 -> open_page: key="make"
+tools-maker/references
+    press -> open_page: key="make"
+tools-maker/like-another
+    press -> shows in pane-about, screen-maker, status-row, tools-maker
+tools-maker/from-code
+    press -> shows in pane-about, screen-maker, status-row, tools-maker
+screen-maker/choose-file
+    press -> outside: pick a file: Bring in a picture
+maker-kinds: 4 more that say "Shows the starting points for this kind"
+pane-maker-kinds: 1 more that say "Shows this pane"

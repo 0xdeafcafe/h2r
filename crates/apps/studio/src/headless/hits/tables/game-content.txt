@@ -1,0 +1,214 @@
+Game types
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, game-content-cards, pane-about, pane-game-content-about, screen-game-content, splitter-right, tools-game-content
+pane-game-content-types/game-types
+    press -> focus_pane: types
+pane-game-content-types/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, content-types, pane-about, pane-game-content-about, pane-game-content-library, pane-game-content-types, pane-library, status-row
+    pick "Dock at the right, below" -> shows in Popup, content-types, pane-about, pane-game-content-about, pane-game-content-library, pane-game-content-types, pane-library, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, content-types, edge-row, pane-about, pane-game-content-about, pane-game-content-library, pane-game-content-types, pane-library, screen-game-content, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, content-types, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, content-types, document-tabs, game-content-cards, pane-about, pane-game-content-about, pane-game-content-types, screen-game-content, splitter-left, splitter-right, status-row, tools-game-content
+    pick "Put it away" -> shows in Popup, content-types, document-tabs, edge-side, game-content-cards, pane-game-content-types, screen-game-content, splitter-left, status-row, tools-game-content
+    pick "Close" -> shows in Popup, content-types, document-tabs, pane-game-content-library, pane-game-content-types, pane-library, status-row
+pane-game-content-types/put-it-away
+    press -> shows in content-types, document-tabs, edge-side, game-content-cards, pane-game-content-types, screen-game-content, splitter-left, tools-game-content
+pane-game-content-types/close
+    press -> shows in content-types, document-tabs, pane-game-content-library, pane-game-content-types, pane-library
+content-types/all
+    press -> action GameSetup(ContentOrigin(None))
+content-types/yours
+    press -> action GameSetup(ContentOrigin(Some(Package)))
+content-types/built-in
+    press -> action GameSetup(ContentOrigin(Some(BuiltIn)))
+content-types/assault
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/bounce-practice
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/bumper-cars
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/capture-the-flag
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/clint-eastwood
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/cops-and-robbers
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/firefight
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/glitch-hunt
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/gun-game
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/headhunter
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/hide-and-seek
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/incursion
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/jousting
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/juggernaut
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/king-of-the-hill
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/oddball
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/race
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/siege
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/slayer
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/sun-king
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/superbounce
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/territories
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/vip
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/wheeeeee
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/zombies
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/examples
+    press -> action GameSetup(ContentOrigin(Some(Example)))
+content-types/bounce-hunt
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+content-types/infection
+    press -> shows in content-about, content-types, game-content-cards, pane-about, tools-game-content
+pane-game-content-types/game-types-2
+    press -> nothing
+pane-game-content-types/library
+    press -> shows in content-types, document-tabs, pane-game-content-library, pane-game-content-types, pane-library
+pane-game-content-types/package
+    press -> shows in content-types, pane-game-content-package, pane-game-content-types, pane-package
+pane-game-content-about/properties
+    press -> focus_pane: about
+pane-game-content-about/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, content-types, document-tabs, game-content-cards, pane-about, pane-game-content-about, pane-game-content-types, screen-game-content, splitter-right, status-row, tools-game-content
+    pick "Dock at the right" -> shows in Popup, game-content-cards, status-row
+    pick "Dock at the right, below" -> shows in Popup, game-content-cards, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, game-content-cards, pane-about, pane-game-content-about, pane-game-content-types, screen-game-content, splitter-foot, splitter-left, splitter-right, status-row, tools-game-content
+    pick "Resize pane" -> shows in Popup, game-content-cards, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, content-types, document-tabs, edge-side, game-content-cards, pane-about, pane-game-content-about, pane-game-content-types, screen-game-content, splitter-left, splitter-right, status-row, tools-game-content
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, game-content-cards, pane-about, pane-game-content-about, screen-game-content, splitter-right, status-row, tools-game-content
+    pick "Close" -> shows in Popup, document-tabs, game-content-cards, pane-about, pane-game-content-about, screen-game-content, splitter-right, status-row, tools-game-content
+pane-game-content-about/put-it-away
+    press -> shows in document-tabs, edge-row, game-content-cards, pane-about, pane-game-content-about, screen-game-content, splitter-right, tools-game-content
+pane-game-content-about/close
+    press -> shows in document-tabs, game-content-cards, pane-about, pane-game-content-about, screen-game-content, splitter-right, tools-game-content
+document-tabs/game-content
+    press -> action FocusDoc(GameContent)
+    right press, pick "Close" -> action CloseDoc(GameContent)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(GameContent), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(GameContent, false)
+    and 7 more to pick
+tools-game-content/objects
+    press -> show_pane: types
+    press -> show_pane: about
+tools-game-content/game-types
+    press -> show_pane: types
+    press -> show_pane: about
+tools-game-content/new-game-type
+    press -> opens dialog-close | rules-new-search | Blank script | Assault | Bounce Practice | Bumper Cars | Capture the Flag | Clint Eastwood | …
+    type 30 -> opens dialog-close | rules-new-search | rules-new-search-clear | Create | Cancel
+    pick "dialog-close" -> shows in dialog-body, dialog-choices, rules-new-dialog, rules-new-list, rules-new-source
+    pick "rules-new-search" -> takes the keyboard
+    pick "Blank script" -> shows in dialog-body
+    pick "Assault" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Bounce Practice" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Bumper Cars" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Capture the Flag" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Clint Eastwood" -> shows in dialog-body, rules-new-list, rules-new-source
+    and 24 more to pick
+tools-game-content/edit-rules
+    off: Pick a game type first
+    press -> nothing
+tools-game-content/test-this-type
+    off: Pick a game type first
+    press -> nothing
+tools-game-content/map-setup
+    off: Pick a game type first
+    press -> nothing
+tools-game-content/show-the-file
+    off: Pick a game type first
+    press -> nothing
+tools-game-content/read-them-again
+    press -> action GameSetup(ContentRefresh)
+tools-game-content/find-a-game-type
+    press -> takes the keyboard
+    type 30 -> shows in content-types, game-content-cards, pane-about, screen-game-content, tools-game-content
+game-content-cards/built-in
+    press -> shows in game-content-cards
+game-content-cards/assault
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+    right press, pick "Open" -> action GameSetup(ContentOpen { id: "type:assault", act: Open })
+    right press, pick "Play" -> nothing
+game-content-cards/bounce-practice
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/bumper-cars
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/capture-the-flag
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/clint-eastwood
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/cops-and-robbers
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/firefight
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+    right press, pick "Open" -> action GameSetup(ContentOpen { id: "firefight", act: Open })
+    right press, pick "Play" -> nothing
+    right press, pick "Map setup" -> action GameSetup(ContentOpen { id: "firefight", act: MapSetup })
+game-content-cards/glitch-hunt
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/gun-game
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/headhunter
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/hide-and-seek
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/incursion
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/jousting
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/juggernaut
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/king-of-the-hill
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/oddball
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/race
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/siege
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/slayer
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/sun-king
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/superbounce
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/territories
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/vip
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/wheeeeee
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/zombies
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/examples
+    press -> shows in game-content-cards
+game-content-cards/bounce-hunt
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content
+game-content-cards/infection
+    press -> shows in content-about, content-types, game-content-cards, pane-about, status-row, tools-game-content

@@ -1,0 +1,34 @@
+Open
+
+studio-open/close
+    press -> shows in dialog-body, open-detail, open-list, studio-open
+dialog-body/find-a-level-tag-or-package
+    press -> takes the keyboard
+    type 30 -> shows in dialog-body, open-detail, open-list, studio-open
+dialog-body/levels
+    press -> nothing
+dialog-body/tags
+    press -> shows in dialog-body, open-detail, open-list
+dialog-body/packages
+    press -> shows in dialog-body, open-detail, open-list, studio-open
+dialog-body/recent
+    press -> shows in dialog-body, open-detail, open-list, studio-open
+dialog-body/more
+    press -> opens Browse | Close level
+    pick "Browse" -> shows in Popup, dialog-body, open-detail, open-list, studio-open
+    pick "Close level" -> action CloseDoc(Map)
+dialog-body/game
+    press -> opens Halo 2
+    pick "Halo 2" -> shows in Popup, dialog-body
+open-list/example
+    press -> nothing
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"]]}
+dialog-body/resize
+    press -> nothing
+    drag left -> shows in dialog-body, open-detail, open-list
+open-detail/example
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"]]}
+studio-open/open
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"]]}
+studio-open/cancel
+    press -> shows in dialog-body, open-detail, open-list, studio-open

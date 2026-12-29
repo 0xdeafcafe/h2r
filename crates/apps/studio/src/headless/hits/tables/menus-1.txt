@@ -1,0 +1,85 @@
+Menus
+
+pane-menus-screens/screens
+    press -> focus_pane: screens
+pane-menus-screens/put-it-away
+    press -> shows in document-tabs, edge-side, menus-large-room, menus-line-tracks, menus-tree, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, tools-menus
+menus-tree/main-menu
+    press -> shows in menus-tree
+menus-tree/mods-detail
+    press -> action Menus(Pick(Ours("mods.detail")))
+menus-tree/hud
+    press -> shows in menus-tree
+menus-tree/samples
+    press -> shows in menus-tree
+pane-menus-properties/properties
+    press -> focus_pane: properties
+pane-menus-properties/close
+    press -> shows in document-tabs, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-timeline, pane-timeline, screen-menus, splitter-foot, splitter-right, tools-menus, ui-screen-about
+ui-screen-about/name
+    press -> nothing
+ui-screen-about/file
+    press -> nothing
+ui-screen-about/place
+    press -> nothing
+ui-screen-about/difficulty
+    press -> action UiPick(Native { screen: "browser.filters", state: "focus-7" })
+ui-screen-about/checks
+    press -> shows in ui-screen-about
+ui-screen-about/a-filter
+    press -> action Menus(Pick(Ours("kit.picker")))
+ui-screen-about/b-back
+    press -> nothing
+pane-timeline/moment
+    press -> opens Open | Close | Picked | Pressed | Come back | Waiting
+    pick "Open" -> shows in Popup, pane-timeline, status-row
+    pick "Close" -> shows in Popup, menus-line-tracks, pane-timeline, status-row
+    pick "Picked" -> shows in Popup, menus-line-tracks, pane-timeline, status-row
+    pick "Pressed" -> shows in Popup, menus-line-tracks, pane-timeline, status-row
+    pick "Come back" -> shows in Popup, menus-line-tracks, pane-timeline, status-row
+    pick "Waiting" -> shows in Popup, menus-line-tracks, pane-menus-timeline, pane-timeline, status-row
+pane-timeline/fixed-timing
+    press -> nothing
+pane-timeline/again-and-again
+    press -> shows in pane-timeline
+pane-timeline/names
+    press -> nothing
+    drag right -> shows in menus-line-tracks, pane-timeline
+pane-timeline/ruler
+    press -> shows in menus-line-tracks, pane-timeline, status-row
+menus-line-tracks/names
+    press -> nothing
+    drag right -> shows in menus-line-tracks, pane-timeline
+pane-menus-timeline/strings
+    press -> shows in menus-line-tracks, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline
+screen-menus/size
+    press -> opens 4:3 480p | 16:9 720p | 16:9 1080p | 21:9 | Phone | Browser window | Headset panel | Your own
+    pick "4:3 480p" -> action Menus(Size(Tv))
+    pick "16:9 720p" -> action Menus(Size(Hd))
+    pick "16:9 1080p" -> action Menus(Size(FullHd))
+    pick "21:9" -> action Menus(Size(Wide))
+    pick "Phone" -> action Menus(Size(Phone))
+    pick "Browser window" -> action Menus(Size(Browser))
+    pick "Headset panel" -> action Menus(Size(Headset))
+    pick "Your own" -> action Menus(Size(Own))
+screen-menus/string-ids
+    press -> action Menus(Ids(true))
+screen-menus/play-the-menu
+    press -> action Menus(Play(true))
+screen-menus/safe-area
+    press -> action Menus(Safe(false))
+menus-large-room/picture
+    press -> nothing
+    right press, pick "Open" -> action Menus(Design(Ours("browser.filters")))
+    right press, pick "Fit the picture" -> shows in Popup, status-row
+menus-strip/next
+    press -> action Menus(Pick(Ours("lab.running")))
+menus-shelf-nearby/lab-running
+    press -> action Menus(Pick(Ours("lab.running")))
+    right press, pick "Open" -> action Menus(Design(Ours("lab.running")))
+    right press, pick "Copy its name" -> outside: copy "lab.running"
+menus-line-tracks: 7 more that say "The kit moves it, a step a tick. The kit's code sets these times for every screen of ours. A screen's file has only the style of it"
+menus-shelf-nearby: 1 more that say "Press to preview. Double press to open in Design."
+pane-menus-screens: 1 more that say "Shows this pane"
+pane-menus-timeline: 6 more that say "Shows this pane"
+ui-screen-about: 4 more that say "Folds and opens the category"

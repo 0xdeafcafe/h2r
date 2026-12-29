@@ -1,0 +1,51 @@
+Cameras
+
+pane-world-cameras/cameras
+    press -> focus_pane: cameras
+pane-world-cameras/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-cameras, pane-level, pane-properties, pane-world-cameras, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-cameras, pane-properties, pane-world-cameras, pane-world-properties, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-cameras, pane-properties, pane-world-cameras, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-cameras, pane-level, pane-world-cameras, pane-world-level, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-cameras, pane-world-cameras, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-cameras, pane-properties, pane-world-cameras, pane-world-properties, status-row, world-properties-placed
+pane-world-cameras/put-it-away
+    press -> shows in document-tabs, edge-row, pane-cameras, pane-world-cameras, screen-world, splitter-right, tools-world
+pane-world-cameras/close
+    press -> shows in document-tabs, pane-cameras, pane-properties, pane-world-cameras, pane-world-properties, world-properties-placed
+pane-cameras/return-to-select
+    press -> take_world_tool: tool=Select
+    press -> look_through_camera: on=false
+    press -> action Cinematic(SelectPoint(None))
+    press -> show_pane: properties
+pane-world-cameras/cameras-2
+    press -> nothing
+pane-world-cameras/properties
+    press -> shows in document-tabs, pane-cameras, pane-properties, pane-world-cameras, pane-world-properties, world-properties-placed
+tools-world/free-cam
+    press -> look_through_camera: on=false
+tools-world/look-through-it
+    off: Pick a camera first
+    press -> nothing
+tools-world/camera
+    off: The level has no cameras
+    press -> nothing
+tools-world/lens
+    press -> takes the keyboard
+    type 30 -> action SetCameraFov(30.0)
+    drag right -> action SetCameraFov(100.0)
+tools-world/level-picture
+    off: Pick a camera first
+    press -> nothing
+tools-world/guides
+    off: Frame the level picture first
+    press -> nothing
+tools-world/move
+    off: Pick a camera first
+    press -> nothing
+tools-world/turn
+    off: Pick a camera first
+    press -> nothing

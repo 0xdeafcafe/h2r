@@ -1,0 +1,130 @@
+Library
+
+pane-library/objects
+    press -> shows in library-objects, library-tree-here, pane-library
+pane-library/tags
+    press -> nothing
+library-tree-here/objects
+    press -> shows in library-tree-here
+library-tree-here/blaster
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873602))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | blaster | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873602), on: true })
+    and 1 more to pick
+library-tree-here/globals
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"]]}
+pane-world-library/level
+    press -> shows in document-tabs, level-rows, library-tree-here, pane-level, pane-library, pane-world-level, pane-world-library
+pane-world-library/library-2
+    press -> nothing
+pane-world-properties/properties
+    press -> focus_pane: properties
+pane-world-properties/put-it-away
+    press -> shows in document-tabs, edge-row, pane-properties, pane-world-properties, screen-world, splitter-right, tools-world, world-properties-placed
+pane-properties/copy
+    press -> outside: copy "Name\tnm\nKind\tWeapon\nObject\tblaster\nPlacement flags\t2812716452\nPosition\t0, 1, 2\nTurn\t0, -0, 0\nSize\t1\nOrigin bsp\t-29300"
+pane-properties/text
+    press -> shows in pane-properties, properties-read, world-properties-placed
+pane-properties/search-properties
+    press -> takes the keyboard
+    type 30 -> shows in pane-properties, world-properties-placed
+world-properties-placed/name
+    press -> nothing
+world-properties-placed/name-2
+    press -> takes the keyboard
+    type 30 -> action NameObject { block: Weapons, index: 0, name: Some("30") }
+    type 30 -> action SealEdit
+world-properties-placed/kind
+    press -> nothing
+world-properties-placed/open
+    press -> action OpenDoc(Tag(TagId(3774873602)))
+    press -> action SealEdit
+world-properties-placed/not-changed
+    press -> nothing
+world-properties-placed/position
+    press -> nothing
+world-properties-placed/position-y
+    press -> takes the keyboard
+    type 30 -> action EditSelection { field: "position", edit: Component(1, 30.0), merge: 13439809695136394052 }
+    type 30 -> action SealEdit
+    drag right -> action EditSelection { field: "position", edit: Component(1, 4.0), merge: 13439809695136394052 }
+    drag right -> action SealEdit
+world-properties-placed/turn-2
+    press -> takes the keyboard
+    type 30 -> action EditSelection { field: "rotation", edit: Component(0, 0.5235988), merge: 12098301254482171427 }
+    type 30 -> action SealEdit
+    drag right -> action EditSelection { field: "rotation", edit: Component(0, 0.5235988), merge: 12098301254482171427 }
+    drag right -> action SealEdit
+strip-world/rotate
+    press -> take_world_tool: tool=Rotate
+    press -> show_pane: properties
+strip-world/size
+    press -> take_world_tool: tool=Scale
+    press -> show_pane: properties
+strip-world/paint
+    press -> take_world_tool: tool=Paint
+    press -> show_pane: paint
+strip-world/fog
+    press -> take_world_tool: tool=Fog
+    press -> show_pane: fog
+strip-world/light
+    press -> take_world_tool: tool=Light
+    press -> choose_level_tab: tab=Lighting
+    press -> show_pane: light
+strip-world/geometry
+    press -> take_world_tool: tool=Geometry
+    press -> show_pane: geometry-structure
+    press -> choose_level_tab: tab=Geometry
+    press -> action Bsp(Whole(Open { tag: None, instances: false }))
+    press -> show_pane: geometry
+strip-world/squad
+    press -> take_world_tool: tool=Squad
+    press -> show_pane: squad
+    press -> show_pane: squads
+    press -> choose_level_tab: tab=Encounters
+    press -> action Encounter(Arm(Some(Squad)))
+strip-world/sound
+    press -> take_world_tool: tool=Sound
+    press -> show_pane: sounds
+strip-world/camera
+    press -> take_world_tool: tool=Camera
+    press -> show_pane: cameras
+strip-world/measure
+    press -> take_world_tool: tool=Measure
+    press -> show_pane: properties
+tools-world/angle
+    press -> opens 5° | 15° | 45° | 90°
+    pick "5°" -> shows in Popup, status-row, tools-world
+    pick "15°" -> shows in Popup, status-row, tools-world
+    pick "45°" -> shows in Popup, status-row, tools-world
+    pick "90°" -> shows in Popup, status-row, tools-world
+tools-world/drop-to-the-ground
+    press -> action SnapToGround { align: None }
+tools-world/perspective
+    press -> opens Top | North | South | East | West | Show the whole level | Go to what is selected | Use it as the level's picture… | …
+    pick "Top" -> shows in Popup, status-row, tools-world
+    pick "North" -> shows in Popup, status-row, tools-world
+    pick "South" -> shows in Popup, status-row, tools-world
+    pick "East" -> shows in Popup, status-row, tools-world
+    pick "West" -> shows in Popup, status-row, tools-world
+    pick "Show the whole level" -> action FrameAll
+    pick "Go to what is selected" -> action FocusSelected
+    pick "Use it as the level's picture…" -> action LevelPicture
+    and 2 more to pick
+tools-world/lighting
+    press -> opens Retail | Evolve
+    pick "Retail" -> shows in Popup, status-row, tools-world
+    pick "Evolve" -> shows in Popup, status-row, tools-world
+status-row/x-0-00-y-1-00-z-2-00
+    press -> opens world-go-place | Go | Go to what is selected | Copy this place
+    type 30 -> opens world-go-place | Go | Go to what is selected | Copy this place
+    pick "world-go-place" -> takes the keyboard
+    pick "Go" -> shows in Popup, status-row
+    pick "Go to what is selected" -> action FocusSelected
+    pick "Copy this place" -> outside: copy "0.00, 1.00, 2.00"

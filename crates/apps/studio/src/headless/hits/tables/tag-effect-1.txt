@@ -1,0 +1,112 @@
+Effect
+
+pane-effect-library/level
+    press -> action Tag(Seal)
+pane-effect-library/package
+    press -> action Tag(Seal)
+pane-properties/particle-2
+    press -> opens pick-find
+    type 30 -> action Tag(Seal)
+    type 30 -> opens pick-find | pick-find-clear
+    pick "pick-find" -> takes the keyboard
+pane-properties/comes-from
+    press -> action Tag(Seal)
+pane-properties/moves-like
+    press -> action Tag(Seal)
+pane-properties/seen-in
+    press -> action Tag(Seal)
+pane-properties/all-of-it
+    press -> action Tag(Seal)
+    right press, pick "Flat" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Fixed(24.0), to: None } }], run: None })
+    right press, pick "Flat" -> action Tag(Seal)
+    right press, pick "Rise" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Curve(Curve { keys: [Key { at: 0.0, value: 0.0, ease: Lin…
+    right press, pick "Rise" -> action Tag(Seal)
+    right press, pick "Fall" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Curve(Curve { keys: [Key { at: 0.0, value: 24.0, ease: Li…
+    right press, pick "Fall" -> action Tag(Seal)
+    right press, pick "Hump" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Curve(Curve { keys: [Key { at: 0.0, value: 0.0, ease: Lin…
+    right press, pick "Hump" -> action Tag(Seal)
+    right press, pick "Flicker" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Wave { value: Wave { wave: 2, frequency: 8.0, phase: 0.0, low: 12.0, high…
+    right press, pick "Flicker" -> action Tag(Seal)
+    right press, pick "Differs each time" -> action Effect(Edit { tag: TagId(3783393294), edits: [Curve { at: CurveId { item: ItemId { event: 0, list: Particles, index: 0 }, emitter: Some(0), curve: SpawnRate }, shape: Number { value: Fixed(19.200000000000003), to: Some(Fixed(28.799999999999…
+    right press, pick "Differs each time" -> action Tag(Seal)
+    right press, pick "Copy the curve" -> action Tag(Seal)
+    right press, pick "Paste the curve" -> action Tag(Seal)
+pane-properties/lives-for-2
+    press -> action Tag(Seal)
+pane-properties/all-of-it-3
+    press -> action Tag(Seal)
+pane-properties/opacity-2
+    press -> action Tag(Seal)
+pane-effect-properties/properties
+    press -> action Tag(Seal)
+pane-effect-properties/changes
+    press -> action Tag(Seal)
+pane-effect-properties/used-by
+    press -> action Tag(Seal)
+pane-timeline/to-the-start
+    press -> action Tag(Seal)
+pane-timeline/add-a-key
+    off: Pick a curve first
+    press -> action Tag(Seal)
+pane-timeline/snap
+    press -> action Tag(Seal)
+pane-timeline/start-another-event-here
+    press -> action Effect(Edit { tag: TagId(3783393294), edits: [AddEvent { before: 2, wait: 0.0, length: 0.03333333333333333 }], run: None })
+    press -> action Tag(Seal)
+pane-timeline/names
+    press -> action Tag(Seal)
+pane-timeline/ruler
+    press -> action Tag(Seal)
+effect-line-tracks/at-once
+    press -> action Tag(Seal)
+    right press, pick "Paste" -> action Tag(Seal)
+    right press, pick "Particles" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Particles, reference: None, marker: None, at: Time(0.0) }], run: None })
+    right press, pick "Particles" -> action Tag(Seal)
+    right press, pick "Light" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Light, reference: None, marker: None, at: Time(0.0) }], run: None })
+    right press, pick "Light" -> action Tag(Seal)
+    right press, pick "Sound" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Sound, reference: None, marker: None, at: Time(0.0) }], run: None })
+    right press, pick "Sound" -> action Tag(Seal)
+    right press, pick "Decal" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Decal, reference: None, marker: None, at: Time(0.0) }], run: None })
+    right press, pick "Decal" -> action Tag(Seal)
+    right press, pick "Object" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Object, reference: None, marker: None, at: Time(0.0) }], run: None })
+    right press, pick "Object" -> action Tag(Seal)
+    right press, pick "Damage" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Damage, reference: None, marker: None, at: Time(0.0) }], run: None })
+    right press, pick "Damage" -> action Tag(Seal)
+    right press, pick "Trail" -> action Effect(Edit { tag: TagId(3783393294), edits: [Add { kind: Trail, reference: None, marker: None, at: Time(0.0) }], run: None })
+    right press, pick "Trail" -> action Tag(Seal)
+    and 8 more to pick
+effect-line-tracks/fold
+    press -> action Tag(Seal)
+effect-line-tracks/light-2
+    press -> action Tag(Seal)
+effect-line-tracks/damage
+    press -> action Tag(Seal)
+effect-line-tracks/key-3
+    press -> action Tag(Seal)
+effect-line-tracks/height-3
+    press -> action Tag(Seal)
+effect-line-tracks/opacity
+    press -> action Tag(Seal)
+effect-line-tracks/particles-3
+    press -> action Tag(Seal)
+effect-line-tracks/after-0-03-s
+    press -> action Tag(Seal)
+pane-effect-timeline/problems
+    press -> action Tag(Seal)
+tools-effect/to-the-start
+    press -> action Tag(Seal)
+tools-effect/play
+    press -> action Tag(Seal)
+tools-effect/light
+    press -> action SetLighting(Flat)
+    press -> action Tag(Seal)
+tools-effect/form
+    press -> shows in edge-row, effect-facts, effect-line-tracks, library-tree-here, pane-changes, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-library, pane-preview, pane-properties, pane-tag-changes, pane-tag-library, pane-tag-preview, pane-timeline, screen-effect, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-form, tools-effect, tools-tag
+effect-line-tracks: 5 more that say "Drag to move it. Shift keeps it level or upright"
+effect-line-tracks: 1 more that say "no particle is chosen"
+pane-effect-properties: 2 more that say "Shows this pane"
+pane-effect-timeline: 5 more that say "Shows this pane"
+pane-properties: 5 more that say "A value the game reads with this part"
+pane-properties: 5 more that say "Drag to scale the whole curve. Shift is finer"
+pane-properties: 2 more that say "Folds and opens the category"
+pane-properties: 11 more that say "Marks a value that is not as it was"

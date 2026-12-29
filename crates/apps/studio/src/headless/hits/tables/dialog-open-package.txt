@@ -1,0 +1,26 @@
+Open package
+
+studio-open/close
+    press -> shows in dialog-body, open-list, studio-open
+dialog-body/find-a-level-tag-or-package
+    press -> takes the keyboard
+    type 30 -> shows in dialog-body, open-list
+dialog-body/levels
+    press -> shows in dialog-body, open-detail, open-list, studio-open
+dialog-body/tags
+    press -> shows in dialog-body, open-detail, open-list, studio-open
+dialog-body/packages
+    press -> nothing
+dialog-body/recent
+    press -> shows in dialog-body
+dialog-body/more
+    press -> opens Browse
+    pick "Browse" -> shows in Popup, dialog-body, open-list, studio-open
+dialog-body/resize
+    press -> nothing
+    drag left -> shows in dialog-body
+studio-open/open
+    off: Choose an item first
+    press -> nothing
+studio-open/cancel
+    press -> shows in dialog-body, open-list, studio-open

@@ -1,0 +1,145 @@
+Lips
+
+pane-lips-lines/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, lips-lines, lips-side, pane-library, pane-lines, pane-lips-library, pane-lips-lines, pane-lips-properties, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, lips-lines, pane-changes, pane-library, pane-lines, pane-lips-changes, pane-lips-library, pane-lips-lines, status-row
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, lips-lines, lips-tracks, pane-library, pane-lines, pane-lips-library, pane-lips-lines, pane-lips-timeline, pane-timeline, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-lips
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, lips-lines, lips-open, lips-tracks, pane-lines, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, status-row, tools-lips
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, lips-lines, pane-library, pane-lines, pane-lips-library, pane-lips-lines, status-row
+pane-lips-lines/put-it-away
+    press -> shows in document-tabs, edge-side, lips-lines, lips-open, lips-tracks, pane-lines, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, tools-lips
+pane-lines/by-scene
+    press -> nothing
+pane-lines/search-the-lines
+    press -> takes the keyboard
+    type 30 -> shows in lips-lines, pane-lines
+pane-lines/filter
+    press -> opens Every speaker
+    pick "Every speaker" -> shows in Popup, status-row
+pane-lips-lines/level
+    press -> shows in level-rows, lips-lines, pane-level, pane-lines, pane-lips-level, pane-lips-lines
+pane-lips-lines/library
+    press -> shows in document-tabs, library-tree-here, lips-lines, pane-library, pane-lines, pane-lips-library, pane-lips-lines
+pane-lips-properties/close
+    press -> shows in document-tabs, lips-side, pane-lips-preview, pane-lips-properties, pane-preview
+lips-side/open-2
+    press -> lips_act_in: act=Open { at: None, open: 0.6528926 }, run=Some(32)
+lips-side/shape
+    press -> nothing
+lips-side/shape-2
+    off: No word is said here. Pick a shape, or put the playhead on one
+    press -> nothing
+lips-side/not-changed-2
+    off: No word is said here. Pick a shape, or put the playhead on one
+    press -> nothing
+lips-side/how-much
+    press -> nothing
+lips-side/between-keys
+    press -> nothing
+lips-side/face
+    press -> shows in lips-side
+lips-side/brows-2
+    off: Choose a speaker first
+    press -> nothing
+lips-side/not-changed-5
+    off: Choose a speaker first
+    press -> nothing
+lips-side/blinks
+    press -> nothing
+lips-side/not-changed-6
+    off: Choose a speaker first
+    press -> nothing
+lips-side/the-words-2
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+lips-side/not-changed-7
+    off: Write what is said first
+    press -> nothing
+lips-side/match-the-sound
+    press -> lips_act: act=MatchSound
+lips-side/mouth-3
+    press -> lips_act_in: act=Finish { gain: Some(2.6333334), softer: None }, run=Some(35)
+pane-lips-changes/close
+    press -> shows in document-tabs, pane-changes, pane-lips-changes, pane-lips-used-by, pane-used-by, tag-used-by-rows
+pane-lips-timeline/timeline
+    press -> focus_pane: timeline
+pane-lips-timeline/put-it-away
+    press -> shows in document-tabs, edge-row, lips-lines, lips-open, lips-tracks, pane-lips-changes, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, splitter-right
+pane-timeline/to-the-start
+    press -> to_the_start
+    press -> lips_head: at=0.0, length=1.741
+pane-timeline/speed
+    press -> opens 0.25× | 0.5× | 1× | 2× | 4×
+    pick "0.25×" -> lips_speed: speed=0.25
+    pick "0.5×" -> lips_speed: speed=0.5
+    pick "1×" -> lips_speed: speed=1.0
+    pick "2×" -> lips_speed: speed=2.0
+    pick "4×" -> lips_speed: speed=4.0
+pane-timeline/curves
+    press -> shows in lips-tracks, pane-timeline
+pane-timeline/frames
+    press -> shows in pane-timeline
+pane-timeline/copy-keys
+    off: Pick the keys to copy first
+    press -> nothing
+lips-tracks/words
+    press -> shows in lips-tracks, pane-timeline
+    right press, pick "Fit the words again" -> nothing
+    right press, pick "Key it here" -> nothing
+    right press, pick "Take the keys away" -> nothing
+lips-tracks/mouth-shapes
+    press -> shows in lips-tracks, pane-timeline
+lips-tracks/key-3
+    press -> shows in lips-tracks, pane-timeline, status-row
+lips-tracks/brows
+    press -> shows in lips-tracks, pane-timeline
+lips-tracks/blinks
+    press -> shows in lips-tracks, pane-timeline
+pane-lips-timeline/timeline-2
+    press -> nothing
+pane-lips-timeline/problems
+    press -> shows in lips-open, lips-tracks, pane-lips-timeline, pane-problems, pane-timeline, pane-window-problems, screen-lips, splitter-foot
+pane-lips-timeline/output
+    press -> shows in lips-open, lips-tracks, pane-jobs, pane-lips-timeline, pane-timeline, pane-window-jobs, screen-lips, splitter-foot
+tools-lips/wave
+    press -> shows in lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, pane-timeline, screen-lips, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, status-row, tools-lips, tools-sound
+tools-lips/lips
+    press -> nothing
+tools-lips/my-face
+    press -> shows in edge-row, face-cameras, face-you, lips-lines, lips-open, lips-side, lips-tracks, pane-camera, pane-changes, pane-face-camera, pane-face-you, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-face, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-face, tools-lips
+tools-lips/from-the-sound
+    press -> lips_act: act=FromSound { file: None, line: None }
+tools-lips/from-the-words
+    off: Write what is said under The words first
+    press -> nothing
+tools-lips/undo
+    off: Nothing has been changed
+    press -> nothing
+tools-lips/seen-from
+    press -> opens Front | Between | His left | His right
+    pick "Front" -> shows in Popup, status-row, tools-lips
+    pick "Between" -> shows in Popup, status-row, tools-lips
+    pick "His left" -> shows in Popup, status-row, tools-lips
+    pick "His right" -> shows in Popup, status-row, tools-lips
+tools-lips/show
+    press -> opens The words | How open it is | From the front
+    pick "The words" -> shows in Popup
+    pick "How open it is" -> shows in Popup, lips-open
+    pick "From the front" -> shows in Popup, status-row, tools-lips
+tools-lips/the-whole-tag
+    press -> opens Open in a new tab | Show in the Library | Copy path | Copy tag id | Copy as reference | New from this… | Bring into example… | Favourite | …
+    pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873602))
+    pick "Show in the Library" -> show_library: scope=Some(Everything)
+    pick "Copy path" -> outside: copy "snd!:objects\\test\\blaster"
+    pick "Copy tag id" -> outside: copy "0xe1000002"
+    pick "Copy as reference" -> outside: copy "tag:snd!:objects\\test\\blaster"
+    pick "New from this…" -> opens dialog-close | blaster | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    pick "Bring into example…" -> opens dialog-close | blaster | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873602), on: true })
+    and 5 more to pick
+status-row/0-00-of-1-74-s
+    press -> to_the_start

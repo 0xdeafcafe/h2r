@@ -1,0 +1,75 @@
+Words
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, menus-large-room, pane-menus-string, pane-menus-strings, pane-string, pane-strings, screen-menus, splitter-foot, splitter-right, tools-menus
+pane-menus-screens/screens
+    press -> focus_pane: screens
+pane-screens/find-a-screen-or-a-hud
+    press -> takes the keyboard
+    type 30 -> shows in menus-tree, pane-screens
+menus-tree/browser-filters
+    press -> action Menus(Pick(Ours("browser.filters")))
+menus-tree/mods-detail
+    press -> action Menus(Pick(Ours("mods.detail")))
+menus-tree/theater-films
+    press -> action Menus(Pick(Ours("theater.films")))
+menus-tree/campaign
+    press -> shows in menus-tree
+menus-tree/samples
+    press -> shows in menus-tree
+pane-menus-strings/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, menus-line-tracks, menus-tree, pane-menus-screens, pane-menus-strings, pane-menus-timeline, pane-screens, pane-strings, pane-timeline, status-row
+    pick "Dock at the right" -> shows in Popup, menus-line-tracks, pane-menus-string, pane-menus-strings, pane-menus-timeline, pane-string, pane-strings, pane-timeline, status-row
+    pick "Dock at the right, below" -> shows in Popup, menus-line-tracks, pane-menus-string, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, menus-large-room, menus-tree, pane-menus-screens, pane-menus-string, pane-menus-strings, pane-screens, pane-string, pane-strings, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, menus-large-room, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-screens, pane-menus-string, pane-menus-strings, pane-string, pane-strings, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, ui-screen-about
+    pick "Close" -> shows in Popup, document-tabs, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-string, pane-menus-strings, pane-menus-timeline, pane-string, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row, ui-screen-about
+pane-menus-strings/put-it-away
+    press -> shows in document-tabs, edge-row, menus-large-room, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-screens, pane-menus-string, pane-menus-strings, pane-string, pane-strings, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, ui-screen-about
+pane-strings/every-string
+    press -> show_pane: string
+pane-strings/drop-all
+    off: Every string is saved
+    press -> nothing
+pane-strings/language
+    press -> opens English | Japanese | German | French | Spanish | Italian | Korean | Chinese | …
+    pick "English" -> shows in Popup, pane-strings, status-row
+    pick "Japanese" -> api strings.list {"limit":5000,"offset":0}
+    pick "German" -> api strings.list {"limit":5000,"offset":0}
+    pick "French" -> api strings.list {"limit":5000,"offset":0}
+    pick "Spanish" -> api strings.list {"limit":5000,"offset":0}
+    pick "Italian" -> api strings.list {"limit":5000,"offset":0}
+    pick "Korean" -> api strings.list {"limit":5000,"offset":0}
+    pick "Chinese" -> api strings.list {"limit":5000,"offset":0}
+    and 1 more to pick
+pane-strings/map-labels
+    press -> action OpenPage("strings")
+    press -> api strings.list {"limit":5000,"offset":0}
+pane-strings/try-again
+    press -> api strings.list {"limit":5000,"offset":0}
+pane-menus-strings/animation
+    press -> shows in document-tabs, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-string, pane-menus-strings, pane-menus-timeline, pane-string, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row, ui-screen-about
+tools-menus/new-screen-tag
+    press -> opens dialog-close | create-tag-path | Level | user interface shared globals definition (wgit) | Tag | Main menu | Picture | Sound | …
+    type 30 -> opens dialog-close | create-tag-path | Level | user interface shared globals definition (wgit) | Tag | Main menu | Picture | Sound | …
+    pick "dialog-close" -> shows in create-tag, dialog-body, new-choices, new-form-1
+    pick "create-tag-path" -> takes the keyboard
+    pick "Level" -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    pick "user interface shared globals definition (wgit)" -> opens user interface list skin definition (wigl) | user interface globals definition (wgtz) | user interface shared globals definition (wgit)
+    pick "Tag" -> shows in new-form-1
+    pick "Main menu" -> shows in new-form-1
+    pick "Picture" -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+    pick "Sound" -> opens dialog-close | Level | Tag | An empty mix in the sound editor | Picture | Sound | Voice | Game type | …
+    and 8 more to pick
+screen-menus/words
+    press -> action Menus(Ids(false))
+screen-menus/string-ids
+    press -> action Menus(Ids(true))
+screen-menus/play-the-menu
+    press -> action Menus(Play(true))
+pane-menus-screens: 2 more that say "Shows this pane"
+pane-menus-strings: 6 more that say "Shows this pane"

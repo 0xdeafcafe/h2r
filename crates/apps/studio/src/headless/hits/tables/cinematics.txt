@@ -1,0 +1,229 @@
+Cinematics
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in cine-side, cine-start-cards, cine-tracks, document-tabs, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-right, tools-cinematic
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in cine-start-cards, cine-tracks, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot
+pane-cinematic-cinematic/cinematic
+    press -> focus_pane: cinematic
+pane-cinematic-cinematic/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, cine-rows, cine-side, level-rows, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-level, pane-cinematic-properties, pane-level, status-row
+    pick "Dock at the right, below" -> shows in Popup, cine-rows, level-rows, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-level, pane-cinematic-properties, pane-level, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, cine-rows, cine-tracks, level-rows, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-level, pane-cinematic-timeline, pane-level, pane-timeline, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, cine-rows, cine-side, cine-start-cards, cine-tracks, document-tabs, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row, tools-cinematic
+    pick "Put it away" -> shows in Popup, cine-rows, cine-start-cards, cine-tracks, document-tabs, edge-side, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, status-row, tools-cinematic
+    pick "Close" -> shows in Popup, cine-rows, document-tabs, level-rows, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-level, pane-level, status-row
+pane-cinematic-cinematic/put-it-away
+    press -> shows in cine-rows, cine-start-cards, cine-tracks, document-tabs, edge-side, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, tools-cinematic
+pane-cinematic-cinematic/close
+    press -> shows in cine-rows, document-tabs, level-rows, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-level, pane-level
+pane-cinematic/cameras-and-marks-in-the-level
+    press -> action Cinematic(ShowPoints(false))
+pane-cinematic/go-to-what-is-picked
+    off: Pick something that has a place first
+    press -> nothing
+pane-cinematic/only-what-it-has
+    press -> shows in pane-cinematic
+pane-cinematic/add
+    press -> opens A shot from here | A title | A fade | A light | A time of day | A moment for a script | Somebody, or a sound | A camera point here | …
+    pick "A shot from here" -> nothing
+    pick "A title" -> nothing
+    pick "A fade" -> nothing
+    pick "A light" -> nothing
+    pick "A time of day" -> nothing
+    pick "A moment for a script" -> nothing
+    pick "Somebody, or a sound" -> show_pane: library
+    pick "A camera point here" -> nothing
+    and 5 more to pick
+pane-cinematic/search
+    press -> takes the keyboard
+    type 30 -> shows in cine-rows, pane-cinematic
+cine-rows/in-this-level
+    press -> nothing
+cine-rows/script-drafts
+    press -> shows in cine-rows
+cine-rows/refresh
+    press -> shows in cine-rows
+pane-cinematic-cinematic/level
+    press -> shows in cine-rows, document-tabs, level-rows, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-level, pane-level
+pane-cinematic-cinematic/cinematic-2
+    press -> nothing
+pane-cinematic-cinematic/library
+    press -> shows in cine-rows, document-tabs, library-tree-here, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-library, pane-library
+pane-cinematic-properties/properties
+    press -> focus_pane: properties
+pane-cinematic-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, cine-rows, cine-side, pane-cine-changes, pane-cinematic, pane-cinematic-cine-changes, pane-cinematic-cinematic, pane-cinematic-properties, status-row, tools-cinematic
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, cine-side, pane-cine-changes, pane-cinematic-cine-changes, pane-cinematic-properties, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, cine-side, cine-tracks, pane-cine-changes, pane-cinematic-cine-changes, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, cine-rows, cine-side, cine-start-cards, cine-tracks, document-tabs, edge-side, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row, tools-cinematic
+    pick "Put it away" -> shows in Popup, cine-side, cine-start-cards, cine-tracks, document-tabs, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row, tools-cinematic
+    pick "Close" -> shows in Popup, cine-side, document-tabs, pane-cine-changes, pane-cinematic-cine-changes, pane-cinematic-properties, status-row
+pane-cinematic-properties/put-it-away
+    press -> shows in cine-side, cine-start-cards, cine-tracks, document-tabs, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, tools-cinematic
+pane-cinematic-properties/close
+    press -> shows in cine-side, document-tabs, pane-cine-changes, pane-cinematic-cine-changes, pane-cinematic-properties
+pane-cinematic-properties/properties-2
+    press -> nothing
+pane-cinematic-properties/changes
+    press -> shows in cine-side, document-tabs, pane-cine-changes, pane-cinematic-cine-changes, pane-cinematic-properties
+pane-cinematic-properties/used-by
+    press -> shows in cine-side, pane-cine-used-by, pane-cinematic-cine-used-by, pane-cinematic-properties
+pane-cinematic-timeline/timeline
+    press -> focus_pane: timeline
+pane-cinematic-timeline/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, cine-rows, cine-start-cards, cine-tracks, edge-row, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right" -> shows in Popup, cine-side, cine-start-cards, cine-tracks, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, cine-start-cards, cine-tracks, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, cine-rows, cine-side, cine-start-cards, cine-tracks, document-tabs, edge-side, pane-cinematic, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row, tools-cinematic
+    pick "Put it away" -> shows in Popup, cine-start-cards, cine-tracks, document-tabs, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, cine-start-cards, cine-tracks, document-tabs, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right, status-row
+pane-cinematic-timeline/put-it-away
+    press -> shows in cine-start-cards, cine-tracks, document-tabs, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right
+pane-cinematic-timeline/close
+    press -> shows in cine-start-cards, cine-tracks, document-tabs, edge-row, pane-cinematic-cinematic, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, screen-cinematic, splitter-foot, splitter-left, splitter-right
+pane-timeline/to-the-start
+    off: There is nothing to play yet
+    press -> nothing
+pane-timeline/play
+    off: There is nothing to play yet
+    press -> nothing
+pane-timeline/to-the-end
+    off: There is nothing to play yet
+    press -> nothing
+pane-timeline/go-round
+    press -> action Cinematic(Loop(true))
+pane-timeline/speed
+    press -> opens 0.1× | 0.25× | 0.5× | 1× | 2× | 4×
+    pick "0.1×" -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 0.1, curves: false, guides: false }))
+    pick "0.25×" -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 0.25, curves: false, guides: false }))
+    pick "0.5×" -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 0.5, curves: false, guides: false }))
+    pick "1×" -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 1.0, curves: false, guides: false }))
+    pick "2×" -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 2.0, curves: false, guides: false }))
+    pick "4×" -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 4.0, curves: false, guides: false }))
+pane-timeline/add-a-key
+    off: Pick a cinematic or make one first
+    press -> nothing
+pane-timeline/snap
+    press -> action Cinematic(View(View { sight: None, snap: false, range: None, time: Seconds, speed: 1.0, curves: false, guides: false }))
+pane-timeline/split
+    off: Pick a cinematic or make one first
+    press -> nothing
+pane-timeline/mark-this-moment
+    off: There is nothing to play yet
+    press -> nothing
+pane-timeline/clips
+    press -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 1.0, curves: false, guides: false }))
+pane-timeline/curves
+    press -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 1.0, curves: true, guides: false }))
+pane-timeline/seconds
+    press -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 1.0, curves: false, guides: false }))
+pane-timeline/frames
+    press -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Frames, speed: 1.0, curves: false, guides: false }))
+pane-timeline/record
+    off: The game has to be running: you play their part in it
+    press -> nothing
+pane-timeline/show-all-of-it
+    press -> fit
+pane-timeline/names
+    press -> nothing
+    drag right -> shows in cine-tracks, pane-timeline
+pane-timeline/ruler
+    press -> action Cinematic(ScrubEnd)
+cine-tracks/names
+    press -> nothing
+    drag right -> shows in cine-tracks, pane-timeline
+    right press, pick "Go to this moment" -> action Cinematic(ScrubEnd)
+cine-tracks/camera
+    press -> action Cinematic(Pick(None))
+cine-tracks/sound
+    press -> action Cinematic(Pick(None))
+cine-tracks/titles
+    press -> action Cinematic(Pick(None))
+cine-tracks/timeline
+    press -> nothing
+pane-cinematic-timeline/timeline-2
+    press -> nothing
+pane-cinematic-timeline/problems
+    press -> shows in cine-start-cards, cine-tracks, pane-cinematic-timeline, pane-problems, pane-timeline, pane-window-problems, screen-cinematic, splitter-foot
+pane-cinematic-timeline/output
+    press -> shows in cine-start-cards, cine-tracks, pane-cinematic-timeline, pane-jobs, pane-timeline, pane-window-jobs, screen-cinematic, splitter-foot
+document-tabs/cinematics
+    press -> open_page: key="cinematics:example"
+    right press, pick "Close" -> close_level_page: page=Cinematics
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-cinematic/add
+    press -> opens A shot from here | A title | A fade | A light | A time of day | A moment for a script | Somebody, or a sound | A camera point here | …
+    pick "A shot from here" -> nothing
+    pick "A title" -> nothing
+    pick "A fade" -> nothing
+    pick "A light" -> nothing
+    pick "A time of day" -> nothing
+    pick "A moment for a script" -> nothing
+    pick "Somebody, or a sound" -> show_pane: library
+    pick "A camera point here" -> nothing
+    and 5 more to pick
+tools-cinematic/the-shot
+    press -> action Cinematic(See(Shot))
+tools-cinematic/the-level
+    press -> action Cinematic(See(Level))
+tools-cinematic/both
+    press -> action Cinematic(See(Both))
+tools-cinematic/the-view-moves-the-camera
+    off: There is no shot at the playhead
+    press -> nothing
+tools-cinematic/lens
+    off: Pick a cinematic or make one first
+    press -> nothing
+tools-cinematic/show
+    press -> opens Preview as | Names | Player starts | Flags and goals | Volumes | Lights | Sounds | Collision | …
+    pick "Preview as" -> nothing
+    pick "Names" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Player starts" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Flags and goals" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Volumes" -> action SetLayers(Layers { hidden: {LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest(Flow), Playtest(Unvisited), Playt…
+    pick "Lights" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Sounds" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Collision" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest…
+    and 15 more to pick
+tools-cinematic/thirds-and-safe-areas
+    press -> action Cinematic(View(View { sight: None, snap: true, range: None, time: Seconds, speed: 1.0, curves: false, guides: true }))
+tools-cinematic/light
+    press -> action SetLighting(Flat)
+tools-cinematic/lighting
+    press -> opens Retail | Evolve
+    pick "Retail" -> shows in Popup, status-row, tools-cinematic
+    pick "Evolve" -> shows in Popup, status-row, tools-cinematic
+cine-start-cards/one-shot
+    press -> action Cinematic(New { title: "Cinematic", template: Establishing })
+cine-start-cards/two-people-talking
+    press -> action Cinematic(New { title: "Cinematic", template: TwoShot })
+cine-start-cards/round-a-thing
+    press -> action Cinematic(New { title: "Cinematic", template: Orbit })
+cine-start-cards/nothing
+    press -> action Cinematic(New { title: "Cinematic", template: Empty })
+cine-start-cards/bring-in-a-camera
+    off: There is no file dialog here: cine.shot.import takes the path
+    press -> nothing
+status-row/game-not-running-2
+    press -> game Play
+pane-cinematic-cinematic: 1 more that say "Shows this pane"
+pane-cinematic-properties: 1 more that say "Shows this pane"
+pane-cinematic-timeline: 5 more that say "Shows this pane"

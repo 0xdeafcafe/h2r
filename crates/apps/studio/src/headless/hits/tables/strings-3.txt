@@ -1,0 +1,60 @@
+Words
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in menus-large-room, pane-menus-strings, pane-strings, screen-menus, splitter-foot
+pane-menus-screens/put-it-away
+    press -> shows in document-tabs, edge-side, menus-large-room, menus-tree, pane-menus-screens, pane-menus-strings, pane-screens, pane-strings, screen-menus, splitter-foot, splitter-left, tools-menus
+menus-tree/main-menu
+    press -> shows in menus-tree
+menus-tree/in-game
+    press -> shows in menus-tree
+menus-tree/hud
+    press -> shows in menus-tree
+pane-menus-screens/level
+    press -> shows in level-rows, menus-tree, pane-level, pane-menus-level, pane-menus-screens, pane-screens
+pane-menus-screens/screens-2
+    press -> nothing
+pane-menus-screens/kit
+    press -> shows in menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens
+pane-menus-string/put-it-away
+    press -> shows in document-tabs, edge-row, menus-large-room, pane-menus-screens, pane-menus-string, pane-menus-strings, pane-string, pane-strings, screen-menus, splitter-foot, splitter-left, splitter-right, tools-menus
+pane-menus-string/close
+    press -> shows in document-tabs, pane-menus-properties, pane-menus-string, pane-string, ui-screen-about
+pane-menus-strings/strings
+    press -> focus_pane: strings
+pane-strings/put-back
+    off: Pick a string first
+    press -> nothing
+pane-strings/save-all
+    off: Every string is saved
+    press -> nothing
+pane-menus-strings/strings-2
+    press -> nothing
+pane-menus-strings/problems
+    press -> shows in menus-large-room, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-string, pane-menus-strings, pane-problems, pane-string, pane-strings, pane-window-problems, screen-menus, splitter-foot, status-row, ui-screen-about
+tools-menus/open
+    press -> action Menus(Design(Ours("browser.filters")))
+tools-menus/main-menu-browser-filters
+    press -> nothing
+screen-menus/size
+    press -> opens 4:3 480p | 16:9 720p | 16:9 1080p | 21:9 | Phone | Browser window | Headset panel | Your own
+    pick "4:3 480p" -> action Menus(Size(Tv))
+    pick "16:9 720p" -> action Menus(Size(Hd))
+    pick "16:9 1080p" -> action Menus(Size(FullHd))
+    pick "21:9" -> action Menus(Size(Wide))
+    pick "Phone" -> action Menus(Size(Phone))
+    pick "Browser window" -> action Menus(Size(Browser))
+    pick "Headset panel" -> action Menus(Size(Headset))
+    pick "Your own" -> action Menus(Size(Own))
+screen-menus/split-screen
+    off: A menu takes the whole screen, however many play
+    press -> nothing
+screen-menus/safe-area
+    press -> action Menus(Safe(false))
+screen-menus/all-sizes
+    press -> action Menus(AllSizes(true))
+menus-large-room/picture
+    press -> nothing
+    right press, pick "Open" -> action Menus(Design(Ours("browser.filters")))
+    right press, pick "Fit the picture" -> shows in Popup, status-row

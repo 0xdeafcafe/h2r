@@ -1,0 +1,227 @@
+Settings
+
+pane-settings-settings-sections/sections
+    press -> focus_pane: settings-sections
+pane-settings-settings-sections/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-settings-sections, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, pane-library, pane-settings-library, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings, settings-list, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, pane-library, pane-settings-library, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings, settings-list, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-library, pane-settings-library, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings-list, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, settings-list, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings, settings-list, splitter-left, status-row
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings, settings-list, splitter-left, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-library, pane-settings-library, pane-settings-sections, pane-settings-settings-sections, settings-list, status-row
+pane-settings-settings-sections/put-it-away
+    press -> shows in document-tabs, edge-side, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings, settings-list, splitter-left
+pane-settings-settings-sections/close
+    press -> shows in document-tabs, pane-library, pane-settings-library, pane-settings-sections, pane-settings-settings-sections, settings-list
+pane-settings-sections/search-settings
+    press -> takes the keyboard
+    type 30 -> shows in pane-settings-sections, settings-list
+settings-list/general
+    press -> shows in settings
+settings-list/appearance
+    press -> shows in settings-list
+settings-list/assistant
+    press -> shows in settings-list
+settings-list/connections
+    press -> shows in settings-list
+settings-list/skills
+    press -> shows in settings-list
+settings-list/tools-from-other-programs
+    press -> shows in settings-list
+settings-list/guilty-spark
+    press -> shows in settings, settings-list
+settings-list/pictures
+    press -> shows in settings-list
+settings-list/larger-pictures
+    press -> shows in settings-list
+settings-list/space-and-memory
+    press -> shows in settings-list
+settings-list/notifications
+    press -> shows in settings-list, status-row
+settings-list/keyboard-shortcuts
+    press -> open_page: key="shortcuts"
+pane-settings-settings-sections/sections-2
+    press -> nothing
+pane-settings-settings-sections/library
+    press -> shows in document-tabs, pane-library, pane-settings-library, pane-settings-sections, pane-settings-settings-sections, settings-list
+pane-settings-settings-sections/package
+    press -> shows in pane-package, pane-settings-package, pane-settings-sections, pane-settings-settings-sections, settings-list
+document-tabs/settings
+    press -> open_page: key="settings"
+    right press, pick "Close" -> close_link_page: page=Settings
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+settings/general
+    press -> shows in settings
+settings/appearance
+    press -> shows in settings
+settings/theme
+    press -> nothing
+settings/dark
+    press -> nothing
+settings/light
+    press -> shows in Background, document-tabs, edge-row, menu-row, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings, settings-list, splitter-left, status-row, studio-bar, title-row
+settings/as-the-computer-is-set
+    press -> shows in Background, document-tabs, edge-row, menu-row, pane-settings-sections, pane-settings-settings-sections, screen-settings, settings, settings-list, splitter-left, status-row, studio-bar, title-row
+settings/motion
+    press -> nothing
+settings/motion-2
+    press -> nothing
+settings/assistant
+    press -> shows in settings
+settings/who-answers
+    press -> nothing
+settings/who-answers-2
+    press -> opens Claude | Codex | Claude through Rush | Codex through Rush | Ollama
+    pick "Claude" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":true,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":[]}
+    pick "Codex" -> writes data/studio/assistant.json: {"choice":{"way":"codex","codex":true},"picked":true,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":[]}
+    pick "Claude through Rush" -> writes data/studio/assistant.json: {"choice":{"way":"rush","codex":false},"picked":true,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":[]}
+    pick "Codex through Rush" -> writes data/studio/assistant.json: {"choice":{"way":"rush","codex":true},"picked":true,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":[]}
+    pick "Ollama" -> writes data/studio/assistant.json: {"choice":{"way":"ollama","codex":false},"picked":true,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":[]}
+settings/not-installed
+    press -> nothing
+settings/connections
+    press -> shows in assistant-connect, document-tabs, edge-row, pane-assistant, pane-settings-assistant, screen-settings, settings, splitter-right
+settings/changes
+    press -> nothing
+settings/work-in-a-copy
+    press -> writes data/studio/assistants.json: {"works_in":"copy"}
+settings/may-touch
+    press -> nothing
+settings/may-touch-2
+    off: Open a level to work in a copy
+    press -> nothing
+settings/openai-most-a-month
+    press -> nothing
+settings/openai-most-a-month-2
+    press -> takes the keyboard
+    type 30 -> writes home/h2recomp/data/ai/budget.json: {"caps":{"openai":30.0}}
+settings/add-skill
+    press -> opens Add from a folder | Add from a link
+    pick "Add from a folder" -> nothing
+    pick "Add from a link" -> opens dialog-close | settings-link | Look | Cancel
+settings/working-in-ick
+    press -> nothing
+    right press, pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+    right press, pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+settings/where-it-is-on
+    press -> opens Off | Everywhere
+    pick "Off" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+    pick "Everywhere" -> shows in Popup, settings, status-row
+settings/more
+    press -> opens Use this skill | Use this skill
+    pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+    pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+settings/blocking-out-a-level
+    press -> nothing
+settings/where-it-is-on-2
+    press -> opens Off | Everywhere
+    pick "Off" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+    pick "Everywhere" -> shows in Popup, settings, status-row
+settings/more-2
+    press -> opens Use this skill | Use this skill
+    pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+    pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+settings/looking-like-halo-2
+    press -> nothing
+settings/where-it-is-on-3
+    press -> opens Off | Everywhere
+    pick "Off" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+    pick "Everywhere" -> shows in Popup, settings, status-row
+settings/more-3
+    press -> opens Use this skill | Use this skill
+    pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+    pick "Use this skill" -> writes data/studio/assistant.json: {"choice":{"way":"claude","codex":false},"picked":false,"claude_key":false,"codex_key":false,"models":{},"on_ick":false,"skills":[],"servers":[],"own_off":["h2-
+settings/concepts-and-materials
+    press -> nothing
+settings/models-sounds-and-screens
+    press -> nothing
+settings/game-types
+    press -> nothing
+settings/the-running-game
+    press -> nothing
+settings/add-server
+    press -> opens dialog-close | settings-server-name | settings-server-line | It needs a key | Add it | Cancel
+    type 30 -> opens dialog-close | settings-server-name | settings-server-line | It needs a key | Add it | Cancel
+    pick "dialog-close" -> shows in dialog-body, settings-add-server
+    pick "settings-server-name" -> takes the keyboard
+    pick "settings-server-line" -> takes the keyboard
+    pick "It needs a key" -> shows in dialog-body
+    pick "Add it" -> shows in dialog-body
+    pick "Cancel" -> shows in dialog-body, settings-add-server
+settings/on-level-load
+    press -> nothing
+settings/use-larger-pictures
+    press -> shows in settings
+settings/size
+    press -> nothing
+settings/2
+    press -> nothing
+settings/4
+    press -> shows in settings
+settings/colour-detail
+    press -> nothing
+settings/sharpen
+    press -> nothing
+settings/model
+    press -> shows in settings
+settings/include
+    press -> nothing
+settings/colour
+    press -> shows in settings
+settings/cut-outs
+    press -> shows in settings
+settings/bumps
+    press -> shows in settings
+settings/masks
+    press -> shows in settings
+settings/hud
+    press -> shows in settings
+settings/font-pictures
+    press -> shows in settings
+settings/menus
+    press -> shows in settings
+settings/disc
+    press -> nothing
+settings/check-space-and-time
+    off: Open a game disc first
+    press -> nothing
+settings/builds
+    press -> nothing
+settings/show-a-notification
+    press -> writes data/studio/notices.json: ["build"]
+settings/light-2
+    press -> nothing
+settings/show-a-notification-2
+    press -> writes data/studio/notices.json: ["bake"]
+settings/exports
+    press -> nothing
+settings/show-a-notification-3
+    press -> writes data/studio/notices.json: ["export"]
+settings/imports
+    press -> nothing
+settings/show-a-notification-4
+    press -> writes data/studio/notices.json: ["import"]
+settings/sharing
+    press -> nothing
+settings/show-a-notification-5
+    press -> writes data/studio/notices.json: ["share"]
+settings/voices
+    press -> nothing
+settings/show-a-notification-6
+    press -> writes data/studio/notices.json: ["voice"]
+settings/reading-every-map
+    press -> nothing
+settings/show-a-notification-7
+    press -> writes data/studio/notices.json: ["read"]
+settings: 5 more that say "Folds and opens the section"
+settings: 4 more that say "Shows the source and ways to change this entry"
+settings: 4 more that say "Use this built-in skill in your conversations"

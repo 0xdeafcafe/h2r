@@ -1,0 +1,107 @@
+Extract
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, extract-options, pane-extract-options, screen-extract, splitter-right, tools-extract
+pane-extract-tags/tags-in-example
+    press -> focus_pane: tags
+pane-extract-tags/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-tags, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, extract-options, extract-tags, library-tree-here, pane-extract-library, pane-extract-options, pane-extract-tags, pane-library, pane-tags, screen-extract, splitter-left, splitter-right, status-row, tools-extract
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, extract-tags, library-tree-here, pane-extract-library, pane-extract-options, pane-extract-tags, pane-library, pane-tags, screen-extract, splitter-below, splitter-left, status-row, tools-extract
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, extract-tags, library-tree-here, pane-extract-library, pane-extract-options, pane-extract-tags, pane-library, pane-tags, screen-extract, splitter-foot, splitter-left, splitter-right, status-row, tools-extract
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, extract-options, extract-tags, pane-extract-options, pane-extract-tags, pane-tags, screen-extract, splitter-left, splitter-right, status-row, tools-extract
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, extract-tags, pane-extract-tags, pane-tags, screen-extract, splitter-left, status-row, tools-extract
+    pick "Close" -> shows in Popup, document-tabs, extract-tags, library-tree-here, pane-extract-library, pane-extract-tags, pane-library, pane-tags, screen-extract, splitter-left, status-row, tools-extract
+pane-extract-tags/put-it-away
+    press -> shows in document-tabs, edge-side, extract-tags, pane-extract-tags, pane-tags, screen-extract, splitter-left, tools-extract
+pane-extract-tags/close
+    press -> shows in document-tabs, extract-tags, library-tree-here, pane-extract-library, pane-extract-tags, pane-library, pane-tags, screen-extract, splitter-left, tools-extract
+pane-tags/find-tags
+    press -> takes the keyboard
+    type 30 -> shows in extract-tags, pane-tags, tools-extract
+pane-tags/kind
+    press -> opens Every kind | Sounds | Models | Pictures | Structures | Strings | Levels
+    pick "Every kind" -> shows in Popup, extract-tags, pane-tags, status-row
+    pick "Sounds" -> shows in Popup, extract-tags, pane-tags, status-row, tools-extract
+    pick "Models" -> shows in Popup, extract-tags, pane-tags, status-row
+    pick "Pictures" -> shows in Popup, extract-tags, pane-tags, status-row, tools-extract
+    pick "Structures" -> shows in Popup, extract-tags, pane-tags, status-row, tools-extract
+    pick "Strings" -> shows in Popup, extract-tags, pane-tags, status-row, tools-extract
+    pick "Levels" -> shows in Popup, extract-tags, pane-tags, status-row
+extract-tags/models
+    press -> shows in extract-tags
+extract-tags/blaster
+    press -> shows in extract-files, extract-options, extract-tags, screen-extract, status-row, tools-extract
+    right press, pick "Pick" -> shows in Popup, extract-files, extract-options, extract-tags, screen-extract, status-row, tools-extract
+    right press, pick "Pick these models" -> shows in Popup, extract-files, extract-options, extract-tags, screen-extract, status-row, tools-extract
+    right press, pick "Clear these models" -> shows in Popup, status-row
+    right press, pick "Copy its path" -> outside: copy "weap:objects\\test\\blaster"
+extract-tags/levels
+    press -> shows in extract-tags
+extract-tags/fixture
+    press -> shows in extract-files, extract-options, extract-tags, screen-extract, status-row, tools-extract
+    right press, pick "Pick" -> shows in Popup, extract-files, extract-options, extract-tags, screen-extract, status-row, tools-extract
+    right press, pick "Pick these levels" -> shows in Popup, extract-files, extract-options, extract-tags, screen-extract, status-row, tools-extract
+    right press, pick "Clear these levels" -> shows in Popup, status-row
+    right press, pick "Copy its path" -> outside: copy "scnr:levels\\test\\fixture"
+pane-extract-tags/level
+    press -> shows in document-tabs, extract-tags, level-rows, pane-extract-level, pane-extract-tags, pane-level, pane-tags, screen-extract, splitter-left, tools-extract
+pane-extract-tags/tags
+    press -> nothing
+pane-extract-tags/library
+    press -> shows in document-tabs, extract-tags, library-tree-here, pane-extract-library, pane-extract-tags, pane-library, pane-tags, screen-extract, splitter-left, tools-extract
+pane-extract-options/properties
+    press -> focus_pane: options
+pane-extract-options/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, extract-options, extract-tags, pane-extract-options, pane-extract-tags, pane-tags, screen-extract, splitter-left, splitter-right, status-row, tools-extract
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, extract-options, pane-extract-options, pane-extract-tags, screen-extract, splitter-foot, splitter-left, splitter-right, status-row, tools-extract
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, extract-options, extract-tags, pane-extract-options, pane-extract-tags, pane-tags, screen-extract, splitter-left, splitter-right, status-row, tools-extract
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, extract-options, pane-extract-options, screen-extract, splitter-right, status-row, tools-extract
+    pick "Close" -> shows in Popup, document-tabs, extract-options, pane-extract-options, screen-extract, splitter-right, status-row, tools-extract
+pane-extract-options/put-it-away
+    press -> shows in document-tabs, edge-row, extract-options, pane-extract-options, screen-extract, splitter-right, tools-extract
+pane-extract-options/close
+    press -> shows in document-tabs, extract-options, pane-extract-options, screen-extract, splitter-right, tools-extract
+extract-options/destination
+    press -> shows in extract-options
+extract-options/destination-2
+    press -> takes the keyboard
+    type 30 -> shows in extract-options
+extract-options/choose
+    off: File pickers open in the window only
+    press -> nothing
+extract-options/show-in-its-folder
+    press -> action RevealPath("<room>/data/extract/example")
+document-tabs/extract
+    press -> open_page: key="extract"
+    right press, pick "Close" -> close_link_page: page=Extract
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-extract/picked-0
+    press -> nothing
+tools-extract/written-0
+    press -> shows in screen-extract, tools-extract
+tools-extract/extract
+    off: Pick tags at the left first
+    press -> nothing
+tools-extract/pick-all-shown
+    press -> shows in extract-files, extract-options, extract-tags, screen-extract, status-row, tools-extract
+tools-extract/clear-picks
+    off: Nothing is picked
+    press -> nothing
+screen-extract/find-tags
+    press -> show_pane: tags
+    type 30 -> show_pane: tags
+pane-extract-tags: 1 more that say "Shows this pane"

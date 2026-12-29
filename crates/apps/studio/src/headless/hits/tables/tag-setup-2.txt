@@ -1,0 +1,124 @@
+A model and its looks
+
+pane-model-model/put-it-away
+    press -> shows in document-tabs, edge-side, model-looks-rows, model-tree, pane-looks, pane-model, pane-model-looks, pane-model-model, screen-model, splitter-foot, splitter-left, tools-model
+pane-model-model/close
+    press -> shows in document-tabs, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model
+pane-model/show-every-part
+    off: Nothing is hidden
+    press -> nothing
+model-tree/parts
+    press -> shows in model-tree
+model-tree/one
+    press -> shows in model-tree, pane-model, pane-model-properties, pane-properties, screen-model
+model-tree/hide-it
+    press -> model_setup_edit: tag=TagId(3782737924), edit=Show { region: "one", visible: false }
+model-tree/points
+    press -> shows in model-tree
+model-tree/materials
+    press -> shows in model-tree
+pane-model-properties/close
+    press -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-properties, pane-properties, splitter-below
+pane-properties/not-changed
+    press -> nothing
+pane-properties/health
+    press -> shows in pane-properties
+pane-properties/holds-2
+    press -> takes the keyboard
+    type 30 -> note_reach: of=Open, was=(0, 3)
+    drag right -> note_reach: of=Open, was=(0, 3)
+pane-properties/not-changed-2
+    press -> nothing
+pane-properties/shield-2
+    press -> takes the keyboard
+    type 30 -> note_reach: of=Open, was=(0, 3)
+    drag right -> note_reach: of=Open, was=(0, 3)
+pane-properties/mends-after-2
+    press -> takes the keyboard
+    type 30 -> note_reach: of=Open, was=(0, 3)
+    drag right -> note_reach: of=Open, was=(0, 3)
+pane-properties/all-back-in
+    press -> nothing
+pane-model-changes/put-it-away
+    press -> shows in document-tabs, edge-row, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-model-changes/close
+    press -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-used-by, pane-used-by, tag-used-by-rows
+pane-changes/gun
+    press -> action OpenDoc(Tag(TagId(3782737924)))
+pane-model-changes/used-by
+    press -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-used-by, pane-used-by, tag-used-by-rows
+pane-model-changes/uses
+    press -> shows in pane-changes, pane-model-changes, pane-model-uses, tag-uses-rows
+pane-model-changes/history
+    press -> shows in pane-changes, pane-history, pane-model-changes, pane-model-history
+pane-model-looks/looks
+    press -> focus_pane: looks
+pane-model-looks/close
+    press -> shows in document-tabs, model-looks-rows, pane-damage, pane-looks, pane-model-damage, pane-model-looks
+pane-looks/duplicate
+    off: It has no look yet
+    press -> nothing
+pane-looks/delete-the-look
+    off: It has no look yet
+    press -> nothing
+pane-looks/the-usual-one
+    off: It has no look yet
+    press -> nothing
+pane-looks/copy
+    press -> action Clipboard(Copy(Model(Looks([[Some(Nothing)]]))))
+pane-looks/paste
+    off: The clipboard is empty
+    press -> nothing
+pane-looks/part
+    press -> shows in model-looks-rows
+pane-looks/new-look-2
+    press -> model_setup_edit: tag=TagId(3782737924), edit=New { name: "new_look" }
+    type 30 -> model_setup_edit: tag=TagId(3782737924), edit=Rename { index: 0, name: "30" }
+model-looks-rows/one
+    press -> shows in model-tree, pane-model, pane-model-properties, pane-properties, screen-model
+    right press, pick "Copy" -> action Clipboard(Copy(Model(Looks([[Some(Nothing)]]))))
+    right press, pick "Paste" -> action Clipboard(Paste { to: Model(Looks), system: None })
+pane-model-looks/damage
+    press -> shows in document-tabs, model-looks-rows, pane-damage, pane-looks, pane-model-damage, pane-model-looks
+pane-model-looks/bumps
+    press -> shows in model-looks-rows, pane-bumps, pane-looks, pane-model-bumps, pane-model-looks
+document-tabs/gun-model
+    press -> action FocusDoc(Tag(TagId(3782737924)))
+    right press, pick "Close" -> action CloseDoc(Tag(TagId(3782737924)))
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Tag(TagId(3782737924))), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> outside: copy "invented\\gun.hlmt"
+    right press, pick "Show in the Library" -> show_library: scope=Some(Everything)
+    right press, pick "Unpin" -> action PinDoc(Tag(TagId(3782737924)), false)
+    and 7 more to pick
+tools-model/looks
+    press -> nothing
+tools-model/shape
+    press -> show_pane: properties
+    press -> action Model(Open(Target { kind: ModeSection, tag: TagId(3782606850), index: 0 }))
+tools-model/bumps
+    press -> show_pane: bumps
+tools-model/look
+    off: It has no look yet
+    press -> nothing
+tools-model/new-from-this
+    press -> model_setup_edit: tag=TagId(3782737924), edit=New { name: "new_look" }
+    type 30 -> model_setup_edit: tag=TagId(3782737924), edit=Rename { index: 0, name: "30" }
+tools-model/show
+    press -> opens Health | Fitted | Points | Bones | Its pictures | Plain grey | Lines | Three-quarter | …
+    pick "Health" -> shows in Popup
+    pick "Fitted" -> shows in Popup
+    pick "Points" -> shows in Popup, screen-model
+    pick "Bones" -> shows in Popup, screen-model
+    pick "Its pictures" -> shows in Popup, status-row, tools-model
+    pick "Plain grey" -> shows in Popup, screen-model, status-row, tools-model
+    pick "Lines" -> shows in Popup, screen-model, status-row, tools-model
+    pick "Three-quarter" -> shows in Popup, status-row, tools-model
+    and 9 more to pick
+tools-model/lit-from
+    press -> opens Studio | Daylight | Backdrop default
+    pick "Studio" -> shows in Popup, status-row, tools-model
+    pick "Daylight" -> shows in Popup, status-row, tools-model
+    pick "Backdrop default" -> shows in Popup, status-row, tools-model

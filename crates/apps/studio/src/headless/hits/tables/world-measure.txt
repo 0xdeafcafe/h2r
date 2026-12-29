@@ -1,0 +1,5 @@
+Measure
+
+tools-world/clear
+    off: Nothing is measured yet
+    press -> nothing

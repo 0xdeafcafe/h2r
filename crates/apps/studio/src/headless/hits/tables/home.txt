@@ -1,0 +1,219 @@
+Home
+
+home-ways/level
+    press -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    type 30 -> opens dialog-close | new-map-name | Level | Tag | Multiplayer | Picture | Ground | Sound | …
+    pick "dialog-close" -> shows in new-choices, new-form-0, new-map, new-map-starters
+    pick "new-map-name" -> takes the keyboard
+    pick "Level" -> shows in new-form-0
+    pick "Multiplayer" -> opens Multiplayer | Campaign
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    pick "Picture" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    and 11 more to pick
+home-ways/building
+    off: Open a level first
+    press -> nothing
+home-ways/cinematic
+    press -> action OpenCinematicDrafts { create: true }
+home-ways/short-film
+    press -> action NewShortFilm
+home-ways/sound
+    press -> action New(Sound)
+home-ways/voice-line
+    press -> shows in document-tabs, edge-side, home-page, home-side, home-ways, pane-voice-properties, pane-voice-voices, pane-voices, screen-home, screen-voice, splitter-left, splitter-right, status-row, studio-bar, title-row, tools-voice, voice-page, voice-side, voices-rows
+home-ways/picture
+    press -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-2, new-map, new-map-starters
+    pick "Level" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Choose a source in the picture editor" -> nothing
+    pick "Picture" -> nothing
+    pick "Sound" -> shows in new-choices, new-form-2, new-form-3, new-map
+    pick "Voice" -> shows in new-choices, new-form-2, new-form-4
+    pick "Game type" -> shows in new-choices, new-form-2, new-form-5, new-map
+    and 5 more to pick
+home-ways/hud-or-menu
+    press -> action OpenPage("hud")
+home-ways/game-type
+    press -> opens dialog-close | rules-new-search | Blank script | Assault | Bounce Practice | Bumper Cars | Capture the Flag | Clint Eastwood | …
+    type 30 -> opens dialog-close | rules-new-search | rules-new-search-clear | Create | Cancel
+    pick "dialog-close" -> shows in dialog-body, dialog-choices, rules-new-dialog, rules-new-list, rules-new-source
+    pick "rules-new-search" -> takes the keyboard
+    pick "Blank script" -> shows in dialog-body
+    pick "Assault" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Bounce Practice" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Bumper Cars" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Capture the Flag" -> shows in dialog-body, rules-new-list, rules-new-source
+    pick "Clint Eastwood" -> shows in dialog-body, rules-new-list, rules-new-source
+    and 24 more to pick
+home-ways/package
+    press -> opens dialog-close | edit-target-find | edit-target-name | Unsorted | Make package | Cancel
+    type 30 -> action ChooseEditTarget(New("30"))
+    type 30 -> opens dialog-close | edit-target-find | edit-target-name | Unsorted | Make package | Cancel
+    pick "dialog-close" -> action ChooseEditTarget(Cancel)
+    pick "edit-target-find" -> takes the keyboard
+    pick "edit-target-name" -> takes the keyboard
+    pick "Unsorted" -> shows in dialog-body, edit-target, edit-target-list
+    pick "Make package" -> action ChooseEditTarget(New("New package"))
+    pick "Cancel" -> action ChooseEditTarget(Cancel)
+home-ways/a-level
+    press -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    type 30 -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    type 30 -> opens dialog-close | here-search | here-search-clear | Levels | Tags | Packages | Recent | Browse | …
+    drag right -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    drag right -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    pick "dialog-close" -> shows in dialog-body, open-list, studio-open
+    pick "here-search" -> takes the keyboard
+    pick "Levels" -> shows in dialog-body
+    pick "Tags" -> shows in dialog-body, open-list
+    pick "Packages" -> shows in dialog-body
+    pick "Recent" -> shows in dialog-body
+    pick "Browse" -> shows in dialog-body, open-list, status-row, studio-open
+    pick "open-divider" -> shows in dialog-body
+    and 2 more to pick
+home-ways/anything-by-name
+    press -> opens command-pane-search | Open a level... | New... | New picture... | Open package... | Open... | Games | The guide | …
+    type 30 -> opens command-pane-search | command-pane-search-clear | Open a level... | New... | New picture... | Open package... | Open... | Games | …
+    pick "command-pane-search" -> takes the keyboard
+    pick "New..." -> api command.run {"id":"menu:new-map","params":{},"query":""}
+    pick "New picture..." -> api command.run {"id":"menu:new-asset","params":{},"query":""}
+    pick "Open package..." -> api command.run {"id":"menu:open-package","params":{},"query":""}
+    pick "Open..." -> api command.run {"id":"menu:open-source","params":{},"query":""}
+    pick "Games" -> api command.run {"id":"menu:games","params":{},"query":""}
+    and 12 more to pick
+home-ways/a-package
+    press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    type 30 -> opens dialog-close | here-search | here-search-clear | Levels | Tags | Packages | Recent | Browse | …
+    pick "dialog-close" -> shows in dialog-body, open-list, studio-open
+    pick "here-search" -> takes the keyboard
+    pick "Levels" -> shows in dialog-body
+    pick "Tags" -> shows in dialog-body, open-list
+    pick "Packages" -> shows in dialog-body
+    pick "Recent" -> shows in dialog-body
+    pick "Browse" -> shows in dialog-body, open-list, status-row, studio-open
+    pick "open-divider" -> shows in dialog-body
+    and 2 more to pick
+home-ways/a-file-from-this-computer
+    off: File pickers open in the window only
+    press -> nothing
+home-ways/a-console-phone-or-headset
+    press -> action Go(Key("devices"))
+home-ways/the-guide
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start" }, lens: "primary" }
+home-ways/every-key
+    press -> open_tool_page: page=Shortcuts
+home-ways/games
+    press -> action Go(Key("games"))
+home-page/every-level
+    press -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    type 30 -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    type 30 -> opens dialog-close | here-search | here-search-clear | Levels | Tags | Packages | Recent | Browse | …
+    pick "dialog-close" -> shows in dialog-body, open-list, studio-open
+    pick "here-search" -> takes the keyboard
+    pick "Levels" -> shows in dialog-body
+    pick "Tags" -> shows in dialog-body, open-list
+    pick "Packages" -> shows in dialog-body
+    pick "Recent" -> shows in dialog-body
+    pick "Browse" -> shows in dialog-body, open-list, status-row, studio-open
+    pick "open-divider" -> shows in dialog-body
+    and 2 more to pick
+home-page/add-your-disc
+    press -> shows in home-page, home-side, status-row
+home-page/open-a-level
+    press -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    type 30 -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    type 30 -> opens dialog-close | here-search | here-search-clear | Levels | Tags | Packages | Recent | Browse | …
+    pick "dialog-close" -> shows in dialog-body, open-list, studio-open
+    pick "here-search" -> takes the keyboard
+    pick "Levels" -> shows in dialog-body
+    pick "Tags" -> shows in dialog-body, open-list
+    pick "Packages" -> shows in dialog-body
+    pick "Recent" -> shows in dialog-body
+    pick "Browse" -> shows in dialog-body, open-list, status-row, studio-open
+    pick "open-divider" -> shows in dialog-body
+    and 2 more to pick
+home-page/change-something
+    press -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    type 30 -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    type 30 -> opens dialog-close | here-search | here-search-clear | Levels | Tags | Packages | Recent | Browse | …
+    drag right -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    drag right -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    pick "dialog-close" -> shows in dialog-body, open-list, studio-open
+    pick "here-search" -> takes the keyboard
+    pick "Levels" -> shows in dialog-body
+    pick "Tags" -> shows in dialog-body, open-list
+    pick "Packages" -> shows in dialog-body
+    pick "Recent" -> shows in dialog-body
+    pick "Browse" -> shows in dialog-body, open-list, status-row, studio-open
+    pick "open-divider" -> shows in dialog-body
+    and 2 more to pick
+home-page/play-it
+    press -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | Browse | open-divider | …
+    type 30 -> dialog_set: id="scenarios", open=true, fields=Null, window=true
+    type 30 -> opens dialog-close | here-search | here-search-clear | Levels | Tags | Packages | Recent | Browse | …
+    pick "dialog-close" -> shows in dialog-body, open-list, studio-open
+    pick "here-search" -> takes the keyboard
+    pick "Levels" -> shows in dialog-body
+    pick "Tags" -> shows in dialog-body, open-list
+    pick "Packages" -> shows in dialog-body
+    pick "Recent" -> shows in dialog-body
+    pick "Browse" -> shows in dialog-body, open-list, status-row, studio-open
+    pick "open-divider" -> shows in dialog-body
+    and 2 more to pick
+home-page/open
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start" }, lens: "primary" }
+home-page/a-level
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/level" }, lens: "primary" }
+home-page/a-building
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/building" }, lens: "primary" }
+home-page/sky-and-fog
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/sky" }, lens: "primary" }
+home-page/a-model-or-a-vehicle
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/model" }, lens: "primary" }
+home-page/colours-and-textures
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/colour" }, lens: "primary" }
+home-page/a-sound
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/sound" }, lens: "primary" }
+home-page/a-voice-line
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/voice" }, lens: "primary" }
+home-page/a-cinematic
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/cinematic" }, lens: "primary" }
+home-page/a-hud
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/hud" }, lens: "primary" }
+home-page/a-game-type
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start/game-type" }, lens: "primary" }
+home-side/the-tags-are-not-read-yet
+    press -> shows in home-page, home-side, status-row
+home-side/set-up
+    press -> shows in home-page, home-side, status-row
+home-side/all-of-it
+    press -> outside: open https://github.com/0xdeafcafe/h2r/commits/master
+home-side/show-me
+    press -> action New(Sound)
+home-side/show-me-2
+    press -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-2, new-map, new-map-starters
+    pick "Level" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Choose a source in the picture editor" -> nothing
+    pick "Picture" -> nothing
+    pick "Sound" -> shows in new-choices, new-form-2, new-form-3, new-map
+    pick "Voice" -> shows in new-choices, new-form-2, new-form-4
+    pick "Game type" -> shows in new-choices, new-form-2, new-form-5, new-map
+    and 5 more to pick
+home-side/show-me-3
+    press -> action OpenPage("ui")
+home-side/read
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "voice" }, lens: "primary" }
+edge-side/library
+    press -> shows in document-tabs, edge-side, pane-home-library, pane-library
+edge-side/package
+    press -> shows in document-tabs, edge-side, pane-home-package, pane-package
+home-side: 1 more that say "Opens it here"

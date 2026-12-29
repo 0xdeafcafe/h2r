@@ -1,0 +1,106 @@
+Campaigns
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in campaign-no-levels-origins, campaign-properties, document-tabs, pane-campaigns-about, screen-campaigns, splitter-right, tools-campaigns
+pane-campaigns-saved/campaigns
+    press -> focus_pane: saved
+pane-campaigns-saved/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-saved, status-row
+    pick "Dock at the right" -> shows in Popup, campaign-levels, campaign-properties, campaigns-saved, pane-campaigns-about, pane-campaigns-library, pane-campaigns-saved, pane-library, pane-saved, status-row
+    pick "Dock at the right, below" -> shows in Popup, campaign-levels, campaigns-saved, pane-campaigns-about, pane-campaigns-library, pane-campaigns-saved, pane-library, pane-saved, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, campaign-levels, campaigns-saved, edge-row, pane-campaigns-about, pane-campaigns-library, pane-campaigns-saved, pane-library, pane-saved, screen-campaigns, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, campaign-levels, campaign-no-levels-origins, campaign-properties, document-tabs, pane-campaigns-about, pane-campaigns-saved, pane-saved, screen-campaigns, splitter-left, splitter-right, status-row, tools-campaigns
+    pick "Put it away" -> shows in Popup, campaign-levels, campaign-no-levels-origins, campaigns-saved, document-tabs, edge-side, pane-campaigns-saved, pane-saved, screen-campaigns, splitter-left, status-row, tools-campaigns
+    pick "Close" -> shows in Popup, campaign-levels, campaigns-saved, document-tabs, pane-campaigns-library, pane-campaigns-saved, pane-library, pane-saved, status-row
+pane-campaigns-saved/put-it-away
+    press -> shows in campaign-levels, campaign-no-levels-origins, campaigns-saved, document-tabs, edge-side, pane-campaigns-saved, pane-saved, screen-campaigns, splitter-left, tools-campaigns
+pane-campaigns-saved/close
+    press -> shows in campaign-levels, campaigns-saved, document-tabs, pane-campaigns-library, pane-campaigns-saved, pane-library, pane-saved
+pane-saved/find-a-campaign
+    press -> takes the keyboard
+    type 30 -> shows in pane-saved
+pane-saved/add-a-mission
+    press -> nothing
+pane-saved/pane-menu
+    press -> opens Games
+    pick "Games" -> action Go(Key("games"))
+pane-saved/find-a-level
+    press -> takes the keyboard
+    type 30 -> shows in pane-saved
+campaign-levels/add-a-disc-or-a-map
+    off: File pickers open in the window only
+    press -> nothing
+campaign-levels/find-a-folder-of-maps
+    off: File pickers open in the window only
+    press -> nothing
+pane-campaigns-saved/campaigns-2
+    press -> nothing
+pane-campaigns-saved/library
+    press -> shows in campaign-levels, campaigns-saved, document-tabs, pane-campaigns-library, pane-campaigns-saved, pane-library, pane-saved
+pane-campaigns-saved/package
+    press -> shows in campaign-levels, campaigns-saved, pane-campaigns-package, pane-campaigns-saved, pane-package, pane-saved
+pane-campaigns-about/mission
+    press -> focus_pane: about
+pane-campaigns-about/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, campaign-levels, campaign-no-levels-origins, campaign-properties, campaigns-saved, document-tabs, pane-campaigns-about, pane-campaigns-saved, pane-saved, screen-campaigns, splitter-right, status-row, tools-campaigns
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, campaign-no-levels-origins, campaign-properties, document-tabs, edge-row, pane-campaigns-about, pane-campaigns-saved, screen-campaigns, splitter-foot, splitter-left, splitter-right, status-row, tools-campaigns
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, campaign-levels, campaign-no-levels-origins, campaign-properties, campaigns-saved, document-tabs, edge-side, pane-campaigns-about, pane-campaigns-saved, pane-saved, screen-campaigns, splitter-left, splitter-right, status-row, tools-campaigns
+    pick "Put it away" -> shows in Popup, campaign-no-levels-origins, campaign-properties, document-tabs, edge-row, pane-campaigns-about, screen-campaigns, splitter-right, status-row, tools-campaigns
+    pick "Close" -> shows in Popup, campaign-no-levels-origins, campaign-properties, document-tabs, pane-campaigns-about, screen-campaigns, splitter-right, status-row, tools-campaigns
+pane-campaigns-about/put-it-away
+    press -> shows in campaign-no-levels-origins, campaign-properties, document-tabs, edge-row, pane-campaigns-about, screen-campaigns, splitter-right, tools-campaigns
+pane-campaigns-about/close
+    press -> shows in campaign-no-levels-origins, campaign-properties, document-tabs, pane-campaigns-about, screen-campaigns, splitter-right, tools-campaigns
+campaign-properties/campaign-folder
+    press -> shows in campaign-properties
+campaign-properties/folder
+    press -> nothing
+campaign-properties/folder-2
+    press -> takes the keyboard
+    type 30 -> action GameSetup(Campaign(Info(Object {"key": String("30")})))
+campaign-properties/saves-to
+    press -> nothing
+campaign-properties/package
+    press -> nothing
+document-tabs/campaigns
+    press -> action FocusDoc(Campaigns)
+    right press, pick "Close" -> action CloseDoc(Campaigns)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Campaigns), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(Campaigns, false)
+    and 7 more to pick
+tools-campaigns/new
+    press -> action GameSetup(Campaign(New))
+tools-campaigns/add-mission
+    press -> show_pane: saved
+    type 30 -> show_pane: saved
+tools-campaigns/take-out
+    off: Pick a mission first
+    press -> nothing
+tools-campaigns/put-back
+    off: No mission was taken out
+    press -> nothing
+tools-campaigns/campaign
+    press -> takes the keyboard
+    type 30 -> action GameSetup(Campaign(Info(Object {"name": String("30")})))
+campaign-no-levels-origins/add-a-disc-or-a-map
+    off: File pickers open in the window only
+    press -> nothing
+campaign-no-levels-origins/find-a-folder-of-maps
+    off: File pickers open in the window only
+    press -> nothing
+campaign-no-levels-origins/games
+    press -> action Go(Key("games"))
+status-row/saves-to-campaigns-my-campaign-campaign-toml-in-unsorted
+    press -> show_pane: about

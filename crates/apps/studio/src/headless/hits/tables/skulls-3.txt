@@ -1,0 +1,53 @@
+Skulls
+
+pane-skulls-sets/close
+    press -> shows in document-tabs, pane-library, pane-sets, pane-skulls-library, pane-skulls-sets, skull-sets
+pane-skulls-sets/skull-sets-2
+    press -> nothing
+pane-skulls-about/properties
+    press -> focus_pane: about
+pane-skulls-about/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, pane-sets, pane-skulls-about, pane-skulls-sets, screen-skulls, skull-about, skull-sets, skulls, splitter-right, status-row, tools-skulls
+    pick "Dock at the right" -> shows in Popup, skulls, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, pane-skulls-about, pane-skulls-sets, screen-skulls, skull-about, skull-sets, skulls, splitter-foot, splitter-left, splitter-right, status-row, tools-skulls
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-sets, pane-skulls-about, pane-skulls-sets, screen-skulls, skull-about, skull-sets, skulls, splitter-left, splitter-right, status-row, tools-skulls
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-skulls-about, screen-skulls, skull-about, skulls, splitter-right, status-row, tools-skulls
+    pick "Close" -> shows in Popup, document-tabs, pane-skulls-about, screen-skulls, skull-about, skulls, splitter-right, status-row, tools-skulls
+pane-skulls-about/close
+    press -> shows in document-tabs, pane-skulls-about, screen-skulls, skull-about, skulls, splitter-right, tools-skulls
+skull-about/name
+    press -> nothing
+skull-about/difficulty
+    press -> nothing
+skull-about/in-this-set
+    press -> nothing
+skull-about/kind
+    press -> nothing
+tools-skulls/new-set
+    press -> action GameSetup(Skulls(New))
+tools-skulls/duplicate-set
+    press -> action GameSetup(DuplicateSkulls)
+tools-skulls/in-this-set
+    press -> shows in skulls, tools-skulls
+skulls/famine
+    press -> action GameSetup(Skulls(Select(4)))
+    right press, pick "Add to set" -> action GameSetup(Skulls(Switch { index: 4, on: true }))
+skulls/blind
+    press -> action GameSetup(Skulls(Select(6)))
+skulls/catch
+    press -> action GameSetup(Skulls(Select(9)))
+skulls/sputnik
+    press -> action GameSetup(Skulls(Select(10)))
+skulls/iron
+    press -> action GameSetup(Skulls(Select(11)))
+skulls/angry
+    press -> action GameSetup(Skulls(Select(13)))
+skulls/bandana
+    press -> action GameSetup(Skulls(Select(14)))
+skulls/extra-skulls
+    press -> shows in skulls
+skulls/acrophobia
+    press -> action GameSetup(Skulls(Select(15)))

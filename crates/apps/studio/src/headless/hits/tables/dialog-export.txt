@@ -1,0 +1,17 @@
+Export level
+
+xbox-export/close
+    press -> leave_xbox_export
+xbox-rows/package-unsorted
+    press -> nothing
+xbox-rows/this-game
+    press -> nothing
+xbox-rows/original-xbox-2004
+    press -> ask_xbox_export
+xbox-rows/example-map
+    press -> nothing
+xbox-export/choose-where-to-save
+    off: Open the desktop app to choose a folder
+    press -> nothing
+xbox-export/cancel
+    press -> leave_xbox_export

@@ -1,0 +1,93 @@
+Creatures
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-world-behaviour, screen-world, splitter-foot, strip-world
+pane-world-level/flocks
+    press -> shows in level-rows, pane-flocks, pane-level, pane-world-flocks, pane-world-level
+pane-world-flock/flock
+    press -> focus_pane: flock
+pane-world-flock/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, flock-next, level-rows, pane-level, pane-properties, pane-world-flock, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, flock-next, pane-properties, pane-world-flock, pane-world-properties, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, flock-next, pane-properties, pane-world-behaviour, pane-world-flock, pane-world-properties, status-row, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, flock-next, level-rows, pane-level, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, flock-next, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Close" -> shows in Popup, document-tabs, flock-next, pane-properties, pane-world-flock, pane-world-properties, status-row, world-properties-placed
+pane-world-flock/put-it-away
+    press -> shows in document-tabs, edge-row, flock-next, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world, tools-world
+pane-world-flock/close
+    press -> shows in document-tabs, flock-next, pane-properties, pane-world-flock, pane-world-properties, world-properties-placed
+flock-next/creature
+    press -> nothing
+flock-next/creature-2
+    press -> opens flock-creature-find
+    type 30 -> opens flock-creature-find | flock-creature-find-clear
+    pick "flock-creature-find" -> takes the keyboard
+flock-next/not-changed
+    press -> nothing
+flock-next/like
+    press -> nothing
+flock-next/like-2
+    press -> opens Birds | Fish | Herd | Swarm | Passing through
+    pick "Birds" -> action Creature(Hold { creature: None, manner: Some(Manner { id: "birds", name: "Birds", does: "A loose flock that wheels about its area", count: [4, 8], numbers: [(Rate, 2.0), (Margin, 2.0), (Sees, 4.0), (Angle, 2.0), (Forward, 0.5), (Middle, 0.6…
+    pick "Fish" -> action Creature(Hold { creature: None, manner: Some(Manner { id: "fish", name: "Fish", does: "A tight shoal that flees players", count: [12, 24], numbers: [(Rate, 6.0), (Margin, 0.5), (Sees, 1.0), (Angle, 2.0), (Forward, 0.3), (Middle, 0.3), (Midd…
+    pick "Herd" -> action Creature(Hold { creature: None, manner: Some(Manner { id: "herd", name: "Herd", does: "Goes about on the ground together, slowly, and runs from players", count: [5, 10], numbers: [(Rate, 2.0), (Margin, 2.0), (Sees, 6.0), (Angle, 2.4), (Forw…
+    pick "Swarm" -> action Creature(Hold { creature: None, manner: Some(Manner { id: "swarm", name: "Swarm", does: "Darts about in a small cloud", count: [10, 20], numbers: [(Rate, 5.0), (Margin, 0.25), (Sees, 0.5), (Angle, 2.4), (Forward, 0.25), (Middle, 1.0), (Midd…
+    pick "Passing through" -> action Creature(Hold { creature: None, manner: Some(Manner { id: "passing", name: "Passing through", does: "Goes from where it comes in to an end, in a loose line", count: [3, 8], numbers: [(Rate, 0.5), (Margin, 0.5), (Sees, 2.0), (Angle, 2.0), (F…
+flock-next/not-changed-2
+    press -> nothing
+pane-world-flock/flock-2
+    press -> nothing
+pane-world-flock/properties
+    press -> shows in document-tabs, flock-next, pane-properties, pane-world-flock, pane-world-properties, world-properties-placed
+pane-world-behaviour/what-they-do
+    press -> focus_pane: behaviour
+pane-world-behaviour/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, level-rows, pane-level, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right" -> shows in Popup, edge-row, flock-next, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right, below" -> shows in Popup, edge-row, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, flock-next, level-rows, pane-level, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Close" -> shows in Popup, document-tabs, edge-row, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+pane-world-behaviour/put-it-away
+    press -> shows in document-tabs, edge-row, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-world-behaviour/close
+    press -> shows in document-tabs, edge-row, pane-world-behaviour, pane-world-flock, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-world-behaviour/what-they-do-2
+    press -> nothing
+pane-world-behaviour/problems
+    press -> shows in pane-problems, pane-window-problems, pane-world-behaviour, screen-world, splitter-foot, strip-world
+pane-world-behaviour/output
+    press -> shows in pane-jobs, pane-window-jobs, pane-world-behaviour, screen-world, splitter-foot, strip-world
+tools-world/new-flock
+    press -> action Creature(Arm(None))
+tools-world/comes-from
+    off: Pick a flock first
+    press -> nothing
+tools-world/goes-to
+    off: Pick a flock first
+    press -> nothing
+tools-world/area
+    off: Pick a flock first
+    press -> nothing
+tools-world/move
+    off: Pick a flock or a place of one first
+    press -> nothing
+tools-world/turn
+    off: Pick a flock, or where one comes from, first
+    press -> nothing
+tools-world/size
+    off: Pick a flock with an area first
+    press -> nothing
+tools-world/going-about
+    off: Add a flock first
+    press -> nothing
+pane-world-behaviour: 5 more that say "Shows this pane"
+tools-world: 1 more that say "Choose what a click in the level places"

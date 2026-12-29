@@ -1,0 +1,119 @@
+Guide
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, guide-opens, guide-start, pane-guide-guide-opens, screen-guide, splitter-right, tools-guide
+pane-guide-guide-pages/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-guide-pages, status-row
+    pick "Dock at the right" -> shows in Popup, guide-list, guide-opens, pane-guide-guide-opens, pane-guide-guide-pages, pane-guide-library, pane-guide-pages, pane-library, status-row
+    pick "Dock at the right, below" -> shows in Popup, guide-list, pane-guide-guide-opens, pane-guide-guide-pages, pane-guide-library, pane-guide-pages, pane-library, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, guide-list, pane-guide-guide-opens, pane-guide-guide-pages, pane-guide-library, pane-guide-pages, pane-library, screen-guide, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, guide-list, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, guide-list, guide-opens, guide-start, pane-guide-guide-opens, pane-guide-guide-pages, pane-guide-pages, screen-guide, splitter-left, splitter-right, status-row, tools-guide
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, guide-list, guide-start, pane-guide-guide-pages, pane-guide-pages, screen-guide, splitter-left, status-row, tools-guide
+    pick "Close" -> shows in Popup, document-tabs, guide-list, pane-guide-guide-pages, pane-guide-library, pane-guide-pages, pane-library, status-row
+pane-guide-guide-pages/put-it-away
+    press -> shows in document-tabs, edge-side, guide-list, guide-start, pane-guide-guide-pages, pane-guide-pages, screen-guide, splitter-left, tools-guide
+guide-list/a-model-or-a-vehicle
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-model" }, lens: "primary" }
+guide-list/a-sound
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-sound" }, lens: "primary" }
+guide-list/a-voice-line
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-voice" }, lens: "primary" }
+guide-list/a-cinematic
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-cinematic" }, lens: "primary" }
+guide-list/a-hud
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-hud" }, lens: "primary" }
+guide-list/a-game-type
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-game-type" }, lens: "primary" }
+guide-list/the-editors
+    press -> shows in guide-list
+guide-list/level
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "level" }, lens: "primary" }
+guide-list/ground-and-paint
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "ground" }, lens: "primary" }
+guide-list/water
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "water" }, lens: "primary" }
+guide-list/building
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "building" }, lens: "primary" }
+guide-list/model
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "model" }, lens: "primary" }
+guide-list/rig-and-animation
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "rig" }, lens: "primary" }
+guide-list/motion-capture-and-your-face
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "mocap" }, lens: "primary" }
+guide-list/material
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "material" }, lens: "primary" }
+guide-list/voice-and-lips
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "voice" }, lens: "primary" }
+guide-list/cinematic
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "cinematic" }, lens: "primary" }
+guide-list/short-film
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "short-film" }, lens: "primary" }
+guide-list/captures
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "captures" }, lens: "primary" }
+guide-list/the-game-in-a-headset
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "headset" }, lens: "primary" }
+guide-list/packages
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "packages" }, lens: "primary" }
+guide-list/playing-and-trying
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "playing" }, lens: "primary" }
+guide-list/consoles-phones-and-headsets
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "devices" }, lens: "primary" }
+guide-list/for-the-original-xbox
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "original-xbox" }, lens: "primary" }
+guide-list/guilty-spark
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "spark" }, lens: "primary" }
+guide-list/settings-and-notifications
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "settings" }, lens: "primary" }
+guide-list/every-key
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "keys" }, lens: "primary" }
+guide-list/when-something-is-wrong
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "wrong" }, lens: "primary" }
+pane-guide-guide-pages/package
+    press -> shows in guide-list, pane-guide-guide-pages, pane-guide-package, pane-guide-pages, pane-package
+pane-guide-guide-opens/a-level
+    press -> focus_pane: guide-opens
+pane-guide-guide-opens/close
+    press -> shows in document-tabs, guide-opens, guide-outline, pane-guide-guide-opens, pane-guide-guide-outline
+guide-opens/needs
+    press -> shows in guide-opens
+pane-guide-guide-opens/what-it-opens
+    press -> nothing
+pane-guide-guide-opens/on-this-page
+    press -> shows in document-tabs, guide-opens, guide-outline, pane-guide-guide-opens, pane-guide-guide-outline
+tools-guide/back
+    off: This is the first page in the history
+    press -> nothing
+tools-guide/copy-page
+    press -> action Clipboard(Copy(Text("# Getting started\n1. Add your disc. An .iso or .xiso of Halo 2, or its folder. ick reads it where it is and never changes it.\n2. Open a level. Press `Cmd+O`, then pick a level. The right button looks round, and `W` `A…
+guide-start/choose-your-disc
+    press -> open_page: key="home"
+guide-start/open-a-level
+    off: Add your disc first
+    press -> nothing
+guide-start/show-me
+    off: Open a level first
+    press -> nothing
+guide-start/try-it
+    off: Add your Halo 2 disc first: this is tried in coagulation
+    press -> nothing
+guide-start/read-2
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-building" }, lens: "primary" }
+guide-start/read-3
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-sky" }, lens: "primary" }
+guide-start/try-it-3
+    off: Add your Halo 2 disc first: this is tried in beavercreek
+    press -> nothing
+guide-start/colours-and-textures
+    press -> show_pane: guide-opens
+guide-start/a-voice-line
+    press -> show_pane: guide-opens
+guide-start/try-it-8
+    off: Add your Halo 2 disc first: this is tried in ascension
+    press -> nothing
+guide-start/try-it-10
+    press -> action TryIt { id: "game-type", landed: false }
+guide-opens: 1 more that say "Folds and opens the category"
+guide-start: 7 more that say "Opens its page of the guide"

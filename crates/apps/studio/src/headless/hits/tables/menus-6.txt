@@ -1,0 +1,52 @@
+Menus
+
+pane-menus-screens/close
+    press -> shows in document-tabs, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens
+menus-tree/lab-running
+    press -> action Menus(Pick(Ours("lab.running")))
+menus-tree/mods
+    press -> action Menus(Pick(Ours("mods")))
+menus-tree/vr-headset
+    press -> action Menus(Pick(Ours("vr.headset")))
+pane-menus-screens/library
+    press -> shows in menus-tree, pane-library, pane-menus-library, pane-menus-screens, pane-screens
+pane-menus-properties/put-it-away
+    press -> shows in document-tabs, edge-row, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, tools-menus, ui-screen-about
+ui-screen-about/games-on-this-network
+    press -> action Menus(Pick(Menu("ui\\screens\\game_shell\\network_squad_browser_screen\\network_squad_browser")))
+pane-menus-timeline/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, menus-large-room, menus-line-tracks, menus-strip, menus-tree, pane-menus-screens, pane-menus-strings, pane-menus-timeline, pane-screens, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row
+    pick "Dock at the right" -> shows in Popup, menus-large-room, menus-line-tracks, menus-strip, pane-menus-properties, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row, ui-screen-about
+    pick "Dock at the right, below" -> shows in Popup, menus-large-room, menus-line-tracks, menus-strip, pane-menus-properties, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline, screen-menus, splitter-below, splitter-foot, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, menus-tree, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus, ui-screen-about
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, menus-large-room, menus-line-tracks, menus-strip, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, menus-large-room, menus-line-tracks, menus-strip, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row
+pane-timeline/at-rest
+    off: It is at rest
+    press -> nothing
+menus-line-tracks/type
+    press -> shows in menus-line-tracks
+menus-line-tracks/timeline
+    press -> nothing
+    drag down -> shows in menus-line-tracks, pane-timeline
+tools-menus/screens
+    press -> action Menus(View(Screens))
+tools-menus/design
+    press -> action Menus(View(Design))
+tools-menus/main-menu
+    off: The game's own screens are read from its disc
+    press -> nothing
+menus-large-room/width
+    press -> action Menus(Own(640))
+    right press, pick "Open" -> action Menus(Design(Ours("browser.filters")))
+    right press, pick "Fit the picture" -> shows in Popup, status-row
+menus-strip/previous
+    off: There is no earlier screen in this group
+    press -> nothing
+menus-shelf-nearby/browser-filters
+    press -> nothing
+    right press, pick "Open" -> action Menus(Design(Ours("browser.filters")))
+    right press, pick "Copy its name" -> outside: copy "browser.filters"

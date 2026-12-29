@@ -1,0 +1,44 @@
+HUD
+
+menus-tree/lab-running
+    press -> action Menus(Pick(Ours("lab.running")))
+menus-tree/lab-takeover
+    press -> action Menus(Pick(Ours("lab.takeover")))
+menus-tree/lab-takeover-alongside
+    press -> action Menus(Pick(Ours("lab.takeover.alongside")))
+menus-tree/lobby
+    press -> shows in menus-tree
+menus-tree/forge
+    press -> shows in menus-tree
+menus-tree/forge-readout
+    press -> action Menus(Pick(Package("forge-readout")))
+pane-menus-properties/put-it-away
+    press -> shows in document-tabs, edge-row, menus-shelf, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, tools-menus
+pane-menus-timeline/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, menus-tree, pane-menus-screens, pane-menus-strings, pane-menus-timeline, pane-screens, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row
+    pick "Dock at the right" -> shows in Popup, pane-menus-properties, pane-menus-strings, pane-menus-timeline, pane-properties, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-menus-properties, pane-menus-strings, pane-menus-timeline, pane-properties, pane-strings, pane-timeline, screen-menus, splitter-below, splitter-foot, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, menus-shelf, menus-tree, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row
+tools-menus/screens
+    press -> action Menus(View(Screens))
+tools-menus/new-hud-tag
+    press -> opens dialog-close | create-tag-path | Level | new hud definition (nhdt) | Tag | example | Picture | Sound | …
+    type 30 -> opens dialog-close | create-tag-path | Level | new hud definition (nhdt) | Tag | example | Picture | Sound | …
+    pick "dialog-close" -> shows in create-tag, dialog-body, new-choices, new-form-1
+    pick "create-tag-path" -> takes the keyboard
+    pick "Level" -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    pick "new hud definition (nhdt)" -> opens hud globals (hudg) | new hud definition (nhdt)
+    pick "Tag" -> shows in new-form-1
+    pick "example" -> shows in new-form-1
+    pick "Picture" -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+    pick "Sound" -> opens dialog-close | Level | Tag | An empty mix in the sound editor | Picture | Sound | Voice | Game type | …
+    and 8 more to pick
+menus-shelf/forge-readout
+    press -> action Menus(Pick(Package("forge-readout")))
+    right press, pick "Open" -> action Menus(Design(Package("forge-readout")))
+    right press, pick "Copy its name" -> outside: copy "forge-readout"

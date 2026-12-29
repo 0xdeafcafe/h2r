@@ -1,0 +1,122 @@
+Cursors and buttons
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-controls-controls-properties, pane-controls-properties, screen-controls, splitter-right, tools-controls
+pane-controls-controls-sets/cursor-sets
+    press -> focus_pane: controls-sets
+pane-controls-controls-sets/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-library, pane-controls-properties, pane-controls-sets, pane-library, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-library, pane-controls-sets, pane-library, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-library, pane-controls-sets, pane-library, screen-controls, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-properties, pane-controls-sets, screen-controls, splitter-left, splitter-right, status-row, tools-controls
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-controls-controls-sets, pane-controls-sets, screen-controls, splitter-left, status-row, tools-controls
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-controls-controls-sets, pane-controls-library, pane-controls-sets, pane-library, status-row
+pane-controls-controls-sets/put-it-away
+    press -> shows in document-tabs, edge-side, pane-controls-controls-sets, pane-controls-sets, screen-controls, splitter-left, tools-controls
+pane-controls-controls-sets/close
+    press -> shows in document-tabs, library-tree-here, pane-controls-controls-sets, pane-controls-library, pane-controls-sets, pane-library
+pane-controls-sets/new-set
+    press -> controls_new: name="Human copy"
+    type 30 -> controls_new: name="Human copy"
+    type 30 -> controls_finish_copy: name=Some("30")
+pane-controls-sets/human
+    press -> nothing
+    right press, pick "Rename" -> nothing
+    right press, pick "Delete set" -> nothing
+pane-controls-sets/covenant
+    press -> shows in pane-controls-properties, pane-controls-sets
+pane-controls-controls-sets/level
+    press -> shows in level-rows, pane-controls-controls-sets, pane-controls-level, pane-controls-sets, pane-level
+pane-controls-controls-sets/cursor-sets-2
+    press -> nothing
+pane-controls-controls-sets/library
+    press -> shows in document-tabs, library-tree-here, pane-controls-controls-sets, pane-controls-library, pane-controls-sets, pane-library
+pane-controls-controls-properties/properties
+    press -> focus_pane: controls-properties
+pane-controls-controls-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-properties, pane-controls-sets, screen-controls, splitter-right, status-row, tools-controls
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-properties, screen-controls, splitter-foot, splitter-left, splitter-right, status-row, tools-controls
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-properties, pane-controls-sets, screen-controls, splitter-left, splitter-right, status-row, tools-controls
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-controls-controls-properties, pane-controls-properties, screen-controls, splitter-right, status-row, tools-controls
+    pick "Close" -> shows in Popup, document-tabs, pane-controls-controls-properties, pane-controls-properties, screen-controls, splitter-right, status-row, tools-controls
+pane-controls-controls-properties/put-it-away
+    press -> shows in document-tabs, edge-row, pane-controls-controls-properties, pane-controls-properties, screen-controls, splitter-right, tools-controls
+pane-controls-controls-properties/close
+    press -> shows in document-tabs, pane-controls-controls-properties, pane-controls-properties, screen-controls, splitter-right, tools-controls
+pane-controls-properties/name
+    press -> nothing
+pane-controls-properties/name-2
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/used-by
+    press -> nothing
+pane-controls-properties/used-by-2
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/size
+    press -> nothing
+pane-controls-properties/size-2
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/not-changed
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/hot-spot
+    press -> shows in pane-controls-properties
+pane-controls-properties/across
+    press -> nothing
+pane-controls-properties/across-2
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/not-changed-2
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/down
+    press -> nothing
+pane-controls-properties/down-2
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/not-changed-3
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+pane-controls-properties/same-for-both
+    off: Choose New set to make an editable copy first.
+    press -> nothing
+document-tabs/cursors-and-buttons
+    press -> open_page: key="controls"
+    right press, pick "Close" -> close_link_page: page=Controls
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-controls/cursors
+    press -> nothing
+tools-controls/buttons
+    press -> shows in controls-grid, pane-controls-controls-properties, pane-controls-controls-sets, pane-controls-properties, pane-controls-sets, screen-controls, tools-controls
+tools-controls/screen
+    press -> nothing
+tools-controls/headset
+    press -> shows in pane-controls-properties, screen-controls, tools-controls
+screen-controls/rest
+    press -> nothing
+screen-controls/pressed
+    press -> shows in screen-controls
+screen-controls/hot-spot
+    press -> nothing
+    right press, pick "Replace…" -> nothing
+    right press, pick "Make with AI…" -> nothing
+    right press, pick "Reset hot spot" -> nothing
+screen-controls/quick-options
+    press -> nothing
+pane-controls-controls-sets: 1 more that say "Shows this pane"

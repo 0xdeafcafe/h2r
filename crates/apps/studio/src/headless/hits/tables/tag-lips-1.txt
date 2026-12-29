@@ -1,0 +1,184 @@
+Lips
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in lips-open, lips-tracks, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot
+pane-lips-lines/lines
+    press -> focus_pane: lines
+pane-lips-lines/close
+    press -> shows in document-tabs, library-tree-here, lips-lines, pane-library, pane-lines, pane-lips-library, pane-lips-lines
+pane-lines/new-line
+    off: No voice here says this sound
+    press -> nothing
+pane-lines/play
+    press -> lips_play
+pane-lines/by-speaker
+    press -> shows in pane-lines
+pane-lips-lines/lines-2
+    press -> nothing
+pane-lips-properties/mouth-at-0-00-s
+    press -> focus_pane: properties
+pane-lips-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, lips-lines, lips-side, pane-lines, pane-lips-lines, pane-lips-preview, pane-lips-properties, pane-preview, status-row, tools-lips
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, lips-side, pane-changes, pane-lips-changes, pane-lips-preview, pane-lips-properties, pane-preview, status-row
+    pick "Dock at the bottom" -> shows in Popup, lips-side, lips-tracks, pane-lips-preview, pane-lips-properties, pane-lips-timeline, pane-preview, pane-timeline, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-lips
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, lips-side, pane-lips-preview, pane-lips-properties, pane-preview, status-row
+pane-lips-properties/put-it-away
+    press -> shows in document-tabs, edge-row, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right
+lips-side/mouth
+    press -> shows in lips-side
+lips-side/open
+    press -> nothing
+lips-side/not-changed
+    press -> nothing
+lips-side/how-much-2
+    off: No word is said here. Pick a shape, or put the playhead on one
+    press -> nothing
+lips-side/not-changed-3
+    off: No word is said here. Pick a shape, or put the playhead on one
+    press -> nothing
+lips-side/between-keys-2
+    press -> opens Straight lines | Smooth
+    pick "Straight lines" -> lips_act: act=Between { shape: Linear }
+    pick "Smooth" -> lips_act: act=Between { shape: Smooth }
+lips-side/looks-at
+    press -> nothing
+lips-side/looks-at-2
+    press -> nothing
+lips-side/brows
+    press -> nothing
+lips-side/blinks-2
+    off: Choose a speaker first
+    press -> nothing
+lips-side/the-words
+    press -> shows in lips-side
+lips-side/fit
+    press -> nothing
+lips-side/fit-the-words-to-the-sound
+    off: Write what is said first
+    press -> nothing
+lips-side/shown
+    press -> nothing
+lips-side/shown-2
+    off: The level has no words to show for this line
+    press -> nothing
+lips-side/whole-line-actions
+    press -> opens The mouth it came with
+    pick "The mouth it came with" -> nothing
+lips-side/timing
+    press -> nothing
+lips-side/mouth-2
+    press -> nothing
+lips-side/softer
+    press -> nothing
+lips-side/softer-2
+    press -> lips_act_in: act=Finish { gain: None, softer: Some(0.5863281) }, run=Some(113)
+pane-lips-properties/properties
+    press -> nothing
+pane-lips-properties/preview
+    press -> shows in document-tabs, lips-side, pane-lips-preview, pane-lips-properties, pane-preview
+pane-lips-changes/changes
+    press -> focus_pane: changes
+pane-lips-changes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, lips-lines, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, lips-side, pane-changes, pane-lips-changes, pane-lips-properties, pane-lips-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, lips-tracks, pane-changes, pane-lips-changes, pane-lips-timeline, pane-lips-used-by, pane-timeline, pane-used-by, status-row, tag-used-by-rows
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-lips
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-lips-changes, pane-lips-used-by, pane-used-by, status-row, tag-used-by-rows
+pane-lips-changes/put-it-away
+    press -> shows in document-tabs, edge-row, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-lips-changes/changes-2
+    press -> nothing
+pane-lips-changes/used-by
+    press -> shows in document-tabs, pane-changes, pane-lips-changes, pane-lips-used-by, pane-used-by, tag-used-by-rows
+pane-lips-changes/uses
+    press -> shows in pane-changes, pane-lips-changes, pane-lips-uses, pane-uses
+pane-lips-changes/history
+    press -> shows in pane-changes, pane-history, pane-lips-changes, pane-lips-history
+pane-lips-timeline/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, lips-lines, lips-open, lips-tracks, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right" -> shows in Popup, edge-row, lips-lines, lips-open, lips-side, lips-tracks, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, edge-row, lips-lines, lips-open, lips-tracks, pane-changes, pane-lips-changes, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, lips-tracks, status-row
+    pick "Resize pane" -> shows in Popup, lips-tracks, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-lips
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, lips-lines, lips-open, lips-tracks, pane-lips-changes, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, edge-row, lips-lines, lips-open, lips-tracks, pane-lips-changes, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, splitter-right, status-row
+pane-lips-timeline/close
+    press -> shows in document-tabs, edge-row, lips-lines, lips-open, lips-tracks, pane-lips-changes, pane-lips-lines, pane-lips-timeline, pane-timeline, screen-lips, splitter-foot, splitter-left, splitter-right
+pane-timeline/play
+    press -> lips_play
+pane-timeline/to-the-end
+    press -> lips_head: at=1.741, length=1.741
+pane-timeline/go-round
+    press -> shows in pane-timeline
+pane-timeline/key-it-here
+    press -> lips_act: act=Open { at: Some(0), open: 0.0 }
+pane-timeline/snap
+    press -> shows in pane-timeline
+pane-timeline/clips
+    press -> nothing
+pane-timeline/seconds
+    press -> nothing
+pane-timeline/only-picked-tracks
+    off: Pick a track, a clip or a key first
+    press -> nothing
+pane-timeline/paste-keys
+    off: Copy some keys first
+    press -> nothing
+pane-timeline/show-all-of-it
+    press -> fit
+pane-timeline/names
+    press -> nothing
+    drag right -> shows in lips-tracks, pane-timeline
+pane-timeline/ruler
+    press -> lips_head: at=0.90000004, length=1.741
+lips-tracks/names
+    press -> nothing
+    drag right -> shows in lips-tracks, pane-timeline
+    right press, pick "Fit the words again" -> nothing
+    right press, pick "Key it here" -> lips_act: act=Open { at: Some(0), open: 0.0 }
+    right press, pick "Take the keys away" -> nothing
+lips-tracks/height
+    press -> nothing
+lips-tracks/blaster
+    press -> shows in lips-tracks, pane-timeline
+lips-tracks/key
+    press -> nothing
+    drag right -> shows in lips-tracks, pane-timeline
+lips-tracks/key-2
+    press -> shows in lips-tracks, pane-timeline, status-row
+lips-tracks/height-2
+    press -> nothing
+    drag down -> shows in lips-tracks, pane-timeline
+lips-tracks/mouth-open
+    press -> shows in lips-tracks, pane-timeline
+lips-tracks/looks-at
+    press -> shows in lips-tracks, pane-timeline
+lips-tracks/timeline
+    press -> nothing
+    drag right -> lips_act: act=Open { at: Some(3), open: 0.39999998 }
+tools-lips/speaker
+    off: Nobody in this level has a face
+    press -> nothing
+tools-lips/or-from
+    press -> opens The new line | A file…
+    pick "The new line" -> nothing
+    pick "A file…" -> nothing
+tools-lips/light
+    press -> action SetLighting(Flat)
+lips-side: 1 more that say "Folds and opens the category"
+lips-side: 8 more that say "Marks a value that is not as it was"
+lips-tracks: 30 more that say "Drag to move it. Shift keeps it level or upright"
+pane-lips-lines: 1 more that say "Shows this pane"
+pane-lips-timeline: 5 more that say "Shows this pane"

@@ -1,0 +1,53 @@
+Play setup
+
+popup/sandbox
+    press -> opens Map native | Halo 1 | Halo 2 | Halo 3
+    pick "Map native" -> shows in Popup, status-row
+    pick "Halo 1" -> shows in Popup, status-row
+    pick "Halo 2" -> shows in Popup, status-row
+    pick "Halo 3" -> shows in Popup, status-row
+popup/physics
+    press -> opens Halo 1 | Halo 2 | Halo 3 | The level's own
+    pick "Halo 1" -> shows in Popup, status-row
+    pick "Halo 2" -> shows in Popup, status-row
+    pick "Halo 3" -> shows in Popup, status-row
+    pick "The level's own" -> shows in Popup, status-row
+popup/mix-sources
+    press -> open_single: doc=Hud
+popup/primary
+    press -> opens dialog-close | play-setup-search | Game mode default | Game mode default | Map Default | None | Random | Battle Rifle | …
+    type 30 -> opens dialog-close | play-setup-search | play-setup-search-clear | Use it | Cancel
+    pick "dialog-close" -> shows in dialog-body, dialog-choices, dialog-preview, play-choices, play-setup-weapons
+    pick "play-setup-search" -> takes the keyboard
+    pick "Game mode default" -> shows in dialog-body
+    pick "Game mode default" -> shows in dialog-body
+    pick "Map Default" -> shows in dialog-body, dialog-preview, play-choices
+    pick "None" -> shows in dialog-body, dialog-preview, play-choices
+    pick "Random" -> shows in dialog-body, dialog-preview, play-choices
+    pick "Battle Rifle" -> shows in dialog-body, dialog-preview, play-choices
+    and 16 more to pick
+popup/secondary
+    press -> opens dialog-close | play-setup-search | Game mode default | Game mode default | Map Default | None | Random | Battle Rifle | …
+    type 30 -> opens dialog-close | play-setup-search | play-setup-search-clear | Use it | Cancel
+    pick "dialog-close" -> shows in dialog-body, dialog-choices, dialog-preview, play-choices, play-setup-weapons
+    pick "play-setup-search" -> takes the keyboard
+    pick "Game mode default" -> shows in dialog-body
+    pick "Game mode default" -> shows in dialog-body
+    pick "Map Default" -> shows in dialog-body, dialog-preview, play-choices
+    pick "None" -> shows in dialog-body, dialog-preview, play-choices
+    pick "Random" -> shows in dialog-body, dialog-preview, play-choices
+    pick "Battle Rifle" -> shows in dialog-body, dialog-preview, play-choices
+    and 16 more to pick
+popup/grenades
+    press -> opens Game mode default | On | Off
+    pick "Game mode default" -> shows in Popup, status-row
+    pick "On" -> shows in Popup, status-row
+    pick "Off" -> shows in Popup, status-row
+popup/apply
+    off: No changes
+    press -> nothing
+popup/cancel
+    press -> shows in Popup, status-row
+popup/defaults
+    off: These are the game's own choices
+    press -> nothing

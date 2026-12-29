@@ -1,0 +1,63 @@
+Inspect
+
+pane-world-inspect-details/inspect
+    press -> focus_pane: inspect-details
+pane-world-inspect-details/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, inspect-pick, level-rows, pane-level, pane-properties, pane-world-inspect-details, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, inspect-pick, pane-properties, pane-world-inspect-details, pane-world-properties, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, inspect-pick, pane-properties, pane-world-inspect-details, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, inspect-pick, level-rows, pane-level, pane-world-inspect-details, pane-world-level, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, inspect-pick, pane-world-inspect-details, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, inspect-pick, pane-properties, pane-world-inspect-details, pane-world-properties, status-row, world-properties-placed
+pane-world-inspect-details/put-it-away
+    press -> shows in document-tabs, edge-row, inspect-pick, pane-world-inspect-details, screen-world, splitter-right, tools-world
+pane-world-inspect-details/close
+    press -> shows in document-tabs, inspect-pick, pane-properties, pane-world-inspect-details, pane-world-properties, world-properties-placed
+inspect-pick/check-all-faces
+    press -> shows in edge-row, inspect-pick, pane-problems, pane-window-problems, pane-world-inspect-details, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+inspect-pick/time
+    press -> shows in inspect-pick
+inspect-pick/1
+    press -> nothing
+inspect-pick/5
+    press -> shows in inspect-pick
+inspect-pick/30
+    press -> shows in inspect-pick
+inspect-pick/1-2
+    off: No game is paired
+    press -> nothing
+inspect-pick/1-2-2
+    off: No game is paired
+    press -> nothing
+inspect-pick/1-4
+    off: No game is paired
+    press -> nothing
+inspect-pick/1-10
+    off: No game is paired
+    press -> nothing
+pane-world-inspect-details/inspect-2
+    press -> nothing
+pane-world-inspect-details/properties
+    press -> shows in document-tabs, inspect-pick, pane-properties, pane-world-inspect-details, pane-world-properties, world-properties-placed
+tools-world/inspect
+    press -> show_pane: inspect-details
+tools-world/why
+    press -> shows in inspect-pick, tools-world
+tools-world/face
+    press -> nothing
+tools-world/layers
+    press -> show_pane: inspect-passes
+tools-world/values
+    press -> shows in inspect-pick, tools-world
+tools-world/mind
+    off: The game cannot report the actor’s goal and current target together
+    press -> nothing
+tools-world/targets
+    off: The renderer cannot list its colour, depth and floating-point buffers
+    press -> nothing
+tools-world/sim
+    off: The game cannot report contacts and timers for this pick
+    press -> nothing

@@ -1,0 +1,138 @@
+Ground
+
+pane-world-ground/ground
+    press -> focus_pane: ground
+pane-world-ground/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, ground-pane, level-rows, pane-level, pane-properties, pane-world-ground, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, ground-pane, pane-properties, pane-world-ground, pane-world-properties, splitter-below, status-row, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, edge-row, ground-pane, pane-properties, pane-world-ground, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, ground-pane, level-rows, pane-level, pane-world-ground, pane-world-level, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, ground-pane, pane-world-ground, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, ground-pane, pane-properties, pane-world-ground, pane-world-properties, status-row, world-properties-level
+pane-world-ground/put-it-away
+    press -> shows in document-tabs, edge-row, ground-pane, pane-world-ground, screen-world, splitter-right, tools-world
+pane-world-ground/close
+    press -> shows in document-tabs, ground-pane, pane-properties, pane-world-ground, pane-world-properties, world-properties-level
+ground-pane/raise
+    press -> nothing
+ground-pane/dig
+    press -> shows in ground-pane, status-row
+ground-pane/smooth
+    press -> shows in ground-pane, status-row
+ground-pane/flatten
+    press -> shows in ground-pane, status-row
+ground-pane/ramp
+    press -> shows in ground-pane, status-row, tools-world
+ground-pane/roughen
+    press -> shows in ground-pane, status-row
+ground-pane/erode
+    press -> shows in ground-pane, status-row
+ground-pane/copy
+    press -> shows in ground-pane, status-row, tools-world
+ground-pane/pull-up
+    press -> shows in ground-pane, status-row, tools-world
+ground-pane/slice
+    press -> shows in ground-pane, status-row, tools-world
+ground-pane/mirror
+    press -> shows in ground-pane, status-row, tools-world
+ground-pane/lock
+    press -> shows in ground-pane, status-row, tools-world
+ground-pane/raise-2
+    press -> shows in ground-pane
+ground-pane/more-ground-tools
+    press -> opens Cut out | Cliff | Hole | Cave | New land | Water | Edge
+    pick "Cut out" -> shows in Popup, ground-pane, status-row, tools-world
+    pick "Cliff" -> shows in Popup, ground-pane, status-row, tools-world
+    pick "Hole" -> shows in Popup, ground-pane, status-row, tools-world
+    pick "Cave" -> shows in Popup, ground-pane, status-row, tools-world
+    pick "New land" -> shows in Popup, ground-pane, status-row, tools-world
+    pick "Water" -> shows in Popup, ground-pane, status-row, tools-world
+    pick "Edge" -> shows in Popup, ground-pane, status-row, tools-world
+ground-pane/shape
+    press -> nothing
+ground-pane/shape-2
+    press -> opens Round | Cone | Dome | Straight sides
+    pick "Round" -> shows in Popup, ground-pane, status-row
+    pick "Cone" -> shows in Popup, ground-pane, status-row
+    pick "Dome" -> shows in Popup, ground-pane, status-row
+    pick "Straight sides" -> shows in Popup, ground-pane, status-row
+ground-pane/not-changed
+    press -> nothing
+ground-pane/stop-at
+    press -> nothing
+ground-pane/stop-at-2
+    press -> takes the keyboard
+    type 30 -> shows in ground-pane
+ground-pane/not-changed-2
+    press -> nothing
+ground-pane/mirror-as-i-go
+    press -> nothing
+ground-pane/ground-mirror-as-i-go
+    press -> shows in ground-pane
+ground-pane/not-changed-3
+    press -> nothing
+ground-pane/whole-ground
+    press -> shows in ground-pane
+ground-pane/wear-settings
+    press -> shows in ground-pane
+ground-pane/style
+    press -> nothing
+ground-pane/style-2
+    press -> opens Hills | Canyon | Coast | Mesa | Snow ridges
+    pick "Hills" -> shows in Popup, ground-pane, status-row
+    pick "Canyon" -> shows in Popup, ground-pane, status-row
+    pick "Coast" -> shows in Popup, ground-pane, status-row
+    pick "Mesa" -> shows in Popup, ground-pane, status-row
+    pick "Snow ridges" -> shows in Popup, ground-pane, status-row
+ground-pane/seed
+    press -> nothing
+ground-pane/seed-2
+    press -> takes the keyboard
+    type 30 -> shows in ground-pane
+ground-pane/height
+    press -> nothing
+ground-pane/height-2
+    press -> takes the keyboard
+    type 30 -> shows in ground-pane
+ground-pane/rain
+    press -> nothing
+ground-pane/rain-2
+    press -> takes the keyboard
+    type 30 -> shows in ground-pane
+ground-pane/settle
+    press -> nothing
+ground-pane/settle-2
+    press -> takes the keyboard
+    type 30 -> shows in ground-pane
+ground-pane/wear-it-down
+    press -> terrain_wear
+ground-pane/new-ground
+    press -> terrain_renew
+ground-pane/water-level
+    press -> shows in ground-pane
+ground-pane/fills-below
+    press -> nothing
+ground-pane/fills-below-2
+    press -> takes the keyboard
+    type 30 -> terrain_do: name="Water", ops=[Water { level: Some(30.0) }]
+    drag right -> terrain_do: name="Water", ops=[Water { level: Some(4.0) }]
+ground-pane/in-the-built-map
+    press -> shows in ground-pane
+pane-world-ground/ground-2
+    press -> nothing
+pane-world-ground/properties
+    press -> shows in document-tabs, ground-pane, pane-properties, pane-world-ground, pane-world-properties, world-properties-level
+tools-world/size
+    press -> takes the keyboard
+    type 30 -> shows in tools-world
+tools-world/strength
+    press -> takes the keyboard
+    type 30 -> shows in tools-world
+tools-world/soft-edge
+    press -> takes the keyboard
+    type 30 -> shows in tools-world
+ground-pane: 1 more that say "Folds and opens the category"
+ground-pane: 6 more that say "Marks a value that is not as it was"

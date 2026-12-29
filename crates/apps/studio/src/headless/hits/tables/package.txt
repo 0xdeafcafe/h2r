@@ -1,0 +1,199 @@
+Package
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, package-about, pane-package-about, screen-package, splitter-right, tools-package
+pane-package-packages/packages
+    press -> focus_pane: packages
+pane-package-packages/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, changes-packs, library-tree-here, package-about, pane-library, pane-package-about, pane-package-library, pane-package-packages, pane-packages, status-row
+    pick "Dock at the right, below" -> shows in Popup, changes-packs, library-tree-here, pane-library, pane-package-about, pane-package-library, pane-package-packages, pane-packages, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, changes-packs, edge-row, library-tree-here, pane-library, pane-package-about, pane-package-library, pane-package-packages, pane-packages, screen-package, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, changes-packs, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, changes-packs, document-tabs, package-about, pane-package-about, pane-package-packages, pane-packages, screen-package, splitter-left, splitter-right, status-row, tools-package
+    pick "Put it away" -> shows in Popup, changes-packs, document-tabs, edge-side, pane-package-packages, pane-packages, screen-package, splitter-left, status-row, tools-package
+pane-package-packages/put-it-away
+    press -> shows in changes-packs, document-tabs, edge-side, pane-package-packages, pane-packages, screen-package, splitter-left, tools-package
+pane-packages/new-package
+    press -> opens dialog-close | edit-target-find | edit-target-name | Unsorted | Make package | Cancel
+    type 30 -> action ChooseEditTarget(New("30"))
+    type 30 -> opens dialog-close | edit-target-find | edit-target-name | Unsorted | Make package | Cancel
+    pick "dialog-close" -> action ChooseEditTarget(Cancel)
+    pick "edit-target-find" -> takes the keyboard
+    pick "edit-target-name" -> takes the keyboard
+    pick "Unsorted" -> shows in dialog-body, edit-target, edit-target-list
+    pick "Make package" -> action ChooseEditTarget(New("New package"))
+    pick "Cancel" -> action ChooseEditTarget(Cancel)
+pane-packages/import-a-package
+    off: File pickers open in the window only
+    press -> nothing
+pane-packages/load-it-earlier
+    off: It is the first to load
+    press -> nothing
+pane-packages/load-it-later
+    off: It is the last to load, so what it sets stands
+    press -> nothing
+pane-packages/find-a-package
+    press -> takes the keyboard
+    type 30 -> shows in changes-packs, pane-packages
+changes-packs/yours-in-load-order
+    press -> shows in changes-packs
+changes-packs/unsorted
+    press -> action OpenAsset { asset: "package:scratch", map: None }
+    right press, pick "Open its page" -> action OpenAsset { asset: "package:scratch", map: None }
+    right press, pick "Save here" -> nothing
+    right press, pick "Turn it off" -> says "no package \"scratch\" (package.list names them)"
+    right press, pick "Load it earlier" -> nothing
+    right press, pick "Load it later" -> nothing
+    right press, pick "Export" -> nothing
+changes-packs/turn-it-off
+    press -> says "no package \"scratch\" (package.list names them)"
+changes-packs/with-the-game
+    press -> shows in changes-packs
+changes-packs/campaign-evolved-weapons-and-player
+    press -> action OpenAsset { asset: "package:campaign-evolved", map: None }
+changes-packs/turn-it-off-2
+    press -> writes data/packages/set.toml: order = []
+    press -> writes data/packages/set.toml: off = ["campaign-evolved"]
+changes-packs/core
+    press -> action OpenAsset { asset: "package:core", map: None }
+changes-packs/forge
+    press -> action OpenAsset { asset: "package:forge", map: None }
+changes-packs/turn-it-off-3
+    press -> writes data/packages/set.toml: order = []
+    press -> writes data/packages/set.toml: off = ["forge"]
+pane-package-packages/level
+    press -> shows in changes-packs, level-rows, pane-level, pane-package-level, pane-package-packages, pane-packages
+pane-package-packages/library
+    press -> shows in changes-packs, document-tabs, library-tree-here, pane-library, pane-package-library, pane-package-packages, pane-packages
+pane-package-packages/package
+    press -> nothing
+pane-package-about/about
+    press -> focus_pane: about
+pane-package-about/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, changes-packs, package-about, package-notes, pane-package-about, pane-package-ai-notes, pane-package-packages, pane-packages, status-row, tools-package
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, package-about, package-notes, pane-package-about, pane-package-ai-notes, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, package-about, package-notes, pane-package-about, pane-package-ai-notes, pane-package-packages, screen-package, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, changes-packs, document-tabs, edge-side, package-about, pane-package-about, pane-package-packages, pane-packages, screen-package, splitter-left, splitter-right, status-row, tools-package
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, package-about, pane-package-about, screen-package, splitter-right, status-row, tools-package
+    pick "Close" -> shows in Popup, document-tabs, package-about, package-notes, pane-package-about, pane-package-ai-notes, status-row
+pane-package-about/put-it-away
+    press -> shows in document-tabs, edge-row, package-about, pane-package-about, screen-package, splitter-right, tools-package
+pane-package-about/close
+    press -> shows in document-tabs, package-about, package-notes, pane-package-about, pane-package-ai-notes
+package-about/picture
+    press -> opens From a file… | What the view shows | The open level's picture… | No picture
+    pick "From a file…" -> nothing
+    pick "What the view shows" -> action PackageCommand { method: "package.picture", params: Object {"id": String("scratch"), "view": Bool(true)} }
+    pick "The open level's picture…" -> action LevelPicture
+    pick "No picture" -> nothing
+package-about/words
+    press -> shows in package-about
+package-about/name
+    press -> nothing
+package-about/name-2
+    off: Unsorted keeps its name
+    press -> nothing
+package-about/description
+    press -> nothing
+package-about/description-2
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+package-about/id
+    press -> nothing
+package-about/who-made-it
+    press -> shows in package-about
+package-about/made-by
+    press -> nothing
+package-about/made-by-2
+    press -> takes the keyboard
+    type 30 -> action PackageCommand { method: "package.set", params: Object {"id": String("scratch"), "path": String("credit.authors"), "value": Array [String("30")]} }
+package-about/release
+    press -> nothing
+package-about/release-2
+    press -> takes the keyboard
+    type 30 -> action PackageCommand { method: "package.set", params: Object {"id": String("scratch"), "path": String("credit.release"), "value": String("30")} }
+package-about/released
+    press -> nothing
+package-about/released-2
+    press -> takes the keyboard
+    type 30 -> action PackageCommand { method: "package.set", params: Object {"id": String("scratch"), "path": String("credit.released"), "value": String("30")} }
+package-about/from
+    press -> nothing
+package-about/from-2
+    press -> takes the keyboard
+    type 30 -> action PackageCommand { method: "package.set", params: Object {"id": String("scratch"), "path": String("credit.source_url"), "value": String("30")} }
+package-about/notes
+    press -> nothing
+package-about/notes-2
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+package-about/changes
+    press -> shows in package-about
+package-about/its-history
+    press -> open_tool_page: page=History
+package-about/saved-entries
+    press -> open_tool_page: page=History
+    press -> opens dialog-close | Anyone | changes-undo-it | history-saves-find | Close
+    type 30 -> open_tool_page: page=History
+    type 30 -> opens dialog-close | Anyone | changes-undo-it | history-saves-find | history-saves-find-clear | Show everything | Close
+    drag right -> open_tool_page: page=History
+    drag right -> opens dialog-close | Anyone | changes-undo-it | history-saves-find | Close
+    pick "dialog-close" -> shows in dialog-body, history-saved-body, history-saved-entries
+    pick "Anyone" -> opens Anyone | You | Agents
+    pick "changes-undo-it" -> shows in history-saved-body
+    pick "history-saves-find" -> takes the keyboard
+    pick "Close" -> shows in dialog-body, history-saved-body, history-saved-entries
+pane-package-about/about-2
+    press -> nothing
+pane-package-about/ai-notes
+    press -> shows in document-tabs, package-about, package-notes, pane-package-about, pane-package-ai-notes
+document-tabs/unsorted
+    press -> action FocusDoc(Package)
+    right press, pick "Close" -> action CloseDoc(Package)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Package), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(Package, false)
+    and 7 more to pick
+tools-package/what-it-changes
+    press -> nothing
+tools-package/levels
+    press -> shows in screen-package, status-row, tools-package
+tools-package/files
+    press -> shows in package-items, screen-package, status-row, tools-package
+tools-package/sharing
+    press -> shows in edge-row, package-about, package-listing, package-listing-picture-actions, package-sharing, pane-package-about, pane-package-packages, pane-package-share-items, pane-package-sharing, pane-share-items, screen-package, splitter-foot, splitter-left, splitter-right, status-row, tools-package
+tools-package/work-on-it
+    press -> nothing
+tools-package/on
+    press -> action PackageCommand { method: "package.enable", params: Object {"id": String("scratch"), "on": Bool(false)} }
+tools-package/send-to-a-game
+    press -> opens package-send-find | example
+    pick "package-send-find" -> takes the keyboard
+    pick "example" -> action PackageCommand { method: "package.play", params: Object {"id": String("scratch"), "map": String("example")} }
+tools-package/export
+    off: Move these into a package first: Unsorted cannot be released
+    press -> nothing
+tools-package/more
+    press -> opens Save | Check it | Build every level
+    pick "Save" -> nothing
+    pick "Check it" -> action PackageCommand { method: "package.check", params: Object {"id": String("scratch")} }
+    pick "Build every level" -> action PackageCommand { method: "package.build", params: Object {"id": String("scratch")} }
+tools-package/its-history
+    press -> open_tool_page: page=History
+tools-package/find-in-the-package
+    press -> takes the keyboard
+    type 30 -> shows in screen-package, tools-package
+status-row/0-files-0-bytes
+    press -> shows in edge-row, package-about, package-listing, package-listing-picture-actions, package-sharing, pane-package-about, pane-package-packages, pane-package-share-items, pane-package-sharing, pane-share-items, screen-package, splitter-foot, splitter-left, splitter-right, status-row, tools-package
+changes-packs: 12 more that say "It comes with the game"
+changes-packs: 11 more that say "The game does without the package, and it stays here"

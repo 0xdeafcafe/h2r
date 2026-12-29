@@ -1,0 +1,77 @@
+Getting ready
+
+pane-getting-ready-library/library
+    press -> focus_pane: library
+pane-getting-ready-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, getting-ready, pane-getting-ready-library, pane-getting-ready-package, pane-library, pane-package, screen-getting-ready, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, getting-ready, pane-getting-ready-library, pane-getting-ready-package, pane-library, pane-package, screen-getting-ready, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, getting-ready, pane-getting-ready-library, pane-getting-ready-package, pane-library, pane-package, screen-getting-ready, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, getting-ready, pane-getting-ready-library, pane-library, screen-getting-ready, splitter-left, status-row
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, getting-ready, pane-getting-ready-library, pane-library, screen-getting-ready, splitter-left, status-row
+pane-getting-ready-library/put-it-away
+    press -> shows in document-tabs, edge-side, getting-ready, pane-getting-ready-library, pane-library, screen-getting-ready, splitter-left
+pane-library/pieces
+    press -> shows in pane-library
+pane-library/objects
+    press -> shows in pane-library
+pane-library/tags
+    press -> nothing
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | library-new | By folder | By class | All types | Tag data | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, status-row
+    pick "By class" -> shows in Popup, status-row
+    pick "All types" -> shows in Popup, status-row
+    pick "Tag data" -> shows in Popup, pane-library, status-row
+    and 17 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, status-row
+    right press, pick "By class" -> shows in Popup, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    right press, pick "Tag data" -> shows in Popup, pane-library, status-row
+    and 17 more to pick
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in pane-library
+pane-library/set-up-tag-library
+    press -> action ShowHome
+pane-getting-ready-library/library-2
+    press -> nothing
+pane-getting-ready-library/package
+    press -> shows in document-tabs, pane-getting-ready-library, pane-getting-ready-package, pane-library, pane-package
+document-tabs/getting-ready
+    press -> open_page: key="getting-ready"
+    right press, pick "Close" -> close_link_page: page=GettingReady
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+getting-ready/open-a-level-that-is-read
+    off: No level is read yet
+    press -> nothing
+getting-ready/make-a-new-level
+    press -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    type 30 -> opens dialog-close | new-map-name | Level | Tag | Multiplayer | Picture | Ground | Sound | …
+    pick "dialog-close" -> shows in new-choices, new-form-0, new-map, new-map-starters
+    pick "new-map-name" -> takes the keyboard
+    pick "Level" -> shows in new-form-0
+    pick "Multiplayer" -> opens Multiplayer | Campaign
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    pick "Picture" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    and 11 more to pick
+getting-ready/go-to-home
+    press -> action ShowHome

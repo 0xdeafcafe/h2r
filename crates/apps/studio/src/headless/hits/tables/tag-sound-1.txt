@@ -1,0 +1,143 @@
+Sound
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-foot
+pane-sound-sound-list/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-sound-library, pane-sound-list, pane-sound-properties, pane-sound-sound-list, sound-properties, sound-tree, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-sound-changes, pane-sound-library, pane-sound-list, pane-sound-sound-list, sound-tree, status-row
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, pane-library, pane-sound-library, pane-sound-list, pane-sound-sound-list, pane-sound-takes, sound-takes, sound-tree, status-row
+    pick "Resize pane" -> shows in Popup, sound-tree, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-sound
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-sound-list, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-tree, sound-wave-tracks, splitter-foot, splitter-left, status-row, tools-sound
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-sound-library, pane-sound-list, pane-sound-sound-list, sound-tree, status-row
+pane-sound-sound-list/close
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-sound-library, pane-sound-list, pane-sound-sound-list, sound-tree
+pane-sound-list/add
+    press -> opens New sound | A file in this take's place...
+    pick "New sound" -> action Mix(New)
+    pick "A file in this take's place..." -> outside: pick a file: Replace this permutation with a WAV or FLAC file
+    right press, pick "New sound" -> action Mix(New)
+    right press, pick "A file in this take's place..." -> outside: pick a file: Replace this permutation with a WAV or FLAC file
+pane-sound-list/what-is-listed
+    press -> opens Takes | Played by | Its folder
+    pick "Takes" -> shows in Popup, pane-sound-list, sound-tree
+    pick "Played by" -> shows in Popup, pane-sound-list, sound-tree
+    pick "Its folder" -> shows in Popup, pane-sound-list, sound-tree
+    right press, pick "Takes" -> shows in Popup, pane-sound-list, sound-tree
+    right press, pick "Played by" -> shows in Popup, pane-sound-list, sound-tree
+    right press, pick "Its folder" -> shows in Popup, pane-sound-list, sound-tree
+pane-sound-list/search
+    press -> takes the keyboard
+    type 30 -> shows in pane-sound-list, sound-tree
+sound-tree/takes
+    press -> shows in sound-tree
+sound-tree/test
+    press -> shows in sound-tree
+sound-tree/blaster-2
+    press -> nothing
+pane-sound-sound-list/level
+    press -> shows in level-rows, pane-level, pane-sound-level, pane-sound-list, pane-sound-sound-list, sound-tree
+pane-sound-sound-list/sound-2
+    press -> nothing
+pane-sound-sound-list/library
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-sound-library, pane-sound-list, pane-sound-sound-list, sound-tree
+pane-sound-properties/properties
+    press -> focus_pane: properties
+sound-properties/volume
+    press -> nothing
+sound-properties/volume-2
+    press -> takes the keyboard
+    type 30 -> action Mix(Edit { mix: 1, edit: Clips { clips: [2], set: ClipSet { name: None, gain_db: Some(24.0), pan: None, mute: None, fade_in: None, fade_out: None } }, run: None })
+    drag right -> action Mix(Edit { mix: 1, edit: Clips { clips: [2], set: ClipSet { name: None, gain_db: Some(6.0), pan: None, mute: None, fade_in: None, fade_out: None } }, run: None })
+sound-properties/not-changed
+    press -> nothing
+sound-properties/played
+    press -> nothing
+sound-properties/loudness
+    press -> nothing
+sound-properties/peak
+    press -> nothing
+sound-properties/replace
+    press -> outside: pick a file: Replace this permutation with a WAV or FLAC file
+sound-properties/make-a-new-line
+    off: No voice here says this sound: make one on the Voice screen, with this sound's folder
+    press -> nothing
+sound-properties/the-sound
+    press -> shows in sound-properties
+sound-properties/kept-as
+    press -> nothing
+sound-properties/packed-with
+    press -> nothing
+sound-properties/flags
+    press -> nothing
+pane-sound-changes/uses
+    press -> shows in pane-changes, pane-sound-changes, pane-sound-uses, pane-uses
+pane-sound-takes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right" -> shows in Popup, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, sound-wave-tracks, status-row
+    pick "Resize pane" -> shows in Popup, sound-wave-tracks, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-sound
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+pane-sound-takes/close
+    press -> shows in document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right
+sound-takes/play
+    press -> sound_play: id=TagId(3774873602), range=0, permutation=0, from_ms=0
+sound-takes/as-often-as-the-others
+    press -> nothing
+sound-takes/play-2
+    off: This take cannot be read
+    press -> nothing
+sound-takes/this-take-has-no-playable-samples
+    press -> shows in screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, tools-sound
+pane-sound-takes/takes-2
+    press -> nothing
+pane-sound-takes/problems
+    press -> shows in pane-problems, pane-sound-takes, pane-window-problems, screen-sound, sound-takes, sound-wave-tracks, splitter-foot
+pane-sound-takes/output
+    press -> shows in pane-jobs, pane-sound-takes, pane-window-jobs, screen-sound, sound-takes, sound-wave-tracks, splitter-foot
+pane-sound-takes/changes
+    press -> shows in pane-changes, pane-sound-takes, pane-window-changes, screen-sound, sound-takes, sound-wave-tracks, splitter-foot
+tools-sound/my-face
+    press -> shows in edge-row, face-cameras, face-you, pane-camera, pane-changes, pane-face-camera, pane-face-you, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-face, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-face, tools-sound
+tools-sound/cut
+    off: Pick a stretch of the wave first
+    press -> nothing
+tools-sound/volume-line
+    press -> shows in document-tabs, edge-row, edge-side, pane-changes, pane-effects, pane-sound-changes, pane-sound-edit-effects, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-effect-list, sound-properties, sound-takes, sound-tracks, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, studio-bar, title-row, tools-sound
+tools-sound/keep-only-this
+    off: Pick a stretch of the wave first
+    press -> nothing
+tools-sound/fade-out
+    press -> action Mix(Edit { mix: 1, edit: Change { on: None, change: FadeOut { shape: Linear } }, run: None })
+tools-sound/louder
+    press -> action Mix(Edit { mix: 1, edit: Change { on: None, change: Volume { db: 3.0 } }, run: None })
+tools-sound/join-the-ends
+    press -> action Mix(Edit { mix: 1, edit: Repeat(Some(Loop { from: 0, to: 38400 })), run: None })
+screen-sound/play
+    press -> sound_play: id=TagId(3774873602), range=0, permutation=0, from_ms=0
+screen-sound/to-the-end
+    press -> shows in screen-sound, sound-wave-tracks
+screen-sound/go-round
+    press -> shows in screen-sound
+screen-sound/wave
+    press -> nothing
+screen-sound/pitches
+    press -> shows in screen-sound, sound-wave-tracks
+screen-sound/seconds
+    press -> nothing
+screen-sound/paste
+    off: The clipboard is empty
+    press -> nothing
+screen-sound/ruler
+    press -> sound_play: id=TagId(3774873602), range=0, permutation=0, from_ms=888
+sound-wave-tracks/take-1
+    press -> sound_play: id=TagId(3774873602), range=0, permutation=0, from_ms=870
+pane-sound-sound-list: 1 more that say "Shows this pane"
+pane-sound-takes: 4 more that say "Shows this pane"

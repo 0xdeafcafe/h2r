@@ -1,0 +1,80 @@
+The View, Window and Help menus
+
+back (View › History: Back)
+    menu -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"]]}
+    key Cmd+[ -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"]]}
+forward (View › History: Forward)
+    off: There is nothing to go forward to
+    menu -> nothing
+    key Cmd+] -> nothing
+home (View › Pages: Home)
+    menu -> action OpenPage("home")
+    key Cmd+1 -> action OpenPage("home")
+world (View › Pages: World)
+    menu -> action OpenPage("world")
+frame-all (View › Frame: Frame level)
+    menu -> action FrameAll
+    key Home -> action FrameAll
+focus-selected (View › Frame: Frame selection)
+    menu -> action FocusSelected
+    key F -> action FocusSelected
+snap-grid (View › Snapping: Snap to grid)
+    menu -> shows in tools-world
+snap-angles (View › Snapping: Snap angles)
+    menu -> shows in tools-world
+slide-ground (View › Snapping: Slide along the ground)
+    menu -> nothing
+overlay (View › Show: Halo 1 overlay)
+    off: Open a Halo 1 level to compare first
+    menu -> nothing
+light-lens (View › Show: Sky and weather)
+    menu -> action OpenSky
+    key Shift+Cmd+L -> action OpenSky
+game-text (View › Show: Game text)
+    menu -> writes data/studio/world-show.json: ["game_text_off"]
+    key Alt+T -> writes data/studio/world-show.json: ["game_text_off"]
+review (View › Show: Review)
+    menu -> open_tool_page: page=History
+assistant (View › Show: Assistant)
+    menu -> takes the keyboard
+    key Shift+Cmd+J -> takes the keyboard
+fold-panes (View › Layout: Fold the panes away)
+    menu -> shows in document-tabs, edge-row, edge-side, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, strip-world, tools-world, world-properties-placed
+    key F11 -> shows in document-tabs, edge-row, edge-side, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, strip-world, tools-world, world-properties-placed
+lock-layout (View › Layout: Lock layout)
+    menu -> shows in splitter-left, splitter-right
+reset-layout (View › Layout: Reset layout)
+    menu -> shows in edge-row, pane-problems, pane-window-problems, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+theme-dark (View › Theme: Dark theme)
+    menu -> nothing
+theme-light (View › Theme: Light theme)
+    menu -> shows in Background, document-tabs, edge-row, level-rows, menu-row, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, status-row, strip-world, studio-bar, title-row, tools-world, world-properties-placed
+theme-system (View › Theme: As the computer is set)
+    menu -> shows in Background, document-tabs, edge-row, level-rows, menu-row, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, status-row, strip-world, studio-bar, title-row, tools-world, world-properties-placed
+next-tab (Window › Tabs: Next tab)
+    menu -> action OpenPage("home")
+    key Shift+Cmd+] -> action OpenPage("home")
+previous-tab (Window › Tabs: Previous tab)
+    menu -> action OpenPage("home")
+    key Shift+Cmd+[ -> action OpenPage("home")
+close-page (Window › Tabs: Close page)
+    off: World is pinned: File > Close level closes it
+    menu -> nothing
+    key Cmd+W -> says "World is pinned: File > Close level closes it"
+close-others (Window › Tabs: Close others)
+    off: No other saved document is open
+    menu -> nothing
+    key Alt+Cmd+W -> says "No other saved document is open"
+reopen-closed (Window › Tabs: Reopen closed tab)
+    off: No closed tag tab to reopen
+    menu -> nothing
+    key Shift+Cmd+T -> says "No closed tag tab to reopen"
+guide (Help: The guide)
+    menu -> action OpenPage("guide")
+    key F1 -> action OpenPage("guide")
+ask-spark (Help: Guilty Spark)
+    menu -> takes the keyboard
+    key Shift+F1 -> takes the keyboard
+cheat-sheet (Help: Keyboard shortcuts)
+    menu -> open_tool_page: page=Shortcuts
+    key Cmd+/ -> open_tool_page: page=Shortcuts

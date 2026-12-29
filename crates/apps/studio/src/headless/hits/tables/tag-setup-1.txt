@@ -1,0 +1,124 @@
+A model and its looks
+
+splitter-below/resize
+    press -> nothing
+    drag down -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-properties, splitter-below
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in model-looks-rows, pane-looks, pane-model-looks, screen-model, splitter-foot
+pane-model-model/model
+    press -> focus_pane: model
+pane-model-model/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model, pane-model-properties, pane-properties, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, model-tree, pane-changes, pane-library, pane-model, pane-model-changes, pane-model-library, pane-model-model, status-row
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, model-looks-rows, model-tree, pane-library, pane-looks, pane-model, pane-model-library, pane-model-looks, pane-model-model, status-row
+    pick "Resize pane" -> shows in Popup, model-tree, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, model-looks-rows, model-tree, pane-changes, pane-looks, pane-model, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, model-looks-rows, model-tree, pane-looks, pane-model, pane-model-looks, pane-model-model, screen-model, splitter-foot, splitter-left, status-row, tools-model
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model, status-row
+pane-model/go-to-it
+    off: Pick a part first
+    press -> nothing
+pane-model/search-this-model
+    press -> takes the keyboard
+    type 30 -> shows in model-tree, pane-model
+model-tree/turret
+    press -> shows in model-tree, pane-model, pane-model-properties, pane-properties, screen-model
+model-tree/its-clips
+    press -> nothing
+    drag right -> action OpenTagBeside(TagId(3782672387))
+pane-model-model/level
+    press -> shows in level-rows, model-tree, pane-level, pane-model, pane-model-level, pane-model-model
+pane-model-model/model-2
+    press -> nothing
+pane-model-model/library
+    press -> shows in document-tabs, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model
+pane-model-properties/properties
+    press -> focus_pane: properties
+pane-model-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, model-tree, pane-changes, pane-model, pane-model-changes, pane-model-model, pane-model-properties, pane-properties, splitter-below, status-row, tools-model
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-model-changes, pane-model-properties, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-properties, pane-properties, splitter-below, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, model-looks-rows, model-tree, pane-changes, pane-looks, pane-model, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-model-changes, pane-model-properties, pane-properties, splitter-below, status-row
+pane-model-properties/put-it-away
+    press -> shows in document-tabs, edge-row, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-properties/edits-apply-to
+    press -> nothing
+pane-properties/edits-apply-to-2
+    press -> opens Only here | Everywhere on this map | In every map | gun (Biped) | tag-reach-use-3782737924-0-trail
+    pick "Only here" -> nothing
+    pick "Everywhere on this map" -> set_reach: reach=Level
+    pick "In every map" -> set_reach: reach=Everywhere
+    pick "gun (Biped)" -> nothing
+    pick "tag-reach-use-3782737924-0-trail" -> nothing
+pane-properties/holds
+    press -> nothing
+pane-properties/shield
+    press -> nothing
+pane-properties/not-changed-3
+    press -> nothing
+pane-properties/mends-after
+    press -> nothing
+pane-properties/all-back-in-2
+    press -> takes the keyboard
+    type 30 -> note_reach: of=Open, was=(0, 3)
+    drag right -> note_reach: of=Open, was=(0, 3)
+pane-model-changes/changes
+    press -> focus_pane: changes
+pane-model-changes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, model-tree, pane-changes, pane-model, pane-model-changes, pane-model-model, pane-model-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, pane-changes, pane-model-changes, pane-model-properties, pane-model-used-by, pane-properties, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, model-looks-rows, model-tree, pane-changes, pane-looks, pane-model, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-model-changes, pane-model-used-by, pane-used-by, status-row, tag-used-by-rows
+pane-model-changes/changes-2
+    press -> nothing
+pane-model-looks/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, model-looks-rows, model-tree, pane-damage, pane-looks, pane-model, pane-model-damage, pane-model-looks, pane-model-model, status-row
+    pick "Dock at the right" -> shows in Popup, model-looks-rows, pane-damage, pane-looks, pane-model-damage, pane-model-looks, pane-model-properties, pane-properties, status-row
+    pick "Dock at the right, below" -> shows in Popup, model-looks-rows, pane-changes, pane-damage, pane-looks, pane-model-changes, pane-model-damage, pane-model-looks, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, model-looks-rows, model-tree, pane-changes, pane-looks, pane-model, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, model-looks-rows, pane-damage, pane-looks, pane-model-damage, pane-model-looks, status-row
+pane-model-looks/put-it-away
+    press -> shows in document-tabs, edge-row, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-looks/new-look
+    press -> model_setup_edit: tag=TagId(3782737924), edit=New { name: "new_look" }
+    type 30 -> model_setup_edit: tag=TagId(3782737924), edit=Rename { index: 0, name: "30" }
+pane-looks/only-what-differs
+    press -> shows in model-looks-rows, pane-looks
+pane-looks/health
+    press -> shows in model-looks-rows
+model-looks-rows/none-yet
+    press -> shows in model-looks-rows, model-tree, pane-model, pane-model-properties, pane-properties, screen-model
+    right press, pick "Copy" -> action Clipboard(Copy(Model(Looks([[Some(Nothing)]]))))
+    right press, pick "Paste" -> action Clipboard(Paste { to: Model(Looks), system: None })
+pane-model-looks/looks-2
+    press -> nothing
+tools-model/damage
+    press -> show_pane: damage
+tools-model/light
+    press -> action SetLighting(Flat)
+screen-model/the-model
+    press -> nothing
+    right press, pick "Fit it" -> nothing
+    right press, pick "Hide it" -> nothing
+    right press, pick "Show them all" -> nothing
+model-tree: 1 more that say "Folds and opens the group"
+pane-model-looks: 9 more that say "Shows this pane"
+pane-model-model: 1 more that say "Shows this pane"
+pane-properties: 2 more that say "Marks a value that is not as it was"

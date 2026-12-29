@@ -1,0 +1,133 @@
+Game type rules
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-game-type-options, pane-game-type-scenarios, pane-scenarios, rules-body, rules-options, screen-game-type, splitter-foot, splitter-right, tools-game-type
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-game-type-scenarios, pane-scenarios, rules-body, rules-cases, screen-game-type, splitter-foot
+pane-game-type-outline/outline
+    press -> focus_pane: outline
+pane-outline/find-a-name
+    press -> takes the keyboard
+    type 30 -> shows in pane-outline, rules-outline-list
+rules-outline-list/kill
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/death-costs
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/presets
+    press -> shows in rules-outline-list
+rules-outline-list/preset-duel
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/preset-tower-of-power
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/preset-rumble-slayer
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/preset-team-slayer
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/preset-team-snipers
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/preset-team-heavies
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+pane-game-type-outline/outline-2
+    press -> nothing
+pane-game-type-options/options
+    press -> focus_pane: options
+rules-options/not-changed
+    press -> nothing
+rules-options/suicide-point-loss
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-options/death-point-loss
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-options/death-point-loss-2
+    press -> shows in document-tabs, pane-game-type-scenarios, rules-body, rules-options, studio-bar, title-row, tools-game-type
+rules-options/time-of-day
+    press -> shows in rules-options
+rules-options/a-day-lasts
+    press -> nothing
+rules-options/not-changed-6
+    off: The sun does not move: turn that on first
+    press -> nothing
+pane-game-type-options/level
+    press -> shows in pane-game-type-level, pane-game-type-options, pane-level, rules-options, script-level, script-thing-name
+pane-game-type-options/more-panes
+    press -> opens Check | History
+    pick "Check" -> shows in Popup, pane-game-type-check, pane-game-type-options, rules-check, rules-options, status-row
+    pick "History" -> shows in Popup, pane-game-type-history, pane-game-type-options, pane-history, rules-history, rules-options, status-row
+pane-game-type-scenarios/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-game-type-outline, pane-game-type-problems, pane-game-type-scenarios, pane-outline, pane-problems, pane-scenarios, rules-body, rules-cases, rules-outline-list, screen-game-type, splitter-foot, status-row
+    pick "Dock at the right" -> shows in Popup, pane-game-type-options, pane-game-type-problems, pane-game-type-scenarios, pane-problems, pane-scenarios, rules-body, rules-cases, rules-options, screen-game-type, splitter-foot, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-game-type-options, pane-game-type-problems, pane-game-type-scenarios, pane-problems, pane-scenarios, rules-body, rules-cases, screen-game-type, splitter-below, splitter-foot, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-game-type-options, pane-game-type-outline, pane-game-type-scenarios, pane-outline, pane-scenarios, rules-body, rules-cases, rules-options, rules-outline-list, screen-game-type, splitter-foot, splitter-left, splitter-right, status-row, tools-game-type
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-game-type-options, pane-game-type-outline, pane-game-type-scenarios, pane-scenarios, rules-body, rules-cases, screen-game-type, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-game-type-problems, pane-game-type-scenarios, pane-problems, pane-scenarios, rules-body, rules-cases, screen-game-type, splitter-foot, status-row
+pane-scenarios/run-them-all
+    press -> shows in pane-scenarios, rules-case-lines, rules-cases
+pane-scenarios/keep-a-match
+    off: Save the script first: its scenarios are kept beside its file
+    press -> nothing
+rules-cases/slayer-scoring
+    press -> shows in rules-cases
+    right press, pick "Run it" -> shows in Popup, pane-scenarios, rules-case-lines, rules-cases, status-row
+    right press, pick "Copy its path" -> nothing
+rules-cases/run-it
+    press -> shows in pane-scenarios, rules-case-lines, rules-cases
+pane-game-type-scenarios/script-problems
+    press -> shows in document-tabs, pane-game-type-problems, pane-game-type-scenarios, pane-problems, pane-scenarios, rules-cases
+pane-game-type-scenarios/output
+    press -> shows in pane-game-type-scenarios, pane-jobs, pane-scenarios, pane-window-jobs, rules-body, rules-cases, screen-game-type, splitter-foot
+tools-game-type/map-setup
+    off: This game type needs nothing of the map
+    press -> nothing
+tools-game-type/events
+    press -> shows in rules-body, screen-game-type, tools-game-type
+tools-game-type/find-a-name
+    press -> opens rules-symbols-search | Slayer | kill_points | suicide_costs | death_costs | on kill | preset "SWAT" | preset "Duel" | …
+    type 30 -> opens rules-symbols-search | rules-symbols-search-clear
+    pick "rules-symbols-search" -> takes the keyboard
+    pick "Slayer" -> shows in Popup, rules-symbols-list, status-row
+    pick "kill_points" -> shows in Popup, rules-body, rules-outline-list, rules-symbols-list, status-row, tools-game-type
+    pick "suicide_costs" -> shows in Popup, rules-body, rules-options, rules-outline-list, rules-symbols-list, status-row, tools-game-type
+    pick "death_costs" -> shows in Popup, rules-body, rules-options, rules-outline-list, rules-symbols-list, status-row, tools-game-type
+    pick "on kill" -> shows in Popup, rules-body, rules-outline-list, rules-symbols-list, status-row, tools-game-type
+    pick "preset \"SWAT\"" -> shows in Popup, rules-body, rules-outline-list, rules-symbols-list, status-row, tools-game-type
+    pick "preset \"Duel\"" -> shows in Popup, rules-body, rules-outline-list, rules-symbols-list, status-row, tools-game-type
+    and 5 more to pick
+tools-game-type/restart-match
+    off: No match is running
+    press -> nothing
+tools-game-type/script-commands
+    press -> opens New game type… | Open script… | The script… | A game variant… | Check: it builds | Run scenarios | Format | Rename… | …
+    pick "New game type…" -> opens dialog-close | rules-new-search | Blank script | Assault | Bounce Practice | Bumper Cars | Capture the Flag | Clint Eastwood | …
+    pick "Open script…" -> nothing
+    pick "The script…" -> nothing
+    pick "A game variant…" -> nothing
+    pick "Check: it builds" -> show_pane: check
+    pick "Run scenarios" -> show_pane: scenarios
+    pick "Format" -> shows in Popup, document-tabs, pane-game-type-scenarios, rules-body, rules-outline-list, status-row, studio-bar, title-row, tools-game-type
+    pick "Rename…" -> shows in Popup, rules-body, screen-game-type, status-row
+    and 8 more to pick
+screen-game-type/no-match-is-running
+    press -> nothing
+screen-game-type/run-it-in-a-match
+    off: ick is set never to start the game: change it under Start the game in the Game menu
+    press -> nothing
+screen-game-type/on-save
+    press -> nothing
+pane-game-type-options: 2 more that say "Shows this pane"
+pane-game-type-outline: 1 more that say "Shows this pane"
+pane-game-type-scenarios: 5 more that say "Shows this pane"
+rules-options: 3 more that say "Marks a value that is not as it was"

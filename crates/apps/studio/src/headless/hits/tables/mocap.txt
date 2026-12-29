@@ -1,0 +1,132 @@
+Motion capture
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in card-body, document-tabs, mocap-you, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-right, tools-mocap
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in card-body, pane-mocap-who, pane-who, screen-mocap, splitter-foot
+pane-mocap-camera/camera
+    press -> focus_pane: camera
+pane-mocap-camera/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, mocap-cameras, mocap-you, pane-camera, pane-library, pane-mocap-camera, pane-mocap-library, pane-mocap-you, pane-you, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, mocap-cameras, pane-camera, pane-library, pane-mocap-camera, pane-mocap-library, pane-mocap-you, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, card-body, library-tree-here, mocap-cameras, pane-camera, pane-library, pane-mocap-camera, pane-mocap-library, pane-mocap-who, pane-who, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, card-body, document-tabs, mocap-cameras, mocap-you, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row, tools-mocap
+    pick "Put it away" -> shows in Popup, card-body, document-tabs, edge-side, mocap-cameras, pane-camera, pane-mocap-camera, pane-mocap-who, pane-who, screen-mocap, splitter-foot, splitter-left, status-row, tools-mocap
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, mocap-cameras, pane-camera, pane-library, pane-mocap-camera, pane-mocap-library, status-row
+pane-mocap-camera/put-it-away
+    press -> shows in card-body, document-tabs, edge-side, mocap-cameras, pane-camera, pane-mocap-camera, pane-mocap-who, pane-who, screen-mocap, splitter-foot, splitter-left, tools-mocap
+pane-mocap-camera/close
+    press -> shows in document-tabs, library-tree-here, mocap-cameras, pane-camera, pane-library, pane-mocap-camera, pane-mocap-library
+pane-camera/turn-the-camera-on
+    off: No camera was found. Connect one and press Refresh, or open a video file
+    press -> nothing
+pane-camera/refresh
+    press -> mocap_act: act=Cameras
+pane-camera/new-motion-capture
+    press -> mocap_act: act=Open { name: None }
+mocap-cameras/video-file
+    off: There is no file dialog here: mocap.do's video takes a file
+    press -> nothing
+pane-mocap-camera/level
+    press -> shows in level-rows, mocap-cameras, pane-camera, pane-level, pane-mocap-camera, pane-mocap-level
+pane-mocap-camera/camera-2
+    press -> nothing
+pane-mocap-camera/library
+    press -> shows in document-tabs, library-tree-here, mocap-cameras, pane-camera, pane-library, pane-mocap-camera, pane-mocap-library
+pane-mocap-you/you
+    press -> focus_pane: you
+pane-mocap-you/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, card-body, document-tabs, mocap-cameras, mocap-you, pane-camera, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-right, status-row, tools-mocap
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, card-body, document-tabs, mocap-you, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-right, status-row, tools-mocap
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, card-body, document-tabs, edge-side, mocap-cameras, mocap-you, pane-camera, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row, tools-mocap
+    pick "Put it away" -> shows in Popup, card-body, document-tabs, edge-row, mocap-you, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row, tools-mocap
+    pick "Close" -> shows in Popup, card-body, document-tabs, mocap-you, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-right, status-row, tools-mocap
+pane-mocap-you/put-it-away
+    press -> shows in card-body, document-tabs, edge-row, mocap-you, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-left, splitter-right, tools-mocap
+pane-mocap-you/close
+    press -> shows in card-body, document-tabs, mocap-you, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-right, tools-mocap
+pane-you/the-character
+    press -> nothing
+mocap-you/can-it-see-you
+    press -> shows in mocap-you
+mocap-you/the-recording
+    press -> shows in mocap-you
+mocap-you/name
+    press -> nothing
+mocap-you/name-2
+    press -> takes the keyboard
+    type 30 -> mocap_act: act=Rename { name: "30" }
+mocap-you/not-changed
+    press -> nothing
+mocap-you/count-in
+    press -> nothing
+mocap-you/stops-after
+    press -> nothing
+mocap-you/your-height
+    press -> nothing
+mocap-you/your-height-2
+    press -> takes the keyboard
+    type 30 -> mocap_act: act=Height { height: 2.5 }
+    drag right -> mocap_act: act=Height { height: 2.4666667 }
+mocap-you/not-changed-2
+    press -> nothing
+pane-mocap-who/who-you-become
+    press -> focus_pane: who
+pane-mocap-who/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, card-body, edge-row, mocap-cameras, pane-camera, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right" -> shows in Popup, card-body, edge-row, mocap-you, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, card-body, edge-row, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, screen-mocap, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, card-body, document-tabs, edge-side, mocap-cameras, mocap-you, pane-camera, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, pane-you, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row, tools-mocap
+    pick "Put it away" -> shows in Popup, card-body, document-tabs, edge-row, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, card-body, document-tabs, edge-row, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, screen-mocap, splitter-foot, splitter-left, splitter-right, status-row
+pane-mocap-who/put-it-away
+    press -> shows in card-body, document-tabs, edge-row, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, screen-mocap, splitter-foot, splitter-left, splitter-right
+pane-mocap-who/close
+    press -> shows in card-body, document-tabs, edge-row, pane-mocap-camera, pane-mocap-who, pane-mocap-you, pane-who, screen-mocap, splitter-foot, splitter-left, splitter-right
+card-body/search-every-map-s-characters
+    press -> takes the keyboard
+    type 30 -> shows in card-body
+pane-mocap-who/who-you-become-2
+    press -> nothing
+pane-mocap-who/problems
+    press -> shows in card-body, pane-mocap-who, pane-problems, pane-who, pane-window-problems, screen-mocap, splitter-foot
+pane-mocap-who/output
+    press -> shows in card-body, pane-jobs, pane-mocap-who, pane-who, pane-window-jobs, screen-mocap, splitter-foot
+document-tabs/motion-capture
+    press -> open_page: key="mocap"
+    right press, pick "Close" -> close_link_page: page=Mocap
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-mocap/set-up
+    press -> nothing
+tools-mocap/record
+    press -> mocap_act: act=Step { step: Record }
+tools-mocap/clean-up
+    press -> mocap_act: act=Step { step: CleanUp }
+tools-mocap/put-it-in-the-game
+    press -> mocap_act: act=Step { step: PutIn }
+tools-mocap/bones
+    press -> shows in tools-mocap
+tools-mocap/mirror
+    press -> shows in tools-mocap
+screen-mocap/refresh
+    press -> mocap_act: act=Cameras
+pane-mocap-camera: 1 more that say "Shows this pane"
+pane-mocap-who: 5 more that say "Shows this pane"

@@ -1,0 +1,67 @@
+Water
+
+water-pane/halo-2
+    press -> water_set_new_style: style="halo2"
+water-pane/say-how-it-looks
+    press -> takes the keyboard
+    type 30 -> says "Nothing was changed: I do not know “30”. Try a water and how it is, such as “rough and dark”"
+water-pane/set-it
+    off: Say how it looks first
+    press -> nothing
+water-pane/river
+    press -> shows in water-pane
+water-pane/how-strong
+    press -> nothing
+water-pane/not-changed-2
+    press -> nothing
+water-pane/mix-in-2
+    off: Draw water or pick some first
+    press -> nothing
+water-pane/not-changed-3
+    press -> nothing
+water-pane/all-water-in-this-level
+    press -> action WaterOf(Halo3)
+water-pane/goes-with-the-mood
+    press -> shows in studio-bar, water-pane
+water-pane/colour-2
+    press -> opens Colour | colour-Pin | colour-Close | colour-wheel-field | colour-upright | colour-dropper | colour-back | colour-keep | …
+    pick "Colour" -> nothing
+    pick "colour-Pin" -> shows in Popup, colour-sets, docked-colour, pane-world-colour-picker, pane-world-water, splitter-below, status-row
+    and 16 more to pick
+water-pane/clear-to-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 30.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, ma…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 5.2, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, mat…
+water-pane/lock-4
+    press -> shows in studio-bar, water-pane
+water-pane/foam-at-edges-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 1.0, crests: 0.0 }, shore: Measured, shine: 0.03, mate…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.55, crests: 0.0 }, shore: Measured, shine: 0.03, mat…
+water-pane/foam-on-crests
+    press -> nothing
+water-pane/foam-on-crests-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 1.0 }, shore: Measured, shine: 0.03, mat…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.29999998 }, shore: Measured, shine: 0.…
+water-pane/shine-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 1.0, mate…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.15, mat…
+water-pane/shore
+    press -> nothing
+water-pane/foam-reaches
+    press -> nothing
+water-pane/foam-reaches-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 20.0, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, ma…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 1.6999999, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.0…
+water-pane/keep-as-new
+    press -> shows in docked-colour, status-row, studio-bar, water-pane
+water-pane/as-it-was
+    off: It is as it came
+    press -> nothing
+water-pane/original-xbox
+    press -> shows in water-pane
+tools-world/halo-1
+    press -> water_set_new_style: style="halo1"

@@ -1,0 +1,59 @@
+Skulls
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-skulls-about, screen-skulls, skull-about, skulls, splitter-right, tools-skulls
+pane-skulls-sets/skull-sets
+    press -> focus_pane: sets
+pane-skulls-sets/put-it-away
+    press -> shows in document-tabs, edge-side, pane-sets, pane-skulls-sets, screen-skulls, skull-sets, skulls, splitter-left, tools-skulls
+pane-skulls-sets/package
+    press -> shows in pane-package, pane-sets, pane-skulls-package, pane-skulls-sets, skull-sets
+pane-skulls-about/put-it-away
+    press -> shows in document-tabs, edge-row, pane-skulls-about, screen-skulls, skull-about, skulls, splitter-right, tools-skulls
+skull-about/skull-set
+    press -> shows in skull-about
+skull-about/saves-to
+    press -> nothing
+skull-about/envy
+    press -> shows in skull-about
+skull-about/in-this-set-2
+    press -> action GameSetup(Skulls(Switch { index: 0, on: true }))
+skull-about/multiplayer
+    press -> nothing
+skull-about/where-to-find-it
+    press -> shows in skull-about
+skull-about/difficulty-2
+    press -> nothing
+tools-skulls/multiplayer
+    press -> shows in skulls, tools-skulls
+tools-skulls/find-a-skull
+    press -> takes the keyboard
+    type 30 -> shows in skulls, tools-skulls
+skulls/halo-2
+    press -> shows in skulls
+skulls/envy
+    press -> action GameSetup(Skulls(Select(0)))
+    right press, pick "Add to set" -> action GameSetup(Skulls(Switch { index: 0, on: true }))
+skulls/grunt-birthday-party
+    press -> action GameSetup(Skulls(Select(1)))
+skulls/assassins
+    press -> action GameSetup(Skulls(Select(2)))
+skulls/thunderstorm
+    press -> action GameSetup(Skulls(Select(3)))
+skulls/i-would-have-been-your-daddy
+    press -> action GameSetup(Skulls(Select(5)))
+skulls/black-eye
+    press -> action GameSetup(Skulls(Select(8)))
+skulls/mythic
+    press -> action GameSetup(Skulls(Select(12)))
+skulls/low-gravity
+    press -> action GameSetup(Skulls(Select(16)))
+skulls/fall-damage
+    press -> action GameSetup(Skulls(Select(17)))
+skulls/unlimited-ammo
+    press -> action GameSetup(Skulls(Select(18)))
+skulls/unlimited-grenades
+    press -> action GameSetup(Skulls(Select(19)))
+status-row/0-of-21-selected
+    press -> show_pane: about

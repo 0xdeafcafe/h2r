@@ -1,0 +1,162 @@
+The level, with nothing but the pointer
+
+pane-world-level/put-it-away
+    press -> shows in document-tabs, edge-side, level-rows, pane-level, pane-world-level, screen-world, splitter-left, strip-world, tools-world
+pane-level/the-whole-level
+    press -> action FrameAll
+pane-level/filter
+    press -> opens Select box | Only what the level has | One row for the same things
+    pick "Select box" -> shows in Popup
+    pick "Only what the level has" -> shows in Popup, level-rows
+    pick "One row for the same things" -> shows in Popup
+    right press, pick "Select box" -> shows in Popup
+    right press, pick "Only what the level has" -> shows in Popup, level-rows
+    right press, pick "One row for the same things" -> shows in Popup
+pane-level/add
+    press -> opens Spawn point | Netgame flag | Netgame equipment | Weapon | Equipment | Vehicle | Scenery | Machine | …
+    pick "Spawn point" -> take_world_tool: tool=Place
+    pick "Spawn point" -> show_pane: library
+    pick "Spawn point" -> show_pane: place
+    pick "Netgame flag" -> take_world_tool: tool=Place
+    pick "Netgame flag" -> show_pane: library
+    pick "Netgame flag" -> show_pane: place
+    pick "Netgame equipment" -> nothing
+    pick "Weapon" -> take_world_tool: tool=Place
+    pick "Weapon" -> show_pane: library
+    pick "Weapon" -> show_pane: place
+    pick "Equipment" -> nothing
+    pick "Vehicle" -> nothing
+    pick "Scenery" -> nothing
+    pick "Machine" -> nothing
+    and 5 more to pick
+    right press, pick "Spawn point" -> take_world_tool: tool=Place
+    right press, pick "Spawn point" -> show_pane: library
+    right press, pick "Spawn point" -> show_pane: place
+    right press, pick "Netgame flag" -> take_world_tool: tool=Place
+    right press, pick "Netgame flag" -> show_pane: library
+    right press, pick "Netgame flag" -> show_pane: place
+    right press, pick "Netgame equipment" -> nothing
+    right press, pick "Weapon" -> take_world_tool: tool=Place
+    right press, pick "Weapon" -> show_pane: library
+    right press, pick "Weapon" -> show_pane: place
+    right press, pick "Equipment" -> nothing
+    right press, pick "Vehicle" -> nothing
+    right press, pick "Scenery" -> nothing
+    right press, pick "Machine" -> nothing
+    and 5 more to pick
+level-rows/sky-and-weather
+    press -> sky_act: action=Show(Weather)
+    press -> choose_level_tab: tab=Environment
+    press -> show_pane: sky
+level-rows/structure
+    press -> work_on_structure: on=true
+level-rows/hide
+    press -> shows in level-rows, status-row
+level-rows/hide-2
+    press -> shows in level-rows, status-row
+level-rows/nm-2
+    press -> action Select(Some((Weapons, 0)))
+    right press, pick "Rename" -> takes the keyboard
+    right press, pick "Go to it" -> action Select(Some((Weapons, 0)))
+    right press, pick "Go to it" -> action FocusSelected
+    right press, pick "Duplicate" -> action DuplicateEntry(Weapons, 0)
+    right press, pick "Place a copy" -> take_world_tool: tool=Place
+    right press, pick "Place a copy" -> show_pane: place
+    right press, pick "Place a copy" -> show_pane: library
+    right press, pick "Delete" -> action DeleteEntry(Weapons, 0)
+level-rows/nm-3
+    press -> action Select(Some((Weapons, 1)))
+level-rows/weapons-and-vehicles
+    press -> shows in level-rows
+    right press, pick "Place a new one" -> nothing
+    right press, pick "New in the middle of the picture" -> nothing
+level-rows/cinematics
+    press -> nothing
+level-rows/bot-ground
+    press -> shows in level-rows
+level-rows/not-used-here
+    press -> shows in level-rows
+pane-world-level/level-2
+    press -> nothing
+pane-world-level/package
+    press -> shows in level-rows, pane-level, pane-package, pane-world-level, pane-world-package
+pane-world-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world, world-properties-placed
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-properties, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
+    pick "Close" -> shows in Popup, document-tabs, pane-properties, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
+pane-world-properties/close
+    press -> shows in document-tabs, pane-properties, pane-world-properties, screen-world, splitter-right, tools-world, world-properties-placed
+pane-properties/paste
+    off: Copy properties from a placement first, then select another of its kind
+    press -> nothing
+world-properties-placed/placement
+    press -> opens Go to it | The one before | The next one | Drop | Face me | Steer in 3D | Only here | Delete
+    pick "Go to it" -> action FocusSelected
+    pick "Go to it" -> action SealEdit
+    pick "The one before" -> action Select(Some((Weapons, 1)))
+    pick "The one before" -> action FocusSelected
+    pick "The one before" -> action SealEdit
+    pick "The next one" -> action Select(Some((Weapons, 1)))
+    pick "The next one" -> action FocusSelected
+    pick "The next one" -> action SealEdit
+    pick "Drop" -> action SnapToGround { align: None }
+    pick "Drop" -> action SealEdit
+    pick "Face me" -> action FacePoint(None)
+    pick "Face me" -> action SealEdit
+    pick "Steer in 3D" -> action FocusSelected
+    pick "Only here" -> action Own(Make { tag: TagId(3774873602), here: Some([Placed { block: Weapons, index: 0 }]) })
+    pick "Only here" -> action SealEdit
+    pick "Delete" -> action Delete
+    pick "Delete" -> action SealEdit
+world-properties-placed/position-x
+    press -> takes the keyboard
+    type 30 -> action EditSelection { field: "position", edit: Component(0, 30.0), merge: 13439809695136394052 }
+    type 30 -> action SealEdit
+    drag right -> action EditSelection { field: "position", edit: Component(0, 3.0), merge: 13439809695136394052 }
+    drag right -> action SealEdit
+world-properties-placed/size-2
+    press -> takes the keyboard
+    type 30 -> action EditSelection { field: "scale", edit: Set(Float(30.0)), merge: 18153956314672317732 }
+    type 30 -> action SealEdit
+    drag right -> action EditSelection { field: "scale", edit: Set(Float(1.6)), merge: 18153956314672317732 }
+    drag right -> action SealEdit
+world-properties-placed/on-the-ground
+    press -> nothing
+strip-world/select
+    press -> take_world_tool: tool=Select
+strip-world/volume
+    press -> take_world_tool: tool=Volume
+    press -> show_pane: volume-empty
+strip-world/building
+    press -> take_world_tool: tool=Building
+    press -> show_pane: building
+    press -> show_pane: buildings
+strip-world/event
+    press -> take_world_tool: tool=Event
+    press -> show_pane: event
+    press -> show_pane: events
+strip-world/inspect
+    press -> take_world_tool: tool=Inspect
+    press -> show_pane: inspect-details
+tools-world/snap
+    press -> shows in tools-world
+tools-world/grid
+    press -> opens 0.1 | 0.25 | 0.5 | 1 | 2
+    pick "0.1" -> shows in Popup, status-row, tools-world
+    pick "0.25" -> shows in Popup, status-row, tools-world
+    pick "0.5" -> shows in Popup, status-row, tools-world
+    pick "1" -> shows in Popup, status-row, tools-world
+    pick "2" -> shows in Popup, status-row, tools-world
+tools-world/select-box
+    press -> shows in tools-world
+tools-world/duplicate
+    press -> action Duplicate
+level-rows: 2 more that say "Leaves these out of the picture"
+world-properties-placed: 2 more that say "Marks a value that is not as it was"
+world-properties-placed: 1 more that say "Where it stands, in world units"

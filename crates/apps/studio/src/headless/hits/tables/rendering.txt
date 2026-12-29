@@ -1,0 +1,137 @@
+The running game's picture
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-right, tools-running, waiting
+splitter-below/resize
+    press -> nothing
+    drag down -> shows in document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, splitter-below, waiting
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-running-timing, pane-timing, screen-running, splitter-foot
+pane-running-session/session
+    press -> focus_pane: session
+pane-running-session/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-properties, pane-running-library, pane-running-properties, pane-running-session, running-cost, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-game-edits, pane-library, pane-running-game-edits, pane-running-library, pane-running-session, running-cost, status-row, waiting
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, pane-library, pane-running-library, pane-running-session, pane-running-timing, pane-timing, running-cost, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, running-cost, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running, waiting
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-running-session, pane-running-timing, pane-timing, running-cost, screen-running, splitter-foot, splitter-left, status-row, tools-running
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-running-library, pane-running-session, running-cost, status-row
+pane-running-session/put-it-away
+    press -> shows in document-tabs, edge-side, pane-running-session, pane-running-timing, pane-timing, running-cost, screen-running, splitter-foot, splitter-left, tools-running
+pane-running-session/close
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-running-library, pane-running-session, running-cost
+running-cost/level
+    press -> nothing
+running-cost/renderer-and-game
+    press -> shows in running-cost
+running-cost/mission-without-a-picture
+    press -> shows in running-cost
+running-cost/put-something-in-it
+    press -> shows in running-cost
+pane-running-session/level
+    press -> shows in level-rows, pane-level, pane-running-level, pane-running-session, running-cost
+pane-running-session/session-2
+    press -> nothing
+pane-running-session/library
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-running-library, pane-running-session, running-cost
+pane-running-properties/properties
+    press -> focus_pane: properties
+pane-running-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, running-cost, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running, waiting
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running, waiting
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running, waiting
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, running-cost, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running, waiting
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running, waiting
+    pick "Close" -> shows in Popup, document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running, waiting
+pane-running-properties/put-it-away
+    press -> shows in document-tabs, edge-row, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, tools-running, waiting
+pane-running-properties/close
+    press -> shows in document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-right, tools-running, waiting
+pane-running-game-edits/edits-for-the-game
+    press -> focus_pane: game-edits
+pane-running-game-edits/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, running-cost, splitter-below, status-row, waiting
+    pick "Dock at the right" -> shows in Popup, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, splitter-below, status-row, waiting
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-timing, pane-timing, splitter-below, status-row, waiting
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, running-cost, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running, waiting
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, waiting
+    pick "Close" -> shows in Popup, document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, splitter-below, status-row, waiting
+pane-running-game-edits/put-it-away
+    press -> shows in document-tabs, edge-row, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, waiting
+pane-running-game-edits/close
+    press -> shows in document-tabs, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, splitter-below, waiting
+pane-game-edits/send
+    off: Nothing waits for the game
+    press -> nothing
+pane-game-edits/respawn
+    off: No player to put back in
+    press -> nothing
+pane-game-edits/reload-level
+    off: Nothing waits for the game
+    press -> nothing
+pane-running-timing/timing
+    press -> focus_pane: timing
+pane-running-timing/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-memory, pane-running-memory, pane-running-session, pane-running-timing, pane-timing, running-cost, status-row
+    pick "Dock at the right" -> shows in Popup, pane-memory, pane-properties, pane-running-memory, pane-running-properties, pane-running-timing, pane-timing, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-game-edits, pane-memory, pane-running-game-edits, pane-running-memory, pane-running-timing, pane-timing, status-row, waiting
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, running-cost, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running, waiting
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, waiting
+    pick "Close" -> shows in Popup, document-tabs, pane-memory, pane-running-memory, pane-running-timing, pane-timing, status-row
+pane-running-timing/put-it-away
+    press -> shows in document-tabs, edge-row, pane-game-edits, pane-properties, pane-running-game-edits, pane-running-properties, pane-running-session, pane-running-timing, pane-timing, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, waiting
+pane-running-timing/close
+    press -> shows in document-tabs, pane-memory, pane-running-memory, pane-running-timing, pane-timing
+pane-running-timing/timing-2
+    press -> nothing
+pane-running-timing/memory
+    press -> shows in document-tabs, pane-memory, pane-running-memory, pane-running-timing, pane-timing
+pane-running-timing/problems
+    press -> shows in pane-problems, pane-running-timing, pane-timing, pane-window-problems, screen-running, splitter-foot
+document-tabs/running-game
+    press -> open_page: key="rendering"
+    right press, pick "Close" -> close_link_page: page=Rendering
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-running/objects
+    press -> action Go(Key("objects"))
+tools-running/rendering
+    press -> nothing
+tools-running/hold
+    off: Only the objects are read again each second. Press Objects to hold them
+    press -> nothing
+tools-running/leave-it-out
+    off: Pick a pass first
+    press -> nothing
+tools-running/draw-it-alone
+    off: Pick a pass first
+    press -> nothing
+tools-running/draw-them-all
+    off: Every pass is drawn
+    press -> nothing
+tools-running/undo
+    off: No pass change to undo
+    press -> nothing
+screen-running/start-the-game
+    press -> game StartOwn
+pane-running-session: 1 more that say "Shows this pane"
+pane-running-timing: 6 more that say "Shows this pane"

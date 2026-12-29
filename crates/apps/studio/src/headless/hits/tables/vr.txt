@@ -1,0 +1,215 @@
+VR
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-vr-comfort, screen-vr, splitter-right, tools-vr, vr-comfort
+pane-vr-headset/headset
+    press -> focus_pane: headset
+pane-vr-headset/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row, vr-headset
+    pick "Dock at the right" -> shows in Popup, pane-motion, pane-vr-comfort, pane-vr-headset, pane-vr-motion, status-row, vr-comfort, vr-headset, vr-motion, vr-recordings
+    pick "Dock at the right, below" -> shows in Popup, pane-motion, pane-vr-comfort, pane-vr-headset, pane-vr-motion, splitter-below, status-row, vr-headset, vr-motion, vr-recordings
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-motion, pane-vr-comfort, pane-vr-headset, pane-vr-motion, screen-vr, splitter-foot, splitter-left, splitter-right, status-row, vr-headset, vr-motion, vr-recordings
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row, vr-headset
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-vr-comfort, pane-vr-headset, screen-vr, splitter-left, splitter-right, status-row, tools-vr, vr-comfort, vr-headset
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-vr-headset, screen-vr, splitter-left, status-row, tools-vr, vr-headset
+    pick "Close" -> shows in Popup, document-tabs, pane-motion, pane-vr-headset, pane-vr-motion, status-row, vr-headset, vr-motion, vr-recordings
+pane-vr-headset/put-it-away
+    press -> shows in document-tabs, edge-side, pane-vr-headset, screen-vr, splitter-left, tools-vr, vr-headset
+pane-vr-headset/close
+    press -> shows in document-tabs, pane-motion, pane-vr-headset, pane-vr-motion, vr-headset, vr-motion, vr-recordings
+vr-headset/open-devices
+    press -> action Go(Key("devices"))
+vr-headset/no-headset
+    press -> action Go(Key("devices"))
+vr-headset/tracking
+    press -> shows in vr-headset
+vr-headset/usb-check
+    press -> nothing
+vr-headset/streaming
+    press -> nothing
+vr-headset/connection
+    press -> nothing
+vr-headset/head-and-hands
+    press -> nothing
+vr-headset/look-on-usb
+    press -> game Vr(CheckQuest)
+vr-headset/use-network
+    off: No game is running. Start a VR test first.
+    press -> nothing
+vr-headset/link
+    press -> shows in vr-headset
+vr-headset/scene
+    press -> shows in vr-headset
+vr-headset/content-stage
+    press -> nothing
+vr-headset/choose-a-scene
+    press -> opens here-search | Content stage | example
+    type 30 -> opens here-search | here-search-clear | Content stage
+    pick "here-search" -> takes the keyboard
+    pick "Content stage" -> writes data/studio/vr-scene.json: {"scene":"stage"}
+    pick "example" -> writes data/studio/vr-scene.json: {"name":"example","scene":"map"}
+pane-vr-headset/level
+    press -> shows in level-rows, pane-level, pane-vr-headset, pane-vr-level, vr-headset
+pane-vr-headset/headset-2
+    press -> nothing
+pane-vr-headset/motion
+    press -> shows in document-tabs, pane-motion, pane-vr-headset, pane-vr-motion, vr-headset, vr-motion, vr-recordings
+pane-vr-headset/more-panes
+    press -> opens Measurements | Weapons | Library | Package
+    pick "Measurements" -> shows in Popup, pane-vr-headset, pane-vr-kept, status-row, vr-headset, vr-kept
+    pick "Weapons" -> shows in Popup, pane-vr-headset, pane-vr-weapons, pane-weapons, status-row, vr-headset, vr-weapons
+    pick "Library" -> shows in Popup, library-tree-here, pane-library, pane-vr-headset, pane-vr-library, status-row, vr-headset
+    pick "Package" -> shows in Popup, pane-package, pane-vr-headset, pane-vr-package, status-row, vr-headset
+pane-vr-comfort/comfort
+    press -> focus_pane: comfort
+pane-vr-comfort/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-vr-comfort, pane-vr-headset, pane-vr-placed, status-row, vr-comfort, vr-headset, vr-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-vr-comfort, pane-vr-placed, splitter-below, status-row, vr-comfort, vr-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-vr-comfort, pane-vr-headset, pane-vr-placed, screen-vr, splitter-foot, splitter-left, splitter-right, status-row, vr-comfort, vr-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-vr-comfort, pane-vr-headset, screen-vr, splitter-left, splitter-right, status-row, tools-vr, vr-comfort, vr-headset
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-vr-comfort, screen-vr, splitter-right, status-row, tools-vr, vr-comfort
+    pick "Close" -> shows in Popup, document-tabs, pane-vr-comfort, pane-vr-placed, status-row, vr-comfort, vr-placed
+pane-vr-comfort/put-it-away
+    press -> shows in document-tabs, edge-row, pane-vr-comfort, screen-vr, splitter-right, tools-vr, vr-comfort
+pane-vr-comfort/close
+    press -> shows in document-tabs, pane-vr-comfort, pane-vr-placed, vr-comfort, vr-placed
+vr-comfort/start-from
+    press -> shows in vr-comfort
+vr-comfort/as-shipped
+    press -> nothing
+vr-comfort/gentle
+    press -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+vr-comfort/seated
+    press -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+vr-comfort/quick
+    press -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+vr-comfort/movement
+    press -> shows in vr-comfort
+vr-comfort/forward
+    press -> nothing
+vr-comfort/forward-2
+    press -> nothing
+vr-comfort/turn
+    press -> nothing
+vr-comfort/turn-2
+    press -> nothing
+vr-comfort/speed
+    press -> nothing
+vr-comfort/speed-2
+    press -> takes the keyboard
+    type 30 -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+vr-comfort/not-changed
+    press -> nothing
+vr-comfort/stick-dead-zone
+    press -> nothing
+vr-comfort/stick-dead-zone-2
+    press -> takes the keyboard
+    type 30 -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+vr-comfort/not-changed-2
+    press -> nothing
+vr-comfort/keep-straight
+    press -> nothing
+vr-comfort/keep-straight-2
+    press -> takes the keyboard
+    type 30 -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+vr-comfort/not-changed-3
+    press -> nothing
+vr-comfort/arms
+    press -> nothing
+vr-comfort/arms-2
+    press -> nothing
+vr-comfort/height
+    press -> shows in vr-comfort
+vr-comfort/raise-eyes
+    press -> nothing
+vr-comfort/raise-eyes-2
+    press -> takes the keyboard
+    type 30 -> shows in edge-row, pane-vr-comfort, screen-vr, status-row, studio-bar, vr-comfort
+vr-comfort/bend-down
+    press -> nothing
+vr-comfort/bend-down-2
+    press -> takes the keyboard
+    type 30 -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+vr-comfort/reach-up
+    press -> nothing
+vr-comfort/reach-up-2
+    press -> takes the keyboard
+    type 30 -> shows in edge-row, pane-vr-comfort, status-row, studio-bar, vr-comfort
+pane-vr-comfort/comfort-2
+    press -> nothing
+pane-vr-comfort/menu-and-hud
+    press -> shows in document-tabs, pane-vr-comfort, pane-vr-placed, vr-comfort, vr-placed
+pane-vr-comfort/controls
+    press -> shows in pane-controls, pane-vr-comfort, pane-vr-controls, vr-comfort, vr-controls
+pane-vr-comfort/more-panes
+    press -> opens Hold | Stream
+    pick "Hold" -> shows in Popup, pane-vr-comfort, pane-vr-hold, status-row, vr-comfort, vr-hold
+    pick "Stream" -> shows in Popup, pane-vr-comfort, pane-vr-stream, status-row, vr-comfort, vr-stream
+document-tabs/vr
+    press -> open_page: key="vr"
+    right press, pick "Close" -> close_link_page: page=Vr
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-vr/look
+    press -> nothing
+tools-vr/weapons
+    press -> show_pane: weapons
+    press -> show_pane: hold
+    press -> show_pane: grip
+tools-vr/controls
+    press -> show_pane: headset
+    press -> show_pane: controls
+tools-vr/speed
+    press -> show_pane: kept
+    press -> show_pane: comfort
+    press -> show_pane: late
+tools-vr/start-vr-test
+    off: Ick is set never to start the game: change it under Start the game in the Game menu
+    press -> nothing
+tools-vr/stream-to-the-headset
+    off: No game is running. Start a VR test first.
+    press -> nothing
+tools-vr/here
+    press -> nothing
+tools-vr/eye
+    press -> shows in screen-vr, tools-vr, vr-comfort
+tools-vr/both
+    press -> shows in screen-vr, tools-vr, vr-comfort
+tools-vr/body
+    press -> shows in screen-vr, tools-vr, vr-comfort
+tools-vr/wide
+    press -> shows in screen-vr, tools-vr, vr-comfort
+tools-vr/in-play
+    press -> nothing
+tools-vr/menu
+    press -> shows in screen-vr, tools-vr
+tools-vr/cutscene
+    press -> shows in screen-vr, tools-vr
+tools-vr/both-eyes
+    press -> shows in screen-vr, tools-vr
+tools-vr/hud
+    press -> shows in screen-vr, tools-vr
+tools-vr/sit
+    press -> shows in screen-vr, tools-vr
+tools-vr/centre
+    press -> centre
+tools-vr/hands-back
+    press -> rest
+tools-vr/stand-where-the-world-looks
+    press -> stand
+screen-vr/stand-in
+    press -> nothing
+    drag right -> shows in screen-vr
+pane-vr-comfort: 1 more that say "Shows this pane"
+vr-comfort: 3 more that say "Marks a value that is not as it was"
+vr-headset: 2 more that say "Folds and opens the category"

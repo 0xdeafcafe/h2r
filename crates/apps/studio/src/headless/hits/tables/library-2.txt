@@ -1,0 +1,158 @@
+Library
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, library-tree-here, pane-properties, pane-world-library, pane-world-properties, screen-world, splitter-right, tools-world, world-properties-placed
+pane-world-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, level-rows, library-tree-here, pane-level, pane-library, pane-properties, pane-world-level, pane-world-library, pane-world-properties, status-row, world-properties-placed
+    pick "Dock at the right, below" -> shows in Popup, level-rows, library-tree-here, pane-level, pane-library, pane-world-level, pane-world-library, pane-world-properties, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, level-rows, library-tree-here, pane-level, pane-library, pane-world-level, pane-world-library, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-properties, pane-world-library, pane-world-properties, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world, world-properties-placed
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-world-library, screen-world, splitter-left, status-row, strip-world, tools-world
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | This level | library-new | By folder | By class | All types | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "This level" -> set_library_scope: scope=Scenario
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, status-row
+    pick "By class" -> shows in Popup, library-tree-here, status-row
+    pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "This level" -> set_library_scope: scope=Scenario
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, status-row
+    right press, pick "By class" -> shows in Popup, library-tree-here, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in library-results-here, library-tree-here, pane-library
+library-tree-here/levels
+    press -> shows in library-tree-here
+library-tree-here/test
+    press -> shows in library-tree-here
+library-tree-here/kit
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"]]}
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"]]}
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873603))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | kit | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873603), on: true })
+    and 1 more to pick
+pane-properties/lock
+    press -> shows in pane-properties, properties-read, world-properties-placed
+world-properties-placed/kind-2
+    press -> nothing
+world-properties-placed/weapon
+    press -> shows in world-properties-placed
+    right press, pick "Go to it" -> action FocusSelected
+    right press, pick "Go to it" -> action SealEdit
+    right press, pick "The one before" -> action Select(Some((Weapons, 1)))
+    right press, pick "The one before" -> action FocusSelected
+    right press, pick "The one before" -> action SealEdit
+    right press, pick "The next one" -> action Select(Some((Weapons, 1)))
+    right press, pick "The next one" -> action FocusSelected
+    right press, pick "The next one" -> action SealEdit
+    right press, pick "Drop" -> action SnapToGround { align: None }
+    right press, pick "Drop" -> action SealEdit
+    right press, pick "Face me" -> action FacePoint(None)
+    right press, pick "Face me" -> action SealEdit
+    right press, pick "Steer in 3D" -> action FocusSelected
+    right press, pick "Only here" -> action Own(Make { tag: TagId(3774873602), here: Some([Placed { block: Weapons, index: 0 }]) })
+    right press, pick "Only here" -> action SealEdit
+    right press, pick "Delete" -> action Delete
+    right press, pick "Delete" -> action SealEdit
+world-properties-placed/object
+    press -> nothing
+world-properties-placed/object-2
+    press -> opens None | blaster
+    pick "None" -> action EditSelection { field: "palette index", edit: Set(Int(-1)), merge: 12587515451743746627 }
+    pick "None" -> action SealEdit
+    pick "blaster" -> action EditSelection { field: "palette index", edit: Set(Int(0)), merge: 12587515451743746627 }
+    pick "blaster" -> action SealEdit
+world-properties-placed/place
+    press -> shows in world-properties-placed
+world-properties-placed/not-changed-2
+    press -> nothing
+world-properties-placed/turn
+    press -> nothing
+world-properties-placed/not-changed-3
+    press -> nothing
+world-properties-placed/size
+    press -> nothing
+world-properties-placed/on-the-ground-2
+    press -> action SnapToGround { align: None }
+world-properties-placed/every-field
+    press -> shows in world-properties-placed
+strip-world/move
+    press -> take_world_tool: tool=Move
+    press -> show_pane: properties
+strip-world/place
+    press -> take_world_tool: tool=Place
+    press -> show_pane: library
+    press -> show_pane: place
+    type 30 -> take_world_tool: tool=Place
+    type 30 -> show_pane: library
+    type 30 -> show_pane: place
+    right press, pick "Join the marker near it" -> shows in Popup, document-tabs, pane-library, pane-world-library
+    right press, pick "Random tilt" -> shows in Popup, document-tabs, pane-library, pane-world-library
+    right press, pick "Random roll" -> shows in Popup, document-tabs, pane-library, pane-world-library
+    right press, pick "Spawn point" -> shows in Popup, document-tabs, pane-library, pane-world-library, place-pane, status-row
+    right press, pick "Netgame flag" -> shows in Popup, document-tabs, pane-library, pane-world-library, place-pane, status-row
+    right press, pick "Netgame equipment" -> shows in document-tabs, pane-library, pane-world-library
+    right press, pick "Weapon" -> shows in Popup, document-tabs, pane-library, pane-world-library, place-pane, status-row
+    right press, pick "Equipment" -> shows in document-tabs, pane-library, pane-world-library
+    and 5 more to pick
+strip-world/path
+    press -> take_world_tool: tool=Path
+    press -> show_pane: path
+strip-world/ground
+    press -> take_world_tool: tool=Ground
+    press -> show_pane: ground
+strip-world/water
+    press -> take_world_tool: tool=Water
+    press -> show_pane: water
+strip-world/sky
+    press -> take_world_tool: tool=Sky
+    press -> choose_level_tab: tab=Environment
+    press -> show_pane: sky
+strip-world/creature
+    press -> take_world_tool: tool=Creature
+    press -> show_pane: flock
+    press -> show_pane: behaviour
+strip-world/decal
+    press -> take_world_tool: tool=Decal
+    press -> show_pane: decals
+tools-world/axes
+    press -> opens World | Its own
+    pick "World" -> shows in Popup, status-row, tools-world
+    pick "Its own" -> shows in Popup, status-row, tools-world
+tools-world/mirror
+    press -> action GestureSet { position: [0.0, 1.0, 2.0], ypr: [-0.0, 0.0, -0.0] }
+    press -> action EndGesture
+tools-world/show
+    press -> opens Preview as | Names | Player starts | Flags and goals | Volumes | Lights | Sounds | Collision | …
+    pick "Preview as" -> nothing
+    pick "Names" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Player starts" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Flags and goals" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Volumes" -> action SetLayers(Layers { hidden: {LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest(Flow), Playtest(Unvisited), Playt…
+    pick "Lights" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Sounds" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Collision" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest…
+    and 15 more to pick
+tools-world/light
+    press -> action SetLighting(Flat)
+screen-world/draw-it-with-the-game
+    press -> shows in screen-world, status-row, studio-bar

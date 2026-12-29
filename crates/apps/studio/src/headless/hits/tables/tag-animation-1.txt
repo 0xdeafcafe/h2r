@@ -1,0 +1,117 @@
+Animation
+
+pane-clip-bones/bones
+    press -> focus_pane: bones
+pane-clip-bones/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, clip-bones, clip-clips, clip-side, pane-bones, pane-clip-bones, pane-clip-clips, pane-clip-properties, pane-clips, status-row
+    pick "Dock at the right, below" -> shows in Popup, clip-bones, clip-clips, pane-bones, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-clips, pane-clips, status-row
+    pick "Dock at the bottom" -> shows in Popup, clip-bones, clip-clips, clip-tracks, pane-bones, pane-clip-bones, pane-clip-clips, pane-clip-timeline, pane-clips, pane-timeline, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, clip-bones, clip-side, clip-tracks, document-tabs, pane-bones, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-properties, pane-clip-timeline, pane-timeline, screen-clip, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-clip, tools-clip
+    pick "Put it away" -> shows in Popup, clip-bones, clip-tracks, document-tabs, edge-side, pane-bones, pane-clip-bones, pane-clip-timeline, pane-timeline, screen-clip, splitter-foot, splitter-left, status-row, strip-clip, tools-clip
+    pick "Close" -> shows in Popup, clip-bones, clip-clips, document-tabs, pane-bones, pane-clip-bones, pane-clip-clips, pane-clips, status-row
+pane-bones/mirror-it
+    press -> clip_act: act=Mirror
+pane-bones/all
+    press -> nothing
+pane-bones/keyed
+    press -> shows in pane-bones
+pane-bones/search-the-bones
+    press -> takes the keyboard
+    type 30 -> shows in clip-bones, pane-bones
+pane-clip-properties/properties
+    press -> focus_pane: properties
+pane-clip-properties/put-it-away
+    press -> shows in clip-side, clip-tracks, document-tabs, edge-row, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-properties, pane-clip-timeline, pane-timeline, screen-clip, splitter-below, splitter-foot, splitter-left, splitter-right, strip-clip
+clip-side/name
+    press -> nothing
+clip-side/plays-2
+    off: Make a new clip to choose how it plays
+    press -> nothing
+clip-side/not-changed-2
+    off: Make a new clip to choose how it plays
+    press -> nothing
+clip-side/moves-him-2
+    press -> nothing
+clip-side/used-for
+    press -> shows in clip-side
+clip-side/keep-fewer-keys
+    press -> clip_act: act=Fewer
+pane-clip-changes/close
+    press -> shows in document-tabs, pane-changes, pane-clip-changes, pane-clip-used-by, pane-used-by, tag-used-by-rows
+pane-clip-changes/uses
+    press -> shows in pane-changes, pane-clip-changes, pane-clip-uses, tag-uses-rows
+pane-clip-timeline/close
+    press -> shows in clip-check, clip-tracks, document-tabs, pane-check, pane-clip-check, pane-clip-timeline, pane-timeline
+pane-timeline/to-the-start
+    press -> to_the_start
+pane-timeline/to-the-end
+    press -> shows in clip-side, clip-tracks, pane-timeline, screen-clip, status-row
+pane-timeline/snap
+    press -> shows in pane-timeline
+pane-timeline/seconds
+    press -> shows in pane-timeline
+pane-timeline/names
+    press -> nothing
+    drag right -> shows in clip-tracks, pane-timeline
+pane-timeline/ruler
+    press -> shows in clip-side, clip-tracks, pane-timeline, screen-clip, status-row
+clip-tracks/key
+    press -> nothing
+    drag right -> shows in clip-tracks, pane-timeline
+    right press, pick "Copy the keys" -> clip_act: act=Copy
+    right press, pick "Put them here" -> nothing
+    right press, pick "Put them on the other side" -> nothing
+    right press, pick "key moment 1" -> clip_act: act=Moment { starts: Event(0), frame: Some(0) }
+    right press, pick "key moment 2" -> clip_act: act=Moment { starts: Event(1), frame: Some(0) }
+    right press, pick "left foot" -> clip_act: act=Moment { starts: Event(2), frame: Some(0) }
+    right press, pick "right foot" -> clip_act: act=Moment { starts: Event(3), frame: Some(0) }
+    right press, pick "change point A" -> clip_act: act=Moment { starts: Event(5), frame: Some(0) }
+    and 3 more to pick
+clip-tracks/timeline
+    press -> nothing
+pane-clip-timeline/timeline-2
+    press -> nothing
+pane-clip-timeline/check
+    press -> shows in clip-check, clip-tracks, document-tabs, pane-check, pane-clip-check, pane-clip-timeline, pane-timeline
+pane-clip-timeline/problems
+    press -> shows in clip-tracks, pane-clip-timeline, pane-problems, pane-timeline, pane-window-problems, screen-clip, splitter-foot, strip-clip
+strip-clip/turn
+    press -> nothing
+strip-clip/bones
+    press -> shows in pane-bones, screen-clip, strip-clip
+strip-clip/act-it-out
+    off: The game does not record a character's bones yet
+    press -> nothing
+tools-clip/clip
+    press -> show_pane: bones
+tools-clip/graph
+    press -> show_pane: clips
+tools-clip/key-as-i-go
+    press -> shows in tools-clip
+tools-clip/snap
+    press -> shows in tools-clip
+tools-clip/show
+    press -> opens Bones | Front | Side | 3/4 | Back | Fit him
+    pick "Bones" -> shows in Popup, pane-bones, screen-clip, strip-clip
+    pick "Front" -> shows in Popup, screen-clip, status-row, tools-clip
+    pick "Side" -> shows in Popup, screen-clip, status-row, tools-clip
+    pick "3/4" -> shows in Popup, status-row, tools-clip
+    pick "Back" -> shows in Popup, screen-clip, status-row, tools-clip
+    pick "Fit him" -> shows in Popup, status-row, tools-clip
+screen-clip/the-clip
+    press -> nothing
+    drag right -> shows in screen-clip
+    right press, pick "Key it here" -> clip_act: act=Key
+    right press, pick "Mirror it" -> clip_act: act=Mirror
+    right press, pick "Copy the keys" -> clip_act: act=Copy
+    right press, pick "Put them here" -> nothing
+    right press, pick "Put them on the other side" -> nothing
+    right press, pick "Only every other key" -> nothing
+    right press, pick "Clear" -> nothing
+    right press, pick "Fit him" -> shows in Popup, status-row
+clip-side: 2 more that say "Folds and opens the category"
+pane-clip-bones: 2 more that say "Shows this pane"
+pane-clip-timeline: 5 more that say "Shows this pane"

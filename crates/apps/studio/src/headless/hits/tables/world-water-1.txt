@@ -1,0 +1,72 @@
+Water
+
+pane-world-water/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, pane-world-water, status-row, tools-world, water-pane, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-world-properties, pane-world-water, splitter-below, status-row, water-pane, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-world-level, pane-world-properties, pane-world-water, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, water-pane, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-world-level, pane-world-water, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world, water-pane
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-world-water, screen-world, splitter-right, status-row, tools-world, water-pane
+    pick "Close" -> shows in Popup, document-tabs, pane-properties, pane-world-properties, pane-world-water, status-row, water-pane, world-properties-level
+pane-world-water/close
+    press -> shows in document-tabs, pane-properties, pane-world-properties, pane-world-water, water-pane, world-properties-level
+water-pane/look
+    press -> nothing
+water-pane/under-it
+    press -> shows in water-pane
+water-pane/undo
+    off: Nothing of the water was changed
+    press -> nothing
+water-pane/halo-1
+    press -> water_set_new_style: style="halo1"
+water-pane/halo-3
+    press -> nothing
+water-pane/not-changed
+    press -> nothing
+water-pane/sea
+    press -> shows in water-pane
+water-pane/lake
+    press -> nothing
+water-pane/mix-in
+    press -> nothing
+water-pane/colour-in-numbers
+    press -> takes the keyboard
+    type 30 -> nothing
+water-pane/lock-2
+    press -> shows in studio-bar, water-pane
+water-pane/clear-to
+    press -> nothing
+water-pane/lock-3
+    press -> shows in studio-bar, water-pane
+water-pane/waves
+    press -> nothing
+water-pane/ripples-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 1.0, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, mate…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.65, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, mat…
+water-pane/foam-at-edges
+    press -> nothing
+water-pane/shore-2
+    press -> opens From the ground | As made | None
+    pick "From the ground" -> shows in Popup, status-row, water-pane
+    pick "As made" -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Made, shine: 0.03, materia…
+    pick "None" -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: None, shine: 0.03, materia…
+pane-world-water/water-2
+    press -> nothing
+pane-world-water/properties
+    press -> shows in document-tabs, pane-properties, pane-world-properties, pane-world-water, water-pane, world-properties-level
+tools-world/sheet
+    press -> nothing
+tools-world/fill-the-ground
+    press -> pool_way: way=Fill
+tools-world/stream
+    press -> pool_way: way=Stream
+tools-world/halo-2
+    press -> water_set_new_style: style="halo2"
+tools-world/halo-3
+    press -> nothing
+water-pane: 5 more that say "Gives The next water this look"
+water-pane: 6 more that say "Keeps it as it is when something else is picked"
+water-pane: 13 more that say "Marks a value that is not as it was"

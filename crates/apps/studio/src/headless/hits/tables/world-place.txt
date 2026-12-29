@@ -1,0 +1,133 @@
+Place
+
+pane-world-library/library
+    press -> focus_pane: library
+pane-world-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, level-rows, library-pieces-list, pane-level, pane-library, pane-world-level, pane-world-library, pane-world-place, place-pane, status-row
+    pick "Dock at the right, below" -> shows in Popup, level-rows, library-pieces-list, pane-level, pane-library, pane-world-level, pane-world-library, pane-world-place, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, level-rows, library-pieces-list, pane-level, pane-library, pane-world-level, pane-world-library, pane-world-place, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, library-pieces-list, pane-library, pane-world-library, pane-world-place, place-pane, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-pieces-list, pane-library, pane-world-library, screen-world, splitter-left, status-row, strip-world, tools-world
+pane-world-library/put-it-away
+    press -> shows in document-tabs, edge-side, library-pieces-list, pane-library, pane-world-library, screen-world, splitter-left, strip-world, tools-world
+pane-library/pieces
+    press -> nothing
+pane-library/objects
+    press -> shows in library-objects, library-pieces-list, pane-library
+pane-library/tags
+    press -> shows in library-pieces-list, library-tree-here, pane-library
+pane-library/what-the-list-shows
+    press -> opens All levels | This level | Halo 1 | Halo 3 | Art | Larger pictures
+    pick "All levels" -> shows in Popup, status-row
+    pick "This level" -> shows in Popup, pane-library, status-row
+    pick "Halo 1" -> shows in Popup, library-pieces-list, pane-library, status-row
+    pick "Halo 3" -> shows in Popup, library-pieces-list, pane-library, status-row
+    pick "Art" -> shows in Popup, library-bible-here, library-pieces-list, pane-library, status-row, tag-bible
+    pick "Larger pictures" -> shows in Popup, larger-controls, library-pieces-list, pane-library, status-row
+    right press, pick "All levels" -> shows in Popup, status-row
+    right press, pick "This level" -> shows in Popup, pane-library, status-row
+    right press, pick "Halo 1" -> shows in Popup, library-pieces-list, pane-library, status-row
+    right press, pick "Halo 3" -> shows in Popup, library-pieces-list, pane-library, status-row
+    right press, pick "Art" -> shows in Popup, library-bible-here, library-pieces-list, pane-library, status-row, tag-bible
+    right press, pick "Larger pictures" -> shows in Popup, larger-controls, library-pieces-list, pane-library, status-row
+pane-library/find-a-piece
+    press -> takes the keyboard
+    type 30 -> shows in library-pieces-list, pane-library
+library-pieces-list/new-entries
+    press -> shows in library-pieces-list
+library-pieces-list/structures
+    press -> nothing
+library-pieces-list/try-again
+    press -> read_the_disc_again
+pane-world-library/level
+    press -> shows in document-tabs, level-rows, library-pieces-list, pane-level, pane-library, pane-world-level, pane-world-library
+pane-world-library/library-2
+    press -> nothing
+pane-world-library/package
+    press -> shows in library-pieces-list, pane-library, pane-package, pane-world-library, pane-world-package
+pane-world-place/place
+    press -> focus_pane: place
+pane-world-place/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-pieces-list, pane-library, pane-properties, pane-world-library, pane-world-place, pane-world-properties, place-pane, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-world-place, pane-world-properties, place-pane, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-world-library, pane-world-place, pane-world-properties, place-pane, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-pieces-list, pane-library, pane-world-library, pane-world-place, place-pane, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-world-place, place-pane, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-properties, pane-world-place, pane-world-properties, place-pane, status-row, world-properties-placed
+pane-world-place/put-it-away
+    press -> shows in document-tabs, edge-row, pane-world-place, place-pane, screen-world, splitter-right, tools-world
+pane-world-place/close
+    press -> shows in document-tabs, pane-properties, pane-world-place, pane-world-properties, place-pane, world-properties-placed
+place-pane/show-the-pieces
+    press -> show_pane: library
+    type 30 -> show_pane: library
+place-pane/launcher
+    press -> shows in place-pane
+place-pane/placement
+    press -> nothing
+place-pane/placement-2
+    press -> nothing
+place-pane/current-push
+    press -> nothing
+place-pane/current-push-2
+    press -> nothing
+place-pane/landing
+    press -> nothing
+place-pane/pick-target-click-where-it-should-land-drag-the-landing-and-apex-handles-to-adjust-it
+    press -> shows in place-pane
+place-pane/landing-2
+    press -> nothing
+place-pane/push-axis
+    press -> nothing
+place-pane/up
+    press -> nothing
+place-pane/forward
+    press -> shows in place-pane
+place-pane/not-changed
+    press -> nothing
+place-pane/apex
+    press -> nothing
+place-pane/auto-apex
+    off: Pick a target first
+    press -> nothing
+place-pane/not-changed-2
+    press -> nothing
+place-pane/apply
+    press -> nothing
+place-pane/aim-launcher
+    off: Pick a target first
+    press -> nothing
+place-pane/not-changed-3
+    press -> nothing
+pane-world-place/place-2
+    press -> nothing
+pane-world-place/properties
+    press -> shows in pane-properties, pane-world-library, pane-world-place, pane-world-properties, place-pane, world-properties-placed
+tools-world/one
+    press -> nothing
+tools-world/along-a-path
+    press -> place_along
+    press -> place_scatter: on=false
+    press -> show_pane: path
+tools-world/scatter
+    press -> take_world_tool: tool=Place
+    press -> place_scatter: on=true
+tools-world/rest-on-the-ground
+    press -> shows in tools-world
+tools-world/any-way-round
+    press -> shows in tools-world
+    right press, pick "Join the marker near it" -> shows in Popup
+    right press, pick "Random tilt" -> shows in Popup
+    right press, pick "Random roll" -> shows in Popup
+    right press, pick "Spawn point" -> shows in Popup, place-pane, status-row
+    right press, pick "Netgame flag" -> shows in Popup, place-pane, status-row
+    right press, pick "Netgame equipment" -> nothing
+    right press, pick "Weapon" -> shows in Popup, place-pane, status-row
+    right press, pick "Equipment" -> nothing
+    and 5 more to pick

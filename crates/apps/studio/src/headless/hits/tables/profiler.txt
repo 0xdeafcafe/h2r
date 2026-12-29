@@ -1,0 +1,128 @@
+Profiler
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-profiler-frame, profiler-targets, screen-profiler, splitter-right, tools-profiler
+pane-profiler-recordings/recordings
+    press -> focus_pane: recordings
+pane-profiler-recordings/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-profiler-frame, pane-profiler-library, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, profiler-targets, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-library, pane-profiler-frame, pane-profiler-library, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-profiler-frame, pane-profiler-library, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, screen-profiler, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-profiler-frame, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, profiler-targets, screen-profiler, splitter-left, splitter-right, status-row, tools-profiler
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, screen-profiler, splitter-left, status-row, tools-profiler
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-profiler-library, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, status-row
+pane-profiler-recordings/put-it-away
+    press -> shows in document-tabs, edge-side, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, screen-profiler, splitter-left, tools-profiler
+pane-profiler-recordings/close
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-profiler-library, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings
+pane-recordings/open-a-recording
+    press -> outside: pick a file: Open a recording
+pane-recordings/open-a-bench
+    press -> outside: pick a folder: Open the folder of a lab bench
+pane-recordings/undo
+    off: No recording edit to undo
+    press -> nothing
+pane-recordings/delete
+    off: Pick a recording first
+    press -> nothing
+profiler-recordings/live
+    press -> shows in profiler-recordings
+profiler-recordings/game
+    press -> nothing
+pane-recordings/resize
+    press -> nothing
+    drag down -> shows in pane-recordings, profiler-beside
+pane-recordings/beside-ick
+    press -> shows in pane-recordings, profiler-beside
+profiler-beside/ick
+    press -> nothing
+profiler-beside/rate
+    press -> nothing
+profiler-beside/memory
+    press -> nothing
+profiler-beside/frame-time
+    press -> nothing
+pane-profiler-recordings/level
+    press -> shows in level-rows, pane-level, pane-profiler-level, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings
+pane-profiler-recordings/recordings-2
+    press -> nothing
+pane-profiler-recordings/library
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-profiler-library, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings
+pane-profiler-frame/frame
+    press -> focus_pane: frame
+pane-profiler-frame/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-hitches, pane-profiler-frame, pane-profiler-hitches, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, profiler-targets, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-hitches, pane-profiler-frame, pane-profiler-hitches, profiler-targets, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-hitches, pane-profiler-frame, pane-profiler-hitches, pane-profiler-recordings, profiler-targets, screen-profiler, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-profiler-frame, pane-profiler-recordings, pane-recordings, profiler-beside, profiler-recordings, profiler-targets, screen-profiler, splitter-left, splitter-right, status-row, tools-profiler
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-profiler-frame, profiler-targets, screen-profiler, splitter-right, status-row, tools-profiler
+    pick "Close" -> shows in Popup, document-tabs, pane-hitches, pane-profiler-frame, pane-profiler-hitches, profiler-targets, status-row
+pane-profiler-frame/put-it-away
+    press -> shows in document-tabs, edge-row, pane-profiler-frame, profiler-targets, screen-profiler, splitter-right, tools-profiler
+pane-profiler-frame/close
+    press -> shows in document-tabs, pane-hitches, pane-profiler-frame, pane-profiler-hitches, profiler-targets
+profiler-targets/frame-time-limits
+    press -> shows in profiler-targets
+profiler-targets/30-fps
+    press -> shows in profiler-targets, tools-profiler
+profiler-targets/60-fps
+    press -> nothing
+profiler-targets/120-fps
+    press -> shows in profiler-targets, tools-profiler
+pane-profiler-frame/frame-2
+    press -> nothing
+pane-profiler-frame/hitches
+    press -> shows in document-tabs, pane-hitches, pane-profiler-frame, pane-profiler-hitches, profiler-targets
+document-tabs/profiler
+    press -> open_page: key="profiler"
+    right press, pick "Close" -> close_link_page: page=Profiler
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-profiler/frames
+    press -> nothing
+tools-profiler/drawing
+    press -> shows in tools-profiler
+tools-profiler/memory
+    press -> shows in tools-profiler
+tools-profiler/record
+    off: No game is running: Play starts one
+    press -> nothing
+tools-profiler/sample-functions
+    press -> shows in tools-profiler
+tools-profiler/hold
+    press -> shows in profiler-beside, profiler-recordings, status-row, tools-profiler
+tools-profiler/keep-these-frames
+    off: No frames to keep yet
+    press -> nothing
+tools-profiler/open-a-recording
+    press -> outside: pick a file: Open a recording
+tools-profiler/look-at-one-frame
+    off: No game is running: Play starts one
+    press -> nothing
+tools-profiler/last-good
+    off: Keep a recording first
+    press -> nothing
+tools-profiler/compare-with
+    press -> opens Last good for this level | No comparison
+    pick "Last good for this level" -> shows in Popup, status-row, tools-profiler
+    pick "No comparison" -> shows in Popup, status-row, tools-profiler
+tools-profiler/line
+    press -> opens 30 fps | 60 fps | 120 fps
+    pick "30 fps" -> shows in Popup, profiler-targets, status-row, tools-profiler
+    pick "60 fps" -> shows in Popup, status-row, tools-profiler
+    pick "120 fps" -> shows in Popup, profiler-targets, status-row, tools-profiler
+screen-profiler/open-a-recording
+    press -> outside: pick a file: Open a recording
+pane-profiler-recordings: 1 more that say "Shows this pane"

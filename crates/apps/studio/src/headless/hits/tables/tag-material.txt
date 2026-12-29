@@ -1,0 +1,124 @@
+Material
+
+pane-material-library/library
+    press -> focus_pane: library
+pane-material-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, material-stage-label, pane-library, pane-material-library, pane-material-package, pane-material-preview, pane-package, pane-preview, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-package, pane-package, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-package, pane-material-preview, pane-package, pane-preview, screen-material, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-left, splitter-right, status-row, tools-material
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, material-disc-form, pane-library, pane-material-library, screen-material, splitter-left, status-row, tools-material
+pane-material-library/put-it-away
+    press -> shows in document-tabs, edge-side, library-tree-here, material-disc-form, pane-library, pane-material-library, screen-material, splitter-left, tools-material
+pane-material-library/level
+    press -> shows in level-rows, library-tree-here, pane-level, pane-library, pane-material-level, pane-material-library
+pane-material-library/library-2
+    press -> nothing
+pane-material-library/package
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-material-library, pane-material-package, pane-package
+pane-material-preview/preview
+    press -> focus_pane: preview
+pane-material-preview/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, material-stage-label, pane-code, pane-library, pane-material-code, pane-material-library, pane-material-preview, pane-preview, status-row, tools-material
+    pick "Dock at the right" -> shows in Popup, material-disc-form, status-row
+    pick "Dock at the right, below" -> shows in Popup, material-disc-form, material-stage-label, pane-changes, pane-code, pane-material-changes, pane-material-code, pane-material-preview, pane-preview, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, material-disc-form, material-stage-label, pane-changes, pane-code, pane-material-changes, pane-material-code, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, material-disc-form, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-left, splitter-right, status-row, tools-material
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, material-disc-form, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-preview, splitter-below, status-row
+    pick "Close" -> shows in Popup, document-tabs, material-stage-label, pane-code, pane-material-code, pane-material-preview, pane-preview, status-row
+pane-material-preview/put-it-away
+    press -> shows in document-tabs, edge-row, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-preview, splitter-below
+pane-material-preview/close
+    press -> shows in document-tabs, material-stage-label, pane-code, pane-material-code, pane-material-preview, pane-preview
+pane-preview/shown-on
+    press -> opens A ball | A flat sheet | objects-find | kit | spare_kit
+    pick "A ball" -> shows in Popup, objects, pane-preview, status-row
+    pick "A flat sheet" -> shows in Popup, objects, pane-preview, status-row
+    pick "objects-find" -> takes the keyboard
+    pick "kit" -> shows in Popup, material-disc-form, material-stage-label, objects, pane-preview, status-row
+    pick "spare_kit" -> shows in Popup, material-disc-form, material-stage-label, objects, pane-preview, status-row
+pane-preview/play
+    off: Nothing in it moves by itself
+    press -> nothing
+pane-preview/light
+    press -> action SetLighting(Flat)
+pane-preview/lit-from
+    press -> opens Studio | Daylight | Backdrop default
+    pick "Studio" -> shows in Popup, pane-preview, status-row
+    pick "Daylight" -> shows in Popup, pane-preview, status-row
+    pick "Backdrop default" -> shows in Popup, pane-preview, status-row
+pane-preview/preview
+    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"material","at":1798537470,"pressed":"Show me"}],"
+    right press, pick "Fit" -> shows in Popup, status-row
+    right press, pick "Grid" -> opens Grid | Plain | Level
+    right press, pick "material-brightness-press" -> takes the keyboard
+    right press, pick "Auto" -> nothing
+    right press, pick "Show dependencies" -> shows in Popup, material-disc-form, material-disc-sheet, material-reads, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-material-properties, pane-preview, pane-properties, splitter-below, status-row, tools-material
+    right press, pick "Make it a graph" -> action Material(MakeGraph(TagId(3774873606)))
+    right press, pick "Fields" -> shows in Popup, document-tabs, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-material, screen-tag, splitter-below, status-row, tag-form, tools-material, tools-tag
+    right press, pick "Bytes" -> shows in Popup, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, pane-tag-bytes, pane-tag-library, screen-material, screen-tag, splitter-below, status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-material, tools-tag
+    and 1 more to pick
+pane-material-preview/preview-2
+    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"material","at":1798537479,"pressed":"Show me"}],"
+pane-material-preview/code
+    press -> shows in document-tabs, material-stage-label, pane-code, pane-material-code, pane-material-preview, pane-preview
+pane-material-changes/changes
+    press -> focus_pane: changes
+pane-material-changes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-material-used-by, pane-preview, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, material-stage-label, pane-changes, pane-material-changes, pane-material-library, pane-material-preview, pane-material-used-by, pane-preview, pane-used-by, screen-material, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-used-by-rows
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-left, splitter-right, status-row, tools-material
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-preview, splitter-below, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-material-changes, pane-material-used-by, pane-used-by, status-row, tag-used-by-rows
+pane-material-changes/put-it-away
+    press -> shows in document-tabs, edge-row, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-preview, splitter-below
+pane-material-changes/close
+    press -> shows in document-tabs, pane-changes, pane-material-changes, pane-material-used-by, pane-used-by, tag-used-by-rows
+pane-material-changes/changes-2
+    press -> nothing
+pane-material-changes/used-by
+    press -> shows in document-tabs, pane-changes, pane-material-changes, pane-material-used-by, pane-used-by, tag-used-by-rows
+pane-material-changes/history
+    press -> shows in pane-changes, pane-history, pane-material-changes, pane-material-history
+tools-material/edits-apply-to
+    press -> opens Only here | Everywhere on this map | In every map | The faces made of floor in floor | tag-reach-use-3774873606-0-trail
+    pick "Only here" -> action Own(Make { tag: TagId(3774873606), here: None })
+    pick "Everywhere on this map" -> set_reach: reach=Level
+    pick "In every map" -> set_reach: reach=Everywhere
+    pick "The faces made of floor in floor" -> nothing
+    pick "tag-reach-use-3774873606-0-trail" -> action OpenDoc(Tag(TagId(3774873604)))
+tools-material/graph
+    press -> action Material(MakeGraph(TagId(3774873606)))
+tools-material/form
+    press -> nothing
+material-disc-form/settings
+    press -> shows in material-disc-form
+material-disc-form/surface-material
+    press -> nothing
+material-disc-form/surface-material-2
+    press -> takes the keyboard
+    type 30 -> action Material(Tag { tag: TagId(3774873606), edits: [Setting { path: "material_name", value: Text("30") }], run: Some(0) })
+material-disc-form/options
+    press -> nothing
+material-disc-form/water
+    press -> action Material(Tag { tag: TagId(3774873606), edits: [Setting { path: "shader_flags", value: Flags(1) }], run: Some(0) })
+material-disc-form/sort-first
+    press -> action Material(Tag { tag: TagId(3774873606), edits: [Setting { path: "shader_flags", value: Flags(2) }], run: Some(0) })
+material-disc-form/no-active-camo
+    press -> action Material(Tag { tag: TagId(3774873606), edits: [Setting { path: "shader_flags", value: Flags(4) }], run: Some(0) })
+material-disc-form/used-by
+    press -> shows in material-disc-form
+material-disc-form/made-from
+    press -> nothing
+material-disc-form/not-known
+    press -> shows in material-disc-form
+material-disc-form: 10 more that say "One of the material's own settings"

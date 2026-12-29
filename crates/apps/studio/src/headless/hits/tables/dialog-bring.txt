@@ -1,0 +1,19 @@
+Bring into
+
+bring-dialog/close
+    press -> shows in bring-dialog, dialog-body
+dialog-body/source-tag
+    press -> nothing
+dialog-body/take-it-from
+    press -> takes the keyboard
+    type 30 -> shows in dialog-body
+dialog-body/saves-to
+    press -> opens New package… | Unsorted
+    pick "New package…" -> opens dialog-close | destination-name | Make | Cancel
+    pick "Unsorted" -> shows in Popup, dialog-body
+dialog-body/count
+    press -> nothing
+bring-dialog/count
+    press -> shows in dialog-body
+bring-dialog/cancel
+    press -> shows in bring-dialog, dialog-body

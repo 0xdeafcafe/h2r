@@ -1,0 +1,39 @@
+Words
+
+menus-tree/lab-running
+    press -> action Menus(Pick(Ours("lab.running")))
+menus-tree/lab-takeover
+    press -> action Menus(Pick(Ours("lab.takeover")))
+menus-tree/lab-takeover-alongside
+    press -> action Menus(Pick(Ours("lab.takeover.alongside")))
+menus-tree/lobby
+    press -> shows in menus-tree
+menus-tree/forge
+    press -> shows in menus-tree
+pane-menus-string/string
+    press -> focus_pane: string
+pane-menus-string/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, menus-tree, pane-menus-properties, pane-menus-screens, pane-menus-string, pane-screens, pane-string, status-row, ui-screen-about
+    pick "Dock at the right" -> shows in Popup, screen-menus, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-menus-properties, pane-menus-string, pane-string, splitter-below, status-row, ui-screen-about
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-string, pane-menus-strings, pane-menus-timeline, pane-string, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row, ui-screen-about
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-menus-string, status-row
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, menus-large-room, pane-menus-screens, pane-menus-string, pane-menus-strings, pane-string, pane-strings, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus
+    pick "Close" -> shows in Popup, document-tabs, pane-menus-properties, pane-menus-string, pane-string, status-row, ui-screen-about
+pane-menus-string/properties
+    press -> shows in document-tabs, pane-menus-properties, pane-menus-string, pane-string, ui-screen-about
+pane-menus-string/string-2
+    press -> nothing
+pane-menus-string/not-saved
+    press -> shows in pane-menus-string, pane-menus-unsaved, pane-string, strings-unsaved
+pane-strings/use-the-game-s-words
+    off: Pick a string first
+    press -> nothing
+tools-menus/screens
+    press -> action Menus(View(Screens))
+menus-large-room/width
+    press -> action Menus(Own(640))
+    right press, pick "Open" -> action Menus(Design(Ours("browser.filters")))
+    right press, pick "Fit the picture" -> shows in Popup, status-row

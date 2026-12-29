@@ -1,0 +1,125 @@
+The File and Edit menus
+
+about (ick: About ick)
+    menu -> dialog_set: id="about", open=true, fields=Null, window=true
+    menu -> opens dialog-close | github.com/0xdeafcafe/h2r | Sources, licences and what was changed | OK | Copy version info
+restart (ick › Restart: Restart ick)
+    off: Only the open window can start again
+    menu -> nothing
+quit (ick › Quit: Quit ick)
+    menu -> action Quit
+    key Cmd+Q -> action Quit
+new-map (File › New: New...)
+    menu -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    key Cmd+N -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+import-mesh (File › New: New level from mesh...)
+    off: Open an ick window to choose files
+    menu -> nothing
+new-made (File › New: New asset...)
+    menu -> opens dialog-close | Vehicle | Weapon | Skybox | asset-new-name | Scratch | One in the game | Choose… | …
+new-asset (File › New: New picture...)
+    menu -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+new-like (File › New: New picture like another...)
+    menu -> action New(Like)
+new-picture-references (File › New: New picture from references...)
+    menu -> action OpenPictureMaker { subject: Blank, update: false }
+new-code (File › New: New picture or sound from code...)
+    menu -> action New(Code)
+new-material (File › New: New material)
+    menu -> action Material(New(None))
+new-sound (File › New: New sound...)
+    menu -> action New(Sound)
+new-sound-file (File › New: New sound from a file...)
+    off: Open an ick window to choose files
+    menu -> nothing
+new-model-file (File › New: New model from a file...)
+    off: Open an ick window to choose files
+    menu -> nothing
+new-effect (File › New: New effect...)
+    menu -> action New(Tag(Some(FourCC([101, 102, 102, 101]))))
+new-tag (File › New: New tag...)
+    menu -> action New(Tag(None))
+maps (File › Open: Open a level...)
+    menu -> action Row(Maps)
+    key Shift+Cmd+O -> action Row(Maps)
+open-source (File › Open: Open...)
+    menu -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | open-more | Halo 2 | …
+    key Cmd+O -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | open-more | Halo 2 | …
+open-folder (File › Open: Open maps folder...)
+    menu -> opens dialog-close | here-source-path | Choose disc or map | Choose folder | Back | Open | Cancel
+open-package (File › Open: Open package...)
+    menu -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | open-more | open-divider | …
+games (File › Sources: Games)
+    menu -> action Row(Games)
+save (File › Save: Save)
+    menu -> action Save
+    key Cmd+S -> action Save
+save-all (File › Save: Save all)
+    off: Nothing is unsaved
+    menu -> nothing
+    key Shift+Cmd+S -> says "Nothing is unsaved"
+close-scenario (File › Save: Close level)
+    menu -> action CloseDoc(Map)
+bring-back-map (File › Save: Bring back the replaced map)
+    off: Open the map that took its place first
+    menu -> nothing
+replace-structure (File › Import: Replace structure from mesh...)
+    off: Open an ick window to choose files
+    menu -> nothing
+import-png (File › Import: Bring in a picture...)
+    off: Open an ick window to choose files
+    menu -> nothing
+export-map (File › Export: Export map for this game...)
+    menu -> ask_game_export
+    menu -> opens dialog-close | This game | Original Xbox (2004) | Choose where to save… | Cancel
+    key Shift+Cmd+E -> ask_game_export
+    key Shift+Cmd+E -> opens dialog-close | This game | Original Xbox (2004) | Choose where to save… | Cancel
+export-xbox (File › Export: Export map for the original Xbox (2004)...)
+    menu -> ask_xbox_export
+    menu -> opens dialog-close | This game | Original Xbox (2004) | message-The level was not made | Show in Problems | Choose where to save… | Cancel
+share-map (File › Export: Share map)
+    off: Open a map made by New map first
+    menu -> nothing
+export-hud (File › Export: Export map with HUD edits...)
+    off: Open an ick window to choose files
+    menu -> nothing
+export-structure (File › Export: Export structure as GLB...)
+    off: Open an ick window to choose files
+    menu -> nothing
+export-png (File › Export: Write out the picture...)
+    off: Open an ick window to choose files
+    menu -> nothing
+codex-status (File › New picture: Codex status)
+codex-sign-in (File › New picture: Codex: Sign in)
+codex-sign-out (File › New picture: Codex: Sign out)
+codex-test (File › New picture: Codex: Test)
+codex (File › New picture: Codex)
+undo (Edit: Undo)
+    off: Nothing to undo
+    menu -> nothing
+    key Cmd+Z -> says "Nothing to undo"
+redo (Edit: Redo)
+    off: Nothing to redo
+    menu -> nothing
+    key Shift+Cmd+Z -> says "Nothing to redo"
+duplicate (Edit › Selection: Duplicate)
+    off: Click the viewport or the Outliner first
+    menu -> nothing
+    key Cmd+D -> nothing
+delete (Edit › Selection: Delete)
+    off: Click the viewport or the Outliner first
+    menu -> nothing
+    key Delete -> nothing
+snap-to-ground (Edit › Selection: Snap to ground)
+    off: Click the viewport or the Outliner first
+    menu -> nothing
+    key End -> nothing
+command-bar (Edit › Find: Command pane...)
+    menu -> opens command-pane-search | Place | Ground | Block-out | Light | Save | Lightmaps | Check | …
+    key Cmd+K -> opens command-pane-search | Place | Ground | Block-out | Light | Save | Lightmaps | Check | …
+picture-based-on (Edit › Picture: Make a new one based on this...)
+    off: Pick a picture or material first
+    menu -> nothing
+update-picture (Edit › Picture: Update this one...)
+    off: Pick a picture or material first
+    menu -> nothing

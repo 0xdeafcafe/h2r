@@ -1,0 +1,108 @@
+Squads
+
+level-rows/grunts
+    press -> take_world_tool: tool=Squad
+    press -> action Encounter(Select(Some(Squad(0))))
+    right press, pick "Rename" -> takes the keyboard
+level-rows/elites
+    press -> take_world_tool: tool=Squad
+    press -> action Encounter(Select(Some(Squad(1))))
+pane-world-squad/close
+    press -> shows in document-tabs, pane-squad, pane-world-properties, pane-world-squad, squad-form, world-properties-squad
+pane-squad/ask-agent-2
+    press -> opens ask-agent-squad-request | Send
+    pick "ask-agent-squad-request" -> takes the keyboard
+    pick "Send" -> nothing
+squad-form/name
+    press -> nothing
+squad-form/name-2
+    press -> takes the keyboard
+    type 30 -> action Encounter(Set { target: Squad(0), fields: [("name", Text("30"))] })
+squad-form/not-changed
+    press -> nothing
+squad-form/who
+    press -> shows in squad-form
+squad-form/pick
+    press -> opens The character's | blaster
+    pick "The character's" -> action Encounter(Set { target: Squad(0), fields: [("initial_weapon", Int(-1))] })
+    pick "blaster" -> shows in Popup, status-row
+squad-form/team
+    press -> nothing
+squad-form/group
+    press -> nothing
+squad-form/add-a-member
+    press -> action Encounter(Arm(Some(Start)))
+squad-form/delete
+    press -> action Encounter(Remove(Start(0, 0)))
+squad-form/2-char-0xe1000015
+    press -> action Encounter(Select(Some(Start(0, 1))))
+    right press, pick "Go to it" -> action Encounter(Frame(Start(0, 1)))
+    right press, pick "Drop to the ground" -> action Encounter(Ground(Start(0, 1)))
+    right press, pick "Delete" -> action Encounter(Remove(Start(0, 1)))
+squad-form/edit-order
+    press -> action Encounter(Select(Some(Order(0))))
+squad-form/zone
+    press -> nothing
+squad-form/zone-2
+    press -> opens None | zone_a
+    pick "None" -> action Encounter(Set { target: Squad(0), fields: [("initial_zone", Int(-1))] })
+    pick "zone_a" -> shows in Popup, squad-form, status-row
+squad-form/order
+    press -> nothing
+squad-form/order-2
+    press -> opens None | advance
+    pick "None" -> action Encounter(Set { target: Squad(0), fields: [("initial_order", Int(-1))] })
+    pick "advance" -> shows in Popup, squad-form, status-row
+squad-form/hold
+    press -> nothing
+squad-form/fall-back-to
+    press -> nothing
+pane-world-squads/put-it-away
+    press -> shows in document-tabs, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-rows, strip-world
+pane-world-squads/close
+    press -> shows in document-tabs, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-rows, strip-world
+pane-squads/squads
+    press -> nothing
+pane-squads/orders
+    press -> shows in pane-squads, squad-rows
+pane-squads/groups
+    press -> shows in pane-squads, squad-rows
+pane-squads/problems
+    press -> shows in pane-squads, squad-rows
+pane-squads/add-a-squad
+    press -> action Encounter(Arm(Some(Start)))
+pane-squads/go-to-it
+    press -> action Encounter(Frame(Squad(0)))
+pane-squads/search-squads
+    press -> takes the keyboard
+    type 30 -> shows in pane-squads, squad-rows
+pane-squads/team
+    press -> shows in pane-squads
+squad-rows/grunts
+    press -> action Encounter(Select(Some(Squad(0))))
+    right press, pick "Rename" -> takes the keyboard
+    right press, pick "Take over" -> nothing
+    right press, pick "Go to it" -> action Encounter(Frame(Squad(0)))
+    right press, pick "Delete" -> nothing
+squad-rows/elites
+    press -> action Encounter(Select(Some(Squad(1))))
+squad-rows/new-squad
+    press -> takes the keyboard
+    type 30 -> action Encounter(Arm(Some(Start)))
+pane-world-squads/problems
+    press -> shows in pane-problems, pane-squads, pane-window-problems, pane-world-squads, screen-world, splitter-foot, squad-rows, strip-world
+pane-world-squads/output
+    press -> shows in pane-jobs, pane-squads, pane-window-jobs, pane-world-squads, screen-world, splitter-foot, squad-rows, strip-world
+tools-world/new-squad
+    press -> action Encounter(Arm(Some(Squad)))
+tools-world/firing-point
+    off: Pick an area first, under Squads: a firing point is part of one
+    press -> nothing
+tools-world/move
+    off: Pick a member or a firing point first
+    press -> nothing
+tools-world/turn
+    off: Pick a member first: only they face a way
+    press -> nothing
+status-row/2-problems
+    press -> show_pane: squads

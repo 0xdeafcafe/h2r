@@ -1,0 +1,50 @@
+Menus
+
+pane-menus-screens/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-screens, status-row
+    pick "Dock at the right" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-properties, pane-menus-screens, pane-screens, status-row, ui-screen-about
+    pick "Dock at the right, below" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-properties, pane-menus-screens, pane-screens, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-line-tracks, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, status-row
+    pick "Resize pane" -> shows in Popup, menus-tree, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, menus-tree, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus, ui-screen-about
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, menus-large-room, menus-line-tracks, menus-tree, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, status-row, tools-menus
+    pick "Close" -> shows in Popup, document-tabs, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens, status-row
+menus-tree/mods-pack
+    press -> action Menus(Pick(Ours("mods.pack")))
+menus-tree/signin-code
+    press -> action Menus(Pick(Ours("signin-code")))
+menus-tree/lobby
+    press -> shows in menus-tree
+ui-screen-about/screen
+    press -> shows in ui-screen-about
+ui-screen-about/view
+    press -> nothing
+pane-timeline/speed
+    press -> opens 0.25x | 0.5x | 1x | 2x
+    pick "0.25x" -> shows in Popup, pane-timeline, status-row
+    pick "0.5x" -> shows in Popup, menus-line-tracks, pane-timeline, status-row
+    pick "1x" -> shows in Popup, menus-line-tracks, pane-timeline, status-row
+    pick "2x" -> shows in Popup, menus-line-tracks, pane-timeline, status-row
+menus-line-tracks/the-whole-screen
+    press -> shows in menus-line-tracks
+menus-line-tracks/height-2
+    press -> nothing
+    drag down -> shows in menus-line-tracks, pane-timeline
+pane-menus-timeline/problems
+    press -> shows in menus-large-room, menus-line-tracks, menus-strip, pane-menus-timeline, pane-problems, pane-timeline, pane-window-problems, screen-menus, splitter-foot
+document-tabs/menus-and-hud
+    press -> action FocusDoc(Ui)
+    right press, pick "Close" -> action CloseDoc(Ui)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Ui), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(Ui, false)
+    and 7 more to pick
+tools-menus/flow
+    press -> action Menus(View(Flow))
+menus-strip/show-all-10
+    press -> shows in menus-shelf-all, menus-shelf-nearby, menus-strip

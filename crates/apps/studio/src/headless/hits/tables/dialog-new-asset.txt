@@ -1,0 +1,40 @@
+New vehicle, weapon or skybox
+
+asset-new/close
+    press -> shows in asset-new, dialog-body
+dialog-body/vehicle
+    press -> nothing
+dialog-body/weapon
+    press -> shows in dialog-body
+dialog-body/skybox
+    press -> shows in dialog-body
+dialog-body/name
+    press -> takes the keyboard
+    type 30 -> shows in dialog-body
+dialog-body/scratch
+    press -> nothing
+dialog-body/one-in-the-game
+    press -> shows in dialog-body
+dialog-body/which-one
+    off: Select One in the game to borrow its parts
+    press -> nothing
+dialog-body/saves-to
+    press -> opens New package…
+    pick "New package…" -> opens dialog-close | destination-name | Make | Cancel
+asset-new/level-tag-picture-sound-and-more
+    press -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    type 30 -> opens dialog-close | new-map-name | Level | Tag | Multiplayer | Picture | Ground | Sound | …
+    pick "dialog-close" -> shows in new-choices, new-form-0, new-map, new-map-starters
+    pick "new-map-name" -> takes the keyboard
+    pick "Level" -> shows in new-form-0
+    pick "Multiplayer" -> opens Multiplayer | Campaign
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    pick "Picture" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    and 11 more to pick
+asset-new/make
+    off: Give it a name
+    press -> nothing
+asset-new/cancel
+    press -> shows in asset-new, dialog-body

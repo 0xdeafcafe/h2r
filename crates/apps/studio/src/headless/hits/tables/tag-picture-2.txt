@@ -1,0 +1,150 @@
+Picture
+
+pane-picture-library/library
+    press -> focus_pane: library
+pane-picture-library/package
+    press -> shows in library-tree-here, pane-library, pane-package, pane-picture-library, pane-picture-package
+pane-picture-preview/preview
+    press -> focus_pane: preview
+pane-picture-preview/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-layers, pane-library, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, picture-layers, splitter-below, status-row, tools-picture
+    pick "Dock at the right" -> shows in Popup, screen-picture, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, screen-picture, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-layers, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, picture-glass, picture-layers, screen-picture, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-picture
+    pick "Resize pane" -> shows in Popup, screen-picture, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-layers, pane-library, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, picture-glass, picture-layers, screen-picture, splitter-below, splitter-left, splitter-right, status-row, strip-picture, tools-picture
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, screen-picture, splitter-below, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, screen-picture, splitter-below, status-row
+pane-picture-preview/put-it-away
+    press -> shows in document-tabs, edge-row, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, splitter-below
+pane-picture-preview/close
+    press -> shows in document-tabs, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, splitter-below
+pane-picture-layers/put-it-away
+    press -> shows in document-tabs, edge-row, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, splitter-below
+pane-layers/new-layer
+    press -> picture_edit: run=None, f=?
+pane-layers/mix
+    off: The disc's own picture stays as it is
+    press -> nothing
+picture-layers/as-on-the-disc
+    press -> nothing
+    right press, pick "Put back" -> picture_edit: run=None, f=?
+    right press, pick "Rename" -> nothing
+    right press, pick "Duplicate" -> picture_edit: run=None, f=?
+    right press, pick "Join with the one below" -> nothing
+    right press, pick "Mask" -> picture_edit: run=None, f=?
+    right press, pick "Lock where it is clear" -> nothing
+    right press, pick "Clear" -> nothing
+    right press, pick "Delete" -> nothing
+picture-layers/picture
+    press -> shows in picture-layers
+picture-layers/size
+    press -> nothing
+picture-layers/not-changed
+    press -> nothing
+picture-layers/kept-as-2
+    press -> opens What suits it | Colour | Colour and see-through | Colour and see-through, in steps | Colour and see-through, whole | Colour, whole | Colour, in 65,000 | Colour, cut out | …
+    pick "What suits it" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Argb8888) })
+    pick "Colour" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Dxt1) })
+    pick "Colour and see-through" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Dxt5) })
+    pick "Colour and see-through, in steps" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Dxt3) })
+    pick "Colour and see-through, whole" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Argb8888) })
+    pick "Colour, whole" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Xrgb8888) })
+    pick "Colour, in 65,000" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Rgb565) })
+    pick "Colour, cut out" -> action Bitmap(Reshape { tag: TagId(3774873607), image: 0, width: None, height: None, format: Some(Argb1555) })
+    and 5 more to pick
+picture-layers/smaller-copies
+    press -> nothing
+picture-layers/takes
+    press -> nothing
+picture-layers/takes-2
+    press -> nothing
+picture-layers/fourth-channel
+    press -> nothing
+picture-layers/not-changed-3
+    press -> nothing
+picture-layers/changes
+    press -> nothing
+picture-layers/changes-2
+    press -> opens This level only | Every level
+    pick "This level only" -> shows in Popup, picture-layers, status-row
+    pick "Every level" -> shows in Popup, picture-layers, status-row
+pane-picture-layers/colour
+    press -> shows in pane-layers, pane-picture-colour, pane-picture-layers, picture-colour, picture-layers
+pane-picture-layers/frames
+    press -> shows in pane-frames, pane-layers, pane-picture-frames, pane-picture-layers, picture-frames-rows, picture-layers
+strip-picture/box
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/loop
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/pick-a-colour
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/brush
+    press -> nothing
+    right press, pick "Round" -> shows in Popup, screen-picture, status-row
+    right press, pick "Airbrush" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Hard" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Flat" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Square" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Speckle" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Chalk" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Scratches" -> shows in Popup, screen-picture, status-row, tools-picture
+    and 1 more to pick
+strip-picture/eraser
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/fill
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/smooth
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/stripe
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/decal
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/line
+    press -> shows in status-row, strip-picture
+strip-picture/the-colour-behind
+    press -> shows in strip-picture
+tools-picture/size
+    press -> takes the keyboard
+    type 30 -> shows in tools-picture
+tools-picture/the-piece
+    press -> shows in tools-picture
+tools-picture/flow
+    press -> takes the keyboard
+    type 30 -> shows in tools-picture
+tools-picture/soft-edge
+    press -> takes the keyboard
+    type 30 -> shows in tools-picture
+tools-picture/mix
+    press -> opens picture-mix-find | Normal | Scattered | Only darker | Darker | Burn | Burn evenly | The darker colour | …
+    type 30 -> opens picture-mix-find | picture-mix-find-clear
+    pick "picture-mix-find" -> takes the keyboard
+    pick "Normal" -> shows in Popup, picture-mix-found, screen-picture, status-row, tools-picture
+    pick "Scattered" -> shows in Popup, picture-mix-found, screen-picture, status-row, tools-picture
+    pick "Only darker" -> shows in Popup, picture-mix-found, screen-picture, status-row, tools-picture
+    pick "Darker" -> shows in Popup, picture-mix-found, screen-picture, status-row, tools-picture
+    pick "Burn" -> shows in Popup, picture-mix-found, screen-picture, status-row, tools-picture
+    pick "Burn evenly" -> shows in Popup, picture-mix-found, screen-picture, status-row, tools-picture
+    pick "The darker colour" -> shows in Popup, picture-mix-found, screen-picture, status-row, tools-picture
+    and 18 more to pick
+tools-picture/the-other-tools
+    press -> opens picture-mirror | picture-repeat | picture-maker | picture-size-press | picture-flow-press | picture-soft-press | The piece | Normal
+    pick "picture-mirror" -> shows in Popup, tools-picture
+    pick "picture-repeat" -> shows in Popup, screen-picture
+    pick "picture-maker" -> opens Make a new one based on this... | Update this one...
+    pick "picture-size-press" -> takes the keyboard
+    pick "picture-flow-press" -> takes the keyboard
+    pick "picture-soft-press" -> takes the keyboard
+    pick "The piece" -> shows in Popup, tools-picture
+    pick "Normal" -> opens picture-mix-find | Normal | Scattered | Only darker | Darker | Burn | Burn evenly | The darker colour | …
+tools-picture/grid
+    press -> shows in screen-picture, tools-picture
+tools-picture/model
+    press -> shows in picture-glass, picture-shared-glass, screen-picture, tools-picture
+tools-picture/wrap
+    press -> shows in picture-shared-glass, screen-picture, tools-picture
+tools-picture/make
+    press -> shows in picture-glass, picture-make, screen-picture, strip-picture, tools-picture
+tools-picture/upscale
+    press -> shows in document-tabs, pane-layers, pane-picture-layers, pane-picture-preview, pane-picture-upscale-queue, pane-preview, picture-glass, picture-layers, screen-picture, splitter-below, splitter-right, status-row, strip-picture, tools-picture, upscale-compare-0-line, upscale-compare-1-line, upscale-queue

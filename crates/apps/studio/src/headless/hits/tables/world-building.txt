@@ -1,0 +1,62 @@
+Buildings
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-buildings, pane-world-buildings, screen-world, splitter-foot, strip-world
+pane-world-building/building
+    press -> focus_pane: building
+pane-world-building/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, building-pane, level-rows, pane-level, pane-properties, pane-world-building, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, building-pane, pane-properties, pane-world-building, pane-world-properties, splitter-below, status-row, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, building-pane, pane-buildings, pane-properties, pane-world-building, pane-world-buildings, pane-world-properties, status-row, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, building-pane, document-tabs, edge-side, level-rows, pane-buildings, pane-level, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, building-pane, document-tabs, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Close" -> shows in Popup, building-pane, document-tabs, pane-properties, pane-world-building, pane-world-properties, status-row, world-properties-level
+pane-world-building/put-it-away
+    press -> shows in building-pane, document-tabs, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world, tools-world
+pane-world-building/close
+    press -> shows in building-pane, document-tabs, pane-properties, pane-world-building, pane-world-properties, world-properties-level
+building-pane/show-buildings
+    press -> show_pane: buildings
+building-pane/build-from-pieces
+    press -> rooms_begin: style=None
+pane-world-building/building-2
+    press -> nothing
+pane-world-building/properties
+    press -> shows in building-pane, document-tabs, pane-properties, pane-world-building, pane-world-properties, world-properties-level
+pane-world-buildings/buildings
+    press -> focus_pane: buildings
+pane-world-buildings/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, level-rows, pane-buildings, pane-level, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right" -> shows in Popup, building-pane, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right, below" -> shows in Popup, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, building-pane, document-tabs, edge-side, level-rows, pane-buildings, pane-level, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Close" -> shows in Popup, document-tabs, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+pane-world-buildings/put-it-away
+    press -> shows in document-tabs, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-world-buildings/close
+    press -> shows in document-tabs, edge-row, pane-buildings, pane-world-building, pane-world-buildings, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-buildings/open-disc-or-map
+    press -> opens dialog-close | here-source-path | Choose disc or map | Choose folder | Back | Open | Cancel
+    type 30 -> opens dialog-close | here-source-path | Choose disc or map | Choose folder | Back | Open | Cancel
+    pick "dialog-close" -> shows in dialog-body, document-tabs, pane-world-buildings, studio-open
+    pick "here-source-path" -> takes the keyboard
+    pick "Choose disc or map" -> outside: pick a file: Open a disc image or map
+    pick "Choose folder" -> outside: pick a folder: Open a folder of maps
+    pick "Back" -> shows in dialog-body, open-detail, open-list, status-row, studio-open
+    pick "Open" -> shows in dialog-body
+    pick "Cancel" -> shows in dialog-body, document-tabs, pane-world-buildings, studio-open
+pane-world-buildings/buildings-2
+    press -> nothing
+pane-world-buildings/problems
+    press -> shows in pane-buildings, pane-problems, pane-window-problems, pane-world-buildings, screen-world, splitter-foot, strip-world
+pane-world-buildings/output
+    press -> shows in pane-buildings, pane-jobs, pane-window-jobs, pane-world-buildings, screen-world, splitter-foot, strip-world
+pane-world-buildings: 5 more that say "Shows this pane"

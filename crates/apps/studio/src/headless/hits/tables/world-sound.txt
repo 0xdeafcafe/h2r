@@ -1,0 +1,27 @@
+Sounds of the level
+
+pane-world-sounds/sounds
+    press -> focus_pane: sounds
+pane-world-sounds/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, mark-list, pane-level, pane-properties, pane-sounds, pane-world-level, pane-world-properties, pane-world-sounds, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, mark-list, pane-properties, pane-sounds, pane-world-properties, pane-world-sounds, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, mark-list, pane-properties, pane-sounds, pane-world-level, pane-world-properties, pane-world-sounds, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, mark-list, pane-level, pane-sounds, pane-world-level, pane-world-sounds, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, mark-list, pane-sounds, pane-world-sounds, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, mark-list, pane-properties, pane-sounds, pane-world-properties, pane-world-sounds, status-row, world-properties-placed
+pane-world-sounds/put-it-away
+    press -> shows in document-tabs, edge-row, mark-list, pane-sounds, pane-world-sounds, screen-world, splitter-right, tools-world
+pane-world-sounds/close
+    press -> shows in document-tabs, mark-list, pane-properties, pane-sounds, pane-world-properties, pane-world-sounds, world-properties-placed
+pane-sounds/find-a-sound
+    press -> takes the keyboard
+    type 30 -> shows in mark-list, pane-sounds
+pane-world-sounds/sounds-2
+    press -> nothing
+pane-world-sounds/properties
+    press -> shows in document-tabs, mark-list, pane-properties, pane-sounds, pane-world-properties, pane-world-sounds, world-properties-placed
+tools-world/rest-on-the-ground
+    press -> shows in tools-world

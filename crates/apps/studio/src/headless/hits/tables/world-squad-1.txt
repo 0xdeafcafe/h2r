@@ -1,0 +1,110 @@
+Squads
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-squads, pane-world-squads, screen-world, splitter-foot, squad-rows, strip-world
+pane-world-squad/squad
+    press -> focus_pane: squad
+pane-world-squad/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-squad, pane-world-level, pane-world-properties, pane-world-squad, squad-form, status-row, tools-world, world-properties-squad
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-squad, pane-world-properties, pane-world-squad, splitter-below, squad-form, status-row, world-properties-squad
+    pick "Dock at the bottom" -> shows in Popup, pane-squad, pane-squads, pane-world-properties, pane-world-squad, pane-world-squads, squad-form, squad-rows, status-row, world-properties-squad
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-form, squad-rows, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-form, squad-rows, status-row, strip-world, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-squad, pane-world-properties, pane-world-squad, squad-form, status-row, world-properties-squad
+pane-world-squad/put-it-away
+    press -> shows in document-tabs, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-form, squad-rows, strip-world, tools-world
+pane-squad/ask-agent
+    press -> opens ask-agent-squad-request | Send
+    pick "ask-agent-squad-request" -> takes the keyboard
+    pick "Send" -> nothing
+squad-form/character
+    press -> nothing
+squad-form/character-2
+    press -> opens None | char 0xe1000014 | char 0xe1000015
+    pick "None" -> action Encounter(Set { target: Squad(0), fields: [("character", Int(-1))] })
+    pick "char 0xe1000014" -> shows in Popup, squad-form, status-row
+    pick "char 0xe1000015" -> action Encounter(Set { target: Squad(0), fields: [("character", Int(1))] })
+squad-form/not-changed-2
+    press -> nothing
+squad-form/weapon
+    press -> nothing
+squad-form/weapon-2
+    press -> opens The character's | blaster
+    pick "The character's" -> action Encounter(Set { target: Squad(0), fields: [("initial_weapon", Int(-1))] })
+    pick "blaster" -> shows in Popup, status-row
+squad-form/open
+    press -> action OpenDoc(Tag(TagId(3774873602)))
+squad-form/clear
+    press -> action Encounter(Set { target: Squad(0), fields: [("initial_weapon", Int(-1))] })
+squad-form/not-changed-3
+    press -> nothing
+squad-form/team-2
+    press -> opens Default | Player | Human | Covenant | Flood | Sentinel | Heretic | Prophet
+    pick "Default" -> action Encounter(Set { target: Squad(0), fields: [("team", Int(0))] })
+    pick "Player" -> action Encounter(Set { target: Squad(0), fields: [("team", Int(1))] })
+    pick "Human" -> action Encounter(Set { target: Squad(0), fields: [("team", Int(2))] })
+    pick "Covenant" -> shows in Popup, squad-form, status-row
+    pick "Flood" -> action Encounter(Set { target: Squad(0), fields: [("team", Int(4))] })
+    pick "Sentinel" -> action Encounter(Set { target: Squad(0), fields: [("team", Int(5))] })
+    pick "Heretic" -> action Encounter(Set { target: Squad(0), fields: [("team", Int(6))] })
+    pick "Prophet" -> action Encounter(Set { target: Squad(0), fields: [("team", Int(7))] })
+squad-form/group-2
+    press -> opens None | assault | reserve
+    pick "None" -> action Encounter(Set { target: Squad(0), fields: [("squad_group", Int(-1))] })
+    pick "assault" -> shows in Popup, squad-form, status-row
+    pick "reserve" -> action Encounter(Set { target: Squad(0), fields: [("squad_group", Int(1))] })
+squad-form/starts
+    press -> shows in squad-form
+squad-form/1-char-0xe1000014
+    press -> action Encounter(Select(Some(Start(0, 0))))
+    right press, pick "Go to it" -> action Encounter(Frame(Start(0, 0)))
+    right press, pick "Drop to the ground" -> action Encounter(Ground(Start(0, 0)))
+    right press, pick "Delete" -> action Encounter(Remove(Start(0, 0)))
+squad-form/delete-2
+    press -> action Encounter(Remove(Start(0, 1)))
+squad-form/orders
+    press -> shows in squad-form
+squad-form/hold-2
+    press -> opens back | Edit order
+    pick "back" -> action Encounter(Select(Some(Area(0, 1))))
+    pick "Edit order" -> action Encounter(Select(Some(Order(0))))
+pane-world-squad/squad-2
+    press -> nothing
+pane-world-squad/properties
+    press -> shows in document-tabs, pane-squad, pane-world-properties, pane-world-squad, squad-form, world-properties-squad
+pane-world-squads/squads
+    press -> focus_pane: squads
+pane-world-squads/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, level-rows, pane-level, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-rows, status-row, strip-world
+    pick "Dock at the right" -> shows in Popup, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-form, squad-rows, status-row, strip-world
+    pick "Dock at the right, below" -> shows in Popup, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-below, splitter-foot, splitter-left, splitter-right, squad-rows, status-row, strip-world
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-form, squad-rows, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-rows, status-row, strip-world
+    pick "Close" -> shows in Popup, document-tabs, edge-row, pane-squad, pane-squads, pane-world-level, pane-world-squad, pane-world-squads, screen-world, splitter-foot, splitter-left, splitter-right, squad-rows, status-row, strip-world
+pane-squads/areas-by-zone
+    press -> shows in pane-squads, squad-rows
+pane-squads/in-the-game
+    press -> shows in pane-squads, squad-rows
+pane-squads/delete
+    off: The map's own squads stay: scripts name them by their place
+    press -> nothing
+pane-squads/squad
+    press -> shows in pane-squads, squad-rows
+pane-squads/members
+    press -> shows in pane-squads, squad-rows
+pane-world-squads/squads-2
+    press -> nothing
+tools-world/member
+    press -> action Encounter(Arm(Some(Start)))
+pane-squads: 4 more that say "Sorts by this column"
+pane-world-squads: 5 more that say "Shows this pane"
+squad-form: 2 more that say "Folds and opens the category"
+squad-form: 4 more that say "Marks a value that is not as it was"
+squad-form: 1 more that say "Open the area or edit the order's areas"

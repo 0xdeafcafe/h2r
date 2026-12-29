@@ -1,0 +1,48 @@
+HUD
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, menus-shelf, pane-menus-properties, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-right, tools-menus
+pane-menus-screens/screens
+    press -> focus_pane: screens
+pane-screens/find-a-screen-or-a-hud
+    press -> takes the keyboard
+    type 30 -> shows in menus-tree, pane-screens
+menus-tree/browser-filters
+    press -> action Menus(Pick(Ours("browser.filters")))
+menus-tree/mods-detail
+    press -> action Menus(Pick(Ours("mods.detail")))
+menus-tree/theater-films
+    press -> action Menus(Pick(Ours("theater.films")))
+menus-tree/campaign
+    press -> shows in menus-tree
+menus-tree/samples
+    press -> shows in menus-tree
+pane-menus-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, menus-shelf, menus-tree, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-right, status-row, tools-menus
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, menus-shelf, pane-menus-properties, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-right, status-row, tools-menus
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, menus-shelf, menus-tree, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, menus-shelf, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus
+    pick "Close" -> shows in Popup, document-tabs, menus-shelf, pane-menus-properties, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-right, status-row, tools-menus
+pane-menus-timeline/animation
+    press -> focus_pane: timeline
+pane-menus-timeline/put-it-away
+    press -> shows in document-tabs, edge-row, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right
+pane-menus-timeline/animation-2
+    press -> nothing
+screen-menus/words
+    press -> action Menus(Ids(false))
+screen-menus/string-ids
+    press -> action Menus(Ids(true))
+menus-shelf/forge
+    press -> action Menus(Pick(Package("forge")))
+    right press, pick "Open" -> action Menus(Design(Package("forge")))
+    right press, pick "Copy its name" -> outside: copy "forge"
+menus-shelf: 12 more that say "Press to preview. Double press to open in Design."
+menus-tree: 13 more that say "Drawn over the game's HUD by its package. A double press opens it"
+pane-menus-screens: 2 more that say "Shows this pane"
+pane-menus-timeline: 6 more that say "Shows this pane"

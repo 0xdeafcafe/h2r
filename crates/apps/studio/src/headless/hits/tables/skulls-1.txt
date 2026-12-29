@@ -1,0 +1,45 @@
+Skulls
+
+pane-skulls-sets/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-sets, status-row
+    pick "Dock at the right" -> shows in Popup, pane-library, pane-sets, pane-skulls-about, pane-skulls-library, pane-skulls-sets, skull-about, skull-sets, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-library, pane-sets, pane-skulls-about, pane-skulls-library, pane-skulls-sets, skull-sets, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-library, pane-sets, pane-skulls-about, pane-skulls-library, pane-skulls-sets, screen-skulls, skull-sets, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-sets, pane-skulls-about, pane-skulls-sets, screen-skulls, skull-about, skull-sets, skulls, splitter-left, splitter-right, status-row, tools-skulls
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-sets, pane-skulls-sets, screen-skulls, skull-sets, skulls, splitter-left, status-row, tools-skulls
+    pick "Close" -> shows in Popup, document-tabs, pane-library, pane-sets, pane-skulls-library, pane-skulls-sets, skull-sets, status-row
+pane-sets/find-a-set
+    press -> takes the keyboard
+    type 30 -> shows in pane-sets
+pane-skulls-sets/library
+    press -> shows in document-tabs, pane-library, pane-sets, pane-skulls-library, pane-skulls-sets, skull-sets
+skull-about/name-2
+    press -> takes the keyboard
+    type 30 -> action GameSetup(Skulls(Name("30")))
+skull-about/package
+    press -> nothing
+skull-about/mission
+    press -> nothing
+skull-about/delta-halo
+    off: The mission's level is unavailable
+    press -> nothing
+document-tabs/skulls
+    press -> action FocusDoc(Skulls)
+    right press, pick "Close" -> action CloseDoc(Skulls)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Skulls), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(Skulls, false)
+    and 7 more to pick
+tools-skulls/all
+    press -> nothing
+skulls/ghost
+    press -> action GameSetup(Skulls(Select(7)))
+    right press, pick "Add to set" -> action GameSetup(Skulls(Switch { index: 7, on: true }))
+skulls/invincible
+    press -> action GameSetup(Skulls(Select(20)))

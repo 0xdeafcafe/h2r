@@ -1,0 +1,67 @@
+Round every page
+
+title-row/search-or-run-anything
+    press -> opens command-pane-search | Open a level... | New picture... | Check | Assistant | The guide | Settings | VR | …
+    type 30 -> api command.run {"id":"item:halo1:4","params":{},"query":"30"}
+    type 30 -> opens command-pane-search | command-pane-search-clear | a30 | b30 | Ask the assistant
+    pick "command-pane-search" -> takes the keyboard
+    pick "Open a level..." -> api command.run {"id":"menu:maps","params":{},"query":""}
+    pick "New picture..." -> api command.run {"id":"menu:new-asset","params":{},"query":""}
+    pick "Check" -> api command.run {"id":"menu:check","params":{},"query":""}
+    pick "Assistant" -> api command.run {"id":"menu:assistant","params":{},"query":""}
+    pick "The guide" -> api command.run {"id":"menu:guide","params":{},"query":""}
+    pick "Settings" -> api command.run {"id":"menu:settings","params":{},"query":""}
+    pick "VR" -> api command.run {"id":"menu:engine-vr","params":{},"query":""}
+    and 12 more to pick
+    right press, pick "Paste and search" -> nothing
+studio-bar/save-all
+    off: Nothing is unsaved
+    press -> nothing
+studio-bar/walk-here
+    off: ick is set never to start the game: change it under Start the game in the Game menu
+    press -> nothing
+studio-bar/more
+    press -> opens Walk here | Play a round | Watch the bots | Forge | Superbounces | Leave my package out | Play set-up…
+    pick "Walk here" -> nothing
+    pick "Play a round" -> nothing
+    pick "Watch the bots" -> nothing
+    pick "Forge" -> nothing
+    pick "Superbounces" -> shows in Popup
+    pick "Leave my package out" -> nothing
+    pick "Play set-up…" -> dialog_set: id="play-setup", open=true, fields=Null, window=true
+    pick "Play set-up…" -> opens Map native | The level's own | Mix sources… | Game mode default | Game mode default | Game mode default | Apply | Cancel | …
+studio-bar/where-play-plays
+    press -> opens This computer | Join a running game… | Link a device…
+    pick "This computer" -> play_on: device=None
+    pick "Join a running game…" -> open_tool_page: page=Session
+    pick "Join a running game…" -> show_pane: session
+    pick "Link a device…" -> action Go(Key("devices"))
+document-tabs/example
+    press -> open_page: key="world"
+    right press, pick "Close" -> action CloseDoc(Map)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> nothing
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> nothing
+    and 7 more to pick
+document-tabs/close
+    press -> close_link_page: page=Shortcuts
+edge-row/problems
+    press -> shows in document-tabs, edge-row, pane-problems, pane-window-problems
+status-row/game-not-running
+    press -> opens Director | Local games | Pair over lab…
+    pick "Director" -> shows in Popup, director, document-tabs, edge-row, pane-console, pane-shortcuts-places, pane-window-console, screen-shortcuts, shortcut-rows, splitter-foot, splitter-left, status-row
+    pick "Local games" -> nothing
+    pick "Pair over lab…" -> opens dialog-close | lab-host | Run job | Player | lab-job | Pair | Cancel
+status-row/bring-guilty-spark-out
+    press -> writes data/studio/spark.json: {"speaks":"on","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"on","introduced":true}
+    right press, pick "Hints and errors" -> writes data/studio/spark.json: {"speaks":"on","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"on","introduced":true}
+    right press, pick "Only when something is wrong" -> writes data/studio/spark.json: {"speaks":"faults","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"faults","introduced":true}
+    right press, pick "Off" -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"on","introduced":true}
+    right press, pick "Ask him…" -> shows in Foreground, Popup, shortcut-rows, spark-box, status-row
+    right press, pick "Settings for Guilty Spark" -> open_page: key="settings"
+edge-row: 4 more that say "Slides the pane out, and puts it away again"
+menu-row: 7 more that say "Opens its menu"

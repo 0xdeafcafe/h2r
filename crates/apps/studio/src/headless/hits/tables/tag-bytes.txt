@@ -1,0 +1,124 @@
+A tag in its bytes
+
+pane-tag-bytes/bytes
+    press -> focus_pane: bytes
+pane-tag-bytes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-tag-bytes, pane-tag-changes, pane-tag-library, status-row, tag-bytes-side, tools-tag
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-tag-bytes, pane-tag-changes, splitter-below, status-row, tag-bytes-side
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-tag-bytes, pane-tag-changes, pane-tag-library, screen-tag, splitter-foot, splitter-left, splitter-right, status-row, tag-bytes-rows, tag-bytes-side
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-tag-bytes, pane-tag-library, screen-tag, splitter-left, splitter-right, status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-tag
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-tag-bytes, screen-tag, splitter-right, status-row, tag-bytes-rows, tag-bytes-side, tools-tag
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-tag-bytes, pane-tag-changes, status-row, tag-bytes-side
+pane-tag-bytes/put-it-away
+    press -> shows in document-tabs, edge-row, pane-tag-bytes, screen-tag, splitter-right, tag-bytes-rows, tag-bytes-side, tools-tag
+pane-tag-bytes/close
+    press -> shows in document-tabs, pane-changes, pane-tag-bytes, pane-tag-changes, tag-bytes-side
+tag-bytes-side/field
+    press -> nothing
+    right press, pick "Data and resources" -> shows in Popup, tag-bytes-side
+tag-bytes-side/not-changed
+    press -> nothing
+tag-bytes-side/at
+    press -> nothing
+tag-bytes-side/at-2
+    press -> takes the keyboard
+    type 30 -> shows in status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-tag
+tag-bytes-side/length
+    press -> nothing
+tag-bytes-side/length-2
+    press -> nothing
+tag-bytes-side/reads-as
+    press -> shows in tag-bytes-side
+tag-bytes-side/tag
+    press -> nothing
+tag-bytes-side/tag-2
+    press -> takes the keyboard
+    type 30 -> shows in status-row, tag-bytes-side
+tag-bytes-side/not-changed-2
+    press -> nothing
+tag-bytes-side/number
+    press -> nothing
+tag-bytes-side/number-2
+    press -> takes the keyboard
+    type 30 -> action Tag(Seal)
+tag-bytes-side/not-changed-3
+    press -> nothing
+tag-bytes-side/whole-number
+    press -> nothing
+tag-bytes-side/whole-number-2
+    press -> takes the keyboard
+    type 30 -> action Tag(Seal)
+tag-bytes-side/bytes
+    press -> nothing
+tag-bytes-side/bytes-2
+    press -> takes the keyboard
+    type 30 -> action Tag(Seal)
+tag-bytes-side/text
+    press -> nothing
+tag-bytes-side/text-2
+    press -> takes the keyboard
+    type 30 -> action Tag(Seal)
+tag-bytes-side/compare-with
+    press -> shows in tag-bytes-side
+tag-bytes-side/copy
+    press -> nothing
+tag-bytes-side/copy-2
+    press -> opens The disc | The saved tag
+    pick "The disc" -> shows in Popup, status-row, tag-bytes-side
+    pick "The saved tag" -> shows in Popup, status-row, tag-bytes-side
+tag-bytes-side/there
+    press -> nothing
+tag-bytes-side/put-this-back
+    off: They are the same there
+    press -> nothing
+tag-bytes-side/next-difference
+    off: Nothing differs
+    press -> nothing
+tag-bytes-side/colours
+    press -> shows in tag-bytes-side
+pane-tag-bytes/bytes-2
+    press -> nothing
+pane-tag-bytes/changes
+    press -> shows in document-tabs, pane-changes, pane-tag-bytes, pane-tag-changes, tag-bytes-side
+pane-tag-bytes/used-by
+    press -> shows in pane-tag-bytes, pane-tag-used-by, pane-used-by, tag-bytes-side, tag-used-by-rows
+pane-tag-bytes/uses
+    press -> shows in pane-tag-bytes, pane-tag-uses, tag-bytes-side, tag-uses-rows
+pane-tag-bytes/history
+    press -> shows in pane-history, pane-tag-bytes, pane-tag-history, tag-bytes-side
+tools-tag/find-bytes
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+tools-tag/what-find-bytes-looks-for
+    press -> opens Bytes | Text | A number | A whole number | A name | A tag | Copy the field's path | Every key…
+    pick "Bytes" -> shows in Popup, status-row
+    pick "Text" -> shows in Popup, status-row, tools-tag
+    pick "A number" -> shows in Popup, status-row, tools-tag
+    pick "A whole number" -> shows in Popup, status-row, tools-tag
+    pick "A name" -> shows in Popup, status-row, tools-tag
+    pick "A tag" -> shows in Popup, status-row, tools-tag
+    pick "Copy the field's path" -> outside: copy "template"
+    pick "Every key…" -> open_tool_page: page=Shortcuts
+tag-bytes-tree/floor
+    press -> shows in tools-tag
+tag-bytes-tree/template
+    press -> shows in tools-tag
+tag-bytes-tree/material-name
+    press -> shows in status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-tag
+tag-bytes-tree/parameters-0
+    press -> shows in status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-tag
+screen-tag/resize
+    press -> nothing
+    drag left -> shows in screen-tag, tag-bytes-rows, tag-bytes-tree
+tag-bytes-rows/bytes
+    press -> shows in tag-bytes-rows
+    right press, pick "Copy" -> outside: copy "00 00 00 00 FF FF FF FF"
+    right press, pick "Copy as C" -> outside: copy "unsigned char template[8] = {\n    0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,\n};\n"
+    right press, pick "Paste" -> shows in Popup, status-row, tag-bytes-side
+    right press, pick "Put back" -> nothing
+    right press, pick "Open the tag" -> nothing
+tag-bytes-side: 3 more that say "Marks a value that is not as it was"
+tag-bytes-tree: 14 more that say "Picks its bytes"

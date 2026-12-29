@@ -1,0 +1,26 @@
+Round every page
+
+menu-row/view
+    press -> opens Back | Forward | Home | World | Frame level | Frame selection | Snapping | Halo 1 overlay | …
+    pick "Back" -> action Navigate(Back)
+    pick "Forward" -> nothing
+    pick "Home" -> action OpenPage("home")
+    pick "World" -> action OpenPage("world")
+    pick "Frame level" -> action FrameAll
+    pick "Frame selection" -> action FocusSelected
+    pick "Snapping" -> nothing
+    pick "Halo 1 overlay" -> nothing
+    and 6 more to pick
+studio-bar/save
+    off: The page in front has no document to save
+    press -> nothing
+studio-bar/undo
+    off: Nothing to undo
+    press -> nothing
+studio-bar/stop
+    off: the editor has no game of its own to stop
+    press -> nothing
+edge-row/changes
+    press -> shows in document-tabs, edge-row, pane-changes, pane-window-changes
+status-row/dismiss
+    press -> shows in status-row

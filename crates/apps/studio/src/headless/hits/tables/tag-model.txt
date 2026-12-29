@@ -1,0 +1,192 @@
+Model
+
+splitter-below/resize
+    press -> nothing
+    drag down -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-properties, splitter-below
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in model-clips, pane-clips, pane-model-clips, screen-model, splitter-foot
+pane-model-model/model
+    press -> focus_pane: model
+pane-model-model/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model, pane-model-properties, pane-properties, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, model-tree, pane-changes, pane-library, pane-model, pane-model-changes, pane-model-library, pane-model-model, status-row
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, model-clips, model-tree, pane-clips, pane-library, pane-model, pane-model-clips, pane-model-library, pane-model-model, status-row
+    pick "Resize pane" -> shows in Popup, model-tree, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, model-clips, model-tree, pane-changes, pane-clips, pane-model, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, model-clips, model-tree, pane-clips, pane-model, pane-model-clips, pane-model-model, screen-model, splitter-foot, splitter-left, status-row, tools-model
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model, status-row
+pane-model-model/put-it-away
+    press -> shows in document-tabs, edge-side, model-clips, model-tree, pane-clips, pane-model, pane-model-clips, pane-model-model, screen-model, splitter-foot, splitter-left, tools-model
+pane-model-model/close
+    press -> shows in document-tabs, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model
+pane-model/show-every-part
+    off: Nothing is hidden
+    press -> nothing
+pane-model/go-to-it
+    off: Pick a part first
+    press -> nothing
+pane-model/search-this-model
+    press -> takes the keyboard
+    type 30 -> shows in model-tree, pane-model
+model-tree/parts
+    press -> shows in model-tree
+model-tree/one
+    press -> shows in model-tree, pane-model, pane-model-properties, pane-properties, screen-model
+model-tree/hide-it
+    press -> model_setup_edit: tag=TagId(3782606850), edit=Show { region: "one", visible: false }
+model-tree/points
+    press -> shows in model-tree
+model-tree/turret
+    press -> shows in model-tree, pane-model, pane-model-properties, pane-properties, screen-model
+model-tree/materials
+    press -> shows in model-tree
+pane-model-model/level
+    press -> shows in level-rows, model-tree, pane-level, pane-model, pane-model-level, pane-model-model
+pane-model-model/model-2
+    press -> nothing
+pane-model-model/library
+    press -> shows in document-tabs, library-tree-here, model-tree, pane-library, pane-model, pane-model-library, pane-model-model
+pane-model-properties/properties
+    press -> focus_pane: properties
+pane-model-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, model-tree, pane-changes, pane-model, pane-model-changes, pane-model-model, pane-model-properties, pane-properties, splitter-below, status-row, tools-model
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-model-changes, pane-model-properties, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-properties, pane-properties, splitter-below, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, model-clips, model-tree, pane-changes, pane-clips, pane-model, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-model-changes, pane-model-properties, pane-properties, splitter-below, status-row
+pane-model-properties/put-it-away
+    press -> shows in document-tabs, edge-row, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-model-properties/close
+    press -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-properties, pane-properties, splitter-below
+pane-model-changes/changes
+    press -> focus_pane: changes
+pane-model-changes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, model-tree, pane-changes, pane-model, pane-model-changes, pane-model-model, pane-model-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, pane-changes, pane-model-changes, pane-model-properties, pane-model-used-by, pane-properties, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, model-clips, model-tree, pane-changes, pane-clips, pane-model, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-model-changes, pane-model-used-by, pane-used-by, status-row, tag-used-by-rows
+pane-model-changes/put-it-away
+    press -> shows in document-tabs, edge-row, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-model-changes/close
+    press -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-used-by, pane-used-by, tag-used-by-rows
+pane-model-changes/changes-2
+    press -> nothing
+pane-model-changes/used-by
+    press -> shows in document-tabs, pane-changes, pane-model-changes, pane-model-used-by, pane-used-by, tag-used-by-rows
+pane-model-changes/uses
+    press -> shows in pane-changes, pane-model-changes, pane-model-uses, tag-uses-rows
+pane-model-changes/history
+    press -> shows in pane-changes, pane-history, pane-model-changes, pane-model-history
+pane-model-clips/clips
+    press -> focus_pane: clips
+pane-model-clips/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, model-clips, model-tree, pane-clips, pane-model, pane-model-clips, pane-model-model, pane-model-port, pane-port, status-row
+    pick "Dock at the right" -> shows in Popup, model-clips, pane-clips, pane-model-clips, pane-model-port, pane-model-properties, pane-port, pane-properties, status-row
+    pick "Dock at the right, below" -> shows in Popup, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-port, pane-port, status-row
+    pick "Dock at the bottom" -> shows in Popup, model-clips, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, model-clips, model-tree, pane-changes, pane-clips, pane-model, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, model-clips, pane-clips, pane-model-clips, pane-model-port, pane-port, status-row
+pane-model-clips/put-it-away
+    press -> shows in document-tabs, edge-row, model-clips, pane-changes, pane-clips, pane-model-changes, pane-model-clips, pane-model-model, pane-model-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-model-clips/close
+    press -> shows in document-tabs, model-clips, pane-clips, pane-model-clips, pane-model-port, pane-port
+pane-clips/play
+    off: Pick a clip first
+    press -> nothing
+pane-clips/stop
+    off: Pick a clip first
+    press -> nothing
+pane-clips/a-frame-back
+    off: Pick a clip first
+    press -> nothing
+pane-clips/a-frame-on
+    off: Pick a clip first
+    press -> nothing
+pane-clips/again-and-again
+    press -> shows in pane-clips
+pane-clips/travel
+    press -> shows in pane-clips
+pane-clips/speed
+    press -> opens 0.25x | 0.5x | 1x | 2x | 4x
+    pick "0.25x" -> shows in Popup, pane-clips, status-row
+    pick "0.5x" -> shows in Popup, pane-clips, status-row
+    pick "1x" -> shows in Popup, pane-clips, status-row
+    pick "2x" -> shows in Popup, model-clips, pane-clips, status-row
+    pick "4x" -> shows in Popup, pane-clips, status-row
+pane-clips/frame
+    off: Pick a clip first
+    press -> nothing
+pane-clips/search-the-clips
+    press -> takes the keyboard
+    type 30 -> shows in model-clips, pane-clips
+model-clips/at-rest
+    press -> nothing
+model-clips/idle
+    press -> shows in model-clips, pane-clips
+model-clips/arm-over
+    press -> shows in model-clips, pane-clips
+pane-model-clips/clips-2
+    press -> nothing
+pane-model-clips/bring-clips
+    press -> shows in document-tabs, model-clips, pane-clips, pane-model-clips, pane-model-port, pane-port
+pane-model-clips/problems
+    press -> shows in model-clips, pane-clips, pane-model-clips, pane-problems, pane-window-problems, screen-model, splitter-foot
+document-tabs/stickman-render-model
+    press -> action FocusDoc(Tag(TagId(3782606850)))
+    right press, pick "Close" -> action CloseDoc(Tag(TagId(3782606850)))
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Tag(TagId(3782606850))), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> outside: copy "invented\\stickman.mode"
+    right press, pick "Show in the Library" -> show_library: scope=Some(Everything)
+    right press, pick "Unpin" -> action PinDoc(Tag(TagId(3782606850)), false)
+    and 7 more to pick
+tools-model/model
+    press -> nothing
+tools-model/shape
+    press -> show_pane: properties
+    press -> action Model(Open(Target { kind: ModeSection, tag: TagId(3782606850), index: 0 }))
+tools-model/wrap
+    press -> show_pane: properties
+tools-model/show
+    press -> opens Health | Fitted | Points | Bones | Its pictures | Plain grey | Lines | Three-quarter | …
+    pick "Health" -> shows in Popup
+    pick "Fitted" -> shows in Popup
+    pick "Points" -> shows in Popup, screen-model
+    pick "Bones" -> shows in Popup, screen-model
+    pick "Its pictures" -> shows in Popup, status-row, tools-model
+    pick "Plain grey" -> shows in Popup, screen-model, status-row, tools-model
+    pick "Lines" -> shows in Popup, screen-model, status-row, tools-model
+    pick "Three-quarter" -> shows in Popup, status-row, tools-model
+    and 8 more to pick
+tools-model/light
+    press -> action SetLighting(Flat)
+tools-model/lit-from
+    press -> opens Studio | Daylight | Backdrop default
+    pick "Studio" -> shows in Popup, status-row, tools-model
+    pick "Daylight" -> shows in Popup, status-row, tools-model
+    pick "Backdrop default" -> shows in Popup, status-row, tools-model
+screen-model/the-model
+    press -> nothing
+    right press, pick "Fit it" -> nothing
+    right press, pick "Hide it" -> nothing
+    right press, pick "Show them all" -> nothing
+model-tree: 1 more that say "Folds and opens the group"
+pane-model-clips: 6 more that say "Shows this pane"
+pane-model-model: 1 more that say "Shows this pane"

@@ -1,0 +1,14 @@
+About
+
+about/close
+    press -> shows in about, about-words, dialog-body
+about-words/github-com-0xdeafcafe-h2r
+    press -> outside: open https://github.com/0xdeafcafe/h2r
+about-words/sources-licences-and-what-was-changed
+    press -> outside: open https://github.com/0xdeafcafe/h2r/blob/master/THIRD_PARTIES.md
+dialog-body/about-photo
+    press -> nothing
+about/ok
+    press -> shows in about, about-words, dialog-body
+about/copy-version-info
+    press -> outside: copy "ick (h2studio)\nVersion: 0.1.0\nCommit: unknown on unknown\nBuilt: 1970-01-01 00:00 UTC\nPlatform: linux x86_64\n"

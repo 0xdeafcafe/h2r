@@ -1,0 +1,153 @@
+The Level and Tag menus
+
+scripts (Level › Level: Scripts)
+    menu -> action OpenPage("scripts")
+    key Alt+Cmd+S -> action OpenPage("scripts")
+cinematics (Level › Level: Cinematics)
+    menu -> action OpenPage("cinematics")
+    key Alt+Cmd+C -> action OpenPage("cinematics")
+lightmaps (Level › Level: Lightmaps)
+    menu -> action OpenLightmaps
+    key Alt+Cmd+L -> action OpenLightmaps
+level-colours (Level › Level: Change colours together)
+    menu -> action LevelColours
+    key Alt+Cmd+R -> action LevelColours
+level-picture (Level › Level: Level picture)
+    menu -> action LevelPicture
+    key Alt+Cmd+I -> action LevelPicture
+forge (Level › Level: Forge)
+    menu -> action OpenForge
+    key Shift+F -> action OpenForge
+block-out (Level › Level: Block-out)
+    menu -> says "Block-out works on a map made with New map: open or make one first"
+    key Shift+B -> says "Block-out works on a map made with New map: open or make one first"
+select-tool (Level › Arrange: Select)
+    menu -> action TakeTool(Select)
+    key Q -> take_world_tool: tool=Select
+move-gizmo (Level › Arrange: Move)
+    menu -> action TakeTool(Move)
+    key G -> take_world_tool: tool=Move
+    key G -> show_pane: properties
+rotate-gizmo (Level › Arrange: Rotate)
+    menu -> action TakeTool(Rotate)
+    key R -> take_world_tool: tool=Rotate
+    key R -> show_pane: properties
+scale-gizmo (Level › Arrange: Size)
+    menu -> action TakeTool(Scale)
+    key S -> take_world_tool: tool=Scale
+    key S -> show_pane: properties
+local-axes (Level › Arrange: Along its own axes)
+    menu -> shows in tools-world
+    key Alt+X -> shows in tools-world
+place-tool (Level › Add: Place)
+    menu -> action TakeTool(Place)
+    key A -> take_world_tool: tool=Place
+    key A -> show_pane: library
+    key A -> show_pane: place
+path-tool (Level › Add: Path)
+    menu -> action TakeTool(Path)
+    key P -> take_world_tool: tool=Path
+    key P -> show_pane: path
+volume-tool (Level › Add: Volume)
+    menu -> action TakeTool(Volume)
+    key V -> take_world_tool: tool=Volume
+    key V -> show_pane: volume-empty
+sound-tool (Level › Add: Sound)
+    menu -> action TakeTool(Sound)
+    key U -> take_world_tool: tool=Sound
+    key U -> show_pane: sounds
+decal-tool (Level › Add: Decal)
+    menu -> action TakeTool(Decal)
+    key D -> take_world_tool: tool=Decal
+    key D -> show_pane: decals
+camera-tool (Level › Add: Camera)
+    menu -> action TakeTool(Camera)
+    key C -> take_world_tool: tool=Camera
+    key C -> show_pane: cameras
+inspect-tool (Level › Add: Inspect)
+    menu -> action TakeTool(Inspect)
+    key I -> take_world_tool: tool=Inspect
+    key I -> show_pane: inspect-details
+measure-tool (Level › Add: Measure)
+    menu -> action TakeTool(Measure)
+    key Shift+R -> take_world_tool: tool=Measure
+    key Shift+R -> show_pane: properties
+ground-tool (Level › Land: Ground)
+    menu -> action TakeTool(Ground)
+    key T -> take_world_tool: tool=Ground
+    key T -> show_pane: ground
+paint-tool (Level › Land: Paint)
+    menu -> action TakeTool(Paint)
+    key B -> take_world_tool: tool=Paint
+    key B -> show_pane: paint
+place-water (Level › Land: Water)
+    menu -> action TakeTool(Water)
+    key W -> take_world_tool: tool=Water
+    key W -> show_pane: water
+sky-tool (Level › Land: Sky)
+    menu -> action TakeTool(Sky)
+    key K -> take_world_tool: tool=Sky
+    key K -> choose_level_tab: tab=Environment
+    key K -> show_pane: sky
+skybox (Level › Land: Skybox)
+    menu -> action Sky(Open)
+    key Alt+Cmd+K -> action Sky(Open)
+fog-tool (Level › Land: Fog)
+    menu -> action TakeTool(Fog)
+    key M -> take_world_tool: tool=Fog
+    key M -> show_pane: fog
+light-tool (Level › Land: Light)
+    menu -> action TakeTool(Light)
+    key L -> take_world_tool: tool=Light
+    key L -> choose_level_tab: tab=Lighting
+    key L -> show_pane: light
+geometry-tool (Level › Land: Geometry)
+    menu -> action TakeTool(Geometry)
+    key Tab -> take_world_tool: tool=Geometry
+    key Tab -> show_pane: geometry-structure
+    key Tab -> choose_level_tab: tab=Geometry
+    key Tab -> action Bsp(Whole(Open { tag: None, instances: false }))
+    key Tab -> show_pane: geometry
+building-tool (Level › Land: Building)
+    menu -> action TakeTool(Building)
+    key H -> take_world_tool: tool=Building
+    key H -> show_pane: building
+    key H -> show_pane: buildings
+squad-tool (Level › People and events: Squad)
+    menu -> action TakeTool(Squad)
+    key N -> take_world_tool: tool=Squad
+    key N -> show_pane: squad
+    key N -> show_pane: squads
+    key N -> choose_level_tab: tab=Encounters
+    key N -> action Encounter(Arm(Some(Squad)))
+creature-tool (Level › People and events: Creature)
+    menu -> action TakeTool(Creature)
+    key E -> take_world_tool: tool=Creature
+    key E -> show_pane: flock
+    key E -> show_pane: behaviour
+event-tool (Level › People and events: Event)
+    menu -> action TakeTool(Event)
+    key J -> take_world_tool: tool=Event
+    key J -> show_pane: event
+    key J -> show_pane: events
+tags (Tag › Library: Library)
+    menu -> action OpenPage("tags")
+all (Tag › Library: Clear tag filters)
+    menu -> action Row(All)
+extract (Tag › Library: Extract)
+    menu -> action OpenPage("extract")
+only-here (Tag › Edits apply to: Only here)
+    menu -> action Own(Make { tag: TagId(3774873602), here: None })
+back-to-shared (Tag › Edits apply to: Back to shared)
+    off: It has the shared tag already
+    menu -> nothing
+text (Tag › Screens: Strings)
+    menu -> action OpenPage("strings")
+fonts (Tag › Screens: Fonts)
+    menu -> action OpenPage("fonts")
+controls (Tag › Screens: Cursors and buttons)
+    menu -> action OpenPage("controls")
+engine-ui (Tag › Screens: Menus and HUD)
+    menu -> action OpenPage("ui")
+engine-hud (Tag › Screens: HUD)
+    menu -> action OpenPage("hud")

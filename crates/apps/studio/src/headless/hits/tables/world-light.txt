@@ -1,0 +1,53 @@
+Lights
+
+pane-world-light/light
+    press -> focus_pane: light
+pane-world-light/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, light-pane, pane-level, pane-properties, pane-world-level, pane-world-light, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, light-pane, pane-properties, pane-world-light, pane-world-properties, splitter-below, status-row, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, edge-row, light-pane, pane-properties, pane-world-level, pane-world-light, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, light-pane, pane-level, pane-world-level, pane-world-light, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, light-pane, pane-world-light, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, light-pane, pane-properties, pane-world-light, pane-world-properties, status-row, world-properties-level
+pane-world-light/put-it-away
+    press -> shows in document-tabs, edge-row, light-pane, pane-world-light, screen-world, splitter-right, tools-world
+pane-world-light/close
+    press -> shows in document-tabs, light-pane, pane-properties, pane-world-light, pane-world-properties, world-properties-level
+light-pane/same-as
+    press -> nothing
+light-pane/same-as-2
+    press -> opens pick-find
+    type 30 -> opens pick-find | pick-find-clear
+    pick "pick-find" -> takes the keyboard
+light-pane/pick
+    press -> opens pick-find
+    type 30 -> opens pick-find | pick-find-clear
+    pick "pick-find" -> takes the keyboard
+light-pane/not-changed
+    press -> nothing
+light-pane/baked-light
+    press -> shows in light-pane
+light-pane/more-light-settings
+    press -> shows in light-pane
+pane-world-light/light-2
+    press -> nothing
+pane-world-light/properties
+    press -> shows in document-tabs, light-pane, pane-properties, pane-world-light, pane-world-properties, world-properties-level
+tools-world/point
+    press -> light_pick: id=None
+tools-world/spot
+    press -> light_pick: id=None
+tools-world/glow
+    press -> shows in light-pane, tools-world
+tools-world/only-this-light
+    off: Play the level first: this turns the game's own lights off
+    press -> nothing
+tools-world/copy
+    off: Pick a light that was placed first
+    press -> nothing
+tools-world/remove
+    off: Pick a light that was placed first
+    press -> nothing

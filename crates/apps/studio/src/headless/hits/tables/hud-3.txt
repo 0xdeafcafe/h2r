@@ -1,0 +1,51 @@
+HUD
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-menus-timeline, pane-timeline, screen-menus, splitter-foot
+pane-menus-screens/put-it-away
+    press -> shows in document-tabs, edge-side, menus-shelf, menus-tree, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, tools-menus
+menus-tree/main-menu
+    press -> shows in menus-tree
+menus-tree/in-game
+    press -> shows in menus-tree
+menus-tree/hud
+    press -> shows in menus-tree
+menus-tree/of-packages
+    press -> shows in menus-tree
+menus-tree/theater
+    press -> action Menus(Pick(Package("theater")))
+pane-menus-screens/level
+    press -> shows in level-rows, menus-tree, pane-level, pane-menus-level, pane-menus-screens, pane-screens
+pane-menus-screens/screens-2
+    press -> nothing
+pane-menus-screens/kit
+    press -> shows in menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens
+pane-menus-properties/properties
+    press -> focus_pane: properties
+pane-menus-properties/close
+    press -> shows in document-tabs, menus-shelf, pane-menus-properties, pane-menus-timeline, pane-properties, pane-timeline, screen-menus, splitter-foot, splitter-right, tools-menus
+pane-menus-timeline/close
+    press -> shows in document-tabs, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline, screen-menus, splitter-foot
+pane-menus-timeline/strings
+    press -> shows in document-tabs, pane-menus-strings, pane-menus-timeline, pane-strings, pane-timeline
+tools-menus/open
+    off: Pick a screen or a HUD first
+    press -> nothing
+screen-menus/size
+    press -> opens 4:3 480p | 16:9 720p | 16:9 1080p | 21:9 | Phone | Browser window | Headset panel | Your own
+    pick "4:3 480p" -> action Menus(Size(Tv))
+    pick "16:9 720p" -> action Menus(Size(Hd))
+    pick "16:9 1080p" -> action Menus(Size(FullHd))
+    pick "21:9" -> action Menus(Size(Wide))
+    pick "Phone" -> action Menus(Size(Phone))
+    pick "Browser window" -> action Menus(Size(Browser))
+    pick "Headset panel" -> action Menus(Size(Headset))
+    pick "Your own" -> action Menus(Size(Own))
+screen-menus/split-screen
+    off: Pick a HUD to preview split screen
+    press -> nothing
+screen-menus/safe-area
+    press -> action Menus(Safe(false))
+screen-menus/all-sizes
+    press -> action Menus(AllSizes(true))

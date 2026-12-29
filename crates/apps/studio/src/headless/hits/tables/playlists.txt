@@ -1,0 +1,63 @@
+Playlists
+
+pane-playlists-library/library
+    press -> focus_pane: library
+pane-playlists-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, pane-library, pane-package, pane-playlists-library, pane-playlists-package, screen-playlists, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, pane-library, pane-package, pane-playlists-library, pane-playlists-package, screen-playlists, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-library, pane-package, pane-playlists-library, pane-playlists-package, screen-playlists, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-library, pane-playlists-library, screen-playlists, splitter-left, status-row
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-library, pane-playlists-library, screen-playlists, splitter-left, status-row
+pane-playlists-library/put-it-away
+    press -> shows in document-tabs, edge-side, pane-library, pane-playlists-library, screen-playlists, splitter-left
+pane-library/pieces
+    press -> shows in pane-library
+pane-library/objects
+    press -> shows in pane-library
+pane-library/tags
+    press -> nothing
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | library-new | By folder | By class | All types | Tag data | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, status-row
+    pick "By class" -> shows in Popup, status-row
+    pick "All types" -> shows in Popup, status-row
+    pick "Tag data" -> shows in Popup, pane-library, status-row
+    and 17 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, status-row
+    right press, pick "By class" -> shows in Popup, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    right press, pick "Tag data" -> shows in Popup, pane-library, status-row
+    and 17 more to pick
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in pane-library
+pane-library/set-up-tag-library
+    press -> action ShowHome
+pane-playlists-library/library-2
+    press -> nothing
+pane-playlists-library/package
+    press -> shows in document-tabs, pane-library, pane-package, pane-playlists-library, pane-playlists-package
+document-tabs/playlists
+    press -> action FocusDoc(Playlists)
+    right press, pick "Close" -> action CloseDoc(Playlists)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Playlists), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(Playlists, false)
+    and 7 more to pick
+screen-playlists/the-live-menu
+    press -> action Live(Menu)

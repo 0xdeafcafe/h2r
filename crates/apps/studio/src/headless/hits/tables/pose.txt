@@ -1,0 +1,87 @@
+Rig
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in card-body, document-tabs, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-right, tools-rig
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in card-body, pane-rig-poses, rig-choose, screen-rig, splitter-foot, strip-rig
+pane-rig-bones/bones
+    press -> focus_pane: bones
+pane-rig-bones/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-rig-bones, pane-rig-library, pane-rig-properties, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-library, pane-rig-bones, pane-rig-library, pane-rig-properties, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, pane-library, pane-rig-bones, pane-rig-library, pane-rig-poses, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, card-body, document-tabs, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig, tools-rig
+    pick "Put it away" -> shows in Popup, card-body, document-tabs, edge-side, pane-rig-bones, pane-rig-poses, rig-choose, screen-rig, splitter-foot, splitter-left, status-row, strip-rig, tools-rig
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-rig-bones, pane-rig-library, status-row
+pane-rig-bones/put-it-away
+    press -> shows in card-body, document-tabs, edge-side, pane-rig-bones, pane-rig-poses, rig-choose, screen-rig, splitter-foot, splitter-left, strip-rig, tools-rig
+pane-rig-bones/close
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-rig-bones, pane-rig-library
+pane-rig-bones/level
+    press -> shows in level-rows, pane-level, pane-rig-bones, pane-rig-level
+pane-rig-bones/bones-2
+    press -> nothing
+pane-rig-bones/library
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-rig-bones, pane-rig-library
+pane-rig-properties/properties
+    press -> focus_pane: properties
+pane-rig-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-rig-bones, pane-rig-properties, pane-rig-setting, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, card-body, pane-rig-properties, pane-rig-setting, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-rig-poses, pane-rig-properties, pane-rig-setting, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, card-body, document-tabs, edge-side, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig, tools-rig
+    pick "Put it away" -> shows in Popup, card-body, document-tabs, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig, tools-rig
+    pick "Close" -> shows in Popup, document-tabs, pane-rig-properties, pane-rig-setting, status-row
+pane-rig-properties/put-it-away
+    press -> shows in card-body, document-tabs, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, strip-rig, tools-rig
+pane-rig-properties/close
+    press -> shows in document-tabs, pane-rig-properties, pane-rig-setting
+pane-rig-properties/properties-2
+    press -> nothing
+pane-rig-properties/light-and-background
+    press -> shows in document-tabs, pane-rig-properties, pane-rig-setting
+pane-rig-poses/poses
+    press -> focus_pane: poses
+pane-rig-poses/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, card-body, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig
+    pick "Dock at the right" -> shows in Popup, card-body, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig
+    pick "Dock at the right, below" -> shows in Popup, card-body, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-rig
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, card-body, document-tabs, edge-side, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig, tools-rig
+    pick "Put it away" -> shows in Popup, card-body, document-tabs, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig
+    pick "Close" -> shows in Popup, card-body, document-tabs, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig
+pane-rig-poses/put-it-away
+    press -> shows in card-body, document-tabs, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, strip-rig
+pane-rig-poses/close
+    press -> shows in card-body, document-tabs, edge-row, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, strip-rig
+pane-rig-poses/poses-2
+    press -> nothing
+pane-rig-poses/problems
+    press -> shows in card-body, pane-problems, pane-rig-poses, pane-window-problems, rig-choose, screen-rig, splitter-foot, strip-rig
+pane-rig-poses/output
+    press -> shows in card-body, pane-jobs, pane-rig-poses, pane-window-jobs, rig-choose, screen-rig, splitter-foot, strip-rig
+document-tabs/pose
+    press -> open_page: key="pose"
+    right press, pick "Close" -> close_link_page: page=Pose
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+card-body/search-every-map-s-characters
+    press -> takes the keyboard
+    type 30 -> shows in card-body
+pane-rig-bones: 1 more that say "Shows this pane"
+pane-rig-poses: 5 more that say "Shows this pane"

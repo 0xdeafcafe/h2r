@@ -1,0 +1,143 @@
+The running game's objects
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, tools-running
+splitter-below/resize
+    press -> nothing
+    drag down -> shows in document-tabs, pane-passes, pane-running-passes, pane-running-properties, running-filters, splitter-below
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-memory, pane-running-memory, screen-running, splitter-foot
+pane-running-session/session
+    press -> focus_pane: session
+pane-running-session/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-running-library, pane-running-properties, pane-running-session, running-cost, running-filters, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-library, pane-passes, pane-running-library, pane-running-passes, pane-running-session, running-cost, status-row
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, pane-library, pane-memory, pane-running-library, pane-running-memory, pane-running-session, running-cost, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-cost, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-memory, pane-running-memory, pane-running-session, running-cost, screen-running, splitter-foot, splitter-left, status-row, tools-running
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-running-library, pane-running-session, running-cost, status-row
+pane-running-session/put-it-away
+    press -> shows in document-tabs, edge-side, pane-memory, pane-running-memory, pane-running-session, running-cost, screen-running, splitter-foot, splitter-left, tools-running
+pane-running-session/close
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-running-library, pane-running-session, running-cost
+running-cost/level
+    press -> nothing
+running-cost/renderer-and-game
+    press -> shows in running-cost
+running-cost/mission-without-a-picture
+    press -> shows in running-cost
+running-cost/put-something-in-it
+    press -> shows in running-cost
+pane-running-session/level
+    press -> shows in level-rows, pane-level, pane-running-level, pane-running-session, running-cost
+pane-running-session/session-2
+    press -> nothing
+pane-running-session/library
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-running-library, pane-running-session, running-cost
+pane-running-properties/properties
+    press -> focus_pane: properties
+pane-running-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-cost, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-cost, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running
+    pick "Close" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running
+pane-running-properties/put-it-away
+    press -> shows in document-tabs, edge-row, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, tools-running
+pane-running-properties/close
+    press -> shows in document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, tools-running
+running-filters/find-objects-by-kind
+    press -> shows in running-filters
+running-filters/all-objects
+    press -> nothing
+running-filters/vehicles
+    press -> shows in running-filters, tools-running
+running-filters/weapons
+    press -> shows in running-filters, tools-running
+pane-running-passes/rendering
+    press -> focus_pane: passes
+pane-running-passes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-game-edits, pane-passes, pane-running-game-edits, pane-running-passes, pane-running-session, running-cost, status-row, waiting
+    pick "Dock at the right" -> shows in Popup, pane-game-edits, pane-passes, pane-running-game-edits, pane-running-passes, pane-running-properties, running-filters, status-row, waiting
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-game-edits, pane-memory, pane-passes, pane-running-game-edits, pane-running-memory, pane-running-passes, status-row, waiting
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-cost, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-game-edits, pane-passes, pane-running-game-edits, pane-running-passes, status-row, waiting
+pane-running-passes/put-it-away
+    press -> shows in document-tabs, edge-row, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-running-passes/close
+    press -> shows in document-tabs, pane-game-edits, pane-passes, pane-running-game-edits, pane-running-passes, waiting
+pane-running-passes/passes
+    press -> nothing
+pane-running-passes/edits-for-the-game
+    press -> shows in document-tabs, pane-game-edits, pane-passes, pane-running-game-edits, pane-running-passes, waiting
+pane-running-memory/memory
+    press -> focus_pane: memory
+pane-running-memory/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-memory, pane-running-memory, pane-running-session, pane-running-timing, pane-timing, running-cost, status-row
+    pick "Dock at the right" -> shows in Popup, pane-memory, pane-running-memory, pane-running-properties, pane-running-timing, pane-timing, running-filters, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-timing, pane-timing, status-row
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-cost, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-memory, pane-running-memory, pane-running-timing, pane-timing, status-row
+pane-running-memory/put-it-away
+    press -> shows in document-tabs, edge-row, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-running-memory/close
+    press -> shows in document-tabs, pane-memory, pane-running-memory, pane-running-timing, pane-timing
+pane-memory/process
+    press -> shows in pane-memory
+pane-memory/data-arrays
+    press -> nothing
+pane-memory/on-the-gpu
+    press -> shows in pane-memory
+pane-running-memory/memory-2
+    press -> nothing
+pane-running-memory/timing
+    press -> shows in document-tabs, pane-memory, pane-running-memory, pane-running-timing, pane-timing
+pane-running-memory/problems
+    press -> shows in pane-memory, pane-problems, pane-running-memory, pane-window-problems, screen-running, splitter-foot
+document-tabs/running-game
+    press -> open_page: key="objects"
+    right press, pick "Close" -> close_link_page: page=Objects
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-running/objects
+    press -> nothing
+tools-running/rendering
+    press -> action Go(Key("rendering"))
+tools-running/hold
+    press -> shows in tools-running
+tools-running/the-objects-before
+    off: These are the first
+    press -> nothing
+tools-running/the-objects-after
+    off: These are the last
+    press -> nothing
+tools-running/find-objects
+    press -> takes the keyboard
+    type 30 -> shows in running-filters, tools-running
+screen-running/start-the-game
+    press -> game StartOwn
+pane-running-memory: 6 more that say "Shows this pane"
+pane-running-session: 1 more that say "Shows this pane"
+running-filters: 3 more that say "Replace the search with this filter"

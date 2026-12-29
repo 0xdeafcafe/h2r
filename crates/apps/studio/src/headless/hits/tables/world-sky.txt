@@ -1,0 +1,136 @@
+Sky
+
+level-rows/clouds
+    press -> sky_act: action=Show(Clouds)
+level-rows/fog
+    press -> sky_act: action=Show(Air)
+pane-world-sky/sky-and-weather
+    press -> focus_pane: sky
+pane-world-sky/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-sky, pane-world-level, pane-world-properties, pane-world-sky, sky-pane, status-row, tools-world, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-sky, pane-world-properties, pane-world-sky, sky-pane, splitter-below, status-row, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-sky, pane-world-level, pane-world-properties, pane-world-sky, screen-world, sky-pane, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-sky, pane-world-level, pane-world-sky, screen-world, sky-pane, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-sky, pane-world-sky, screen-world, sky-pane, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-properties, pane-sky, pane-world-properties, pane-world-sky, sky-pane, status-row, world-properties-level
+pane-world-sky/put-it-away
+    press -> shows in document-tabs, edge-row, pane-sky, pane-world-sky, screen-world, sky-pane, splitter-right, tools-world
+pane-world-sky/close
+    press -> shows in document-tabs, pane-properties, pane-sky, pane-world-properties, pane-world-sky, sky-pane, world-properties-level
+sky-pane/mood
+    press -> nothing
+sky-pane/weather
+    press -> shows in level-rows, pane-sky, sky-pane
+sky-pane/clouds
+    press -> shows in level-rows, pane-sky, sky-pane, tools-world
+sky-pane/sky
+    press -> shows in level-rows, pane-sky, sky-pane
+sky-pane/air
+    press -> shows in level-rows, pane-sky, sky-pane
+sky-pane/undo
+    off: Nothing of the sky was changed
+    press -> nothing
+sky-pane/lock
+    press -> opens Hour | Stays as it is | sky-mood-locks-hour-mark | Sky tint | Stays as it is | sky-mood-locks-tint-mark | Temperature | Stays as it is | …
+    pick "Hour" -> nothing
+    pick "Stays as it is" -> shows in Popup, sky-pane, studio-bar
+    pick "sky-mood-locks-hour-mark" -> nothing
+    pick "Sky tint" -> nothing
+    pick "Stays as it is" -> shows in Popup, sky-pane, studio-bar
+    pick "sky-mood-locks-tint-mark" -> nothing
+    pick "Temperature" -> nothing
+    pick "Stays as it is" -> shows in Popup, sky-pane, studio-bar
+    and 40 more to pick
+    right press, pick "Hour" -> nothing
+    right press, pick "Stays as it is" -> shows in Popup, sky-pane, studio-bar
+    right press, pick "sky-mood-locks-hour-mark" -> nothing
+    right press, pick "Sky tint" -> nothing
+    right press, pick "Stays as it is" -> shows in Popup, sky-pane, studio-bar
+    right press, pick "sky-mood-locks-tint-mark" -> nothing
+    right press, pick "Temperature" -> nothing
+    right press, pick "Stays as it is" -> shows in Popup, sky-pane, studio-bar
+    and 40 more to pick
+sky-pane/say-the-mood
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/set-it
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/bright-day
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/golden-hour
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/cold-morning
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/moody
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/moonlit-night
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/big-storm
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/deep-fog
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/dust
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/ash-fall
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/winter
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/tropical
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/after-the-rain
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/how-strong
+    press -> nothing
+sky-pane/how-strong-2
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+sky-pane/not-changed
+    press -> nothing
+sky-pane/mix-in-another
+    press -> shows in sky-pane
+sky-pane/what-it-sets
+    press -> shows in sky-pane
+sky-pane/original-xbox
+    press -> shows in sky-pane
+pane-sky/keep-as-my-mood
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+pane-sky/give-it-to
+    off: Pick a mood first
+    press -> nothing
+pane-world-sky/sky-and-weather-2
+    press -> nothing
+pane-world-sky/properties
+    press -> shows in document-tabs, pane-properties, pane-sky, pane-world-properties, pane-world-sky, sky-pane, world-properties-level
+tools-world/sky
+    off: It is the level's own sky, which turns no way. Pick a sky to start from first
+    press -> nothing
+tools-world/sun
+    press -> nothing
+tools-world/moon
+    off: Choose a sky with a moon layer first
+    press -> nothing
+tools-world/picked
+    off: It is the level's own sky, which turns no way. Pick a sky to start from first
+    press -> nothing
+tools-world/run-the-day
+    press -> shows in edge-row, sky-pane, studio-bar, tools-world
+tools-world/hold-to-see-before
+    off: Nothing of the sky was changed
+    press -> nothing

@@ -1,0 +1,207 @@
+A tag's values
+
+pane-tag-library/library
+    press -> focus_pane: library
+pane-tag-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-package, pane-preview, pane-tag-library, pane-tag-package, pane-tag-preview, status-row, tag-trial-foot
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-package, pane-tag-changes, pane-tag-library, pane-tag-package, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-package, pane-tag-changes, pane-tag-library, pane-tag-package, screen-tag, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-left, splitter-right, status-row, tag-form, tag-trial-foot, tools-tag
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-tag-library, screen-tag, splitter-left, status-row, tag-form, tools-tag
+pane-tag-library/put-it-away
+    press -> shows in document-tabs, edge-side, library-tree-here, pane-library, pane-tag-library, screen-tag, splitter-left, tag-form, tools-tag
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | This level | library-new | By folder | By class | All types | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "This level" -> set_library_scope: scope=Scenario
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, status-row
+    pick "By class" -> shows in Popup, library-tree-here, status-row
+    pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "This level" -> set_library_scope: scope=Scenario
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, status-row
+    right press, pick "By class" -> shows in Popup, library-tree-here, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+library-tree-here/levels
+    press -> shows in library-tree-here
+pane-tag-library/level
+    press -> shows in level-rows, library-tree-here, pane-level, pane-library, pane-tag-level, pane-tag-library
+pane-tag-library/package
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-package, pane-tag-library, pane-tag-package
+pane-tag-preview/put-it-away
+    press -> shows in document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, tag-trial-foot
+pane-preview/expand-trial
+    press -> shows in pane-preview, pane-tag-preview, screen-tag, status-row, tag-form, tag-trial-foot
+tag-trial-foot/range-options
+    press -> opens Range | Ground and Chief effects
+    pick "Range" -> opens Range | Open level
+    pick "Ground and Chief effects" -> shows in Popup
+tag-trial-foot/try-firing
+    off: ick is set never to start the game: change it under Start the game in the Game menu
+    press -> nothing
+pane-tag-changes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-tag-changes, pane-tag-library, pane-tag-used-by, pane-used-by, status-row, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, pane-tag-used-by, pane-used-by, status-row, tag-trial-foot, tag-used-by-rows
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-tag-changes, pane-tag-library, pane-tag-used-by, pane-used-by, screen-tag, splitter-foot, splitter-left, splitter-right, status-row, tag-used-by-rows
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-left, splitter-right, status-row, tag-form, tag-trial-foot, tools-tag
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-trial-foot
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-tag-changes, pane-tag-used-by, pane-used-by, status-row, tag-used-by-rows
+pane-tag-changes/put-it-away
+    press -> shows in document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, tag-trial-foot
+pane-changes/copy-to-another-package
+    off: No package holds a change of this tag
+    press -> nothing
+pane-changes/show
+    press -> opens This tag | Every changed tag | Every change | Not saved | Saved | Left out here | Only in an exported level | Put in Unsorted
+    pick "This tag" -> shows in Popup, pane-changes, status-row
+    pick "Every changed tag" -> shows in Popup, pane-changes, status-row
+    pick "Every change" -> shows in Popup, status-row
+    pick "Not saved" -> nothing
+    pick "Saved" -> nothing
+    pick "Left out here" -> nothing
+    pick "Only in an exported level" -> nothing
+    pick "Put in Unsorted" -> nothing
+    right press, pick "This tag" -> shows in Popup, pane-changes, status-row
+    right press, pick "Every changed tag" -> shows in Popup, pane-changes, status-row
+    right press, pick "Every change" -> shows in Popup, status-row
+    right press, pick "Not saved" -> nothing
+    right press, pick "Saved" -> nothing
+    right press, pick "Left out here" -> nothing
+    right press, pick "Only in an exported level" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+pane-changes/blaster
+    press -> action OpenDoc(Tag(TagId(3774873602)))
+pane-tag-changes/changes-2
+    press -> nothing
+pane-tag-changes/used-by
+    press -> shows in document-tabs, pane-changes, pane-tag-changes, pane-tag-used-by, pane-used-by, tag-used-by-rows
+pane-tag-changes/uses
+    press -> shows in pane-changes, pane-tag-changes, pane-tag-uses, tag-uses-rows
+pane-tag-changes/history
+    press -> shows in pane-changes, pane-history, pane-tag-changes, pane-tag-history
+document-tabs/blaster-weapon
+    press -> action FocusDoc(Tag(TagId(3774873602)))
+    right press, pick "Close" -> action CloseDoc(Tag(TagId(3774873602)))
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Tag(TagId(3774873602))), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> outside: copy "objects\\test\\blaster.weap"
+    right press, pick "Show in the Library" -> show_library: scope=Some(Everything)
+    right press, pick "Unpin" -> action PinDoc(Tag(TagId(3774873602)), false)
+    and 7 more to pick
+tools-tag/weapon
+    press -> go_to_step: Weapon
+    press -> action Navigate(Go { tag: TagId(3774873602), path: Some("speed"), element: None })
+    right press, pick "Weapon" -> action Navigate(Go { tag: TagId(3774873602), path: Some("speed"), element: None })
+tools-tag/edits-apply-to
+    press -> opens Only here | Everywhere on this map | In every map | Weapons 0: nm | tag-reach-use-3774873602-0-trail | Weapons 1: nm | tag-reach-use-3774873602-1-trail
+    pick "Only here" -> nothing
+    pick "Everywhere on this map" -> set_reach: reach=Level
+    pick "In every map" -> set_reach: reach=Everywhere
+    pick "Weapons 0: nm" -> shows in Popup, status-row, tag-reach-uses
+    pick "tag-reach-use-3774873602-0-trail" -> open_world
+    pick "tag-reach-use-3774873602-0-trail" -> go: dest=Tool(Scenario)
+    pick "tag-reach-use-3774873602-0-trail" -> action Select(Some((Weapons, 0)))
+    pick "tag-reach-use-3774873602-0-trail" -> action FocusSelected
+    pick "Weapons 1: nm" -> shows in Popup, status-row, tag-reach-uses
+    pick "tag-reach-use-3774873602-1-trail" -> open_world
+    pick "tag-reach-use-3774873602-1-trail" -> go: dest=Tool(Scenario)
+    pick "tag-reach-use-3774873602-1-trail" -> action Select(Some((Weapons, 1)))
+    pick "tag-reach-use-3774873602-1-trail" -> action FocusSelected
+tools-tag/what-the-form-shows
+    press -> opens Changed fields only | Fields with no name | Names and values | Values | References | Nothing | The saved tag | The disc's tag | …
+    pick "Changed fields only" -> shows in Popup, screen-tag, tag-form, tag-found, tools-tag
+    pick "Fields with no name" -> shows in Popup, tools-tag
+    pick "Names and values" -> shows in Popup, status-row, tag-form
+    pick "Values" -> shows in Popup, status-row, tools-tag
+    pick "References" -> shows in Popup, status-row, tools-tag
+    pick "Nothing" -> shows in Popup, status-row
+    pick "The saved tag" -> shows in Popup, status-row, tools-tag
+    pick "The disc's tag" -> shows in Popup, status-row, tools-tag
+    and 6 more to pick
+tools-tag/the-whole-tag
+    press -> opens Weapon | VR poses | Open in a new tab | Show in the Library | Copy path | Copy tag id | Copy as reference | New from this… | …
+    pick "Weapon" -> shows in Popup, edge-row, library-tree-here, pane-changes, pane-library, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-model, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-form, tag-trial-foot, tools-model, tools-tag
+    pick "VR poses" -> shows in Popup, pane-preview, screen-tag, status-row, tag-form, tools-tag
+    pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873602))
+    pick "Show in the Library" -> show_library: scope=Some(Everything)
+    pick "Copy path" -> outside: copy "weap:objects\\test\\blaster"
+    pick "Copy tag id" -> outside: copy "0xe1000002"
+    pick "Copy as reference" -> outside: copy "tag:weap:objects\\test\\blaster"
+    pick "New from this…" -> opens dialog-close | blaster | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    and 7 more to pick
+tag-form/weapon
+    press -> shows in status-row, tag-form
+    right press, pick "Copy section" -> action Clipboard(Copy(Fields { tag: TagId(3774873602), element: "", names: ["speed", "flags", "mode"] }))
+    right press, pick "Paste into section" -> nothing
+    right press, pick "Reset section to saved" -> nothing
+    right press, pick "Fold all others" -> nothing
+    right press, pick "Show unnamed here" -> nothing
+tag-form/speed
+    press -> shows in status-row, tag-form, tools-tag
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("2.5")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("speed")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873602), element: "", names: ["speed"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    right press, pick "Reset to disc" -> nothing
+    right press, pick "In every map" -> nothing
+    and 3 more to pick
+tag-form/loud
+    press -> action Tag(Seal)
+    right press, pick "Turn all on" -> action Tag(Seal)
+    right press, pick "Turn all off" -> action Tag(Seal)
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("[\"loud\"]")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("flags")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873602), element: "", names: ["flags"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    and 5 more to pick
+tag-form/quiet
+    press -> action Tag(Seal)
+tag-form/show-unnamed-14
+    press -> shows in status-row, tag-form, tools-tag
+tag-form/mode-2
+    press -> opens Off | On | Auto
+    pick "Off" -> action Tag(Seal)
+    pick "On" -> action Tag(Seal)
+    pick "Auto" -> shows in Popup, status-row, tag-form
+    right press, pick "Enter a number..." -> opens dialog-close | pick-number-text | Set | Cancel
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("auto")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("mode")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873602), element: "", names: ["mode"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    right press, pick "Reset to disc" -> nothing
+    and 4 more to pick
+tag-form/parts
+    press -> shows in list-e1000002-90001108-rows, status-row, tag-form, tools-tag
+    right press, pick "Add" -> nothing
+    right press, pick "Insert above" -> nothing
+    right press, pick "Insert below" -> nothing
+    right press, pick "Copy" -> action Clipboard(Copy(Element { tag: TagId(3774873602), path: "parts[0]" }))
+    right press, pick "Paste" -> nothing
+    right press, pick "Duplicate" -> nothing
+    right press, pick "Delete" -> action Structure(Command { tag: TagId(3774873602), path: "parts", op: Block(Remove(0)) })
+    right press, pick "Select all" -> shows in Popup, list-e1000002-90001108-rows, status-row, tag-form, tools-tag
+    and 14 more to pick
+status-row/not-in-a-game
+    press -> action Go(Hop { address: Other { kind: "game", rest: "objects" }, lens: "primary" })

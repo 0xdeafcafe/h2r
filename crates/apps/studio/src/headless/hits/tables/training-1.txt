@@ -1,0 +1,160 @@
+Bots and training
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-training-compare, pane-training-setup, screen-training, splitter-foot, splitter-right, tools-training, training-setup
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-training-compare, screen-training, splitter-foot, training-compare
+pane-training-runs/runs
+    press -> focus_pane: runs
+pane-training-runs/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row, training-runs
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-training-library, pane-training-runs, pane-training-setup, status-row, training-runs, training-setup
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-library, pane-training-library, pane-training-runs, pane-training-setup, splitter-below, status-row, training-runs
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, pane-library, pane-training-compare, pane-training-library, pane-training-runs, status-row, training-compare, training-runs
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-foot, splitter-left, splitter-right, status-row, tools-training, training-compare, training-runs, training-setup
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-training-compare, pane-training-runs, screen-training, splitter-foot, splitter-left, status-row, tools-training, training-compare, training-runs
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-training-library, pane-training-runs, status-row, training-runs
+pane-training-runs/put-it-away
+    press -> shows in document-tabs, edge-side, pane-training-compare, pane-training-runs, screen-training, splitter-foot, splitter-left, tools-training, training-compare, training-runs
+training-runs/runs
+    press -> shows in training-runs
+pane-training-runs/level
+    press -> shows in level-rows, pane-level, pane-training-level, pane-training-runs, training-runs
+pane-training-runs/runs-2
+    press -> nothing
+training-setup/name-2
+    press -> takes the keyboard
+    type 30 -> action Training(Name("30"))
+training-setup/maps
+    press -> nothing
+training-setup/not-changed-3
+    press -> nothing
+training-setup/minutes-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 15, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fir…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 8, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/bots-per-side-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 7, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 4, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/who-plays
+    press -> shows in training-setup
+training-setup/learns
+    press -> nothing
+training-setup/learns-2
+    press -> opens Easy | Normal | Heroic | Legendary
+    pick "Easy" -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Easy", model: None, skill: "easy", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire_con…
+    pick "Normal" -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Normal", model: None, skill: "normal", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    pick "Heroic" -> shows in Popup, status-row, training-setup
+    pick "Legendary" -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Legendary", model: None, skill: "legendary", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None…
+training-setup/plays-against
+    press -> nothing
+training-setup/learning-side
+    press -> nothing
+training-setup/rewards
+    press -> shows in training-setup
+training-setup/winning-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/score
+    press -> nothing
+training-setup/score-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/objective-time
+    press -> nothing
+training-setup/kills-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/damage-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/accuracy
+    press -> nothing
+training-setup/grenades-thrown
+    press -> nothing
+training-setup/getting-stuck-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/rounds
+    press -> nothing
+training-setup/rounds-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/steps
+    press -> nothing
+training-setup/steps-2
+    press -> takes the keyboard
+    type 30 -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+    drag right -> action Training(Form(Setup { maps: [], game_type: "slayer", minutes: 3, bots: 2, side: Both, learner: Player { name: "Heroic", model: None, skill: "heroic", params: BotParams { skill: None, reaction: None, error: None, lead: None, gain: None, fire…
+training-setup/at-once-2
+    press -> opens As it can, 1 | 1 | 2 | 3 | 4
+    pick "As it can, 1" -> shows in Popup, status-row, training-setup
+    pick "1" -> action Training(Parallel(1))
+    pick "2" -> action Training(Parallel(2))
+    pick "3" -> action Training(Parallel(3))
+    pick "4" -> action Training(Parallel(4))
+pane-training-setup/numbers
+    press -> shows in pane-training-setup, pane-training-values, pane-values, training-setup
+pane-training-setup/setup-2
+    press -> nothing
+pane-training-compare/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-foot, splitter-left, splitter-right, status-row, training-compare, training-runs
+    pick "Dock at the right" -> shows in Popup, edge-row, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-foot, splitter-left, splitter-right, status-row, training-compare, training-setup
+    pick "Dock at the right, below" -> shows in Popup, edge-row, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, training-compare
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-foot, splitter-left, splitter-right, status-row, tools-training, training-compare, training-runs, training-setup
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-foot, splitter-left, splitter-right, status-row, training-compare
+    pick "Close" -> shows in Popup, document-tabs, edge-row, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-foot, splitter-left, splitter-right, status-row, training-compare
+pane-training-compare/put-it-away
+    press -> shows in document-tabs, edge-row, pane-training-compare, pane-training-runs, pane-training-setup, screen-training, splitter-foot, splitter-left, splitter-right, training-compare
+pane-training-compare/compare
+    press -> nothing
+pane-training-compare/problems
+    press -> shows in pane-problems, pane-training-compare, pane-window-problems, screen-training, splitter-foot, training-compare
+pane-training-compare/output
+    press -> shows in pane-jobs, pane-training-compare, pane-window-jobs, screen-training, splitter-foot, training-compare
+document-tabs/bots-and-training
+    press -> open_page: key="training"
+    right press, pick "Close" -> close_link_page: page=Training
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-training/start
+    off: Pick a map to train on
+    press -> nothing
+tools-training/stop
+    off: Nothing is training
+    press -> nothing
+tools-training/watch-a-round
+    off: No step is finished yet
+    press -> nothing
+tools-training/keep-this-bot
+    off: No step is finished yet
+    press -> nothing
+tools-training/test-match
+    press -> show_pane: compare
+tools-training/playtest
+    press -> shows in document-tabs, edge-row, library-tree-here, pane-library, pane-training-compare, pane-training-library, pane-training-matches, pane-training-runs, pane-training-setup, playtest-setup, screen-training, splitter-foot, splitter-left, splitter-right, status-row, tools-training, training-compare, training-runs, training-setup
+tools-training/superbounce
+    press -> shows in document-tabs, edge-row, library-tree-here, pane-library, pane-training-compare, pane-training-library, pane-training-runs, pane-training-setup, pane-training-spots, screen-training, sim-setup, splitter-foot, splitter-left, splitter-right, status-row, tools-training, training-compare, training-runs, training-setup
+pane-training-compare: 5 more that say "Shows this pane"
+pane-training-runs: 1 more that say "Shows this pane"
+training-setup: 2 more that say "Folds and opens the category"
+training-setup: 18 more that say "Marks a value that is not as it was"

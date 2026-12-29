@@ -1,0 +1,89 @@
+Library
+
+pane-world-library/library
+    press -> focus_pane: library
+pane-world-library/put-it-away
+    press -> shows in document-tabs, edge-side, library-tree-here, pane-library, pane-world-library, screen-world, splitter-left, strip-world, tools-world
+pane-library/pieces
+    press -> shows in library-pieces-list, library-tree-here, pane-library
+pane-world-library/package
+    press -> shows in library-tree-here, pane-library, pane-package, pane-world-library, pane-world-package
+pane-world-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-properties, pane-world-library, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, pane-properties, pane-world-library, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-properties, pane-world-library, pane-world-properties, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world, world-properties-placed
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-properties, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
+    pick "Close" -> shows in Popup, document-tabs, pane-properties, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
+pane-world-properties/close
+    press -> shows in document-tabs, pane-properties, pane-world-properties, screen-world, splitter-right, tools-world, world-properties-placed
+pane-properties/paste
+    off: Copy properties from a placement first, then select another of its kind
+    press -> nothing
+world-properties-placed/placement
+    press -> opens Go to it | The one before | The next one | Drop | Face me | Steer in 3D | Only here | Delete
+    pick "Go to it" -> action FocusSelected
+    pick "Go to it" -> action SealEdit
+    pick "The one before" -> action Select(Some((Weapons, 1)))
+    pick "The one before" -> action FocusSelected
+    pick "The one before" -> action SealEdit
+    pick "The next one" -> action Select(Some((Weapons, 1)))
+    pick "The next one" -> action FocusSelected
+    pick "The next one" -> action SealEdit
+    pick "Drop" -> action SnapToGround { align: None }
+    pick "Drop" -> action SealEdit
+    pick "Face me" -> action FacePoint(None)
+    pick "Face me" -> action SealEdit
+    pick "Steer in 3D" -> action FocusSelected
+    pick "Only here" -> action Own(Make { tag: TagId(3774873602), here: Some([Placed { block: Weapons, index: 0 }]) })
+    pick "Only here" -> action SealEdit
+    pick "Delete" -> action Delete
+    pick "Delete" -> action SealEdit
+world-properties-placed/position-x
+    press -> takes the keyboard
+    type 30 -> action EditSelection { field: "position", edit: Component(0, 30.0), merge: 13439809695136394052 }
+    type 30 -> action SealEdit
+    drag right -> action EditSelection { field: "position", edit: Component(0, 3.0), merge: 13439809695136394052 }
+    drag right -> action SealEdit
+world-properties-placed/size-2
+    press -> takes the keyboard
+    type 30 -> action EditSelection { field: "scale", edit: Set(Float(30.0)), merge: 18153956314672317732 }
+    type 30 -> action SealEdit
+    drag right -> action EditSelection { field: "scale", edit: Set(Float(1.6)), merge: 18153956314672317732 }
+    drag right -> action SealEdit
+world-properties-placed/on-the-ground
+    press -> nothing
+strip-world/select
+    press -> take_world_tool: tool=Select
+strip-world/volume
+    press -> take_world_tool: tool=Volume
+    press -> show_pane: volume-empty
+strip-world/building
+    press -> take_world_tool: tool=Building
+    press -> show_pane: building
+    press -> show_pane: buildings
+strip-world/event
+    press -> take_world_tool: tool=Event
+    press -> show_pane: event
+    press -> show_pane: events
+strip-world/inspect
+    press -> take_world_tool: tool=Inspect
+    press -> show_pane: inspect-details
+tools-world/snap
+    press -> shows in tools-world
+tools-world/grid
+    press -> opens 0.1 | 0.25 | 0.5 | 1 | 2
+    pick "0.1" -> shows in Popup, status-row, tools-world
+    pick "0.25" -> shows in Popup, status-row, tools-world
+    pick "0.5" -> shows in Popup, status-row, tools-world
+    pick "1" -> shows in Popup, status-row, tools-world
+    pick "2" -> shows in Popup, status-row, tools-world
+tools-world/select-box
+    press -> shows in tools-world
+tools-world/duplicate
+    press -> action Duplicate
+world-properties-placed: 2 more that say "Marks a value that is not as it was"
+world-properties-placed: 1 more that say "Where it stands, in world units"

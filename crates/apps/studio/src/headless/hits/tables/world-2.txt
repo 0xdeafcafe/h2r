@@ -1,0 +1,137 @@
+The level, with nothing but the pointer
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-properties, pane-world-properties, screen-world, splitter-right, tools-world, world-properties-placed
+pane-world-level/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, level-rows, library-tree-here, pane-level, pane-library, pane-properties, pane-world-level, pane-world-library, pane-world-properties, status-row, world-properties-placed
+    pick "Dock at the right, below" -> shows in Popup, level-rows, library-tree-here, pane-level, pane-library, pane-world-level, pane-world-library, pane-world-properties, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, level-rows, library-tree-here, pane-level, pane-library, pane-world-level, pane-world-library, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Resize pane" -> shows in Popup, level-rows, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world, world-properties-placed
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-world-level, screen-world, splitter-left, status-row, strip-world, tools-world
+pane-level/search
+    press -> takes the keyboard
+    type 30 -> shows in level-rows, pane-level
+level-rows/hide-3
+    press -> shows in level-rows, status-row
+level-rows/hide-4
+    press -> shows in level-rows, status-row
+level-rows/player-starts
+    press -> shows in level-rows
+    right press, pick "Place a new one" -> take_world_tool: tool=Place
+    right press, pick "Place a new one" -> show_pane: library
+    right press, pick "Place a new one" -> show_pane: place
+    right press, pick "New in the middle of the picture" -> action Add(StartingLocations)
+level-rows/flags-and-goals
+    press -> shows in level-rows
+pane-world-level/library
+    press -> shows in document-tabs, level-rows, library-tree-here, pane-level, pane-library, pane-world-level, pane-world-library
+pane-properties/lock
+    press -> shows in pane-properties, properties-read, world-properties-placed
+world-properties-placed/kind-2
+    press -> nothing
+world-properties-placed/weapon
+    press -> shows in world-properties-placed
+    right press, pick "Go to it" -> action FocusSelected
+    right press, pick "Go to it" -> action SealEdit
+    right press, pick "The one before" -> action Select(Some((Weapons, 1)))
+    right press, pick "The one before" -> action FocusSelected
+    right press, pick "The one before" -> action SealEdit
+    right press, pick "The next one" -> action Select(Some((Weapons, 1)))
+    right press, pick "The next one" -> action FocusSelected
+    right press, pick "The next one" -> action SealEdit
+    right press, pick "Drop" -> action SnapToGround { align: None }
+    right press, pick "Drop" -> action SealEdit
+    right press, pick "Face me" -> action FacePoint(None)
+    right press, pick "Face me" -> action SealEdit
+    right press, pick "Steer in 3D" -> action FocusSelected
+    right press, pick "Only here" -> action Own(Make { tag: TagId(3774873602), here: Some([Placed { block: Weapons, index: 0 }]) })
+    right press, pick "Only here" -> action SealEdit
+    right press, pick "Delete" -> action Delete
+    right press, pick "Delete" -> action SealEdit
+world-properties-placed/object
+    press -> nothing
+world-properties-placed/object-2
+    press -> opens None | blaster
+    pick "None" -> action EditSelection { field: "palette index", edit: Set(Int(-1)), merge: 12587515451743746627 }
+    pick "None" -> action SealEdit
+    pick "blaster" -> action EditSelection { field: "palette index", edit: Set(Int(0)), merge: 12587515451743746627 }
+    pick "blaster" -> action SealEdit
+world-properties-placed/place
+    press -> shows in world-properties-placed
+world-properties-placed/not-changed-2
+    press -> nothing
+world-properties-placed/turn
+    press -> nothing
+world-properties-placed/not-changed-3
+    press -> nothing
+world-properties-placed/size
+    press -> nothing
+world-properties-placed/on-the-ground-2
+    press -> action SnapToGround { align: None }
+world-properties-placed/every-field
+    press -> shows in world-properties-placed
+strip-world/move
+    press -> take_world_tool: tool=Move
+    press -> show_pane: properties
+strip-world/place
+    press -> take_world_tool: tool=Place
+    press -> show_pane: library
+    press -> show_pane: place
+    type 30 -> take_world_tool: tool=Place
+    type 30 -> show_pane: library
+    type 30 -> show_pane: place
+    right press, pick "Join the marker near it" -> shows in Popup, document-tabs, pane-library, pane-world-library
+    right press, pick "Random tilt" -> shows in Popup, document-tabs, pane-library, pane-world-library
+    right press, pick "Random roll" -> shows in Popup, document-tabs, pane-library, pane-world-library
+    right press, pick "Spawn point" -> shows in Popup, document-tabs, pane-library, pane-world-library, place-pane, status-row
+    right press, pick "Netgame flag" -> shows in Popup, document-tabs, pane-library, pane-world-library, place-pane, status-row
+    right press, pick "Netgame equipment" -> shows in document-tabs, pane-library, pane-world-library
+    right press, pick "Weapon" -> shows in Popup, document-tabs, pane-library, pane-world-library, place-pane, status-row
+    right press, pick "Equipment" -> shows in document-tabs, pane-library, pane-world-library
+    and 5 more to pick
+strip-world/path
+    press -> take_world_tool: tool=Path
+    press -> show_pane: path
+strip-world/ground
+    press -> take_world_tool: tool=Ground
+    press -> show_pane: ground
+strip-world/water
+    press -> take_world_tool: tool=Water
+    press -> show_pane: water
+strip-world/sky
+    press -> take_world_tool: tool=Sky
+    press -> choose_level_tab: tab=Environment
+    press -> show_pane: sky
+strip-world/creature
+    press -> take_world_tool: tool=Creature
+    press -> show_pane: flock
+    press -> show_pane: behaviour
+strip-world/decal
+    press -> take_world_tool: tool=Decal
+    press -> show_pane: decals
+tools-world/axes
+    press -> opens World | Its own
+    pick "World" -> shows in Popup, status-row, tools-world
+    pick "Its own" -> shows in Popup, status-row, tools-world
+tools-world/mirror
+    press -> action GestureSet { position: [0.0, 1.0, 2.0], ypr: [-0.0, 0.0, -0.0] }
+    press -> action EndGesture
+tools-world/show
+    press -> opens Preview as | Names | Player starts | Flags and goals | Volumes | Lights | Sounds | Collision | …
+    pick "Preview as" -> nothing
+    pick "Names" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Player starts" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Flags and goals" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Volumes" -> action SetLayers(Layers { hidden: {LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest(Flow), Playtest(Unvisited), Playt…
+    pick "Lights" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Sounds" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), LevelCollision, CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Tr…
+    pick "Collision" -> action SetLayers(Layers { hidden: {Volume(Trigger), Volume(Kill), Volume(BspSwitch), CollisionOnly, InstanceCollision, ObjectCollision, Pathfinding, BotNav, BotSpots, Playtest(Kills), Playtest(Deaths), Playtest(Spawns), Playtest(Traffic), Playtest…
+    and 15 more to pick
+tools-world/light
+    press -> action SetLighting(Flat)
+screen-world/draw-it-with-the-game
+    press -> shows in screen-world, status-row, studio-bar

@@ -1,0 +1,96 @@
+Events
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-events, pane-world-events, screen-world, splitter-foot, strip-world
+pane-world-event/event
+    press -> focus_pane: event
+pane-world-event/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-event, pane-level, pane-properties, pane-world-event, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-event, pane-properties, pane-world-event, pane-world-properties, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, pane-event, pane-events, pane-properties, pane-world-event, pane-world-events, pane-world-properties, status-row, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-event, pane-events, pane-level, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-event, pane-properties, pane-world-event, pane-world-properties, status-row, world-properties-placed
+pane-world-event/put-it-away
+    press -> shows in document-tabs, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world, tools-world
+pane-world-event/close
+    press -> shows in document-tabs, pane-event, pane-properties, pane-world-event, pane-world-properties, world-properties-placed
+pane-event/start-a-script
+    press -> action Event(Start)
+pane-world-event/event-2
+    press -> nothing
+pane-world-event/properties
+    press -> shows in document-tabs, pane-event, pane-properties, pane-world-event, pane-world-properties, world-properties-placed
+pane-world-events/events
+    press -> focus_pane: events
+pane-world-events/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, level-rows, pane-event, pane-events, pane-level, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right" -> shows in Popup, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right, below" -> shows in Popup, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-event, pane-events, pane-level, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Close" -> shows in Popup, document-tabs, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+pane-world-events/put-it-away
+    press -> shows in document-tabs, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-world-events/close
+    press -> shows in document-tabs, edge-row, pane-event, pane-events, pane-world-event, pane-world-events, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-events/add-an-event
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+pane-events/duplicate
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+pane-events/delete
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+pane-events/try-this-event
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+pane-events/open-the-script
+    off: No game type script is open
+    press -> nothing
+pane-events/list
+    press -> action Event(View(List))
+pane-events/script
+    press -> action Event(View(Script))
+pane-events/search-events
+    off: There are no events to search yet
+    press -> nothing
+pane-world-events/events-2
+    press -> nothing
+pane-world-events/problems
+    press -> shows in pane-events, pane-problems, pane-window-problems, pane-world-events, screen-world, splitter-foot, strip-world
+pane-world-events/output
+    press -> shows in pane-events, pane-jobs, pane-window-jobs, pane-world-events, screen-world, splitter-foot, strip-world
+tools-world/area
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+tools-world/squad
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+tools-world/place
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+tools-world/door
+    off: No game type script is open, and events are part of one. Start a script
+    press -> nothing
+tools-world/skill
+    press -> opens Easy | Normal | Heroic | Legendary
+    pick "Easy" -> action Event(Skill(Easy))
+    pick "Normal" -> action Event(Skill(Normal))
+    pick "Heroic" -> action Event(Skill(Heroic))
+    pick "Legendary" -> action Event(Skill(Legendary))
+tools-world/try-this-event
+    off: Pick an event first
+    press -> nothing
+tools-world/put-the-script-back
+    off: No event is being tried
+    press -> nothing
+pane-world-events: 5 more that say "Shows this pane"

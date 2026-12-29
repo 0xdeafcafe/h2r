@@ -1,0 +1,150 @@
+A tag's values
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, screen-tag, splitter-below, splitter-right, tag-form, tag-trial-foot, tools-tag
+splitter-below/resize
+    press -> nothing
+    drag down -> shows in document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, tag-trial-foot
+pane-library/pieces
+    press -> shows in library-pieces-list, library-tree-here, pane-library
+pane-library/objects
+    press -> shows in library-objects, library-tree-here, pane-library
+pane-library/tags
+    press -> nothing
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in library-results-here, library-tree-here, pane-library
+library-tree-here/test
+    press -> shows in library-tree-here
+library-tree-here/fixture
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873602,"weap","objec
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873602,"weap","objec
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873601))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | fixture | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873601), on: true })
+    and 1 more to pick
+library-tree-here/objects
+    press -> shows in library-tree-here
+library-tree-here/test-2
+    press -> shows in library-tree-here
+library-tree-here/blaster
+    press -> shows in tools-tag
+library-tree-here/kit
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"],["example",3774873602,"weap","objects\
+library-tree-here/globals
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873602,"weap","objects\\test\\blas
+pane-tag-library/library-2
+    press -> nothing
+pane-tag-preview/preview
+    press -> focus_pane: preview
+pane-tag-preview/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, splitter-below, status-row, tag-trial-foot
+    pick "Dock at the right" -> shows in Popup, status-row, tag-form
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form, tag-trial-foot
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-form, tag-trial-foot
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row, tag-form
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-left, splitter-right, status-row, tag-form, tag-trial-foot, tools-tag
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-trial-foot
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-trial-foot
+pane-tag-preview/close
+    press -> shows in document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, tag-trial-foot
+pane-preview/fire
+    press -> nothing
+pane-preview/shape
+    press -> shows in pane-preview, status-row, tag-trial-foot
+pane-preview/look
+    press -> shows in pane-preview, tag-trial-foot
+pane-preview/materials
+    press -> shows in pane-preview, tag-trial-foot
+pane-preview/preview-settings
+    press -> opens tag-preview-fit | tag-preview-game | tag-preview-light
+    pick "tag-preview-fit" -> fit
+    pick "tag-preview-game" -> nothing
+    pick "tag-preview-light" -> action SetLighting(Flat)
+    right press, pick "tag-preview-fit" -> fit
+    right press, pick "tag-preview-game" -> nothing
+    right press, pick "tag-preview-light" -> action SetLighting(Flat)
+pane-tag-changes/changes
+    press -> focus_pane: changes
+pane-tag-changes/close
+    press -> shows in document-tabs, pane-changes, pane-tag-changes, pane-tag-used-by, pane-used-by, tag-used-by-rows
+pane-changes/put-it-back
+    off: Pick a change first
+    press -> nothing
+tools-tag/blaster
+    press -> go_to_step: blaster
+    right press, pick "blaster.weapon" -> action OpenDoc(Tag(TagId(3774873602)))
+    right press, pick "kit.item_collection" -> action OpenDoc(Tag(TagId(3774873603)))
+tools-tag/find-a-field
+    press -> takes the keyboard
+    type 30 -> shows in screen-tag, tag-form, tag-found, tools-tag
+tools-tag/form
+    press -> nothing
+tools-tag/bytes
+    press -> shows in pane-changes, pane-preview, pane-tag-bytes, pane-tag-changes, pane-tag-preview, screen-tag, splitter-below, status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tag-form, tag-trial-foot, tools-tag
+tag-form/speed-2
+    press -> takes the keyboard
+    type 30 -> action Tag(Seal)
+    drag right -> action Tag(Seal)
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("2.5")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("speed")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873602), element: "", names: ["speed"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    right press, pick "Reset to disc" -> nothing
+    right press, pick "In every map" -> nothing
+    and 3 more to pick
+tag-form/flags
+    press -> shows in status-row, tag-form, tools-tag
+    right press, pick "Turn all on" -> action Tag(Seal)
+    right press, pick "Turn all off" -> action Tag(Seal)
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("[\"loud\"]")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("flags")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873602), element: "", names: ["flags"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    and 5 more to pick
+tag-form/mode
+    press -> shows in status-row, tag-form, tools-tag
+    right press, pick "Enter a number..." -> opens dialog-close | pick-number-text | Set | Cancel
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("auto")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("mode")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873602), element: "", names: ["mode"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    right press, pick "Reset to disc" -> nothing
+    and 4 more to pick
+tag-form/0-kit
+    press -> shows in list-e1000002-90001108-rows, status-row, tag-form, tools-tag
+    right press, pick "Add" -> nothing
+    right press, pick "Insert above" -> nothing
+    right press, pick "Insert below" -> nothing
+    right press, pick "Copy" -> action Clipboard(Copy(Element { tag: TagId(3774873602), path: "parts[0]" }))
+    right press, pick "Paste" -> nothing
+    right press, pick "Duplicate" -> nothing
+    right press, pick "Delete" -> action Structure(Command { tag: TagId(3774873602), path: "parts", op: Block(Remove(0)) })
+    right press, pick "Select all" -> shows in Popup, list-e1000002-90001108-rows, status-row, tag-form, tools-tag
+    and 14 more to pick
+tag-form/add
+    off: can't add more on this map: the list already fills the room the map gave it (Edit > Allow growing full blocks lets it grow)
+    press -> nothing
+tag-form/more
+    press -> opens Add | Insert above | Insert below | Copy | Paste | Duplicate | Delete | Select all | …
+    pick "Add" -> nothing
+    pick "Insert above" -> nothing
+    pick "Insert below" -> nothing
+    pick "Copy" -> action Clipboard(Copy(Element { tag: TagId(3774873602), path: "parts[0]" }))
+    pick "Paste" -> nothing
+    pick "Duplicate" -> nothing
+    pick "Delete" -> action Structure(Command { tag: TagId(3774873602), path: "parts", op: Block(Remove(0)) })
+    pick "Select all" -> shows in Popup, list-e1000002-90001108-rows, status-row, tag-form, tools-tag
+    and 14 more to pick

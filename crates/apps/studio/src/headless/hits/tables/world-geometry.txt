@@ -1,0 +1,222 @@
+Geometry
+
+pane-world-geometry-structure/level-structure
+    press -> focus_pane: geometry-structure
+pane-world-geometry-structure/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-structure, status-row
+    pick "Dock at the right" -> shows in Popup, geometry-pane, level-rows, level-structure, pane-level, pane-world-geometry, pane-world-geometry-structure, pane-world-level, status-row
+    pick "Dock at the right, below" -> shows in Popup, level-rows, level-structure, pane-level, pane-world-geometry, pane-world-geometry-structure, pane-world-level, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, level-rows, level-structure, pane-level, pane-world-geometry, pane-world-geometry-structure, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, geometry-pane, level-structure, pane-world-geometry, pane-world-geometry-structure, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, level-structure, pane-world-geometry-structure, screen-world, splitter-left, status-row, strip-world, tools-world
+    pick "Close" -> shows in Popup, document-tabs, level-rows, level-structure, pane-level, pane-world-geometry-structure, pane-world-level, status-row
+pane-world-geometry-structure/put-it-away
+    press -> shows in document-tabs, edge-side, level-structure, pane-world-geometry-structure, screen-world, splitter-left, strip-world, tools-world
+pane-world-geometry-structure/close
+    press -> shows in document-tabs, level-rows, level-structure, pane-level, pane-world-geometry-structure, pane-world-level
+level-structure/bsp-floor-2-faces
+    press -> shows in level-structure
+level-structure/clusters
+    press -> shows in level-structure
+level-structure/cluster-0
+    press -> action Bsp(Whole(Select(Room(0))))
+level-structure/edit-this-part
+    press -> action Area(Edit(Target { kind: Cluster, tag: TagId(3774873604), index: 0 }))
+level-structure/structure-tags
+    press -> shows in level-structure
+pane-world-geometry-structure/level
+    press -> shows in document-tabs, level-rows, level-structure, pane-level, pane-world-geometry-structure, pane-world-level
+pane-world-geometry-structure/level-structure-2
+    press -> nothing
+pane-world-geometry-structure/library
+    press -> shows in level-structure, library-tree-here, pane-library, pane-world-geometry-structure, pane-world-library
+pane-world-geometry/geometry
+    press -> focus_pane: geometry
+pane-world-geometry/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, geometry-pane, level-structure, pane-world-geometry, pane-world-geometry-structure, pane-world-properties, status-row, tools-world, world-properties-seen
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, geometry-pane, pane-world-geometry, pane-world-properties, splitter-below, status-row, world-properties-seen
+    pick "Dock at the bottom" -> shows in Popup, edge-row, geometry-pane, pane-world-geometry, pane-world-geometry-structure, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-seen
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, geometry-pane, level-structure, pane-world-geometry, pane-world-geometry-structure, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, geometry-pane, pane-world-geometry, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, geometry-pane, pane-world-geometry, pane-world-properties, status-row, world-properties-seen
+pane-world-geometry/put-it-away
+    press -> shows in document-tabs, edge-row, geometry-pane, pane-world-geometry, screen-world, splitter-right, tools-world
+pane-world-geometry/close
+    press -> shows in document-tabs, geometry-pane, pane-world-geometry, pane-world-properties, world-properties-seen
+geometry-pane/pull-out
+    press -> shows in geometry-pane
+geometry-pane/distance
+    press -> nothing
+geometry-pane/distance-2
+    press -> takes the keyboard
+    type 30 -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 30.0, taper: 0.0, way: Out, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, o…
+    drag right -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 1.1, taper: 0.0, way: Out, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, of…
+geometry-pane/not-changed
+    press -> nothing
+geometry-pane/taper
+    press -> nothing
+geometry-pane/taper-2
+    press -> takes the keyboard
+    type 30 -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 0.5, taper: 0.3, way: Out, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, of…
+    drag right -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 0.5, taper: 0.3, way: Out, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, of…
+geometry-pane/not-changed-2
+    press -> nothing
+geometry-pane/direction
+    press -> nothing
+geometry-pane/direction-2
+    press -> opens Straight out | Straight up | Along X | Along Y
+    pick "Straight out" -> shows in Popup, geometry-pane, status-row
+    pick "Straight up" -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 0.5, taper: 0.0, way: Up, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, off…
+    pick "Along X" -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 0.5, taper: 0.0, way: X, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, offs…
+    pick "Along Y" -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 0.5, taper: 0.0, way: Y, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, offs…
+geometry-pane/not-changed-3
+    press -> nothing
+geometry-pane/each-on-its-own
+    press -> nothing
+geometry-pane/each-on-its-own-2
+    press -> action Bsp(BuildTools(BuildTools { op: Pull, piece: false, pull: 0.5, taper: 0.0, way: Out, alone: true, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, off…
+geometry-pane/surface
+    press -> shows in geometry-pane
+geometry-pane/floor
+    off: Select faces first
+    press -> nothing
+geometry-pane/material
+    press -> nothing
+geometry-pane/material-2
+    off: Select faces first
+    press -> nothing
+geometry-pane/open
+    off: Pick faces with one material first
+    press -> nothing
+geometry-pane/browse
+    off: Select faces first
+    press -> nothing
+geometry-pane/clear
+    off: Select faces first
+    press -> nothing
+geometry-pane/texture-size
+    press -> nothing
+geometry-pane/texture-size-2
+    off: Select faces first
+    press -> nothing
+geometry-pane/texture-turn
+    press -> nothing
+geometry-pane/texture-turn-2
+    off: Select faces first
+    press -> nothing
+geometry-pane/slide
+    press -> nothing
+geometry-pane/slide-x
+    off: Select faces first
+    press -> nothing
+geometry-pane/slide-y
+    off: Select faces first
+    press -> nothing
+geometry-pane/room
+    press -> shows in geometry-pane
+geometry-pane/in
+    press -> nothing
+geometry-pane/more-tools
+    press -> shows in geometry-pane
+geometry-pane/faces
+    press -> nothing
+geometry-pane/faces-2
+    press -> nothing
+geometry-pane/rooms
+    press -> nothing
+geometry-pane/rooms-2
+    press -> nothing
+geometry-pane/openings
+    press -> nothing
+geometry-pane/openings-2
+    press -> nothing
+geometry-pane/save-the-geometry
+    off: no level geometry edits to save
+    press -> nothing
+pane-world-geometry/geometry-2
+    press -> nothing
+pane-world-geometry/properties
+    press -> shows in document-tabs, geometry-pane, pane-world-geometry, pane-world-properties, world-properties-seen
+tools-world/points
+    press -> action Bsp(Whole(Op { ops: [Mode { mode: Vert }], merge: None }))
+tools-world/edges
+    press -> action Bsp(Whole(Op { ops: [Mode { mode: Edge }], merge: None }))
+tools-world/faces
+    press -> action Bsp(Whole(Op { ops: [Mode { mode: Face }], merge: None }))
+tools-world/pieces
+    press -> action Bsp(Whole(Op { ops: [Mode { mode: Face }], merge: None }))
+tools-world/pull-out
+    off: Pull out: select something first
+    press -> nothing
+tools-world/inset
+    off: Inset: select something first
+    press -> nothing
+tools-world/round
+    off: Round: select something first
+    press -> nothing
+tools-world/cut
+    off: Cut: point at an edge of the level, or select one
+    press -> nothing
+tools-world/divide
+    press -> action Bsp(BuildTools(BuildTools { op: Divide, piece: false, pull: 0.5, taper: 0.0, way: Out, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, …
+tools-world/slice
+    off: Slice: select something first
+    press -> nothing
+tools-world/bridge
+    off: Bridge: select something first
+    press -> nothing
+tools-world/fill
+    off: Fill: select something first
+    press -> nothing
+tools-world/copy-half
+    off: Copy half: select something first
+    press -> nothing
+tools-world/weld
+    press -> action Bsp(BuildTools(BuildTools { op: Weld, piece: false, pull: 0.5, taper: 0.0, way: Out, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, of…
+tools-world/delete
+    off: Delete: select something first
+    press -> nothing
+tools-world/more-mesh-tools
+    press -> opens Merge | Duplicate | Dissolve | Triangulate | Triangles to quads | Flip | Recalculate normals | Retopo | …
+    pick "Merge" -> nothing
+    pick "Duplicate" -> nothing
+    pick "Dissolve" -> nothing
+    pick "Triangulate" -> nothing
+    pick "Triangles to quads" -> nothing
+    pick "Flip" -> nothing
+    pick "Recalculate normals" -> nothing
+    pick "Retopo" -> nothing
+    and 1 more to pick
+tools-world/level-structure
+    press -> show_pane: geometry-structure
+tools-world/wrap
+    press -> show_pane: geometry-wrap
+tools-world/box
+    press -> nothing
+tools-world/lasso
+    press -> action Bsp(WholeTools(WholeTools { soft: true, radius: 4.0, falloff: Smooth, select: Lasso, select_radius: 1.5, paint: false }))
+tools-world/paint-selection
+    press -> action Bsp(WholeTools(WholeTools { soft: true, radius: 4.0, falloff: Smooth, select: Paint, select_radius: 1.5, paint: false }))
+tools-world/move
+    press -> nothing
+tools-world/turn
+    press -> shows in tools-world
+tools-world/the-other-tools
+    press -> opens pull | inset | bevel | cut | divide | slice | bridge | fill | …
+    pick "pull" -> nothing
+    pick "inset" -> nothing
+    pick "bevel" -> nothing
+    pick "cut" -> nothing
+    pick "divide" -> action Bsp(BuildTools(BuildTools { op: Divide, piece: false, pull: 0.5, taper: 0.0, way: Out, alone: false, inset: 0.1, inset_depth: 0.0, bevel: 0.1, cuts: 1, cut_at: 0.5, divide: 1, plane: AcrossPlane { axis: 0, back: false, level_centre: false, …
+    pick "slice" -> nothing
+    pick "bridge" -> nothing
+    pick "fill" -> nothing
+    and 20 more to pick
+geometry-pane: 1 more that say "Folds and opens the category"
+geometry-pane: 5 more that say "Marks a value that is not as it was"
+pane-world-geometry-structure: 1 more that say "Shows this pane"

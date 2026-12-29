@@ -1,0 +1,135 @@
+Guide
+
+pane-guide-guide-pages/guide
+    press -> focus_pane: guide-pages
+pane-guide-guide-pages/close
+    press -> shows in document-tabs, guide-list, pane-guide-guide-pages, pane-guide-library, pane-guide-pages, pane-library
+pane-guide-pages/search-the-guide
+    press -> takes the keyboard
+    type 30 -> shows in guide-list, pane-guide-pages
+guide-list/getting-started
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "start" }, lens: "primary" }
+guide-list/make
+    press -> shows in guide-list
+guide-list/a-level
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-level" }, lens: "primary" }
+guide-list/a-building
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-building" }, lens: "primary" }
+guide-list/sky-and-fog
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-sky" }, lens: "primary" }
+guide-list/colours-and-textures
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-colour" }, lens: "primary" }
+guide-list/geometry
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "geometry" }, lens: "primary" }
+guide-list/sky-weather-fog-and-light
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "sky" }, lens: "primary" }
+guide-list/people-and-events
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "people" }, lens: "primary" }
+guide-list/new-asset
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "asset" }, lens: "primary" }
+guide-list/effect
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "effect" }, lens: "primary" }
+guide-list/picture
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "picture" }, lens: "primary" }
+guide-list/sound
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "sound" }, lens: "primary" }
+guide-list/menus-and-hud
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "hud" }, lens: "primary" }
+guide-list/words-fonts-and-buttons
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "words" }, lens: "primary" }
+guide-list/game-types
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "game-types" }, lens: "primary" }
+guide-list/scripts-of-a-level
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "scripts" }, lens: "primary" }
+guide-list/tags
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "tags" }, lens: "primary" }
+guide-list/values-of-the-game
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "values" }, lens: "primary" }
+guide-list/keeping-and-sharing
+    press -> shows in guide-list
+guide-list/history
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "history" }, lens: "primary" }
+guide-list/games
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "games" }, lens: "primary" }
+guide-list/checks-bots-and-speed
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "checks" }, lens: "primary" }
+guide-list/assistant-and-review
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "assistant" }, lens: "primary" }
+pane-guide-guide-pages/guide-2
+    press -> nothing
+pane-guide-guide-pages/library
+    press -> shows in document-tabs, guide-list, pane-guide-guide-pages, pane-guide-library, pane-guide-pages, pane-library
+pane-guide-guide-opens/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, guide-list, guide-opens, guide-outline, pane-guide-guide-opens, pane-guide-guide-outline, pane-guide-guide-pages, pane-guide-pages, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, guide-opens, guide-outline, pane-guide-guide-opens, pane-guide-guide-outline, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, guide-opens, guide-outline, pane-guide-guide-opens, pane-guide-guide-outline, pane-guide-guide-pages, screen-guide, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, guide-list, guide-opens, guide-start, pane-guide-guide-opens, pane-guide-guide-pages, pane-guide-pages, screen-guide, splitter-left, splitter-right, status-row, tools-guide
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, guide-opens, guide-start, pane-guide-guide-opens, screen-guide, splitter-right, status-row, tools-guide
+    pick "Close" -> shows in Popup, document-tabs, guide-opens, guide-outline, pane-guide-guide-opens, pane-guide-guide-outline, status-row
+pane-guide-guide-opens/put-it-away
+    press -> shows in document-tabs, edge-row, guide-opens, guide-start, pane-guide-guide-opens, screen-guide, splitter-right, tools-guide
+guide-opens/what-you-will-do
+    press -> shows in guide-opens
+guide-opens/it-opens
+    press -> shows in guide-opens
+guide-opens/read-the-page
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-level" }, lens: "primary" }
+guide-opens/try-it
+    off: Add your Halo 2 disc first: this is tried in coagulation
+    press -> nothing
+document-tabs/getting-started
+    press -> open_page: key="guide"
+    right press, pick "Close" -> close_link_page: page=Guide
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-guide/forward
+    off: This is the last page in the history
+    press -> nothing
+tools-guide/fit-page
+    press -> fit
+guide-start/play
+    off: ick is set never to start the game: change it under Start the game in the Game menu
+    press -> nothing
+guide-start/a-level
+    press -> show_pane: guide-opens
+guide-start/read
+    press -> go: dest=Hop { address: Other { kind: "guide", rest: "make-level" }, lens: "primary" }
+guide-start/a-building
+    press -> show_pane: guide-opens
+guide-start/try-it-2
+    off: Add your Halo 2 disc first: this is tried in zanzibar
+    press -> nothing
+guide-start/sky-and-fog
+    press -> show_pane: guide-opens
+guide-start/a-model-or-a-vehicle
+    press -> show_pane: guide-opens
+guide-start/try-it-4
+    off: Add your Halo 2 disc first: this is tried in coagulation
+    press -> nothing
+guide-start/try-it-5
+    off: Add your Halo 2 disc first: this is tried in lockout
+    press -> nothing
+guide-start/a-sound
+    press -> show_pane: guide-opens
+guide-start/try-it-6
+    off: Add your Halo 2 disc first: this is tried in zanzibar
+    press -> nothing
+guide-start/try-it-7
+    press -> action TryIt { id: "voice", landed: false }
+guide-start/a-cinematic
+    press -> show_pane: guide-opens
+guide-start/a-hud
+    press -> show_pane: guide-opens
+guide-start/try-it-9
+    off: Add your Halo 2 disc first: this is tried in beavercreek
+    press -> nothing
+guide-start/a-game-type
+    press -> show_pane: guide-opens

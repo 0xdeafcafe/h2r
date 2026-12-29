@@ -1,0 +1,64 @@
+Captures
+
+pane-captures-show/show
+    press -> focus_pane: show
+pane-captures-show/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, captures-show, status-row
+    pick "Dock at the right" -> shows in Popup, captures-show, document-tabs, pane-captures-library, pane-captures-show, pane-library, screen-captures, splitter-right, status-row, tools-captures
+    pick "Dock at the right, below" -> shows in Popup, captures-show, document-tabs, pane-captures-library, pane-captures-show, pane-library, screen-captures, splitter-right, status-row, tools-captures
+    pick "Dock at the bottom" -> shows in Popup, captures-show, edge-row, pane-captures-library, pane-captures-show, pane-library, screen-captures, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, captures-show, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, captures-show, document-tabs, pane-captures-show, screen-captures, splitter-left, status-row, tools-captures
+    pick "Put it away" -> shows in Popup, captures-show, document-tabs, edge-side, pane-captures-show, screen-captures, splitter-left, status-row, tools-captures
+    pick "Close" -> shows in Popup, captures-show, document-tabs, pane-captures-library, pane-captures-show, pane-library, status-row
+pane-captures-show/put-it-away
+    press -> shows in captures-show, document-tabs, edge-side, pane-captures-show, screen-captures, splitter-left, tools-captures
+pane-captures-show/close
+    press -> shows in captures-show, document-tabs, pane-captures-library, pane-captures-show, pane-library
+captures-show/levels
+    press -> shows in captures-show
+captures-show/players
+    press -> shows in captures-show
+captures-show/folders
+    press -> shows in captures-show
+captures-show/data
+    press -> shows in captures-show, pane-captures-show, screen-captures, status-row
+captures-show/show-in-its-folder
+    press -> action RevealPath("<room>/data")
+pane-captures-show/show-2
+    press -> nothing
+pane-captures-show/library
+    press -> shows in captures-show, document-tabs, pane-captures-library, pane-captures-show, pane-library
+pane-captures-show/package
+    press -> shows in captures-show, pane-captures-package, pane-captures-show, pane-package
+document-tabs/captures
+    press -> open_page: key="films"
+    right press, pick "Close" -> close_link_page: page=Films
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-captures/all-0
+    press -> nothing
+tools-captures/films-0
+    press -> shows in tools-captures
+tools-captures/screenshots-0
+    press -> shows in tools-captures
+tools-captures/clips-0
+    press -> shows in screen-captures, tools-captures
+tools-captures/order
+    press -> opens Newest first | Oldest first | Largest first | Longest first | By map
+    pick "Newest first" -> shows in Popup, status-row, tools-captures
+    pick "Oldest first" -> shows in Popup, status-row, tools-captures
+    pick "Largest first" -> shows in Popup, status-row, tools-captures
+    pick "Longest first" -> shows in Popup, status-row, tools-captures
+    pick "By map" -> shows in Popup, status-row, tools-captures
+tools-captures/find-a-capture
+    press -> takes the keyboard
+    type 30 -> shows in screen-captures, tools-captures
+tools-captures/look-again
+    press -> rescan

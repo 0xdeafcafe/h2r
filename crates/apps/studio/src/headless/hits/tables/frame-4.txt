@@ -1,0 +1,53 @@
+Round every page
+
+menu-row/file
+    press -> opens New | Open | Games | Save | Save all | Close level | Bring back the replaced map | Import | …
+    pick "New" -> nothing
+    pick "Open" -> nothing
+    pick "Games" -> action Row(Games)
+    pick "Save" -> nothing
+    pick "Save all" -> nothing
+    pick "Close level" -> action CloseDoc(Map)
+    pick "Bring back the replaced map" -> nothing
+    pick "Import" -> nothing
+    and 3 more to pick
+studio-bar/back
+    press -> action Navigate(Back)
+studio-bar/forward
+    off: There is nothing to go forward to
+    press -> nothing
+studio-bar/open
+    press -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | open-more | Halo 2 | …
+    type 30 -> opens dialog-close | here-search | here-search-clear | Levels | Tags | Packages | Recent | open-more | …
+    pick "dialog-close" -> shows in dialog-body, open-detail, open-list, shortcut-rows, status-row, studio-open
+    pick "here-search" -> takes the keyboard
+    pick "Levels" -> shows in dialog-body
+    pick "Tags" -> shows in dialog-body, open-detail, open-list
+    pick "Packages" -> shows in dialog-body, open-detail, open-list, studio-open
+    pick "Recent" -> shows in dialog-body, open-detail, open-list, studio-open
+    pick "open-more" -> opens Browse | Close level
+    pick "Halo 2" -> opens Halo 2
+    and 5 more to pick
+    right press, pick "Open a level..." -> action Row(Maps)
+    right press, pick "Open..." -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | open-more | Halo 2 | …
+    right press, pick "Open maps folder..." -> opens dialog-close | here-source-path | Choose disc or map | Choose folder | Back | Open | Cancel
+    right press, pick "Open package..." -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | open-more | open-divider | …
+    right press, pick "Recent levels..." -> opens dialog-close | here-search | Levels | Tags | Packages | Recent | open-more | open-divider | …
+studio-bar/redo
+    off: Nothing to redo
+    press -> nothing
+studio-bar/pause
+    off: pair with a game first
+    press -> nothing
+studio-bar/restart-the-game
+    off: No game is running
+    press -> nothing
+document-tabs/unpin
+    press -> shows in document-tabs
+document-tabs/open-documents
+    press -> opens Home | example | Keyboard shortcuts
+    pick "Home" -> open_page: key="home"
+    pick "example" -> open_page: key="world"
+    pick "Keyboard shortcuts" -> open_page: key="shortcuts"
+edge-row/output
+    press -> shows in document-tabs, edge-row, pane-jobs, pane-window-jobs

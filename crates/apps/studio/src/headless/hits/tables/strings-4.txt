@@ -1,0 +1,58 @@
+Words
+
+pane-menus-screens/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-screens, status-row
+    pick "Dock at the right" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-menus-string, pane-screens, pane-string, status-row
+    pick "Dock at the right, below" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-menus-string, pane-screens, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-large-room, menus-shelf-nearby, menus-strip, menus-tree, pane-kit, pane-menus-kit, pane-menus-properties, pane-menus-screens, pane-menus-string, pane-menus-strings, pane-screens, pane-string, pane-strings, screen-menus, splitter-foot, status-row, ui-screen-about
+    pick "Resize pane" -> shows in Popup, menus-tree, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, menus-large-room, menus-tree, pane-menus-screens, pane-menus-string, pane-menus-strings, pane-screens, pane-string, pane-strings, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, menus-large-room, menus-tree, pane-menus-screens, pane-menus-strings, pane-screens, pane-strings, screen-menus, splitter-foot, splitter-left, status-row, tools-menus
+    pick "Close" -> shows in Popup, document-tabs, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens, status-row
+pane-menus-screens/close
+    press -> shows in document-tabs, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens
+menus-tree/mods
+    press -> action Menus(Pick(Ours("mods")))
+menus-tree/mods-pack
+    press -> action Menus(Pick(Ours("mods.pack")))
+menus-tree/signin-code
+    press -> action Menus(Pick(Ours("signin-code")))
+menus-tree/vr-headset
+    press -> action Menus(Pick(Ours("vr.headset")))
+pane-menus-strings/close
+    press -> shows in document-tabs, menus-large-room, menus-line-tracks, menus-shelf-nearby, menus-strip, pane-menus-properties, pane-menus-string, pane-menus-strings, pane-menus-timeline, pane-string, pane-strings, pane-timeline, screen-menus, splitter-foot, status-row, ui-screen-about
+pane-strings/this-screen
+    press -> show_pane: properties
+pane-strings/find-a-string
+    press -> takes the keyboard
+    type 30 -> shows in pane-strings
+document-tabs/menus-and-hud
+    press -> open_page: key="strings"
+    right press, pick "Close" -> close_link_page: page=Strings
+    right press, pick "Close" -> action CloseDoc(Ui)
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-menus/flow
+    press -> action Menus(View(Flow))
+tools-menus/design
+    press -> action Menus(View(Design))
+tools-menus/main-menu
+    off: The game's own screens are read from its disc
+    press -> nothing
+screen-menus/language
+    press -> opens English | Japanese | German | French | Spanish | Italian | Korean | Chinese | …
+    pick "English" -> action Menus(Say(In(English)))
+    pick "Japanese" -> action Menus(Say(In(Japanese)))
+    pick "German" -> action Menus(Say(In(German)))
+    pick "French" -> action Menus(Say(In(French)))
+    pick "Spanish" -> action Menus(Say(In(Spanish)))
+    pick "Italian" -> action Menus(Say(In(Italian)))
+    pick "Korean" -> action Menus(Say(In(Korean)))
+    pick "Chinese" -> action Menus(Say(In(Chinese)))
+    and 3 more to pick

@@ -1,0 +1,105 @@
+Level checks
+
+pane-level-checks-library/library
+    press -> focus_pane: library
+pane-level-checks-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, library-tree-here, pane-level-checks-library, pane-level-checks-package, pane-library, pane-package, screen-level-checks, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, library-tree-here, pane-level-checks-library, pane-level-checks-package, pane-library, pane-package, screen-level-checks, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-level-checks-library, pane-level-checks-package, pane-library, pane-package, screen-level-checks, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, check-games, document-tabs, library-tree-here, pane-level-checks-library, pane-library, screen-level-checks, splitter-left, status-row
+    pick "Put it away" -> shows in Popup, check-games, document-tabs, edge-side, library-tree-here, pane-level-checks-library, pane-library, screen-level-checks, splitter-left, status-row
+pane-level-checks-library/put-it-away
+    press -> shows in check-games, document-tabs, edge-side, library-tree-here, pane-level-checks-library, pane-library, screen-level-checks, splitter-left
+pane-library/pieces
+    press -> shows in library-pieces-list, library-tree-here, pane-library
+pane-library/objects
+    press -> shows in library-objects, library-tree-here, pane-library
+pane-library/tags
+    press -> nothing
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | This level | library-new | By folder | By class | All types | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "This level" -> set_library_scope: scope=Scenario
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, check-games, status-row
+    pick "By class" -> shows in Popup, check-games, library-tree-here, status-row
+    pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "This level" -> set_library_scope: scope=Scenario
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, check-games, status-row
+    right press, pick "By class" -> shows in Popup, check-games, library-tree-here, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in library-results-here, library-tree-here, pane-library
+library-tree-here/levels
+    press -> shows in library-tree-here
+library-tree-here/objects
+    press -> shows in library-tree-here
+library-tree-here/test
+    press -> shows in library-tree-here
+library-tree-here/blaster
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873602))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | blaster | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873602), on: true })
+    and 1 more to pick
+library-tree-here/kit
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"]]}
+library-tree-here/globals
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"]]}
+pane-level-checks-library/level
+    press -> shows in level-rows, library-tree-here, pane-level, pane-level-checks-level, pane-level-checks-library, pane-library
+pane-level-checks-library/library-2
+    press -> nothing
+pane-level-checks-library/package
+    press -> shows in document-tabs, library-tree-here, pane-level-checks-library, pane-level-checks-package, pane-library, pane-package
+document-tabs/level-checks
+    press -> open_page: key="level-checks"
+    right press, pick "Close" -> close_link_page: page=LevelChecks
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+check-games/multiplayer
+    press -> nothing
+check-games/campaign
+    press -> shows in check-games, screen-level-checks
+check-games/physics
+    press -> shows in check-games, screen-level-checks, status-row
+check-games/multiplayer-2
+    press -> shows in check-games
+screen-level-checks/run-all
+    off: Open the Halo 2 disc to run a play check
+    press -> nothing
+screen-level-checks/all-0
+    press -> nothing
+screen-level-checks/not-playable-0
+    press -> shows in screen-level-checks
+screen-level-checks/changed-0
+    press -> shows in screen-level-checks
+screen-level-checks/search-levels
+    press -> takes the keyboard
+    type 30 -> shows in screen-level-checks
+screen-level-checks/run-what-failed
+    off: Open the Halo 2 disc to run a play check
+    press -> nothing
+check-games: 3 more that say "Shows the installed levels and their most recent results"

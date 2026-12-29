@@ -1,0 +1,59 @@
+HUD
+
+pane-menus-screens/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-screens, status-row
+    pick "Dock at the right" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-properties, pane-menus-screens, pane-properties, pane-screens, status-row
+    pick "Dock at the right, below" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-properties, pane-menus-screens, pane-properties, pane-screens, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, status-row
+    pick "Resize pane" -> shows in Popup, menus-tree, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, menus-shelf, menus-tree, pane-menus-properties, pane-menus-screens, pane-menus-timeline, pane-properties, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, splitter-right, status-row, tools-menus
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, menus-shelf, menus-tree, pane-menus-screens, pane-menus-timeline, pane-screens, pane-timeline, screen-menus, splitter-foot, splitter-left, status-row, tools-menus
+    pick "Close" -> shows in Popup, document-tabs, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens, status-row
+pane-menus-screens/close
+    press -> shows in document-tabs, menus-kit-one-view, menus-kit-views, menus-tree, pane-kit, pane-menus-kit, pane-menus-screens, pane-screens
+menus-tree/mods
+    press -> action Menus(Pick(Ours("mods")))
+menus-tree/mods-pack
+    press -> action Menus(Pick(Ours("mods.pack")))
+menus-tree/signin-code
+    press -> action Menus(Pick(Ours("signin-code")))
+menus-tree/vr-headset
+    press -> action Menus(Pick(Ours("vr.headset")))
+menus-tree/forge-2
+    press -> action Menus(Pick(Package("forge")))
+pane-menus-timeline/problems
+    press -> shows in pane-menus-timeline, pane-problems, pane-timeline, pane-window-problems, screen-menus, splitter-foot
+document-tabs/menus-and-hud
+    press -> action FocusDoc(Hud)
+    right press, pick "Close" -> action CloseDoc(Hud)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Hud), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(Hud, false)
+    and 7 more to pick
+tools-menus/flow
+    press -> action Menus(View(Flow))
+tools-menus/design
+    press -> action Menus(View(Design))
+tools-menus/main-menu
+    off: The game's own screens are read from its disc
+    press -> nothing
+screen-menus/language
+    press -> opens English | Japanese | German | French | Spanish | Italian | Korean | Chinese | …
+    pick "English" -> action Menus(Say(In(English)))
+    pick "Japanese" -> action Menus(Say(In(Japanese)))
+    pick "German" -> action Menus(Say(In(German)))
+    pick "French" -> action Menus(Say(In(French)))
+    pick "Spanish" -> action Menus(Say(In(Spanish)))
+    pick "Italian" -> action Menus(Say(In(Italian)))
+    pick "Korean" -> action Menus(Say(In(Korean)))
+    pick "Chinese" -> action Menus(Say(In(Chinese)))
+    and 3 more to pick
+menus-shelf/theater
+    press -> action Menus(Pick(Package("theater")))
+    right press, pick "Open" -> action Menus(Design(Package("theater")))
+    right press, pick "Copy its name" -> outside: copy "theater"

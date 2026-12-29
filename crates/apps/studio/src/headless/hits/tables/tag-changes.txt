@@ -1,0 +1,21 @@
+What is changed in a tag
+
+tag-changes-rows/floor
+    press -> shows in pane-changes, tag-changes-rows
+tag-changes-rows/program-choice-1
+    press -> action Navigate(Go { tag: TagId(3774873606), path: Some("int_input_4"), element: None })
+    right press, pick "Go to the field" -> action Navigate(Go { tag: TagId(3774873606), path: Some("int_input_4"), element: None })
+    right press, pick "Put it back" -> level_clear: tag=TagId(3774873606), path="int_input_4"
+tag-changes-rows/put-it-back
+    press -> level_clear: tag=TagId(3774873606), path="int_input_4"
+tag-form/0-everywhere-else
+    press -> level_clear: tag=TagId(3774873606), path="int_input_4"
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("1")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("int_input_4")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873606), element: "", names: ["int_input_4"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> action Tag(Seal)
+    right press, pick "Reset to disc" -> action Tag(Seal)
+    right press, pick "In every map" -> level_move: tag=TagId(3774873606), path="int_input_4", to=Everywhere
+    and 3 more to pick

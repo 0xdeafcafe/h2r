@@ -1,0 +1,57 @@
+Paths
+
+pane-world-path/path
+    press -> focus_pane: path
+pane-world-path/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-path, pane-properties, pane-world-level, pane-world-path, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-path, pane-properties, pane-world-path, pane-world-properties, splitter-below, status-row, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-path, pane-properties, pane-world-level, pane-world-path, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-path, pane-world-level, pane-world-path, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-path, pane-world-path, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-path, pane-properties, pane-world-path, pane-world-properties, status-row, world-properties-level
+pane-world-path/put-it-away
+    press -> shows in document-tabs, edge-row, pane-path, pane-world-path, screen-world, splitter-right, tools-world
+pane-world-path/close
+    press -> shows in document-tabs, pane-path, pane-properties, pane-world-path, pane-world-properties, world-properties-level
+pane-path/choose-a-piece
+    press -> opens dialog-close | path-piece-search | blaster | Use piece | Cancel
+    type 30 -> opens dialog-close | path-piece-search | path-piece-search-clear | Use piece | Cancel
+    pick "dialog-close" -> shows in dialog-body, document-tabs, pane-world-path, path-choose-piece, path-piece-choices
+    pick "path-piece-search" -> takes the keyboard
+    pick "blaster" -> shows in dialog-body
+    pick "Use piece" -> path_pick_piece: i=0, block=Weapons, palette=0
+    pick "Cancel" -> shows in dialog-body, document-tabs, pane-world-path, path-choose-piece, path-piece-choices
+pane-world-path/path-2
+    press -> nothing
+pane-world-path/properties
+    press -> shows in document-tabs, pane-path, pane-properties, pane-world-path, pane-world-properties, world-properties-level
+tools-world/one
+    press -> take_world_tool: tool=Place
+    press -> place_scatter: on=false
+    press -> show_pane: library
+    press -> show_pane: place
+    type 30 -> take_world_tool: tool=Place
+    type 30 -> place_scatter: on=false
+    type 30 -> show_pane: library
+    type 30 -> show_pane: place
+tools-world/along-a-path
+    press -> nothing
+tools-world/scatter
+    press -> take_world_tool: tool=Place
+    press -> place_scatter: on=true
+    press -> show_pane: library
+    press -> show_pane: place
+    type 30 -> take_world_tool: tool=Place
+    type 30 -> place_scatter: on=true
+    type 30 -> show_pane: library
+    type 30 -> show_pane: place
+tools-world/new-path
+    press -> path_select: id=None
+tools-world/closed-loop
+    press -> shows in studio-bar, tools-world
+tools-world/delete-the-point
+    off: Pick a point of the path first
+    press -> nothing

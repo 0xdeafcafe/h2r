@@ -1,0 +1,67 @@
+Water
+
+pane-world-water/water
+    press -> focus_pane: water
+pane-world-water/put-it-away
+    press -> shows in document-tabs, edge-row, pane-world-water, screen-world, splitter-right, tools-world, water-pane
+water-pane/shape
+    press -> shows in water-pane
+water-pane/lock
+    press -> opens Colour | Stays as it is | water-locks-colour-mark | Clear to | Stays as it is | water-locks-clear-mark | Waves | Stays as it is | …
+    pick "Colour" -> nothing
+    pick "Stays as it is" -> shows in Popup, studio-bar, water-pane
+    pick "water-locks-colour-mark" -> nothing
+    pick "Clear to" -> nothing
+    pick "Stays as it is" -> shows in Popup, studio-bar, water-pane
+    pick "water-locks-clear-mark" -> nothing
+    pick "Waves" -> nothing
+    pick "Stays as it is" -> shows in Popup, studio-bar, water-pane
+    and 19 more to pick
+    right press, pick "Colour" -> nothing
+    right press, pick "Stays as it is" -> shows in Popup, studio-bar, water-pane
+    right press, pick "water-locks-colour-mark" -> nothing
+    right press, pick "Clear to" -> nothing
+    right press, pick "Stays as it is" -> shows in Popup, studio-bar, water-pane
+    right press, pick "water-locks-clear-mark" -> nothing
+    right press, pick "Waves" -> nothing
+    right press, pick "Stays as it is" -> shows in Popup, studio-bar, water-pane
+    and 19 more to pick
+water-pane/all-low-ground
+    press -> pool_pick: id=Some("level")
+water-pane/water-of
+    press -> nothing
+water-pane/how-strong-2
+    off: Draw water or pick some first
+    press -> nothing
+water-pane/changes
+    press -> nothing
+water-pane/what-lake-set
+    press -> shows in water-pane
+water-pane/colour
+    press -> nothing
+water-pane/waves-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 4.0, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, mate…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.65999997, length: 4.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.0…
+water-pane/wave-length
+    press -> nothing
+water-pane/wave-length-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 30.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, ma…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 7.0, speed: 1.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, mat…
+water-pane/wave-speed
+    press -> nothing
+water-pane/wave-speed-2
+    press -> takes the keyboard
+    type 30 -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 20.0 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, ma…
+    drag right -> pools_do: ops=[PutLook { look: Look { name: "lake", colour: [0.015, 0.07, 0.065], clarity: 4.0, waves: Waves { height: 0.06, length: 4.0, speed: 2.2 }, ripples: 0.35, foam: Foam { width: 0.5, amount: 0.25, crests: 0.0 }, shore: Measured, shine: 0.03, mat…
+water-pane/ripples
+    press -> nothing
+water-pane/shine
+    press -> nothing
+tools-world/take-a-look
+    off: There is no water to take a look from
+    press -> nothing
+tools-world/remove
+    off: Pick water you made first
+    press -> nothing

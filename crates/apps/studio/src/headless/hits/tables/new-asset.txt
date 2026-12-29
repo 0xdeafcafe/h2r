@@ -1,0 +1,241 @@
+New picture
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, new-picture-start, pane-about, pane-new-picture-about, screen-new-picture, splitter-right, tools-new-picture
+pane-new-picture-library/library
+    press -> focus_pane: library
+pane-new-picture-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-about, pane-library, pane-new-picture-about, pane-new-picture-library, pane-new-picture-package, pane-package, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-library, pane-new-picture-about, pane-new-picture-library, pane-new-picture-package, pane-package, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, new-picture-start, pane-library, pane-new-picture-about, pane-new-picture-library, pane-new-picture-package, pane-package, screen-new-picture, splitter-foot, splitter-left, splitter-right, status-row, strip-new-picture
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, new-picture-start, pane-about, pane-library, pane-new-picture-about, pane-new-picture-library, screen-new-picture, splitter-left, splitter-right, status-row, strip-new-picture, tools-new-picture
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, new-picture-start, pane-library, pane-new-picture-library, screen-new-picture, splitter-left, status-row, strip-new-picture, tools-new-picture
+pane-new-picture-library/put-it-away
+    press -> shows in document-tabs, edge-side, library-tree-here, new-picture-start, pane-library, pane-new-picture-library, screen-new-picture, splitter-left, strip-new-picture, tools-new-picture
+pane-library/pieces
+    press -> shows in library-pieces-list, library-tree-here, pane-library
+pane-library/objects
+    press -> shows in library-objects, library-tree-here, pane-library
+pane-library/tags
+    press -> nothing
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | This level | library-new | By folder | By class | All types | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "This level" -> set_library_scope: scope=Scenario
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, status-row
+    pick "By class" -> shows in Popup, library-tree-here, status-row
+    pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "This level" -> set_library_scope: scope=Scenario
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, status-row
+    right press, pick "By class" -> shows in Popup, library-tree-here, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in library-results-here, library-tree-here, pane-library
+library-tree-here/levels
+    press -> shows in library-tree-here
+library-tree-here/objects
+    press -> shows in library-tree-here
+library-tree-here/test
+    press -> shows in library-tree-here
+library-tree-here/blaster
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873602))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | blaster | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873602), on: true })
+    and 1 more to pick
+library-tree-here/kit
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"]]}
+library-tree-here/globals
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"]]}
+pane-new-picture-library/level
+    press -> shows in level-rows, library-tree-here, pane-level, pane-library, pane-new-picture-level, pane-new-picture-library
+pane-new-picture-library/library-2
+    press -> nothing
+pane-new-picture-library/package
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-new-picture-library, pane-new-picture-package, pane-package
+pane-new-picture-about/properties
+    press -> focus_pane: about
+pane-new-picture-about/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, library-tree-here, new-picture-start, pane-about, pane-library, pane-new-picture-about, pane-new-picture-library, screen-new-picture, splitter-right, status-row, tools-new-picture
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, new-picture-start, pane-about, pane-new-picture-about, pane-new-picture-library, screen-new-picture, splitter-foot, splitter-left, splitter-right, status-row, strip-new-picture, tools-new-picture
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, new-picture-start, pane-about, pane-library, pane-new-picture-about, pane-new-picture-library, screen-new-picture, splitter-left, splitter-right, status-row, strip-new-picture, tools-new-picture
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, new-picture-start, pane-about, pane-new-picture-about, screen-new-picture, splitter-right, status-row, tools-new-picture
+    pick "Close" -> shows in Popup, document-tabs, new-picture-start, pane-about, pane-new-picture-about, screen-new-picture, splitter-right, status-row, tools-new-picture
+pane-new-picture-about/put-it-away
+    press -> shows in document-tabs, edge-row, new-picture-start, pane-about, pane-new-picture-about, screen-new-picture, splitter-right, tools-new-picture
+pane-new-picture-about/close
+    press -> shows in document-tabs, new-picture-start, pane-about, pane-new-picture-about, screen-new-picture, splitter-right, tools-new-picture
+pane-about/name
+    press -> nothing
+pane-about/name-2
+    press -> takes the keyboard
+    type 30 -> shows in pane-about
+pane-about/not-changed
+    press -> nothing
+pane-about/used-as
+    press -> nothing
+pane-about/used-as-2
+    press -> opens Texture | Icon | Decal | Sprite
+    pick "Texture" -> shows in Popup, pane-about, status-row
+    pick "Icon" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "Decal" -> shows in Popup, pane-about, status-row
+    pick "Sprite" -> shows in Popup, new-picture-start, pane-about, status-row
+pane-about/not-changed-2
+    press -> nothing
+pane-about/kept-in
+    press -> nothing
+pane-about/kept-in-2
+    press -> shows in Popup, pane-about
+pane-about/not-changed-3
+    press -> nothing
+pane-about/picture
+    press -> shows in pane-about
+pane-about/size
+    press -> nothing
+pane-about/across
+    press -> opens 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | …
+    pick "4" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "8" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "16" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "32" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "64" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "128" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "256" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "512" -> shows in Popup, pane-about, status-row
+    and 3 more to pick
+pane-about/down
+    press -> opens 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | …
+    pick "4" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "8" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "16" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "32" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "64" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "128" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "256" -> shows in Popup, new-picture-start, pane-about, status-row
+    pick "512" -> shows in Popup, pane-about, status-row
+    and 3 more to pick
+pane-about/kept-as
+    press -> nothing
+pane-about/kept-as-2
+    press -> opens Automatic | Colour | Colour and see-through | Colour and see-through, in steps | Colour and see-through, whole | Colour, whole | Colour, in 65,000 | Colour, cut out | …
+    pick "Automatic" -> shows in Popup, pane-about, status-row
+    pick "Colour" -> shows in Popup, pane-about, status-row
+    pick "Colour and see-through" -> shows in Popup, pane-about, status-row
+    pick "Colour and see-through, in steps" -> shows in Popup, pane-about, status-row
+    pick "Colour and see-through, whole" -> shows in Popup, pane-about, status-row
+    pick "Colour, whole" -> shows in Popup, pane-about, status-row
+    pick "Colour, in 65,000" -> shows in Popup, pane-about, status-row
+    pick "Colour, cut out" -> shows in Popup, pane-about, status-row
+    and 5 more to pick
+pane-about/smaller-copies
+    press -> nothing
+pane-about/9
+    press -> shows in pane-about
+pane-about/takes
+    press -> nothing
+pane-about/takes-2
+    press -> nothing
+document-tabs/new-picture
+    press -> open_page: key="new-asset"
+    right press, pick "Close" -> close_link_page: page=NewPicture
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+strip-new-picture/move
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/box
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/loop
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/pick-a-colour
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/brush
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/eraser
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/copy-brush
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/fill
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/smooth
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/stripe
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/decal
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/text
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/line
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/the-colour-behind
+    off: Make the picture first
+    press -> nothing
+strip-new-picture/the-colour-that-paints
+    off: Make the picture first
+    press -> nothing
+tools-new-picture/size
+    off: Make the picture first
+    press -> nothing
+tools-new-picture/flow
+    off: Make the picture first
+    press -> nothing
+tools-new-picture/soft-edge
+    off: Make the picture first
+    press -> nothing
+tools-new-picture/paint
+    press -> nothing
+tools-new-picture/wrap
+    off: Make the picture first
+    press -> nothing
+tools-new-picture/make
+    press -> close_tool_page: page=NewPicture
+new-picture-start/paint-it
+    press -> close_tool_page: page=NewPicture
+new-picture-start/start-from-one-in-the-game
+    off: Open a level first, to pick one of its pictures
+    press -> nothing
+new-picture-start/bring-one-in
+    press -> outside: pick a file: Bring in a picture
+new-picture-start/have-one-made
+    press -> close_tool_page: page=NewPicture
+pane-about: 3 more that say "Marks a value that is not as it was"

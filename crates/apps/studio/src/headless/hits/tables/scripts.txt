@@ -1,0 +1,109 @@
+Level scripts
+
+pane-scripts-library/library
+    press -> focus_pane: library
+pane-scripts-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-package, pane-scripts-library, pane-scripts-package, screen-scripts, splitter-right, status-row, tools-scripts
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-package, pane-scripts-library, pane-scripts-package, screen-scripts, splitter-right, status-row, tools-scripts
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-package, pane-scripts-library, pane-scripts-package, screen-scripts, script-read-detail, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-scripts-library, screen-scripts, script-read-detail, splitter-left, status-row, tools-scripts
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-scripts-library, screen-scripts, script-read-detail, splitter-left, status-row, tools-scripts
+pane-scripts-library/put-it-away
+    press -> shows in document-tabs, edge-side, library-tree-here, pane-library, pane-scripts-library, screen-scripts, script-read-detail, splitter-left, tools-scripts
+pane-library/pieces
+    press -> shows in library-pieces-list, library-tree-here, pane-library
+pane-library/objects
+    press -> shows in library-objects, library-tree-here, pane-library
+pane-library/tags
+    press -> nothing
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | This level | library-new | By folder | By class | All types | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "This level" -> set_library_scope: scope=Scenario
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, status-row
+    pick "By class" -> shows in Popup, library-tree-here, status-row
+    pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "This level" -> set_library_scope: scope=Scenario
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | weapon (weap) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, status-row
+    right press, pick "By class" -> shows in Popup, library-tree-here, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    and 18 more to pick
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in library-results-here, library-tree-here, pane-library
+library-tree-here/levels
+    press -> shows in library-tree-here
+library-tree-here/objects
+    press -> shows in library-tree-here
+library-tree-here/test
+    press -> shows in library-tree-here
+library-tree-here/blaster
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873602,"weap","objects\\test\\blaster"]]}
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873602))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | blaster | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873602), on: true })
+    and 1 more to pick
+library-tree-here/kit
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"]]}
+library-tree-here/globals
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"]]}
+pane-scripts-library/level
+    press -> shows in level-rows, library-tree-here, pane-level, pane-library, pane-scripts-level, pane-scripts-library
+pane-scripts-library/library-2
+    press -> nothing
+pane-scripts-library/package
+    press -> shows in document-tabs, library-tree-here, pane-library, pane-package, pane-scripts-library, pane-scripts-package
+document-tabs/level-scripts
+    press -> open_page: key="scripts:example"
+    right press, pick "Close" -> close_level_page: page=Scripts
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-scripts/text
+    press -> nothing
+tools-scripts/events
+    off: Pick a script first
+    press -> nothing
+tools-scripts/no-mistakes
+    press -> show_pane: problems
+tools-scripts/run-this-script
+    off: Pick a script first
+    press -> nothing
+tools-scripts/find
+    press -> shows in tools-scripts
+tools-scripts/split
+    off: The level has no other script to show
+    press -> nothing
+tools-scripts/script-commands
+    press -> opens Check | Revert | Insert… | Put in test | Let a running script finish first | Add script… | Back | Open in VS Code | …
+    pick "Check" -> nothing
+    pick "Revert" -> nothing
+    pick "Insert…" -> nothing
+    pick "Put in test" -> nothing
+    pick "Let a running script finish first" -> shows in Popup
+    pick "Add script…" -> nothing
+    pick "Back" -> nothing
+    pick "Open in VS Code" -> nothing
+    and 2 more to pick
+screen-scripts/look-again
+    press -> action Script(Reread)

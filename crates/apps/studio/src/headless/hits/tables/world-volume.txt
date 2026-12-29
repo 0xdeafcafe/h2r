@@ -1,0 +1,46 @@
+Volumes
+
+pane-world-volume-empty/volume
+    press -> focus_pane: volume-empty
+pane-world-volume-empty/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-volume-empty, pane-world-level, pane-world-properties, pane-world-volume-empty, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-volume-empty, pane-world-properties, pane-world-volume-empty, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-volume-empty, pane-world-level, pane-world-properties, pane-world-volume-empty, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-volume-empty, pane-world-level, pane-world-volume-empty, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-volume-empty, pane-world-volume-empty, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-properties, pane-volume-empty, pane-world-properties, pane-world-volume-empty, status-row, world-properties-placed
+pane-world-volume-empty/put-it-away
+    press -> shows in document-tabs, edge-row, pane-volume-empty, pane-world-volume-empty, screen-world, splitter-right, tools-world
+pane-world-volume-empty/close
+    press -> shows in document-tabs, pane-properties, pane-volume-empty, pane-world-properties, pane-world-volume-empty, world-properties-placed
+pane-volume-empty/add-trigger
+    press -> action AddVolume { frame: None, kill: false }
+pane-world-volume-empty/volume-2
+    press -> nothing
+pane-world-volume-empty/properties
+    press -> shows in document-tabs, pane-properties, pane-volume-empty, pane-world-properties, pane-world-volume-empty, world-properties-placed
+tools-world/draw-trigger
+    press -> nothing
+    right press, pick "New trigger volume" -> action AddVolume { frame: None, kill: false }
+    right press, pick "New kill volume" -> action AddVolume { frame: None, kill: true }
+tools-world/volume-kind
+    press -> opens New trigger volume | New kill volume
+    pick "New trigger volume" -> action AddVolume { frame: None, kill: false }
+    pick "New kill volume" -> action AddVolume { frame: None, kill: true }
+tools-world/box
+    press -> nothing
+tools-world/faces
+    off: Select a trigger volume first
+    press -> nothing
+tools-world/move
+    off: Select a trigger volume first
+    press -> nothing
+tools-world/turn
+    off: Select a trigger volume first
+    press -> nothing
+tools-world/isolate
+    off: Select a trigger volume first
+    press -> nothing

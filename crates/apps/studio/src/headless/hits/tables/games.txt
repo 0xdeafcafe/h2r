@@ -1,0 +1,81 @@
+Games
+
+pane-games-library/library
+    press -> focus_pane: library
+pane-games-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, games-list, pane-games-library, pane-games-package, pane-library, pane-package, screen-games, splitter-right, status-row, tools-games
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, games-list, pane-games-library, pane-games-package, pane-library, pane-package, screen-games, splitter-right, status-row, tools-games
+    pick "Dock at the bottom" -> shows in Popup, edge-row, games-list, pane-games-library, pane-games-package, pane-library, pane-package, screen-games, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, games-list, pane-games-library, pane-library, screen-games, splitter-left, status-row, tools-games
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, games-list, pane-games-library, pane-library, screen-games, splitter-left, status-row, tools-games
+pane-games-library/put-it-away
+    press -> shows in document-tabs, edge-side, games-list, pane-games-library, pane-library, screen-games, splitter-left, tools-games
+pane-library/pieces
+    press -> shows in pane-library
+pane-library/objects
+    press -> shows in pane-library
+pane-library/tags
+    press -> nothing
+pane-library/what-the-list-shows
+    press -> opens All levels | Changed | Favourites | library-new | By folder | By class | All types | Tag data | …
+    pick "All levels" -> set_library_scope: scope=Everything
+    pick "Changed" -> set_library_scope: scope=Changed
+    pick "Favourites" -> set_library_scope: scope=Favourites
+    pick "library-new" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "By folder" -> shows in Popup, status-row
+    pick "By class" -> shows in Popup, status-row
+    pick "All types" -> shows in Popup, status-row
+    pick "Tag data" -> shows in Popup, pane-library, status-row
+    and 17 more to pick
+    right press, pick "All levels" -> set_library_scope: scope=Everything
+    right press, pick "Changed" -> set_library_scope: scope=Changed
+    right press, pick "Favourites" -> set_library_scope: scope=Favourites
+    right press, pick "library-new" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    right press, pick "By folder" -> shows in Popup, status-row
+    right press, pick "By class" -> shows in Popup, status-row
+    right press, pick "All types" -> shows in Popup, status-row
+    right press, pick "Tag data" -> shows in Popup, pane-library, status-row
+    and 17 more to pick
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in pane-library
+pane-library/set-up-tag-library
+    press -> action ShowHome
+pane-games-library/library-2
+    press -> nothing
+pane-games-library/package
+    press -> shows in document-tabs, pane-games-library, pane-games-package, pane-library, pane-package
+document-tabs/games
+    press -> open_page: key="games"
+    right press, pick "Close" -> close_link_page: page=Games
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-games/add-a-game
+    off: File pickers open in the window only
+    press -> nothing
+tools-games/look-in-a-folder
+    off: File pickers open in the window only
+    press -> nothing
+tools-games/all
+    press -> nothing
+tools-games/need-you
+    press -> shows in tools-games
+tools-games/ready
+    press -> shows in tools-games
+tools-games/search-games-and-levels
+    press -> takes the keyboard
+    type 30 -> shows in tools-games
+games-list/choose
+    off: File pickers open in the window only
+    press -> nothing
+games-list/look-in-downloads
+    off: There is no Downloads folder in your home folder
+    press -> nothing

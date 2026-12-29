@@ -1,0 +1,84 @@
+New level
+
+new-map/close
+    press -> shows in new-choices, new-form-0, new-map, new-map-starters
+new-choices/level
+    press -> nothing
+new-choices/tag
+    press -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    type 30 -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "dialog-close" -> shows in create-tag, dialog-body, new-choices, new-form-1
+    pick "create-tag-path" -> takes the keyboard
+    pick "Level" -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    pick "light (ligh)" -> opens ai dialogue globals (adlg) | ai mission dialogue (mdlg) | antenna (ant!) | breakable surface (bsdt) | camera track (trak) | character (char) | chocolate mountain (gldf) | cloth (clwd) | …
+    pick "Tag" -> shows in new-form-1
+    pick "All levels" -> opens All levels | example only
+    pick "Picture" -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+    pick "Sound" -> opens dialog-close | Level | Tag | An empty mix in the sound editor | Picture | Sound | Voice | Game type | …
+    and 8 more to pick
+new-choices/picture
+    press -> shows in new-choices, new-form-0, new-form-2, new-map
+new-choices/sound
+    press -> shows in new-choices, new-form-0, new-form-3, new-map
+new-choices/voice
+    press -> shows in new-choices, new-form-0, new-form-4, new-map
+new-choices/game-type
+    press -> shows in new-choices, new-form-0, new-form-5, new-map
+new-choices/cinematic
+    press -> shows in new-choices, new-form-0, new-form-6, new-map
+new-choices/package
+    press -> shows in new-choices, new-form-0, new-form-7, new-map
+new-choices/short-film
+    press -> shows in new-choices, new-form-0, new-form-8, new-map
+new-form-0/name
+    press -> takes the keyboard
+    type 30 -> shows in new-form-0
+new-form-0/kind
+    press -> opens Multiplayer | Campaign
+    pick "Multiplayer" -> shows in Popup, new-form-0
+    pick "Campaign" -> shows in Popup, new-form-0
+new-form-0/start-from
+    press -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    type 30 -> shows in new-form-0
+    pick "dialog-close" -> shows in dialog-body, new-form-0, new-map-source-list, starters
+    pick "new-map-search" -> takes the keyboard
+    pick "Ground" -> shows in dialog-body
+    pick "Empty" -> shows in dialog-body, starters
+    pick "Courtyard" -> shows in dialog-body, starters
+    pick "Weapon range" -> shows in dialog-body, starters
+    pick "Incursion" -> shows in dialog-body, starters
+    pick "Choose" -> shows in dialog-body, new-map-source-list, starters
+    and 1 more to pick
+new-form-0/ground
+    press -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    type 30 -> shows in new-form-0
+    pick "dialog-close" -> shows in dialog-body, new-form-0, new-map-source-list, starters
+    pick "new-map-search" -> takes the keyboard
+    pick "Ground" -> shows in dialog-body
+    pick "Empty" -> shows in dialog-body, starters
+    pick "Courtyard" -> shows in dialog-body, starters
+    pick "Weapon range" -> shows in dialog-body, starters
+    pick "Incursion" -> shows in dialog-body, starters
+    pick "Choose" -> shows in dialog-body, new-map-source-list, starters
+    and 1 more to pick
+new-form-0/new-modes
+    press -> opens Slayer | Capture the flag | Assault | Oddball | King of the hill | Juggernaut | Territories
+    pick "Slayer" -> shows in Popup, new-form-0
+    pick "Capture the flag" -> shows in Popup, new-form-0
+    pick "Assault" -> shows in Popup, new-form-0
+    pick "Oddball" -> shows in Popup, new-form-0
+    pick "King of the hill" -> shows in Popup, new-form-0
+    pick "Juggernaut" -> shows in Popup
+    pick "Territories" -> shows in Popup
+new-form-0/saves-to
+    press -> opens New package… | Unsorted
+    pick "New package…" -> opens dialog-close | destination-name | Make | Cancel
+    pick "Unsorted" -> shows in Popup, new-form-0
+new-form-0/bring-the-bases-and-weapons-too
+    off: You have no structures yet. ick makes them from your disc in the background, and `h2 structures pack` makes them at once
+    press -> nothing
+new-map/make
+    off: The open source has no coagulation, which a multiplayer map is built over.
+    press -> nothing
+new-map/cancel
+    press -> shows in new-choices, new-form-0, new-map, new-map-starters

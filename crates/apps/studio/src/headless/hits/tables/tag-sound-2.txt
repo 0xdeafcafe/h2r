@@ -1,0 +1,162 @@
+Sound
+
+pane-sound-sound-list/sound
+    press -> focus_pane: sound-list
+pane-sound-sound-list/put-it-away
+    press -> shows in document-tabs, edge-side, pane-sound-list, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-tree, sound-wave-tracks, splitter-foot, splitter-left, tools-sound
+pane-sound-list/play
+    press -> sound_play: id=TagId(3774873602), range=0, permutation=0, from_ms=0
+sound-tree/blaster
+    press -> shows in sound-tree
+sound-tree/take-1
+    press -> nothing
+sound-tree/take-2
+    press -> shows in screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, tools-sound
+sound-tree/played-by
+    press -> shows in sound-tree
+sound-tree/fixture
+    press -> action Disc(Open { map: "example", tag: TagId(3774873601), field: Some("weapons_palette[0].object") })
+pane-sound-properties/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, sound-properties, sound-tree, splitter-below, status-row
+    pick "Dock at the right" -> shows in Popup, screen-sound, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-takes, sound-properties, sound-takes, sound-wave-tracks, splitter-below, status-row
+    pick "Resize pane" -> shows in Popup, sound-wave-tracks, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-sound
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-sound-changes, pane-sound-properties, sound-properties, sound-wave-tracks, splitter-below, status-row
+pane-sound-properties/put-it-away
+    press -> shows in document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-sound-properties/close
+    press -> shows in document-tabs, pane-changes, pane-sound-changes, pane-sound-properties, sound-properties, splitter-below
+sound-properties/this-take
+    press -> shows in sound-properties
+sound-properties/name
+    press -> nothing
+sound-properties/length
+    press -> nothing
+sound-properties/on-disc
+    press -> nothing
+sound-properties/mouth
+    press -> nothing
+sound-properties/preview-in-game
+    off: No game is running: start one with Play, or pair one from the game link at the right of the bar
+    press -> nothing
+sound-properties/make-a-new-line-2
+    off: No voice here says this sound: make one on the Voice screen, with this sound's folder
+    press -> nothing
+sound-properties/kind
+    press -> nothing
+sound-properties/kind-2
+    press -> opens sound-kind-find | A shot that hits | An explosion | A shot that flies past | Firing a weapon | Drawing a weapon | Reloading | Firing with no ammunition | …
+    type 30 -> opens sound-kind-find | sound-kind-find-clear
+    pick "sound-kind-find" -> takes the keyboard
+    pick "A shot that hits" -> shows in Popup, sound-kind-found, sound-properties, status-row
+    pick "An explosion" -> action Mix(Edit { mix: 1, edit: Target(Some(Target { tag: "objects\\test\\blaster", range: 0, permutation: 0, looping: None, class: Some("projectile_detonation"), distance: None, pitch_cents: None, kind: None, kind_reference: None, format: None, v…
+    pick "A shot that flies past" -> action Mix(Edit { mix: 1, edit: Target(Some(Target { tag: "objects\\test\\blaster", range: 0, permutation: 0, looping: None, class: Some("projectile_flyby"), distance: None, pitch_cents: None, kind: None, kind_reference: None, format: None, volume…
+    pick "Firing a weapon" -> action Mix(Edit { mix: 1, edit: Target(Some(Target { tag: "objects\\test\\blaster", range: 0, permutation: 0, looping: None, class: Some("weapon_fire"), distance: None, pitch_cents: None, kind: None, kind_reference: None, format: None, volume_db: …
+    pick "Drawing a weapon" -> action Mix(Edit { mix: 1, edit: Target(Some(Target { tag: "objects\\test\\blaster", range: 0, permutation: 0, looping: None, class: Some("weapon_ready"), distance: None, pitch_cents: None, kind: None, kind_reference: None, format: None, volume_db:…
+    pick "Reloading" -> action Mix(Edit { mix: 1, edit: Target(Some(Target { tag: "objects\\test\\blaster", range: 0, permutation: 0, looping: None, class: Some("weapon_reload"), distance: None, pitch_cents: None, kind: None, kind_reference: None, format: None, volume_db…
+    pick "Firing with no ammunition" -> action Mix(Edit { mix: 1, edit: Target(Some(Target { tag: "objects\\test\\blaster", range: 0, permutation: 0, looping: None, class: Some("weapon_empty"), distance: None, pitch_cents: None, kind: None, kind_reference: None, format: None, volume_db:…
+    and 31 more to pick
+sound-properties/not-changed-2
+    press -> nothing
+sound-properties/in-stereo
+    press -> nothing
+sound-properties/on-the-disc
+    press -> shows in sound-properties
+sound-properties/longest-play
+    press -> nothing
+pane-sound-changes/changes
+    press -> focus_pane: changes
+pane-sound-changes/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-sound-list, pane-sound-used-by, pane-used-by, sound-tree, sound-wave-tracks, status-row, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-used-by, pane-used-by, sound-properties, sound-wave-tracks, status-row, tag-used-by-rows
+    pick "Dock at the right, below" -> shows in Popup, sound-wave-tracks, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-takes, pane-sound-used-by, pane-used-by, sound-takes, sound-wave-tracks, status-row, tag-used-by-rows
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-sound
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-sound-changes, pane-sound-used-by, pane-used-by, sound-takes, status-row, tag-used-by-rows
+pane-sound-changes/put-it-away
+    press -> shows in document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right
+pane-sound-changes/close
+    press -> shows in document-tabs, pane-changes, pane-sound-changes, pane-sound-used-by, pane-used-by, tag-used-by-rows
+pane-sound-changes/changes-2
+    press -> nothing
+pane-sound-changes/used-by
+    press -> shows in document-tabs, pane-changes, pane-sound-changes, pane-sound-used-by, pane-used-by, tag-used-by-rows
+pane-sound-changes/history
+    press -> shows in pane-changes, pane-history, pane-sound-changes, pane-sound-history
+pane-sound-takes/takes
+    press -> focus_pane: takes
+pane-sound-takes/put-it-away
+    press -> shows in document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right
+sound-takes/take-1
+    press -> nothing
+sound-takes/take-2
+    press -> shows in screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, tools-sound
+sound-takes/as-often-as-the-others-2
+    press -> shows in screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, tools-sound
+tools-sound/wave
+    press -> nothing
+tools-sound/lips
+    press -> shows in lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, pane-timeline, screen-lips, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, status-row, tools-lips, tools-sound
+tools-sound/silence
+    off: Pick a stretch of the wave first
+    press -> nothing
+tools-sound/fade-in
+    press -> action Mix(Edit { mix: 1, edit: Change { on: None, change: FadeIn { shape: Linear } }, run: None })
+tools-sound/even-out
+    press -> action Mix(Edit { mix: 1, edit: Effect { on: Clip(2), op: Add { effect: NormaliseLoudness { lufs: -14.0, ceiling_dbfs: -1.0 }, at: None } }, run: None })
+tools-sound/clear-selection
+    off: No stretch is selected
+    press -> nothing
+tools-sound/edit-on-tracks
+    press -> shows in document-tabs, edge-row, edge-side, pane-changes, pane-effects, pane-sound-changes, pane-sound-edit-effects, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-effect-list, sound-properties, sound-takes, sound-tracks, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, studio-bar, title-row, tools-sound
+tools-sound/the-whole-tag
+    press -> opens Wave | Lips | My face | Form | Bytes | Changes | Running game |  Ask Agent | …
+    pick "Wave" -> shows in Popup, status-row
+    pick "Lips" -> shows in Popup, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, pane-timeline, screen-lips, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, status-row, tools-lips, tools-sound
+    pick "My face" -> shows in Popup, edge-row, face-cameras, face-you, pane-camera, pane-changes, pane-face-camera, pane-face-you, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-face, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-face, tools-sound
+    pick "Form" -> shows in Popup, edge-row, library-tree-here, pane-changes, pane-library, pane-preview, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-sound, screen-tag, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-form, tools-sound, tools-tag
+    pick "Bytes" -> shows in Popup, edge-row, library-tree-here, pane-changes, pane-library, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, pane-tag-bytes, pane-tag-library, screen-sound, screen-tag, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-sound, tools-tag
+    pick "Changes" -> show_pane: changes
+    pick "Running game" -> action Go(Hop { address: Other { kind: "game", rest: "objects" }, lens: "primary" })
+    pick "\u{e412} Ask Agent" -> opens ask-agent-tag-request | Send
+    and 13 more to pick
+screen-sound/to-the-start
+    press -> to_the_start
+screen-sound/speed
+    press -> opens 0.25× | 0.5× | 1× | 1.5× | 2×
+    pick "0.25×" -> shows in Popup, screen-sound, status-row
+    pick "0.5×" -> shows in Popup, screen-sound, sound-wave-tracks, status-row
+    pick "1×" -> shows in Popup, screen-sound, sound-wave-tracks, status-row
+    pick "1.5×" -> shows in Popup, screen-sound, sound-wave-tracks, status-row
+    pick "2×" -> shows in Popup, screen-sound, sound-wave-tracks, status-row
+screen-sound/snap
+    press -> shows in screen-sound
+screen-sound/split
+    off: Put the playhead inside the take first
+    press -> nothing
+screen-sound/frames
+    press -> shows in screen-sound
+screen-sound/record
+    press -> show_pane: properties
+screen-sound/copy
+    off: Pick a stretch of the wave first
+    press -> nothing
+screen-sound/fit
+    press -> fit
+screen-sound/names
+    press -> nothing
+    drag right -> shows in screen-sound, sound-wave-tracks
+sound-wave-tracks/names
+    press -> nothing
+    drag right -> shows in screen-sound, sound-wave-tracks
+sound-wave-tracks/mono
+    press -> shows in sound-wave-tracks
+sound-wave-tracks/timeline
+    press -> sound_play: id=TagId(3774873602), range=0, permutation=0, from_ms=746

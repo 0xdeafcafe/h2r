@@ -1,0 +1,123 @@
+New tag
+
+create-tag/close
+    press -> shows in create-tag, dialog-body, new-choices, new-form-1
+new-choices/level
+    press -> opens dialog-close | new-map-name | Level | Multiplayer | Tag | Ground | Picture | Ground | …
+    type 30 -> opens dialog-close | new-map-name | Level | Tag | Multiplayer | Picture | Ground | Sound | …
+    pick "dialog-close" -> shows in new-choices, new-form-0, new-map, new-map-starters
+    pick "new-map-name" -> takes the keyboard
+    pick "Level" -> shows in new-form-0
+    pick "Multiplayer" -> opens Multiplayer | Campaign
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    pick "Picture" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Ground" -> opens dialog-close | new-map-search | Ground | Empty | Courtyard | Weapon range | Incursion | Choose | …
+    and 11 more to pick
+new-choices/tag
+    press -> nothing
+new-choices/picture
+    press -> opens dialog-close | Level | Tag | Choose a source in the picture editor | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-2, new-map, new-map-starters
+    pick "Level" -> shows in new-choices, new-form-0, new-form-2, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Choose a source in the picture editor" -> nothing
+    pick "Picture" -> nothing
+    pick "Sound" -> shows in new-choices, new-form-2, new-form-3, new-map
+    pick "Voice" -> shows in new-choices, new-form-2, new-form-4
+    pick "Game type" -> shows in new-choices, new-form-2, new-form-5, new-map
+    and 5 more to pick
+new-choices/sound
+    press -> opens dialog-close | Level | Tag | An empty mix in the sound editor | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-3, new-map, new-map-starters
+    pick "Level" -> shows in new-choices, new-form-0, new-form-3, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "An empty mix in the sound editor" -> nothing
+    pick "Picture" -> shows in new-choices, new-form-2, new-form-3, new-map
+    pick "Sound" -> nothing
+    pick "Voice" -> shows in new-choices, new-form-3, new-form-4, new-map
+    pick "Game type" -> shows in new-choices, new-form-3, new-form-5
+    and 5 more to pick
+new-choices/voice
+    press -> opens dialog-close | Level | Tag | Announcer | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-4, new-map, new-map-starters
+    pick "Level" -> shows in new-choices, new-form-0, new-form-4, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Announcer" -> opens dialog-close | new-option-search | Announcer | Master Chief | Arbiter | Cortana | Sergeant Johnson | 343 Guilty Spark | …
+    pick "Picture" -> shows in new-choices, new-form-2, new-form-4
+    pick "Sound" -> shows in new-choices, new-form-3, new-form-4, new-map
+    pick "Voice" -> nothing
+    pick "Game type" -> shows in new-choices, new-form-4, new-form-5, new-map
+    and 5 more to pick
+new-choices/game-type
+    press -> opens dialog-close | Level | Tag | Blank script | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-5, new-map, new-map-starters
+    pick "Level" -> shows in new-choices, new-form-0, new-form-5, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Blank script" -> opens dialog-close | new-option-search | Blank script | Capture the Flag (built in) | Slayer (built in) | Oddball (built in) | King of the Hill (built in) | Juggernaut (built in) | …
+    pick "Picture" -> shows in new-choices, new-form-2, new-form-5, new-map
+    pick "Sound" -> shows in new-choices, new-form-3, new-form-5
+    pick "Voice" -> shows in new-choices, new-form-4, new-form-5, new-map
+    pick "Game type" -> nothing
+    and 5 more to pick
+new-choices/cinematic
+    press -> opens dialog-close | example | Level | Tag | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-6, new-map, new-map-starters
+    pick "example" -> nothing
+    pick "Level" -> shows in new-choices, new-form-0, new-form-6, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Picture" -> shows in new-choices, new-form-2, new-form-6
+    pick "Sound" -> shows in new-choices, new-form-3, new-form-6, new-map
+    pick "Voice" -> shows in new-choices, new-form-4, new-form-6
+    pick "Game type" -> shows in new-choices, new-form-5, new-form-6, new-map
+    and 5 more to pick
+new-choices/package
+    press -> opens dialog-close | new-package-name | Level | Tag | Picture | Sound | Voice | Game type | …
+    type 30 -> action ChooseEditTarget(New("30"))
+    pick "dialog-close" -> shows in new-choices, new-form-7, new-map, new-map-starters
+    pick "new-package-name" -> takes the keyboard
+    pick "Level" -> shows in new-choices, new-form-0, new-form-7, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Picture" -> shows in new-choices, new-form-2, new-form-7, new-map
+    pick "Sound" -> shows in new-choices, new-form-3, new-form-7
+    pick "Voice" -> shows in new-choices, new-form-4, new-form-7, new-map
+    pick "Game type" -> shows in new-choices, new-form-5, new-form-7
+    and 5 more to pick
+new-choices/short-film
+    press -> opens dialog-close | An empty film, set up on its own page | Level | Tag | Picture | Sound | Voice | Game type | …
+    pick "dialog-close" -> shows in new-choices, new-form-8, new-map, new-map-starters
+    pick "An empty film, set up on its own page" -> nothing
+    pick "Level" -> shows in new-choices, new-form-0, new-form-8, new-map
+    pick "Tag" -> opens dialog-close | create-tag-path | Level | light (ligh) | Tag | All levels | Picture | Sound | …
+    pick "Picture" -> shows in new-choices, new-form-2, new-form-8, new-map
+    pick "Sound" -> shows in new-choices, new-form-3, new-form-8
+    pick "Voice" -> shows in new-choices, new-form-4, new-form-8, new-map
+    pick "Game type" -> shows in new-choices, new-form-5, new-form-8
+    and 5 more to pick
+new-form-1/tag-path
+    press -> takes the keyboard
+    type 30 -> shows in new-form-1
+new-form-1/tag-type
+    press -> opens ai dialogue globals (adlg) | ai mission dialogue (mdlg) | antenna (ant!) | breakable surface (bsdt) | camera track (trak) | character (char) | chocolate mountain (gldf) | cloth (clwd) | …
+    type 30 -> opens dialog-close | create-tag-group-search | create-tag-group-search-clear | Choose | Cancel
+    pick "ai dialogue globals (adlg)" -> shows in dialog-body
+    pick "ai mission dialogue (mdlg)" -> shows in dialog-body
+    pick "antenna (ant!)" -> shows in dialog-body
+    pick "breakable surface (bsdt)" -> shows in dialog-body
+    pick "camera track (trak)" -> shows in dialog-body
+    pick "character (char)" -> shows in dialog-body
+    pick "chocolate mountain (gldf)" -> shows in dialog-body
+    pick "cloth (clwd)" -> shows in dialog-body
+    and 69 more to pick
+new-form-1/applies-to
+    press -> opens All levels | example only
+    pick "All levels" -> shows in Popup, new-form-1
+    pick "example only" -> shows in Popup, new-form-1
+new-form-1/saves-to
+    press -> opens New package…
+    pick "New package…" -> opens dialog-close | destination-name | Make | Cancel
+create-tag/create-tag
+    off: Choose or create a local package
+    press -> nothing
+create-tag/cancel
+    press -> shows in create-tag, dialog-body, new-choices, new-form-1

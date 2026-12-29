@@ -1,0 +1,49 @@
+Fonts
+
+pane-fonts-fonts/fonts
+    press -> focus_pane: fonts
+pane-fonts-fonts/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, document-tabs, library-tree-here, pane-fonts, pane-fonts-fonts, pane-fonts-library, pane-library, screen-fonts, splitter-right, status-row, tools-fonts
+    pick "Dock at the right, below" -> shows in Popup, document-tabs, library-tree-here, pane-fonts, pane-fonts-fonts, pane-fonts-library, pane-library, screen-fonts, splitter-right, status-row, tools-fonts
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-fonts, pane-fonts-fonts, pane-fonts-library, pane-library, screen-fonts, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-fonts, pane-fonts-fonts, screen-fonts, splitter-left, status-row, tools-fonts
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-fonts, pane-fonts-fonts, screen-fonts, splitter-left, status-row, tools-fonts
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-fonts, pane-fonts-fonts, pane-fonts-library, pane-library, status-row
+pane-fonts-fonts/put-it-away
+    press -> shows in document-tabs, edge-side, pane-fonts, pane-fonts-fonts, screen-fonts, splitter-left, tools-fonts
+pane-fonts-fonts/close
+    press -> shows in document-tabs, library-tree-here, pane-fonts, pane-fonts-fonts, pane-fonts-library, pane-library
+pane-fonts/from
+    press -> nothing
+pane-fonts-fonts/level
+    press -> shows in level-rows, pane-fonts, pane-fonts-fonts, pane-fonts-level, pane-level
+pane-fonts-fonts/fonts-2
+    press -> nothing
+pane-fonts-fonts/library
+    press -> shows in document-tabs, library-tree-here, pane-fonts, pane-fonts-fonts, pane-fonts-library, pane-library
+document-tabs/fonts
+    press -> open_page: key="fonts"
+    right press, pick "Close" -> close_link_page: page=Fonts
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing
+tools-fonts/open-a-font-file
+    press -> outside: pick a file: Open a font
+tools-fonts/open-a-folder-of-fonts
+    press -> outside: pick a folder: Open a folder of fonts
+tools-fonts/the-game-s-fonts
+    off: These are the fonts of the disc that is open
+    press -> nothing
+tools-fonts/save-font-as
+    off: No font is open
+    press -> nothing
+screen-fonts/try-again
+    press -> read_again
+pane-fonts-fonts: 1 more that say "Shows this pane"

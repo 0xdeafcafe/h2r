@@ -1,0 +1,95 @@
+Fog and mist
+
+splitter-foot/resize
+    press -> nothing
+    drag down -> shows in pane-fog-day, pane-world-fog-day, screen-world, splitter-foot, strip-world
+level-rows/clouds
+    press -> sky_act: action=Show(Clouds)
+    press -> choose_level_tab: tab=Environment
+    press -> show_pane: sky
+level-rows/fog
+    press -> sky_act: action=Show(Air)
+    press -> choose_level_tab: tab=Environment
+    press -> show_pane: sky
+pane-world-fog/fog
+    press -> focus_pane: fog
+pane-world-fog/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, fog-pane, level-rows, pane-level, pane-properties, pane-world-fog, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, fog-pane, pane-properties, pane-world-fog, pane-world-properties, splitter-below, status-row, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, fog-pane, pane-fog-day, pane-properties, pane-world-fog, pane-world-fog-day, pane-world-properties, status-row, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, fog-pane, level-rows, pane-fog-day, pane-level, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, fog-pane, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Close" -> shows in Popup, document-tabs, fog-pane, pane-properties, pane-world-fog, pane-world-properties, status-row, world-properties-level
+pane-world-fog/put-it-away
+    press -> shows in document-tabs, edge-row, fog-pane, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world, tools-world
+pane-world-fog/close
+    press -> shows in document-tabs, fog-pane, pane-properties, pane-world-fog, pane-world-properties, world-properties-level
+fog-pane/ready-made
+    press -> shows in fog-pane
+fog-pane/dawn-mist
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+fog-pane/marsh
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+fog-pane/blizzard
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+fog-pane/dust
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+fog-pane/flood-spores
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+fog-pane/deep-blue
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+fog-pane/the-air
+    press -> shows in fog-pane
+fog-pane/preview-settings
+    press -> opens Add fog
+    pick "Add fog" -> nothing
+    right press, pick "Add fog" -> nothing
+fog-pane/mist
+    press -> shows in fog-pane
+fog-pane/add-mist
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+pane-world-fog/fog-2
+    press -> nothing
+pane-world-fog/properties
+    press -> shows in document-tabs, fog-pane, pane-properties, pane-world-fog, pane-world-properties, world-properties-level
+pane-world-fog-day/the-day
+    press -> focus_pane: fog-day
+pane-world-fog-day/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, edge-row, level-rows, pane-fog-day, pane-level, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right" -> shows in Popup, edge-row, fog-pane, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the right, below" -> shows in Popup, edge-row, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Dock at the bottom" -> shows in Popup, status-row
+    pick "Resize pane" -> shows in Popup, splitter-foot, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, fog-pane, level-rows, pane-fog-day, pane-level, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+    pick "Close" -> shows in Popup, document-tabs, edge-row, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world
+pane-world-fog-day/put-it-away
+    press -> shows in document-tabs, edge-row, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-world-fog-day/close
+    press -> shows in document-tabs, edge-row, pane-fog-day, pane-world-fog, pane-world-fog-day, pane-world-level, screen-world, splitter-foot, splitter-left, splitter-right, strip-world
+pane-world-fog-day/the-day-2
+    press -> nothing
+pane-world-fog-day/problems
+    press -> shows in pane-fog-day, pane-problems, pane-window-problems, pane-world-fog-day, screen-world, splitter-foot, strip-world
+pane-world-fog-day/output
+    press -> shows in pane-fog-day, pane-jobs, pane-window-jobs, pane-world-fog-day, screen-world, splitter-foot, strip-world
+tools-world/mist
+    off: Fog over a level is kept in a package, and this map is saved as a file of its own
+    press -> nothing
+tools-world/as-in-game
+    off: The game shows all of it, as the picture here does
+    press -> nothing
+tools-world/without-fog
+    press -> fog_look_or_all: view=Off
+pane-world-fog-day: 5 more that say "Shows this pane"

@@ -1,0 +1,148 @@
+Paint
+
+pane-world-paint/paint
+    press -> focus_pane: paint
+pane-world-paint/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, paint-pane, pane-level, pane-properties, pane-world-level, pane-world-paint, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, paint-pane, pane-properties, pane-world-paint, pane-world-properties, splitter-below, status-row, world-properties-level
+    pick "Dock at the bottom" -> shows in Popup, edge-row, paint-pane, pane-properties, pane-world-level, pane-world-paint, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, paint-pane, pane-level, pane-world-level, pane-world-paint, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, paint-pane, pane-world-paint, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, paint-pane, pane-properties, pane-world-paint, pane-world-properties, status-row, world-properties-level
+pane-world-paint/put-it-away
+    press -> shows in document-tabs, edge-row, paint-pane, pane-world-paint, screen-world, splitter-right, tools-world
+pane-world-paint/close
+    press -> shows in document-tabs, paint-pane, pane-properties, pane-world-paint, pane-world-properties, world-properties-level
+paint-pane/layers
+    press -> shows in paint-pane
+paint-pane/add-layer
+    press -> opens paint-add-find | Coagulation… | Coagulation… | Coagulation c… | Coagulation r… | Beaver Creek… | Beaver Creek… | Beaver Creek… | …
+    type 30 -> opens paint-add-find | paint-add-find-clear
+    pick "paint-add-find" -> takes the keyboard
+    pick "Coagulation…" -> coat_add: material="ground/coagulation_grass"
+    pick "Coagulation…" -> coat_add: material="ground/coagulation_dirt"
+    pick "Coagulation c…" -> coat_add: material="ground/coagulation_cliff"
+    pick "Coagulation r…" -> coat_add: material="ground/coagulation_rock"
+    pick "Beaver Creek…" -> coat_add: material="ground/beaver_creek_grass"
+    pick "Beaver Creek…" -> coat_add: material="ground/beaver_creek_sand"
+    pick "Beaver Creek…" -> coat_add: material="ground/beaver_creek_cliff"
+    and 32 more to pick
+paint-pane/remove-layer
+    off: The ground needs one layer
+    press -> nothing
+paint-pane/start-from-a-look
+    press -> opens Grass and rock | Delta Halo | Beach | Desert | Snow | Forerunner floor
+    pick "Grass and rock" -> coat_look: look=GrassAndRock
+    pick "Delta Halo" -> coat_look: look=Island
+    pick "Beach" -> coat_look: look=Sand
+    pick "Desert" -> coat_look: look=Desert
+    pick "Snow" -> coat_look: look=Snow
+    pick "Forerunner floor" -> coat_look: look=ForerunnerFloor
+paint-pane/hide
+    off: The base layer fills all unpainted ground
+    press -> nothing
+paint-pane/dev
+    press -> nothing
+paint-pane/dev-2
+    press -> shows in paint-pane
+paint-pane/material
+    press -> nothing
+paint-pane/material-2
+    press -> opens paint-material-find | Coagulation… | Coagulation… | Coagulation c… | Coagulation r… | Beaver Creek… | Beaver Creek… | Beaver Creek… | …
+    type 30 -> opens paint-material-find | paint-material-find-clear
+    pick "paint-material-find" -> takes the keyboard
+    pick "Coagulation…" -> coat_material: at=0, material="ground/coagulation_grass"
+    pick "Coagulation…" -> coat_material: at=0, material="ground/coagulation_dirt"
+    pick "Coagulation c…" -> coat_material: at=0, material="ground/coagulation_cliff"
+    pick "Coagulation r…" -> coat_material: at=0, material="ground/coagulation_rock"
+    pick "Beaver Creek…" -> coat_material: at=0, material="ground/beaver_creek_grass"
+    pick "Beaver Creek…" -> coat_material: at=0, material="ground/beaver_creek_sand"
+    pick "Beaver Creek…" -> coat_material: at=0, material="ground/beaver_creek_cliff"
+    and 32 more to pick
+paint-pane/pick
+    press -> opens paint-material-find | Coagulation… | Coagulation… | Coagulation c… | Coagulation r… | Beaver Creek… | Beaver Creek… | Beaver Creek… | …
+    type 30 -> opens paint-material-find | paint-material-find-clear
+    pick "paint-material-find" -> takes the keyboard
+    pick "Coagulation…" -> coat_material: at=0, material="ground/coagulation_grass"
+    pick "Coagulation…" -> coat_material: at=0, material="ground/coagulation_dirt"
+    pick "Coagulation c…" -> coat_material: at=0, material="ground/coagulation_cliff"
+    pick "Coagulation r…" -> coat_material: at=0, material="ground/coagulation_rock"
+    pick "Beaver Creek…" -> coat_material: at=0, material="ground/beaver_creek_grass"
+    pick "Beaver Creek…" -> coat_material: at=0, material="ground/beaver_creek_sand"
+    pick "Beaver Creek…" -> coat_material: at=0, material="ground/beaver_creek_cliff"
+    and 32 more to pick
+paint-pane/not-changed
+    press -> nothing
+paint-pane/texture-size
+    press -> nothing
+paint-pane/texture-size-2
+    off: The layer has no material
+    press -> nothing
+paint-pane/not-changed-2
+    press -> nothing
+paint-pane/turn
+    press -> nothing
+paint-pane/turn-2
+    off: The layer has no material
+    press -> nothing
+paint-pane/not-changed-3
+    press -> nothing
+paint-pane/sounds-like
+    press -> nothing
+paint-pane/sounds-like-2
+    press -> opens Grass | Dirt | Sand | Snow | Rock
+    pick "Grass" -> coat_sound: at=0, kind=Some(Grass)
+    pick "Dirt" -> coat_sound: at=0, kind=Some(Dirt)
+    pick "Sand" -> coat_sound: at=0, kind=Some(Sand)
+    pick "Snow" -> coat_sound: at=0, kind=Some(Snow)
+    pick "Rock" -> coat_sound: at=0, kind=None
+paint-pane/plants-on-this-layer
+    press -> shows in paint-pane
+paint-pane/grass-blades
+    press -> nothing
+paint-pane/grass-blades-2
+    off: This level's plants cannot be changed here
+    press -> nothing
+paint-pane/pick-2
+    off: This level's plants cannot be changed here
+    press -> nothing
+paint-pane/how-thick
+    press -> nothing
+paint-pane/how-thick-2
+    off: This level's plants cannot be changed here
+    press -> nothing
+paint-pane/paint-plants
+    press -> terrain_follow
+    press -> terrain_hold: holding=Nothing
+pane-world-paint/paint-2
+    press -> nothing
+pane-world-paint/properties
+    press -> shows in document-tabs, paint-pane, pane-properties, pane-world-paint, pane-world-properties, world-properties-level
+tools-world/brush
+    press -> nothing
+tools-world/eraser
+    press -> shows in status-row, tools-world
+tools-world/fill
+    press -> shows in status-row, tools-world
+tools-world/blend
+    press -> shows in status-row, tools-world
+tools-world/stamp
+    press -> shows in status-row, tools-world
+tools-world/pick
+    press -> shows in status-row, tools-world
+tools-world/size
+    press -> takes the keyboard
+    type 30 -> shows in tools-world
+tools-world/flow
+    press -> takes the keyboard
+    type 30 -> shows in tools-world
+tools-world/soft-edge
+    press -> takes the keyboard
+    type 30 -> shows in tools-world
+tools-world/paint-things
+    press -> terrain_follow
+    press -> terrain_hold: holding=Nothing
+paint-pane: 2 more that say "Marks a value that is not as it was"

@@ -1,0 +1,122 @@
+Game type rules
+
+pane-game-type-outline/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-outline, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-game-type-library, pane-game-type-options, pane-game-type-outline, pane-library, pane-outline, rules-options, rules-outline-list, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-game-type-library, pane-game-type-options, pane-game-type-outline, pane-library, pane-outline, rules-outline-list, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, library-tree-here, pane-game-type-library, pane-game-type-outline, pane-game-type-scenarios, pane-library, pane-outline, pane-scenarios, rules-cases, rules-outline-list, status-row
+    pick "Resize pane" -> shows in Popup, rules-outline-list, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, pane-game-type-options, pane-game-type-outline, pane-game-type-scenarios, pane-outline, pane-scenarios, rules-body, rules-cases, rules-options, rules-outline-list, screen-game-type, splitter-foot, splitter-left, splitter-right, status-row, tools-game-type
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, pane-game-type-outline, pane-game-type-scenarios, pane-outline, pane-scenarios, rules-body, rules-cases, rules-outline-list, screen-game-type, splitter-foot, splitter-left, status-row, tools-game-type
+    pick "Close" -> shows in Popup, document-tabs, library-tree-here, pane-game-type-library, pane-game-type-outline, pane-library, pane-outline, rules-outline-list, status-row
+pane-game-type-outline/put-it-away
+    press -> shows in document-tabs, edge-side, pane-game-type-outline, pane-game-type-scenarios, pane-outline, pane-scenarios, rules-body, rules-cases, rules-outline-list, screen-game-type, splitter-foot, splitter-left, tools-game-type
+pane-game-type-outline/close
+    press -> shows in document-tabs, library-tree-here, pane-game-type-library, pane-game-type-outline, pane-library, pane-outline, rules-outline-list
+rules-outline-list/handlers
+    press -> shows in rules-outline-list
+rules-outline-list/options
+    press -> shows in rules-outline-list
+rules-outline-list/kill-points
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/suicide-costs
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-outline-list/preset-swat
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+pane-game-type-outline/level
+    press -> shows in level-rows, pane-game-type-level, pane-game-type-outline, pane-level, pane-outline, rules-outline-list
+pane-game-type-outline/library
+    press -> shows in document-tabs, library-tree-here, pane-game-type-library, pane-game-type-outline, pane-library, pane-outline, rules-outline-list
+pane-game-type-options/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, pane-game-type-help, pane-game-type-options, pane-game-type-outline, pane-outline, rules-help, rules-options, rules-outline-list, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-game-type-help, pane-game-type-options, rules-help, rules-options, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-game-type-help, pane-game-type-options, pane-game-type-scenarios, pane-scenarios, rules-cases, rules-help, rules-options, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-game-type-options, pane-game-type-outline, pane-game-type-scenarios, pane-outline, pane-scenarios, rules-body, rules-cases, rules-options, rules-outline-list, screen-game-type, splitter-foot, splitter-left, splitter-right, status-row, tools-game-type
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-game-type-options, pane-game-type-outline, pane-game-type-scenarios, pane-scenarios, rules-body, rules-cases, rules-options, screen-game-type, splitter-foot, splitter-left, splitter-right, status-row, tools-game-type
+    pick "Close" -> shows in Popup, document-tabs, pane-game-type-help, pane-game-type-options, rules-help, rules-options, status-row
+pane-game-type-options/put-it-away
+    press -> shows in document-tabs, edge-row, pane-game-type-options, pane-game-type-outline, pane-game-type-scenarios, pane-scenarios, rules-body, rules-cases, rules-options, screen-game-type, splitter-foot, splitter-left, splitter-right, tools-game-type
+pane-game-type-options/close
+    press -> shows in document-tabs, pane-game-type-help, pane-game-type-options, rules-help, rules-options
+rules-options/script-defaults
+    press -> shows in rules-options
+rules-options/kill-points
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-options/kill-points-2
+    press -> shows in document-tabs, pane-game-type-scenarios, rules-body, rules-options, studio-bar, title-row, tools-game-type
+rules-options/suicide-point-loss-2
+    press -> shows in document-tabs, pane-game-type-scenarios, rules-body, rules-options, studio-bar, title-row, tools-game-type
+rules-options/not-changed-2
+    press -> nothing
+rules-options/not-changed-3
+    press -> nothing
+rules-options/kill-points-3
+    press -> shows in rules-options
+rules-options/declaration-line-4
+    press -> takes the keyboard
+    type 30 -> takes the keyboard
+rules-options/hour
+    press -> nothing
+rules-options/hour-2
+    press -> opens rules-setting-time_of_day-value-find | As the Map | 1:00 | 2:00 | 3:00 | 4:00 | 5:00 | Dawn | …
+    type 30 -> opens rules-setting-time_of_day-value-find | rules-setting-time_of_day-value-find-clear
+    pick "rules-setting-time_of_day-value-find" -> takes the keyboard
+    pick "As the Map" -> shows in Popup, rules-options, rules-setting-time_of_day-value-found, status-row
+    pick "1:00" -> shows in Popup, document-tabs, pane-game-type-scenarios, rules-body, rules-options, rules-outline-list, rules-setting-time_of_day-value-found, status-row, studio-bar, title-row, tools-game-type
+    pick "2:00" -> shows in Popup, document-tabs, pane-game-type-scenarios, rules-body, rules-options, rules-outline-list, rules-setting-time_of_day-value-found, status-row, studio-bar, title-row, tools-game-type
+    pick "3:00" -> shows in Popup, document-tabs, pane-game-type-scenarios, rules-body, rules-options, rules-outline-list, rules-setting-time_of_day-value-found, status-row, studio-bar, title-row, tools-game-type
+    pick "4:00" -> shows in Popup, document-tabs, pane-game-type-scenarios, rules-body, rules-options, rules-outline-list, rules-setting-time_of_day-value-found, status-row, studio-bar, title-row, tools-game-type
+    pick "5:00" -> shows in Popup, document-tabs, pane-game-type-scenarios, rules-body, rules-options, rules-outline-list, rules-setting-time_of_day-value-found, status-row, studio-bar, title-row, tools-game-type
+    pick "Dawn" -> shows in Popup, document-tabs, pane-game-type-scenarios, rules-body, rules-options, rules-outline-list, rules-setting-time_of_day-value-found, status-row, studio-bar, title-row, tools-game-type
+    and 18 more to pick
+rules-options/sun-moves
+    press -> nothing
+rules-options/sun-moves-2
+    press -> shows in document-tabs, pane-game-type-scenarios, rules-body, rules-options, rules-outline-list, studio-bar, title-row, tools-game-type
+rules-options/a-day-lasts-2
+    off: The sun does not move: turn that on first
+    press -> nothing
+pane-game-type-options/help
+    press -> shows in document-tabs, pane-game-type-help, pane-game-type-options, rules-help, rules-options
+pane-game-type-options/running
+    press -> shows in pane-game, pane-game-type-game, pane-game-type-options, rules-options
+pane-game-type-scenarios/scenarios
+    press -> focus_pane: scenarios
+pane-game-type-scenarios/put-it-away
+    press -> shows in document-tabs, edge-row, pane-game-type-options, pane-game-type-outline, pane-game-type-scenarios, pane-scenarios, rules-body, rules-cases, screen-game-type, splitter-foot, splitter-left, splitter-right
+pane-game-type-scenarios/close
+    press -> shows in document-tabs, pane-game-type-problems, pane-game-type-scenarios, pane-problems, pane-scenarios, rules-body, rules-cases, screen-game-type, splitter-foot
+pane-game-type-scenarios/scenarios-2
+    press -> nothing
+document-tabs/slayer-built-in
+    press -> action FocusDoc(Rules)
+    right press, pick "Close" -> action CloseDoc(Rules)
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Rules), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> nothing
+    right press, pick "Show in the Library" -> nothing
+    right press, pick "Unpin" -> action PinDoc(Rules, false)
+    and 7 more to pick
+tools-game-type/match
+    press -> action GameSetup(Lens(Presets))
+tools-game-type/script
+    press -> action GameSetup(Lens(Rules))
+tools-game-type/text
+    press -> nothing
+tools-game-type/find
+    press -> takes the keyboard
+    type 30 -> shows in rules-body, status-row, tools-game-type
+tools-game-type/split
+    press -> shows in rules-body, rules-body-beside, tools-game-type
+screen-game-type/as-i-type
+    press -> shows in screen-game-type

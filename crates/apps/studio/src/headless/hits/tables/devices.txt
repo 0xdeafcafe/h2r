@@ -1,0 +1,41 @@
+Devices
+
+pane-devices-devices/devices
+    press -> focus_pane: devices
+pane-devices-devices/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, devices-list, status-row
+    pick "Dock at the right" -> shows in Popup, devices-list, document-tabs, pane-devices-devices, pane-devices-library, pane-library, screen-devices, splitter-right, status-row
+    pick "Dock at the right, below" -> shows in Popup, devices-list, document-tabs, pane-devices-devices, pane-devices-library, pane-library, screen-devices, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, devices-list, edge-row, pane-devices-devices, pane-devices-library, pane-library, screen-devices, splitter-foot, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, devices-list, document-tabs, pane-devices-devices, screen-devices, splitter-left, status-row
+    pick "Put it away" -> shows in Popup, devices-list, document-tabs, edge-side, pane-devices-devices, screen-devices, splitter-left, status-row
+    pick "Close" -> shows in Popup, devices-list, document-tabs, pane-devices-devices, pane-devices-library, pane-library, status-row
+pane-devices-devices/put-it-away
+    press -> shows in devices-list, document-tabs, edge-side, pane-devices-devices, screen-devices, splitter-left
+pane-devices-devices/close
+    press -> shows in devices-list, document-tabs, pane-devices-devices, pane-devices-library, pane-library
+devices-list/other-computers
+    press -> shows in devices-list
+devices-list/choose-a-game
+    press -> opens No game is running | Pair over lab… | Look again
+    pick "No game is running" -> nothing
+    pick "Pair over lab…" -> opens dialog-close | lab-host | Run job | Player | lab-job | Pair | Cancel
+    pick "Look again" -> nothing
+pane-devices-devices/devices-2
+    press -> nothing
+pane-devices-devices/library
+    press -> shows in devices-list, document-tabs, pane-devices-devices, pane-devices-library, pane-library
+pane-devices-devices/package
+    press -> shows in devices-list, pane-devices-devices, pane-devices-package, pane-package
+document-tabs/devices
+    press -> open_page: key="devices"
+    right press, pick "Close" -> close_link_page: page=Devices
+    right press, pick "Move left" -> nothing
+    right press, pick "Move right" -> nothing
+    right press, pick "Show at the left" -> nothing
+    right press, pick "Show at the right" -> nothing
+    right press, pick "Show at the top" -> nothing
+    right press, pick "Show at the bottom" -> nothing
+    right press, pick "Show alone" -> nothing

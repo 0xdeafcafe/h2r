@@ -1,0 +1,94 @@
+My face
+
+pane-face-camera/camera
+    press -> focus_pane: camera
+pane-face-camera/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, face-cameras, face-takes, face-you, pane-camera, pane-face-camera, pane-face-takes, pane-face-you, pane-takes, status-row
+    pick "Dock at the right, below" -> shows in Popup, face-cameras, face-takes, pane-camera, pane-face-camera, pane-face-takes, pane-face-you, pane-takes, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, face-cameras, face-takes, pane-camera, pane-face-camera, pane-face-takes, pane-face-you, pane-takes, screen-face, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, face-cameras, face-you, pane-face-camera, pane-face-you, screen-face, splitter-left, splitter-right, status-row, tools-face
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, face-cameras, pane-camera, pane-face-camera, screen-face, splitter-left, status-row, tools-face
+    pick "Close" -> shows in Popup, document-tabs, face-cameras, face-takes, pane-camera, pane-face-camera, pane-face-takes, pane-takes, status-row
+pane-face-camera/put-it-away
+    press -> shows in document-tabs, edge-side, face-cameras, pane-camera, pane-face-camera, screen-face, splitter-left, tools-face
+pane-face-camera/close
+    press -> shows in document-tabs, face-cameras, face-takes, pane-camera, pane-face-camera, pane-face-takes, pane-takes
+pane-camera/turn-the-camera-on
+    off: No camera was found. Connect one and press Refresh, or open a video file
+    press -> nothing
+pane-camera/refresh
+    press -> faces_act: act=Cameras
+face-cameras/video-file
+    off: There is no file dialog here: face.do's video takes a file
+    press -> nothing
+pane-face-camera/level
+    press -> shows in face-cameras, level-rows, pane-camera, pane-face-camera, pane-face-level, pane-level
+pane-face-camera/camera-2
+    press -> nothing
+pane-face-camera/takes
+    press -> shows in document-tabs, face-cameras, face-takes, pane-camera, pane-face-camera, pane-face-takes, pane-takes
+pane-face-camera/more-panes
+    press -> opens Library | Package
+    pick "Library" -> shows in Popup, face-cameras, library-tree-here, pane-camera, pane-face-camera, pane-face-library, pane-library, status-row
+    pick "Package" -> shows in Popup, face-cameras, pane-camera, pane-face-camera, pane-face-package, pane-package, status-row
+pane-face-you/you
+    press -> focus_pane: you
+pane-face-you/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, document-tabs, face-cameras, face-you, pane-camera, pane-face-camera, pane-face-you, screen-face, splitter-right, status-row, tools-face
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, face-you, pane-face-camera, pane-face-you, screen-face, splitter-foot, splitter-left, splitter-right, status-row, tools-face
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, face-cameras, face-you, pane-camera, pane-face-camera, pane-face-you, screen-face, splitter-left, splitter-right, status-row, tools-face
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, face-you, pane-face-you, screen-face, splitter-right, status-row, tools-face
+    pick "Close" -> shows in Popup, document-tabs, face-you, pane-face-you, screen-face, splitter-right, status-row, tools-face
+pane-face-you/put-it-away
+    press -> shows in document-tabs, edge-row, face-you, pane-face-you, screen-face, splitter-right, tools-face
+pane-face-you/close
+    press -> shows in document-tabs, face-you, pane-face-you, screen-face, splitter-right, tools-face
+face-you/can-it-see-your-face
+    press -> shows in face-you
+face-you/whose-face
+    press -> shows in face-you
+face-you/line
+    press -> nothing
+face-you/what-happens
+    press -> shows in face-you
+tools-face/set-up
+    press -> nothing
+tools-face/record
+    press -> faces_act: act=Step { step: Record }
+tools-face/clean-up
+    press -> faces_act: act=Step { step: CleanUp }
+tools-face/put-it-in-the-game
+    press -> faces_act: act=Step { step: PutIn }
+tools-face/side-by-side
+    press -> shows in tools-face
+tools-face/overlaid
+    press -> nothing
+tools-face/you-big
+    press -> shows in tools-face
+tools-face/character-big
+    press -> shows in tools-face
+tools-face/points
+    press -> shows in tools-face
+tools-face/mirror
+    press -> shows in tools-face
+tools-face/text
+    press -> shows in tools-face
+tools-face/speaker
+    off: Nobody in this level has a face
+    press -> nothing
+tools-face/wave
+    press -> shows in edge-row, face-cameras, face-you, pane-camera, pane-changes, pane-face-camera, pane-face-you, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-face, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-face, tools-sound
+tools-face/lips
+    press -> shows in edge-row, face-cameras, face-you, lips-lines, lips-open, lips-side, lips-tracks, pane-camera, pane-changes, pane-face-camera, pane-face-you, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-face, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-face, tools-lips
+tools-face/my-face
+    press -> nothing
+screen-face/refresh
+    press -> faces_act: act=Cameras
+pane-face-camera: 1 more that say "Shows this pane"

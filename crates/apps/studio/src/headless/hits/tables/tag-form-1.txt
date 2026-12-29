@@ -1,0 +1,226 @@
+Every field of a tag
+
+splitter-right/resize
+    press -> nothing
+    drag left -> shows in document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, screen-tag, splitter-below, splitter-right, tag-form, tools-tag
+splitter-below/resize
+    press -> nothing
+    drag down -> shows in document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below
+pane-library/pieces
+    press -> shows in library-pieces-list, library-tree-here, pane-library
+pane-library/objects
+    press -> shows in library-objects, library-tree-here, pane-library
+pane-library/tags
+    press -> nothing
+pane-library/search-the-tags
+    press -> takes the keyboard
+    type 30 -> shows in library-results-here, library-tree-here, pane-library
+library-tree-here/test
+    press -> shows in library-tree-here
+library-tree-here/floor
+    press -> shows in tools-tag
+    right press, pick "Open" -> shows in Popup, library-tree-here, status-row, tools-tag
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873606))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | floor | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Make a new one based on this..." -> action OpenPictureMaker { subject: Target(Material { material: "shad:levels\\test\\shaders\\floor" }), update: false }
+    right press, pick "Update this one..." -> action OpenPictureMaker { subject: Target(Material { material: "shad:levels\\test\\shaders\\floor" }), update: true }
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    and 3 more to pick
+library-tree-here/fixture
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873606,"shad","
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873601,"scnr","levels\\test\\fixture"],["example",3774873606,"shad","
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873601))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | fixture | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873601), on: true })
+    and 1 more to pick
+library-tree-here/floor-2
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873604,"sbsp","levels\\test\\floor"],["example",3774873606,"shad","le
+library-tree-here/floor-lightmap
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",3774873606,"
+library-tree-here/objects
+    press -> shows in library-tree-here
+library-tree-here/globals
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873606,"shad","levels\\test\\
+pane-tag-library/library-2
+    press -> nothing
+pane-tag-preview/preview
+    press -> focus_pane: preview
+pane-tag-preview/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, splitter-below, status-row
+    pick "Dock at the right" -> shows in Popup, status-row, tag-form
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-form
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row, tag-form
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-left, splitter-right, status-row, tag-form, tools-tag
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form
+pane-tag-preview/close
+    press -> shows in document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below
+pane-preview/look
+    press -> nothing
+pane-preview/show-in-the-game
+    off: Shaders tags have no preview in the game
+    press -> nothing
+pane-tag-changes/changes
+    press -> focus_pane: changes
+pane-tag-changes/close
+    press -> shows in document-tabs, pane-changes, pane-tag-changes, pane-tag-used-by, pane-used-by, tag-used-by-rows
+pane-changes/put-it-back
+    off: Pick a change first
+    press -> nothing
+document-tabs/floor-shader
+    press -> action FocusDoc(Tag(TagId(3774873606)))
+    right press, pick "Close" -> action CloseDoc(Tag(TagId(3774873606)))
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Tag(TagId(3774873606))), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> outside: copy "levels\\test\\shaders\\floor.shad"
+    right press, pick "Show in the Library" -> show_library: scope=Some(Everything)
+    right press, pick "Unpin" -> action PinDoc(Tag(TagId(3774873606)), false)
+    and 7 more to pick
+tools-tag/shader
+    press -> go_to_step: Shader
+    press -> action Navigate(Go { tag: TagId(3774873606), path: Some("template"), element: None })
+    right press, pick "Shader" -> action Navigate(Go { tag: TagId(3774873606), path: Some("template"), element: None })
+tools-tag/floor
+    press -> go_to_step: floor
+    right press, pick "floor.shader" -> action OpenDoc(Tag(TagId(3774873606)))
+tools-tag/find-a-field
+    press -> takes the keyboard
+    type 30 -> shows in screen-tag, tag-form, tag-found, tools-tag
+tools-tag/shader-2
+    press -> nothing
+tools-tag/form
+    press -> nothing
+tools-tag/bytes
+    press -> shows in pane-changes, pane-preview, pane-tag-bytes, pane-tag-changes, pane-tag-preview, screen-tag, splitter-below, status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tag-form, tools-tag
+tag-form/shader
+    press -> shows in status-row, tag-form
+    right press, pick "Copy section" -> action Clipboard(Copy(Fields { tag: TagId(3774873606), element: "", names: ["template", "material_name", "shader_flags", "lod_bias_select", "int_input_4", "int_input_5", "scalar_input", "vector_input"] }))
+    right press, pick "Paste into section" -> nothing
+    right press, pick "Reset section to saved" -> nothing
+    right press, pick "Fold all others" -> nothing
+    right press, pick "Show unnamed here" -> shows in Popup, status-row, tag-form
+tag-form/template
+    press -> shows in status-row, tag-form, tools-tag
+    right press, pick "Choose tag..." -> opens pick-link-search | New shader template… | Leave empty | Find in the Library
+    right press, pick "Clear" -> nothing
+    right press, pick "Import..." -> nothing
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("none")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("template")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873606), element: "", names: ["template"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    and 6 more to pick
+tag-form/template-2
+    press -> opens pick-link-search | New shader template… | Leave empty | Find in the Library
+    type 30 -> opens pick-link-search | pick-link-search-clear | New shader template… | Leave empty | Find in the Library
+    pick "pick-link-search" -> takes the keyboard
+    pick "New shader template…" -> opens dialog-close | create-tag-path | Level | shader template (stem) | Tag | example only | Picture | Sound | …
+    pick "Leave empty" -> shows in Popup, link-candidates, status-row, tag-form
+    pick "Find in the Library" -> show_library: scope=Some(Everything)
+tag-form/link
+    press -> opens pick-link-search | New shader template… | Leave empty | Find in the Library
+    type 30 -> opens pick-link-search | pick-link-search-clear | New shader template… | Leave empty | Find in the Library
+    pick "pick-link-search" -> takes the keyboard
+    pick "New shader template…" -> opens dialog-close | create-tag-path | Level | shader template (stem) | Tag | example only | Picture | Sound | …
+    pick "Leave empty" -> shows in Popup, link-candidates, status-row, tag-form
+    pick "Find in the Library" -> show_library: scope=Some(Everything)
+tag-form/pick-2
+    press -> takes the keyboard
+    type 30 -> shows in status-row, string-list-44ecc8af, tag-form, tools-tag
+    right press, pick "Rename it everywhere…" -> nothing
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("0x00000000")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("material_name")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873606), element: "", names: ["material_name"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    right press, pick "Reset to disc" -> nothing
+    and 4 more to pick
+tag-form/shader-flags
+    press -> shows in status-row, tag-form, tools-tag
+    right press, pick "Turn all on" -> action Tag(Seal)
+    right press, pick "Turn all off" -> nothing
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("[]")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("shader_flags")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873606), element: "", names: ["shader_flags"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    and 5 more to pick
+tag-form/sort-first
+    press -> action Tag(Seal)
+tag-form/show-unnamed-13
+    press -> shows in status-row, tag-form, tools-tag
+tag-form/int-input-5
+    press -> shows in status-row, tag-form, tools-tag
+    right press, pick "Copy value" -> action Clipboard(Copy(Text("0")))
+    right press, pick "Copy path" -> action Clipboard(Copy(Text("int_input_5")))
+    right press, pick "Copy field" -> action Clipboard(Copy(Fields { tag: TagId(3774873606), element: "", names: ["int_input_5"] }))
+    right press, pick "Copy to other tags…" -> opens dialog-close | tag-copy-to-find | Tick all of these | Tick none | Copy | Cancel
+    right press, pick "Paste" -> nothing
+    right press, pick "Reset to saved" -> nothing
+    right press, pick "Reset to disc" -> nothing
+    right press, pick "In every map" -> nothing
+    and 3 more to pick
+tag-form/scalar-input
+    press -> shows in status-row, tag-form, tools-tag
+tag-form/scalar-input-2
+    press -> takes the keyboard
+    type 30 -> action Tag(Seal)
+    drag right -> action Tag(Seal)
+tag-form/none
+    press -> shows in status-row, tools-tag
+    right press, pick "Add" -> action Structure(Command { tag: TagId(3774873606), path: "parameters", op: Block(Add) })
+    right press, pick "Insert above" -> action Structure(Command { tag: TagId(3774873606), path: "parameters", op: Block(Insert(0)) })
+    right press, pick "Insert below" -> action Structure(Command { tag: TagId(3774873606), path: "parameters", op: Block(Insert(0)) })
+    right press, pick "Copy" -> nothing
+    right press, pick "Paste" -> nothing
+    right press, pick "Duplicate" -> nothing
+    right press, pick "Delete" -> nothing
+    right press, pick "Select all" -> nothing
+    and 3 more to pick
+tag-form/add
+    press -> action Structure(Command { tag: TagId(3774873606), path: "parameters", op: Block(Add) })
+tag-form/postprocess
+    press -> shows in status-row, tag-form, tools-tag
+    right press, pick "Add" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Add) })
+    right press, pick "Insert above" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Insert(0)) })
+    right press, pick "Insert below" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Insert(1)) })
+    right press, pick "Copy" -> action Clipboard(Copy(Element { tag: TagId(3774873606), path: "postprocess[0]" }))
+    right press, pick "Paste" -> nothing
+    right press, pick "Duplicate" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Duplicate(0)) })
+    right press, pick "Delete" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Remove(0)) })
+    right press, pick "Select all" -> shows in Popup, status-row, tag-form, tools-tag
+    and 14 more to pick
+tag-form/add-2
+    press -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Add) })
+tag-form/more
+    press -> opens Add | Insert above | Insert below | Copy | Paste | Duplicate | Delete | Select all | …
+    pick "Add" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Add) })
+    pick "Insert above" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Insert(0)) })
+    pick "Insert below" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Insert(1)) })
+    pick "Copy" -> action Clipboard(Copy(Element { tag: TagId(3774873606), path: "postprocess[0]" }))
+    pick "Paste" -> nothing
+    pick "Duplicate" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Duplicate(0)) })
+    pick "Delete" -> action Structure(Command { tag: TagId(3774873606), path: "postprocess", op: Block(Remove(0)) })
+    pick "Select all" -> shows in Popup, status-row, tag-form, tools-tag
+    and 14 more to pick
+tag-form/bitmap-images
+    press -> shows in status-row, tools-tag
+tag-form/none-2
+    press -> shows in status-row, tools-tag
+tag-form/add-3
+    press -> action Structure(Command { tag: TagId(3774873606), path: "bitmap_images", op: Block(Add) })
+tag-form: 1 more that say "Decimal number"
+tag-form: 1 more that say "Stores the options set on this shader instance."
+tag-form: 1 more that say "Whole number"

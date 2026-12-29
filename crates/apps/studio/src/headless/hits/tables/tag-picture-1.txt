@@ -1,0 +1,166 @@
+Picture
+
+pane-picture-library/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away
+    pick "Dock at the left" -> shows in Popup, pane-library, status-row
+    pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-package, pane-picture-library, pane-picture-package, pane-picture-preview, pane-preview, status-row
+    pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-layers, pane-library, pane-package, pane-picture-layers, pane-picture-library, pane-picture-package, picture-layers, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-package, pane-picture-layers, pane-picture-library, pane-picture-package, picture-glass, screen-picture, splitter-foot, splitter-left, splitter-right, status-row, strip-picture
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-layers, pane-library, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, picture-glass, picture-layers, screen-picture, splitter-below, splitter-left, splitter-right, status-row, strip-picture, tools-picture
+    pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-picture-library, picture-glass, screen-picture, splitter-left, status-row, strip-picture, tools-picture
+pane-picture-library/put-it-away
+    press -> shows in document-tabs, edge-side, library-tree-here, pane-library, pane-picture-library, picture-glass, screen-picture, splitter-left, strip-picture, tools-picture
+library-tree-here/floor-lightmap-2
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",377487360
+    right press, pick "Open" -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873605,"ltmp","levels\\test\\floor_lightmap"],["example",377487360
+    right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873605))
+    right press, pick "What uses it" -> show_pane: used-by
+    right press, pick "Make a copy…" -> opens dialog-close | floor_lightmap | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
+    right press, pick "Bring into example…" -> nothing
+    right press, pick "Put in Unsorted" -> nothing
+    right press, pick "Take out as a file…" -> opens dialog-close | The tags it uses | Its pictures, sounds and models | Choose the file… | Cancel
+    right press, pick "Favourite" -> action Disc(Favourite { tag: TagId(3774873605), on: true })
+    and 1 more to pick
+pane-picture-library/level
+    press -> shows in level-rows, library-tree-here, pane-level, pane-library, pane-picture-level, pane-picture-library
+pane-picture-library/library-2
+    press -> nothing
+pane-preview/light
+    press -> shows in pane-preview
+pane-preview/shown-on
+    press -> opens floor | A flat sheet | A ball | A box
+    pick "floor" -> shows in Popup, pane-preview, picture-on-list, status-row
+    pick "A flat sheet" -> shows in Popup, pane-preview, picture-on-list, status-row
+    pick "A ball" -> shows in Popup, pane-preview, picture-on-list, status-row
+    pick "A box" -> shows in Popup, pane-preview, picture-on-list, status-row
+pane-preview/preview
+    press -> nothing
+pane-picture-layers/layers
+    press -> focus_pane: layers
+pane-picture-layers/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-layers, pane-library, pane-picture-colour, pane-picture-layers, pane-picture-library, picture-colour, picture-layers, screen-picture, status-row
+    pick "Dock at the right" -> shows in Popup, pane-layers, pane-picture-colour, pane-picture-layers, pane-picture-preview, pane-preview, picture-colour, picture-layers, screen-picture, status-row
+    pick "Dock at the right, below" -> shows in Popup, screen-picture, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-layers, pane-picture-colour, pane-picture-layers, pane-picture-library, picture-colour, picture-glass, picture-layers, screen-picture, splitter-foot, splitter-left, splitter-right, status-row, strip-picture
+    pick "Resize pane" -> shows in Popup, screen-picture, splitter-below, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-layers, pane-library, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, picture-glass, picture-layers, screen-picture, splitter-below, splitter-left, splitter-right, status-row, strip-picture, tools-picture
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, screen-picture, splitter-below, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-layers, pane-picture-colour, pane-picture-layers, picture-colour, picture-layers, screen-picture, status-row
+pane-picture-layers/close
+    press -> shows in document-tabs, pane-layers, pane-picture-colour, pane-picture-layers, picture-colour, picture-layers
+pane-layers/duplicate
+    press -> picture_edit: run=None, f=?
+pane-layers/mask
+    press -> picture_edit: run=None, f=?
+pane-layers/hide
+    press -> picture_edit: run=None, f=?
+pane-layers/delete
+    off: The disc's own picture stays as it is
+    press -> nothing
+pane-layers/strength
+    off: The disc's own picture stays as it is
+    press -> nothing
+picture-layers/hide
+    press -> picture_edit: run=None, f=?
+picture-layers/across
+    press -> opens 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | …
+    pick "4" -> picture_resize
+    pick "8" -> picture_resize
+    pick "16" -> picture_resize
+    pick "32" -> picture_resize
+    pick "64" -> picture_resize
+    pick "128" -> picture_resize
+    pick "256" -> picture_resize
+    pick "512" -> picture_resize
+    and 3 more to pick
+picture-layers/down
+    press -> opens 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | …
+    pick "4" -> picture_resize
+    pick "8" -> picture_resize
+    pick "16" -> picture_resize
+    pick "32" -> picture_resize
+    pick "64" -> picture_resize
+    pick "128" -> picture_resize
+    pick "256" -> picture_resize
+    pick "512" -> picture_resize
+    and 3 more to pick
+picture-layers/kept-as
+    press -> nothing
+picture-layers/not-changed-2
+    press -> nothing
+picture-layers/smaller-copies-2
+    press -> nothing
+picture-layers/fourth-channel-2
+    press -> opens See-through | Shine | Team colour
+    pick "See-through" -> picture_alpha: alpha=Clear
+    pick "Shine" -> picture_alpha: alpha=Shine
+    pick "Team colour" -> picture_alpha: alpha=Team
+picture-layers/bring-in
+    press -> outside: pick a file: Bring in a picture
+picture-layers/write-out
+    press -> outside: pick where to save: Write out the picture
+picture-layers/who-sees-it
+    press -> shows in picture-layers
+pane-picture-layers/layers-2
+    press -> nothing
+pane-picture-layers/used-by
+    press -> shows in pane-layers, pane-picture-layers, pane-picture-used-by, pane-used-by, picture-layers, tag-used-by-rows
+pane-picture-layers/more-panes
+    press -> opens Uses | History
+    pick "Uses" -> shows in Popup, pane-layers, pane-picture-layers, pane-picture-uses, pane-uses, picture-layers, status-row
+    pick "History" -> shows in Popup, pane-history, pane-layers, pane-picture-history, pane-picture-layers, picture-layers, status-row
+document-tabs/floor-bitmap
+    press -> action FocusDoc(Tag(TagId(3774873607)))
+    right press, pick "Close" -> action CloseDoc(Tag(TagId(3774873607)))
+    right press, pick "Close others" -> nothing
+    right press, pick "Close to the right" -> nothing
+    right press, pick "Close saved" -> action CloseBatch(Some(Tag(TagId(3774873607))), Saved)
+    right press, pick "Reopen closed tab" -> nothing
+    right press, pick "Copy path" -> outside: copy "levels\\test\\bitmaps\\floor.bitm"
+    right press, pick "Show in the Library" -> show_library: scope=Some(Everything)
+    right press, pick "Unpin" -> action PinDoc(Tag(TagId(3774873607)), false)
+    and 7 more to pick
+strip-picture/move
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/copy-brush
+    press -> shows in status-row, strip-picture
+strip-picture/text
+    press -> shows in status-row, strip-picture, tools-picture
+strip-picture/the-colour-that-paints
+    press -> show_pane: colour
+tools-picture/mirror
+    press -> shows in tools-picture
+tools-picture/see
+    press -> opens Colour | Over squares | Red | Green | Blue | See-through
+    pick "Colour" -> shows in Popup, screen-picture, status-row, tools-picture
+    pick "Over squares" -> shows in Popup, screen-picture, status-row, tools-picture
+    pick "Red" -> shows in Popup, screen-picture, status-row, tools-picture
+    pick "Green" -> shows in Popup, screen-picture, status-row, tools-picture
+    pick "Blue" -> shows in Popup, screen-picture, status-row, tools-picture
+    pick "See-through" -> shows in Popup, screen-picture, status-row, tools-picture
+tools-picture/flat
+    press -> nothing
+tools-picture/both
+    press -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[{"id":"picture","at":1798537002,"pressed":"Show me"}],"b
+tools-picture/paint
+    press -> nothing
+tools-picture/form
+    press -> shows in library-tree-here, pane-changes, pane-layers, pane-library, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, picture-glass, picture-layers, screen-picture, screen-tag, status-row, strip-picture, tag-form, tools-picture, tools-tag
+screen-picture/the-picture
+    press -> picture_edit: run=None, f=?
+    press -> picture_begin_in: paint=Paint { layer: NodeId(2), target: Pixels, ink: Colour, brush: PaintBrush { size: 36.0, hardness: 0.5, opacity: 1.0, flow: 1.0, spacing: 0.1, roundness: 1.0, angle: 0.0, falloff: Smooth, build: Flow, pressure: Pressure { size: false, opacity…, within=None
+    press -> picture_go: f=?
+    press -> picture_end
+    right press, pick "Round" -> shows in Popup, picture-glass, screen-picture, status-row
+    right press, pick "Airbrush" -> shows in Popup, picture-glass, screen-picture, status-row, tools-picture
+    right press, pick "Hard" -> shows in Popup, picture-glass, screen-picture, status-row, tools-picture
+    right press, pick "Flat" -> shows in Popup, picture-glass, screen-picture, status-row, tools-picture
+    right press, pick "Square" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Speckle" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Chalk" -> shows in Popup, screen-picture, status-row, tools-picture
+    right press, pick "Scratches" -> shows in Popup, screen-picture, status-row, tools-picture
+    and 1 more to pick
+pane-picture-layers: 1 more that say "Shows this pane"
+picture-layers: 1 more that say "Marks a value that is not as it was"
