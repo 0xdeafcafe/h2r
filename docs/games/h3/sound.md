@@ -70,6 +70,10 @@ The export indexes populated sample resources on the disc alongside bitmap pages
 
 The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. One chunk flag, `0x08`, is a map's own and is not compared (`same_takes`): 005_intro leaves it clear on 15 marine sounds whose every other field is the other missions'. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. A missing index, malformed resource, incompatible layout or conflicting copy remains an error. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
 
+A sound with no populated row under its own path takes the bytes of one under another path, when codec, ranges, takes and chunks are all the same by that rule and every such copy agrees byte for byte: Riverworld's menu loops are the campaign's human base loops.
+
+105 of the disc's and map packs' 12,860 sounds have no bytes anywhere: mostly the Elite's pistol and Wraith moves, the Flood's and Grunts' boarding moves and some first person idles. Their zone row is blank in every map that names them, so Halo 3 plays nothing for them either. `cargo run -p h3-map --example h3_sound_where -- ISO MAP [FOLDER]` shows it: no page of any map, `shared.map` or `campaign.map` is without an owner, and no stretch of 2 KiB in one is.
+
 The importer uses `sound::available_samples` to distinguish a fully vacant slot or explicitly empty segment with no populated copy anywhere on the indexed disc. It omits that sound and records its key and local slot in `import.log`. The strict `sound::samples` reader still reports missing samples.
 
 An Xbox ADPCM sound with zero play time and only zero-sample permutations, each with one null chunk, also produces a note. A populated unsupported codec remains an error.

@@ -31,7 +31,8 @@ fn same_takes(a: &[PitchRange], b: &[PitchRange]) -> bool {
         }
         out
     }
-    a == b || shared(a) == shared(b)
+    let takes = |ranges: &[PitchRange]| ranges.iter().map(|r| r.permutations.len()).sum::<usize>();
+    a == b || (a.len() == b.len() && takes(a) == takes(b) && shared(a) == shared(b))
 }
 
 #[derive(PartialEq, Eq)]
@@ -217,12 +218,17 @@ impl<R: Read + Seek> ResourceIndex<R> {
     /// encoded sizes, sample counts and codec must agree as well
     /// ([`same_takes`]).
     pub(crate) fn sound(&self, sound: &Sound) -> Result<Option<Vec<u8>>> {
-        let Some(rows) = self.samples.get(&sound.name) else {
-            return Ok(None);
+        let matches = |r: &&Samples| r.codec == sound.codec && same_takes(&r.ranges, &sound.ranges);
+        // Without a populated row of its own, the same recording may be there
+        // under another path: every take's name, length and chunk the same.
+        let rows: Vec<&Samples> = match self.samples.get(&sound.name) {
+            Some(rows) => rows.iter().collect(),
+            None => self.samples.values().flatten().filter(matches).collect(),
         };
-        let mut matching = rows
-            .iter()
-            .filter(|r| r.codec == sound.codec && same_takes(&r.ranges, &sound.ranges));
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        let mut matching = rows.into_iter().filter(matches);
         let Some(first) = matching.next() else {
             return Err(Error::NoSamples(format!(
                 "{}: populated resources have a different codec or permutation layout",
@@ -455,6 +461,15 @@ mod tests {
             )],
         };
         assert!(index.sound(&sound).unwrap().is_none());
+        // The same recording under another path stands in for one with no
+        // bytes of its own; one with another take does not.
+        index.samples.insert("elsewhere".into(), vec![row(0, 3)]);
+        assert_eq!(index.sound(&sound).unwrap().unwrap(), [0, 1, 2]);
+        let mut renamed = row(0, 3);
+        renamed.ranges[0].permutations[0].name = "other".into();
+        index.samples.insert("elsewhere".into(), vec![renamed]);
+        assert!(index.sound(&sound).unwrap().is_none());
+        index.samples.remove("elsewhere");
         let mut wrong = row(2, 3);
         wrong.ranges[0].permutations[0].name = "other".into();
         index
