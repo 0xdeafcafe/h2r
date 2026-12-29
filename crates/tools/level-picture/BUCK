@@ -71,6 +71,7 @@ workspace_test(
         "//crates/engine/level-frame:level-frame",
         "//crates/engine/native-render:native-render",
         "//crates/formats/key-curves:key-curves",
+        "//crates/formats/water-shore:water-shore",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//crates/platform/sky-clouds:sky-clouds",

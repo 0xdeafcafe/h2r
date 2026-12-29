@@ -8,9 +8,10 @@
 //!
 //! Halo 3's levels carry a painted map over their water that says where its
 //! waves are calm, where foam lies and where it fades to clear. [`paint`]
-//! makes the same map for water that has none. [`calm`], [`foam`] and
-//! [`clear`] are the rules it is made by; Studio's own water takes the first
-//! two at the corners of its mesh too.
+//! makes the same map for water that has none. [`calm`], [`lies`] and
+//! [`clear`] are the rules it is made by. Studio's own picture of the water
+//! somebody pours has no map: its shader works out the last two at each pixel
+//! (`level_picture::dress`, held to the numbers here by its tests).
 //!
 //! The same faces give the same bytes on every run.
 
@@ -70,10 +71,12 @@ pub const FADE: f32 = 0.35;
 pub const DEEP: f32 = 4.0;
 /// The depth foam lies in as wide as it is asked to. Where the bank is steeper
 /// than that it is a line.
-const SHALLOW: f32 = 0.8;
+pub const SHALLOW: f32 = 0.8;
 /// How wide that line is, and how much of the foam it has.
-const LINE: f32 = 0.35;
-const LINE_SHARE: f32 = 0.75;
+pub const LINE: f32 = 0.35;
+pub const LINE_SHARE: f32 = 0.75;
+/// How much of its foam is gone right where it runs out on sand.
+pub const RUNS_OUT: f32 = 0.7;
 /// A face this near the surface all over is the water again, not its bed.
 const SAME: f32 = 0.02;
 
@@ -104,6 +107,15 @@ pub fn foam(depth: f64, shore: f64, reach: f64) -> f64 {
 /// How much of the water shows in `depth` of it: none at its bank.
 pub fn clear(depth: f64) -> f64 {
     smooth(depth / f64::from(FADE))
+}
+
+/// How much foam is drawn there: [`foam`], thin where it runs out on sand, so
+/// that it has no edge of its own there, and whole against a wall. The foam's
+/// own picture is times this, so most of what is under it still shows.
+pub fn lies(depth: f64, away: f64, shore: &Shore) -> f64 {
+    let reach = f64::from(shore.reach);
+    let on_sand = (1.0 - smooth(4.0 * away / reach.max(1e-3))) * (1.0 - clear(depth));
+    foam(depth, away, reach) * (1.0 - on_sand * f64::from(RUNS_OUT)) * f64::from(shore.foam)
 }
 
 /// What a shore is made with.
@@ -203,11 +215,7 @@ pub fn paint(ground: &Ground, water: &[Triangle], on: [[f32; 2]; 2], texel: f32,
     for (depth, away) in field.depth.iter().zip(&field.shore) {
         let (depth, away) = (f64::from(*depth), f64::from(*away));
         let waves = byte(calm(depth, away, f64::from(shore.waves)));
-        // Its lace is thin where it runs out on sand, so it has no edge of its
-        // own there; against a wall it is whole.
-        let runs_out = 1.0 - (1.0 - smooth(4.0 * away / f64::from(shore.reach.max(1e-3)))) * (1.0 - clear(depth)) * 0.7;
-        let lies = foam(depth, away, f64::from(shore.reach)) * runs_out * f64::from(shore.foam);
-        first.extend([waves, waves, byte(lies), byte(clear(depth))]);
+        first.extend([waves, waves, byte(lies(depth, away, shore)), byte(clear(depth))]);
     }
     let mut levels = vec![first];
     let (mut w, mut h) = (width, height);

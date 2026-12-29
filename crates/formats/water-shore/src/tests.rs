@@ -220,3 +220,20 @@ fn how_long_a_lake_takes() {
     let map = paint(&ground, &water, on, texel_for([180.0 * 180.0]), &SHORE);
     println!("{} faces, {}x{} texels of {}: {:?}", ground.len(), map.frame.width, map.frame.height, map.frame.texel, begun.elapsed());
 }
+
+/// Two of Studio's own looks, on sand that falls one in four: foam is gone a
+/// unit out where it is to reach half of one, and the sea's, which is to reach
+/// 2.2, is thin there and thinnest where it runs out on the sand.
+#[test]
+fn foam_lies_as_far_out_as_it_is_asked_to_and_no_further() {
+    let on_sand = |shore: &Shore, away: f64| lies(away / 4.0, away, shore);
+    let lake = Shore { reach: 0.5, foam: 0.25, waves: 0.06 };
+    assert!(on_sand(&lake, 0.1) > 0.05 && on_sand(&lake, 0.1) <= 0.25);
+    for away in [0.5, 1.0, 3.0] {
+        assert_eq!(on_sand(&lake, away), 0.0, "{away} out");
+    }
+    let sea = Shore { reach: 2.2, foam: 0.85, waves: 0.35 };
+    let row = [0.0, 0.5, 1.0, 1.5, 2.2].map(|away| on_sand(&sea, away));
+    assert!(row[0] < 0.3, "no hard edge on the sand: {row:?}");
+    assert!(row[1] > 0.45 && row[2] < 0.4 && row[3] < 0.15 && row[4] < 1e-6, "{row:?}");
+}
