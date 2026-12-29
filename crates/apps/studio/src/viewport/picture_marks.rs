@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Target, pack_selection_dressed};
+use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Shape, Target, pack_selection_dressed};
 use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{self, Camera, transform};
 use scenario_edit::layers::{LayerId, Layers};
@@ -402,7 +402,9 @@ impl PictureMarks {
                 .cloned()
                 .collect();
             for a in &mut self.drawn {
-                if matches!(a.target, Target::Placement(b, _) if b != BlockKind::Decals)
+                // One with no mesh here to trace keeps its box.
+                let boxed = matches!(&a.shape, Shape::Bounds { marker, .. } if !session.native_loaded() && session.late_box(marker).is_some());
+                if !boxed && matches!(a.target, Target::Placement(b, _) if b != BlockKind::Decals)
                     && (a.members.iter().any(|m| selection.0.contains(m))
                         || hover.is_some_and(|h| a.covers(h)))
                 {

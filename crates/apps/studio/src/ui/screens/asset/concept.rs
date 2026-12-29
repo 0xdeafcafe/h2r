@@ -10,6 +10,7 @@ use map::FourCC;
 
 use super::things::Things;
 use super::{Way, act, edit, nothing, sheet, ways};
+use crate::app::App;
 use crate::app::asset_docs::{AssetAction, JobSort, LIKES, TRIES, group_of, tag_of};
 use crate::app::file_pictures::Seen;
 use crate::ui::file_dialog::FileDialog;
@@ -37,8 +38,6 @@ const LIST: &str = "##asset-like-list";
 #[derive(Default)]
 pub(super) struct Concept {
     things: Things,
-    /// The model sheet shows in place of the tries.
-    on_sheet: bool,
     sheet: sheet::SheetPage,
 }
 
@@ -53,12 +52,20 @@ pub(super) fn fitted(area: Area, [w, h]: [u32; 2]) -> Area {
     area.stick(Stick::Centre, [w as f32 * by, h as f32 * by])
 }
 
+/// Shows the four views of the asset's tab `id`, or its main picture.
+fn shows_sheet(app: &mut App, id: u64, shown: bool) {
+    if let Ok(open) = app.asset_docs.get_mut(id) {
+        open.sheet_shown = shown;
+    }
+}
+
 impl Concept {
     pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, id: u64, area: Area) {
         let ui = cx.ui;
         let Ok(open) = cx.app.asset_docs.get(id) else { return };
         let asset = open.asset().clone();
         let looks_at = open.looks_at;
+        let on_sheet = open.sheet_shown && asset.concept.sheet.is_some();
         let asked: Vec<_> = open.asked.iter().map(|a| a.sort).collect();
         let mut dock = Dock::new(ui, area);
         let way = asset.concept.way;
@@ -78,14 +85,12 @@ impl Concept {
         }
         if asset.concept.sheet.is_some() {
             dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
-                if let Some(at) = crate::ui::kit::tabs::segmented_tips(ui, &["Main picture", "Front, side, back and top"], &["Shows the picture the asset is made from", "Shows the same thing from four sides, for the model"], "asset-concept-shows", usize::from(self.on_sheet)) {
-                    self.on_sheet = at == 1;
+                if let Some(at) = crate::ui::kit::tabs::segmented_tips(ui, &["Main picture", "Front, side, back and top"], &["Shows the picture the asset is made from", "Shows the same thing from four sides, for the model"], "asset-concept-shows", usize::from(on_sheet)) {
+                    shows_sheet(cx.app, id, at == 1);
                 }
             }));
-        } else {
-            self.on_sheet = false;
         }
-        if self.on_sheet {
+        if on_sheet {
             return dock.fill(|area| self.sheet.document(cx, id, area)).unwrap_or_default();
         }
         let waits = asked.iter().filter(|s| **s == JobSort::Try).count();
@@ -214,7 +219,7 @@ impl Concept {
             let mut open = true;
             band(ui, "asset-sheet", "Front, side, back and top", "", &mut open);
             if self.sheet.side(cx, id, &asset) {
-                self.on_sheet = true;
+                shows_sheet(cx.app, id, true);
             }
         }
     }

@@ -156,12 +156,15 @@ fn guesses_biped_names_and_keeps_unplaced_joints_editable() {
     skeleton.bones[5].name = "something unrecognised".into();
     let mut map = Map::guess(&skeleton);
     assert_eq!(map.missing, [Joint::TopHead]);
+    assert_eq!(map.lacks().count(), 0, "the crown goes with the head");
     assert_eq!(map.bones[&Joint::Root], 1);
     assert_eq!(map.bones[&Joint::LeftKnee], 12);
     map.set(Joint::TopHead, Some(5));
     assert!(map.missing.is_empty());
     map.set(Joint::CenterHead, Some(5));
     assert_eq!(map.missing, [Joint::TopHead]);
+    map.set(Joint::CenterHead, None);
+    assert_eq!(map.lacks().collect::<Vec<_>>(), [Joint::CenterHead, Joint::TopHead]);
 }
 
 #[test]

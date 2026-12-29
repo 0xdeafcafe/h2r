@@ -21,6 +21,7 @@ fn job(name: &str) -> Job {
             keep: false,
         },
         bytes: None,
+        numbers: BTreeMap::new(),
     }
 }
 

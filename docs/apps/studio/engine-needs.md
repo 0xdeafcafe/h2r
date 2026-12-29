@@ -23,7 +23,6 @@ retiring the last working state.
 
 | Need | Studio can do | Missing work |
 |---|---|---|
-| Draw the complete Coagulation base | The [Geometry walk](proof-walks.md) opens the disc level. The World reports 26 omitted parts for a missing view vector, including model `0xe3dc0267`, section 2, part 1, pass 0, layer 8. | The object shader needs view vector 0 for that layer, in the coordinates the pass expects. Check both wall angles and verify the corresponding `level.status.gaps` entry clears. |
 | Preview water on a material card | Geometry identifies water from the shader template and shows a water icon. | A faithful water preview needs a scene for the water pass to reflect and refract. A raw distortion texture gives a green noise pattern. |
 
 ### Sandbox HUDs

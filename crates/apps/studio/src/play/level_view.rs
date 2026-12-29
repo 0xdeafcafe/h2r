@@ -88,6 +88,9 @@ fn shared_of(source: &MapSource) -> PathBuf {
 struct Job {
     params: OpenParams,
     bytes: Option<Arc<[u8]>>,
+    /// The numbers in the file of the tags the level's own map lacks, by those
+    /// it places them by ([`Said::numbers`]).
+    numbers: BTreeMap<u32, u32>,
 }
 
 impl Job {
@@ -117,13 +120,14 @@ impl Job {
                 keep: false,
             },
             bytes,
+            numbers: BTreeMap::new(),
         })
     }
 
     /// The params, with the bytes of a level in memory written to a new
     /// file in `dir`: the last one may still be open in the process.
     fn ready(self, dir: &Path, world: u64) -> Result<OpenParams, String> {
-        let Self { mut params, bytes } = self;
+        let Self { mut params, bytes, .. } = self;
         if let Some(bytes) = bytes {
             let map = dir.join(format!("{world}.map"));
             std::fs::write(&map, &bytes[..]).map_err(|e| format!("writing {}: {e}", map.display()))?;
@@ -257,6 +261,9 @@ struct Said {
     /// Studio's `world_rev` of the level asked for, and its opens or why
     /// it was refused.
     opened: Option<(u64, Result<Opens, String>)>,
+    /// The numbers the renderer's file has for the tags the level's own map
+    /// lacks, by those the level places them by.
+    numbers: BTreeMap<u32, u32>,
     /// The level's edited copies answered, and why the last was refused.
     copies: u64,
     copy: Option<String>,
@@ -265,6 +272,17 @@ struct Said {
     refused: Option<String>,
     /// The conversation is over, and why.
     ended: Option<String>,
+}
+
+impl Said {
+    /// The object `tag` as the renderer's file numbers it.
+    fn number(&self, tag: u32) -> u32 {
+        self.numbers.get(&tag).copied().unwrap_or(tag)
+    }
+
+    fn placed(&self, placements: Vec<Placement>) -> Vec<Placement> {
+        placements.into_iter().map(|p| Placement { object: self.number(p.object), ..p }).collect()
+    }
 }
 
 #[derive(Default)]
@@ -382,8 +400,9 @@ fn serve(calls: &mut impl Calls, control: &Control, files: &Path, asks: bool) ->
         let told = wanted.tells();
         // The open first: it clears the camera and the placements the
         // renderer has, and what waits beside it is for the new level.
-        if let Some((world, job)) = wanted.open.take() {
+        if let Some((world, mut job)) = wanted.open.take() {
             let keep = job.params.keep;
+            let numbers = std::mem::take(&mut job.numbers);
             let serial = match job.ready(files, world) {
                 Err(why) => Err(why),
                 Ok(params) => calls.open(params)?,
@@ -398,12 +417,14 @@ fn serve(calls: &mut impl Calls, control: &Control, files: &Path, asks: bool) ->
                 said.copy = serial.as_ref().err().cloned();
                 if let (Ok(serial), Some((_, Ok(opens)))) = (&serial, &mut said.opened) {
                     opens.last = *serial;
+                    said.numbers = numbers;
                     on = Some((world, *serial));
                 }
             } else {
                 on = serial.as_ref().ok().map(|serial| (world, *serial));
                 said.opened = Some((world, serial.map(|serial| Opens { first: serial, last: serial })));
                 (said.copies, said.copy) = (0, None);
+                said.numbers = numbers;
             }
         }
         if let Some(size) = wanted.size {
@@ -484,16 +505,21 @@ fn lay(calls: &mut impl Calls, control: &Control, on: Option<(u64, u64)>, wanted
     if let Some((world, placements)) = wanted.place.take()
         && let Some(serial) = of(world)
     {
+        let placements = control.said().placed(placements);
         control.note(calls.place(PlaceParams { serial, placements })?);
     }
     if let Some((world, placements)) = wanted.life.take()
         && let Some(serial) = of(world)
     {
+        let placements = control.said().placed(placements);
         control.note(calls.life(PlaceParams { serial, placements })?);
     }
-    if let Some((world, bodies)) = wanted.bodies.take()
+    if let Some((world, mut bodies)) = wanted.bodies.take()
         && let Some(serial) = of(world)
     {
+        for body in &mut bodies.bodies {
+            body.object = control.said().number(body.object);
+        }
         control.note(calls.bodies(BodiesParams { serial, ..bodies })?);
     }
     if let Some((world, air)) = wanted.air.take()
@@ -1162,6 +1188,12 @@ impl LevelView {
             && (!self.shows(world) || self.sizing.is_some() || self.reading(world) || !self.said.status.settled)
     }
 
+    /// An edit waits for the copy of the map it is written to, with a
+    /// renderer to show it.
+    pub fn copying_edits(&self) -> bool {
+        self.renderer.is_some() && self.failure().is_none() && self.edits.waiting()
+    }
+
     /// The picture is of the level at `world` with every edit there is.
     pub fn rests(&self, world: u64) -> bool {
         self.sketch_ready(world) && !self.catching_up(world)
@@ -1595,6 +1627,10 @@ impl LevelView {
             if let Some(renderer) = &self.renderer {
                 self.edits.step(app, &self.said.status, reading, renderer.files.path(), now, &mut wanted);
             }
+        }
+        if wanted.open.as_ref().is_some_and(|(_, copy)| !copy.numbers.is_empty()) {
+            // The copy has numbers of its own for what its map lacks.
+            self.sent.placements = None;
         }
         if wanted.open.is_some() || wanted.look.is_some() || wanted.size.is_some()
             || wanted.dress.is_some() || wanted.air.is_some() || wanted.water.is_some()

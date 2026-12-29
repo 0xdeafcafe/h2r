@@ -3,7 +3,7 @@
 //! known.
 
 use asset_flow::doc::UNITS_PER_METRE;
-use asset_flow::{Asset, View};
+use asset_flow::{Asset, Sheet, View};
 
 use super::concept::{fitted, picture_file};
 use super::{act, nothing, say};
@@ -29,6 +29,8 @@ pub(super) struct SheetPage {
     line: Option<[[f32; 2]; 2]>,
     held: bool,
     metres: f32,
+    /// The sheet's scale the line and its length were last taken from.
+    said: f32,
 }
 
 fn view_words(view: View) -> &'static str {
@@ -41,6 +43,23 @@ fn view_words(view: View) -> &'static str {
 }
 
 impl SheetPage {
+    /// A sheet that has its size shows it as the line along its left view,
+    /// until another is dragged.
+    fn known(&mut self, sheet: &Sheet) {
+        if self.said == sheet.scale {
+            return;
+        }
+        self.said = sheet.scale;
+        let left = sheet.views.get(&View::Left).filter(|_| sheet.scale > 0.0);
+        let Some([x, y, w, h]) = left.map(|view| view.map(|v| v as f32)) else {
+            (self.line, self.metres) = (None, 0.0);
+            return;
+        };
+        let level = y + h / 2.0;
+        self.line = Some([[x, level], [x + w, level]]);
+        self.metres = w * sheet.scale / UNITS_PER_METRE;
+    }
+
     pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, id: u64, area: Area) {
         let ui = cx.ui;
         let Some(sheet) = cx.app.asset_docs.get(id).ok().and_then(|o| o.asset().concept.sheet.clone()) else { return };
@@ -51,6 +70,7 @@ impl SheetPage {
                 return nothing(ui, area, Icon::Picture, "The sheet does not read", "Make it again, or bring in another");
             }
         };
+        self.known(&sheet);
         let size = [picture.width as f32, picture.height as f32];
         fitted(area, [picture.width, picture.height]).draw(ui, |area| {
             let texture = cx.studio.map_list.picture(cx.gpu, &format!("asset-{id}-sheet"), &picture);
@@ -115,6 +135,7 @@ impl SheetPage {
             say(ui, "AI builds the model from these. A model you import or build needs none.");
             return false;
         };
+        self.known(sheet);
         let missing: Vec<_> = sheet.missing().into_iter().map(view_words).collect();
         if !missing.is_empty() {
             say(ui, &format!("Nothing was found where these go: {}. Draw them again.", missing.join(", ")));
@@ -139,5 +160,31 @@ impl SheetPage {
             say(ui, &format!("It is {:.2} m long.", long / UNITS_PER_METRE));
         }
         show
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[test]
+    fn a_sheet_with_a_size_has_it_on_the_line() {
+        let mut sheet = Sheet { picture: "sheet.png".into(), views: BTreeMap::from([(View::Left, [16, 20, 115, 46])]), scale: 0.0 };
+        let mut page = SheetPage::default();
+        page.metres = 3.0;
+        page.known(&sheet);
+        assert_eq!((page.line, page.metres), (None, 3.0), "what was typed first stays");
+        sheet.scale = 2.0 * UNITS_PER_METRE / 115.0;
+        page.known(&sheet);
+        assert_eq!(page.line, Some([[16.0, 43.0], [131.0, 43.0]]));
+        assert!((page.metres - 2.0).abs() < 1e-4);
+        page.metres = 5.0;
+        page.known(&sheet);
+        assert_eq!(page.metres, 5.0, "and so does what is typed after");
+        sheet.scale = 0.0;
+        page.known(&sheet);
+        assert_eq!((page.line, page.metres), (None, 0.0), "Undo took its size");
     }
 }

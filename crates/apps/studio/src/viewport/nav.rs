@@ -13,6 +13,7 @@ use scenario_edit::Session;
 use scenario_edit::render::{self, Viewport};
 
 use super::desk::Desk;
+use super::world_marks::{MARK_WIDTH, Marks};
 use crate::theme;
 
 /// Pushes line segments of one colour.
@@ -195,6 +196,68 @@ pub(super) fn spot_lines(b: &BotNav, selected: Option<usize>) -> Vec<render::Ver
     lines.0
 }
 
+/// What the marks of [`world`] are made of. They are made again only when
+/// this is another one: a level has thousands of sectors.
+#[derive(Clone, PartialEq)]
+pub(super) struct Shown {
+    map: Option<String>,
+    rev: u64,
+    bsp: Option<usize>,
+    selected: Option<NavPick>,
+    paths: bool,
+    bots: bool,
+}
+
+impl Shown {
+    /// The two layers of ground to walk on, with neither shown none.
+    pub(super) fn of(desk: &Desk<'_>) -> Option<Self> {
+        let session = desk.session;
+        let paths = desk.layers.visible(LayerId::Pathfinding) && session.pathfinding().is_some();
+        let bots = desk.layers.visible(LayerId::BotNav) && session.bot_nav().is_some();
+        (paths || bots).then(|| Self {
+            map: session.map_name().map(str::to_owned),
+            rev: session.markers_rev(),
+            bsp: session.current_bsp(),
+            selected: session.selected_nav(),
+            paths,
+            bots,
+        })
+    }
+}
+
+/// The pathfinding and the bots' polygons in world space, for the game's
+/// picture ([`super::world_marks`]): the faces and lines [`upload`] gives
+/// Studio's own.
+pub(super) fn world(session: &Session, shown: &Shown) -> Marks {
+    let mut marks = Marks::default();
+    if let Some(p) = session.pathfinding().filter(|_| shown.paths) {
+        add_marks(&mut marks, &pathfinding(shown.bsp, p, sector(shown.selected)));
+    }
+    if let Some(b) = session.bot_nav().filter(|_| shown.bots) {
+        add_marks(&mut marks, &bot_mesh(b, shown.selected));
+    }
+    marks
+}
+
+/// Faces and lines of [`render::Vertex`] as marks.
+fn add_marks(marks: &mut Marks, (tris, lines): &(Vec<render::Vertex>, Vec<render::Vertex>)) {
+    let ink = |v: &render::Vertex| [v.color[0], v.color[1], v.color[2], v.alpha];
+    for t in tris.chunks_exact(3) {
+        marks.tri(t[0].position, t[1].position, t[2].position, ink(&t[0]));
+    }
+    for l in lines.chunks_exact(2) {
+        marks.line(l[0].position, l[1].position, ink(&l[0]), MARK_WIDTH);
+    }
+}
+
+/// The sector that is picked.
+fn sector(selected: Option<NavPick>) -> Option<usize> {
+    match selected {
+        Some(NavPick::Sector(i)) => Some(i),
+        _ => None,
+    }
+}
+
 /// Upload the three Navigation overlays (empty when hidden or not there).
 pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, desk: &Desk<'_>) {
     let session = desk.session;
@@ -204,14 +267,7 @@ pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, desk: &Desk<'_>) 
         .pathfinding()
         .filter(|_| shown(LayerId::Pathfinding))
     {
-        Some(p) => pathfinding(
-            session.current_bsp(),
-            p,
-            match selected {
-                Some(NavPick::Sector(i)) => Some(i),
-                _ => None,
-            },
-        ),
+        Some(p) => pathfinding(session.current_bsp(), p, sector(selected)),
         None => Default::default(),
     };
     vp.set_layer_overlay(device, LayerId::Pathfinding, &tris, &lines);
@@ -322,5 +378,20 @@ mod tests {
         let blue = theme::layer_color(LayerId::BotNav);
         assert!(tris[..12].iter().all(|v| near(v.color, blue)));
         assert!(tris[12..].iter().all(|v| near(v.color, theme::BOT_OUT_OF_MAP)));
+    }
+
+    /// The game's picture is given the same faces and lines as Studio's own.
+    #[test]
+    fn the_games_picture_gets_every_face_and_line_of_the_bots_ground() {
+        let nav = BotNav { polys: vec![quad(0.0, 0.0), quad(1.0, 0.0)], ..BotNav::default() };
+        let mesh = bot_mesh(&nav, Some(NavPick::BotPoly(1)));
+        let mut marks = Marks::default();
+        add_marks(&mut marks, &mesh);
+        let sent = marks.geometry();
+        assert_eq!(sent.fills.len(), mesh.0.len());
+        assert_eq!(sent.fills[0][9], mesh.0[0].alpha, "see through");
+        assert_eq!(sent.wires.len(), 1, "the ring of the picked one");
+        assert_eq!(sent.wires[0].color, theme::VOLUME_SELECTED);
+        assert_eq!(sent.wires[0].segments.len(), 4);
     }
 }

@@ -868,7 +868,7 @@ impl ViewportView {
             self.picture_marks.set_focus(focus);
             self.picture_marks.set_live_scene(Arc::clone(&live));
             let desk = stage.desk();
-            let extras = world_marks::collect(&mut self.world_marks, &live, live_changed, |marks| self.tools.world(&desk, ui.frame_count(), marks));
+            let extras = world_marks::collect(&mut self.world_marks, &desk, &live, live_changed, |marks| self.tools.world(&desk, ui.frame_count(), marks));
             self.picture_marks.set_extras(extras);
             live.overlay(ui, &drawn_by, rect, by_game);
             level_tools::under(ui, &desk, &over, self.tools.camera.on);

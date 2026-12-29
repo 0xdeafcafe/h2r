@@ -12,12 +12,19 @@ use ::structure_import::{Material, Mesh, Scene, Triangle, Up, glb};
 use asset_flow::{Asset, Facts, Fix, Kind, Part, Role, Shaped, State, StepId, Way, cut, shape};
 use map::TagId;
 
+use super::super::map_pack::Picture;
 use super::super::model_build::Body;
 use super::super::{App, disc_mark};
 use super::joins::{Ai, AiWork};
 
 /// How far off the ground still counts as on it, in world units.
 pub(crate) const STAND: f32 = 0.01;
+
+/// The picture of the package that colours `material`: none where a shader of
+/// the game does.
+pub(crate) fn painted(material: &asset_flow::Material) -> Option<&str> {
+    material.colour.as_deref().filter(|_| material.shader.is_none() && material.way == Way::Import)
+}
 
 /// The model's file, read.
 #[derive(Debug)]
@@ -57,6 +64,21 @@ impl Loaded {
     /// the picture they are, and not all at one place.
     pub(crate) fn paintable(&self) -> bool {
         !self.scene.meshes.is_empty() && self.scene.meshes.iter().all(|m| m.uvs.len() == m.positions.len() && m.uvs.windows(2).any(|w| w[0] != w[1]))
+    }
+
+    /// Its materials, each with the picture `asset` has for it once `read` has
+    /// it: what a build puts on it (`workspace::model`).
+    pub(crate) fn materials(&self, asset: &BTreeMap<String, asset_flow::Material>, mut read: impl FnMut(&str) -> Option<Arc<Picture>>) -> Vec<Material> {
+        let dressed = |own: &Material| {
+            let mut own = own.clone();
+            if let Some(picture) = asset.get(&own.name).and_then(painted).and_then(&mut read) {
+                let (width, height, rgba) = (picture.width, picture.height, picture.rgba.clone());
+                own.picture = Some(::structure_import::Picture { name: own.name.clone(), width, height, rgba });
+                own.colour = [1.0; 4];
+            }
+            own
+        };
+        self.scene.materials.iter().map(dressed).collect()
     }
 
     /// How long, wide and tall it is, in world units.

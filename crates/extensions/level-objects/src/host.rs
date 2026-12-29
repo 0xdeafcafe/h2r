@@ -1177,7 +1177,7 @@ impl HostObjects {
         time: Option<f64>, target: Target,
     ) -> Result<ObjectsDraw, String> {
         let (placed, mut items) = self.place_parts(scene, placements, defaults, time);
-        let eye = scene.open().map_or([0.0; 3], |(_, view)| view.camera.position);
+        let (eye, forward) = scene.open().map_or(([0.0; 3], None), |(_, view)| (view.camera.position, Some(view.camera.forward)));
         // The sorted list's order across objects: back to front by each
         // placement's distance from the eye; a placement's parts keep
         // their order (section, then part), as the list keeps an object's.
@@ -1185,7 +1185,7 @@ impl HostObjects {
             placements.iter().find(|p| p.key == key).map_or(0.0, |p| (0..3).map(|k| (p.placement.position[k] - eye[k]).powi(2)).sum::<f32>())
         };
         items.sorted.sort_by(|a, b| far(b.key).total_cmp(&far(a.key)));
-        let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
+        let inputs = item_inputs(time, defaults, forward);
         let frame = scene.scene().map_or(0, |s| s.id.frame);
         let token = view_token(frame, 0);
         let layer_models = || -> Arc<dyn LayerModels> { Arc::<Models>::clone(&self.models) };
@@ -1193,7 +1193,7 @@ impl HostObjects {
         // in the bank, with no upload pending (layers 1 and 17 refuse a
         // pending one: `MaterialConstant18::apply`); each item layer carries
         // it on to the next, as the game's plan does (`plan.rs`, `layered`).
-        let mut c18 = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false));
+        let mut c18 = item_constants(Some([0; 4]), Some(false));
         let first = if items.first.is_empty() {
             None
         } else {
@@ -1265,7 +1265,7 @@ impl HostObjects {
         }
         // The sorted list binds no material row of its own: the sky's
         // entry (`sky::plan`).
-        let none = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], None, None);
+        let none = item_constants(None, None);
         let sorted = plan_items(&self.models, scene, SORTED, &items.sorted, inputs, target, none)?;
         out.placed.left_out.extend(sorted.refused);
         out.placed.sorted = sorted.parts;
@@ -1749,11 +1749,12 @@ impl HostObjects {
         let mut scene = scene_of_its_own().map_err(|why| format!("pipelines: {why}"))?;
         let placements = std::slice::from_ref(placement);
         let (placed, items) = self.place_parts(&mut scene, placements, defaults, time);
-        let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
+        let forward = scene.open().map(|(_, view)| view.camera.forward);
+        let inputs = item_inputs(time, defaults, forward);
         // Every layer is asked for before the first is built here, so the
         // workers help with the later ones.
         let mut draws = Vec::new();
-        let mut c18 = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false));
+        let mut c18 = item_constants(Some([0; 4]), Some(false));
         let layers = std::iter::once((ONE, &items.first)).chain(OVER.into_iter().zip(&items.over)).chain([(OVERLAY, &items.overlay)]);
         for (layer, parts) in layers {
             if !parts.is_empty() {
@@ -1763,7 +1764,7 @@ impl HostObjects {
             }
         }
         if !items.sorted.is_empty() {
-            let none = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], None, None);
+            let none = item_constants(None, None);
             draws.extend(plan_items(&self.models, &mut scene, SORTED, &items.sorted, inputs, target.clone(), none)?.draws);
         }
         // As a far model's, layer 3's are built as it is staged.
@@ -1774,6 +1775,26 @@ impl HostObjects {
         }
         Ok(opaque.issued[0] + draws.len())
     }
+}
+
+/// The inputs of a host's item layers: the time and the defaults, and vector
+/// input 0, the camera's forward (`0x00485624`, the view context's camera at
+/// `+0x18`), which the reflections of layer 8 read. Every other view input is
+/// the running game's, and a pass that reads one is refused by name.
+fn item_inputs(time: Option<f64>, defaults: Option<frame_scene::Defaults>, forward: Option<[f32; 3]>) -> frame_scene::LayerInputs {
+    let mut inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
+    if let Some(forward) = forward {
+        inputs.set_vector(0, forward.map(f32::to_bits));
+    }
+    inputs
+}
+
+/// The rows a host's item layers start from: `c[18]` zero in the device and
+/// `bank`, and `c[21..25]` zero, as the device holds them where no structure
+/// has uploaded a parameter block. A pass of a Warthog's in the sorted layer
+/// reads `c[24]` with no upload of its own.
+fn item_constants(bank: Option<[u32; 4]>, dirty: Option<bool>) -> native_render::object_program_gpu::MaterialConstant18 {
+    native_render::object_program_gpu::MaterialConstant18::new([0.; 4], bank, dirty).with_structure_rows(Some([[0; 4]; 5]))
 }
 
 /// A scene with one view open, for a plan that is made and not drawn.
@@ -1833,6 +1854,18 @@ mod tests {
             _ => panic!("unexpected frame operation"),
         }).collect();
         assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (Opaque, "glow"), (AfterLights, "overlay"), (Transparents, "glass")]);
+    }
+
+    /// A reflection reads where the camera looks; what only the running game
+    /// has stays not given, so a pass that reads it is refused.
+    #[test]
+    fn the_item_layers_are_given_the_way_the_camera_looks() {
+        let mut scene = scene_of_its_own().unwrap();
+        let forward = scene.open().map(|(_, view)| view.camera.forward);
+        let inputs = item_inputs(Some(2.0), None, forward);
+        assert_eq!((inputs.time, inputs.vector(0)), (Some(2.0), Some([1.0, 0.0, 0.0])));
+        assert_eq!((inputs.vector(18), inputs.vector(33)), (None, None));
+        assert_eq!(item_inputs(None, None, None).vector(0), None);
     }
 
     /// A material with a clock of its own puts out no light: an object with

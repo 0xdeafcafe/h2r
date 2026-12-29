@@ -92,7 +92,7 @@ The Placement markers layer shows model bounds (decision 1). In the World pictur
 | Hover | The whole oriented box, two pixels, in its family colour | Glyph with a thin extent where known |
 | Selected | A blue silhouette for one weapon, vehicle or equipment model in World. Other models show the whole box in white, with the normal selection handles | Same glyph and extent |
 
-`Session::placement_bounds` reads the model-space box of the scene's mesh, else the native model's. `gameplay_view::box_corners` places its eight corners with the placement's axes, scale and position (`scene::model_to_world`, the transform `native_view::placement_matrix` gives the native renderer). An unmodelled placement without a dedicated marker uses a small wire box.
+`Session::placement_bounds` reads the model-space box of the scene's mesh, else the native model's. An object first placed after the map opened, which the scene has no mesh of, has the box round its collision (`ModelCollision::bounds`), and a vehicle made of a mesh file the box of that file (`Session::know_box`): the level's picture draws both, so no marker stands in their place. Selected, they show the whole box. `gameplay_view::box_corners` places its eight corners with the placement's axes, scale and position (`scene::model_to_world`, the transform `native_view::placement_matrix` gives the native renderer). An unmodelled placement without a dedicated marker uses a small wire box.
 
 The boxes follow the Placement markers layer and each placement's layer, so the Art preset draws none. `placed_sphere` is a culling bound. Model picking in `scene.rs` tests model geometry. A missing model keeps its selectable glyph. A display box never changes a click on the mesh into a hit on empty air.
 

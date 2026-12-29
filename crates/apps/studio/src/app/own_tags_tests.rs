@@ -150,7 +150,7 @@ fn set_distance(app: &mut App, model: &str, to: f32) {
 }
 
 /// The first rifle with a model of its own.
-fn one_rifle(app: &mut App) -> TagId {
+pub(crate) fn one_rifle(app: &mut App) -> TagId {
     let gun = tag(app, &hlmt(GUN));
     let made = app.make_own(gun, Some(&[row(0)])).unwrap();
     assert_eq!(made.copies.len(), 2, "the model, and the rifle that names it");

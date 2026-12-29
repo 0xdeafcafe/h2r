@@ -79,7 +79,7 @@ impl App {
         let trial = self.try_edits();
         let result = (|| {
             let (tag, _) = self.compile_vehicle(package, name).map_err(|why| why.to_string())?;
-            if !self.session.expect_tag_as(tag, FourCC(*b"vehi"), path).map_err(|why| why.to_string())? {
+            if !self.expect_vehicle(tag, path)? {
                 return Err("The level uses this vehicle's tag number already".to_owned());
             }
             if let Some((kind, index)) = self.asset_placement(tag) {

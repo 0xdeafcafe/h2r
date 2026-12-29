@@ -957,7 +957,7 @@ impl crate::Session {
                 max: b.max,
             });
         }
-        None
+        self.late_box(marker)
     }
 }
 

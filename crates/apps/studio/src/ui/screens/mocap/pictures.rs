@@ -500,7 +500,8 @@ impl Pictures {
         let laid = laid.map(|at| if mirror { flipped(at) } else { at });
         let bones = [person_bones(cx.app), shown.then(|| Bones::of(&him.places, mirror, |n| !guesses.iter().any(|g| g.1.part as usize == n)))];
         let (from, does) = said(cx.app);
-        let words = no_person(cx.app);
+        // With the character over it there is a figure where the words go.
+        let words = if stand == Stand::Over && him.picture.is_some() { "" } else { no_person(cx.app) };
         let mut at = all;
         let mut his = None;
         let fixing = self.fixing;

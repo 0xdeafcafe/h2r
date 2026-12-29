@@ -1479,6 +1479,7 @@ How each draws in the game's frame:
 | Decals | the square across the facing and the facing line |
 | Readiness | a dot for each finding in its kind's colour, the picked one larger with a ring |
 | Bot spots | the posts, strips and lips. The 70-unit reach of the 2D version belongs to the camera and is not in the marks; the game's depth hides what the level covers |
+| Pathfinding, Bot navigation | the sectors and polygons as translucent faces in the colours of the layers, their links, the picked one outlined. Made again only when the level, the layer or the pick changes |
 | Encounters | the hulls and positions, the order's lines and rings, spawns as dots with their facing line, the checks' rings, the live actors |
 | Firefight, Siege | drops and sites rings, defend points and spawns dots in their team's colour, crates boxes, gates posts; a phase that is not shown is faint |
 | Place tools | the scatter's area outline, a dot and facing line for each point, the launcher's arc (red from where it hits the level) and its blocked ring |

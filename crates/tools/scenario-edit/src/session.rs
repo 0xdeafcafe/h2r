@@ -106,6 +106,9 @@ struct Doc {
     /// The placed object tags' collision, read once per tag when the map
     /// opens or a placement first places it ([`crate::object_collision`]).
     objects: crate::object_collision::ObjectCollisions,
+    /// The boxes of the object tags first placed since, which the scene has no
+    /// model of: of their collision, or as [`Session::know_box`] was told.
+    boxes: std::collections::HashMap<TagId, Bounds>,
     /// The structure BSPs' own pathfinding data ([`crate::nav_view`]).
     pathfinding: crate::nav_view::LevelPathfinding,
     /// The pathfinding of AI ground built over this map, shown in its
@@ -970,7 +973,21 @@ impl Session {
     /// Whether a placement has a drawable model in this map (the scene's:
     /// asking never reads the native art).
     pub fn has_placement_model(&self, marker: &Marker) -> bool {
-        self.scene().is_some_and(|s| s.model_of(marker).is_some())
+        self.scene().is_some_and(|s| s.model_of(marker).is_some()) || self.late_box(marker).is_some()
+    }
+
+    /// The box of an object that was first placed after the map opened.
+    pub fn late_box(&self, marker: &Marker) -> Option<Bounds> {
+        self.doc.as_ref()?.boxes.get(&marker.object?).copied()
+    }
+
+    /// Says how large the object tag `object` is, one the map lacks.
+    pub fn know_box(&mut self, object: TagId, local: Bounds) {
+        if let Some(doc) = &mut self.doc
+            && doc.boxes.insert(object, local) != Some(local)
+        {
+            self.markers_rev += 1;
+        }
     }
 
     /// Changes when another map (or none) is opened.
@@ -1030,7 +1047,14 @@ impl Session {
             return;
         }
         match doc.source.open() {
-            Ok(mut map) => doc.objects.add(&mut map, new),
+            Ok(mut map) => {
+                doc.objects.add(&mut map, new.iter().copied());
+                for object in new {
+                    if let Some(local) = doc.objects.of(object).and_then(|c| c.bounds()) {
+                        doc.boxes.entry(object).or_insert(local);
+                    }
+                }
+            }
             Err(e) => doc.objects.error = Some(format!("reading new objects: {e}")),
         }
     }

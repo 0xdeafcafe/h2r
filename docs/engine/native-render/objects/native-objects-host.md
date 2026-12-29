@@ -248,6 +248,14 @@ A scene layer hands the frame its ops in order through
 their distance from the eye. A placement's parts keep their order
 (section, then part).
 
+The item layers are given the time, the defaults and the way the camera looks
+(vector input 0, `0x00485624`, which the reflections of layer 8 read), and
+`c[21..25]` as zeros: what the device holds where no structure has uploaded a
+parameter block (`host::item_inputs`, `host::item_constants`). A level whose
+structure has one draws its objects with zeros here too, where the game has
+that block's rows. A pass that reads any other value of the running game is
+refused.
+
 A part pass the planner refuses is named in `left_out`. A pipeline still
 compiling in layer 1 holds the object's layer 3 too. One in a layer over
 layer 3 holds its own draw, one in layer 2 that layer's draws, and one in

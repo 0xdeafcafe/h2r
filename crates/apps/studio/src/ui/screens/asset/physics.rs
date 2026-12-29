@@ -150,9 +150,10 @@ impl PhysicsPage {
         let loaded = open.loaded().cloned();
         let off = needs_model(&asset);
         let copy_off = cx.app.asset_marks_copy_off(id).err();
+        let copies = if asset.kind == Kind::Vehicle { "Copy a vehicle in the game" } else { "Only for vehicles" };
         let mut dock = Dock::new(ui, area);
         each_way(ui, &mut dock, [
-            Way { id: "asset-marks-copy", name: "Import", note: "Copy a vehicle in the game", does: "Replaces the marks with the ones copied from a vehicle", icon: Icon::Download, on: asset.physics.way == Made::Import, off: copy_off.as_deref() },
+            Way { id: "asset-marks-copy", name: "Import", note: copies, does: "Replaces the marks with the ones copied from a vehicle", icon: Icon::Download, on: asset.physics.way == Made::Import, off: copy_off.as_deref() },
             Way { id: "asset-marks-build", name: "Build here", note: "Drag the marks on the model", does: "Pick a mark and drag it, or add one", icon: Icon::Wheel, on: asset.physics.way == Made::Build, off },
             Way { id: "asset-marks-guess", name: "AI first guess", note: "Sets the marks from the model", does: "Puts every mark where the parts say it goes, in place of the ones there are. It is worked out here and nothing is sent", icon: Icon::Star, on: asset.physics.way == Made::Ai, off },
         ], |picked| match picked {

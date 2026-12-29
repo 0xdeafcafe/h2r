@@ -5,7 +5,8 @@ use std::{collections::BTreeMap, path::Path};
 
 use ::asset_compile::{Refusal, Report};
 use asset_flow::{Asset, Kind};
-use map::TagId;
+use map::{FourCC, TagId};
+use scenario_edit::geometry::Bounds;
 use structure_import::model as file;
 
 use super::edit_target::TagsOf;
@@ -116,5 +117,20 @@ impl App {
             }
         }).map_err(|why| Refusal::new("level", why, "Check the level's tag names and resources."))?;
         Ok((tag, report))
+    }
+
+    /// Tells the level of `tag`, the vehicle at `path` that a mesh file makes,
+    /// and how large it is: the map has neither. Whether it took the number.
+    pub(super) fn expect_vehicle(&mut self, tag: TagId, path: &str) -> Result<bool, String> {
+        if !self.session.expect_tag_as(tag, FourCC(*b"vehi"), path).map_err(|why| why.to_string())? {
+            return Ok(false);
+        }
+        let mesh = self.tags.brought_as(tag).map(|mesh| mesh.glb.clone());
+        if let Some(glb) = mesh {
+            let plan = file::read(&glb).and_then(|source| file::plan(&source, path, None)).map_err(|why| why.to_string())?;
+            let (min, max) = plan.model.bounds();
+            self.session.know_box(tag, Bounds { min, max });
+        }
+        Ok(true)
     }
 }

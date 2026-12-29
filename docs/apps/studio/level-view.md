@@ -369,7 +369,7 @@ has a frame of that one.
 | Reader | When |
 |---|---|
 | The World | while it shows the picture |
-| `shell.capture` under `--serve` | it accepts a sketch of the current edit at the pane’s size, with a 5 s preview limit. `settle: true` allows up to 20 s for a first picture and 10 s more to settle. Both draw what is available at the limit |
+| `shell.capture` under `--serve` | it accepts a sketch of the current edit at the pane’s size, with a 5 s preview limit. It waits for a copy of the map that an edit is written to and for a picture being recoloured. `settle: true` allows up to 20 s for a first picture and 10 s more to settle. Both draw what is available at the limit |
 | `render.capture` | until it is answered |
 
 ### Who draws
@@ -542,6 +542,14 @@ every edit made so far, saved or not, and leaves the document's own state
 alone (`PreviewSnapshot::showing`). While the process reads it, the last
 picture stays, with the camera, the placements and the painted images.
 
+What the level places and its map lacks is built into the copy, on the thread
+that writes it: a tag of another map, the document's own copy of a tag, a
+vehicle made of a mesh file (`App::brought_to_draw`, by the build a
+[play copy](editor-scenario.md#from-another-map) gets). The build gives such a
+tag a number of its own, so `level.place` and `level.bodies` name it by that
+(`Said::numbers`). When the build fails the rest of the level is drawn, and
+`why` says so.
+
 The World shows the level without waiting for edits made before its first
 picture; they follow in the first copy.
 
@@ -551,7 +559,7 @@ picture; they follow in the first copy.
 |---|---|
 | `shown` | it has all of them |
 | `waiting` | a copy is due, being written or being read |
-| `failed` | `why` says why the copy was refused, not written or not read. The picture is the one before, and the next edit tries again |
+| `failed` | `why` says why the copy was refused, not written or not read, and the picture is the one before; or what the map lacks that the copy could not be given. The next edit tries again |
 
 ### What the renderer alone does not draw
 
