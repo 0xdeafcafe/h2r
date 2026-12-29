@@ -292,12 +292,13 @@ impl App {
         }
         // A placement picked in Here: a hop to it from Here. A pick in a
         // Forge variant is its own inspector's, and the variant stays in
-        // front: the bench hears of it when the level is in front again.
+        // front; so does a tag's page with the level docked beside it. The
+        // bench hears of it when the level is in front again.
         let selected = match self.session.selection().as_slice() {
             [one] => Some(*one),
             _ => None,
         };
-        if selected != self.frame.selection_seen && front != Some(Doc::Forge) {
+        if selected != self.frame.selection_seen && !matches!(front, Some(Doc::Forge | Doc::Tag(_))) {
             self.frame.selection_seen = selected;
             let map = places::here_map(self);
             match (selected, map) {
