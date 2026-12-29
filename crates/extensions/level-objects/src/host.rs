@@ -14,6 +14,7 @@
 //!  the frame's AfterLights slot, as the game's ViewSlot::Late
 //! ```
 mod at_rest;
+mod imported;
 mod left_out;
 mod loader;
 
@@ -130,12 +131,10 @@ impl HostSky {
                 }
             }
         }
-        let mut gaps = Vec::new();
-        if sections.iter().any(|s| !s.h3.is_empty()) {
-            gaps.push("sky model: its Halo 3 parts (the family's sky stage) are not drawn with no game".to_owned());
-        }
+        let gaps = Vec::new();
         let mut models = Models::default();
         models.lit = Arc::new(Mutex::new(lit));
+        models.h3 = Arc::new(Mutex::new(h3));
         models.seams = seams;
         let models = Arc::new(models);
         Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps, extent, points, horizon })
@@ -291,8 +290,10 @@ impl HostSky {
             let node = self.nodes.get(&section.index).copied().unwrap_or(-1);
             pose.rows(node, &section.node_map).map_err(str::to_owned)
         };
+        let theirs = imported::sky(&self.models, self.mode, &self.sections, &rows)?;
         Ok(match sky::plan(&self.models, self.mode, &self.sections, inputs, scene, target, 0, rows)? {
-            sky::Planned::Pass(passes) => HostStage::Draw(passes.into_stages()),
+            sky::Planned::Pass(passes) => HostStage::Draw(theirs.into_iter().chain(passes.into_stages()).collect()),
+            sky::Planned::Nothing if theirs.is_some() => HostStage::Draw(theirs.into_iter().collect()),
             sky::Planned::Nothing => HostStage::Nothing,
             sky::Planned::Held => HostStage::Warming,
         })
@@ -843,6 +844,8 @@ pub struct Items {
     pub overlay: Vec<ItemPart>,
     /// The sorted layer's, in the placements' order.
     pub sorted: Vec<ItemPart>,
+    /// The parts of another game's materials, which no layer has.
+    imported: imported::Parts,
 }
 
 impl HostObjects {
@@ -870,6 +873,9 @@ impl HostObjects {
         }
         let sorted = |(model, section, n): (u32, u16, usize)| LeftOut::new(Lacks::Piece, format!("model {model:#010x} section {section}: {n} sorted-layer parts"));
         placed.left_out.extend(by_section.into_iter().map(sorted));
+        if items.imported.len() > 0 {
+            placed.left_out.push(LeftOut::new(Lacks::Piece, format!("{} parts of another game's materials", items.imported.len())));
+        }
         placed
     }
 
@@ -885,6 +891,7 @@ impl HostObjects {
         let lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let (_, first) = scene.open_at().unwrap_or((0, 0));
         let mut placed = Placed { instances: first..first, ..Placed::default() };
+        let eye = scene.open().map_or([0.0; 3], |(_, view)| view.camera.position);
         let coverage = self.models.coverage.read().unwrap_or_else(|e| e.into_inner());
         // The parts of `section` whose shader has a pass in `layer`, one
         // with no layer 3 too, as a layer besides 3 and 15 draws them.
@@ -923,13 +930,18 @@ impl HostObjects {
                 }
             };
             let nodes = world_nodes(&posed, &at);
-            let lighting = lighting_record(p.light.as_ref(), p.colours.as_ref(), self.functions_of(p.definition.0, time));
+            let sphere = rest.placed_sphere(&at);
+            // In a Halo 3 level it stands in that level's light, as its
+            // Halo 3 neighbours do.
+            let light = imported::level_light(sphere).or(p.light);
+            let functions = self.functions_of(p.definition.0, time);
+            let lighting = lighting_record(light.as_ref(), p.colours.as_ref(), functions);
             let instance = match scene.push_instance(frame_scene::InstanceInput {
                 key: InstanceKey(p.key),
                 definition: p.definition.0,
                 model: mode.0,
                 nodes: &nodes,
-                sphere: rest.placed_sphere(&at),
+                sphere,
                 lighting,
                 defaults,
             }) {
@@ -940,6 +952,7 @@ impl HostObjects {
                 }
             };
             let pose = TagPose { matrix: at, ..posed };
+            let theirs = imported::Object { sphere, lighting: lighting.as_ref(), colours: p.colours, functions: &functions, eye, time };
             for &(section, node) in &rest.sections {
                 let Some(view) = cover.view_sections.get(&section) else { continue };
                 let map = cover.node_maps.get(usize::from(section)).map(Vec::as_slice).unwrap_or(&[]);
@@ -1013,10 +1026,20 @@ impl HostObjects {
                 let overlaid = numbers(&overlay);
                 items.overlay.extend(overlay.into_iter().map(item));
                 let sorted: Vec<u8> = view.sorted.iter().map(|s| s.0).collect();
+                let shaders = cover.part_shaders.get(&section).map(Vec::as_slice).unwrap_or(&[]);
+                let foreign = items.imported.take(&self.models, (mode.0, section), shaders, &rows, &theirs);
+                for (part, why) in &foreign.left_out {
+                    placed.left_out.push(LeftOut::new(Lacks::Piece, format!("model {:#010x} section {section} part {part}: {why}", mode.0)));
+                }
+                for (game, parts) in [("halo 1", &foreign.h1), ("halo 3", &foreign.h3)] {
+                    if !parts.is_empty() {
+                        named += &format!(", {game} {parts:?}");
+                    }
+                }
                 let neither: Vec<String> = view
                     .neither
                     .iter()
-                    .filter(|&&part| u8::try_from(part).map_or(true, |part| !overlaid.contains(&part) && !over.contains(&part)))
+                    .filter(|&&part| u8::try_from(part).map_or(true, |part| !overlaid.contains(&part) && !over.contains(&part) && !foreign.has(part)))
                     .map(|&part| match cover.unlayered.get(&(section, part)) {
                         Some(what) => format!("{part} ({what})"),
                         None => part.to_string(),
@@ -1203,6 +1226,7 @@ impl HostObjects {
             c18 = first.c18;
         }
         let mut out = self.stage_from(scene, placements, placed, time, target.clone(), false, &mut c18)?;
+        out.imported = std::mem::take(&mut items.imported).into_stages(&self.models, eye);
         if let Some(first) = first {
             out.placed.left_out.extend(first.refused);
             out.placed.first = first.parts;
@@ -1304,7 +1328,7 @@ impl HostObjects {
             scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
         }
         let mut out = ObjectsDraw {
-            before: Vec::new(), over: Vec::new(), after: Vec::new(), stage: None, sorted: None, warming: false, held: HashSet::new(), issued: [0, 0], placed,
+            before: Vec::new(), over: Vec::new(), after: Vec::new(), stage: None, sorted: None, warming: false, held: HashSet::new(), issued: [0, 0], placed, imported: Vec::new(),
         };
         if out.placed.parts == 0 {
             return Ok(out);
@@ -1365,6 +1389,10 @@ pub struct ObjectsDraw {
     /// ([`HostObjects::stage_sorted`]); `None` from [`HostObjects::stage`],
     /// and while a sorted pipeline compiles.
     pub sorted: Option<Box<dyn native_render::stage::Stage>>,
+    /// The stages of the parts another game's materials are on
+    /// ([`HostObjects::stage_sorted`]), each with its slot: Halo 3's and Halo
+    /// 1's. Empty from [`HostObjects::stage`].
+    pub imported: Vec<(frame_types::Slot, Box<dyn native_render::stage::Stage>)>,
     /// An object's pipeline is still compiling (they publish at a frame's
     /// end): a later frame draws it.
     pub warming: bool,
@@ -1390,8 +1418,11 @@ impl ObjectsDraw {
         let mut ops: Vec<_> = self.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
         ops.extend(self.stage.map(|s| stage(Slot::Opaque, s)));
         ops.extend(self.over.into_iter().map(|op| (Slot::Opaque, op)));
+        let (solid, seen_through): (Vec<_>, Vec<_>) = self.imported.into_iter().partition(|(slot, _)| *slot == Slot::Opaque);
+        ops.extend(solid.into_iter().map(|(slot, s)| stage(slot, s)));
         ops.extend(self.after.into_iter().map(|op| (Slot::AfterLights, op)));
         ops.extend(self.sorted.map(|s| stage(Slot::Transparents, s)));
+        ops.extend(seen_through.into_iter().map(|(slot, s)| stage(slot, s)));
         ops
     }
 }

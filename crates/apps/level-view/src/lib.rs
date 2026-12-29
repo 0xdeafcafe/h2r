@@ -13,7 +13,7 @@
 //! simulation and no game crate in either.
 //!
 //! Without the feature `process` it is the layers of a level's scene alone
-//! ([`scene`], [`decals`], [`plants`], [`fog`]): the browser's Studio draws a
+//! ([`scene`], [`imported`], [`decals`], [`plants`], [`fog`]): the browser's Studio draws a
 //! level by them, in the page.
 
 #[cfg(feature = "process")]
@@ -30,6 +30,7 @@ pub mod draw;
 pub mod fog;
 #[cfg(feature = "process")]
 pub mod ground;
+pub mod imported;
 #[cfg(feature = "process")]
 pub mod level;
 #[cfg(feature = "process")]

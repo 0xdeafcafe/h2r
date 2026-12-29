@@ -9,6 +9,7 @@
 //!                                                      ├─> the decals ─> Decals
 //!                                                      ├─> the plants ─> Plants
 //!                                                      └─> the water ─> Water
+//!  imported geometry, light, materials of another game ── Imported, before World
 //!  facts    placements, sun and fog ── Facts ─> the camera ── Camera ─> collision ── Collision
 //! ```
 //!
@@ -37,8 +38,9 @@ use tags::repo::skeleton::ImageFiles;
 
 use crate::decals::Decals;
 use crate::fog::{Fog, Haze};
+use crate::imported::Imported;
 use crate::plants::Plants;
-use crate::scene::{Light, Lit, Part, Sky, Tables};
+use crate::scene::{Light, Lit, Part, Sky, Tables, files};
 use crate::state::Shared;
 use crate::water::Water;
 use crate::wire::{ImageAt, OpenParams};
@@ -99,6 +101,9 @@ pub enum Step {
     Plants(Part<Plants>),
     /// The level's own water, whenever its shaders are read.
     Water(Part<Water>),
+    /// The structure of a level another game's was made into, before the world
+    /// it stands in for. One of Halo 2's has nothing in it.
+    Imported(Part<Imported>),
 }
 
 /// A read's steps, or why it stopped.
@@ -271,8 +276,10 @@ impl Job {
         source: &MapSource,
         loads: &mut [NativeLoad],
         haze: &Haze,
+        imported: &Part<Imported>,
         mut gaps: Vec<String>,
     ) -> Result<(), String> {
+        let theirs = imported.as_ref().map(|i| lock(i).draws()).unwrap_or_default();
         if let Some(bakes) = &self.open.bakes {
             let roots = BakeRoots {
                 checkout: bakes.checkout.clone(),
@@ -296,6 +303,7 @@ impl Job {
         gaps.extend(
             worlds
                 .iter()
+                .filter(|world| !theirs.contains(&world.bsp()))
                 .filter_map(NativeWorld::gap)
                 .map(|gap| format!("world: {gap}")),
         );
@@ -317,6 +325,9 @@ impl Job {
     fn run(&self) -> Result<(), String> {
         let key = Key::of(&self.open);
         let source = &source(&self.open)?;
+        if let Some(bakes) = &self.open.bakes {
+            level_objects::set_data_root(bakes.data.clone());
+        }
         if let Some(level) = key.as_ref().and_then(|key| self.kept.get(key)) {
             return self.again(source, &level);
         }
@@ -330,6 +341,11 @@ impl Job {
             });
             let executable =
                 threads.spawn(|| self.timed("the executable's tables", || tables(&self.open)));
+            let imported = threads.spawn(move || {
+                let data = self.open.bakes.as_ref().map(|b| b.data.as_path());
+                let load = || Imported::of(&self.ctx, files(source)?, data);
+                self.part("the imported world", load, Step::Imported)
+            });
             let readers = self.stage("the map", || {
                 Readers::open(source, readers(), background::load_current)
             })??;
@@ -352,7 +368,7 @@ impl Job {
             let drawn = |images: &HashMap<map::TagId, native_render::gpu::Image>| {
                 shapes
                     .iter()
-                    .map(|shape: &Shape| shape.sketch(images))
+                    .map(|shape: &Shape| sketched(shape, images))
                     .collect::<Vec<_>>()
             };
             let (seen, hidden) = sketch::base_maps(&shapes, self.shared.view_from());
@@ -462,12 +478,15 @@ impl Job {
             // A level read again is shown once, with all that stands in it.
             // A new one is not kept waiting for that.
             let survey = || self.stage("the camera and the collision", || joined(survey))?;
+            // It draws what the world of an imported level leaves out: with the
+            // world on show first there would be nothing but the objects.
+            let imported = self.stage("the imported world", || joined(imported))?;
             let ((sky, lit, decals, plants, water), survey) = if self.open.keep {
                 let read = (layers()?, survey()?);
-                self.world(source, &mut loads, &haze, gaps.clone())?;
+                self.world(source, &mut loads, &haze, &imported, gaps.clone())?;
                 read
             } else {
-                self.world(source, &mut loads, &haze, gaps.clone())?;
+                self.world(source, &mut loads, &haze, &imported, gaps.clone())?;
                 (layers()?, survey()?)
             };
             if let Some(key) = key {
@@ -485,6 +504,7 @@ impl Job {
                         decals,
                         plants,
                         water,
+                        imported,
                     },
                 );
             }
@@ -507,7 +527,8 @@ impl Job {
         self.send(Step::Decals(level.decals.clone()));
         self.send(Step::Plants(level.plants.clone()));
         self.send(Step::Water(level.water.clone()));
-        self.world(source, &mut loads, &level.haze, level.gaps.clone())
+        self.send(Step::Imported(level.imported.clone()));
+        self.world(source, &mut loads, &level.haze, &level.imported, level.gaps.clone())
     }
 
     fn facts(&self, source: &MapSource) -> Result<(Arc<Facts>, OpeningPoses), String> {
@@ -639,6 +660,16 @@ struct KeptLevel {
     decals: Part<Decals>,
     plants: Part<Plants>,
     water: Part<Water>,
+    imported: Part<Imported>,
+}
+
+/// A shape by its base maps. One with none at all, which only another game's
+/// materials make, is grey in its lightmap until those are read.
+fn sketched(shape: &Shape, images: &HashMap<map::TagId, native_render::gpu::Image>) -> NativeLoad {
+    if shape.base_bitmaps().is_empty() {
+        return shape.plain_sketch(images);
+    }
+    shape.sketch(images)
 }
 
 /// The last levels read, decoded and compiled, so opening one again costs
@@ -866,6 +897,7 @@ mod tests {
             Step::Decals(_) => "decals",
             Step::Plants(_) => "plants",
             Step::Water(_) => "water",
+            Step::Imported(_) => "imported",
         })
         .collect()
     }
@@ -899,7 +931,7 @@ mod tests {
         // from the structure from another after it.
         let beside = ["facts", "camera", "collision"];
         let (beside_it, pictures): (Vec<_>, Vec<_>) =
-            first.iter().copied().partition(|s| beside.contains(s));
+            first.iter().copied().filter(|s| *s != "imported").partition(|s| beside.contains(s));
         assert_eq!(beside_it, beside, "{first:?}");
         assert_eq!(pictures[..3], ["sketch", "sketch", "objects"], "{first:?}");
         for layer in ["sky", "lit", "decals", "plants", "water"] {
@@ -910,26 +942,30 @@ mod tests {
             );
         }
         assert_eq!(first.iter().filter(|s| **s == "world").count(), 1);
+        let at = |step| first.iter().position(|s| *s == step);
+        assert!(at("imported") < at("world"), "the world leaves its place empty: {first:?}");
         assert_eq!(first.iter().filter(|s| **s == "sketch").count(), 3);
 
         let again = steps(&ctx, &shared, &kept, &open);
         let drawn = [
-            "sketch", "objects", "sky", "lit", "decals", "plants", "water", "world",
+            "sketch", "objects", "sky", "lit", "decals", "plants", "water", "imported", "world",
         ];
         assert_eq!(again, [&beside[..], &drawn].concat());
 
         let copy = OpenParams { keep: true, ..open };
         let mut edited = steps(&ctx, &shared, &kept, &copy);
-        assert_eq!(edited.len(), 10, "{edited:?}");
+        assert_eq!(edited.len(), 11, "{edited:?}");
         // All of it is there before the world is.
-        assert_eq!((edited[0], edited[9]), ("facts", "world"), "{edited:?}");
-        edited[1..9].sort_unstable();
+        assert_eq!((edited[0], edited[10]), ("facts", "world"), "{edited:?}");
+        // The imported world waits for none of the rest, the facts neither.
+        edited[1..10].sort_unstable();
         assert_eq!(
-            edited[1..9],
+            edited[1..10],
             [
                 "camera",
                 "collision",
                 "decals",
+                "imported",
                 "lit",
                 "objects",
                 "plants",
