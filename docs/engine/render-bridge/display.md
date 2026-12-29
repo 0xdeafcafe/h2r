@@ -185,6 +185,8 @@ The Rust frame calls `one_frame::tail::finish` after its final view. It updates 
 
 A gate's return leaves EAX the BSP pointer under AL 1 and ECX the count, as the guest's does.
 
+Where a person gave the level's open sea another game's water, the world has it in its water pack and the ocean is not drawn: `OceanHost::is_replaced` says so, the call returns as at a gate, and `ocean_replaced` counts it ([water.md](../native-render/water.md#the-open-sea)). With no style, or with `original`, the host says no and every step below runs.
+
 The ocean (Code, `0x0003c3ff..0x0003c632`) is `render_bridge::water_end::ocean::run`, called inline by the water end, which then returns as the body does (`mov al, 1`, `ret 8`, the caller's EBX, ESI, EDI and EBP). It makes no guest call: the body's draw-state helpers, its shader begin `0x0001bbf0` and its quad call are replaced by one native draw of the ocean's pass compiled from the map.
 
 | Step | Guest | Made by |

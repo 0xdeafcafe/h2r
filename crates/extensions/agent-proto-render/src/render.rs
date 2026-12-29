@@ -766,7 +766,8 @@ pub struct WaterStats {
     pub drawn: BTreeMap<String, u64>,
     /// Draws not made since the start, by reason: retail's gates
     /// (`ocean_still`, `ocean_not_drawn`, `ocean_occluded`,
-    /// `ocean_empty_block`, `ocean_no_shader`) and gaps (`ocean_gap:<name>`,
+    /// `ocean_empty_block`, `ocean_no_shader`), `ocean_replaced` (the sea is
+    /// another game's water) and gaps (`ocean_gap:<name>`,
     /// `ocean_load`, `edge_load:<cause>`, `edge_upload`).
     pub refused: BTreeMap<String, u64>,
 }

@@ -251,6 +251,48 @@ Ground sculpted in Studio moves the shore in a running game only once the level 
 
 **Tests:** `the_shader_s_shore_is_the_game_s` (`level-picture`), `water-shore/src/tests.rs`, `level-water/src/shore.rs` (its `tests`), `ground_dug_under_water_moves_its_shore`, and on a disc `zanzibar_s_beach_as_it_was_made_and_with_its_shore`, which writes the beach before and after.
 
+### The open sea
+
+A Halo 2 level's sea is no part of its structure. The BSP's first water definition says its height, how far it is drawn and the colour it goes to (`tags::ocean`), and the game draws it as a grid round the camera ([display.md](../render-bridge/display.md#the-water-end)). Along the beach the structure has strips of its own on it: foam, or a blended edge. It is one of the level's own waters, `bsp:<structure checksum>:sea`, listed after the pools. A definition with the angle zero or no shader draws nothing and is no sea.
+
+```text
+ the water definition ─> height, distance, fog ─┐
+ the faces the level draws whole ─> Sea ────────┼─> near: over the level ─> the shore, waves ─┐
+                                    │           └─> far: past it, to the horizon ─────────────┴─> the pack
+                                    └─> at most 48 boxes ─> its volumes
+```
+
+In no style, and in `original`, the game's draw is untouched. In any other the sea is laid in the water pack (`level_water::sea`), and these are not drawn:
+
+| Halo 2's | Left out by |
+|---|---|
+| the ocean's grid | `OceanHost::is_replaced`, counted as `ocean_replaced` |
+| see-through parts within 0.25 of the sea's height all over, that are not water | the layers' lists (`Ready::h2_water_parts`) and the edge blend's |
+| whole parts within 0.03 of it all over | the world's own list (`Ready::section_parts`) |
+
+**Where it is.** `water_shore::sea` lays the level's faces on a square of cells at the water's height and lets the water spread over them from outside the level. Ground, a wall or the inside of a rock stops it. A room or a tunnel lower than the sea is dry: no water comes to it. The same faces give the same sea on every player's machine.
+
+**Its mesh** is one sheet of squares that halve toward the shore, so it has no crack: 4 units a side within 64 of the shore, wider past that, at most 40,000 triangles. What it has comes out of what [`split`](#halo-3s-water-elsewhere) may cut the rest into, which is left a third of its own at least. The waves calm to nothing where the squares are wider than a wave.
+
+| | Near | Far |
+|---|---|---|
+| Lies | over the level and round it | from there to past the definition's distance |
+| Look | `sea:<style>` | `far sea:<style>` |
+| Shore | [measured](#the-shore) | none is near: the same colour and clearness with no map |
+| At its rim | meets the far part at the same corners | fades to what is behind it, but in Halo 1's style, whose bank is painted |
+
+The definition's fog, where it has a range, takes this sea to its colour with the distance (`h2::light_wgsl`). No other water has one of its own.
+
+| Style | The sea |
+|---|---|
+| Halo 3 | waves, a shore and [volumes](#volumes): things float in it |
+| Halo 1, Halo 2 | flat, with that preset's ripples and no shore |
+| `freshwater` | Halo 2's preset made clear: the game's sea has no maps of the level's own to make it of |
+
+An imported Halo 3 level has no water definition, and its sea is in its pack.
+
+**Tests:** `tags` `ocean`, `water-shore/src/sea/tests.rs`, `level-water/src/sea/tests.rs`, `h3-game` `a_crate_floats_in_a_level_s_open_sea_in_halo_3_s_style_and_not_in_a_hall_under_its_height`.
+
 ### The light on it
 
 Water drawn as Halo 3's or Halo 1's on another level takes the baked light of what stands round it (`level_water::light`): its body, its foam and its sun spot are as dark in a cave as the cave is. The page and the coordinates the level's own water part has are not used, since Halo 2's pass reads none.
@@ -287,6 +329,7 @@ Halo 3 says where its water is with convex volumes (`sddt` `water_instances`): s
 |---|---|
 | an imported level's | the level's own, by the import part `water` (`h3_convert::water`). Last Resort has one, 3.76 units deep, that drifts at 0.5 units a second. Valhalla has fourteen, one for each bend of its river |
 | a level's own in Halo 3's style, a rectangle | one box (`level_water::volumes`): its extent the surface's, its bottom the deepest bed `water_shore::Ground::beds` finds under it, Last Resort's depth where there is none. Still |
+| the [open sea](#the-open-sea) in Halo 3's style | at most 48 boxes where water comes to (`water_shore::sea::Sea::boxes`), the largest first, down past the bed and not into a room under it. Those at the side of the level go on 4,096 units. No box is in a dry room. With that many, small corners of the sea may be in none. Still |
 | a sheet with no flow | one box, to its deepest corner |
 | a sheet with a flow | a box for each bend, at most 32, each running along its own part of the bed |
 | a sheet with `floats` off | none: nothing floats in it and nothing is fogged |

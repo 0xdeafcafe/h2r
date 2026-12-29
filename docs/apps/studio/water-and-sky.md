@@ -378,7 +378,7 @@ strength or the mix changes. How each look was picked and the locks are kept in
 
 Water the level came with has a style and a shore only, set under
 [`water.set`](water.md), so neither a look nor a mood changes it, and the pane
-says so.
+says so. Its open sea is one water, with the foam along its beach.
 
 The blend and the words are `water_edit::dress`. **Tests:** `dress`,
 `app::water_look`, `api::tests::level_water_tests`.
@@ -407,7 +407,7 @@ from Halo 1 (`Halo::usual_on`), and the list marks that one **(default)**.
 | **All water in this level** ticked | a pick is for all of it and for what is made next, as one step of Undo (`App::water_all_is`) |
 | "halo 3 water" in the search, `level_water.of` | the same |
 
-Water the level came with is part of it
+Water the level came with is part of it, its open sea too
 ([water.md](water.md#the-levels-own-water)), and the status line says when its
 list is short. A look that is drawn with one of the
 level's own materials has no Halo of its own; a pick for all of the water sets

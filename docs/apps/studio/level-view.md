@@ -321,7 +321,7 @@ settled before it does.
 |---|---|
 | Mirrors in it | a second picture of the level under the water's plane: water reflects its own cube map |
 | A Halo 3 level's own water | its pack, which only the game's data folder has |
-| Open water, the sea round a level | the grid round the camera, which the game builds in its memory |
+| The [open sea](../../engine/native-render/water.md#the-open-sea) as Halo 2 made it | the grid round the camera, which the game builds in its memory. In another Halo's water it is drawn here, and the foam along it is not |
 
 The waves are where the picture's clock has them, so they move when the picture
 is drawn again and stand when nothing asks for one. The browser's Studio does
