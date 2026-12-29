@@ -11,6 +11,7 @@ use studio_proto::{code, method as m};
 use super::params::{block_name, vec3};
 use super::{P, Reply, err};
 use crate::App;
+use crate::app::modeling::UNVERIFIED_REFUSAL;
 use crate::app::{Action, Refused};
 
 /// The open map's scenario, or NO_DOCUMENT.
@@ -27,7 +28,7 @@ pub fn open(app: &App) -> Result<&Scenario, RpcError> {
 pub fn refused(r: Refused) -> RpcError {
     match r {
         Refused::Unsaved(_) => err(code::UNSAVED, r.to_string()),
-        Refused::Failed(e) if e.contains("refused") || e.contains("read-only") => {
+        Refused::Failed(e) if e.contains("refused") || e.contains("read-only") || e.contains(UNVERIFIED_REFUSAL) => {
             err(code::REFUSED, e)
         }
         Refused::Failed(e) if e.contains("I/O") || e.contains("os error") => err(code::FAILED, e),
