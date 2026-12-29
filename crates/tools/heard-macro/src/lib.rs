@@ -7,29 +7,61 @@
 //!
 //! Left alone: a method that only reads (`&self`), a private one, a `const` or
 //! `async` one, and one that gives back a borrow, which is a look at what is
-//! there.
+//! there. One that only reads and takes `&mut self` for what it keeps cannot
+//! be seen from its signature: `heard(looks(level_index, level_values))` names
+//! those, and `::heard::look` keeps what they call untold as well.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{FnArg, ImplItem, ImplItemFn, ItemImpl, Pat, ReturnType, Type, Visibility, parse_quote};
+use syn::parse::{Parse, ParseStream};
+use syn::punctuated::Punctuated;
+use syn::{FnArg, Ident, ImplItem, ImplItemFn, ItemImpl, Pat, ReturnType, Token, Type, Visibility, parenthesized, parse_quote};
 
 #[proc_macro_attribute]
-pub fn heard(_: proc_macro::TokenStream, block: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    match syn::parse::<ItemImpl>(block) {
-        Ok(block) => tell(block).into(),
-        Err(why) => why.into_compile_error().into(),
+pub fn heard(looks: proc_macro::TokenStream, block: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let told = syn::parse::<Looks>(looks).and_then(|looks| tell(&looks, syn::parse::<ItemImpl>(block)?));
+    told.unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+/// `looks(a, b)`: the methods that only read. Or nothing.
+#[derive(Default)]
+struct Looks(Vec<Ident>);
+
+impl Parse for Looks {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        if input.is_empty() {
+            return Ok(Self::default());
+        }
+        let word: Ident = input.parse()?;
+        if word != "looks" {
+            return Err(syn::Error::new(word.span(), "`looks(...)`, or nothing"));
+        }
+        let names;
+        parenthesized!(names in input);
+        Ok(Self(Punctuated::<Ident, Token![,]>::parse_terminated(&names)?.into_iter().collect()))
     }
 }
 
-fn tell(mut block: ItemImpl) -> TokenStream {
+fn tell(looks: &Looks, mut block: ItemImpl) -> syn::Result<TokenStream> {
+    let mut left = looks.0.clone();
     for item in &mut block.items {
         if let ImplItem::Fn(method) = item
             && changes(method)
         {
-            say_first(method);
+            let before = left.len();
+            left.retain(|name| *name != method.sig.ident);
+            if left.len() < before {
+                method.block.stmts.insert(0, parse_quote!(let __heard = ::heard::look();));
+            } else {
+                say_first(method);
+            }
         }
     }
-    quote!(#block)
+    // A name that is gone, or that would not be told anyway.
+    if let Some(name) = left.first() {
+        return Err(syn::Error::new(name.span(), format!("no method here called `{name}` would be told")));
+    }
+    Ok(quote!(#block))
 }
 
 /// Whether a call of it from another module can change what it is called on.
@@ -93,7 +125,20 @@ mod tests {
     use super::*;
 
     fn told(block: &str) -> String {
-        tell(syn::parse_str(block).unwrap()).to_string()
+        tell(&Looks::default(), syn::parse_str(block).unwrap()).unwrap().to_string()
+    }
+
+    /// Would fail if a method that is said to read were told all the same, or
+    /// a name that is no longer there were let by.
+    #[test]
+    fn a_method_that_is_said_to_look_is_not_told() {
+        let block = || syn::parse_str("impl App { pub fn a(&mut self) {} pub fn b(&mut self) {} }").unwrap();
+        let words = tell(&syn::parse_str("looks(a)").unwrap(), block()).unwrap().to_string();
+        assert!(words.contains(":: heard :: look ()"), "{words}");
+        assert!(!words.contains("enter (\"a\""), "{words}");
+        assert!(words.contains("enter (\"b\""), "{words}");
+        assert!(tell(&syn::parse_str("looks(c)").unwrap(), block()).is_err());
+        assert!(syn::parse_str::<Looks>("skips(a)").is_err());
     }
 
     /// Would fail if a look at the state were written down as a change of it,

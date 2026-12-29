@@ -832,7 +832,7 @@ impl BuildingTool {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
+#[cfg_attr(test, heard_macro::heard(looks(building_styles)))]
 impl App {
     /// The styles of the disc at hand, the ones chosen by hand first.
     pub(crate) fn building_styles(&mut self) -> Result<Vec<Style>, StructureError> {

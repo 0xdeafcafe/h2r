@@ -43,7 +43,7 @@ impl Tile<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> bool {
         if width <= 0.0 { return false; }
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, TILE], &self.tip);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, TILE], &self.tip.taken(self.on));
         let dl = theme::paint();
         let rest = if self.on { t::SELECTED_CARD } else { theme::FLAT_BUTTON };
         let face = on.ease(rest, t::FIELD_HOVER, t::FIELD_HOVER);
@@ -237,7 +237,7 @@ impl Plate<'_> {
         if width <= 0.0 { return Touch::default(); }
         let tall = Self::beside_height(image_w);
         let image_w = image_w.min((width - 2.0 * edge).max(0.0));
-        let on = touch(ui, &label(self.tip.name, self.id), [width, tall], &self.tip);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, tall], &self.tip.taken(self.selected));
         let dl = theme::paint();
         let rest = if self.selected { t::SELECTED_CARD } else { t::PANE };
         fill(&dl, on.min, on.max, on.ease(rest, t::FIELD_HOVER, t::FIELD_HOVER));
@@ -285,7 +285,7 @@ impl Plate<'_> {
     /// One of the comparison views. Its outline selects the picture alone,
     /// while the caption and picture share a single keyboard and mouse target.
     pub(crate) fn projected(&self, ui: &Ui, cell: Area, view: &Projection, scale: f32, ground: Option<super::card::Shown>) -> Touch {
-        let on = touch(ui, &label(self.tip.name, self.id), cell.size(), &self.tip);
+        let on = touch(ui, &label(self.tip.name, self.id), cell.size(), &self.tip.taken(self.selected));
         let dl = theme::paint();
         let _clip = dl.clip(on.min, on.max);
         let slot = cell.stick(Stick::Top, [cell.width(), VIEW_SLOT]);
@@ -336,7 +336,7 @@ impl Plate<'_> {
         caption_h: f32,
         paint: impl FnOnce(&theme::Paint, [f32; 2], [f32; 2]),
     ) -> Touch {
-        let on = touch(ui, &label(self.tip.name, self.id), [width, picture_h + caption_h], &self.tip);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, picture_h + caption_h], &self.tip.taken(self.selected));
         let dl = theme::paint();
         if self.selected {
             fill(&dl, on.min, on.max, t::SELECTED_CARD);
@@ -401,7 +401,7 @@ impl Strip<'_> {
         let w = ui.content_region_avail()[0];
         if w <= 0.0 { return Touch::default(); }
         let tip = self.tip.note(if self.picture.is_none() { self.nothing } else { self.note });
-        let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, SPECIMEN_ROW], &tip));
+        let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, SPECIMEN_ROW], &tip.taken(self.selected[0])));
         let [selected, focused] = self.selected;
         let lit = super::row::row_lit(&on, selected, focused);
         let dl = theme::paint();
@@ -510,7 +510,7 @@ impl Layer<'_> {
             hit.eye = eye.clicked && fixed.is_none();
             ui.set_cursor_screen_pos([x + leading, y]);
         }
-        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w - leading, height], &self.tip));
+        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w - leading, height], &self.tip.taken(self.selected)));
         if !self.selected {
             fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::FIELD_HOVER, t::FIELD_HOVER));
         }
@@ -630,7 +630,7 @@ pub(crate) fn size_share(part: usize, most: usize) -> f32 {
 pub(crate) fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, faint: bool) -> CellPress {
     let [w, h] = SIZE_CELL;
     let label = format!("{text}###{id}");
-    let tip = Tip::new(text, "Select this cluster. The bar shows its size relative to the largest");
+    let tip = Tip::new(text, "Select this cluster. The bar shows its size relative to the largest").taken(selected);
     let on = touch(ui, &label, [w, h], &tip);
     let [x, y] = on.min;
     let dl = theme::paint();

@@ -542,6 +542,16 @@ fn window_heads() -> impl Iterator<Item = Place> {
     Place::ALL.into_iter().filter(|m| *m != Place::Studio)
 }
 
+/// Whether Alt with the letter marked in `head` is a key of `context`'s own,
+/// which then has it before the menu.
+fn letter_taken(head: &str, context: Context) -> bool {
+    const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let marked = head.split_once('&').and_then(|(_, rest)| rest.chars().next());
+    let Some(at) = marked.and_then(|c| LETTERS.find(c.to_ascii_uppercase())) else { return false };
+    let chord = Chord { key: &LETTERS[at..=at], cmd: false, ctrl: false, shift: false, alt: true };
+    shortcuts::resolve(context, chord).is_some()
+}
+
 /// The window's menus in a row, their titles in lower case.
 pub(crate) fn menu_titles() -> Vec<String> {
     window_heads().map(|m| m.title().to_lowercase()).collect()
@@ -833,7 +843,9 @@ impl Studio {
     /// title in lower case.
     pub(super) fn menu_row(&mut self, ui: &Ui, app: &mut App, ask: Option<&str>, actions: &mut Vec<Action>) {
         let places: Vec<Place> = window_heads().collect();
-        let heads: Vec<&str> = places.iter().map(|m| m.marked()).collect();
+        // Over the level Alt+V, T, G and L are its own keys, not View, Tag,
+        // Game and Level.
+        let heads: Vec<&str> = places.iter().map(|m| if letter_taken(m.marked(), interact::context()) { m.title() } else { m.marked() }).collect();
         let ask = ask.and_then(|word| places.iter().position(|m| m.title().eq_ignore_ascii_case(word)));
         kit::menu::bar(ui, "menus", &heads, ask, |ui, n| {
             let rows = window_rows(app, places[n]);
@@ -961,6 +973,16 @@ mod tests {
             walk(m.title, &m.rows, &mut out);
         }
         out
+    }
+
+    /// Would fail if a menu took Alt and its letter from the level, or gave
+    /// it up on a page that has no use for it.
+    #[test]
+    fn a_menu_leaves_its_letter_to_a_key_of_the_level() {
+        assert!(letter_taken(Place::Tag.marked(), Context::Viewport));
+        assert!(!letter_taken(Place::Tag.marked(), Context::Global));
+        assert!(!letter_taken(Place::File.marked(), Context::Viewport));
+        assert!(!letter_taken("Studio", Context::Viewport));
     }
 
     #[test]

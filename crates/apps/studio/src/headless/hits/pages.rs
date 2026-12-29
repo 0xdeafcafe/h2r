@@ -11,6 +11,7 @@ use crate::app::dialogs::DialogError;
 use crate::app::graph::Address;
 use crate::app::shell::Dest;
 use crate::app::shell_tests::level_app;
+use crate::app::tag_api::{read_tag, set_field};
 use crate::app::tag_tests::{app_with_registry, weap_id};
 use crate::app::terrain::sheet::Recipe;
 use crate::app::world_tool::WorldTool;
@@ -63,9 +64,22 @@ pub(super) struct Page {
     pub beside: Option<Go>,
     /// This page is those parts.
     pub shared: bool,
+    /// A page that takes long is pressed by several tests at once: which this
+    /// is, from 0, and how many there are ([`super::part`]).
+    pub part: (usize, usize),
 }
 
-const PAGE: Page = Page { name: "", title: "", app: empty, go: Go::Here, beside: None, shared: false };
+impl Page {
+    /// Its table's file, by its name alone.
+    pub(super) fn table(&self) -> String {
+        match self.part {
+            (_, 1) => self.name.to_owned(),
+            (which, _) => format!("{}-{}", self.name, which + 1),
+        }
+    }
+}
+
+const PAGE: Page = Page { name: "", title: "", app: empty, go: Go::Here, beside: None, shared: false, part: (0, 1) };
 
 /// The level, for the tests of the menus.
 pub(super) const LEVEL: Page = Page { app: level, ..PAGE };
@@ -160,6 +174,18 @@ fn first(app: &mut App, group: &[u8; 4], lens: &str) -> Result<(), String> {
     app.go(Dest::Hop { address: Address::tag(&key), lens: lens.to_owned() })
 }
 
+/// The shader's changes, with one number of it changed.
+fn changes_of_a_shader(app: &mut App) -> Result<(), String> {
+    first(app, b"shad", "data")?;
+    let doc = app.shown_tags();
+    let id = doc.tags().iter().find(|t| t.group.0 == *b"shad").map(|t| t.id).ok_or("the invented level has no shader")?;
+    let read = read_tag(doc, id)?;
+    let numbers = read["fields"].as_object().into_iter().flatten().filter_map(|(name, value)| Some((name, value.as_i64()?)));
+    let edit = numbers.into_iter().find_map(|(name, n)| set_field(doc, id, name, &serde_json::json!(n + 1)).ok());
+    app.dispatch(Action::Tag(edit.ok_or("no number of the shader can be changed")?));
+    first(app, b"shad", "changes")
+}
+
 /// One test a page, so that nextest runs them side by side.
 macro_rules! pages {
     ($($test:ident: $name:literal, $title:literal, $app:expr, $go:expr, $beside:expr;)*) => {
@@ -168,13 +194,50 @@ macro_rules! pages {
             super::every_control_of(&Page { name: $name, title: $title, app: $app, go: $go, beside: $beside, ..PAGE });
         })*
 
-        #[test]
-        fn each_page_has_a_table_of_its_own() {
-            let mut names = vec![$($name),*];
-            names.sort_unstable();
-            names.windows(2).for_each(|two| assert_ne!(two[0], two[1], "one table for two pages"));
-        }
+        const WHOLE: &[&str] = &[$($name),*];
     };
+}
+
+/// The pages that take more than a minute or two: a rebuild for each press is
+/// half a second to two. One test for each word in the brackets.
+macro_rules! split_pages {
+    ($($test:ident [$($part:ident)+]: $name:literal, $title:literal, $app:expr, $go:expr, $beside:expr;)*) => {
+        $(mod $test {
+            use super::*;
+
+            const PARTS: &[&str] = &[$(stringify!($part)),+];
+
+            $(#[test]
+            fn $part() {
+                let which = PARTS.iter().position(|part| *part == stringify!($part)).unwrap();
+                let page = Page { name: $name, title: $title, app: $app, go: $go, beside: $beside, part: (which, PARTS.len()), ..PAGE };
+                crate::headless::hits::every_control_of(&page);
+            })+
+        })*
+
+        const SPLIT: &[&str] = &[$($name),*];
+    };
+}
+
+#[test]
+fn each_page_has_a_table_of_its_own() {
+    let mut names = [WHOLE, SPLIT, &["frame"]].concat();
+    names.sort_unstable();
+    names.windows(2).for_each(|two| assert_ne!(two[0], two[1], "one table for two pages"));
+}
+
+/// Would fail if the parts of a page were left with nothing to press, or a
+/// control moved to another test when a page got one more.
+#[test]
+fn a_page_is_split_by_the_names_of_its_controls() {
+    let ids: Vec<_> = (0..200).map(|n| format!("pane-outliner/row-{n}")).collect();
+    for of in 1..=6 {
+        for which in 0..of {
+            let here = ids.iter().filter(|id| super::part(id, of) == which).count();
+            assert!(here > 100 / of && here < 400 / of + 1, "part {which} of {of} has {here}");
+        }
+    }
+    assert_eq!(super::part("world/select", 1), 0);
 }
 
 const SELECT: Option<Go> = Some(Go::With(WorldTool::Select));
@@ -185,16 +248,33 @@ const SOUND_FORM: Option<Go> = Some(Go::Do(|app| first(app, b"snd!", "data")));
 const GRAPH_FORM: Option<Go> = Some(Go::Do(|app| first(app, b"jmad", "data")));
 
 /// The bars round every page: the menus, the toolbar, the tabs and the foot.
-#[test]
-fn the_frame() {
+fn the_frame(which: usize) {
     super::every_control_of(&Page {
-        name: "frame", title: "Round every page", app: level, go: Go::To("shortcuts"), beside: Some(Go::To("history")), shared: true,
+        name: "frame", title: "Round every page", app: level, go: Go::To("shortcuts"), beside: Some(Go::To("history")), shared: true, part: (which, 4),
     });
 }
 
+#[test]
+fn the_frame_one() {
+    the_frame(0);
+}
+
+#[test]
+fn the_frame_two() {
+    the_frame(1);
+}
+
+#[test]
+fn the_frame_three() {
+    the_frame(2);
+}
+
+#[test]
+fn the_frame_four() {
+    the_frame(3);
+}
+
 pages! {
-    world: "world", "The level, with nothing but the pointer", level, Go::With(WorldTool::Select), SHORTCUTS;
-    world_water: "world-water", "Water", ground, Go::With(WorldTool::Water), SELECT;
     world_ground: "world-ground", "Ground", ground, Go::With(WorldTool::Ground), SELECT;
     world_paint: "world-paint", "Paint", ground, Go::With(WorldTool::Paint), SELECT;
     world_place: "world-place", "Place", level, Go::With(WorldTool::Place), SELECT;
@@ -205,7 +285,6 @@ pages! {
     world_light: "world-light", "Lights", ground, Go::With(WorldTool::Light), SELECT;
     world_geometry: "world-geometry", "Geometry", room_of_faces, Go::With(WorldTool::Geometry), SELECT;
     world_building: "world-building", "Buildings", ground, Go::With(WorldTool::Building), SELECT;
-    world_squad: "world-squad", "Squads", squads, Go::With(WorldTool::Squad), SELECT;
     world_creature: "world-creature", "Creatures", level, Go::With(WorldTool::Creature), SELECT;
     world_event: "world-event", "Events", level, Go::With(WorldTool::Event), SELECT;
     world_sound: "world-sound", "Sounds of the level", level, Go::With(WorldTool::Sound), SELECT;
@@ -216,22 +295,13 @@ pages! {
     scripts: "scripts", "Level scripts", level, Go::To("scripts"), SHORTCUTS;
     cinematics: "cinematics", "Cinematics", level, Go::To("cinematics"), SHORTCUTS;
     skybox: "skybox", "Skybox", level, Go::To("sky"), SHORTCUTS;
-    tag: "tag", "A tag's values", level_app, Go::Do(weapon), SHORTCUTS;
-    tag_form: "tag-form", "Every field of a tag", textures, Go::Do(|app| first(app, b"shad", "data")), SHORTCUTS;
     tag_bytes: "tag-bytes", "A tag in its bytes", textures, Go::Do(|app| first(app, b"shad", "bytes")), SHADER_FORM;
-    tag_changes: "tag-changes", "What is changed in a tag", textures, Go::Do(|app| first(app, b"shad", "changes")), SHADER_FORM;
+    tag_changes: "tag-changes", "What is changed in a tag", textures, Go::Do(changes_of_a_shader), SHADER_FORM;
     tag_material: "tag-material", "Material", textures, Go::Do(|app| first(app, b"shad", "primary")), SHADER_FORM;
-    tag_picture: "tag-picture", "Picture", textures, Go::Do(|app| first(app, b"bitm", "primary")), SHADER_FORM;
-    tag_sound: "tag-sound", "Sound", spoken, Go::Do(|app| first(app, b"snd!", "primary")), SOUND_FORM;
-    tag_lips: "tag-lips", "Lips", spoken, Go::Do(|app| first(app, b"snd!", "mouth")), SOUND_FORM;
     tag_face: "tag-face", "My face", spoken, Go::Do(|app| first(app, b"snd!", "face")), SOUND_FORM;
-    tag_effect: "tag-effect", "Effect", effects, Go::Do(|app| first(app, b"effe", "primary")), Some(Go::Do(|app| first(app, b"effe", "data")));
     tag_model: "tag-model", "Model", stickman, Go::Do(|app| first(app, b"mode", "primary")), GRAPH_FORM;
-    tag_setup: "tag-setup", "A model and its looks", stickman, Go::Do(|app| first(app, b"hlmt", "primary")), GRAPH_FORM;
-    tag_animation: "tag-animation", "Animation", stickman, Go::Do(|app| first(app, b"jmad", "primary")), GRAPH_FORM;
     home: "home", "Home", empty, Go::To("home"), SHORTCUTS;
     getting_ready: "getting-ready", "Getting ready", empty, Go::To("getting-ready"), SHORTCUTS;
-    guide: "guide", "Guide", empty, Go::To("guide"), SHORTCUTS;
     vr: "vr", "VR", level, Go::To("vr"), SHORTCUTS;
     session: "session", "The running game", level, Go::To("session"), SHORTCUTS;
     rendering: "rendering", "The running game's picture", level, Go::To("rendering"), SHORTCUTS;
@@ -244,26 +314,18 @@ pages! {
     short_film: "short-film", "Short films", level, Go::To("short-film"), SHORTCUTS;
     extract: "extract", "Extract", level, Go::To("extract"), SHORTCUTS;
     films: "films", "Captures", empty, Go::To("films"), SHORTCUTS;
-    strings: "strings", "Words", level, Go::To("strings"), SHORTCUTS;
     fonts: "fonts", "Fonts", level, Go::To("fonts"), SHORTCUTS;
     controls: "controls", "Cursors and buttons", level, Go::To("controls"), SHORTCUTS;
     make: "make", "Make", level, Go::To("make"), SHORTCUTS;
     history: "history", "History", level, Go::To("history"), SHORTCUTS;
-    shortcuts: "shortcuts", "Keys", empty, Go::To("shortcuts"), Some(Go::To("history"));
     new_asset: "new-asset", "New picture", level, Go::To("new-asset"), SHORTCUTS;
     generate_lightmaps: "generate-lightmaps", "Generate lightmaps", level, Go::To("generate-lightmaps"), SHORTCUTS;
-    training: "training", "Bots and training", level, Go::To("training"), SHORTCUTS;
     level_checks: "level-checks", "Level checks", level, Go::To("level-checks"), SHORTCUTS;
     settings: "settings", "Settings", empty, Go::To("settings"), SHORTCUTS;
-    rules: "rules", "Game type rules", level, Go::Do(|app| { app.rules.open_starter("slayer")?; app.open_page("rules") }), SHORTCUTS;
-    skulls: "skulls", "Skulls", empty, Go::To("skulls"), SHORTCUTS;
     campaigns: "campaigns", "Campaigns", empty, Go::To("campaigns"), SHORTCUTS;
     playlists: "playlists", "Playlists", empty, Go::To("playlists"), SHORTCUTS;
     game_content: "game-content", "Game types", empty, Go::To("game-content"), SHORTCUTS;
-    menus: "menus", "Menus", empty, Go::To("ui"), SHORTCUTS;
-    hud: "hud", "HUD", level, Go::To("hud"), SHORTCUTS;
     package: "package", "Package", level, Go::Do(|app| { app.open_working_package(); Ok(()) }), SHORTCUTS;
-    library: "library", "Library", level, Go::To("tags"), SHORTCUTS;
     dialog_new_level: "dialog-new-level", "New level", level, Go::Dialog("new-map"), SELECT;
     dialog_new_asset: "dialog-new-asset", "New vehicle, weapon or skybox", level, Go::Dialog("asset-new"), SELECT;
     dialog_new_tag: "dialog-new-tag", "New tag", level, Go::Dialog("new-tag"), SELECT;
@@ -272,5 +334,28 @@ pages! {
     dialog_open: "dialog-open", "Open", level, Go::Dialog("scenarios"), SELECT;
     dialog_open_package: "dialog-open-package", "Open package", level, Go::Dialog("open-package"), SELECT;
     dialog_bring: "dialog-bring", "Bring into", level, Go::Do(|app| dialog(app, "bring", &serde_json::json!({ "tag": r"weap:objects\test\blaster" }))), SELECT;
-    dialog_about: "dialog-about", "About", empty, Go::Dialog("about"), SHORTCUTS;
+    dialog_about: "dialog-about", "About", empty, Go::Dialog("about"), Some(Go::Here);
+}
+
+split_pages! {
+    world [one two three]: "world", "The level, with nothing but the pointer", level, Go::With(WorldTool::Select), SHORTCUTS;
+    world_water [one two three]: "world-water", "Water", ground, Go::With(WorldTool::Water), SELECT;
+    world_squad [one two]: "world-squad", "Squads", squads, Go::With(WorldTool::Squad), SELECT;
+    tag [one two]: "tag", "A tag's values", level_app, Go::Do(weapon), SHORTCUTS;
+    tag_form [one two]: "tag-form", "Every field of a tag", textures, Go::Do(|app| first(app, b"shad", "data")), SHORTCUTS;
+    tag_picture [one two]: "tag-picture", "Picture", textures, Go::Do(|app| first(app, b"bitm", "primary")), SHADER_FORM;
+    tag_sound [one two]: "tag-sound", "Sound", spoken, Go::Do(|app| first(app, b"snd!", "primary")), SOUND_FORM;
+    tag_lips [one two]: "tag-lips", "Lips", spoken, Go::Do(|app| first(app, b"snd!", "mouth")), SOUND_FORM;
+    tag_effect [one two three]: "tag-effect", "Effect", effects, Go::Do(|app| first(app, b"effe", "primary")), Some(Go::Do(|app| first(app, b"effe", "data")));
+    tag_setup [one two]: "tag-setup", "A model and its looks", stickman, Go::Do(|app| first(app, b"hlmt", "primary")), GRAPH_FORM;
+    tag_animation [one two three]: "tag-animation", "Animation", stickman, Go::Do(|app| first(app, b"jmad", "primary")), GRAPH_FORM;
+    guide [one two]: "guide", "Guide", empty, Go::To("guide"), SHORTCUTS;
+    strings [one two three four]: "strings", "Words", level, Go::To("strings"), SHORTCUTS;
+    shortcuts [one two three four five six]: "shortcuts", "Keys", empty, Go::To("shortcuts"), Some(Go::To("history"));
+    training [one two]: "training", "Bots and training", level, Go::To("training"), SHORTCUTS;
+    rules [one two]: "rules", "Game type rules", level, Go::Do(|app| { app.rules.open_starter("slayer")?; app.open_page("rules") }), SHORTCUTS;
+    skulls [one two three]: "skulls", "Skulls", empty, Go::To("skulls"), SHORTCUTS;
+    menus [one two three four five six]: "menus", "Menus", empty, Go::To("ui"), SHORTCUTS;
+    hud [one two three four]: "hud", "HUD", level, Go::To("hud"), SHORTCUTS;
+    library [one two three]: "library", "Library", level, Go::To("tags"), SHORTCUTS;
 }

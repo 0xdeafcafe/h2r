@@ -8,6 +8,10 @@ use std::ffi::CString;
 use dear_imgui_rs::sys;
 use spark_guide::look::{self, Control};
 
+use super::tips::Tip;
+#[cfg(test)]
+use super::tips::Part;
+
 #[derive(Default)]
 struct Seen {
     now: Vec<Control>,
@@ -21,6 +25,11 @@ struct Seen {
     last_windows: Vec<(u32, String)>,
     #[cfg(test)]
     mute: Vec<String>,
+    /// What each part is for, and those of the frame before.
+    #[cfg(test)]
+    parts: Vec<(u32, Part)>,
+    #[cfg(test)]
+    last_parts: Vec<(u32, Part)>,
 }
 
 /// A whole frame's controls, named.
@@ -36,7 +45,8 @@ thread_local! {
 }
 
 /// The last item is the part `name`, over `min`..`max`.
-pub(super) fn saw(name: &str, does: &str, off: Option<String>, min: [f32; 2], max: [f32; 2]) {
+pub(super) fn saw(tip: &Tip<'_>, off: Option<String>, min: [f32; 2], max: [f32; 2]) {
+    let Tip { name, does, .. } = *tip;
     if name.is_empty() || super::touch::posed().is_some() {
         return;
     }
@@ -60,6 +70,8 @@ pub(super) fn saw(name: &str, does: &str, off: Option<String>, min: [f32; 2], ma
         if mute {
             s.mute.push(name.to_owned());
         }
+        #[cfg(test)]
+        s.parts.push((key, tip.part));
         if edited {
             s.typed = Some(key);
         } else if let_go && (hovered || !mouse) {
@@ -110,7 +122,10 @@ pub(crate) fn bring(control: &Control) {
 pub(crate) fn forget_windows() {
     SEEN.with_borrow_mut(|s| {
         #[cfg(test)]
-        s.last_windows.clone_from(&s.windows);
+        {
+            s.last_windows.clone_from(&s.windows);
+            s.last_parts = std::mem::take(&mut s.parts);
+        }
         s.windows.clear();
     });
 }
@@ -119,6 +134,14 @@ pub(crate) fn forget_windows() {
 #[cfg(test)]
 pub(crate) fn window_of(control: &Control) -> Option<String> {
     SEEN.with_borrow(|s| s.last_windows.iter().rev().find(|(key, _)| *key == control.key).map(|(_, name)| name.clone()))
+}
+
+/// What `control` was for in the last frame. A page may say more of a part than
+/// the part did, and not what it is for.
+#[cfg(test)]
+pub(crate) fn part_of(control: &Control) -> Part {
+    let of = |s: &Seen| s.last_parts.iter().filter(|(key, _)| *key == control.key).map(|(_, part)| *part).find(|part| part.may_rest());
+    SEEN.with_borrow(of).unwrap_or_default()
 }
 
 /// What was drawn off with no word why, since the last look.

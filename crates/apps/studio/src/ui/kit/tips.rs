@@ -55,6 +55,29 @@ impl Bound {
     }
 }
 
+/// What a part is for, as far as a press on it goes. The kit says it where it
+/// draws the part; the hand on every control (`headless::hits`) reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// It is there to be pressed, typed in or dragged.
+    #[default]
+    Acts,
+    /// The name of the value beside it, which is the part that acts.
+    Names,
+    /// It says a thing that nothing here changes.
+    Says,
+    /// The one of its choices that is taken already.
+    Taken,
+}
+
+impl Part {
+    /// A press that does nothing is right.
+    #[cfg(test)]
+    pub(crate) fn may_rest(self) -> bool {
+        self != Self::Acts
+    }
+}
+
 /// What a part says of itself. A part with no name fails
 /// `every_part_has_a_name`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -76,6 +99,9 @@ pub(crate) struct Tip<'a> {
     pub row: bool,
     /// Its name is on the part itself, in full.
     pub written: bool,
+    /// What it is for.
+    #[cfg_attr(not(test), allow(dead_code))] // Only the hand on every control asks.
+    pub part: Part,
 }
 
 impl<'a> Tip<'a> {
@@ -121,6 +147,21 @@ impl<'a> Tip<'a> {
     pub(crate) fn written(mut self, written: bool) -> Self {
         self.written = written;
         self
+    }
+
+    /// It is the name of the value beside it.
+    pub(crate) fn names(self) -> Self {
+        Self { part: Part::Names, ..self }
+    }
+
+    /// It only says something.
+    pub(crate) fn only_says(self) -> Self {
+        Self { part: Part::Says, ..self }
+    }
+
+    /// It is one of a few choices, and with `taken` the one that is.
+    pub(crate) fn taken(self, taken: bool) -> Self {
+        if taken { Self { part: Part::Taken, ..self } } else { self }
     }
 
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
@@ -510,8 +551,30 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
     true
 }
 
+/// Why the last item is off, if it is. A control may be told what it does
+/// ([`told`]) after the scope that said why has ended, so the reason is kept
+/// with the item.
+fn why_off() -> Option<String> {
+    // SAFETY: reads the last item's state on the UI thread's context.
+    let (id, disabled) = unsafe { (sys::igGetItemID(), sys::igGetItemFlags() & sys::ImGuiItemFlags_Disabled as sys::ImGuiItemFlags != 0) };
+    let now = crate::ui::kit::touch::disabled::off_now();
+    TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        let old = &mut s.old;
+        let Some(why) = now else {
+            return (disabled && old.id == id && !old.why.is_empty()).then(|| old.why.clone());
+        };
+        if old.id != id {
+            *old = Old { id, ..Old::default() };
+        }
+        old.why.clone_from(&why);
+        Some(why)
+    })
+}
+
 /// The last item's tip, and its shortcut label while Option is held.
 pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
+    let off = why_off();
     if crate::ui::kit::touch::disabled::off_now().is_some() {
         crate::ui::kit::touch::disabled::off_told();
     }
@@ -519,7 +582,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         TIPS.with(|s| s.borrow_mut().nameless.push(format!("{min:?}")));
     }
     #[cfg(feature = "native")]
-    crate::probe::tip_last_item([tip.name, tip.does, tip.note], crate::ui::kit::touch::disabled::off_now().as_deref());
+    crate::probe::tip_last_item([tip.name, tip.does, tip.note], off.as_deref());
     // SAFETY: reads the last item's state on the UI thread's context.
     let (id, visible) = unsafe { (sys::igGetItemID(), sys::igIsItemVisible()) };
     #[cfg(test)]
@@ -532,7 +595,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         });
     }
     #[cfg(feature = "native")]
-    super::pointed::saw(tip.name, tip.does, crate::ui::kit::touch::disabled::off_now(), min, max);
+    super::pointed::saw(tip, off.clone(), min, max);
     if visible {
         super::colour::dropper::passes(tip.name, min, max);
     }
@@ -549,8 +612,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     if crate::ui::kit::touch::posed().is_some() || !ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         return;
     }
-    let ended = || TIPS.with(|s| Some(s.borrow().old.why.clone()).filter(|_| s.borrow().old.id == id));
-    let why = crate::ui::kit::touch::disabled::off_now().or_else(ended).unwrap_or_default();
+    let why = off.unwrap_or_default();
     // SAFETY: reads the window being drawn on the UI thread's context.
     let ([x, w], menu, cut, dialog) = unsafe {
         let window = sys::igGetCurrentWindow();

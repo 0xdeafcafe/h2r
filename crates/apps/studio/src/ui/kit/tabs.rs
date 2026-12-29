@@ -127,7 +127,7 @@ impl DocTab<'_> {
         let tools = TAB_TOOL * (f32::from(u8::from(pins)) + f32::from(u8::from(closes)));
         let tool_start = width - tools - (TAB_ACTIVE_RIGHT - TOOL_EDGE);
         let hit_width = if tools > 0.0 { tool_start } else { width };
-        let tip = Tip::new(self.words, self.tip).written(true).key(super::tips::Bound::Own("Ctrl+Tab"));
+        let tip = Tip::new(self.words, self.tip).written(true).key(super::tips::Bound::Own("Ctrl+Tab")).taken(self.on);
         tab_focus(ui, TAB, index);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [hit_width, size::TAB], &tip));
         if ui.is_item_visible() {
@@ -237,7 +237,7 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
             ui.set_cursor_screen_pos([start, ui.cursor_screen_pos()[1]]);
         }
         tab_focus(ui, id, n);
-        let at = touch(ui, &label(&shown, &format!("{id}-{n}")), [w, size::BLOCK], &Tip::new(word, "Shows this part").written(true));
+        let at = touch(ui, &label(&shown, &format!("{id}-{n}")), [w, size::BLOCK], &Tip::new(word, "Shows this part").written(true).taken(n == on));
         end = at.max[0];
         let dl = theme::paint();
         let ink = if n == on { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT_PRESS) };
@@ -359,7 +359,7 @@ fn switch_here<'a>(
         if !disabled {
             tab_focus(ui, id, n);
         }
-        let at = touch(ui, &item, [w, height], &Tip::new(word, tip).written(true));
+        let at = touch(ui, &item, [w, height], &Tip::new(word, tip).written(true).taken(n == on));
         drop(off);
         if audit && at.id != 0 {
             super::audit::record(super::audit::Kind::Tab, &item);
@@ -564,7 +564,7 @@ pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], o
         ui.set_cursor_screen_pos([left, y]);
         tab_focus(ui, id, n);
         let does = tips.get(n).copied().unwrap_or("Shows this pane");
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, &tab.does(does)).written(true)));
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, &tab.does(does)).written(true).taken(n == on)));
         let face = if shown { t::PANE } else { at.ease(theme::FLAT_BUTTON, t::SECTION_HOVER, t::BUTTON_PRESS) };
         fill(&dl, at.min, at.max, face);
         let ink = if shown { t::TAB_INK } else { at.ease(t::LABEL, t::LINK, t::ON_SELECTED) };

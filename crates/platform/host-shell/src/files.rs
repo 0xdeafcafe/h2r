@@ -7,7 +7,7 @@ pub fn open_link(url: &str) -> Result<(), String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(format!("{url} is not a link to a web page"));
     }
-    crate::outside()?;
+    crate::outside_to(|| format!("open {url}"))?;
     crate::sys::open(url)
 }
 
@@ -18,14 +18,14 @@ pub fn open(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err("The file is gone".into());
     }
-    crate::outside()?;
+    crate::outside_to(|| format!("open {}", path.display()))?;
     crate::sys::open(&path.to_string_lossy())
 }
 
 /// Shows `path` in the file manager, picked where it can be.
 pub fn reveal(path: &Path) -> Result<(), String> {
     crate::can(crate::Offer::Reveal)?;
-    crate::outside()?;
+    crate::outside_to(|| format!("reveal {}", path.display()))?;
     crate::sys::reveal(path)
 }
 
@@ -93,6 +93,18 @@ mod tests {
         for not in ["file:///etc/passwd", "/bin/sh", "javascript:alert(1)", ""] {
             assert!(open_link(not).is_err(), "{not}");
         }
+    }
+
+    /// Would fail if a page were opened by a test that presses its link, or
+    /// if the test were not told that it was asked for.
+    #[test]
+    fn a_link_that_is_turned_away_is_told_once() {
+        crate::keep_apart();
+        crate::turned_away();
+        assert!(open_link("https://example.com").is_err());
+        assert_eq!(crate::turned_away(), ["open https://example.com"]);
+        assert!(crate::turned_away().is_empty());
+        crate::APART.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[test]

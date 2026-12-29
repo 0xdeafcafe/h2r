@@ -25,6 +25,9 @@ pub enum By {
     Game,
     /// A method of the state itself.
     Call,
+    /// Something outside the program: a file to be picked, a page of the web,
+    /// the clipboard.
+    Outside,
 }
 
 /// One thing that was asked for.
@@ -41,6 +44,7 @@ impl Display for Sent {
             By::Action => write!(f, "action {}", self.values),
             By::Api => write!(f, "api {} {}", self.name, self.values),
             By::Game => write!(f, "game {}", self.values),
+            By::Outside => write!(f, "outside: {}", self.values),
             By::Call if self.values.is_empty() => f.write_str(&self.name),
             By::Call => write!(f, "{}: {}", self.name, self.values),
         }
@@ -106,6 +110,14 @@ pub fn takes_call(method: &str, params: &impl Display) -> bool {
     kept
 }
 
+/// Something outside the program was asked for, `what` it is in words. The
+/// caller does not carry it out.
+pub fn outside(what: &str) {
+    if listening() {
+        HEARD.with_borrow_mut(|h| h.as_mut().expect("listening").push(Sent { by: By::Outside, name: String::new(), values: what.to_owned() }));
+    }
+}
+
 /// A told method is running.
 pub struct Within(bool);
 
@@ -125,6 +137,16 @@ pub fn enter(name: &str, values: impl FnOnce() -> String) -> Within {
     }
     if DEEP.get() == 0 {
         tell(By::Call, name, values());
+    }
+    DEEP.set(DEEP.get() + 1);
+    Within(true)
+}
+
+/// A method that only reads begins, though it takes `&mut self` for what it
+/// keeps. It is not told, and nor is what it goes on to call.
+pub fn look() -> Within {
+    if !listening() {
+        return Within(false);
     }
     DEEP.set(DEEP.get() + 1);
     Within(true)

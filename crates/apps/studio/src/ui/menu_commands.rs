@@ -277,7 +277,8 @@ impl Studio {
             return;
         }
         match item {
-            OpenSource | OpenFolder => self.level_picker.ask(4),
+            OpenSource => self.level_picker.ask(0),
+            OpenFolder => self.level_picker.ask(4),
             ShareMap => app.run_share_map(),
             BringBackMap => app.run_bring_back(),
             OpenPackage => self.level_picker.ask(2),

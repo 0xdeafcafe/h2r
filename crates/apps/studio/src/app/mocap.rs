@@ -588,7 +588,7 @@ pub fn take_words(take: &Take) -> String {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
+#[cfg_attr(test, heard_macro::heard(looks(mocap_long)))]
 impl App {
     pub(crate) fn mocap_in_front(&self) -> bool {
         self.front_page() == Page::Link(LinkPage::Mocap)

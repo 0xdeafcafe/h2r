@@ -73,7 +73,7 @@ pub(crate) fn show(ui: &Ui, cards: &[Topic<'_>], width: f32, large: bool) -> Opt
     for (n, card) in cards.iter().enumerate() {
         let [dx, dy] = grid.bounds(n)[0];
         ui.set_cursor_screen_pos([x + dx, y + dy]);
-        let tip = card.tip.note(card.about).key(Bound::Focused("Return"));
+        let tip = card.tip.note(card.about).key(Bound::Focused("Return")).taken(card.selected);
         let on = tight(ui, || touch(ui, &label(card.tip.name, card.id), [grid.width, grid.height], &tip));
         super::super::focus::row(ui);
         let dl = theme::paint();

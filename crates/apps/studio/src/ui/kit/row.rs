@@ -423,7 +423,7 @@ impl<'a> Row<'a> {
         }
         let trail = self.trail.is_some() && grid.end > grid.action;
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
-        let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note).row();
+        let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note).row().taken(self.selected);
         let tip = if self.enlarge { tip.picture(self.picture) } else { tip };
         let ink = ui.style_color(StyleColor::Text);
         let natural = selection.is_some() && width == 0.0;

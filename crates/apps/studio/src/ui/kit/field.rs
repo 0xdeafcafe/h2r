@@ -1718,8 +1718,9 @@ impl<'a> Shown<'a> {
 
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
+        let tip = if self.pressed { self.tip } else { self.tip.only_says() };
         let height = super::dialog::field_height(size::field());
-        let on = super::bar::stand(ui, height, || touch(ui, &label(self.words, self.id), [self.width, height], &self.tip));
+        let on = super::bar::stand(ui, height, || touch(ui, &label(self.words, self.id), [self.width, height], &tip));
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let mut x = on.min[0] + self.lead;
@@ -1783,7 +1784,7 @@ impl Shown<'_> {
     /// A read-only value with its own scale. Health and similar measurements
     /// share a limit's frame without implying that a full bar is an alarm.
     pub(crate) fn meter(&self, ui: &Ui, fraction: f32, ink: [f32; 4], suffix: &str) {
-        let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip);
+        let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip.only_says());
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::FIELD);
         let along = (self.width * fraction.clamp(0.0, 1.0)).round();

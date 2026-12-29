@@ -58,7 +58,7 @@ pub(crate) fn note_with(ui: &Ui, id: &str, said: &[(Level, String)], act: Option
         };
         let rest: Vec<_> = said.iter().enumerate().filter(|(m, _)| *m != n).map(|(_, (_, words))| plain::shown(words)).collect();
         let rest = rest.join(". ");
-        let tip = Tip::new(&words, "What the running game last said of itself").note(&rest);
+        let tip = Tip::new(&words, "What the running game last said of itself").note(&rest).only_says();
         let wide = (w - 2.0 * space::EDGE - act_w).max(1.0);
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let on = aside(ui, || touch(ui, &label(&words, id), [wide, NOTE], &tip));

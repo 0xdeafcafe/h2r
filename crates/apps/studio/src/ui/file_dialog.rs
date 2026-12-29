@@ -21,11 +21,29 @@ pub fn set(on: bool) {
 
 /// The system's dialog (`host_shell::dialog`), or none.
 #[derive(Default)]
-pub struct FileDialog(Option<host_shell::dialog::Dialog>);
+pub struct FileDialog(Option<host_shell::dialog::Dialog>, #[cfg(test)] String);
 
 impl FileDialog {
     pub fn new() -> Self {
-        Self(if ON.load(Ordering::Relaxed) { Some(host_shell::dialog::Dialog::new()) } else { None })
+        Self(
+            if ON.load(Ordering::Relaxed) { Some(host_shell::dialog::Dialog::new()) } else { None },
+            #[cfg(test)]
+            String::new(),
+        )
+    }
+
+    /// Tells a test that listens which picker was asked for.
+    #[cfg(test)]
+    fn told(self, picks: &str) -> Self {
+        if self.0.is_none() {
+            heard::outside(&format!("pick {picks}: {}", self.1));
+        }
+        self
+    }
+
+    #[cfg(not(test))]
+    fn told(self, _: &str) -> Self {
+        self
     }
 
     pub fn add_filter(mut self, name: impl Into<String>, extensions: &[impl ToString]) -> Self {
@@ -44,6 +62,9 @@ impl FileDialog {
     }
 
     pub fn set_title(mut self, title: impl Into<String>) -> Self {
+        let title = title.into();
+        #[cfg(test)]
+        self.1.clone_from(&title);
         self.0 = self.0.map(|d| d.title(title));
         self
     }
@@ -51,17 +72,17 @@ impl FileDialog {
     /// The file picked: `None` when the picker is cancelled, and when no
     /// dialog can open.
     pub fn pick_file(self) -> Option<PathBuf> {
-        self.0?.open()
+        self.told("a file").0?.open()
     }
 
     /// The folder picked, on the terms of [`Self::pick_file`].
     pub fn pick_folder(self) -> Option<PathBuf> {
-        self.0?.open_folder()
+        self.told("a folder").0?.open_folder()
     }
 
     /// Where to save, on the terms of [`Self::pick_file`].
     pub fn save_file(self) -> Option<PathBuf> {
-        self.0?.save()
+        self.told("where to save").0?.save()
     }
 }
 
@@ -86,6 +107,10 @@ mod tests {
         assert_eq!(off.pick_file(), None);
         assert_eq!(FileDialog::new().pick_folder(), None);
         assert_eq!(FileDialog::new().save_file(), None);
+        heard::listen();
+        assert_eq!(FileDialog::new().set_title("Sound").pick_file(), None);
+        let asked: Vec<_> = heard::stop().iter().map(ToString::to_string).collect();
+        assert_eq!(asked, ["outside: pick a file: Sound"], "a press on it is told");
         set(was);
     }
 }

@@ -37,7 +37,7 @@ pub(crate) fn row(ui: &Ui, [inset, y]: [f32; 2], height: f32, tabs: &[Tab<'_>], 
         let mark_w = tab.mark.map_or(0.0, |_| icon_gap + DOT + count_w);
         let width = words + mark_w;
         ui.set_cursor_screen_pos([x - gap * 0.5, y]);
-        let hit = touch(ui, &format!("##tag-tab-{}", tab.id), [width + gap, height], &tab.tip);
+        let hit = touch(ui, &format!("##tag-tab-{}", tab.id), [width + gap, height], &tab.tip.taken(on));
         let words_ink = if on || hit.hovered || hit.held { t::TEXT } else { t::DIM };
         dl.add_text([x, text_y], theme::ink(words_ink), tab.words);
         if let Some((ink, _)) = tab.mark {

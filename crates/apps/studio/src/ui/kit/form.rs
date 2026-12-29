@@ -172,7 +172,7 @@ impl Property<'_> {
             tight(ui, || ui.dummy([w, h]));
             return Touch { min, max: [min[0] + w, min[1] + h], ..Touch::default() };
         }
-        let on = tight(ui, || touch(ui, &label(self.tip.name, &format!("{}-name", self.id)), [w, h], &self.tip));
+        let on = tight(ui, || touch(ui, &label(self.tip.name, &format!("{}-name", self.id)), [w, h], &self.tip.names()));
         let dl = theme::paint();
         if self.selected {
             fill(&dl, on.min, on.max, t::SELECTED_IDLE);
@@ -258,7 +258,7 @@ impl Property<'_> {
         let changed = self.change != Change::None;
         let as_was = format!("It was {}", self.was);
         let tip = match self.change {
-            Change::None => Tip::new("Not changed", "Marks a value that is not as it was"),
+            Change::None => Tip::new("Not changed", "Marks a value that is not as it was").only_says(),
             _ => Tip::new("Changed", "Press to put it back, or drag it to another row to copy the value")
                 .note(if self.was.is_empty() { "" } else { &as_was }),
         };
@@ -913,7 +913,7 @@ fn section_with(
     let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();
     let tip = if empty {
-        Tip::new(words, "This list has no entries")
+        Tip::new(words, "This list has no entries").only_says()
     } else {
         Tip::new(words, "Folds and opens the section").key(Bound::Focused("Space")).note(note)
     };

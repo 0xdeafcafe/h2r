@@ -16,8 +16,13 @@ struct App {
     at: f32,
 }
 
-#[heard]
+#[heard(looks(shown))]
 impl App {
+    /// It draws the picture anew if that is old, and changes nothing.
+    pub fn shown(&mut self) -> f32 {
+        self.nudge(0.0);
+        self.at
+    }
     pub fn go(&mut self, step: Step, times: u32) -> Result<(), String> {
         let Step::Move { by } = step;
         for _ in 0..times {
@@ -61,6 +66,30 @@ fn a_call_is_told_once_with_its_values_and_what_it_calls_is_not() {
     assert_eq!(app.at, 12.25, "the calls were carried out");
     app.nudge(1.0);
     assert!(heard::stop().is_empty(), "nobody listens");
+}
+
+/// Would fail if a look at what is there were told, or what it calls.
+#[test]
+fn a_look_is_not_told_and_nor_is_what_it_calls() {
+    let mut app = App::default();
+    heard::listen();
+    assert_eq!(app.shown(), 0.0);
+    app.nudge(1.0);
+    assert_eq!(lines(&heard::stop()), ["nudge: by=1.0"]);
+    assert_eq!(app.shown(), 1.0);
+}
+
+/// Would fail if a page of the web that a method asks for were lost behind it.
+#[test]
+fn what_is_asked_of_the_outside_is_told_even_from_within() {
+    heard::listen();
+    {
+        let _go = heard::enter("go", String::new);
+        heard::outside("open https://example.com");
+    }
+    assert_eq!(lines(&heard::stop()), ["go", "outside: open https://example.com"]);
+    heard::outside("nobody listens");
+    assert!(heard::stop().is_empty());
 }
 
 #[test]

@@ -209,7 +209,7 @@ fn words(e: AnimError) -> String {
     e.to_string()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
+#[cfg_attr(test, heard_macro::heard(looks(match_worked, match_lit, match_picture)))]
 impl App {
     /// Opens a file of clips to match, on its first.
     pub fn match_open(&mut self, path: &Path) -> Result<(), String> {

@@ -1255,7 +1255,6 @@ impl Studio {
                     }
                 }
                 C::CheatSheet => interact::toggle_sheet(app),
-                C::OpenSource => self.level_picker.ask(0),
                 C::Save => {
                     // The page in front's save, as File > Save runs it
                     // (`App::save_action`): never a document behind it.
@@ -1273,11 +1272,6 @@ impl Studio {
                 }
                 C::ExportMap => app.ask_game_export(),
                 C::Quit => actions.push(Action::Quit),
-                C::Undo => actions.push(Action::Undo),
-                C::Redo => actions.push(Action::Redo),
-                // Home (Go > Home), as the menu row does.
-                C::Home => actions.push(Action::ShowHome),
-                C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::LightLens => {
                     if app.loaded_halo1().is_some() {
                         app.info("Open a Halo 2 level to change its sky");
@@ -1285,7 +1279,6 @@ impl Studio {
                         app.dispatch(Action::OpenSky);
                     }
                 }
-                C::GameText => app.toggle_game_text(),
                 // The tag page's side panel, the user's setting on every tag.
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
@@ -1298,10 +1291,10 @@ impl Studio {
                 // ahead) leaves it where it is.
                 C::ChainBack => frame::step(app, false),
                 C::ChainForward => frame::step(app, true),
-                // The strip from the keyboard runs the catalogue's Go >
-                // Tabs commands (Next tab, Previous tab, Close page), so
-                // the key and the menu row are one command.
-                C::NextPage | C::PreviousPage | C::ClosePage | C::CloseOthers | C::ReopenClosed | C::Row(_) => {
+                // The catalogue's command, so that the key and the item of
+                // the menu do the same, and an item that is off says why.
+                C::OpenSource | C::Undo | C::Redo | C::Home | C::PreviewInGame | C::GameText
+                | C::NextPage | C::PreviousPage | C::ClosePage | C::CloseOthers | C::ReopenClosed | C::Row(_) => {
                     let go = crate::app::commands::catalogue::keyed(command);
                     match go.and_then(|d| crate::app::commands::catalogue::off(app, d)) {
                         Some(why) => app.info(why),

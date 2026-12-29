@@ -61,7 +61,7 @@ impl Card<'_> {
             return Touch::default();
         }
         let _off = disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::height(high)], &self.tip);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::height(high)], &self.tip.taken(self.selected));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, on.ease(if self.selected { t::SELECTED_CARD } else { t::PANE }, t::FIELD_HOVER, t::BUTTON_PRESS));
         let foot = [on.max[0], on.min[1] + high];
@@ -122,7 +122,7 @@ impl Line<'_> {
             return Touch::default();
         }
         let _off = disabled::off(ui, self.off);
-        let tip = Tip::new(self.name, self.does).key(self.key);
+        let tip = Tip::new(self.name, self.does).key(self.key).taken(self.selected);
         let on = touch(ui, &label(self.name, self.id), [width, high], &tip);
         let dl = theme::paint();
         ground(&dl, &on, self.selected);
@@ -164,7 +164,7 @@ impl Shape<'_> {
         if width <= 0.0 {
             return Touch::default();
         }
-        let on = touch(ui, &label(self.tip.name, self.id), [width, high], &self.tip);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, high], &self.tip.taken(self.selected));
         let dl = theme::paint();
         ground(&dl, &on, self.selected);
         let room = high - NAME_LINE - 3.0 * space::FIELD;
@@ -207,7 +207,7 @@ impl Said<'_> {
         if width <= play {
             return Pressed::default();
         }
-        let tip = Tip::new(self.name, "Says the line with this one").key(Bound::Focused("Return"));
+        let tip = Tip::new(self.name, "Says the line with this one").key(Bound::Focused("Return")).taken(self.selected);
         ui.set_cursor_screen_pos([x + play, y]);
         let row = touch(ui, &label(self.name, self.id), [width - play, SAID], &tip);
         ui.set_cursor_screen_pos([x, y]);
