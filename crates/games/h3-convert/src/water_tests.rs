@@ -551,6 +551,48 @@ fn an_underwater_setting_keeps_its_fields() {
     assert_eq!(underwater_entry("x", 2.0, &[0.5]).fog_color, [0.5, 0.0, 0.0]);
 }
 
+/// A volume of water goes to the setting of its name; one the sky has none
+/// for gets one with no fog.
+#[test]
+fn a_volume_goes_to_the_setting_of_its_name() {
+    let mut settings = vec![underwater_entry("water_physics0", 1.0, &[0.1, 0.2, 0.3])];
+    let volume = |x: f32| Volume { planes: vec![[1.0, 0.0, 0.0, x]], flow: [0.0; 3] };
+    in_settings(&mut settings, vec![("Water_Physics0".into(), volume(1.0)), ("river".into(), volume(2.0)), ("river".into(), volume(3.0))]);
+    assert_eq!(settings.len(), 2);
+    assert_eq!(settings[0].volumes, [volume(1.0)]);
+    assert_eq!((settings[1].name.as_str(), settings[1].murkiness), ("river", 0.0));
+    assert_eq!(settings[1].volumes, [volume(2.0), volume(3.0)]);
+}
+
+/// A flow is a direction, half a unit a second on the level and faster down
+/// a slope; still water has none.
+#[test]
+fn a_flow_runs_as_fast_as_halo_3_runs_it() {
+    assert_eq!(velocity([0.0; 3], 0.0), [0.0; 3]);
+    assert_eq!(velocity([0.0, -1.0, 0.0], 0.0), [0.0, -0.5, 0.0]);
+    let down = velocity([1.0, 0.0, 0.0], std::f32::consts::FRAC_PI_4)[0];
+    assert!((down - 2.0).abs() < 1e-5, "{down}");
+}
+
+/// The volumes of water of Last Resort and Valhalla, off the disc: one box
+/// of six planes on the beach, flowing; fourteen on Valhalla, the sea's two
+/// still.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_water_volumes_read() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for (stem, count, still) in [("zanzibar", 1, 0), ("riverworld", 14, 2)] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let v = volumes(&mut set.main).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(v.len(), count, "{stem}");
+        assert_eq!(v.iter().filter(|(_, v)| v.flow == [0.0; 3]).count(), still, "{stem}");
+        assert!(v.iter().all(|(name, v)| name.starts_with("water_physics") && v.planes.len() >= 6), "{stem}");
+    }
+}
+
 /// The underwater settings of the maps, off the disc
 /// (docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md):
 /// Valhalla 14 of murkiness 1, Deadlock and Zanzibar one each; the others

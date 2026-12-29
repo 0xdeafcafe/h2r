@@ -19,7 +19,9 @@
 //! vertex count (u32), the triangle count (u32), the vertices
 //! ([`Vertex::FLOATS`] `f32` each) and the triangles (three u32 each); then
 //! per underwater setting ([`Underwater`]) its name (u16 length, UTF-8), the
-//! murkiness (`f32`) and the fog colour (three `f32`);
+//! murkiness (`f32`), the fog colour (three `f32`) and its volume count (u32),
+//! per volume ([`Volume`]) its flow (three `f32`), its plane count (u32) and
+//! the planes (four `f32` each); a pack before version 7 has no volumes;
 //! then a byte, 1 when the pack carries [`Ripples`]: the pattern map (as
 //! a look's map), the definition count (u32), per definition its name
 //! (u16 length, UTF-8), its header (u32), its entry count (u8) and the
@@ -37,7 +39,9 @@ use crate::relight::sun_directory;
 /// The first four bytes of a pack.
 pub const MAGIC: [u8; 4] = *b"H2WP";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
+/// The first layout whose underwater settings hold their volumes.
+const VOLUMES_FROM: u32 = 7;
 /// The oldest layout still read: its looks hold [`param::COUNT_V3`] values,
 /// the slope layers none.
 pub const OLDEST: u32 = 3;
@@ -320,6 +324,17 @@ impl Surface {
     }
 }
 
+/// A convex volume of a level's water (Halo 3's `sddt` `water_instances`
+/// element): what floats and what is under water is inside one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Volume {
+    /// Its sides, each an outward normal and a distance: a point `p` is
+    /// inside where `dot(normal, p) <= distance` for all of them. World space.
+    pub planes: Vec<[f32; 4]>,
+    /// How fast its water runs, world units a second.
+    pub flow: [f32; 3],
+}
+
 /// One underwater setting: how murky the water is and the colour the
 /// view fogs to when the eye is under the surface (Halo 3's `skya`
 /// `underwater_settings` element, docs/engine/native-render/water.md,
@@ -333,6 +348,8 @@ pub struct Underwater {
     pub murkiness: f32,
     /// The fog colour, linear and unexposed.
     pub fog_color: [f32; 3],
+    /// The volumes of water it is the setting of, by its name.
+    pub volumes: Vec<Volume>,
 }
 
 /// One water ripple definition (`rwrd`), as the tag holds it: a header word
@@ -442,6 +459,9 @@ impl Pack {
         if let Some((i, _)) = self.underwater.iter().enumerate().find(|(_, u)| !u.murkiness.is_finite() || u.fog_color.iter().any(|c| !c.is_finite())) {
             return Err(invalid(format!("underwater setting {i} has a value that is not finite")));
         }
+        if self.underwater.iter().flat_map(|u| &u.volumes).any(|v| v.flow.iter().chain(v.planes.iter().flatten()).any(|f| !f.is_finite())) {
+            return Err(invalid("a volume of water has a value that is not finite"));
+        }
         if let Some(r) = &self.ripples {
             if r.definitions.iter().flat_map(|d| d.entries.iter().flatten()).any(|f| !f.is_finite()) {
                 return Err(invalid("a ripple definition value that is not finite"));
@@ -500,6 +520,16 @@ impl Pack {
             b.extend_from_slice(name);
             for f in [u.murkiness, u.fog_color[0], u.fog_color[1], u.fog_color[2]] {
                 b.extend_from_slice(&f.to_le_bytes());
+            }
+            b.extend_from_slice(&(u.volumes.len() as u32).to_le_bytes());
+            for v in &u.volumes {
+                for f in v.flow {
+                    b.extend_from_slice(&f.to_le_bytes());
+                }
+                b.extend_from_slice(&(v.planes.len() as u32).to_le_bytes());
+                for f in v.planes.iter().flatten() {
+                    b.extend_from_slice(&f.to_le_bytes());
+                }
             }
         }
         let Some(r) = &self.ripples else {
@@ -591,8 +621,19 @@ impl Pack {
         for _ in 0..underwater_n {
             let len = usize::from(u16::from_le_bytes(take(2)?.try_into().expect("2 bytes")));
             let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("an underwater name that is not UTF-8"))?;
-            let f = take(16)?;
-            underwater.push(Underwater { name, murkiness: f32_of(&f[0..4]), fog_color: [f32_of(&f[4..8]), f32_of(&f[8..12]), f32_of(&f[12..16])] });
+            let f: Vec<f32> = take(16)?.chunks_exact(4).map(f32_of).collect();
+            let held = if version < VOLUMES_FROM { 0 } else { u32_of(take(4)?) as usize };
+            let mut volumes = Vec::with_capacity(held.min(256));
+            for _ in 0..held {
+                let flow: Vec<f32> = take(12)?.chunks_exact(4).map(f32_of).collect();
+                let sides = u32_of(take(4)?) as usize;
+                let planes: Vec<f32> = take(sides.checked_mul(16).ok_or_else(|| invalid("plane count"))?)?.chunks_exact(4).map(f32_of).collect();
+                volumes.push(Volume {
+                    planes: planes.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect(),
+                    flow: [flow[0], flow[1], flow[2]],
+                });
+            }
+            underwater.push(Underwater { name, murkiness: f[0], fog_color: [f[1], f[2], f[3]], volumes });
         }
         let ripples = if take(1)?[0] == 0 {
             None
@@ -663,9 +704,35 @@ mod tests {
             structure_checksum: 0xdead_beef,
             looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false, cube_reflection: false }, params, maps }],
             surfaces: vec![Surface { look: 0, page: 3, cluster: 12, vertices: vec![v(0.0), v(1.0), v(2.0)], triangles: vec![[0, 1, 2]] }],
-            underwater: vec![Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] }, Underwater { name: "water_physics01".into(), murkiness: 0.5, fog_color: [0.345, 0.58, 0.596] }],
+            underwater: vec![Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659], ..Default::default() }, Underwater { name: "water_physics01".into(), murkiness: 0.5, fog_color: [0.345, 0.58, 0.596], ..Default::default() }],
             ripples: None,
         }
+    }
+
+    /// The bytes of `p` as a pack before [`VOLUMES_FROM`] had them: with no
+    /// volume counts.
+    fn before_volumes(p: &Pack) -> Vec<u8> {
+        let mut b = p.to_bytes().unwrap();
+        let mut end = b.len() - 1;
+        for u in p.underwater.iter().rev() {
+            b.drain(end - 4..end);
+            end -= 4 + 2 + u.name.len() + 16;
+        }
+        b
+    }
+
+    /// A setting's volumes read back as written, their flow with them; one
+    /// with a plane that is not finite is refused.
+    #[test]
+    fn a_setting_s_volumes_round_trip() {
+        let mut p = sample();
+        p.underwater[1].volumes = vec![
+            Volume { planes: vec![[0.0, 0.0, 1.0, -2.5], [0.0, 0.0, -1.0, 6.5]], flow: [0.25, -0.5, 0.0] },
+            Volume { planes: vec![[1.0, 0.0, 0.0, 4.0]], flow: [0.0; 3] },
+        ];
+        assert_eq!(Pack::parse(&p.to_bytes().unwrap()).unwrap(), p);
+        p.underwater[1].volumes[0].planes[1][3] = f32::NAN;
+        assert!(p.to_bytes().is_err());
     }
 
     fn with_ripples() -> Pack {
@@ -745,7 +812,7 @@ mod tests {
     fn version_four_preserves_layers_without_a_reflection_ramp() {
         let mut p = sample();
         p.looks[0].params[param::COUNT_V4 - 1] = 0.75;
-        let mut b = p.to_bytes().unwrap();
+        let mut b = before_volumes(&p);
         b[4..8].copy_from_slice(&4u32.to_le_bytes());
         let from = 24 + 2 + p.looks[0].name.len() + 8 + param::COUNT_V4 * 4;
         b.drain(from..from + (param::COUNT - param::COUNT_V4) * 4);
@@ -757,7 +824,7 @@ mod tests {
     fn a_version_5_pack_reads_with_a_still_displacement() {
         let mut p = sample();
         p.looks[0].params[param::SLOPE_LOD_BIAS] = 0.5;
-        let mut b = p.to_bytes().unwrap();
+        let mut b = before_volumes(&p);
         b[4..8].copy_from_slice(&5u32.to_le_bytes());
         let from = 24 + 2 + p.looks[0].name.len() + 8 + param::COUNT_V5 * 4;
         b.drain(from..from + (param::COUNT - param::COUNT_V5) * 4);
@@ -771,7 +838,7 @@ mod tests {
     #[test]
     fn a_version_3_pack_reads_with_no_layers() {
         let p = sample();
-        let mut b = p.to_bytes().unwrap();
+        let mut b = before_volumes(&p);
         let name = p.looks[0].name.len();
         let from = 24 + 2 + name + 8 + param::COUNT_V3 * 4;
         b.drain(from..from + (param::COUNT - param::COUNT_V3) * 4);

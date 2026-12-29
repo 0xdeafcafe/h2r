@@ -10,13 +10,14 @@
 //! | `postprocess[0]` float constants | [`Look::params`] by name ([`look`]) |
 //! | `parameters[].animated_parameters` whose function moves (its first two values differ) | the periods of `time_warp`, `time_warp_aux`; the scroll a second of the slope, foam and foam detail maps' offsets (**S**: every function read as a ramp from its first to its second value over its period); another moving one is named |
 //! | `skya` `underwater_settings` (`name`, `murkiness`, `fog_color`) | [`wp::Underwater`] per element, in the sky's order ([`underwater_settings`]) |
+//! | `sddt` `water_instances` (`planes`, `flow`, `flow_slope`) of every structure design | a [`Volume`] each, in the underwater setting of its name ([`volumes`], [`in_settings`]); its flow as the engine reads it ([`velocity`]) |
 //! | the seven maps | [`MapRef`]s by texture pack key; arrays and the cube stacked ([`stacked`]); `v8u8` biased by 128 |
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
 use level_packs::texture_pack::{Curve, Format as PackFormat, Texture};
-use level_packs::water_pack::{self as wp, Layout, Look, MapRef, Options, RippleDefinition, RippleMaterial, Ripples, Surface, Vertex, map, param};
+use level_packs::water_pack::{self as wp, Layout, Look, MapRef, Options, RippleDefinition, RippleMaterial, Ripples, Surface, Vertex, Volume, map, param};
 use h3_map::FourCc;
 use h3_map::bitmap::{Bitmap, Format, Kind, Level, Pages, read_levels};
 use h3_map::resource::MapSet;
@@ -460,13 +461,91 @@ pub fn pack<R: Read + Seek>(m: &mut H3Map<R>, checksum: u32, surfaces: &[WaterSu
         Ok(u) => out.underwater = u,
         Err(why) => losses.push(format!("underwater settings: {why}; the view under water is not fogged")),
     }
+    match volumes(m) {
+        Ok(v) => in_settings(&mut out.underwater, v),
+        Err(why) => losses.push(format!("water volumes: {why}; the water has no bottom, no sides and no flow")),
+    }
     (out, losses)
 }
 
 /// One underwater setting from its fields: a fog colour short of three
 /// values reads zero for the rest.
 pub fn underwater_entry(name: &str, murkiness: f32, fog_color: &[f32]) -> wp::Underwater {
-    wp::Underwater { name: name.to_owned(), murkiness, fog_color: std::array::from_fn(|k| fog_color.get(k).copied().unwrap_or(0.0)) }
+    wp::Underwater { name: name.to_owned(), murkiness, fog_color: std::array::from_fn(|k| fog_color.get(k).copied().unwrap_or(0.0)), volumes: Vec::new() }
+}
+
+/// The speed of level water that flows, world units a second, and what a
+/// slope of a right angle adds (Halo 3's `default.xex`, 0x8274b548 and
+/// 0x8274b54c, read by the volume test at 0x821b9f00).
+pub const LEVEL_FLOW: f32 = 0.5;
+pub const STEEP_FLOW: f32 = 3.0;
+
+/// How fast a volume's water runs, world units a second: its `flow` is a
+/// direction of length 1 (or none, for still water), and `slope` is how
+/// steeply it falls, in radians.
+pub fn velocity(flow: [f32; 3], slope: f32) -> [f32; 3] {
+    let speed = LEVEL_FLOW + STEEP_FLOW * slope * std::f32::consts::FRAC_2_PI;
+    flow.map(|d| d * speed)
+}
+
+/// The volumes of water of every structure design of the map (`sddt`), by
+/// name. The structures of a map are in one world space, so each water
+/// pack holds them all; one that two designs repeat is held once.
+pub fn volumes<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<(String, Volume)>> {
+    let sddt = FourCc::new("sddt").ok_or_else(|| invalid("fourcc"))?;
+    let mut out: Vec<(String, Volume)> = Vec::new();
+    for id in m.tags_of_group(sddt) {
+        let tag = m.read_typed(id)?;
+        let names: Vec<String> = tag
+            .root
+            .block("water_names")
+            .unwrap_or(&[])
+            .iter()
+            .map(|n| m.string_id(n.int("name").unwrap_or(0) as u32).map(str::to_owned).unwrap_or_default())
+            .collect();
+        for (i, w) in tag.root.block("water_instances").unwrap_or(&[]).iter().enumerate() {
+            let missing = |what: &str| invalid(format!("water volume {i} has no {what}"));
+            let flow: [f32; 3] = w.floats("flow").and_then(|f| f.try_into().ok()).ok_or_else(|| missing("flow"))?;
+            let planes = w
+                .block("planes")
+                .ok_or_else(|| missing("planes"))?
+                .iter()
+                .map(|p| p.floats("plane").and_then(|f| <[f32; 4]>::try_from(f).ok()).ok_or_else(|| missing("plane")))
+                .collect::<Result<Vec<_>>>()?;
+            let name = w.int("name_index").and_then(|k| names.get(usize::try_from(k).ok()?)).cloned().unwrap_or_default();
+            let volume = Volume { planes, flow: velocity(flow, w.float("flow_slope").unwrap_or(0.0)) };
+            if !out.iter().any(|(_, held)| *held == volume) {
+                out.push((name, volume));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Puts each of `volumes` in the setting of its name. One the sky has no
+/// setting for gets one with no fog.
+pub fn in_settings(settings: &mut Vec<wp::Underwater>, volumes: Vec<(String, Volume)>) {
+    for (name, volume) in volumes {
+        let at = settings.iter().position(|s| s.name.eq_ignore_ascii_case(&name)).unwrap_or_else(|| {
+            settings.push(underwater_entry(&name, 0.0, &[]));
+            settings.len() - 1
+        });
+        settings[at].volumes.push(volume);
+    }
+}
+
+/// Puts the map's volumes of water in `pack` in place of those it holds,
+/// its surfaces and looks left as they are: what an import redoes for a
+/// pack made before the volumes.
+pub fn renew_volumes<R: Read + Seek>(m: &mut H3Map<R>, pack: &mut wp::Pack) -> Result<()> {
+    let volumes = volumes(m)?;
+    // A setting made for volumes alone goes with them.
+    pack.underwater.retain(|s| s.volumes.is_empty() || s.murkiness > 0.0);
+    for s in &mut pack.underwater {
+        s.volumes.clear();
+    }
+    in_settings(&mut pack.underwater, volumes);
+    Ok(())
 }
 
 /// The map's underwater settings: the `underwater_settings` block of its

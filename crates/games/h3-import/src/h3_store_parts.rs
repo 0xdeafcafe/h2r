@@ -12,6 +12,7 @@
 //! | `sounds` | `h3_assets::sounds::OUTPUT_VERSION` | every sound (its memo) | every map, whole, and the cast |
 //! | `hud` | [`HUD`] | the HUD step's `nhdt`, ramps, tints, backings and glows | the HUD step of each map, alone |
 //! | `strings` | [`STRINGS`] | the strings step's `unic` | the strings step of each map, alone |
+//! | `water` | [`WATER`] | the volumes in the water packs | the volumes of each map's packs, alone |
 //! | `cast` | [`CAST`] | the shared campaign characters' own export | the cast |
 //!
 //! The version text is the parts in that order, `h3.262 structure.263 …`
@@ -73,6 +74,12 @@ pub const HUD: u32 = 264;
 /// The strings step (`h3_store_strings`): the map's `unic` string lists.
 pub const STRINGS: u32 = 262;
 
+/// The volumes of water in a map's water packs (`h3_convert::water::volumes`):
+/// their planes and flow, read from its structure designs. A bump puts them
+/// in the packs on disk again and converts nothing else; a change to a
+/// pack's surfaces or looks raises [`STRUCTURE`].
+pub const WATER: u32 = 263;
+
 /// The shared campaign characters' own export (`h3_store_import::shared_cast`):
 /// raise for a change there that no map's level step makes.
 pub const CAST: u32 = 262;
@@ -89,7 +96,7 @@ pub enum Reach {
 }
 
 /// The parts in their order in the version text: name, version, reach.
-pub fn parts() -> [(&'static str, u32, Reach); 8] {
+pub fn parts() -> [(&'static str, u32, Reach); 9] {
     [
         ("h3", CONVERTER, Reach::Whole),
         ("structure", STRUCTURE, Reach::Whole),
@@ -98,6 +105,7 @@ pub fn parts() -> [(&'static str, u32, Reach); 8] {
         ("sounds", h3_assets::sounds::OUTPUT_VERSION, Reach::Whole),
         ("hud", HUD, Reach::Step),
         ("strings", STRINGS, Reach::Step),
+        ("water", WATER, Reach::Step),
         ("cast", CAST, Reach::Cast),
     ]
 }

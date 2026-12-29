@@ -463,13 +463,14 @@ Each part of the import's output has its own version (`crates/games/h3-import/sr
 | `sounds` | `h3_assets::sounds::OUTPUT_VERSION` | every sound ([memo](#sound-and-bitmap-memos)) | every map whole, and the cast |
 | `hud` | `h3_store_parts::HUD` | the HUD step's `nhdt`, ramps, tints, backings and glows | each map's HUD step alone |
 | `strings` | `h3_store_parts::STRINGS` | the strings step's `unic` | each map's strings step alone |
+| `water` | `h3_store_parts::WATER` | the volumes in the water packs (`h3_convert::water::volumes`) | the volumes of each map's packs on disk (`h3_store_import::water_volumes`), alone |
 | `cast` | `h3_store_parts::CAST` | the shared campaign characters' own export | the cast alone |
 
 A change that touches two parts raises both. A HUD change that alters which HUDs are drawn, or their keys, reaches the vehicles and weapons that name them, so it raises `level` too. Texture packs are no part: they carry their own version and upgrade in place ([materials.md](materials.md#the-texture-pack)).
 
 | File | Holds |
 |---|---|
-| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.263 level.264 bitmaps.1 sounds.1 hud.262 strings.262 cast.262`. The `halo3` package's stamp keys on the same text |
+| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.263 level.264 bitmaps.1 sounds.1 hud.264 strings.262 water.263 cast.262`. The `halo3` package's stamp keys on the same text |
 | `<store>/halo3/parts` | per map, the version text its output was made under: `<stem><TAB><text>`, written as the map's receipt is |
 | `<store>/halo3/jobs` | per multiplayer map, what its packs read beyond the map set: `<stem><TAB><BSP count><TAB><render method>…`, written as the map's receipt is ([Packs alone](#packs-alone)) |
 
@@ -478,7 +479,7 @@ A part missing from a text reads as the `h3` number (`bitmaps` and `sounds` as t
 | A map's line against this run's text | The map |
 |---|---|
 | every part the same | skipped |
-| only `hud` or `strings` differ | those steps run alone (`h3_store_import::refresh`): their tags are put, and the level entry is written again with the variants they gave in place of those it named for the same keys (`Store::log_puts`), its closure checked by `Store::add_level`. The structures, the level step, the bundles and the packs are left alone. A refused entry keeps the old one and fails the map; its line stays, so the next import tries again |
+| only `hud`, `strings` or `water` differ | those steps run alone (`h3_store_import::refresh`): their tags are put, and the level entry is written again with the variants they gave in place of those it named for the same keys (`Store::log_puts`), its closure checked by `Store::add_level`. The structures, the level step, the bundles and the packs are left alone. A refused entry keeps the old one and fails the map; its line stays, so the next import tries again |
 | any other part differs, no line, `--force`, or the store lacks the global materials sheet | converted whole |
 | skipped or steps alone, but its texture pack gone: a multiplayer map with a `jobs` line | its packs rebuilt, with those steps ([Packs alone](#packs-alone)) |
 | skipped or steps alone, but its texture pack gone: a campaign level, or no `jobs` line | converted whole |

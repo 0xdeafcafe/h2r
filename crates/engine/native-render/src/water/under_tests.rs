@@ -6,8 +6,8 @@ use super::*;
 #[allow(clippy::approx_constant)]
 fn settings() -> Vec<Underwater> {
     vec![
-        Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] },
-        Underwater { name: "water_physics01".into(), murkiness: 1.0, fog_color: [0.345, 0.58, 0.596] },
+        Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659], ..Default::default() },
+        Underwater { name: "water_physics01".into(), murkiness: 1.0, fog_color: [0.345, 0.58, 0.596], ..Default::default() },
     ]
 }
 

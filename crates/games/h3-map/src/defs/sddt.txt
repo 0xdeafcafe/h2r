@@ -1,0 +1,51 @@
+# structure_design: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group sddt 0x40 structure_design
+  0x0 i32 version
+  0x4 block soft_ceiling_mopp_codes 0x40
+    0x0 u32 runtime_code_pointer
+    0x4 i16 size
+    0x6 i16 count
+    0x8 u32 user_data
+    0xc i32 type
+    0x10 vector3 v
+    0x1c f32 w_v
+    0x20 u32 runtime_mopp_code_pointer
+    0x24 i32 data_size
+    0x28 u32 data_capacity
+    0x30 block mopp_data 0x1
+      0x0 u8 data
+  0x10 block soft_ceilings 0x14
+    0x0 stringid name
+    0x4 i16 type
+    0x8 block triangles 0x44
+      0x0 plane3 plane
+      0x10 point3 bounding_sphere_center
+      0x1c f32 bounding_sphere_radius
+      0x20 point3 vertex_0
+      0x2c point3 vertex_1
+      0x38 point3 vertex_2
+  0x1c block water_mopp_codes 0x40
+    0x0 u32 runtime_code_pointer
+    0x4 i16 size
+    0x6 i16 count
+    0x8 u32 user_data
+    0xc i32 type
+    0x10 vector3 v
+    0x1c f32 w_v
+    0x20 u32 runtime_mopp_code_pointer
+    0x24 i32 data_size
+    0x28 u32 data_capacity
+    0x30 block mopp_data 0x1
+      0x0 u8 data
+  0x28 block water_names 0x4
+    0x0 stringid name
+  0x34 block water_instances 0x2c
+    0x0 i16 name_index
+    0x4 vector3 flow
+    0x10 f32 flow_slope
+    0x14 block planes 0x10
+      0x0 plane3 plane
+    0x20 block debug_triangles 0x24
+      0x0 point3 vertex_0
+      0xc point3 vertex_1
+      0x18 point3 vertex_2
