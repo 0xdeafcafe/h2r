@@ -127,6 +127,8 @@ pub(crate) struct Coming {
     pub name: String,
     /// What it would join, and the name of the structure that has it.
     pub joins: Option<(Seam, String)>,
+    /// How large a whole level is, once it is read.
+    pub size: Option<Vec3>,
 }
 
 /// `doorway-1` as a person reads it.

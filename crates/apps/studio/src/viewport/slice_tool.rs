@@ -41,6 +41,8 @@ pub(crate) const SIDES: [[f32; 4]; 2] = [[0.36, 0.59, 0.84, 1.0], [0.83, 0.57, 0
 /// The cut itself.
 pub(crate) const CUT: [f32; 4] = [0.94, 0.78, 0.38, 1.0];
 const TINT: f32 = 0.34;
+/// What is not cut is this dark while the cut is in hand.
+const SHADE: f32 = 0.55;
 /// How far a tint is before the face it is on.
 const LIFT: f32 = 0.03;
 /// The cut reaches this much further than what it cuts.
@@ -87,7 +89,7 @@ pub(crate) enum Ask {
 }
 
 /// What the halves were worked out of.
-type Of = (Plane, Vec<(u32, [u32; 4], usize)>);
+type Of = (Plane, Vec<u32>, Vec<(u32, [u32; 4], usize)>);
 
 /// What the tool keeps between frames.
 #[derive(Debug, Default)]
@@ -103,6 +105,8 @@ pub(crate) struct SliceInput {
     stood: bool,
     of: Option<Of>,
     halves: Halves,
+    /// The faces of all else that stands there.
+    others: Vec<[Vec3; 3]>,
     held: Option<Held>,
     hot: Option<Part>,
     run: Option<(Run, Blade)>,
@@ -122,21 +126,21 @@ impl SliceInput {
         self.ids = self.picked.iter().copied().take(most).collect();
         self.bounds = standing.box_of(session.stood(), &self.ids);
         let Some(bounds) = self.bounds else {
-            (self.of, self.halves) = (None, Halves::default());
+            (self.of, self.halves, self.others) = (None, Halves::default(), Vec::new());
             return;
         };
         if !std::mem::replace(&mut self.stood, true) {
             self.blade = self.blade.across(&bounds);
         }
         let plane = self.blade.plane(&bounds);
-        let each = session.stood().iter().filter(|s| self.ids.contains(&s.id));
-        let each = each.map(|s| {
+        let each = session.stood().iter().map(|s| {
             let [x, y, z] = s.position.map(f32::to_bits);
             (s.id, [x, y, z, s.yaw.to_bits()], Arc::as_ptr(&s.faces) as usize)
         });
-        let of = (plane, each.collect());
+        let of = (plane, self.ids.clone(), each.collect());
         if self.of.as_ref() != Some(&of) {
             self.halves = standing.halves(&self.ids, &plane);
+            self.others = standing.others(&self.ids);
             self.of = Some(of);
         }
     }
@@ -226,6 +230,10 @@ impl SliceInput {
         let Some([a, b, c, d]) = self.corners().filter(|_| self.on) else { return };
         let eye = desk.session.camera().eye();
         let nearer = |p: Vec3| add(p, scale(normalize(sub(eye, p)), LIFT));
+        for face in &self.others {
+            let [a, b, c] = face.map(nearer);
+            marks.tri(a, b, c, [0.0, 0.0, 0.0, SHADE]);
+        }
         for (tint, [r, g, blue, _]) in self.halves.tints.iter().zip(SIDES) {
             for face in tint {
                 let [a, b, c] = face.map(nearer);

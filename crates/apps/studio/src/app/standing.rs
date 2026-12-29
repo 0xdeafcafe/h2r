@@ -217,6 +217,8 @@ pub(crate) struct Standing {
     /// The open package, when New map made it.
     package: Option<String>,
     now: Placements,
+    /// A whole level that is carried over the map, shown where it would stand.
+    coming: Option<(Recipe, Placed)>,
     /// What the map is built with.
     built: Placements,
     /// The two differ.
@@ -329,7 +331,8 @@ impl Standing {
     /// has it.
     fn unasked(&self) -> Vec<(String, Placed)> {
         let mut out: Vec<(String, Placed)> = Vec::new();
-        for p in self.now.placed.iter().chain(&self.built.placed) {
+        let coming = self.coming.as_ref().map(|(_, p)| p);
+        for p in self.now.placed.iter().chain(&self.built.placed).chain(coming) {
             for shape in [p.key.clone(), p.shape()] {
                 if !self.shapes.contains_key(&shape) && out.iter().all(|(had, _)| *had != shape) {
                     out.push((shape, p.clone()));
@@ -359,7 +362,8 @@ impl Standing {
     }
 
     fn recipe(&self, key: &str) -> Option<&Recipe> {
-        self.now.recipe(key).or_else(|| self.built.recipe(key))
+        let coming = self.coming.as_ref().map(|(recipe, _)| recipe).filter(|r| r.key == key);
+        self.now.recipe(key).or_else(|| self.built.recipe(key)).or(coming)
     }
 
     /// What a whole level, what cuts left of anything, or a thing made by hand
@@ -642,8 +646,39 @@ impl App {
         }
         let s = &self.standing;
         let shown: &[Placed] = if self.forge_mode_on() { &[] } else { s.now.placed.as_slice() };
-        let stood = shown.iter().map(|p| s.stood(p)).collect();
+        let coming = s.coming.as_ref().map(|(_, p)| p);
+        let stood = shown.iter().chain(coming).map(|p| s.stood(p)).collect();
         self.session.stand(stood);
+    }
+
+    /// Shows the whole level `recipe` as it would stand at `at`, once it is
+    /// read, or puts away the one shown.
+    #[cfg(feature = "native")]
+    fn show_coming(&mut self, coming: Option<(Recipe, Vec3)>) {
+        // No structure of a map has the last number.
+        let placed = |key: &str, at| Placed {
+            id: u32::MAX,
+            key: key.to_owned(),
+            at,
+            turn: 0.0,
+            middle: [0.0; 3],
+            played: false.into(),
+            cuts: Vec::new(),
+            things: Vec::new(),
+        };
+        let coming = coming.map(|(recipe, at)| (placed(&recipe.key, at), recipe)).map(|(p, recipe)| (recipe, p));
+        if coming == self.standing.coming {
+            return;
+        }
+        self.standing.coming = coming;
+        self.read_shapes();
+        self.show_structures();
+    }
+
+    /// Nothing is carried over the level any more.
+    pub(crate) fn nothing_coming(&mut self) {
+        #[cfg(feature = "native")]
+        self.show_coming(None);
     }
 
     /// Why no structure can be stood, if none can.
@@ -714,7 +749,10 @@ impl App {
     pub(crate) fn structure_coming(&mut self, key: &str, at: Vec3) -> Option<super::structure_shelf::Coming> {
         #[cfg(feature = "native")]
         if let Ok(Some(recipe)) = self.whole_level(key, false) {
-            return Some(super::structure_shelf::Coming { name: recipe.name, joins: None });
+            let name = recipe.name.clone();
+            self.show_coming(Some((recipe, at)));
+            let size = self.standing.shape(key).map(|s| geometry::sub(s.bounds.max, s.bounds.min));
+            return Some(super::structure_shelf::Coming { name, joins: None, size });
         }
         let pack = self.structure_shelf().ok().flatten()?;
         let name = pack.index.get(key)?.summary.recipe.name.clone();
@@ -723,7 +761,7 @@ impl App {
             let to = self.structure_name(seam.to).ok()?;
             Some((seam, to))
         });
-        Some(super::structure_shelf::Coming { name, joins })
+        Some(super::structure_shelf::Coming { name, joins, size: None })
     }
 
     /// The opening of a structure of the map that `key`, let go at `at`,

@@ -63,6 +63,8 @@ Library, so that a level is there once. A map that uses one builds as before.
 
 - A drag, a double click or **Place at view centre** stands it in the map as
   one thing. It is seen at once and built afterwards, as a structure is.
+  While it is dragged it stands under the pointer as soon as it is read
+  (`Standing::coming`), and its card has its size in metres.
 - The rows come as they are read with a bar under them, and the window is not
   held up. Reading begins when the list is first open or searched.
 - A search opens every heading it finds something under.
@@ -121,6 +123,8 @@ through what is selected, across its longer side at first.
         │                       behind     orange
      middle: move
 ```
+
+Everything else that stands in the map is darkened while the cut is in hand.
 
 | In the pane | Does |
 |---|---|

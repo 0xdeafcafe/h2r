@@ -14,6 +14,9 @@ use scenario_edit::geometry::Vec3;
 
 /// Carries on what is said of structure `key` over `at`, or puts it away.
 pub(super) fn follow(cx: &mut Cx<'_, '_>, picture: Area, over: Option<(String, Vec3)>) {
+    if over.is_none() {
+        cx.app.nothing_coming();
+    }
     let coming = over.and_then(|(key, at)| cx.app.structure_coming(&key, at));
     if let Some(coming) = &coming {
         draw(cx, picture, coming);
@@ -61,6 +64,12 @@ fn fits(coming: &Coming) -> String {
     format!("{kind}s match in size{}", if seam.shut { " and outline" } else { ". Their outlines differ" })
 }
 
+/// How large the whole level carried is: `79 × 91 × 98 m`.
+pub(super) fn size(app: &App) -> Option<String> {
+    let [x, y, z] = app.structure_shelf.coming.as_ref()?.size?.map(|v| v * METRES);
+    Some(format!("{x:.0} × {y:.0} × {z:.0} m"))
+}
+
 /// The status line while one is carried.
 pub(super) fn hint(app: &App) -> Option<String> {
     let coming = app.structure_shelf.coming.as_ref()?;
@@ -84,14 +93,17 @@ mod tests {
             stand: Stand { at: [0.0; 3], turn: 0.0 }, to: 1, opening: "Doorway 1".into(),
             frame: [[0.0; 3]; 4], size: [1.0, 1.5], shut: false,
         };
-        let mut coming = Coming { name: "West walkway".into(), joins: None };
+        let mut coming = Coming { name: "West walkway".into(), joins: None, size: None };
         app.structure_shelf.coming = Some(coming.clone());
         assert_eq!(hint(&app).unwrap(), "Release to place West walkway. Escape puts it back.");
+        assert_eq!(size(&app), None, "it is not read yet");
+        app.structure_shelf.coming.as_mut().unwrap().size = Some([26.0, 30.0, 32.0]);
+        assert_eq!(size(&app).unwrap(), "79 × 91 × 98 m");
         coming.joins = Some((seam.clone(), "West tower".into()));
         assert_eq!(fits(&coming), "Doorways match in size. Their outlines differ");
         app.structure_shelf.coming = Some(coming);
         assert_eq!(hint(&app).unwrap(), "Release to join West walkway to West tower at Doorway 1. Escape puts it back.");
-        let shut = Coming { name: String::new(), joins: Some((Seam { shut: true, ..seam }, String::new())) };
+        let shut = Coming { name: String::new(), joins: Some((Seam { shut: true, ..seam }, String::new())), size: None };
         assert_eq!(fits(&shut), "Doorways match in size and outline");
     }
 }

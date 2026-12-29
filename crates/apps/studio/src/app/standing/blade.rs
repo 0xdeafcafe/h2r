@@ -234,6 +234,13 @@ impl Standing {
         (!all.is_empty()).then_some(all)
     }
 
+    /// The largest faces of everything that stands but `ids`.
+    pub(crate) fn others(&self, ids: &[u32]) -> Vec<[Vec3; 3]> {
+        let of = self.now.placed.iter().filter(|p| !ids.contains(&p.id));
+        let faces = of.filter_map(|p| Some((p.stand(), self.shape_of(p)?)));
+        faces.flat_map(|(stand, shape)| shape.large.iter().map(move |face| face.map(|p| stand.point(p)))).collect()
+    }
+
     /// What `plane` makes of numbers `ids` where they stand now.
     pub(crate) fn halves(&self, ids: &[u32], plane: &Plane) -> Halves {
         let of = ids.iter().filter_map(|id| self.get(*id));

@@ -489,11 +489,11 @@ impl World {
                     Some(why) => Err(why.to_owned()),
                     None => {
                         *structure = Some((key, at));
-                        Ok(if app.structures_unsaved() {
+                        Ok(joining::size(app).unwrap_or_else(|| if app.structures_unsaved() {
                             "Stands it here. The map is built with it once it is saved"
                         } else {
                             "Stands it here and builds the map again"
-                        }.to_owned())
+                        }.to_owned()))
                     }
                 },
             })
