@@ -733,14 +733,14 @@ fn a_whole_level_that_is_not_cut_yet_is_no_reason_to_refuse_it() {
     assert!(in_the_pack(data.path(), &want).is_err());
 }
 
-/// A tower with `n` solid steps in place of its wall, no two at one height.
+/// A tower with `n` three-cornered solid steps in place of its wall, no two at one height.
 fn stairs(key: &str, n: usize) -> Packed {
     let mut out = tower(key, Vec::new());
     let step = |i: usize| {
         let [x, y] = [i % 200, i / 200].map(|v| v as f32);
         let z = i as f32 * 0.01;
         Solid {
-            ring: vec![[x, y, z], [x + 1.0, y, z], [x + 1.0, y + 1.0, z], [x, y + 1.0, z]],
+            ring: vec![[x, y, z], [x + 1.0, y, z], [x + 1.0, y + 1.0, z]],
             material: Some(0),
             flags: 0,
             placement: None,
