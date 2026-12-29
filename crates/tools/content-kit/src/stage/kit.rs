@@ -30,6 +30,9 @@ use h1_map::bitmap::{
 };
 use map::build::{TagPayload, TagSet};
 use map::{FourCC, TagId};
+use tag_writers::bsp_physics::bsp_box;
+use tag_writers::instances::{Definition, Instances, Placement};
+use tags::collision::Bsp;
 use tags::repo::{LooseTag, TagKey, TagSource, Tree, Value};
 
 use crate::stage::bitmaps::{self, Use};
@@ -727,11 +730,12 @@ pub fn world_box(mesh: [f32; 6], volume: Option<[f32; 6]>) -> Result<[f32; 6]> {
 /// The level shape constructor (0x1eed40) takes its AABB from every
 /// collision vertex, independently of the world's sbsp bounds. Give it
 /// the play volume too, so bodies over live ground pair with the level.
+/// The same goes for placed objects that stand past the structure's faces.
 /// No edge references these points, so they add no faces or MOPP keys.
 pub(super) fn extend_level_shape(bsp: &mut tags::collision::Bsp, bounds: [f32; 6]) -> Result<()> {
     if bsp.edges.is_empty() || bsp.vertices.len() > u16::MAX as usize - 2 {
         return Err(Error::Build(format!(
-            "the play volume needs a collision edge and two spare vertices ({} edges, {} vertices)",
+            "the level's body needs a collision edge and two spare vertices ({} edges, {} vertices)",
             bsp.edges.len(),
             bsp.vertices.len()
         )));
@@ -742,6 +746,26 @@ pub(super) fn extend_level_shape(bsp: &mut tags::collision::Bsp, bounds: [f32; 6
         bsp.vertices.push(tags::collision::Vertex { point, edge: 0 });
     }
     Ok(())
+}
+
+/// The placed objects' collision as instanced geometry: a definition each and
+/// one placement of it, unturned and at its own size.
+fn placed_objects(brushed: Option<&Brushed>) -> Instances<&Bsp> {
+    let mut out = Instances { definitions: Vec::new(), placements: Vec::new() };
+    for (i, p) in brushed.into_iter().flat_map(|b| &b.placed).enumerate() {
+        let (centre, half) = bsp_box(&p.collision);
+        let radius = half.iter().map(|h| h * h).sum::<f32>().sqrt();
+        out.definitions.push(Definition { checksum: 0, centre, radius, collision: &p.collision });
+        out.placements.push(Placement {
+            scale: 1.0,
+            basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            position: p.at,
+            definition: i as i16,
+            collidable: true,
+            sphere: (std::array::from_fn(|a| p.at[a] + centre[a]), radius),
+        });
+    }
+    out
 }
 
 /// Adds the stage's own tags to `set` (module docs). `set` holds the
@@ -965,11 +989,19 @@ pub(super) fn install_with_surfaces(
         return Err(fail("the collision", deep));
     }
     let bounds = world_box(mesh.bounds(), volume)?;
-    let mopp = h1_convert::convert::structure_mopp_in(&bsp, volume.map(|_| bounds))
+    let objects = placed_objects(brushed);
+    let mopp = objects
+        .level_mopp_in(&bsp, volume.map(|_| bounds))
         .map_err(|e| fail("the collision's MOPP", e))?;
+    let zones = brushed.and_then(|b| b.zones.as_ref());
+    let mut in_clusters = objects
+        .in_clusters(&bsp, zones.map_or(&[][..], |z| &z.leaves[..]), zones.map_or(1, |z| z.clusters))
+        .map_err(|e| fail("the placed objects", e))?;
+    // Collision staged into a running game has every leaf in the first
+    // cluster (Studio's live ground), so that one names them all.
+    in_clusters[0] = (0..objects.placements.len() as u16).collect();
     // Per material: the shader it is drawn and collides with, and the
     // name its part carries.
-    let zones = brushed.and_then(|b| b.zones.as_ref());
     let mut part_material: Option<Vec<u16>> = None;
     let (parts, shader_ids): (Vec<Part>, Vec<TagId>) = match brushed {
         None => (
@@ -1052,6 +1084,9 @@ pub(super) fn install_with_surfaces(
     if volume.is_some() {
         extend_level_shape(&mut bsp, bounds)?;
     }
+    if let Some(reach) = objects.bounds() {
+        extend_level_shape(&mut bsp, reach)?;
+    }
     if let Some(append) = live_surfaces {
         append(&mut bsp).map_err(Error::Build)?;
     }
@@ -1078,6 +1113,14 @@ pub(super) fn install_with_surfaces(
     };
     let section = timing::timed(&mut rows, "structure", || structure.write(set, sbsp, ltmp))
         .map_err(|e| fail("the structure", e))?;
+    if !objects.placements.is_empty() {
+        let Some(TagPayload::Built(root)) = set.tag_mut(sbsp).map(|t| &mut t.payload) else {
+            return Err(Error::Build(format!("{} is not a tag placed objects can go in", keys.sbsp)));
+        };
+        objects
+            .write_instances(root, TagId::NULL, &in_clusters)
+            .map_err(|e| fail("the placed objects", e))?;
+    }
     let order = ["light", "bitmaps", "render", "structure"];
     rows.sort_by_key(|r| order.iter().position(|s| *s == r.stage));
     Ok(Installed {

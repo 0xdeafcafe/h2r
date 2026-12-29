@@ -188,6 +188,7 @@ fn material(name: &str, picture: Option<Picture>) -> Material {
 fn empty_mesh(name: &str) -> SceneMesh {
     SceneMesh {
         name: name.into(),
+        object: None,
         positions: vec![],
         normals: vec![],
         uvs: vec![],

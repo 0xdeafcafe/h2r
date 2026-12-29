@@ -133,3 +133,30 @@ fn brushes_as_a_scene_build_to_the_same_structure() {
     let near = |a: [f32; 6], b: [f32; 6]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
     assert!(near(again.report.bounds, first.report.bounds));
 }
+
+#[test]
+fn a_scene_joined_twice_is_two_sets_of_objects() {
+    let ring = [[0.0, 0.0, 2.0], [1.0, 0.0, 2.0], [1.0, 1.0, 2.0]];
+    let mut added = block();
+    let rings = || [(ring.as_slice(), 0)];
+    added.meshes.extend([object_of(0, rings()), object_of(4, rings())]);
+    let opts = Options::default();
+    let once = join(&room(), &opts, &added).unwrap();
+    let twice = join(&once, &opts, &added).unwrap();
+    let objects: Vec<u32> = twice.meshes.iter().filter_map(|m| m.object).collect();
+    assert_eq!(objects, [0, 4, 5, 9]);
+    assert_eq!(twice.meshes.iter().filter(|m| m.object.is_none()).count(), 2 + 2 * 2);
+}
+
+#[test]
+fn placed_objects_go_back_into_a_scene() {
+    let opts = Options::default();
+    let solid = cuboid([0.5, 0.5, 3.0], [1.5, 1.0, 4.0], false, 1);
+    let mut scene = block();
+    scene.meshes.push(Mesh { name: COLLISION_MESH.into(), object: Some(6), ..solid });
+    let first = build(&scene, &opts, &|_| None).unwrap();
+    assert_eq!(first.brushed.placed.len(), 1);
+    let again = build(&of_brushed(&first.brushed), &opts, &|_| None).unwrap();
+    assert_eq!(again.report.placed_surfaces, first.report.placed_surfaces);
+    assert_eq!(again.brushed.placed[0].at, first.brushed.placed[0].at);
+}

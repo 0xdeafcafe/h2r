@@ -221,6 +221,12 @@ impl Encoder for StructureEncoder {
 impl Blocks {
     /// `bsp` in the game's own formats, every leaf in cluster 0.
     pub fn of(bsp: &tags::collision::Bsp) -> Result<Blocks, String> {
+        Self::over(bsp, &[])
+    }
+
+    /// [`Self::of`] for a map whose level MOPP is `built`: the placed objects
+    /// it names, which keep collision of their own, stay solid to bodies.
+    pub fn over(bsp: &tags::collision::Bsp, built: &[u8]) -> Result<Blocks, String> {
         let staged = geometry_edit::collision_build::coll::stage_blocks(bsp);
         let mut blocks = Vec::new();
         for name in COLLISION_BLOCKS.iter().copied() {
@@ -230,7 +236,7 @@ impl Blocks {
                 .ok_or_else(|| format!("the collision has no {name} block"))?;
             blocks.push((b.count, b.bytes.clone()));
         }
-        let mopp = h1_convert::convert::structure_mopp(bsp).map_err(|e| format!("the collision's MOPP: {e}"))?;
+        let mopp = geometry_edit::collision_build::level::rebuild_mopp(bsp, built).map_err(|e| format!("the collision's MOPP: {e}"))?;
         let leaves = bsp.leaves.len();
         Ok(Blocks { bsp: blocks, leaves: (leaves as u32, vec![0; 8 * leaves]), mopp })
     }

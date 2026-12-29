@@ -97,7 +97,7 @@ impl Drawn {
         if area(&round) < 0.0 {
             round.reverse();
         }
-        let mut mesh = Mesh { name: name.to_owned(), positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
+        let mut mesh = Mesh { name: name.to_owned(), object: None, positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
         let mut face = |corners: &[Vec3], normal: Vec3, triangles: &[[usize; 3]]| {
             let base = mesh.positions.len() as u32;
             mesh.positions.extend_from_slice(corners);
@@ -502,7 +502,7 @@ fn met(origin: Vec3, dir: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {
 }
 
 fn joined(meshes: &[Arc<Mesh>]) -> Mesh {
-    let mut all = Mesh { name: String::new(), positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
+    let mut all = Mesh { name: String::new(), object: None, positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
     for m in meshes {
         let base = all.positions.len() as u32;
         all.positions.extend_from_slice(&m.positions);
@@ -528,7 +528,7 @@ impl Parts {
     pub(crate) fn mesh(geo: &RenderModelGeometry, name: String, section: usize) -> Option<Mesh> {
         let section = geo.sections.get(section)?;
         let v = &section.vertices;
-        let mut mesh = Mesh { name, positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
+        let mut mesh = Mesh { name, object: None, positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
         for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
             let material = Some(u32::from(part.material)).filter(|m| (*m as usize) < geo.materials.len());
             let mut put = HashMap::new();

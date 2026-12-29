@@ -16,7 +16,10 @@
 
 use std::sync::Arc;
 
+use collision_build::material_fits;
 use h1_convert::clusters::MAX_PORTALS;
+/// Faces the collision of a placed object stays under.
+pub use tag_writers::instances::DEFINITION_SURFACES;
 use tags::collision::Bsp;
 use tags::repo::TagKey;
 
@@ -227,6 +230,36 @@ pub enum Lighting {
     Flat,
 }
 
+/// The collision of a placed object, kept out of the structure's own: an
+/// instanced geometry definition and its one collidable placement. What it
+/// draws is in the structure's `mesh`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedSolid {
+    /// Where the origin of `collision` stands in the level.
+    pub at: [f32; 3],
+    /// Its faces about `at`, their materials the indices of `materials`.
+    pub collision: Bsp,
+}
+
+impl PlacedSolid {
+    fn check(&self, i: usize, materials: usize) -> Result<()> {
+        if !self.at.iter().all(|v| v.is_finite()) {
+            return Err(Error::Build(format!("placed object {i} stands nowhere")));
+        }
+        let faces = self.collision.surfaces.len();
+        if !(1..DEFINITION_SURFACES).contains(&faces) {
+            return Err(Error::Build(format!(
+                "placed object {i} has {faces} solid faces, not 1 to {}",
+                DEFINITION_SURFACES - 1
+            )));
+        }
+        match self.collision.surfaces.iter().find(|s| !material_fits(s.material, materials)) {
+            Some(s) => Err(Error::Build(format!("placed object {i}: material {} of {materials}", s.material))),
+            None => Ok(()),
+        }
+    }
+}
+
 /// A structure made of brushes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Brushed {
@@ -245,6 +278,8 @@ pub struct Brushed {
     pub normals: Vec<Vec<[f32; 3]>>,
     /// The level's collision, its materials the indices of `materials`.
     pub collision: Bsp,
+    /// The solid objects that keep collision of their own.
+    pub placed: Vec<PlacedSolid>,
     /// Its rooms; `None`: one cluster, no portals.
     pub zones: Option<Zones>,
     /// How its lightmap page is lit.
@@ -405,6 +440,12 @@ impl Brushed {
         }
         if let Some(z) = &self.zones {
             z.check(self.mesh.faces.len(), &self.collision)?;
+        }
+        if self.placed.len() > i16::MAX as usize {
+            return Err(Error::Build(format!("{} placed objects, at most {}", self.placed.len(), i16::MAX)));
+        }
+        for (i, p) in self.placed.iter().enumerate() {
+            p.check(i, self.materials.len())?;
         }
         Ok(())
     }

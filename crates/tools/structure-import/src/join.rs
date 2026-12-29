@@ -57,6 +57,12 @@ pub fn collision_of<'a>(rings: impl IntoIterator<Item = (&'a [[f32; 3]], u32)>) 
     mesh
 }
 
+/// [`collision_of`] for the placed object `number`, which keeps collision of
+/// its own (`Mesh::object`).
+pub fn object_of<'a>(number: u32, rings: impl IntoIterator<Item = (&'a [[f32; 3]], u32)>) -> Mesh {
+    Mesh { object: Some(number), ..collision_of(rings) }
+}
+
 /// The faces and the collision of a block-out's brushes, in the game's axes
 /// and units.
 pub fn of_brushed(from: &Brushed) -> Scene {
@@ -74,11 +80,20 @@ pub fn of_brushed(from: &Brushed) -> Scene {
     let mut by_name = ByName::new(&materials);
     let surfaces = surfaces_of(0, &from.collision);
     let solid = level::collision_mesh(surfaces, &named, &mut by_name, &mut materials, &mut notes);
+    let mut meshes = vec![drawn, solid.mesh];
+    for (number, placed) in (0..).zip(&from.placed) {
+        let surfaces = surfaces_of(0, &placed.collision);
+        let mut own = level::collision_mesh(surfaces, &named, &mut by_name, &mut materials, &mut notes).mesh;
+        for p in &mut own.positions {
+            *p = std::array::from_fn(|a| p[a] + placed.at[a]);
+        }
+        meshes.push(Mesh { object: Some(number), ..own });
+    }
     Scene {
         up: Up::Z,
         metres: Some(METRES_PER_UNIT),
         materials,
-        meshes: vec![drawn, solid.mesh],
+        meshes,
         notes,
     }
 }
@@ -119,6 +134,9 @@ fn material(m: &brushed::Material) -> Material {
 /// `added`'s collision is its collision mesh's. When `base` has none it is
 /// solid where it is drawn, and it stays so: its drawn faces that collide
 /// become a collision mesh beside the other.
+///
+/// The placed objects of the two stay as many as they were: `added`'s are
+/// numbered after `base`'s, so a scene joined twice is two sets of objects.
 pub fn join(base: &Scene, opts: &Options, added: &Scene) -> Result<Scene> {
     let to = Space::new(base, opts)?;
     let from = Space::new(added, &Options::default())?;
@@ -130,8 +148,10 @@ pub fn join(base: &Scene, opts: &Options, added: &Scene) -> Result<Scene> {
     let first = u32::try_from(out.materials.len())
         .map_err(|_| Error::Build("too many materials".into()))?;
     out.materials.extend(added.materials.iter().cloned());
+    let objects = base.meshes.iter().filter_map(|m| m.object).max().map_or(0, |last| last + 1);
     for mesh in &added.meshes {
         let mut mesh = mesh.clone();
+        mesh.object = mesh.object.map(|n| n + objects);
         for p in &mut mesh.positions {
             *p = to.back(from.point(*p));
         }

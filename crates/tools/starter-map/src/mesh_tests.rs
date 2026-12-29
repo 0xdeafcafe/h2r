@@ -91,6 +91,7 @@ fn room(side: f32) -> Scene {
         materials: Vec::new(),
         meshes: vec![SceneMesh {
             name: "room".into(),
+            object: None,
             positions,
             normals: Vec::new(),
             uvs: Vec::new(),

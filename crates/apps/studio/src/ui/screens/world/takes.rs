@@ -19,10 +19,12 @@ const ALWAYS: [&str; 2] = ["solid_faces", "rooms"];
 /// The row's name, which has a column's room, and what it counts.
 fn said(limit: &Limit) -> (&'static str, &'static str) {
     match limit.key {
-        "solid_faces" => ("Faces", "Solid faces of everything in the map, which players and shots hit"),
+        "solid_faces" => ("Faces", "Solid faces of the map itself, which players and shots hit. A placed object's are its own"),
         "solid_planes" => ("Flat sides", "The different planes its solid faces lie in"),
         "solid_edges" => ("Edges", "Edges of its solid faces"),
         "solid_corners" => ("Corners", "Corners of its solid faces"),
+        "object_faces" => ("One object's faces", "The most solid faces any one placed object has. One with too many is parted when the map is built"),
+        "objects" => ("Objects", "Placed objects that keep solid faces of their own"),
         "materials" => ("Materials", "The different materials its faces wear"),
         "rooms" => ("Rooms", "What the map is cut into, so that only what can be seen is drawn"),
         _ => (limit.what, "How much of it a map can hold"),

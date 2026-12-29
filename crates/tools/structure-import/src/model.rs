@@ -343,12 +343,13 @@ pub fn reshaped(bytes: &[u8], changed: &[(usize, Shape)]) -> Result<Vec<u8>> {
     for (i, part) in model.parts.iter().enumerate() {
         let (triangles, mut mesh) = match changed.iter().find(|(at, _)| *at == i) {
             Some((_, s)) => {
-                let mesh = Mesh { name: part.name.clone(), positions: s.positions.clone(), normals: s.normals.clone(), uvs: s.uvs.clone(), triangles: Vec::new() };
+                let mesh = Mesh { name: part.name.clone(), object: None, positions: s.positions.clone(), normals: s.normals.clone(), uvs: s.uvs.clone(), triangles: Vec::new() };
                 (s.triangles.clone(), mesh)
             }
             None => {
                 let mesh = Mesh {
                     name: part.name.clone(),
+                    object: None,
                     positions: part.vertices.iter().map(|v| v.position).collect(),
                     normals: part.vertices.iter().map(|v| v.normal).collect(),
                     uvs: part.vertices.iter().map(|v| v.uv).collect(),

@@ -58,6 +58,10 @@ pub struct Triangle {
 pub struct Mesh {
     /// The object's name in the file; may be empty.
     pub name: String,
+    /// The placed object its solid faces belong to, which keep collision of
+    /// their own; `None`: they are the structure's. Meshes of one number are
+    /// one object.
+    pub object: Option<u32>,
     pub positions: Vec<[f32; 3]>,
     /// A unit normal per position, or empty when the file gives none.
     pub normals: Vec<[f32; 3]>,

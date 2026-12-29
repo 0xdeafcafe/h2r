@@ -33,6 +33,7 @@ fn scene() -> Scene {
         meshes: vec![
             Mesh {
                 name: "a".into(),
+                object: None,
                 positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]],
                 normals: vec![[0.0, 0.0, 1.0]; 4],
                 uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
@@ -43,6 +44,7 @@ fn scene() -> Scene {
             },
             Mesh {
                 name: "b".into(),
+                object: None,
                 positions: vec![[5.0, 1.0, 1.0], [6.0, 1.0, 2.0], [5.0, 4.0, 1.5]],
                 normals: vec![],
                 uvs: vec![],

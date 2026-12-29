@@ -144,6 +144,33 @@ Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when no
 
 The collision is compiled from the colliding faces with `collision_build::Limits::STRUCTURE`: 32,767 surfaces, and 2D references up to the 23 bits a leaf holds. A dense mesh passes the surface limit before it passes the room cap: give it a `collision` mesh, or name detail materials with `!` and add simpler faces named with `@`. The error says so. A map with a whole level or a sliced thing in it is counted against this and the other limits before it is built ([whole-levels.md](whole-levels.md#what-fits)).
 
+### Placed objects
+
+A mesh may be the solid faces of one placed object (`Mesh::object`). Those faces leave the structure's collision and have a BSP of their own, as a level's instanced geometry has. No file says so: only [structures of the pack](#structures-of-the-pack) do. A scene with none builds as if there were no such thing.
+
+```
+ solid faces ─┬─ of no object ──► the structure's BSP (sbsp +0x14) ─► level MOPP, key type 1
+              └─ of object n ───► a definition (+0x138) and a placement (+0x140)
+                                  ├─► level MOPP (+0x1e0), key type 2: bodies
+                                  └─► the MOPP of each cluster it reaches into (+0xa8): shots
+```
+
+| Part | Rule | Code |
+|---|---|---|
+| Overlaps | Cut apart within an object only. Two objects in each other stay whole | `apart::Apart::of` |
+| Faces | Fewer than 0x2000 to a BSP: a body's query names a face of one in 13 bits. An object with more is halved across its longest side until each part has fewer, with a note | `apart::parts_of`, `tag_writers::instances::DEFINITION_SURFACES` |
+| Where it stands | Its faces are about the middle of its box, to a whole unit; the placement is there, unturned, at scale 1 | `Brushed::placed`, `content_kit::stage::kit` |
+| What is drawn | In the clusters, with everything else. The definition draws nothing | `build::make_faces` |
+| What does not compile alone | The whole object is the structure's, with a note | `Apart::build` |
+| What closes the level | A sky or a seam sealer face is the structure's, whoever has it | `build::gather` |
+| A structure with nothing solid of its own | Keeps the object with the fewest triangles, with a note: a level cannot be without a surface | `Apart::of` |
+| The level's body | Reaches as far as the objects do: two corners no face has are added to the structure's vertices | `kit::extend_level_shape` |
+| Rooms | An object in the way does not close a room. The first cluster's MOPP names every object, since collision sent to a running game has all its leaves there | `content_kit::stage::kit` |
+| What does not see them | The volume query `0x16a440` and the sphere contact on it go by a list of placements a cluster has (`+0x98`), which is not written, as with the imports of other games | `tag_writers::instances` |
+| AI and bots | An object is a wall to them. They do not walk on it | `starter_map::navigation`, `tags::structure::instance_collision_rings` |
+
+`placed_objects`, `placed_parts`, `placed_surfaces` and `placed_largest` in the report count them; `collision_surfaces` is the structure's alone.
+
 ### Rooms and portals
 
 A structure is drawn a room (cluster) at a time: from the camera's room the engine floods through portals and draws the rooms it reaches. One room holds at most 65,535 drawn corners and 65,535 indices (`ROOM_CAP`).
@@ -248,6 +275,7 @@ The build reports how long each stage took, wall time in seconds, so its speed c
 | `dress` | the same | The pictures laid once over the ground (`Ground::overs`) |
 | `gather` | `structure_import::build` | The scene to triangles and materials |
 | `faces` | the same | Triangles to drawn faces |
+| `placed` | the same | The collision of placed objects; no row when there are none |
 | `collision` | the same | The collider's set-up (`Collider::new`) |
 | `compile` | the same | Every collision compile, summed, `count` the calls |
 | `place` | the same | Faces into rooms (`place`, `rooms`, `join_rooms`), summed over the rounds, `count` the rounds; `by_name` once for rooms by name; 0 for a level of one room |
@@ -286,8 +314,8 @@ A structure of [the player's pack](structure-pack.md#in-a-level) stands in a map
 | Step | Code |
 |---|---|
 | The map's own scene: the mesh its package keeps, or its block-out's brushes with their collision | `starter_map::load_mesh`, `join::of_brushed` |
-| Each structure as a scene in the game's axes and units: its faces, and its collision as a mesh named `collision` | `join::mesh_of`, `join::collision_of`, `join::solid_name` |
-| Put into the first in that scene's own axes and units, so the same options build it | `join::join` |
+| Each structure as a scene in the game's axes and units: its faces, and its collision as meshes named `collision`: one for each placed object and one for the rest | `join::mesh_of`, `join::collision_of`, `join::object_of`, `join::solid_name` |
+| Put into the first in that scene's own axes and units, so the same options build it. Its objects are numbered after those already there | `join::join` |
 | Built as any import is | `structure_import::build` |
 
 A map's own mesh with no collision mesh is solid where it is drawn. A scene with a collision mesh is solid only there, so `join` copies the drawn faces that collide into a collision mesh of their own before it adds a structure that has one.

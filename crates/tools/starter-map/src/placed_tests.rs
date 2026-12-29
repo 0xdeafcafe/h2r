@@ -791,3 +791,47 @@ fn a_map_s_own_floor_is_counted_with_what_stands_in_it() {
     assert!(bare > 0);
     assert_eq!(solid(&placed([90.0, 0.0, 40.0], 45.0)), bare + 1);
 }
+
+/// [`stairs`] whose steps are, in turn, placed object 3's, no object's and
+/// object 8's.
+fn furnished(key: &str, n: usize) -> Packed {
+    let mut out = stairs(key, n);
+    for (solid, whose) in out.collision.solids.iter_mut().zip([Some(3), None, Some(8)].into_iter().cycle()) {
+        solid.placement = whose;
+    }
+    out
+}
+
+#[test]
+fn a_placed_object_s_solid_faces_are_a_mesh_of_their_own() {
+    let stand = Stand { at: [0.0; 3], turn: 0.0 };
+    let scene = scene_of(&furnished("level", 7), &stand, &|_| None);
+    let solid: Vec<(Option<u32>, usize)> = scene.meshes[1..].iter().map(|m| (m.object, m.triangles.len())).collect();
+    assert_eq!(solid, [(None, 2), (Some(3), 3), (Some(8), 2)]);
+    assert!(scene.meshes[1..].iter().all(|m| m.name == "collision"));
+    assert_eq!(scene.meshes[0].object, None);
+    // With no placed object all of it is the one mesh, in the pack's order.
+    let plain = scene_of(&stairs("level", 7), &stand, &|_| None);
+    let [_, all] = plain.meshes.as_slice() else { panic!("{}", plain.meshes.len()) };
+    assert_eq!((all.object, all.triangles.len()), (None, 7));
+    assert_eq!(all.positions[0], [0.0; 3]);
+    assert_eq!(plain.materials, scene.materials);
+}
+
+#[test]
+fn two_copies_of_a_level_share_no_object_and_count_only_their_own_faces() {
+    let level = furnished("level", 30_000);
+    let stand = |x: f32| Stand { at: [x, 0.0, 0.0], turn: 0.0 };
+    let both = [(stand(0.0), &level), (stand(500.0), &level)];
+    let scene = stand_bare(crate::takes::empty(), &Options::default(), &both).unwrap();
+    let mut objects: Vec<u32> = scene.meshes.iter().filter_map(|m| m.object).collect();
+    objects.sort_unstable();
+    objects.dedup();
+    assert_eq!(objects.len(), 4);
+
+    let takes = crate::takes::of(&both).unwrap();
+    let value = |key: &str| takes.limits.iter().find(|l| l.key == key).unwrap().value;
+    assert!(takes.fits(), "{:?}", takes.limits);
+    // Ten thousand of no object in each; four objects of as many, in halves.
+    assert_eq!((value("solid_faces"), value("object_faces"), value("objects")), (20_000, 5_000, 8));
+}

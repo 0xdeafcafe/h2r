@@ -5,8 +5,15 @@
 //! does it. What is left out is what takes the time: the trees, the rooms,
 //! the light and the pictures. A structure past a limit is counted to the
 //! end, so that it can be said by how much.
+//!
+//! A placed object has collision of its own (`apart`): the
+//! solid limits are the structure's alone, `object_faces` the most any one
+//! object's collision has. An object that turns out not to compile alone goes
+//! to the structure only when it is built, and the build's report says so.
 
 use serde::Serialize;
+
+use content_kit::stage::brushed::DEFINITION_SURFACES;
 
 use super::*;
 
@@ -80,10 +87,11 @@ pub fn takes(scene: &Scene, opts: &Options) -> Result<Takes> {
     let resolved = resolve_all(scene, &named, opts);
     let mut palette = Palette::new(resolved.len());
     let world = world(scene, &space);
-    let (tris, _, _) = gather(scene, &world, &resolved, &mut palette);
+    let (mut tris, _, _) = gather(scene, &world, &resolved, &mut palette);
     let faces = make_faces(scene, &world, &tris, &resolved);
     let (corners, indices) = load_of(&faces.faces);
-    let apart = collision_build::disjoint(&polygons(&tris, &resolved));
+    let placed = Apart::of(&mut tris, &resolved);
+    let apart = collision_build::disjoint(&polygons(&own(&tris), &resolved));
     let solid = collision_build::counts(&apart.polygons, collision_build::DEFAULT_WELD);
     let solid = solid.map_err(|e| compile_error(&e))?;
 
@@ -96,6 +104,9 @@ pub fn takes(scene: &Scene, opts: &Options) -> Result<Takes> {
             limit("solid_planes", "Different planes of solid faces", solid.planes, most.planes),
             limit("solid_edges", "Edges of solid faces", solid.edges, most.edges),
             limit("solid_corners", "Corners of solid faces", solid.vertices, most.vertices),
+            // Of a placed object, or of each part of one that was parted.
+            limit("object_faces", "Solid faces of one placed object", placed.parts().map(|p| p.surfaces).max().unwrap_or(0), DEFINITION_SURFACES - 1),
+            limit("objects", "Placed objects", placed.parts().count(), i16::MAX as usize),
             limit("materials", "Materials", palette.list.len(), usize::from(u16::MAX)),
             // The build parts what is drawn into as many rooms as it needs.
             limit("rooms", "Rooms", corners.max(indices).div_ceil(ROOM_CAP).max(1), MAX_ROOMS),

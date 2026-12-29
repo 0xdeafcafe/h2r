@@ -5,6 +5,7 @@ use crate::scene::{Mesh as SceneMesh, Triangle};
 fn steps(n: usize) -> Scene {
     let mut mesh = SceneMesh {
         name: "steps".into(),
+        object: None,
         positions: Vec::new(),
         normals: Vec::new(),
         uvs: Vec::new(),
@@ -71,4 +72,39 @@ fn a_limit_passed_is_said_before_the_build() {
     );
     assert!(!of(&takes, "rooms").is_passed());
     assert_eq!(of(&takes, "materials").said(), "Materials: 1 of 65,535");
+}
+
+#[test]
+fn placed_objects_are_counted_apart_as_the_build_makes_them() {
+    let mut scene = steps(5);
+    scene.meshes.extend([(0, 4), (1, 2)].map(|(number, n)| SceneMesh {
+        name: "collision".into(),
+        object: Some(number),
+        ..steps(n).meshes.remove(0)
+    }));
+    let own = SceneMesh { name: "collision".into(), ..scene.meshes[0].clone() };
+    scene.meshes.push(own);
+    let takes = takes(&scene, &Options::default()).unwrap();
+    let named = |name: &str| Some(TagKey::new(map::FourCC(*b"shad"), name));
+    let built = build(&scene, &Options::default(), &named).unwrap();
+    assert_eq!(built.brushed.collision.surfaces.len(), 25);
+    assert_eq!(of(&takes, "solid_faces").value, 25);
+    assert_eq!(of(&takes, "object_faces").value, 16);
+    assert_eq!(of(&takes, "object_faces").value, built.report.placed_largest);
+    assert_eq!(of(&takes, "objects").value, 2);
+    assert_eq!(of(&takes, "objects").value, built.brushed.placed.len());
+}
+
+#[test]
+fn what_is_too_much_for_the_structure_fits_as_objects() {
+    let whole = steps(190);
+    let mut scene = steps(1);
+    scene.meshes.push(SceneMesh { name: "collision".into(), ..scene.meshes[0].clone() });
+    scene.meshes.push(SceneMesh { name: "collision".into(), object: Some(0), ..whole.meshes[0].clone() });
+    let takes = takes(&scene, &Options::default()).unwrap();
+    assert!(takes.fits(), "{:?}", takes.limits);
+    assert_eq!(of(&takes, "solid_faces").value, 1);
+    // 36,100 faces: halved until each is under 8,192.
+    assert_eq!(of(&takes, "objects").value, 8);
+    assert!(of(&takes, "object_faces").value <= 0x1fff);
 }
