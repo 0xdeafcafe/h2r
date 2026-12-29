@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::App;
+use super::ready_work::Kind;
 use super::shell::{LinkPage, Page};
 
 /// A reading over sooner than this opens no tab.
@@ -169,6 +170,9 @@ impl App {
     pub(crate) fn hold_reading(&mut self, order: &[&str], done: usize) {
         *self.getting_ready = GettingReady { at_once: true, ..GettingReady::default() };
         self.hold_index_at(order, done);
+        // The work under the levels tells of the same reading.
+        let next = order.get(done).copied().unwrap_or_default();
+        self.ready_work.hold(&[(Kind::Tags, done as u64, order.len() as u64, next)]);
     }
 
     /// Hold a reading that stopped, for a picture of the page.
@@ -185,6 +189,7 @@ impl App {
     pub(crate) fn let_reading_go(&mut self) {
         *self.getting_ready = GettingReady::default();
         self.close_getting_ready();
+        self.ready_work.over(Kind::Tags, Ok(()));
         self.invalidate_index();
         self.start_index();
     }
