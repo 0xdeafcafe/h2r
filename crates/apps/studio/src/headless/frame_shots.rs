@@ -629,15 +629,18 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     ];
     // Its pictured rows are taller than the list has room for: what is not
     // seen at the top is a turn of the wheel away.
-    let mut rows = row_ids(&h);
-    h.step(&mut app, &Step::Move(format!("###here-{}", rows[0]))).unwrap();
-    h.step(&mut app, &Step::Wheel(-20.0)).unwrap();
-    for id in row_ids(&h) {
-        if !rows.contains(&id) {
-            rows.push(id);
+    let listed = |h: &mut Headless, app: &mut App| {
+        let mut rows = row_ids(h);
+        h.step(app, &Step::Move(format!("###here-{}", rows[0]))).unwrap();
+        h.step(app, &Step::Wheel(-20.0)).unwrap();
+        for id in row_ids(h) {
+            if !rows.contains(&id) {
+                rows.push(id);
+            }
         }
-    }
-    assert_eq!(rows, want);
+        rows
+    };
+    assert_eq!(listed(&mut h, &mut app), want);
     h.step(&mut app, &Step::Wheel(20.0)).unwrap();
     // Every row has room, the picker fits the window, none is clipped.
     // ImGui names a popup's window by hash: it is the window the rows sit in.
@@ -699,7 +702,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
     }
-    assert_eq!(row_ids(&h), want, "the bar opens the same picker again");
+    assert_eq!(listed(&mut h, &mut app), want, "the bar opens the same picker again");
     assert!(h.scene.find("##document-tabs>###chain-here-menu").is_err());
     for gone in ["###chain-here", "###chain-link-0"] {
         assert!(!h.scene.items.iter().any(|i| i.label.ends_with(gone)), "{gone} is gone");

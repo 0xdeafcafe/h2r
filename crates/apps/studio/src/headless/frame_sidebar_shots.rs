@@ -405,10 +405,10 @@ fn library_of(h: &Headless, screen: &str) -> Option<f32> {
     h.scene.find(&format!("win:###pane-{screen}-library")).ok().map(|r| r.0[2])
 }
 
-/// The Library is one pane, whatever page is in front: beside the World, a
-/// tag's tab and the tag tools from the start, and beside Home, Games and
-/// Devices while it is asked for there. Closing it gives the page the room
-/// back. With no tag store it says so. The front page never changes by it.
+/// The Library is one pane, whatever page is in front: beside every page from
+/// the start, behind the page's own pane where it has one, and beside Home
+/// while it is asked for there. Closing it gives the page the room back, on
+/// every page but Home. With no tag store it says so. The front page never changes by it.
 #[test]
 fn the_library_is_one_pane_beside_every_page() {
     use crate::app::frame::LibraryScope;
@@ -455,7 +455,7 @@ fn the_library_is_one_pane_beside_every_page() {
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
         assert!(library_of(&h, "tag").is_some());
 
-        // Home, Games and Devices have the whole width until it is asked for.
+        // Home has the whole width until it is asked for.
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "app-home");
         assert_eq!(library_of(&h, "home"), None);
@@ -463,26 +463,30 @@ fn the_library_is_one_pane_beside_every_page() {
             app.open_page(key).unwrap();
             snap(&mut h, &mut app, &mut found, &format!("app-{key}"));
             let left = |h: &Headless| h.scene.find(&format!("win:screen-{key}")).unwrap().0[0];
-            assert_eq!(library_of(&h, key), None, "{key} is without it");
-            let whole = left(&h);
-            // Devices has a pane of its own at the left: the Library comes in
-            // that place, in front of it, so the page starts past a pane
-            // before and after.
+            // Devices has a pane of its own at the left, which is in front of
+            // the Library until that is asked for.
             let own = |h: &Headless| h.scene.find(&format!("win:###pane-{key}-{key}")).is_ok();
             let had = own(&h);
             assert_eq!(had, key == "devices", "{key}");
+            assert_eq!(library_of(&h, key).is_some(), !had, "{key} starts with it");
             app.show_library(None);
             snap(&mut h, &mut app, &mut found, &format!("beside-{key}"));
             let end = library_of(&h, key).unwrap_or_else(|| panic!("shown beside {key}"));
-            assert!(left(&h) >= end - 0.5 && (had || left(&h) > whole), "{key} starts where the Library ends");
+            assert!(left(&h) >= end - 0.5, "{key} starts where the Library ends");
             assert!(!own(&h), "{key}: the Library is in front");
             assert!(app.library_open() && app.frame.panes.rect("library").is_some());
             app.close_library();
             snap(&mut h, &mut app, &mut found, &format!("closed-{key}"));
-            assert_eq!((library_of(&h, key), left(&h), own(&h)), (None, whole, had));
+            assert_eq!((library_of(&h, key), own(&h)), (None, false), "{key}: what shares its place goes with it");
+            assert!(left(&h) < end, "{key} has the room back");
+            // Away here it is away on every page but Home, so it is brought
+            // back for the next.
+            app.show_library(None);
+            h.frames(&mut app, 3).unwrap();
+            assert!(library_of(&h, key).is_some(), "{key}");
         }
 
-        // A tag tool starts with it, and closed there it stays closed there.
+        // A tag tool starts with it, and closed there it is closed in the World.
         app.open_page("strings").unwrap();
         snap(&mut h, &mut app, &mut found, "beside-strings");
         assert!(app.library_open(), "Strings opens tags");
@@ -491,7 +495,10 @@ fn the_library_is_one_pane_beside_every_page() {
         assert!(!app.library_open());
         app.open_page("world").unwrap();
         snap(&mut h, &mut app, &mut found, "world-again");
-        assert!(library_of(&h, "world").is_some(), "the World keeps its own");
+        assert_eq!(library_of(&h, "world"), None, "the side does not come and go between pages");
+        app.show_library(None);
+        h.frames(&mut app, 3).unwrap();
+        assert!(library_of(&h, "world").is_some());
     }
     drop(turn);
     found.done();
