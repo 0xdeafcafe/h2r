@@ -53,6 +53,8 @@ const LETTER: f32 = 0.035;
 /// How long he waits to say who he is until it is known who can answer for
 /// him, in seconds.
 const KNOWS: f32 = 4.0;
+/// How fast he grows to the size he has on a visit and back, a second.
+const GROWS: f32 = 5.0;
 /// How fast his light goes out to what he means, a second.
 const REACH: f32 = 2.6;
 
@@ -98,6 +100,11 @@ pub(super) struct SparkUi {
     room: Rect,
     /// He went off the page, and is not back on it.
     out_there: bool,
+    /// The place a page has for him, how tall he is now, and whether he is on
+    /// his way to the size he has there or back from it.
+    visit: Option<Rect>,
+    tall: f32,
+    grows: bool,
     size: Option<Size>,
     /// The light that goes out from him as he is drawn, and whether it is
     /// kept off what is read or pressed near him.
@@ -210,6 +217,9 @@ impl Studio {
         let choices = app.spark.choices();
         app.spark.greets = self.spark.own && !self.spark.greeted && !choices.introduced && app.spark.is_here();
         app.spark_saw(screen, page, busy);
+        // He leaves his corner for a page with a place for him while nothing
+        // else wants him.
+        self.spark.visit = app.spark.visits.take().filter(|_| app.spark.free());
         if let Some(id) = app.spark.runs.take() {
             match app.spark_command_off(&id) {
                 Some(why) => app.info(why),
@@ -266,6 +276,7 @@ impl Studio {
                 told(app, went);
             }
         }
+        app.spark.may_visit = app.spark.is_here() && app.spark.free() && !gone && self.shell.document_area().is_some();
         app.spark.out = !self.spark.nest.is_in();
         if app.spark.out == was_in {
             // The bar was drawn before him, and shows it in the next frame.
@@ -353,7 +364,6 @@ impl Studio {
         let still = self.spark.still();
         let dt = ui.io().delta_time();
         let talks = app.spark.talk.is_some();
-        let tall = monitor::TALL[usize::from(!talks)];
         let him = app.spark_model();
         if him.is_none() && app.spark.model.reads() && !talks {
             // Not the ball for a second and then himself.
@@ -370,6 +380,16 @@ impl Studio {
         if snaps {
             w.nest.put(true);
         }
+        let visit = w.visit.filter(|_| !talks);
+        let aim = if visit.is_some() { monitor::VISITS } else { monitor::TALL[usize::from(!talks)] };
+        w.grows |= visit.is_some();
+        let tall = if still || snaps || talks || !w.grows || w.tall == 0.0 || (aim - w.tall).abs() < 0.5 {
+            aim
+        } else {
+            w.tall + (aim - w.tall) * (1.0 - (-dt * GROWS).exp())
+        };
+        w.grows = visit.is_some() || tall != aim;
+        w.tall = tall;
         let (words, _) = app.spark.words();
         if w.said != words {
             w.speaks = if words.is_empty() { 0.0 } else { (words.chars().count() as f32 * LETTER).min(5.0) };
@@ -395,7 +415,9 @@ impl Studio {
             place::beside(window, tall, words, on, &others, w.stand.as_ref())
         });
         let by = beside.is_some();
-        let there = beside.or_else(|| match talks {
+        let visits = visit.and_then(|on| place::visit(window, monitor::VISITS, on));
+        let out_there = by || visits.is_some();
+        let there = beside.or(visits).or_else(|| match talks {
             true => place::stand(room, tall, words, on, w.stand.as_ref()),
             false => {
                 let others: Vec<Rect> = app.spark.screen.iter().filter(|c| !c.hidden).map(|c| c.rect).collect();
@@ -407,7 +429,7 @@ impl Studio {
             return;
         };
         w.stand = Some(stand);
-        w.out_there |= by;
+        w.out_there |= out_there;
         w.room = if w.out_there { window } else { room };
         let home = stand.at;
 
@@ -452,7 +474,7 @@ impl Studio {
 
         // His light goes out once he is there, and never through his box.
         let there = (pose.at[0] - home[0]).hypot(pose.at[1] - home[1]) < 24.0;
-        w.out_there &= by || !there;
+        w.out_there &= out_there || !there;
         let free = !by && !flies && on.is_some_and(|on| stand.clear && there && stand.words.is_none_or(|words| place::lights(pose.at, tall, on, words)));
         let id = meant.as_ref().map(|c| c.id.clone());
         if w.on != id {
@@ -467,7 +489,7 @@ impl Studio {
             // He alone, at most 30 times a second. The whole window only
             // while his light goes out or he comes, about half a second.
             crate::perf::keep_floating();
-            if free && w.out < 1.0 || w.seen < 1.0 || flies {
+            if free && w.out < 1.0 || w.seen < 1.0 || flies || tall != aim {
                 crate::perf::keep_animating("spark");
             }
         }
@@ -483,7 +505,7 @@ impl Studio {
             }
         }
         // The pointer on him, or on a thing near enough to have its tip here.
-        w.hushed = met || w.menu || busy.typing || busy.dragging || far < tall * 3.0 && ui.is_any_item_hovered();
+        w.hushed = met || w.menu || busy.typing && visits.is_none() || busy.dragging || far < tall * 3.0 && ui.is_any_item_hovered();
         w.pulses(&pose, drawn.tall);
         w.portrait.draw(gpu, him, &pose, drawn);
         if !w.floats {

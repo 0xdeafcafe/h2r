@@ -76,3 +76,51 @@ impl App {
         out
     }
 }
+
+/// What is in front of the owner, for what may be asked first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Open {
+    Level,
+    Tag,
+    Nothing,
+}
+
+/// Three things to ask about what `labels` say is open. They name only what
+/// is there: a tag in front, else what is picked in the level.
+pub(crate) fn first_things(labels: &[Label]) -> (Open, [String; 3]) {
+    let of = |kind: &str| labels.iter().find(|l| l.kind == kind).map(|l| l.short.as_str());
+    if let Some(tag) = of("Tag") {
+        return (Open::Tag, [format!("Explain what {tag} does"), format!("Show what uses {tag}"), format!("Make a copy of {tag} to change")]);
+    }
+    if of("Map").is_none() {
+        return (Open::Nothing, ["Show me the levels I can open", "Start a new level from a sketch", "Explain what you can do here"].map(str::to_owned));
+    }
+    // Several picked things have a count and no name.
+    let cover = match of("Selection") {
+        Some(many) if many.ends_with(" selected") => "Spread out what I selected".to_owned(),
+        Some(one) => format!("Give {one} more cover"),
+        None => "Find where this level needs cover".to_owned(),
+    };
+    (Open::Level, [cover, "Find what makes this level slow".to_owned(), "Make the sky an evening one".to_owned()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(all: &[(&'static str, &str)]) -> Vec<Label> {
+        all.iter().map(|(kind, short)| Label { kind, short: (*short).to_owned(), long: String::new() }).collect()
+    }
+
+    #[test]
+    fn what_may_be_asked_first_is_about_what_is_open() {
+        let (open, things) = first_things(&labels(&[("Map", "coagulation"), ("Selection", "Red base"), ("Camera", "Camera")]));
+        assert_eq!(open, Open::Level);
+        assert_eq!(things, ["Give Red base more cover", "Find what makes this level slow", "Make the sky an evening one"]);
+        assert_eq!(first_things(&labels(&[("Map", "coagulation"), ("Selection", "3 selected")])).1[0], "Spread out what I selected");
+        assert_eq!(first_things(&labels(&[("Map", "coagulation")])).1[0], "Find where this level needs cover");
+        let (open, things) = first_things(&labels(&[("Map", "coagulation"), ("Tag", "warthog")]));
+        assert_eq!((open, things[0].as_str()), (Open::Tag, "Explain what warthog does"));
+        assert_eq!(first_things(&labels(&[("Tab", "Home")])).0, Open::Nothing);
+    }
+}

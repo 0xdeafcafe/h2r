@@ -192,6 +192,19 @@ pub fn beside(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Rect, others: 
     Some(kept.filter(|k| k.0 <= best.0 + WORTH).unwrap_or(best).1)
 }
 
+/// The place of [`visit`], past those of [`rest`].
+const VISIT: usize = 3000;
+
+/// Where he hovers when a page has a place for him, `on`: in the middle of it.
+/// None where the window does not hold him whole there, so that nothing cuts
+/// him and he is never moved off the words beside it.
+pub fn visit(window: Rect, tall: f32, on: Rect) -> Option<Stand> {
+    let at = [(on[0] + on[2]) * 0.5, (on[1] + on[3]) * 0.5];
+    let [rx, ry] = reach(tall);
+    let him = [at[0] - rx, at[1] - ry, at[0] + rx, at[1] + ry];
+    holds(window, him).then_some(Stand { at, words: None, clear: true, pick: VISIT })
+}
+
 fn holds(a: Rect, b: Rect) -> bool {
     a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]
 }
@@ -322,6 +335,22 @@ mod tests {
             }
         }
         assert!(lit as f32 > 0.99 * all as f32, "he found a place for {lit} of {all}");
+    }
+
+    #[test]
+    fn he_visits_a_page_where_the_window_holds_him_whole() {
+        let window = [0.0, 0.0, 1440.0, 876.0];
+        let on = [1190.0, 200.0, 1294.0, 304.0];
+        let there = visit(window, 102.0, on).unwrap();
+        assert_eq!((there.at, there.words), ([1242.0, 252.0], None));
+        // The panel was made wider: he goes with it.
+        assert_eq!(visit(window, 102.0, [1000.0, 200.0, 1104.0, 304.0]).unwrap().at, [1052.0, 252.0]);
+        assert_eq!(visit(window, 102.0, [1390.0, 200.0, 1494.0, 304.0]), None, "past the edge");
+        assert_eq!(visit(window, 102.0, [1190.0, 800.0, 1294.0, 904.0]), None, "under the status bar");
+        // From there he goes back to his corner, whatever his last place was.
+        let home = rest(window, 62.0, &[], Some(&there)).unwrap();
+        assert_eq!(home.at, rest(window, 62.0, &[], None).unwrap().at);
+        assert_eq!(stand(window, TALL, Some(WORDS), None, Some(&there)), stand(window, TALL, Some(WORDS), None, None));
     }
 
     #[test]

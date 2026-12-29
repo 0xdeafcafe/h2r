@@ -7,11 +7,13 @@
 //! ```text
 //!   tools      Conversations   New   the name      Connections   Settings
 //!   said.rs    what was said and done, asks.rs the questions
+//!   first.rs   the same place before anything is said
 //!   say.rs     what waits, the labels, the box, Send or Stop
 //! ```
 
 mod asks;
 mod connect;
+mod first;
 mod said;
 mod say;
 
@@ -42,6 +44,8 @@ use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 use crate::ui::Studio;
 use crate::viewport::Gpu;
 
+/// What the button that lists Guilty Spark's conversations does.
+const HIS: &str = "What he was asked, and what he answered";
 const LARGE: &str = "Picture###assistant-large";
 
 /// The pictures of the conversation shown, read off the window's thread.
@@ -109,6 +113,7 @@ pub(super) struct Assistant {
     renames: Option<Draft<String>>,
     said: said::Said,
     say: say::Foot,
+    first: first::First,
     asks: asks::Asks,
     connect: connect::Connect,
     /// The uses of tools that are folded open, by their ids.
@@ -230,17 +235,11 @@ impl Assistant {
         let his = cx.app.assistant.list.iter().filter(|c| c.spark && !c.said_nothing()).count();
         let shows = cx.app.spark.choices().chats;
         let his_words = if shows { "Hide Guilty Spark's chats".to_owned() } else { format!("Show Guilty Spark's chats, {his}") };
-        const HIS: &str = "What he was asked, and what he answered";
         if rows.is_empty() {
-            let (words, hint) = match cx.app.assistant.loading() {
-                true => ("Reading the conversations", ""),
-                false => ("Ask about what is open, or say what to change", ""),
+            return match cx.app.assistant.loading() {
+                true => _ = feedback::empty(ui, "assistant-none", Icon::Chat, "Reading the conversations", "", None, room.size()),
+                false => self.nothing_yet(cx, None, room),
             };
-            let act = (his > 0).then_some((his_words.as_str(), HIS));
-            if feedback::empty(ui, "assistant-none", Icon::Chat, words, hint, act, room.size()) {
-                self.list_his(cx.app, !shows);
-            }
-            return;
         }
         let about = [now.package.as_deref().map(|p| cx.app.package_name(p)), now.map.as_deref().map(|m| cx.app.name_of_map(m))];
         let about = about.into_iter().flatten().next();

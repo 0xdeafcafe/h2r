@@ -769,6 +769,12 @@ pub(crate) fn welcome(ui: &Ui, title: &str, said: &str, seen: f32, width: f32) {
     place("under title", [x, foot + space::ICON], [x + width, ui.cursor_screen_pos()[1]]);
 }
 
+/// Where Guilty Spark hovers over the words, for the test of the layout.
+pub(crate) fn his_place(at: Area) {
+    let (min, max) = at.corners();
+    place("his place", min, max);
+}
+
 /// Something to ask first. Pressed, its words go into the box. `seen` is how
 /// far it has come.
 pub(crate) fn suggestion(ui: &Ui, id: &str, said: &str, seen: f32, width: f32) -> bool {
