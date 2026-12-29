@@ -86,6 +86,12 @@ impl App {
         dir.join("report.json").is_file() || shared().is_some()
     }
 
+    /// Whether all of the open map's own structure was made by its maker, with
+    /// nothing of a disc built into it.
+    pub(crate) fn ground_is_the_makers(&self) -> bool {
+        self.structure_is_the_makers() && self.open_map_marked() == Ok(false)
+    }
+
     /// Whether the geometry `item` extracts is the disc's. The rest is made
     /// here: the structure of the open map when it is its maker's, and the
     /// models of the block-out's pieces.

@@ -1,0 +1,24 @@
+[package]
+name = "join-pieces"
+description = "What goes between two things that stand in a level, file-free: what a rough area on each side is joined to, the question a model is asked, its answer checked, and the solid faces it makes (docs/apps/studio/whole-levels.md, \"Join\")"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/whole-levels.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads or native libraries here. The
+# caller hands in the faces of each side and sends the question itself.
+[dependencies]
+# The faces as they are handed in and out.
+building-kit = { path = "../building-kit" }
+# The vector helpers the geometry tools share.
+mesh-edit = { path = "../mesh-edit" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

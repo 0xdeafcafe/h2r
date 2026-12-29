@@ -1289,6 +1289,14 @@ pub mod method {
     pub const STRUCTURE_EDGES: &str = "structure.edges";
     pub const STRUCTURE_JOIN: &str = "structure.join";
     pub const STRUCTURE_LIMITS: &str = "structure.limits";
+    // What goes between two things of a map (docs/apps/studio/whole-levels.md, "Join").
+    pub const JOIN_LOOK: &str = "join.look";
+    pub const JOIN_STRAIGHT: &str = "join.straight";
+    pub const JOIN_CHECK: &str = "join.check";
+    pub const JOIN_MAKE: &str = "join.make";
+    pub const JOIN_RESULT: &str = "join.result";
+    pub const JOIN_STOP: &str = "join.stop";
+    pub const JOIN_KEEP: &str = "join.keep";
     // Buildings made of whole structures (docs/apps/studio/building-tool.md, "In Studio").
     pub const BUILDING_STYLES: &str = "building.styles";
     pub const BUILDING_OFFER: &str = "building.offer";

@@ -32,6 +32,10 @@ fn args(setup: &Setup) -> Vec<String> {
     ]
     .map(str::to_owned)
     .into();
+    if let Some(schema) = &setup.schema {
+        // One answer with nothing to do on the way, which is no conversation.
+        args.extend([format!("--json-schema={schema}"), "--tools=".to_owned(), "--no-session-persistence".to_owned()]);
+    }
     if let Some(server) = &setup.tools {
         args.push(format!("--permission-prompt-tool=mcp__{MCP}__{PERMISSION}"));
         // Studio gates its own tools, so they need no second yes.

@@ -35,6 +35,10 @@ pub const PRICES: &[Price] = &[
     Price { provider: "openai", model: "gpt-image-1", tier: "high", usd: 0.17, unit: "image" },
     Price { provider: "fish", model: "tts", tier: "default", usd: 0.015, unit: "minute" },
     Price { provider: "elevenlabs", model: "sound-effects", tier: "default", usd: 0.15, unit: "clip" },
+    // One answer of the Join tool on the owner's own key: about 8,000 pieces
+    // of words in and 4,000 out. With a sign-in it costs nothing more.
+    Price { provider: "claude", model: "join", tier: "key", usd: 0.09, unit: "answer" },
+    Price { provider: "codex", model: "join", tier: "key", usd: 0.09, unit: "answer" },
 ];
 
 pub fn price(provider: &str, model: &str, tier: &str) -> Option<f64> {

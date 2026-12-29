@@ -237,3 +237,14 @@ fn the_model_offered_suits_the_memory() {
     assert_eq!(offer(None).0, "qwen3:4b");
     assert_eq!(size(offer(gib(16)).1), "5.2 GB");
 }
+
+#[test]
+fn an_answer_of_a_shape_is_asked_for_with_it_and_no_tools() {
+    let schema = json!({"type": "object"});
+    let setup = Setup { tools: None, schema: Some(schema.clone()), ..super::super::tests::setup() };
+    let fake = Fake { models: Some(vec![model("qwen3", true, false)]), chats: Mutex::new([CHAT].into()), ..Fake::default() };
+    asks(&mut Ollama::new(&setup), &fake, "Say it");
+    let body = fake.asked.lock().unwrap()[0].clone();
+    assert_eq!(body["format"], schema);
+    assert!(body["tools"].is_null());
+}

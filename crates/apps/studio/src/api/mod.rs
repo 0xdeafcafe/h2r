@@ -44,6 +44,7 @@ mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod structure;
+mod join;
 mod upscale;
 mod building;
 mod blockout_edit;
@@ -2607,6 +2608,7 @@ impl Api {
     /// `h2studio --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
         app.poll_assistant();
+        app.poll_join();
         self.waits.retain(|parked| !parked.settle(app));
         self.frame_waits.retain(|parked| !parked.settle(app));
         self.asks.retain(|held| !held.settle(app));

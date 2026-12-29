@@ -348,6 +348,8 @@ pub(super) struct Ollama {
     next: u64,
     wanted: Option<String>,
     has_tools: bool,
+    /// The shape its answer has.
+    schema: Option<Value>,
     /// Which model answers, and whether it can use tools.
     model: Option<(String, bool)>,
     asked: bool,
@@ -371,6 +373,7 @@ impl Ollama {
             next: 0,
             wanted: setup.model.clone(),
             has_tools: setup.tools.is_some(),
+            schema: setup.schema.clone(),
             model: None,
             asked: false,
             waits: false,
@@ -394,6 +397,11 @@ impl Ollama {
             return if again { Vec::new() } else { vec![json!({"do": "model", "wanted": self.wanted}).to_string()] };
         };
         let mut body = json!({"model": model, "messages": self.said, "stream": true, "options": {"num_ctx": HOLDS}});
+        if let Some(schema) = &self.schema {
+            body["format"] = schema.clone();
+            // A question with the points of a level in it is long.
+            body["options"]["num_ctx"] = json!(2 * HOLDS);
+        }
         if *uses && self.has_tools && self.rounds < ROUNDS {
             body["tools"] = tools();
         }

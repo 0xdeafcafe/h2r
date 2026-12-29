@@ -617,7 +617,7 @@ above keep their own jobs and keys until they move onto it.
 |---|---|---|
 | Provider | `ai/provider.rs` | `Provider`: id, kinds (image, speech, sfx, model, upscale, remesh), privacy (local or cloud), estimate, run. `Ctx` gives a run its directory, the keys, progress and the cancel flag |
 | Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio` (generic credentials of those names in Windows Credential Manager), read when a request is sent. A key prints as `[key]` and is in no error, log or record |
-| Policy | `ai/policy.rs`, `asset_maker::references::access` | Disc and unknown pixels are refused with `ai.disc_upload`. Other disc files and cloned voices are refused under the cloud source's rules. |
+| Policy | `ai/policy.rs`, `asset_maker::references::access` | Disc and unknown pixels are refused with `ai.disc_upload`, and so are the points of a [join](../whole-levels.md#join) without a press of Make in its window. Other disc files and cloned voices are refused under the cloud source's rules. |
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |

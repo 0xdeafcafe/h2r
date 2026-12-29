@@ -1042,6 +1042,22 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 
 `structure.import` is `REFUSED` when no source is open, the package was not made by `map.new`, the open package has unsaved edits, a build is running or a package of that name exists; `INVALID_PARAMS` for a file that cannot be read or a bad param; `FAILED` when the build fails. `structure.get` and `structure.export` are `NO_DOCUMENT` with no `structure.yaml` or no open map. `structure.export` is `REFUSED` for a map that holds something [built from the player's disc](../structure-pack.md#built-from-your-disc).
 
+### Join
+
+What goes between two things of the open map ([whole-levels.md](../whole-levels.md#join)). Provider `api/join.rs`; tests `api/tests/join_tests.rs`. A side is a rough area, `{id?, points?, within?, faces?}`: `id` of `structure.placed`, or without it the level's own structure. `id` alone is all of that thing.
+
+| Method | What it does |
+|---|---|
+| `join.look {from, to}` | what the two are joined at: `{from, to, frame, counts, materials, with}`. `frame` is what shapes are given in, `counts` how many points would be sent, `with` the program that would be asked and who receives it |
+| `join.straight {from, to}` | what goes straight across with no model asked, as `option` |
+| `join.check {from, to, answer}` | checks `answer` (`{name, shapes: [{what, from, to, size, slope, material}]}`) as a model's is checked, as `option`: `ends` says what is left at each side |
+| `join.make {from, to, words, send?, with?, confirm?}` | asks the person's own Claude, Codex or Ollama for four, and answers `{run}` at once. A tool call of the assistant waits for the person, as other paid ones do |
+| `join.result {}` | the last four, whoever asked: `{run, working, with, options: [{state, name?, shapes?, ends?, why?}]}` |
+| `join.stop {}` | ends those that are not in |
+| `join.keep {option}`, `{from, to, straight: true}` or `{from, to, answer}` | stands one in the map as one thing, one undo step: `{id, name, stage}` |
+
+`join.look`, `.straight` and `.check` change nothing. A side that holds no face, two that meet already, an `id` that is not there and a second `join.make` while four are made are `INVALID_PARAMS`. Shapes that do not pass, and an option that is not in, are `REFUSED` with the reason. `join.make` is `REFUSED` with `data.error: "ai.disc_upload"` when a side is of a disc or `send.picture` is true, and with `ai.over_budget` past the month's limit without `confirm: true`.
+
 ### Water
 
 The World's Water tool on any open level ([water.md](../water.md)): the pointer and these calls are the same functions (`app::water`).

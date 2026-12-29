@@ -1,7 +1,7 @@
 # Whole levels, slicing and what fits
 
-Status: Built. Nothing of it has been played in a running game.
-Code: `crates/tools/structure-pack/src/{whole,slice,placed,played,joining,handmade}.rs`, `crates/tools/level-read/src/{wholes,elsewhere,pack}.rs`, `crates/tools/starter-map/src/{placed,takes,made}.rs`, `crates/tools/structure-import/src/limits.rs`, `crates/apps/studio/src/app/whole_levels.rs`, `crates/apps/studio/src/app/standing/{slicing,count,blade,edges}.rs`, `crates/apps/studio/src/app/modeling/made.rs`; in the window `crates/apps/studio/src/ui/screens/world/{whole,slice,open_edges,takes}.rs`, `crates/apps/studio/src/viewport/{slice_tool,edges_tool}.rs`. Tests: `whole_tests.rs`, `slice_tests.rs`, `placed_tests.rs`, `made_tests.rs`, `standing_tests.rs` beside them, and the window's in `crates/apps/studio/src/ui/screens/world/tests.rs`.
+Status: Partly built: the Join tool has its code and API calls but no window. Nothing of it has been played in a running game.
+Code: `crates/tools/structure-pack/src/{whole,slice,placed,played,joining,handmade}.rs`, `crates/tools/level-read/src/{wholes,elsewhere,pack}.rs`, `crates/tools/starter-map/src/{placed,takes,made}.rs`, `crates/tools/structure-import/src/limits.rs`, `crates/tools/join-pieces/src`, `crates/apps/studio/src/app/join/{sides,four}.rs`, `crates/apps/studio/src/app/whole_levels.rs`, `crates/apps/studio/src/app/standing/{slicing,count,blade,edges}.rs`, `crates/apps/studio/src/app/modeling/made.rs`; in the window `crates/apps/studio/src/ui/screens/world/{whole,slice,open_edges,takes}.rs`, `crates/apps/studio/src/viewport/{slice_tool,edges_tool}.rs`. Tests: `whole_tests.rs`, `slice_tests.rs`, `placed_tests.rs`, `made_tests.rs`, `standing_tests.rs` beside them, and the window's in `crates/apps/studio/src/ui/screens/world/tests.rs`.
 Switch: none.
 
 A whole level stands in a map as one thing, as a structure of the
@@ -199,6 +199,104 @@ beside the map and stood in every build after.
 
 A save writes geometry only while **Allow unverified geometry writes** is on
 ([bsp-editing.md](bsp-editing.md#saving)).
+
+## Join
+
+What goes between two things that stand apart: a corridor between two halves
+of levels, a ramp up to a platform. The person drags roughly over a bit of
+each side, and either takes what goes straight across or has their own Claude,
+Codex or Ollama make four to pick from. Shapes: `crates/tools/join-pieces`. In
+Studio: `app/join.rs`, `app/join/{sides,four}.rs`, `api/join.rs`. The window
+has no page for it: `App::join_make_window` waits for one.
+
+```text
+ an area on each side ─► what each is joined to ─► a frame from edge to edge
+                                                     │
+                       straight across, no model ◄───┼───► four askings, two at a time
+                                    │                       │ checked ─► no: once more, with why
+                                    ▼                       ▼
+                                  solid faces that meet both edges ─► one thing in the map, one step
+```
+
+### A rough area is enough
+
+An area is a box, some points or some faces, in any mix. It says where, never
+how much. One larger than the edge, smaller or off to one side gives the same
+edge (`join_pieces::lip`).
+
+| The area is on, or near | It is joined to |
+|---|---|
+| an open edge of a floor, as a slice leaves | the whole usable stretch of it |
+| a floor that ends at a drop | that side's rim |
+| an open edge with no floor | the opening |
+| a wall | the wall, level with the other side |
+| ground with no end near | the ground there |
+
+Only an area that holds no face is refused: `Nothing to join to here`. So are
+two that meet already, are straight above each other, or are more than 100
+units apart.
+
+### The shapes
+
+They are given in the join's own frame: x from the first side's edge to the
+second's, y to the left, z up. At most 80, each straight and convex.
+
+| `what` | `from` and `to` run along | `size` |
+|---|---|---|
+| `floor`, `ramp` | the middle of its top | width, thickness |
+| `roof` | the middle of its underside | width, thickness |
+| `wall`, `window` | the middle of its foot | thickness, height |
+| `beam` | its middle | width, height |
+
+`slope` leans a wall or tips a roof. A `window` is glass, and opens the wall it
+is in. A shape with no `material` wears what the two sides do, with the picture
+at the size it has there.
+
+An end within 0.25 of an edge is taken to it, and what goes past it is cut off
+along it. What is still missing is a number for each side (`Meets`), said
+beside the connection and never a refusal.
+
+A shape is refused, with one sentence that says why, when it has a material the
+level does not, is out of the space, or leaves no way across. Where both edges
+can be walked, a player 0.7 high and 0.4 wide has to get from one to the other
+over steps of 0.2 and slopes of 45 degrees (`join_pieces::walk`).
+
+### Four askings
+
+| | |
+|---|---|
+| Asked | the program the assistant is with, or one that is named, for [one answer](assistant.md#one-answer) each |
+| Each its own way | plain, built as the two sides are, light, or with one strong part in the middle (`APPROACHES`) |
+| At once | two, and one for Ollama |
+| One that does not pass | is asked for once more with the reason. Then it says why |
+| Stop | ends those that are not in. Those that are stay |
+| Costs | a line in the month's ledger for each answer, of kind `join`. A sign-in is paid for already and counts as nothing; a key counts by a rough price (`ai::budget::PRICES`). Past the limit it asks first |
+| Kept | `stand_handmade`: solid, each face with its own material, one undo step |
+
+### What is sent
+
+| Row | Is |
+|---|---|
+| always | the person's words, the sizes and height of the two edges, the space between |
+| picture | the view. Off for Ollama, which is given none |
+| edges | the points of both edges, at most 240 |
+| around | the points of the level within the distance, at most 4 units and 400 points |
+| materials | names, at most 120 |
+
+A thing that stands in a map is of a disc or wears what is. Its edges, the
+points near them and the view go only with a person's press of Make in the Join
+window, and only the rows that are ticked (`references::access`,
+`Media::JoinPoints` with `Send::WindowJoin`). Nothing else of a disc goes with
+that press. The same call from the API or an assistant is refused with
+`ai.disc_upload`. The picture's file is removed when the four are over.
+
+### Its methods
+
+`join.look`, `join.straight`, `join.check`, `join.make`, `join.result`,
+`join.stop` and `join.keep`
+([list](agent-api/agent-api-extensions.md#join)). An assistant makes shapes of
+its own with `join.look`, `join.check` and `join.keep`, and sends nothing.
+`join.look` gives how many points there are and none of them.
 
 ## What fits
 

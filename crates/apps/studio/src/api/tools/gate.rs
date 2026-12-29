@@ -86,6 +86,7 @@ pub(crate) const GATED: &[(&str, Why, &str)] = &[
     ("image.edit", Why::Paid, "open the picture and press Make"),
     ("image.variations", Why::Paid, "open the picture and press Make"),
     ("concept.generate", Why::Paid, "press Make on the concept board"),
+    (m::JOIN_MAKE, Why::Paid, "press Make in the Join window"),
     ("make.like", Why::Paid, "File > New picture like another"),
     ("voice.say", Why::Paid, "open the voice and press Say"),
     ("voice.newline.generate", Why::Paid, "open the voice's new line and press Make"),
