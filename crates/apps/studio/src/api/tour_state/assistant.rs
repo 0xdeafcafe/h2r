@@ -1,3 +1,5 @@
+pub(crate) mod moments;
+
 use serde_json::json;
 
 use crate::{
@@ -10,16 +12,26 @@ use crate::{
     },
 };
 
+/// A folder of its own for the pictures of a stand-in.
+fn folder(app: &App) -> Result<tempfile::TempDir, String> {
+    let dir = app.data_root();
+    std::fs::create_dir_all(&dir).map_err(|why| why.to_string())?;
+    let folder = tempfile::Builder::new().prefix("tour-stand-in-chat-").tempdir_in(dir);
+    folder.map_err(|why| why.to_string())
+}
+
+/// The panel at one of its drawing's moments. With `scene` the change it shows
+/// is one of the open level's, which Undo has.
+pub(super) fn moment(app: &mut App, at: moments::Moment, scene: bool) -> Result<(Assistant, tempfile::TempDir), String> {
+    let step = if scene { place_cover(app)? } else { None };
+    moments::moment(app, at, step)
+}
+
 pub(super) fn conversation(
     app: &mut App,
     scene: bool,
 ) -> Result<(Assistant, tempfile::TempDir), String> {
-    let dir = app.data_root();
-    std::fs::create_dir_all(&dir).map_err(|why| why.to_string())?;
-    let files = tempfile::Builder::new()
-        .prefix("tour-stand-in-chat-")
-        .tempdir_in(dir)
-        .map_err(|why| why.to_string())?;
+    let files = folder(app)?;
     let comparison = comparison(files.path())?;
     let step = if scene {
         match place_cover(app) {

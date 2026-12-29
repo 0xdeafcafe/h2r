@@ -29,6 +29,9 @@ impl App {
 
     /// Every label there is now, the ones the owner took off too.
     pub fn assistant_labels(&self) -> Vec<Label> {
+        if let Some(labels) = &self.assistant.stand_in_labels {
+            return labels.clone();
+        }
         let mut out = Vec::new();
         let mut add = |kind, short: String, long: String| out.push(Label { kind, short, long });
         let about = self.assistant_about();

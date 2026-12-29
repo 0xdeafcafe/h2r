@@ -155,6 +155,7 @@ impl SharedPane for Assistant {
         if std::mem::take(&mut cx.app.frame.assistant.front) {
             self.say.take();
         }
+        self.open.extend(std::mem::take(&mut cx.app.assistant.opens));
         let shown = cx.app.assistant.shown.clone().filter(|id| cx.app.assistant.get(id).is_some());
         let ui = cx.ui;
         let pane = Area::here(ui, cx.room);

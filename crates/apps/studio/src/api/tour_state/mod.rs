@@ -91,6 +91,9 @@ enum Assistant {
     None,
     Settings,
     Conversation,
+    /// The panel at a moment of its drawing.
+    #[serde(untagged)]
+    At(assistant::moments::Moment),
 }
 
 #[derive(Deserialize)]
@@ -303,6 +306,11 @@ impl StandIns {
                     Assistant::Settings => {
                         self.restore_chat(app);
                         self.add_assistant(app)?;
+                    }
+                    Assistant::At(at) => {
+                        self.restore_assistant(app);
+                        let (fixture, files) = assistant::moment(app, *at, request.assistant_scene).map_err(failed)?;
+                        self.chat = Some((std::mem::replace(&mut app.assistant, fixture), files));
                     }
                     Assistant::Conversation => {
                         if self.chat.is_none() {
