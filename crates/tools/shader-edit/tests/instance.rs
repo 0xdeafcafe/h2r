@@ -3,7 +3,7 @@
 use map::FourCC;
 use shader_edit::instance::{
     Driver, Edit, GlowEdit, GlowPart, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag,
-    Slot, SlotKind, SlotValue, Swing, Template, Wire, choices,
+    Slot, SlotKind, SlotValue, Swing, Template, Wire, choices, not_seen,
 };
 use tags::defs::{self, Defs, Record, Str, StructDef, Target, Val};
 use tags::effects::function::{Function, FunctionType};
@@ -781,6 +781,16 @@ fn a_setting_changes_with_the_copy_the_tag_keeps() {
             .is_err()
     );
     assert!(doc.apply(&set("nothing", Plain::Number(1.0))).is_err());
+}
+
+#[test]
+fn a_setting_the_picture_does_not_show_says_so() {
+    let doc = open(shad(&[]));
+    for setting in doc.settings() {
+        let light = setting.path.starts_with("parameters[0].");
+        assert_eq!(not_seen(setting.path).is_some(), light, "{}", setting.path);
+    }
+    assert!(not_seen("parameters[0].specular_color").unwrap().contains("Colours and Numbers"));
 }
 
 #[test]
