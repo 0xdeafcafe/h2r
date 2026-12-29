@@ -98,6 +98,26 @@ struct Frame {
     words: Vec<(String, String)>,
     added: HashMap<u32, ([f32; 4], String)>,
     items: Vec<Item>,
+    /// Where in `items` those with one rectangle are: a page with thousands
+    /// of rows asks for its last item once for each of them.
+    at: HashMap<[u32; 4], Vec<usize>>,
+}
+
+/// A rectangle as a key, with both zeros the same.
+fn place(rect: [f32; 4]) -> [u32; 4] {
+    rect.map(|v| (v + 0.0).to_bits())
+}
+
+impl Frame {
+    fn push(&mut self, item: Item) {
+        self.at.entry(place(item.rect)).or_default().push(self.items.len());
+        self.items.push(item);
+    }
+
+    /// The places in `items` of those at `rect`, in the order they were drawn.
+    fn standing(&self, rect: [f32; 4]) -> &[usize] {
+        self.at.get(&place(rect)).map_or(&[], Vec::as_slice)
+    }
 }
 
 thread_local! {
@@ -186,7 +206,7 @@ unsafe extern "C" fn item_add(
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
         for label in named {
-            f.items.push(Item {
+            f.push(Item {
                 label,
                 window: window.clone(),
                 rect,
@@ -212,9 +232,9 @@ unsafe extern "C" fn item_info(
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
         if let Some((rect, window)) = f.added.get(&id).cloned()
-            && !f.items.iter().any(|i| i.rect == rect && i.label == label)
+            && !f.standing(rect).iter().any(|&i| f.items[i].label == label)
         {
-            f.items.push(Item {
+            f.push(Item {
                 label,
                 window,
                 rect,
@@ -289,8 +309,12 @@ pub fn tip_last_item(said: [&str; 3], off: Option<&str>) {
     // One that was asked for by name ([`want`]) was recorded under that name too.
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
-        let named = f.items.iter_mut().filter(|i| i.rect == rect && i.window == window && label.ends_with(&i.label));
-        named.for_each(|i| i.tip.clone_from(&tip));
+        for i in f.standing(rect).to_vec() {
+            let item = &mut f.items[i];
+            if item.window == window && label.ends_with(&item.label) {
+                item.tip.clone_from(&tip);
+            }
+        }
     });
 }
 
@@ -327,8 +351,9 @@ fn last_item(does: impl FnOnce(&mut Item)) {
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
         let Some((rect, window)) = f.added.get(&id).cloned() else { return };
-        if let Some(item) = f.items.iter_mut().rev().find(|i| i.rect == rect && i.window == window) {
-            does(item);
+        let last = f.standing(rect).iter().rev().copied().find(|&i| f.items[i].window == window);
+        if let Some(i) = last {
+            does(&mut f.items[i]);
         }
     });
 }
