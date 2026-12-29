@@ -37,9 +37,9 @@ const BRUSH: MethodDef = def(
 
 const PLANTS: MethodDef = def(
     m::PLACE_PLANTS,
-    "The plants laid on the open level from its decorator sets (docs/apps/studio/editor-scenario.md, \"Plants\"), besides the ones it shipped with: how many of each set, and the package their document is in. place.scatter lays them (an item whose `tag` is a decorator set), place.unplant takes them off. The game draws them once the package is built. `refusal` says why none can be laid on this level",
+    "The plants laid on the open level from its decorator sets (docs/apps/studio/editor-scenario.md, \"Plants\"), besides the ones it shipped with: how many of each set, and the package their document is in. place.scatter lays them (an item whose `tag` is a decorator set), place.unplant takes them off. `drawn` says the picture of the World has that set; until it does, dots stand for it while the brush is in hand. The game draws them once the package is built. `refusal` says why none can be laid on this level",
     "{}",
-    r#"{"count":"integer","sets":"[{tag:string,count:integer}]","package":"string|null","refusal":"string|null"}"#,
+    r#"{"count":"integer","sets":"[{tag:string,count:integer,drawn:boolean}]","package":"string|null","refusal":"string|null"}"#,
     "{}",
 );
 
@@ -680,9 +680,10 @@ fn rocks_call(app: &mut App, p: &P) -> Reply {
 fn plants_call(app: &mut App) -> Reply {
     super::scenario::open(app)?;
     let plants = app.session.plants().cloned().unwrap_or_default();
+    let drawn = &app.place_tools.plants_drawn;
     Ok(json!({
         "count": plants.count(),
-        "sets": plants.0.iter().map(|s| json!({"tag": s.set, "count": s.plants.len()})).collect::<Vec<_>>(),
+        "sets": plants.0.iter().map(|s| json!({"tag": s.set, "count": s.plants.len(), "drawn": drawn.contains(&s.set)})).collect::<Vec<_>>(),
         "package": app.level_file.plants.package,
         "refusal": app.plants_refusal(),
     }))
