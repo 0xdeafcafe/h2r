@@ -64,17 +64,10 @@ jobs:
         with:
           cache: none
           nextest: 'true'
-          sccache: 'true'
-      # No post-job target save. Stop the public compiler cache before
-      # fetching private input, and keep it off for every subsequent step.
+      # No target or compiler cache in this job: private input follows.
       - name: Build h2
         if: env.HAVE_KEY == 'true'
-        run: |
-          cargo build --locked --profile play -p cli --bin h2
-          sccache --show-stats
-          sccache --stop-server
-          echo 'RUSTC_WRAPPER=' >> "$GITHUB_ENV"
-          echo 'SCCACHE_GHA_ENABLED=false' >> "$GITHUB_ENV"
+        run: cargo build --locked --profile play -p cli --bin h2
       - id: fetch
         name: Fetch the XBE
         if: env.HAVE_KEY == 'true'
