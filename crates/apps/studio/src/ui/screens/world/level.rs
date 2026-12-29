@@ -800,7 +800,6 @@ impl Tree<'_> {
     /// The ready-made structures, under the row of the level's own.
     fn structures(&mut self, app: &App, actions: &mut Vec<Action>) {
         let ui = self.ui;
-        let picked = app.session.selected_stood().map(|s| s.id);
         let fits = |s: &&Stood| (!app.bsp_only() || app.bsp_at(s.position) == app.bsp_now())
             && (!self.finding() || outliner::matches(self.find, "Structure", &s.name, s.id as usize));
         let found: Vec<&Stood> = app.session.stood().iter().filter(fits).collect();
@@ -819,18 +818,21 @@ impl Tree<'_> {
             self.any = true;
             let id = format!("structure-{}", s.id);
             let built = app.standing.is_built(s);
-            let does = if built { "A ready-made structure" } else { "A ready-made structure. The map is not built with it where it stands now" };
-            let row = Row::new(&id, &s.name).icon(Icon::Building).note(if built { "" } else { "not built" });
-            let hit = row.tree(3, None).selected(picked == Some(s.id), self.focused).does(does).show(ui);
+            let is_level = app.standing.is_level(s.id);
+            let (icon, what) = if is_level { (Icon::Level, "A whole level, or a part of one") } else { (Icon::Building, "A ready-made structure") };
+            let does = if built { what.to_owned() } else { format!("{what}. The map is not built with it where it stands now") };
+            let row = Row::new(&id, &s.name).icon(icon).note(if built { "" } else { "not built" });
+            let hit = row.tree(3, None).selected(app.session.is_stood_selected(s.id), self.focused).does(&does).show(ui);
             self.land(&id);
             if hit.opened {
                 actions.push(Action::FocusSelected);
             } else if hit.clicked {
                 self.level.seen_structure = Some(s.id);
-                actions.push(Action::SelectStructure(Some(s.id)));
+                let adds = ui.io().key_ctrl() || ui.io().key_super();
+                actions.push(if adds { Action::ToggleStructure(s.id) } else { Action::SelectStructure(Some(s.id)) });
             }
             if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                structure_rows(ui, actions, s.id);
+                structure_rows(ui, app, actions, s.id);
             }
         }
         let stage = app.stage();
@@ -1482,16 +1484,18 @@ impl Tree<'_> {
 }
 
 /// The right-click menu of a ready-made structure.
-fn structure_rows(ui: &Ui, actions: &mut Vec<Action>, id: u32) {
+/// One of several that are selected answers for all of them.
+fn structure_rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, id: u32) {
+    let all = app.session.is_stood_selected(id) && app.session.selected_stoods().count() > 1;
     if MenuRow::new("structure-go", "Go to it").icon(Icon::Target).does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).show(ui) {
         actions.extend([Action::SelectStructure(Some(id)), Action::FocusSelected]);
     }
     if MenuRow::new("structure-copy", "Duplicate").icon(Icon::Duplicate).does("Stands another one beside it").key(Bound::Shell(Command::Duplicate)).show(ui) {
-        actions.push(Action::Stand(StandAction::Duplicate(id)));
+        actions.push(Action::Stand(if all { StandAction::DuplicatePicked } else { StandAction::Duplicate(id) }));
     }
     menu::rule(ui);
     if MenuRow::new("structure-remove", "Delete").icon(Icon::Delete).does("Takes it out of the level").key(Bound::Shell(Command::Delete)).danger().show(ui) {
-        actions.push(Action::Stand(StandAction::Remove(id)));
+        actions.push(Action::Stand(if all { StandAction::RemovePicked } else { StandAction::Remove(id) }));
     }
 }
 

@@ -27,7 +27,10 @@ pub(super) fn inspector(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) 
 /// has no pane of them.
 pub(super) fn limits_band(cx: &mut Cx<'_, '_>, id: &str, note: &str, open: &mut bool) -> bool {
     #[cfg(not(feature = "native"))]
-    return form::band(cx.ui, id, "Limits", note, open);
+    {
+        form::band(cx.ui, id, "Limits", note, open);
+        *open
+    }
     #[cfg(feature = "native")]
     {
         let ui = cx.ui;

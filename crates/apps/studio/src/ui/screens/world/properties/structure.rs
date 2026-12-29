@@ -3,6 +3,7 @@
 //! "Moved by hand").
 
 use scenario_edit::geometry::{Vec3, sub};
+use structure_pack::played::Share;
 
 use super::placed::halves;
 use super::shown;
@@ -11,19 +12,24 @@ use crate::app::shortcuts::Command;
 use crate::app::standing::{Stage, StandAction};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::form;
+use crate::ui::kit::form::{self, Property};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::screens::world::{land, parts, structures};
+use crate::ui::kit::words::thousands;
+use crate::ui::screens::world::open_edges::{self, OpenEdges};
+use crate::ui::screens::world::{land, parts, structures, takes};
 use crate::ui::shell::Cx;
 
 pub(super) struct Structure {
-    open: [bool; 2],
+    open: [bool; 4],
+    edges: OpenEdges,
 }
 
 impl Default for Structure {
     fn default() -> Self {
-        Self { open: [true; 2] }
+        Self { open: [true; 4], edges: OpenEdges::default() }
     }
 }
 
@@ -33,7 +39,7 @@ impl Structure {
         let Some(s) = cx.app.session.selected_stood() else { return };
         let (id, name, at, yaw) = (s.id, s.name.clone(), s.position, s.yaw);
         let across = (!s.bounds.is_empty()).then(|| sub(s.bounds.max, s.bounds.min));
-        form::band(ui, "structure", &name, &format!("structure {id}"), &mut self.open[0]);
+        form::band(ui, "structure", &name, &kind(cx, id), &mut self.open[0]);
         if self.open[0] {
             facts(cx, id, across);
             let turn = degrees(yaw);
@@ -42,11 +48,67 @@ impl Structure {
             }
             acts(cx);
         }
+        self.edges.draw(cx, id);
+        along(cx, id, &mut self.open[2]);
+        takes::draw(cx, "structure-limits", &mut self.open[3]);
         let stage = cx.app.stage();
         form::band(ui, "structure-build", "In the map", note(&stage), &mut self.open[1]);
         if self.open[1] {
             build(cx, &stage);
+            comes_from(cx, id);
         }
+    }
+}
+
+/// What it is, for the band's end.
+fn kind(cx: &Cx<'_, '_>, id: u32) -> String {
+    let about = cx.app.standing.about(id);
+    let sliced = about.as_ref().is_some_and(|a| a.sliced);
+    let what = match about {
+        Some(about) if about.level => "level",
+        _ if cx.app.standing.building(id).is_some() => "building",
+        _ => "structure",
+    };
+    if sliced { format!("{what}, sliced") } else { what.to_owned() }
+}
+
+/// What a game is played with: which of it the thing brings into the map.
+fn along(cx: &mut Cx<'_, '_>, id: u32, open: &mut bool) {
+    const SHARES: [(Share, &str, &str, &str); 3] = [
+        (Share::Weapons, "along-weapons", "Weapons and vehicles", "Puts them where the level has them, with its grenades and powerups"),
+        (Share::Starts, "along-starts", "Player starts", "Lets players start where they do in the level"),
+        (Share::Flags, "along-flags", "Flags and goals", "Brings the flags, the hills and the other places a game is played at"),
+    ];
+    let Some(p) = cx.app.standing.get(id) else { return };
+    let Some(shape) = cx.app.standing.shape_of(p) else { return };
+    let has = SHARES.map(|(share, ..)| (shape.has(share), p.played.has(share)));
+    if has.iter().all(|(n, _)| *n == 0) {
+        return;
+    }
+    let ui = cx.ui;
+    form::band(ui, "structure-along", "Comes along", "", open);
+    if !*open {
+        return;
+    }
+    form::names_whole(ui, SHARES.map(|(_, _, name, _)| name), || {
+        for ((share, row, name, does), (n, mut on)) in SHARES.into_iter().zip(has) {
+            let off = (n == 0).then_some("There are none in it");
+            if (Property { id: row, tip: Tip::new(name, does), off, ..Property::default() }).tick_says(ui, &mut on, &thousands(n)) {
+                cx.actions.push(Action::Stand(StandAction::Played { id, share, on }));
+            }
+        }
+    });
+}
+
+/// Where its faces are read from, and the light they have.
+fn comes_from(cx: &mut Cx<'_, '_>, id: u32) {
+    let is_cut_or_made = cx.app.standing.about(id).is_some();
+    if cx.app.standing.summary(id).is_some() || cx.app.standing.is_level(id) {
+        let does = "Only a note of what it is cut from is saved with the map. Everyone else's is built from their own disc";
+        Row::new("structure-disc", "Built from your disc").list().icon(Icon::Lock).note("Stays on this computer").does(does).says(cx.ui);
+    }
+    if is_cut_or_made {
+        open_edges::light(cx);
     }
 }
 
@@ -67,10 +129,12 @@ fn facts(cx: &Cx<'_, '_>, id: u32, across: Option<Vec3>) {
         }
         return;
     }
-    if let Some((from, size, triangles)) = cx.app.standing.part(id) {
-        shown(ui, "structure-from", Tip::new("From", "What it is all of, or a part of"), &from);
+    if let Some(about) = cx.app.standing.about(id) {
+        shown(ui, "structure-from", Tip::new("From", "What it is all of, or a part of"), &about.from);
+        let Some(size) = about.size else { return land::say(ui, Level::Info, "Being read") };
         shown(ui, "structure-size", Tip::new("Size", "Its width, its depth and its height"), &structures::size(size));
-        shown(ui, "structure-faces", Tip::new("Triangles", "What it adds to the level's shape"), &crate::ui::kit::words::thousands(triangles));
+        shown(ui, "structure-faces", Tip::new("Solid faces", "Those that stop players and shots, which a map can hold so many of"), &thousands(about.solids));
+        shown(ui, "structure-drawn", Tip::new("Triangles", "What it adds to what is drawn"), &thousands(about.triangles));
         return;
     }
     let Some(is) = cx.app.standing.summary(id) else {
