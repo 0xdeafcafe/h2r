@@ -33,12 +33,14 @@ impl Rig {
         let (h, app) = (&mut self.h, &mut self.app);
         let mut open = Some(open);
         for _ in 0..4 {
-            let Watched { mut reads, allocations } = watch(|| {
+            let Watched { reads, asked, allocations } = watch(|| {
                 if let Some(open) = open.take() {
                     open(app);
                 }
                 h.frame(app, 1.0 / 60.0).unwrap();
             });
+            let mut reads: Vec<String> =
+                reads.iter().zip(asked).map(|(what, at)| format!("{what} (asked for at {}:{})", at.file(), at.line())).collect();
             reads.dedup();
             if !reads.is_empty() {
                 self.wrong.push(format!("{what} reads {} on the window's thread", reads.join(", ")));

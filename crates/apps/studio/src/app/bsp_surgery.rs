@@ -372,7 +372,7 @@ pub const TWO_AREAS: &str =
     "the piece runs over a seam between two areas, and a cut takes one area's: select the part in one of them";
 
 /// Why surgery needs an open area.
-pub const OPEN_FIRST: &str = "open an area of the level first: click it in the World";
+pub const OPEN_FIRST: &str = "Open an area of the level first: click it in the World";
 
 #[cfg(test)]
 #[path = "bsp_surgery_tests.rs"]

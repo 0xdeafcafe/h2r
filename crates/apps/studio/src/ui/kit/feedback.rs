@@ -238,7 +238,7 @@ pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {
 pub(crate) fn explained_height(ui: &Ui, level: Level, words: &str, width: f32) -> f32 {
     let room = (width - size::ICON - MESSAGE_GAP).max(1.0);
     let words = ui.calc_text_size_with_opts(&*said(level, words), false, room)[1];
-    size::MESSAGE_ROW.max((words + size::MESSAGE_ROW - ui.text_line_height()).ceil() + 1.0)
+    size::MESSAGE_ROW.max((words + 2.0 * mid(0.0, size::MESSAGE_ROW, ui.text_line_height())).ceil())
 }
 
 /// The words of a message. One that says something is wrong always has some:

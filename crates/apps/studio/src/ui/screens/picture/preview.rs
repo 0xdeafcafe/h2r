@@ -142,6 +142,8 @@ impl Preview {
         let stage = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits && !both };
         let Some(hit) = area.draw(ui, |area| stage.show(ui, area.size())) else { return };
         if hit.moved() {
+            // Only the picture itself shows it.
+            crate::ui::kit::touch::acted("turn");
             let orbit = &mut cx.app.bitmap_preview.orbit;
             orbit.yaw -= hit.turn[0];
             orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);

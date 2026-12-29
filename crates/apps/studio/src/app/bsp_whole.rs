@@ -284,7 +284,7 @@ pub struct WholeStatus {
 }
 
 /// Why no whole BSP is open.
-pub const NOT_OPEN: &str = "the level's geometry is not open: open a level, then its geometry (bsp.whole.open)";
+pub const NOT_OPEN: &str = "The level's geometry is not open: open a level, then its geometry (bsp.whole.open)";
 
 /// A selection op only reads or sets the selection.
 fn is_selection_op(op: &MeshOp) -> bool {

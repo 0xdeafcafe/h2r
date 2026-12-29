@@ -229,7 +229,7 @@ pub fn need_how(of: Need, kind: Kind) -> &'static str {
         (Need::Connect, Kind::Quest) => "Plug the headset into this computer with its USB cable, and put it on.",
         (Need::Connect, _) => "Plug it into this computer with a cable, and unlock it. Later it can come over the network.",
         (Need::Trust, _) => "Unlock it. A question comes up on its screen: Trust This Computer? Tap Trust and type its passcode.",
-        (Need::PairCode, _) => "Leave Settings > Remotes and Devices > Remote App and Devices open on the Apple TV. It shows a code once ick asks it to pair, and the code is typed here. Or press Pair in Xcode…, then + and Pair Nearby Device… there. ick goes on by itself when it is paired.",
+        (Need::PairCode, _) => "Leave Settings > Remotes and Devices > Remote App and Devices open on the Apple TV. It shows a six-digit code once ick asks it to pair, and the code is typed here. Or press Pair in Xcode…, then + and Pair Nearby Device… there. ick goes on by itself when it is paired.",
         (Need::DeveloperMode, Kind::Phone | Kind::Tablet) => "On the device, open Settings > Privacy & Security > Developer Mode and turn it on. It restarts.",
         (Need::DeveloperMode, Kind::AppleTv) => "On the Apple TV, open Settings > Privacy and Security > Developer Mode and turn it on. It restarts.",
         (Need::DeveloperMode, Kind::Quest) => "In the Meta Horizon app on your phone, pick the headset, then Headset settings > Developer Mode. Meta asks for a developer account, which is free.",

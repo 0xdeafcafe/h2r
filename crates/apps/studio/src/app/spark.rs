@@ -434,9 +434,10 @@ impl App {
         if moved {
             s.since = (changes, page, tool);
         }
-        s.page = page;
+        // The page there is to begin with is not one somebody went to.
+        let begins = std::mem::replace(&mut s.page, page).is_empty();
         // Who goes on working has met him.
-        if moved && s.meets_idly() {
+        if moved && !begins && s.meets_idly() {
             s.talk = None;
         }
         // A hint is about the page and the tool it came on: it stays behind with them.

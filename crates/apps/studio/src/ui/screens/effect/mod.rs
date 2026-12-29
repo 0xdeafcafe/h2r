@@ -237,7 +237,7 @@ impl EffectScreen {
             self.settles = SETTLES;
         } else if self.settles > 0 {
             self.settles -= 1;
-            if self.settles == 0 {
+            if self.settles == 0 && !cx.app.shown_tags().is_sealed() {
                 cx.actions.push(Action::Tag(TagAction::Seal));
             }
         }

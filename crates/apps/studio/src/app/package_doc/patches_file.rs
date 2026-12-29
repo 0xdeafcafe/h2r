@@ -5,12 +5,13 @@ use std::path::Path;
 use hostfs::{self as fs, PathExt};
 
 use super::files::Refusal::{Failed, Params, Refused};
-use super::files::{Known, Res, commit, known, safe_path};
+use super::files::{Known, Res, commit, known, one, safe_path};
 
 /// The patches of local package `id` (`patches.yaml`); none when it has no
 /// list yet, and none for `scratch` before it exists.
+#[track_caller]
 pub fn read_patches(data: &Path, id: &str) -> Res<Vec<::workspace::patches::Patch>> {
-    patches_in(&known(data), id)
+    patches_in(&one(data, id), id)
 }
 
 /// [`read_patches`] of each of `ids`; none for one whose list does not read.

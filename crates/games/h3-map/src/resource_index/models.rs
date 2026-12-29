@@ -17,8 +17,18 @@ impl ResourceEntry {
     /// A render geometry definition whose segment explicitly omits both
     /// pages. A missing segment, bad offset or partial page is not this case.
     pub fn stripped_geometry(&self, zone: &Zone, play: &Play) -> bool {
-        self.flags == 2 && self.bits == 1
-            && zone.types.get(self.type_index as usize).is_some_and(|t| t.guid == GEOMETRY)
+        self.bits == 1 && self.stripped(GEOMETRY, zone, play)
+    }
+
+    /// An animation group left out of this map the same way: its definition
+    /// is here, its segment omits both pages.
+    pub fn stripped_animation(&self, zone: &Zone, play: &Play) -> bool {
+        self.stripped(ANIMATION, zone, play)
+    }
+
+    fn stripped(&self, guid: [u8; 16], zone: &Zone, play: &Play) -> bool {
+        self.flags == 2
+            && zone.types.get(self.type_index as usize).is_some_and(|t| t.guid == guid)
             && play.segments.get(self.segment as usize) == Some(&Segment::parse([0xff; 16]))
     }
 }
@@ -115,7 +125,7 @@ impl Streams {
             }
             // Keep the other maps' copies when the owner exists here
             // but only the definition was shipped in this cache.
-            if guid == GEOMETRY && e.stripped_geometry(zone, play) {
+            if e.stripped_geometry(zone, play) || e.stripped_animation(zone, play) {
                 continue;
             }
             owners.insert(e.parent);
@@ -266,6 +276,12 @@ impl<R: Read + Seek> ResourceIndex<R> {
         }
         let Some(want) = graph_layout(&tag.root, group) else { return Ok(Vec::new()) };
         self.candidates(&self.graphs, name, tag, want)
+    }
+
+    /// Whether any map holds the data of a graph of this name. One that is
+    /// blank in every map plays nothing in Halo 3 either.
+    pub fn has_animation(&self, name: &str) -> bool {
+        self.graphs.rows.get(name).is_some_and(|rows| !rows.is_empty())
     }
 
     fn candidates(&self, streams: &Streams, name: &str, tag: &Tag, want: Identity) -> Result<Vec<(String, ResourceData)>> {

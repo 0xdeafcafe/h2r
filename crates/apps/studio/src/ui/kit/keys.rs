@@ -68,6 +68,13 @@ pub(crate) fn steering() -> bool {
     KEYS.with(|k| k.borrow().steering)
 }
 
+/// Another window, in which nobody has pressed anything: the tests open one
+/// after another on one thread.
+#[cfg(test)]
+pub(crate) fn afresh() {
+    KEYS.with(|k| *k.borrow_mut() = Keys::default());
+}
+
 /// Whether the shortcut labels are up this frame.
 pub(super) fn labels() -> bool {
     KEYS.with(|k| k.borrow().up)

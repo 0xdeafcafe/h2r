@@ -3,7 +3,9 @@
 //! each state it shows, every part is held to the numbers the drawing has.
 //! Those were read out of the drawing itself in a browser, whose panel is 396
 //! wide and 776 tall. Down the page they count from the panel's foot, as a
-//! conversation stands on the box and the window here is another height.
+//! conversation stands on the box and the window here is another height. What
+//! is shown before anything is said stands in the middle of the room over the
+//! box, and counts from there.
 //!
 //! Nothing here is drawn on a graphics card and nobody is asked anything:
 //! the conversations are the tour's.
@@ -16,6 +18,10 @@ use crate::ui::kit::talk::placed;
 
 /// The panel of the drawing.
 const DRAWN: [f32; 2] = [396.0, 776.0];
+/// The middle of the drawing's room over the box, which is 53 to 655.
+const MIDDLE: f32 = 354.0;
+/// The parts that stand in the middle of that room.
+const CENTRED: [&str; 4] = ["his place", "title", "under title", "suggestion"];
 /// How far a part may be from where it is drawn, and how much wider or
 /// narrower what hugs its words may be: a browser sets the same letters at
 /// fractions of a point.
@@ -70,12 +76,23 @@ impl Laid {
     }
 
     /// The parts of one frame, from the corner of a panel as tall as the
-    /// drawing's that ends where this one does.
+    /// drawing's that ends where this one does, or for what is [`CENTRED`] has
+    /// its middle where this one has.
     fn parts(&mut self) -> Vec<Part> {
         placed::take();
         self.h.frames(&mut self.app, 1).unwrap();
         let [left, _, _, foot] = self.panel();
-        placed::take().into_iter().map(|(name, at, size)| (name, [at[0] - left, at[1] - foot + DRAWN[1]], size)).collect()
+        let first = self.h.scene.windows.iter().find(|w| w.name.contains("##assistant-first")).map(|w| w.rect);
+        placed::take()
+            .into_iter()
+            .map(|(name, at, size)| {
+                let down = match first {
+                    Some([_, top, _, end]) if CENTRED.contains(&name) => MIDDLE - (top + end) * 0.5,
+                    _ => DRAWN[1] - foot,
+                };
+                (name, [at[0] - left, at[1] + down], size)
+            })
+            .collect()
     }
 }
 
@@ -128,9 +145,10 @@ fn drawn(at: Moment) -> Vec<(&'static str, bool, Vec<[f32; 4]>)> {
             ("raw", false, vec![[37.0, 243.0, 346.0, 60.0]]),
             ("card", false, vec![[13.0, 553.0, 370.0, 90.0]]),
         ],
-        // The drawing has it with the steps open. Shut, the foot is the same.
+        // The drawing has it with the steps open. Shut, the foot is the same,
+        // and the first line stands over the answer's two lines and its card.
         Moment::Asking => vec![
-            ("folded", false, vec![line(377.0), line(467.0)]),
+            ("folded", false, vec![line(385.0), line(467.0)]),
             ("step", false, vec![]),
             ("card", false, vec![[13.0, 553.0, 370.0, 90.0]]),
         ],
@@ -189,6 +207,21 @@ fn the_panel_keeps_its_parts_at_every_width() {
                 assert!(at_[1] >= foot - 0.1, "{at:?} at {wide}: \"{name}\" at {at_:?} is over what ends at {foot}");
                 foot = at_[1] + size[1];
             }
+        }
+    }
+}
+
+/// However tall the window is, a conversation at rest stands where it stood
+/// the frame before: also where it only just fits, or only just does not.
+#[test]
+fn a_conversation_stands_still_at_every_height() {
+    for at in [Moment::Answered, Moment::Opened] {
+        let mut it = Laid::new(at);
+        for tall in (880..=928).step_by(4) {
+            it.h.resize([1440.0, tall as f32]);
+            it.h.frames(&mut it.app, 6).unwrap();
+            let (one, two) = (it.parts(), it.parts());
+            assert_eq!(one, two, "{at:?} in a window {tall} tall");
         }
     }
 }

@@ -77,9 +77,10 @@ pub(crate) mod watched;
 /// package, a tree, a disc. The window's thread is not to do any of it while
 /// it draws, and `headless::never_blocks` fails when it does.
 #[inline]
+#[track_caller]
 pub(crate) fn reads_files(what: &'static str) {
     #[cfg(test)]
-    watched::read(what);
+    watched::read(what, std::panic::Location::caller());
     #[cfg(not(test))]
     let _ = what;
 }

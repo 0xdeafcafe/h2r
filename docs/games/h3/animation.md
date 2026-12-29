@@ -40,9 +40,11 @@ Node rotations use Halo 2's convention as they are: each model's stored inverse 
 
 `animation::read` reads the typed `jmad` (`h3-map/src/defs/jmad.txt`) and, one resource group at a time, every animation's member.
 
-If **all** group slots are vacant, the disc index looks for the same `jmad` path with populated groups.
+If **all** group slots are vacant, or hold a definition whose segment names no page (the magnum's first person clips in 030_outskirts, 070_waste and 120_halo), the disc index looks for the same `jmad` path with populated groups.
 It checks the source owner, resource type and datum, the ordered skeleton, the node and production checksums, and each clip’s compression, frame and membership fields.
 Only the member data comes from the other map. Names, events and references come from the local graph.
+
+A graph that is blank in every map (the gravity hammer's own, `powerup_red`) keeps its records with every clip at the rest pose, as does a cinematic clip made for a skeleton of another node count. Both are named losses.
 
 All matching copies must agree on the member headers and payloads. The converter reports each source and rejects missing or conflicting data.
 `disc_chill_stripped_graph_matches_guardian_clips` compares the five Narrows Shade clips with Guardian and tests a changed checksum and conflicting member data.

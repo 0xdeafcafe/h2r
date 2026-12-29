@@ -459,7 +459,10 @@ impl Side<'_> {
     }
 
     fn stage(&self) -> Stage<'_> {
-        Stage { id: self.id, tip: Tip::new(self.name, self.does), picture: self.picture, icon: self.icon, words: self.words, busy: false }
+        let tip = Tip::new(self.name, self.does);
+        // With no picture there is nothing to turn: it says why.
+        let tip = if self.picture.is_some() { tip } else { tip.only_says() };
+        Stage { id: self.id, tip, picture: self.picture, icon: self.icon, words: self.words, busy: false }
     }
 
     /// It over `area`, with what the page draws on it.

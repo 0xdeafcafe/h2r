@@ -2296,6 +2296,11 @@ impl TagDoc {
         self.sealed = true;
     }
 
+    /// The next change is a step of its own already.
+    pub fn is_sealed(&self) -> bool {
+        self.sealed
+    }
+
     /// The undo stack, oldest first: each step's tag (`None` for a step
     /// over several) and number ([`Self::next_step`]). What an Agent
     /// request's steps are told apart by (`app::agent_edit`).

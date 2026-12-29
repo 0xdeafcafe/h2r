@@ -369,13 +369,16 @@ impl Sky {
     fn tabs(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let words = SkyTab::ALL.map(|tab| (tab.name(), tab.about()));
+        let (names, abouts) = (words.map(|w| w.0), words.map(|w| w.1));
         let on = SkyTab::ALL.iter().position(|tab| *tab == cx.app.sky_list.tab).unwrap_or(0);
         let mut to = None;
         column(ui, |body| body.inset(Pad::sides(space::EDGE, space::GROUP), |line| {
             line.put(|width| {
                 let cells = [Len::REST, Len::Is(size::TOOL), Len::Is(size::TOOL)];
-                layout::across(ui, [width, size::TOOL], &cells, 0.0, |n, _| match n {
-                    0 => to = tabs::strip_tabs(ui, "sky-tab", &words, on),
+                layout::across(ui, [width, size::TOOL], &cells, 0.0, |n, cell| match n {
+                    0 if tabs::strip_width(ui, &words) <= cell.width() => to = tabs::strip_tabs(ui, "sky-tab", &words, on),
+                    // In the narrowest pane the five have no room beside Undo.
+                    0 => to = bar::centred(ui, size::field(), || tabs::choice(ui, "Show", &names, &abouts, "sky-tab", on, cell.width())),
                     1 => weather::undo(cx),
                     _ if on == 0 => mood::locks(cx),
                     _ => weather::locks(cx),
