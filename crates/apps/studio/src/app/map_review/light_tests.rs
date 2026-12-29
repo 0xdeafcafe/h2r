@@ -239,7 +239,7 @@ fn floors_are_the_lit_walkable_opaque_triangles() {
     let lm = LightmapRef {
         pages: 0,
         page: 0,
-        palette: 0,
+        palette: Some(0),
     };
     let part = |positions: Vec<Vec3>, lightmap: Option<LightmapRef>, transparent: bool| WorldPart {
         transparent,

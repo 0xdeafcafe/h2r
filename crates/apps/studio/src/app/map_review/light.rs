@@ -264,7 +264,7 @@ fn decode_pages<R: std::io::Read + std::io::Seek>(
                 )
                 .as_ref()?;
             let image = bitmap.images.get(usize::from(r.page))?;
-            let palette = src.palettes.get(usize::from(r.palette))?;
+            let palette = src.palette(*r)?;
             let page = scenario_edit::scene::lightmap_page(image, palette, &mut files)?;
             Some(Luma::decode_page(page.width, page.height, &page.rgba))
         })

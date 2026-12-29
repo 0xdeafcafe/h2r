@@ -257,8 +257,8 @@ pub fn scenario_bsp_lightmaps<R: Read + Seek>(
         .collect())
 }
 
-/// A lightmap's pages: its bitmap (one P8 image per page) and the palettes
-/// the pages' indices go through (`ltmp` group, docs/formats/tags/structure-bsp.md).
+/// A lightmap's pages: its bitmap (one image per page, P8 or 32-bit colour)
+/// and the palettes the P8 pages' indices go through (`ltmp` group, docs/formats/tags/structure-bsp.md).
 #[derive(Clone, Debug)]
 pub struct LightmapPages {
     pub bitmap: TagId,
@@ -266,14 +266,27 @@ pub struct LightmapPages {
     pub palettes: Vec<[u32; 256]>,
 }
 
+impl LightmapPages {
+    /// The palette `of` goes through: `Some(None)` for a colour page, `None`
+    /// for one this lightmap has not.
+    pub fn palette(&self, of: LightmapRef) -> Option<Option<&[u32; 256]>> {
+        match of.palette {
+            Some(n) => self.palettes.get(usize::from(n)).map(Some),
+            None => Some(None),
+        }
+    }
+}
+
 /// Which lightmap page lights a part: an index into the list of
 /// [`LightmapPages`] [`world_parts_lit`] returns, the image index in its
 /// bitmap and the palette index (the cluster's or instance's render info).
+/// A colour page has no palette (index -1): the levels made in Studio and the
+/// converted Halo 1 levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LightmapRef {
     pub pages: usize,
     pub page: u16,
-    pub palette: u8,
+    pub palette: Option<u8>,
 }
 
 impl LightmapRef {
@@ -282,7 +295,10 @@ impl LightmapRef {
         Some(Self {
             pages: pages?,
             page: u16::try_from(info.bitmap_index).ok()?,
-            palette: u8::try_from(info.palette_index).ok()?,
+            palette: match info.palette_index {
+                -1 => None,
+                n => Some(u8::try_from(n).ok()?),
+            },
         })
     }
 }

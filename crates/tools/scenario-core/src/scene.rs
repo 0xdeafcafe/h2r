@@ -19,7 +19,7 @@
 //!   ([`object_model_of`], [`markers_in`]).
 //!
 //! - The BSP's lightmap pages ([`geometry::world_parts_lit`]) are decoded
-//!   from `P8` through their group's palette ([`lightmap_page`]) and light
+//!   from colour, or from `P8` through their group's palette ([`lightmap_page`]) and light
 //!   the parts that have them; the rest are lit by the map's sun
 //!   ([`Atmosphere`], from its sky), and placed objects by the lightmap of
 //!   the floor under them ([`Scene::light_at`]).
@@ -1644,7 +1644,7 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
                         })
                         .as_ref()?;
                     let image = bitmap.images.get(usize::from(r.page))?;
-                    let palette = src.palettes.get(usize::from(r.palette))?;
+                    let palette = src.palette(r)?;
                     let page = lightmap_page(image, palette, &mut self.files)?;
                     self.scene.stats.lightmap_pages += 1;
                     self.scene.lifts.push(1.0);
@@ -2161,21 +2161,27 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
 
 /// A lightmap page as RGBA: its `P8` indices (which `assets` decodes as
 /// `L8`, the index in each channel) through the group's palette of
-/// `A8R8G8B8` entries.
+/// `A8R8G8B8` entries, or a colour page as it is. `None` where the page and
+/// the palette disagree, as the game's renderer refuses it.
 pub fn lightmap_page(
     image: &tags::Image,
-    palette: &[u32; 256],
+    palette: Option<&[u32; 256]>,
     files: &mut ResourceFiles,
 ) -> Option<Image> {
-    if image.format != tags::PixelFormat::P8 {
-        return None;
+    use tags::PixelFormat as F;
+    match (image.format, palette) {
+        (F::P8, Some(_)) | (F::Rgb565 | F::Argb8888 | F::Xrgb8888, None) => {}
+        _ => return None,
     }
     let decoded = assets::decode_image(image, files).ok()?;
     let level = decoded.levels.into_iter().find(|l| l.face == 0)?;
     Some(Image {
         width: level.width,
         height: level.height,
-        rgba: apply_palette(&level.rgba, palette),
+        rgba: match palette {
+            Some(palette) => apply_palette(&level.rgba, palette),
+            None => level.rgba,
+        },
     })
 }
 
@@ -3083,6 +3089,15 @@ mod tests {
         palette[255] = 0x80ff_eedd;
         let out = apply_palette(&[3, 3, 3, 255, 255, 255, 255, 255], &palette);
         assert_eq!(out, [0x10, 0x20, 0x30, 255, 0xff, 0xee, 0xdd, 255]);
+    }
+
+    #[test]
+    fn a_colour_page_needs_no_palette_and_an_indexed_one_does() {
+        let pages = geometry::LightmapPages { bitmap: TagId::NULL, palettes: vec![[7; 256]] };
+        let by = |palette| geometry::LightmapRef { pages: 0, page: 0, palette };
+        assert_eq!(pages.palette(by(None)), Some(None));
+        assert_eq!(pages.palette(by(Some(0))), Some(Some(&[7; 256])));
+        assert_eq!(pages.palette(by(Some(1))), None);
     }
 
     #[test]

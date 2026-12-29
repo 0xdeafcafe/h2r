@@ -1266,7 +1266,8 @@ scene reads.
   `native_render::load::load_world`). Each cluster's and instance's
   lightmap page (the group's render info: an image of the lightmap
   bitmap and a palette) is decoded from `P8` through the group's
-  palette, and its parts draw with their `1f` lightmap coordinates: base
+  palette, or as the colours it holds where it names no palette (a
+  level made in ick, a converted Halo 1 level), and its parts draw with their `1f` lightmap coordinates: base
   map × lightmap × 2 in gamma space, plus a faint fill light so no texel
   is pure black. A placed instance's coordinates are its own, from its
   run in the group's buckets (`native_render::load::{bucket_streams,

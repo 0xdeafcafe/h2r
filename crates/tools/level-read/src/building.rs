@@ -327,11 +327,13 @@ impl Builder {
                 part,
             });
             self.structure.faces.extend(faces);
+            // A piece keeps the page and palette of a level off the disc. A
+            // colour page has no palette, so what it lights is lit anew.
             let light = |t: &[u32; 3]| {
                 let by = d.lightmap?;
                 Some(Light {
                     page: by.page,
-                    palette: by.palette,
+                    palette: by.palette?,
                     at: t.map(|i| d.lightmap_uvs[i as usize]),
                 })
             };
@@ -440,7 +442,7 @@ mod tests {
         let by = scenario_core::geometry::LightmapRef {
             pages: 0,
             page: 7,
-            palette: 2,
+            palette: Some(2),
         };
         let mut b = Builder::new("invented", 0);
         b.add(Part::Room(0), &[drawn(None), drawn(Some(by))], &mut |_| {
