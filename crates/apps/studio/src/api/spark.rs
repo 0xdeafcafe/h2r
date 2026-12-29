@@ -15,8 +15,10 @@ pub(super) const SHOW: &str = "spark.show";
 pub(super) const SAY: &str = "spark.say";
 pub(super) const STATE: &str = "spark.state";
 pub(super) const STOP: &str = "spark.stop";
+pub(super) const SET: &str = "spark.set";
+pub(super) const INTRODUCE: &str = "spark.introduce";
 
-const NOW: &str = r#"{"here":"boolean","says":"string","asking":"boolean","thinking":"boolean","step":"integer|null","of":"integer|null","control":"string|null","done":"boolean","page":"string","hints_seen":"integer","hums":"integer"}"#;
+const NOW: &str = r#"{"here":"boolean","out":"boolean","speaks":"on|faults|off","says":"string","asking":"boolean","thinking":"boolean","step":"integer|null","of":"integer|null","control":"string|null","done":"boolean","page":"string","hints_seen":"integer","hums":"integer"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -34,8 +36,16 @@ const METHODS: &[MethodDef] = &[
         r#"{"control":"spark-example/example","words":"Press this one."}"#,
     ),
     def(SAY, "Guilty Spark says `words`, at most 170 letters, with nothing to point at. `**` round a word makes it bold", r#"{"words":"string"}"#, NOW, r#"{"words":"The level is saved."}"#),
-    def(STATE, "What Guilty Spark says and points at now, and whether the last `spark.show` was done. `hums` counts the times he made his sound, and `chat` is the conversation an assistant answers his last question in", "{}", NOW, "{}"),
+    def(STATE, "What Guilty Spark says and points at now, and whether the last `spark.show` was done. `out` is whether the last frame had him out of his place in the status bar. `hums` counts the times he made his sound, and `chat` is the conversation an assistant answers his last question in", "{}", NOW, "{}"),
     def(STOP, "Guilty Spark puts his box and his light away, and any walk ends", "{}", NOW, "{}"),
+    def(
+        SET,
+        "How much Guilty Spark speaks, as in Settings and the menu of his place in the status bar: `on` is hints and errors, `faults` only when something is wrong, and `off` puts him away and keeps him quiet. It is the person's own choice and is kept",
+        r#"{"speaks":"on|faults|off"}"#,
+        NOW,
+        r#"{"speaks":"faults"}"#,
+    ),
+    def(INTRODUCE, "Guilty Spark says who he is, with **Let him stay** and **Skip him**, as he does by himself the first time ever. It then counts as said", "{}", NOW, "{}"),
 ];
 
 impl Provider for SparkApi {
@@ -54,9 +64,21 @@ impl Provider for SparkApi {
                 app.spark.hush();
                 Ok(app.spark_state())
             }
+            SET => set(app, &p),
+            INTRODUCE => app.spark.introduces().map_err(not_kept).map(|()| app.spark_state()),
             _ => return None,
         })
     }
+}
+
+fn not_kept(why: std::io::Error) -> agent_proto::RpcError {
+    err(code::FAILED, format!("The setting was not kept: {why}"))
+}
+
+fn set(app: &mut App, p: &P) -> Reply {
+    let speaks = serde_json::from_value(json!(p.str("speaks")?)).map_err(|_| err(code::INVALID_PARAMS, "speaks: on, faults or off"))?;
+    app.spark.speaks(speaks).map_err(not_kept)?;
+    Ok(app.spark_state())
 }
 
 fn look(app: &App, p: &P) -> Reply {
@@ -118,5 +140,18 @@ mod tests {
         assert_eq!(ask(STATE, json!({})).unwrap()["control"], "strip/ground");
         assert_eq!(ask(STOP, json!({})).unwrap()["control"], Value::Null);
         assert!(ask(SAY, json!({"words": "x".repeat(171)})).is_err());
+    }
+
+    #[test]
+    fn how_much_he_speaks_is_set_and_he_says_who_he_is_when_asked() {
+        let mut app = App::default();
+        let mut ask = |method: &str, params: Value| SparkApi.call(&mut app, method, &params).expect("a method of his");
+        let now = ask(SET, json!({"speaks": "off"})).unwrap();
+        assert_eq!((&now["speaks"], &now["here"]), (&json!("off"), &json!(false)));
+        assert!(ask(SET, json!({"speaks": "never"})).unwrap_err().message.contains("faults"));
+        let now = ask(INTRODUCE, json!({})).unwrap();
+        assert_eq!(now["says"], spark_guide::lines::INTRODUCTION);
+        assert_eq!((&now["speaks"], &now["here"]), (&json!("off"), &json!(true)), "he comes out to say it");
+        assert_eq!(ask(STOP, json!({})).unwrap()["here"], false);
     }
 }

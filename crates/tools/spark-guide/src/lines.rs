@@ -5,6 +5,8 @@
 //! has waited, never about the person. Where work could be lost he is plain.
 //! `**` is bold and names a control as the page writes it.
 
+use crate::pace::Speaks;
+
 /// His name, as menus and Settings write it.
 pub const NAME: &str = "Guilty Spark";
 
@@ -61,8 +63,18 @@ pub static HINTS: [Hint; 24] = [
     hint("packages", "Packages", "You chose no package, so your work goes to **Unsorted**. It is safe there. Unfiled, but safe. It pains me.", "Show me", Act::Show("Saves to"), "the first save with no package chosen"),
 ];
 
-/// Hello, in Settings and the first time he is seen.
+/// Hello, in his box before anything is asked.
 pub const HELLO: &str = "Press me and ask. I know where everything is, and I have been hoping somebody would check.";
+/// What he says of himself the first time ever, over **Let him stay** and
+/// **Skip him**.
+pub const INTRODUCTION: &str = "343 Guilty Spark, at your service. I know where everything is, and I can show you. Press my place in the corner to put me away, or to have me back.";
+/// How much he speaks, in Settings and in the menu of his place in the
+/// status bar: the choice, its words and what it does.
+pub const SPEAKS: [(Speaks, &str, &str); 3] = [
+    (Speaks::On, "Hints and errors", "He gives hints, says what went wrong, and answers"),
+    (Speaks::Faults, "Only when something is wrong", "No hints: he speaks up when something failed"),
+    (Speaks::Off, "Off", "He is away and keeps quiet. Press his place in the corner to have him back"),
+];
 /// The tooltip's, on a page with no hint.
 pub const NO_HINT: &str = "Guilty Spark has no hint for this page. Press him to ask something.";
 pub const ASK_FIELD: &str = "How do I…";
@@ -239,7 +251,7 @@ mod tests {
         all.extend(WALKS.iter().flat_map(|w| w.steps.iter().map(|s| (w.id, s.words))));
         all.extend(EXAMPLES);
         all.extend([
-            ("hello", HELLO), ("no hint", NO_HINT), ("thinking", THINKING), ("not found", NOT_FOUND), ("no ai", NO_AI),
+            ("hello", HELLO), ("introduction", INTRODUCTION), ("no hint", NO_HINT), ("thinking", THINKING), ("not found", NOT_FOUND), ("no ai", NO_AI),
             ("done", ALL_DONE), ("stopped", STOPPED), ("looking", LOOKING), ("asks you", ASKS_YOU), ("too long", TOO_LONG), ("not here", NOT_HERE), ("no command", NO_COMMAND), ("seen all", SEEN_ALL),
             ("ai failed", AI_FAILED), ("bad steps", BAD_STEPS), ("script", FAULT_SCRIPT), ("save", FAULT_SAVE), ("game", FAULT_GAME),
         ]);

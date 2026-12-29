@@ -40,17 +40,39 @@ pub(crate) struct Choices {
     /// His conversations are in the Assistant's list with the others.
     pub chats: bool,
     pub seen: Vec<Shown>,
+    /// What a press of his place brings back while he is off: the last
+    /// choice that was not.
+    pub before: Speaks,
+    /// He has said who he is, or somebody chose how he is. A file from
+    /// before he did so is of a person who knows him.
+    #[serde(default = "met")]
+    pub introduced: bool,
+}
+
+fn met() -> bool {
+    true
 }
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { speaks: Speaks::On, often: Often::Sometimes, points: true, asks: true, sounds: true, chats: false, seen: Vec::new() }
+        Self { speaks: Speaks::On, often: Often::Sometimes, points: true, asks: true, sounds: true, chats: false, seen: Vec::new(), before: Speaks::On, introduced: false }
+    }
+}
+
+impl Choices {
+    fn speak(&mut self, speaks: Speaks) {
+        if let Some(on) = [speaks, self.speaks].into_iter().find(|s| *s != Speaks::Off) {
+            self.before = on;
+        }
+        self.speaks = speaks;
     }
 }
 
 /// What his box shows.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Talk {
+    /// The first time ever: who he is, and whether he may stay.
+    Hello,
     Hint(&'static Hint),
     /// Something went wrong: his line, and the reason as the program put it.
     Fault { words: String, log: bool },
@@ -148,6 +170,10 @@ pub(crate) struct Spark {
     /// A command the person asked him to run.
     pub(crate) runs: Option<String>,
     fault: Option<String>,
+    /// He says who he is as soon as he can: no hint comes before that.
+    pub(crate) greets: bool,
+    /// He is out of his place in the status bar, as the last frame drew it.
+    pub(crate) out: bool,
     /// His model, from the person's own disc.
     pub(crate) model: super::spark_model::Slot,
     /// How many times he made his sound.
@@ -181,6 +207,8 @@ impl Spark {
             typing: false,
             runs: None,
             fault: None,
+            greets: false,
+            out: false,
             model: Default::default(),
             hums: 0,
         }
@@ -195,7 +223,31 @@ impl Spark {
     }
 
     pub(crate) fn choose(&mut self, change: impl FnOnce(&mut Choices)) -> io::Result<()> {
-        self.choices.change(change)
+        self.choices.change(|c| {
+            change(c);
+            c.introduced = true;
+        })
+    }
+
+    /// How much he speaks from now on. Off, he says nothing more at once.
+    pub(crate) fn speaks(&mut self, speaks: Speaks) -> io::Result<()> {
+        if speaks == Speaks::Off {
+            self.hush();
+        }
+        self.choose(|c| c.speak(speaks))
+    }
+
+    /// A press of his place in the status bar: put away, or back as he was.
+    pub(crate) fn turns(&mut self) -> io::Result<()> {
+        let to = if self.is_here() { Speaks::Off } else { self.choices().before };
+        self.speaks(to)
+    }
+
+    /// He says who he is, which counts from now on, whatever is pressed.
+    pub(crate) fn introduces(&mut self) -> io::Result<()> {
+        self.hush();
+        self.talk = Some(Talk::Hello);
+        self.choose(|_| ())
     }
 
     /// Whether he is on the page at all.
@@ -297,6 +349,7 @@ impl Spark {
             return (told.words.clone(), told.place);
         }
         match &self.talk {
+            Some(Talk::Hello) => (lines::INTRODUCTION.to_owned(), None),
             Some(Talk::Hint(hint)) => (hint.words.to_owned(), None),
             Some(Talk::Fault { words, .. } | Talk::Words(words)) => (words.clone(), None),
             Some(Talk::Step) => match self.tour.as_ref().and_then(|t| Some((t.now()?, t.place()))) {
@@ -316,7 +369,8 @@ impl Spark {
     /// The hint is over: `pressed` is the button, or nothing.
     pub(crate) fn had(&mut self, hint: &Hint, pressed: &str) -> io::Result<()> {
         let (id, pressed) = (hint.id.to_owned(), pressed.to_owned());
-        self.choose(|c| match c.seen.iter_mut().find(|s| s.id == id) {
+        // Not a choice of how he is: he may still have to say who he is.
+        self.choices.change(|c| match c.seen.iter_mut().find(|s| s.id == id) {
             Some(was) => was.pressed = pressed,
             None => c.seen.push(Shown { id, at: now(), pressed }),
         })
@@ -340,6 +394,10 @@ impl App {
             s.since = (changes, page, tool);
         }
         s.page = page;
+        // Who goes on working has met him.
+        if moved && s.talk == Some(Talk::Hello) {
+            s.talk = None;
+        }
         // A hint is about the page and the tool it came on: it stays behind with them.
         if moved
             && let Some(Talk::Hint(hint)) = self.spark.talk
@@ -406,7 +464,7 @@ impl App {
         {
             self.spark.talk = Some(Talk::Fault { words: why, log: true });
         }
-        if self.spark.talk.is_none() && self.spark.told.is_none() {
+        if self.spark.talk.is_none() && self.spark.told.is_none() && !self.spark.greets {
             let due = self.spark_due(tool, changes);
             let c = self.spark.choices();
             if let Some(hint) = pace::next(c.speaks, c.often, &c.seen, busy, now(), &due) {
@@ -695,6 +753,8 @@ impl App {
         let (words, place) = s.words();
         json!({
             "here": s.is_here(),
+            "out": s.out,
+            "speaks": s.choices().speaks,
             "says": spark_guide::plain(&words),
             "asking": s.talk == Some(Talk::Ask),
             "thinking": s.thinks(),
@@ -884,6 +944,68 @@ mod tests {
         let again = Spark::at(dir.path());
         assert_eq!(again.choices().seen[0].id, "place");
         assert_eq!(again.choices().speaks, Speaks::Faults);
+    }
+
+    #[test]
+    fn a_press_of_his_place_puts_him_away_and_brings_him_back_as_he_was() {
+        let (mut app, dir) = app();
+        app.spark.speaks(Speaks::Faults).unwrap();
+        app.spark_hint(&HINTS[2]);
+        app.spark.turns().unwrap();
+        assert!(!app.spark.is_here() && app.spark.talk.is_none(), "his box is still open");
+        // The next start of ick.
+        let mut again = Spark::at(dir.path());
+        assert_eq!(again.choices().speaks, Speaks::Off);
+        again.turns().unwrap();
+        assert_eq!(again.choices().speaks, Speaks::Faults);
+        assert_eq!(Spark::at(dir.path()).choices().speaks, Speaks::Faults);
+        // Off twice over does not lose it.
+        again.speaks(Speaks::Off).unwrap();
+        again.speaks(Speaks::Off).unwrap();
+        assert_eq!(again.choices().before, Speaks::Faults);
+    }
+
+    #[test]
+    fn off_he_gives_no_hint_and_no_fault_and_answers_when_asked() {
+        let (mut app, _dir) = app();
+        let hint = HINTS.iter().find(|h| h.act == Act::Show("Add")).unwrap();
+        let on = |app: &mut App| {
+            let mut controls = vec![control("Add", "strip")];
+            look::name_all(&mut controls);
+            app.spark_saw(crate::ui::kit::pointed::Screen { controls, pressed: None, typed: None }, hint.id, Busy::default());
+        };
+        app.spark.turns().unwrap();
+        app.spark_fault(lines::FAULT_SAVE, "the disk is full");
+        on(&mut app);
+        assert!(app.spark.talk.is_none(), "{:?}", app.spark.talk);
+        app.spark.call();
+        assert!(app.spark.is_here(), "he does not come when he is asked");
+        app.spark.call();
+        assert!(!app.spark.is_here());
+        assert_eq!(app.spark.choices().speaks, Speaks::Off);
+        // The same page and the same moment, once he is back.
+        app.spark.turns().unwrap();
+        on(&mut app);
+        assert_eq!(app.spark.talk, Some(Talk::Hint(hint)));
+    }
+
+    #[test]
+    fn he_says_who_he_is_once_and_not_to_somebody_who_knows_him() {
+        let (mut app, dir) = app();
+        assert!(!app.spark.choices().introduced);
+        // A hint that was had is no choice.
+        app.spark_had(&HINTS[2], "");
+        assert!(!Spark::at(dir.path()).choices().introduced);
+        app.spark.introduces().unwrap();
+        assert_eq!(app.spark.words().0, lines::INTRODUCTION);
+        app.spark.hush();
+        assert!(Spark::at(dir.path()).choices().introduced);
+        assert_eq!(Spark::at(dir.path()).choices().speaks, Speaks::On);
+        // A file from before he introduced himself.
+        std::fs::write(dir.path().join("studio/spark.json"), br#"{"speaks":"faults"}"#).unwrap();
+        let old = Spark::at(dir.path());
+        assert!(old.choices().introduced);
+        assert_eq!((old.choices().speaks, old.choices().before), (Speaks::Faults, Speaks::On));
     }
 
     #[test]
