@@ -63,13 +63,34 @@ fn camera_table<'a>(fog: LevelFog, tables: impl Iterator<Item = &'a [Atmosphere]
 /// Attach the level's camera atmosphere to other object material families.
 /// The authored screen fog path is mutually exclusive with this hook.
 pub fn install_level(slots: Vec<u8>, fog: LevelFog, looks: &HashMap<u16, H3Look>) {
-    let table = camera_table(fog, looks.values().map(|l| l.shader.camera_atmospheres.as_slice()));
-    install(slots);
-    *CAMERA.write().unwrap_or_else(|e| e.into_inner()) = table.to_vec();
-    if table.is_empty() {
-        native_render::surface_fog::remove();
-    } else {
-        native_render::surface_fog::install(current);
+    LevelCamera::of(slots, fog, looks).show();
+}
+
+/// What a level's views take the camera's atmosphere from: each cluster's
+/// slot and the settings they pick. In force while it is shown.
+#[derive(Clone, Debug, Default)]
+pub struct LevelCamera {
+    slots: Vec<u8>,
+    table: Vec<Atmosphere>,
+}
+
+impl LevelCamera {
+    /// The camera atmosphere of a level whose clusters have `slots`, whose fog
+    /// is `fog` and whose structure draws `looks`.
+    pub fn of(slots: Vec<u8>, fog: LevelFog, looks: &HashMap<u16, H3Look>) -> Self {
+        let table = camera_table(fog, looks.values().map(|l| l.shader.camera_atmospheres.as_slice())).to_vec();
+        Self { slots, table }
+    }
+
+    /// Puts it in force until another is shown or [`remove`].
+    pub fn show(&self) {
+        install(self.slots.clone());
+        CAMERA.write().unwrap_or_else(|e| e.into_inner()).clone_from(&self.table);
+        if self.table.is_empty() {
+            native_render::surface_fog::remove();
+        } else {
+            native_render::surface_fog::install(current);
+        }
     }
 }
 

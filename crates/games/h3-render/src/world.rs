@@ -1458,6 +1458,26 @@ impl H3World {
         fog: LevelFog,
         reflections: &Reflections,
     ) -> Option<Self> {
+        let level = crate::objects::level();
+        Self::in_level(device, queue, world, looks, map_image, bundle, ours, camera, fog, reflections, level.as_deref())
+    }
+
+    /// [`Self::with_reflections`] with the maps of `level`, which need not be
+    /// the one on show.
+    #[allow(clippy::too_many_arguments)]
+    pub fn in_level(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &World,
+        looks: HashMap<u16, H3Look>,
+        map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
+        bundle: Option<&Bundle>,
+        ours: Option<&Bundle>,
+        camera: Camera,
+        fog: LevelFog,
+        reflections: &Reflections,
+        level: Option<&crate::objects::Level>,
+    ) -> Option<Self> {
         let mut drawn = std::collections::BTreeMap::new();
         let batch_materials = world.batches.iter().enumerate().map(|(i, b)| {
             let material = b.material;
@@ -1504,9 +1524,8 @@ impl H3World {
         let defaults = Defaults::new(device, queue);
         // The level's maps, which the object parts read too: one upload a
         // map. A world with no level keeps its own.
-        let level = crate::objects::level();
         let mut local = MapCache::new();
-        let mut shared = level.as_ref().map(|l| l.maps.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut shared = level.map(|l| l.maps.lock().unwrap_or_else(|e| e.into_inner()));
         let maps: &mut MapCache = match shared.as_deref_mut() {
             Some(m) => {
                 m.for_device(device);
@@ -1867,7 +1886,27 @@ pub fn install(
     fog: LevelFog,
     reflections: &Reflections,
 ) {
-    let mut family = H3World::with_reflections(device, queue, world, looks, map_image, bundle, ours, Camera::of(bundle), fog, reflections);
+    let level = crate::objects::level();
+    install_in(set, device, queue, world, looks, map_image, bundle, ours, fog, reflections, level.as_deref());
+}
+
+/// [`install`] with the maps of `level`, which need not be the one on show:
+/// a host makes one level ready while it draws another.
+#[allow(clippy::too_many_arguments)]
+pub fn install_in(
+    set: &mut ProgramSet,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    world: &World,
+    looks: HashMap<u16, H3Look>,
+    map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
+    bundle: Option<&Bundle>,
+    ours: Option<&Bundle>,
+    fog: LevelFog,
+    reflections: &Reflections,
+    level: Option<&crate::objects::Level>,
+) {
+    let mut family = H3World::in_level(device, queue, world, looks, map_image, bundle, ours, Camera::of(bundle), fog, reflections, level);
     if let Some(h) = &mut family {
         h.drive(bundle);
     }

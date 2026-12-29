@@ -72,7 +72,7 @@ crates = [
 about = "Features we add to the game: menus and settings screens, skulls, the campaign picker, Live and bots in game, theater, the agent API, the debug menu"
 uses = ["formats", "runtime", "platform", "hooking", "engine", "live"]
 crates = [
-    "agent", "agent-proto", "agent-proto-render", "agent-proto-vr", "bot-glue", "debug-menu", "game", "game-core", "game-forge", "game-render", "game-rules", "game-superbounce", "game-theater", "game-vr", "hot-tags", "level-air", "level-mist", "level-objects", "level-water", "lockstep", "net-glue", "theater", "ui-kit",
+    "agent", "agent-proto", "agent-proto-render", "agent-proto-vr", "bot-glue", "debug-menu", "game", "game-core", "game-forge", "game-render", "game-rules", "game-superbounce", "game-theater", "game-vr", "hot-tags", "level-air", "level-imported", "level-mist", "level-objects", "level-water", "lockstep", "net-glue", "theater", "ui-kit",
 ]
 # Crates here that the Live owner's session owns.
 live_owned = ["bot-glue", "net-glue", "theater"]
@@ -214,6 +214,21 @@ from = "workspace"
 to = "h1-convert"
 until = "workspace reaches h1-convert through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
+
+[[exception]]
+from = "level-imported"
+to = "h1-render"
+until = "level-imported takes an imported level's looks through an engine seam instead of h1-render's types (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "level-imported"
+to = "h3-render"
+until = "level-imported binds Halo 3's looks, probes and water through an engine seam instead of h3-render's types (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "level-imported"
+to = "h3-tags"
+until = "the atmosphere and the base picture of a Halo 3 material come through h3-render's seam instead of h3-tags' types (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
 from = "level-objects"
