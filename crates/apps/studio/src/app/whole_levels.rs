@@ -6,6 +6,7 @@
 //! ([`super::store_levels`]), and read as one of the disc's is. Only its
 //! shaders are its own game's, which [`Halo3Paint`] reads.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, OnceLock};
@@ -17,11 +18,14 @@ use h3_tags::shader::{Halo3Shader, Map};
 use level_read::elsewhere::{Brought, Elsewhere, Paint, Painted, Sources, Stood};
 use level_read::pack::{self, Watch};
 use level_read::wholes;
+use level_sources::Mode;
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Packed, Style};
 use timeline::host_clock::Instant;
 
 use super::App;
+use super::level_catalog::What;
+use super::map_pack::Picture;
 use super::store_levels::StoreLevels;
 
 const NO_DISC: &str = "Open your Halo 2 disc first: levels are read with its shared maps";
@@ -36,6 +40,19 @@ pub(crate) struct WholeLevel {
     pub level: String,
     /// The game it was brought from; none for one of the disc's.
     pub game: Option<StoreGame>,
+}
+
+/// What the Library shows of a level beside its name.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LevelCard {
+    /// The level, as [`Recipe::level`] has it.
+    pub level: String,
+    pub title: String,
+    pub game: Option<StoreGame>,
+    pub campaign: bool,
+    pub picture: Option<Arc<Picture>>,
+    /// What it is converted from and its name there, while it is not.
+    pub convert: Option<(String, String)>,
 }
 
 enum Listed {
@@ -317,6 +334,44 @@ impl App {
             ..WholeLevels::default()
         };
         &self.whole_levels
+    }
+
+    /// Every level the disc folder has of a game whose levels can stand in a
+    /// map, once.
+    pub(crate) fn level_cards(&self) -> Vec<LevelCard> {
+        let mut out: BTreeMap<String, LevelCard> = BTreeMap::new();
+        for tab in self.level_catalog("").tabs {
+            let game = StoreGame::from_dir(&tab.key);
+            if game.is_none() && tab.key != "halo2" {
+                continue;
+            }
+            for e in tab.groups.into_iter().flat_map(|g| g.entries) {
+                let convert = match &e.what {
+                    What::Open(_) => None,
+                    What::ImportOpen { id, .. } => Some((id.clone(), e.stem.clone())),
+                    _ => continue,
+                };
+                let level = game.map_or_else(|| e.stem.clone(), |game| game.map_name(&e.stem)).to_ascii_lowercase();
+                let card = out.entry(level.clone()).or_insert_with(|| LevelCard {
+                    level,
+                    title: e.title.clone(),
+                    game,
+                    campaign: e.mode == Mode::Campaign,
+                    picture: None,
+                    convert: convert.clone(),
+                });
+                card.picture = card.picture.take().or_else(|| e.picture.cloned());
+                // One source of several is enough.
+                card.convert = card.convert.take().filter(|_| convert.is_some());
+            }
+        }
+        out.into_values().collect()
+    }
+
+    /// Converts level `stem` of `source` alone. It is listed once that is
+    /// done.
+    pub(crate) fn convert_level(&mut self, source: &str, stem: &str) -> Result<(), String> {
+        self.content_install_with(source, &super::games::What::levels([stem])).map(drop)
     }
 
     /// The recipe of whole level `key`, when it is one. A call that `waits`

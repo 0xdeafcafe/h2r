@@ -119,6 +119,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Move | By its arrows, by the pointer along X, Y or Z with a number typed, or by nudges | **Level > Move** | `G`, `X`, `Y`, `Z`, `Left`, `Right`, `Up`, `Down`, `PageUp`, `PageDown` | Yes | Yes | `scenario.move` |
 | Turn | Round a ring, or by exact degrees | **Level > Rotate** | `R`, `Shift+Left`, `Shift+Right`, `Shift+Up`, `Shift+Down` | Yes | Yes | `scenario.move` |
 | Size | Larger or smaller, for what the game can scale | **Level > Size** | `S` | Yes | Yes | `scenario.set` |
+| Slice | Cuts a structure, a building or a whole level in two with a flat cut you move, turn and tilt | **Level > Slice** | `Shift+S` | Yes | Yes | `world.tool`, `structure.slice` |
 | Its own axes | The arrows follow the thing and not the level | **Level > Along its own axes** | `Alt+X` | Yes | Yes | `tool.options` |
 | Snapping | To a grid, to steps of an angle, and along the ground | **View > Snapping > Snap to grid**, **View > Snapping > Snap angles**, **View > Snapping > Slide along the ground** | `Shift+N` | Yes | Yes | `tool.options` |
 | Place | Puts the piece picked in the Library where you click: weapons, vehicles, scenery, crates, machines, starts, flags and goals | **Level > Place** | `A`, `Shift+P` | Yes | In part: what the open level has | `tool.place`, `palettes.list` |
@@ -145,6 +146,8 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Camera | Looks through the level's own cameras, moves them, and puts one where you look. Guides for a picture's thirds | **Level > Camera** | `C` | Yes | Yes | `world.tool`, `cinematic.point.add` |
 | Text in the level | Words that stand in the level | World > More | `Shift+M` | Yes | No |  |
 | Ready structures | Bases, bridges, towers and rooms cut from the game's levels, laid in yours. Two that fit join end to end | Library > Structures |  | Yes | No | `structure.pack`, `structure.place`, `structure.placed` |
+| Whole levels | All of a level of your discs as one thing in yours, or one part of a campaign level. Properties says how much of what a map can hold it takes | Library > Levels |  | Yes | No | `structure.levels`, `structure.place`, `structure.limits` |
+| Bridge and Fill an open edge | Faces from the edge a slice left to the nearest other one, or over the opening. You see them before you keep them | World > Properties > Open edges |  | Yes | Yes | `structure.edges`, `structure.join` |
 | Level picture | Frames the picture the menu lists the level by, and writes its name and words | **Level > Level picture** | `Alt+Cmd+I` | Yes | Yes | `level.picture.set`, `level.picture.words`, `level.picture.frame`, `level.picture.render` |
 | **Ground and paint** ([guide](guide/ground.md)) | | | | | | |
 | Ground | A sheet of land you shape under a level, with rock, grass and sand that follow its slope | **Level > Land > Ground** | `T` | Yes | In part: built into maps made in ick. For other levels it downloads as a file | `terrain.tool`, `terrain.state`, `terrain.new` |

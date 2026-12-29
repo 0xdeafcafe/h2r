@@ -1,7 +1,7 @@
 # Whole levels, slicing and what fits
 
-Status: Partly built. The code and its API calls are there. The window has no Slice tool, no list of whole levels and no Bridge or Fill on an open edge of a slice.
-Code: `crates/tools/structure-pack/src/{whole,slice,placed}.rs`, `crates/tools/level-read/src/{wholes,elsewhere,pack}.rs`, `crates/tools/starter-map/src/{placed,takes,made}.rs`, `crates/tools/structure-import/src/limits.rs`, `crates/apps/studio/src/app/whole_levels.rs`, `crates/apps/studio/src/app/standing/{slicing,count}.rs`, `crates/apps/studio/src/app/modeling/made.rs`. Tests: `whole_tests.rs`, `slice_tests.rs`, `placed_tests.rs`, `made_tests.rs`, `standing_tests.rs` beside them.
+Status: Built. Nothing of it has been played in a running game.
+Code: `crates/tools/structure-pack/src/{whole,slice,placed,played,joining,handmade}.rs`, `crates/tools/level-read/src/{wholes,elsewhere,pack}.rs`, `crates/tools/starter-map/src/{placed,takes,made}.rs`, `crates/tools/structure-import/src/limits.rs`, `crates/apps/studio/src/app/whole_levels.rs`, `crates/apps/studio/src/app/standing/{slicing,count,blade,edges}.rs`, `crates/apps/studio/src/app/modeling/made.rs`; in the window `crates/apps/studio/src/ui/screens/world/{whole,slice,open_edges,takes}.rs`, `crates/apps/studio/src/viewport/{slice_tool,edges_tool}.rs`. Tests: `whole_tests.rs`, `slice_tests.rs`, `placed_tests.rs`, `made_tests.rs`, `standing_tests.rs` beside them, and the window's in `crates/apps/studio/src/ui/screens/world/tests.rs`.
 Switch: none.
 
 A whole level stands in a map as one thing, as a structure of the
@@ -27,7 +27,7 @@ stay until a person deletes one.
 |---|---|
 | Key | `whole-<level>-<bsp>` (`whole::recipe`). A campaign level has one for each structure BSP |
 | Brings | the ground, rocks, plants, water and everything drawn; all that stops things, seen or not; everything placed in it |
-| Brought when asked | what a game is played with: where players start, flags and other objective places, weapons, vehicles. `played` on the placed thing, off at first and changed at any time |
+| Brought when asked | what a game is played with: where players start, flags and other objective places, weapons, vehicles. `played` on the placed thing: any of `starts`, `flags` and `weapons`, or true for all three. None at first, changed at any time |
 | Stands on | the middle height of the places a game is played with (`whole::floor`), so its walked ground is at `at` |
 | Things of another BSP | stay out (`level_read::pack::Level::elsewhere`) |
 
@@ -44,6 +44,31 @@ and shown, and the build cuts it into the pack first
 The recipe file has five cuts of its own of most of a level, without its
 ground and cliffs. They are left out of `structure.pack` and of the desktop's
 Library, so that a level is there once. A map that uses one builds as before.
+
+### In the Library
+
+**Levels** stands above **Structures** in the Library's **Pieces**.
+
+```text
+▾ Levels                    Whole
+  ▾ Halo 2                     12
+      Ascension
+      Lockout                      ─► drag it into the picture
+  ▾ Halo 2 campaign            14
+    ▾ Outskirts            3 BSPs
+        earthcity_1                ─► one part of it
+  ▾ Halo 3                     37
+      Blackout            Convert  ─► once, then it can be dragged
+```
+
+- A drag, a double click or **Place at view centre** stands it in the map as
+  one thing. It is seen at once and built afterwards, as a structure is.
+- The rows come as they are read with a bar under them, and the window is not
+  held up. Reading begins when the list is first open or searched.
+- A search opens every heading it finds something under.
+- **Convert** is the Games page's own ([other-games.md](other-games.md)).
+- In Properties, **Comes along** has a tick each for weapons and vehicles,
+  player starts, and flags and goals, with how many there are.
 
 ### Levels of other games
 
@@ -83,13 +108,75 @@ file it had.
 The ground under a [building](building-tool.md) stays as it is when the
 building is sliced and when a part of it moves.
 
+### The Slice tool
+
+**Slice** (`Shift+S`) comes after Size in the World's strip. The cut stands
+through what is selected, across its longer side at first.
+
+```text
+        o  top: tilt
+        │
+   ─────┼─────o  end: turn      in front   blue
+        │                       behind     orange
+     middle: move
+```
+
+| In the pane | Does |
+|---|---|
+| Turn, Tilt, Moved by | the cut by number. Drags go by the snap steps |
+| Upright | keeps it straight. A drag on the top handle turns it off |
+| Everything selected | cuts all that is selected, not only the last one picked |
+| **Slice** | cuts, and takes Move with the part in front selected |
+| **Leave it** | leaves it whole and takes Select |
+| The two sides | the solid faces of each and how wide it is |
+| Limits | [what fits](#what-fits) |
+
+| Key | Does |
+|---|---|
+| `G`, `R` | moves the cut, turns it, by the pointer or a number typed |
+| `X`, `Y` | stands it across that axis, through the middle |
+| `Return` | slices |
+| `Esc` | leaves it whole |
+
+The part behind is called what the thing is called with a number after it:
+Blackout and Blackout 2. Several placed things are selected with **Cmd**-click, and are moved, turned, copied and deleted together.
+
 The two parts of a door and its switch, or of a pair of teleporters, that a
 slice parts work no longer together: each part brings what is in it.
 
+## Open edges
+
+An edge a slice left is open until another thing's edge runs along it. Two
+parts that stand where they were cut have none. The open ones of what is
+selected are drawn as gold lines, and are rows of **Open edges** in Properties
+(`App::follow_openings`), the largest first.
+
+```text
+ a row ─► Bridge (another open edge is near) ─┐
+       └► Fill   (nothing is)                 ├─► a try, in the picture only
+                                              │     Return: kept, one undo step
+                                              │     Esc: put back
+                                              └──── Tab: the next edge
+```
+
+What is kept is a small thing of its own (`App::stand_handmade`): its faces,
+solid, each wearing the material beside the edge, or another one of those in
+**Surface**. It is a row in Level, and is moved, turned, copied, sliced and
+deleted like any structure. It joins edges of two different things as well as
+of one. It stays where it is when what it joins is moved.
+
+| | |
+|---|---|
+| Near | within the size of the opening, and at least 4 world units (`LOOKED`) |
+| Kept as | `[[handmade]]` in `placed.toml`, corners and materials by name |
+| Needs | no **Allow unverified geometry writes**: no geometry of a map file is written, the map is built with it |
+| `App::stand_handmade(name, faces)` | the one way in for any list of faces with materials |
+
 ## Joining by hand
 
-Bridge and Fill in the [Geometry tool](bsp-editing.md) join open edges of the
-built map. A build makes the structure again, so what was made by hand is kept
+Geometry has a Bridge and a Fill of its own ([bsp-editing.md](bsp-editing.md)),
+apart from those of [open edges](#open-edges). They join edges of one room of
+the built map. A build makes the structure again, so what was made by hand is kept
 beside the map and stood in every build after.
 
 ```text
@@ -129,7 +216,9 @@ slice. It stops the build, and the stage says which limit and by how much:
 | `materials` | 65,535 | 16 bits |
 | `rooms` | 512 | the most clusters of a structure |
 
-`structure.limits` gives them all. Drawn triangles have no limit of their own:
+`structure.limits` gives them all, and **Limits** in Properties and in the
+Slice pane has a bar for the solid faces, the rooms and each limit that is
+passed, amber when it is over. Drawn triangles have no limit of their own:
 they are parted into rooms.
 
 The count gathers, joins and cuts the faces apart as the build does, and
@@ -145,9 +234,10 @@ pictures. A build counts once more before its long part
 
 ## In a browser
 
-Slicing and its undo work on what stands in the open map. Whole levels are not
-listed: they are read off a whole disc on a thread, and imported ones out of
-the store. The Library shows the recipe file's own five cuts there.
+Slicing, open edges with Bridge and Fill, and their undo work on what stands in
+the open map. Whole levels are not listed: they are read off a whole disc on a
+thread, and imported ones out of the store. The Library shows the recipe
+file's own five cuts there.
 
 ## Not verified
 

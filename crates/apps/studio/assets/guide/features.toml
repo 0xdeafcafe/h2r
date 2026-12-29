@@ -143,6 +143,7 @@ features = [
   { name = "Move", is = "By its arrows, by the pointer along X, Y or Z with a number typed, or by nudges", at = "*Level > Move*", keys = "G, X, Y, Z, Left, Right, Up, Down, PageUp, PageDown", browser = "yes", api = "scenario.move" },
   { name = "Turn", is = "Round a ring, or by exact degrees", at = "*Level > Rotate*", keys = "R, Shift+Left, Shift+Right, Shift+Up, Shift+Down", browser = "yes", api = "scenario.move" },
   { name = "Size", is = "Larger or smaller, for what the game can scale", at = "*Level > Size*", keys = "S", browser = "yes", api = "scenario.set" },
+  { name = "Slice", is = "Cuts a structure, a building or a whole level in two with a flat cut you move, turn and tilt", at = "*Level > Slice*", keys = "Shift+S", browser = "yes", api = "world.tool, structure.slice" },
   { name = "Its own axes", is = "The arrows follow the thing and not the level", at = "*Level > Along its own axes*", keys = "Alt+X", browser = "yes", api = "tool.options" },
   { name = "Snapping", is = "To a grid, to steps of an angle, and along the ground", at = "*View > Snapping > Snap to grid*, *View > Snapping > Snap angles*, *View > Snapping > Slide along the ground*", keys = "Shift+N", browser = "yes", api = "tool.options" },
   { name = "Place", is = "Puts the piece picked in the Library where you click: weapons, vehicles, scenery, crates, machines, starts, flags and goals", at = "*Level > Place*", keys = "A, Shift+P", browser = "what the open level has", api = "tool.place, palettes.list" },
@@ -168,7 +169,9 @@ features = [
   { name = "Decal", is = "A mark on a wall or the ground, with its size, turn and colour", at = "*Level > Decal*", keys = "D", browser = "decals of the open level", api = "tool.place, scenario.set" },
   { name = "Camera", is = "Looks through the level's own cameras, moves them, and puts one where you look. Guides for a picture's thirds", at = "*Level > Camera*", keys = "C", browser = "yes", api = "world.tool, cinematic.point.add" },
   { name = "Text in the level", is = "Words that stand in the level", at = "World > More", keys = "Shift+M", browser = "no" },
-  { name = "Ready structures", is = "Bases, bridges, towers and rooms cut from the game's levels, laid in yours. Two that fit join end to end", at = "Library > Structures", browser = "no", api = "structure.pack, structure.place, structure.placed, structure.levels, structure.slice, structure.limits" },
+  { name = "Ready structures", is = "Bases, bridges, towers and rooms cut from the game's levels, laid in yours. Two that fit join end to end", at = "Library > Structures", browser = "no", api = "structure.pack, structure.place, structure.placed" },
+  { name = "Whole levels", is = "All of a level of your discs as one thing in yours, or one part of a campaign level. Properties says how much of what a map can hold it takes", at = "Library > Levels", browser = "no", api = "structure.levels, structure.place, structure.limits" },
+  { name = "Bridge and Fill an open edge", is = "Faces from the edge a slice left to the nearest other one, or over the opening. You see them before you keep them", at = "World > Properties > Open edges", browser = "yes", api = "structure.edges, structure.join" },
   { name = "Level picture", is = "Frames the picture the menu lists the level by, and writes its name and words", at = "*Level > Level picture*", keys = "Alt+Cmd+I", browser = "yes", api = "level.picture.set, level.picture.words, level.picture.frame, level.picture.render" },
 ]
 

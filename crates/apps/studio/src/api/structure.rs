@@ -3,9 +3,10 @@
 //! from, and a structure BSP of the open map written as a GLB. `.pack`,
 //! `.placed` and `.place` (docs/apps/studio/structure-pack.md, "In a level"):
 //! the player's pack of structures, and which of them stand in a map.
-//! `.levels`, `.slice` and `.limits` (docs/apps/studio/whole-levels.md): the
-//! whole levels that can stand in one, what stands there cut along a plane, and
-//! whether all of it fits.
+//! `.levels`, `.slice`, `.edges`, `.join` and `.limits` (docs/apps/studio/
+//! whole-levels.md): the whole levels that can stand in one, what stands there
+//! cut along a plane, the edges that left open and what shuts them, and whether
+//! all of it fits.
 //!
 //! An import is a build as `blockout.build` is one: `starter_map::build_with`
 //! over the template with the scene as the level's structure. The package
@@ -26,6 +27,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err, leaving};
 use crate::App;
+use crate::app::standing::edges::Opening;
 use crate::app::structure::{ImportBake, StructureError, read_report};
 
 /// The package's record of the mesh it was built from.
@@ -74,7 +76,7 @@ impl Provider for Structure {
             ),
             def(
                 m::STRUCTURE_PLACE,
-                "Changes which structures of the pack stand in package `map` (default the open one; a map made by map.new) and builds its structure again with them, all in one build: `add`, `move` and `remove` are lists, and nothing is changed when one entry is wrong. A place is in world units, the middle of the structure at the height of the ground; `turn` is in degrees from +x towards +y. The map keeps its own brushes or mesh and its scenario; a structure brings its doors, lights and the like, takes them along when it moves and away when it goes, and leaves alone what the map maker has moved. `renew` takes the pack's cut of every structure that stands there. The built map is marked as built from the player's disc, so it can't be published, exported or sent to another player; the recipe can (`structure.placed`). The level is lit flat; with `bake` (default true) the GPU bake starts as after structure.import. Waits for the build. INVALID_PARAMS for a key or a number that is not there; NO_DOCUMENT when no package is open or there is no pack; REFUSED when the open package has unsaved edits, the pack has a structure cut another way than the map, no source is open or a build is running; UNSAVED when another level is open with changes that are not saved; FAILED when the build fails. A key of structure.levels stands a whole level there. `played` brings what a game is played with along with it: where players start, flags, weapons and vehicles. What is more than one map can hold is never refused: it stands there and waits, `built` is null and `over` says what is over and by how much, and the map is built once it fits (structure.slice, or `remove`)",
+                "Changes which structures of the pack stand in package `map` (default the open one; a map made by map.new) and builds its structure again with them, all in one build: `add`, `move` and `remove` are lists, and nothing is changed when one entry is wrong. A place is in world units, the middle of the structure at the height of the ground; `turn` is in degrees from +x towards +y. The map keeps its own brushes or mesh and its scenario; a structure brings its doors, lights and the like, takes them along when it moves and away when it goes, and leaves alone what the map maker has moved. `renew` takes the pack's cut of every structure that stands there. The built map is marked as built from the player's disc, so it can't be published, exported or sent to another player; the recipe can (`structure.placed`). The level is lit flat; with `bake` (default true) the GPU bake starts as after structure.import. Waits for the build. INVALID_PARAMS for a key or a number that is not there; NO_DOCUMENT when no package is open or there is no pack; REFUSED when the open package has unsaved edits, the pack has a structure cut another way than the map, no source is open or a build is running; UNSAVED when another level is open with changes that are not saved; FAILED when the build fails. A key of structure.levels stands a whole level there. `played` brings what a game is played with along with it: where players start, flags, weapons and vehicles: true, false, or a list of `starts`, `flags` and `weapons`. What is more than one map can hold is never refused: it stands there and waits, `built` is null and `over` says what is over and by how much, and the map is built once it fits (structure.slice, or `remove`)",
                 r#"{"map?":"string (a package; default the open one)","add?":"[{key,at:[x,y,z],turn?,played?}]","move?":"[{id,at?,turn?,played?}]","remove?":"[id]","renew?":"boolean (default false)","bake?":"boolean (default true)"}"#,
                 r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"{materials,problems,...}","added":"[id]","built":"{structures,triangles,things,left_out} | null","over?":"[{key,what,value,max,over,said}] (then no map was built)","bake":"{job} | {skipped: string}","seconds":"number","timings":"[{stage,seconds,count}]"}"#,
                 r#"{"add":[{"key":"example-1","at":[0,0,0],"turn":90}]}"#,
@@ -92,6 +94,20 @@ impl Provider for Structure {
                 r#"{"ids":"[id] (structure.placed)","plane":"{at:[x,y,z],normal:[x,y,z]}","preview?":"boolean (default false)"}"#,
                 r#"{"map":"string","parts":"[[id,id]]","missed":"[id]","sides?":"[{id,front,behind}] (preview)","stage":"string"}"#,
                 r#"{"ids":[1],"plane":{"at":[0,0,0],"normal":[1,0,0]}}"#,
+            ),
+            def(
+                m::STRUCTURE_EDGES,
+                "The edges a slice left open on number `id` of the open map, the largest first: `edge` (what structure.join takes; good until the map changes), its middle `at`, how wide and high it is in world units (`size`), and the nearest open edge of another thing, how far `apart` they are and how much higher (`up`) that one is. `near` is null when none is close. An edge that another thing's runs along is shut and not listed. INVALID_PARAMS for a number that is not there; REFUSED when no map made by map.new is open or a shape does not read",
+                r#"{"id":"number (structure.placed)"}"#,
+                r#"{"map":"string","id":"number","edges":"[{edge,at,size,near:{id,edge,apart,up}|null}]"}"#,
+                r#"{"id":1}"#,
+            ),
+            def(
+                m::STRUCTURE_JOIN,
+                "Shuts open edge `edge` of number `id`: faces to the nearest open edge of another thing, or with `fill` faces over the opening itself. They stand in the open map as a small thing of their own (`made`), solid, each wearing what is beside the edge, and are moved, sliced and removed like any other (structure.place). It is one undo step. With `preview` nothing is made. The map is built again after it as after structure.slice. INVALID_PARAMS for a number that is not there; REFUSED when that edge is not open or nothing is near to bridge it to",
+                r#"{"id":"number (structure.placed)","edge":"number (structure.edges)","fill?":"boolean (default false)","preview?":"boolean (default false)"}"#,
+                r#"{"map":"string","name":"string","between":"string","faces":"number","materials":"number","made":"number|null","stage":"string"}"#,
+                r#"{"id":1,"edge":0}"#,
             ),
             def(
                 m::STRUCTURE_LIMITS,
@@ -114,6 +130,8 @@ impl Provider for Structure {
             m::STRUCTURE_PLACE => Some(place(app, &p)),
             m::STRUCTURE_LEVELS => Some(levels(app)),
             m::STRUCTURE_SLICE => Some(slice(app, &p)),
+            m::STRUCTURE_EDGES => Some(edges(app, &p)),
+            m::STRUCTURE_JOIN => Some(join(app, &p)),
             m::STRUCTURE_LIMITS => Some(limits(app, &p)),
             _ => None,
         }
@@ -335,7 +353,7 @@ fn placed_rows(placed: &Placements) -> Vec<Value> {
         json!({
             "id": s.id,
             "key": s.key,
-            "name": placed.name(&s.key),
+            "name": placed.title(s.id),
             "file": placed.building(&s.key).map(|b| &b.file),
             "at": s.at,
             "turn": s.turn,
@@ -451,6 +469,56 @@ fn slice(app: &mut App, p: &P) -> Reply {
         let sliced = app.slice_structures(&ids, &plane, true).map_err(refused)?;
         out["parts"] = json!(sliced.parts);
         out["missed"] = json!(sliced.missed);
+    }
+    out["stage"] = json!(app.stage().words());
+    Ok(out)
+}
+
+/// The open map, and number `id` of the call with its open edges listed.
+fn with_edges(app: &mut App, p: &P) -> Result<(String, u32), RpcError> {
+    let id = p.opt_usize("id")?.and_then(|id| u32::try_from(id).ok());
+    let id = id.ok_or_else(|| invalid("id: the number of a thing that stands in the map (structure.placed)"))?;
+    let refused = |why: String| err(code::REFUSED, why);
+    let (name, _) = package(app, None)?;
+    let there = app.open_structures(&name).ok_or_else(|| refused(format!("{name} was not made by map.new")))?;
+    let all: Vec<u32> = there.placed.iter().map(|s| s.id).collect();
+    if !all.contains(&id) {
+        return Err(invalid(format!("id: no structure {id} stands in the map")));
+    }
+    app.shapes_are_read(&all).map_err(refused)?;
+    app.follow_openings(id);
+    Ok((name, id))
+}
+
+fn edges(app: &mut App, p: &P) -> Reply {
+    let (name, id) = with_edges(app, p)?;
+    let edge = |o: &Opening| {
+        let near = o.near.map(|n| json!({"id": n.id, "edge": n.line, "apart": n.apart, "up": n.up}));
+        json!({"edge": o.line, "at": o.at.middle(), "size": o.size, "near": near})
+    };
+    let edges: Vec<Value> = app.standing.openings(id).unwrap_or_default().iter().map(edge).collect();
+    Ok(json!({"map": name, "id": id, "edges": edges}))
+}
+
+fn join(app: &mut App, p: &P) -> Reply {
+    let edge = p.opt_usize("edge")?.ok_or_else(|| invalid("edge: the number of an open edge (structure.edges)"))?;
+    let [fill, preview] = [opt_bool(p, "fill")?, opt_bool(p, "preview")?].map(|on| on.unwrap_or(false));
+    let (name, id) = with_edges(app, p)?;
+    let refused = |why: String| err(code::REFUSED, why);
+    app.try_join(id, edge, fill).map_err(refused)?;
+    let joining = app.standing.joining().ok_or_else(|| refused("Nothing came of it".into()))?;
+    let mut out = json!({
+        "map": name,
+        "name": joining.name(),
+        "between": joining.of,
+        "faces": joining.faces.len(),
+        "materials": joining.materials(),
+        "made": null,
+    });
+    if preview {
+        app.drop_join();
+    } else {
+        out["made"] = json!(app.keep_join().map_err(refused)?);
     }
     out["stage"] = json!(app.stage().words());
     Ok(out)

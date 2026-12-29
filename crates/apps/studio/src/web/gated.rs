@@ -39,6 +39,11 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
+        name: "The list of whole levels",
+        why: "every level of a disc is read for it, and those of other games out of the levels converted on your computer, on a thread of its own",
+        instead: "Structures in the Library has most of five levels, which Slice cuts and Bridge and Fill join as in ick",
+    },
+    Gated {
         name: "New baked light in a level",
         why: "Lightmaps needs the desktop baker to show room progress. The baker waits for the graphics card between steps, which a browser page cannot do",
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",

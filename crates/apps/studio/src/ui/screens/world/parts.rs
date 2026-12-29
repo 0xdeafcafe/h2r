@@ -6,6 +6,7 @@ use scenario_edit::BlockKind;
 
 use crate::app::shell::Doc;
 use crate::app::shortcuts::Command;
+use crate::app::standing::About;
 use crate::app::{Action, App, tag_api};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -144,8 +145,20 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
         let words = session.volumes().map(|v| v.caption(volume)).unwrap_or_default();
         return Some((words, "Trigger volume".to_owned()));
     }
+    if let Some(chip) = super::open_edges::chip(app) {
+        return Some(chip);
+    }
     if let Some(s) = session.selected_stood() {
-        return Some((s.name.clone(), "Structure".to_owned()));
+        let more = session.selected_stoods().count();
+        if more > 1 {
+            return Some((format!("{more} selected"), String::new()));
+        }
+        let what = match app.standing.about(s.id).filter(|about| about.level) {
+            Some(About { size: Some(size), .. }) => super::structures::size(size),
+            Some(_) => "Level".to_owned(),
+            None => "Structure".to_owned(),
+        };
+        return Some((s.name.clone(), what));
     }
     let all = session.selection();
     let &[(kind, index)] = all.as_slice() else {
@@ -199,6 +212,6 @@ pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
 
 /// How many things are selected.
 pub(super) fn count(app: &App) -> usize {
-    let one = app.session.selected_volume().is_some() || app.session.selected_stood().is_some();
-    app.session.selection().len().max(usize::from(one))
+    let stood = app.session.selected_stoods().count();
+    app.session.selection().len().max(stood).max(usize::from(app.session.selected_volume().is_some()))
 }

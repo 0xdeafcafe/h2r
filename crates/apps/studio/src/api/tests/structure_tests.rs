@@ -27,6 +27,8 @@ fn the_structure_methods_are_listed() {
         m::STRUCTURE_PLACE,
         m::STRUCTURE_LEVELS,
         m::STRUCTURE_SLICE,
+        m::STRUCTURE_EDGES,
+        m::STRUCTURE_JOIN,
         m::STRUCTURE_LIMITS,
     ] {
         assert!(names.contains(&name), "{name} is in session.methods");
@@ -330,4 +332,12 @@ fn a_slice_names_what_is_wrong_and_cuts_nothing() {
         assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_SLICE, params.clone())), want, "{params}");
     }
     assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_LIMITS, json!({}))), code::NO_DOCUMENT);
+    for (method, params, want) in [
+        (m::STRUCTURE_EDGES, json!({}), code::INVALID_PARAMS),
+        (m::STRUCTURE_EDGES, json!({"id": 1}), code::NO_DOCUMENT),
+        (m::STRUCTURE_JOIN, json!({"id": 1}), code::INVALID_PARAMS),
+        (m::STRUCTURE_JOIN, json!({"id": 1, "edge": 0}), code::NO_DOCUMENT),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, method, params.clone())), want, "{method} {params}");
+    }
 }

@@ -482,6 +482,8 @@ a drop, the gizmo, the pane, Undo
 | Click it, or its row under **Structure** in the Level pane | Selects it. Another click there, or **Alt**-click, picks what is behind it, its own walls too |
 | **G**, **R**, or a drag on an arrow or the ring | Moves it, turns it about its upright. It has no other turn and no scale |
 | Position and Turn in Properties | The same, by number |
+| **Cmd**-click | Adds it to what is selected, or takes it out. What is selected moves, turns and goes together |
+| **Shift+S** | [Slices](whole-levels.md#the-slice-tool) what is selected |
 | **Cmd+D**, **Delete** | Another one beside it, takes it away |
 | **Cmd+Z** | One step for each drag, typed number, drop, copy and removal, in one order with the map's other edits ([click-to-edit.md](click-to-edit.md#undo-save-and-live-apply)) |
 
@@ -581,7 +583,7 @@ its doors, lights and the like ─► rows of the map's scenario
 | `structure.pack` | Lists the pack: key, name, tags, size, triangles, holes left, what comes along, a picture |
 | `structure.placed` | Lists what stands in a map, buildings of [the Building tool](building-tool.md#in-studio) with their `file`, and what the last build left out |
 | `structure.place` | Adds, moves and removes any number of them in one build. The ground follows a building that is moved or removed. `renew` takes the pack's cut of those that stand there |
-| `structure.levels`, `structure.slice`, `structure.limits` | [Whole levels, slicing and what fits](whole-levels.md) |
+| `structure.levels`, `structure.slice`, `structure.edges`, `structure.join`, `structure.limits` | [Whole levels, slicing, open edges and what fits](whole-levels.md) |
 
 `placing.toml`, beside it, has the same form. It is there while the structures
 are to stand another way than the map is built with, so that closing the map

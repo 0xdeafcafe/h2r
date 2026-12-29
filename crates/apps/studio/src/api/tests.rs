@@ -3177,6 +3177,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::STRUCTURE_PLACE
                         | m::STRUCTURE_LEVELS
                         | m::STRUCTURE_SLICE
+                        | m::STRUCTURE_EDGES
+                        | m::STRUCTURE_JOIN
                         | m::STRUCTURE_LIMITS
                 )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}

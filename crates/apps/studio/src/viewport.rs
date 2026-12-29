@@ -76,7 +76,9 @@ mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
 pub(crate) mod fog_tool;
+pub(crate) mod edges_tool;
 pub(crate) mod measure_tool;
+pub(crate) mod slice_tool;
 mod mist_tool;
 pub(crate) mod framing;
 pub(crate) mod ghost;
@@ -1765,7 +1767,7 @@ fn clicked_live(
 
 /// What a plain click along `ray` selects: the nearest thing the pointer
 /// is on that the level does not hide ([`pick_action_at`] with the first of
-/// them); with `extend` (Ctrl/Cmd) a placement toggles.
+/// them); with `extend` (Ctrl/Cmd) a placement or a structure toggles.
 pub(crate) fn pick_action(
     session: &Session,
     ray: &geometry::Ray,
@@ -1775,7 +1777,8 @@ pub(crate) fn pick_action(
     projected: Option<&Projected>,
 ) -> Option<StageAction> {
     if extend {
-        return gameplay::pick(session, ray, layers, linked, projected).map(StageAction::ToggleSelect);
+        let placed = gameplay::pick(session, ray, layers, linked, projected).map(StageAction::ToggleSelect);
+        return placed.or_else(|| structure_hit(session, ray, layers, &[]).map(|(_, id)| StageAction::ToggleStructure(id)));
     }
     Some(pick_action_at(session, ray, layers, linked, projected, 0))
 }
@@ -1895,7 +1898,10 @@ fn selection_label(desk: &desk::Desk<'_>) -> String {
         return nav::label(desk.session, pick);
     }
     if let Some(s) = desk.session.selected_stood() {
-        return s.name.clone();
+        return match desk.session.selected_stoods().count() {
+            1 => s.name.clone(),
+            n => format!("{n} things"),
+        };
     }
     match (desk.session.selected(), desk.session.scenario()) {
         _ if n > 1 => format!("{n} placements"),

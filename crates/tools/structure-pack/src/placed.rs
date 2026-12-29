@@ -1,7 +1,8 @@
 //! The structures placed in a level, as the level keeps them
 //! (docs/apps/studio/structure-pack.md, "In a level"): which one and where,
 //! in words and numbers. The geometry is in the pack, never here, so this
-//! file can be given to anyone.
+//! file can be given to anyone. Only what a person made by hand to join two of
+//! them is here itself ([`crate::handmade`]), and a shared map leaves it out.
 
 use std::fmt::Write;
 
@@ -9,7 +10,9 @@ use mesh_edit::math::Vec3;
 use serde::Deserialize;
 
 use crate::along::ThingKind;
+use crate::handmade::Handmade;
 use crate::pack::{Index, Packed, Stand};
+use crate::played::Played;
 use crate::recipe::Recipe;
 use crate::slice::{Cut, Keep, Left, Plane, middle_of};
 
@@ -42,10 +45,10 @@ pub struct Placed {
     /// Where of the structure `at` is. It has another middle once it is cut.
     #[serde(default)]
     pub middle: Vec3,
-    /// What a game is played with came along too: where players start, flags,
-    /// weapons and vehicles. Only a whole level has any.
+    /// Which of what a game is played with came along too: where players
+    /// start, flags, weapons and vehicles. Only a whole level has any.
     #[serde(default)]
-    pub played: bool,
+    pub played: Played,
     /// What is left of it is on the kept side of each.
     #[serde(default, rename = "cut")]
     pub cuts: Vec<Cut>,
@@ -95,7 +98,7 @@ impl Placed {
 
     /// What of `packed`, which is all of the structure, it is.
     pub fn of(&self, packed: &Packed) -> Packed {
-        let all = self.played || !packed.things.iter().any(|t| t.kind.is_played());
+        let all = packed.things.iter().all(|t| self.played.brings(t.kind));
         if self.cuts.is_empty() && all {
             return packed.clone();
         }
@@ -111,6 +114,17 @@ impl Placed {
         let own = |p: Vec3| std::array::from_fn(|k| p[k] - self.middle[k]);
         let kept = faces.into_iter().flat_map(|f| left.face(f));
         kept.map(|f| f.map(own)).collect()
+    }
+
+    /// What of `rings`, the flat faces that are all of the structure's, it is.
+    pub fn rings(&self, rings: &[Vec<Vec3>]) -> Vec<Vec<Vec3>> {
+        if self.cuts.is_empty() {
+            return rings.to_vec();
+        }
+        let left = Left::new(&self.cuts);
+        let own = |p: Vec3| std::array::from_fn(|k| p[k] - self.middle[k]);
+        let kept = rings.iter().filter_map(|r| left.ring(r));
+        kept.map(|r| r.into_iter().map(own).collect()).collect()
     }
 
     /// Why its numbers are none, if they are not.
@@ -146,7 +160,7 @@ pub struct Add {
     pub turn: f32,
     /// As [`Placed::played`].
     #[serde(default)]
-    pub played: bool,
+    pub played: Played,
 }
 
 /// A structure of a level to put elsewhere. What is left out stays.
@@ -160,7 +174,7 @@ pub struct Move {
     pub turn: Option<f32>,
     /// As [`Placed::played`].
     #[serde(default)]
-    pub played: Option<bool>,
+    pub played: Option<Played>,
 }
 
 /// What to change of the structures in a level, all at once: each change
@@ -191,6 +205,9 @@ pub struct Placements {
     /// The buildings among them, in place of a recipe.
     #[serde(default, rename = "building")]
     pub buildings: Vec<Building>,
+    /// The things made by hand among them, faces and all.
+    #[serde(default)]
+    pub handmade: Vec<Handmade>,
 }
 
 impl Default for Placements {
@@ -200,6 +217,7 @@ impl Default for Placements {
             placed: Vec::new(),
             recipes: Vec::new(),
             buildings: Vec::new(),
+            handmade: Vec::new(),
         }
     }
 }
@@ -221,8 +239,13 @@ impl Placements {
             if let Some(why) = p.problem() {
                 return bad(why);
             }
-            if !read.recipes.iter().any(|r| r.key == p.key) && read.building(&p.key).is_none() {
+            if read.name(&p.key).is_none() {
                 return bad(&format!("there is no recipe for {}", p.key));
+            }
+        }
+        for h in &read.handmade {
+            if let Some(why) = h.problem() {
+                return Err(format!("{}: {why}", h.name));
             }
         }
         for r in &read.recipes {
@@ -236,6 +259,20 @@ impl Placements {
     /// The building `key` that stands in the level.
     pub fn building(&self, key: &str) -> Option<&Building> {
         self.buildings.iter().find(|b| b.key == key)
+    }
+
+    /// The thing made by hand `key` that stands in the level.
+    pub fn made_by_hand(&self, key: &str) -> Option<&Handmade> {
+        self.handmade.iter().find(|h| h.key == key)
+    }
+
+    /// Stands a thing made by hand in the level, and gives it its number.
+    pub fn add_handmade(&mut self, made: &Handmade, stand: Stand) -> u32 {
+        let id = self.stand(&made.key, stand);
+        if self.made_by_hand(&made.key).is_none() {
+            self.handmade.push(made.clone());
+        }
+        id
     }
 
     /// Stands a structure in the level, and gives it its number.
@@ -303,7 +340,7 @@ impl Placements {
             at: stand.at,
             turn: stand.turn,
             middle: [0.0; 3],
-            played: false,
+            played: Played::default(),
             cuts: Vec::new(),
             things: Vec::new(),
         });
@@ -417,7 +454,20 @@ impl Placements {
     /// What a person calls structure or building `key`.
     pub fn name(&self, key: &str) -> Option<&str> {
         let recipe = self.recipe(key).map(|r| r.name.as_str());
-        recipe.or_else(|| self.building(key).map(|b| b.name.as_str()))
+        let building = || self.building(key).map(|b| b.name.as_str());
+        recipe.or_else(building).or_else(|| self.made_by_hand(key).map(|h| h.name.as_str()))
+    }
+
+    /// What a person calls number `id`: the later ones of a name have a
+    /// number after it, in the order they came.
+    pub fn title(&self, id: u32) -> Option<String> {
+        let of = |p: &Placed| self.name(&p.key);
+        let name = of(self.get(id)?)?;
+        let before = self.placed.iter().filter(|p| p.id < id && of(p) == Some(name)).count();
+        Some(match before {
+            0 => name.to_owned(),
+            n => format!("{name} {}", n + 1),
+        })
     }
 
     /// Stands another of what `from` stands as number `id`.
@@ -427,7 +477,10 @@ impl Placements {
         let new = match (from.recipe(&of.key), from.building(&of.key)) {
             (Some(recipe), _) => self.add(recipe, stand),
             (None, Some(building)) => self.add_building(building, stand, None)?,
-            (None, None) => return Err(gone()),
+            (None, None) => match from.made_by_hand(&of.key) {
+                Some(made) => self.add_handmade(made, stand),
+                None => return Err(gone()),
+            },
         };
         if let Some(p) = self.get_mut(new) {
             (p.middle, p.played) = (of.middle, of.played);
@@ -463,8 +516,9 @@ impl Placements {
                 let same = |q: &Placed| q.is_as(p) && q.stand() == p.stand();
                 let cut = match (self.recipe(&p.key), other.recipe(&p.key)) {
                     (Some(a), Some(b)) => a.cuts_as(b),
-                    // A building's key says what it is made of.
-                    _ => self.building(&p.key).is_some() && other.building(&p.key).is_some(),
+                    // The key of any other says what it is made of.
+                    (None, None) => self.name(&p.key).is_some() && other.name(&p.key).is_some(),
+                    _ => false,
                 };
                 other.get(p.id).is_some_and(same) && cut
             })
@@ -488,6 +542,7 @@ impl Placements {
         let stands = |key: &str| placed.iter().any(|p| p.key == key);
         self.recipes.retain(|r| stands(&r.key));
         self.buildings.retain(|b| stands(&b.key));
+        self.handmade.retain(|h| stands(&h.key));
     }
 
     pub fn to_toml(&self) -> String {
@@ -501,8 +556,8 @@ impl Placements {
             if p.middle != [0.0; 3] {
                 let _ = writeln!(out, "middle = {:?}", p.middle);
             }
-            if p.played {
-                out.push_str("played = true\n");
+            if !p.played.is_none() {
+                let _ = writeln!(out, "played = {}", p.played.to_toml());
             }
             for cut in &p.cuts {
                 let _ = write!(
@@ -531,6 +586,7 @@ impl Placements {
                 "\n[[building]]\nkey = {key}\nname = {name}\nfile = {file}\n"
             );
         }
+        self.handmade.iter().for_each(|h| h.write(&mut out));
         out
     }
 }
@@ -631,6 +687,20 @@ mod tests {
     }
 
     #[test]
+    fn the_second_of_a_name_has_a_number_after_it() {
+        let mut p = Placements::default();
+        let stand = Stand { at: [0.0; 3], turn: 0.0 };
+        for key in ["tower", "bridge", "tower"] {
+            let named = Recipe { name: key.into(), ..tower(key) };
+            p.add(&named, stand);
+        }
+        let titles = [1, 2, 3, 4].map(|id| p.title(id));
+        assert_eq!(titles, [Some("tower".into()), Some("bridge".into()), Some("tower 2".into()), None]);
+        p.remove(1).unwrap();
+        assert_eq!(p.title(3).as_deref(), Some("tower"));
+    }
+
+    #[test]
     fn a_recipe_leaves_with_the_last_of_its_kind() {
         let mut p = Placements::default();
         let stand = Stand {
@@ -669,7 +739,7 @@ mod tests {
                 key: "gate".into(),
                 at: [0.0; 3],
                 turn: 0.0,
-                played: false,
+                played: Played::default(),
             }],
             ..Change::default()
         };

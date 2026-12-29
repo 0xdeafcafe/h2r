@@ -72,6 +72,7 @@ The ground is kept as you go. Save keeps the things on it. **Build it in** in th
 | `G` | Move with the pointer: X, Y or Z, a number, Return keeps |
 | `R` | Rotate with the pointer: X, Y or Z, degrees, Return keeps |
 | `S` | Scale with the pointer: X, Y or Z, a factor, Return keeps |
+| `Shift+S` | Slice: a flat cut through what is selected, Return slices |
 | `A` | Place |
 | `P` | Path |
 | `V` | Volume |

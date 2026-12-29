@@ -175,7 +175,7 @@ mod tests {
             }
         }
         let faces = corners.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
-        Shape { bounds, faces: Arc::new(faces), large: Vec::new(), edges: Vec::new(), whole: None }
+        Shape { bounds, faces: Arc::new(faces), ..Sketch::new(Vec::new()).into() }
     }
 
     /// Where the corners are of what stands so, in order.

@@ -90,12 +90,12 @@ impl Stand {
         std::array::from_fn(|k| p[k] + self.at[k])
     }
 
-    pub(crate) fn vector_back(&self, [x, y, z]: Vec3) -> Vec3 {
+    pub fn vector_back(&self, [x, y, z]: Vec3) -> Vec3 {
         let (s, c) = self.sin_cos();
         [c * x + s * y, c * y - s * x, z]
     }
 
-    pub(crate) fn point_back(&self, p: Vec3) -> Vec3 {
+    pub fn point_back(&self, p: Vec3) -> Vec3 {
         self.vector_back(std::array::from_fn(|k| p[k] - self.at[k]))
     }
 }

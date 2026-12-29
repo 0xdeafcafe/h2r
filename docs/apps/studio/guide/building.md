@@ -62,6 +62,7 @@ A list of its pieces and your changes. The shapes stay on your disc.
 | `G` | Move with the pointer: X, Y or Z, a number, Return keeps |
 | `R` | Rotate with the pointer: X, Y or Z, degrees, Return keeps |
 | `S` | Scale with the pointer: X, Y or Z, a factor, Return keeps |
+| `Shift+S` | Slice: a flat cut through what is selected, Return slices |
 | `A` | Place |
 | `P` | Path |
 | `V` | Volume |

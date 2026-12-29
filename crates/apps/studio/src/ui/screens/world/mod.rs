@@ -33,6 +33,7 @@ pub(super) mod level;
 mod level_picture;
 #[cfg(not(feature = "native"))]
 mod page_game;
+mod open_edges;
 mod links;
 mod marks;
 mod materials;
@@ -60,6 +61,7 @@ mod properties;
 #[cfg(feature = "native")]
 mod round;
 pub(super) mod sky;
+mod slice;
 mod squads;
 #[cfg(not(feature = "native"))]
 mod structure_cuts;
@@ -67,9 +69,12 @@ mod structures;
 #[cfg(feature = "native")]
 pub(super) use squads::TEAMS;
 pub(super) mod swatch;
+mod takes;
 pub(super) mod view;
 pub(in crate::ui) use view::{request_camera, request_show};
 mod water;
+#[cfg(feature = "native")]
+mod whole;
 
 #[cfg(feature = "native")]
 use game_values::limits::Near;
@@ -725,6 +730,7 @@ impl Screen for World {
         #[cfg(not(feature = "native"))]
         structures::ask(cx, area.pad(Pad::all(space::WORD)));
         structures::settle(cx);
+        open_edges::follow(cx);
         self.go.show(cx);
         crate::ui::kit::touch::settle_cursor(ui);
     }
@@ -895,6 +901,7 @@ impl Screen for World {
         }
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
+        let hint = open_edges::hint(app).unwrap_or(hint);
         let hint = level_picture::hint(app).unwrap_or(hint);
         // A picture that went away under a drag has nothing to say of it.
         let hint = drag::carrying().then(|| joining::hint(app)).flatten().unwrap_or(hint);
