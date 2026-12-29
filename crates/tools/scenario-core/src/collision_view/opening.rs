@@ -18,9 +18,19 @@ impl RenderIndex {
     /// It spends the rest of the same allowance.
     pub fn pick(&mut self, world: &[Tri], views: impl IntoIterator<Item = Camera>) -> Option<Camera> {
         let mut probes = Opening::new(self, world);
-        let picked = views.into_iter().find(|camera| probes.sees_level(camera));
+        // The first view with room ahead; else the one with the most.
+        let mut picked: Option<(f32, Camera)> = None;
+        for camera in views {
+            let Some(ahead) = probes.sees_level(&camera) else { continue };
+            if picked.is_none_or(|(most, _)| ahead > most) {
+                picked = Some((ahead, camera));
+            }
+            if ahead >= ROOM {
+                break;
+            }
+        }
         self.spent = [probes.rays, probes.tests, probes.visits];
-        picked
+        picked.map(|(_, camera)| camera)
     }
 
     /// Last resort for a broken map or a structure without any usable
@@ -33,9 +43,14 @@ impl RenderIndex {
     }
 }
 
-const RAYS: usize = 48;
-const TESTS: usize = 32_768;
-const VISITS: usize = 131_072;
+/// Clear space ahead that ends the search: less than this is a view of a wall.
+const ROOM: f32 = 6.0;
+/// How far ahead is looked.
+const AHEAD: f32 = 12.0;
+
+const RAYS: usize = 96;
+const TESTS: usize = 65_536;
+const VISITS: usize = 262_144;
 
 /// One allowance for the entire search, including rejected candidates.
 /// A dense bucket or many coincident faces may exhaust it. An unfinished
@@ -97,31 +112,32 @@ impl<'a> Opening<'a> {
     }
 
     /// A margin round the eye, clear space ahead and real geometry in
-    /// the picture. The lower ray also catches a floor under an open sky.
-    pub fn sees_level(&mut self, camera: &Camera) -> bool {
+    /// the picture: how much space, up to [`AHEAD`]. The lower ray also
+    /// catches a floor under an open sky.
+    pub fn sees_level(&mut self, camera: &Camera) -> Option<f32> {
         let eye = camera.eye();
         if !eye.into_iter().chain(camera.forward()).all(f32::is_finite) {
-            return false;
+            return None;
         }
         if !self.index.leaves.is_empty() && !self.index.leaves.iter().any(|tree| tree.contains(eye)) {
-            return false;
+            return None;
         }
         for axis in 0..3 {
             let mut dir = [0.; 3];
             dir[axis] = 1.;
             let across = Ray { origin: sub(eye, scale(dir, 0.12)), dir };
-            if self.trace(across, 0.24) != Ok(None) { return false; }
+            if self.trace(across, 0.24) != Ok(None) { return None; }
         }
         // A start or walkable sector needs ground. With no leaf data
         // even an authored camera must show that it is above the floor.
         if (camera.exact.is_none() || self.index.leaves.is_empty())
             && !matches!(self.trace(Ray { origin: eye, dir: [0., 0., -1.] }, 12.), Ok(Some(_)))
         {
-            return false;
+            return None;
         }
-        let Ok(front) = self.trace(camera.ray(0.5, 0.5, 1.), 12.) else { return false };
-        if let Some(hit) = front { return hit >= 1.5; }
-        matches!(self.trace(camera.ray(0.5, 0.8, 1.), 24.), Ok(Some(hit)) if hit >= 0.5)
+        let Ok(front) = self.trace(camera.ray(0.5, 0.5, 1.), AHEAD) else { return None };
+        if let Some(hit) = front { return (hit >= 1.5).then_some(hit); }
+        matches!(self.trace(camera.ray(0.5, 0.8, 1.), 24.), Ok(Some(hit)) if hit >= 0.5).then_some(AHEAD)
     }
 }
 
@@ -146,6 +162,24 @@ mod tests {
     }
 
     #[test]
+    fn a_view_with_room_ahead_wins_over_an_earlier_one_of_a_wall() {
+        let world = room_render();
+        let view = |x| {
+            let mut camera = Camera { distance: 1., yaw: 0., pitch: 0., ..Camera::default() };
+            camera.target = add([x, 5., 0.6], camera.forward());
+            camera
+        };
+        let pick = |views: &[Camera]| RenderIndex::new(&world, vec![]).pick(&world, views.iter().copied());
+        let views = [view(2.5), view(7.5)];
+        let open = pick(&views).unwrap();
+        assert_eq!(pick(&[views[1], views[0]]), Some(open), "in any order");
+        // Nothing better: a wall 2.5 away will do.
+        for one in views {
+            assert_eq!(pick(&[one]), Some(one));
+        }
+    }
+
+    #[test]
     fn opening_probes_are_bounded_even_for_coincident_faces() {
         let mut camera = Camera { distance: 1., yaw: 0., pitch: 0.2, ..Camera::default() };
         camera.target = add([5., 5., 0.6], camera.forward());
@@ -154,10 +188,10 @@ mod tests {
             let grid = RenderIndex::new(&world, vec![]);
             let mut p = Opening::new(&grid, &world);
             let clear = p.sees_level(&camera);
-            if copies == 1 { assert!(clear); }
-            if copies == 40_000 { assert!(!clear); }
-            for _ in 0..100 { assert!(!p.sees_level(&Camera { target: [-0.95, 5., 0.5], pitch: 0., ..camera })); }
-            assert!(p.rays <= 48 && p.tests <= 32_768 && p.visits <= 131_072);
+            if copies == 1 { assert!(clear.is_some()); }
+            if copies == 40_000 { assert!(clear.is_none()); }
+            for _ in 0..100 { assert!(p.sees_level(&Camera { target: [-0.95, 5., 0.5], pitch: 0., ..camera }).is_none()); }
+            assert!(p.rays <= RAYS && p.tests <= TESTS && p.visits <= VISITS);
         }
     }
 }
