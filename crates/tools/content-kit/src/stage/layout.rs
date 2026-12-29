@@ -68,8 +68,9 @@ impl Sun {
 pub struct Lights {
     /// The day bay's sun.
     pub sun: Sun,
-    /// The day bay's sky fill, at a face looking up; a face looking down
-    /// takes none, and one looking aside half.
+    /// The day bay's sky fill, at a face looking up. One looking down takes
+    /// the light of the ground, and one looking aside half of each
+    /// ([`Lights::around`]).
     pub fill: [f32; 3],
     /// The flat bay's even grey.
     pub flat: f32,
@@ -93,7 +94,28 @@ impl Default for Lights {
     }
 }
 
+/// How much of its light the ground gives back, as a sky's own light has it
+/// (`sky_edit::Light`).
+const GROUND: f32 = 0.18;
+/// The power a level is shown at: the page holds levels as they are shown,
+/// and light adds up before that.
+const SHOWN: f32 = 2.2;
+
 impl Lights {
+    /// What a face takes beside the sun, `up` its normal's z: the sky's fill
+    /// looking up, the light the sunlit ground gives back looking down, and
+    /// between them a share of each, added as light and not as levels.
+    pub fn around(&self, up: f32) -> [f32; 3] {
+        let share = 0.5 + 0.5 * up.clamp(-1.0, 1.0);
+        let high = self.sun.elevation.to_radians().sin().max(0.0);
+        std::array::from_fn(|c| {
+            let sky = self.fill[c].powf(SHOWN);
+            let sun = (self.fill[c] + self.sun.color[c] * self.sun.power).powf(SHOWN) - sky;
+            let ground = GROUND * (sky + sun * high);
+            (ground + (sky - ground) * share).max(0.0).powf(1.0 / SHOWN)
+        })
+    }
+
     fn check(&self) -> Result<()> {
         let s = &self.sun;
         finite("lights.sun", &[s.azimuth, s.elevation, s.power])?;

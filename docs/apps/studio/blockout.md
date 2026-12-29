@@ -301,7 +301,7 @@ so portals are never laid automatically over open ground.
 | Stage | Light | Runs | Cost |
 |---|---|---|---|
 | Live | the level's sun and ambient on each live instance's faces, in the game ("Into the running game") | on each edit | the live edit's |
-| Quick | the sun and a sky fill with the sun's shadows, direct only (`content_kit::stage::light`) | on a build into the map | under a second for a courtyard (**S**) |
+| Quick | the sun with its shadows, and from all round the sky fill above and the sunlit ground's light below (`Lights::around`), so a side away from the sun can be seen; no ray bounces (`content_kit::stage::light`) | on a build into the map | under a second for a courtyard (**S**) |
 | Bake | bounced light on the GPU: [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md) | on demand, and before a package is shared | that page's |
 
 The World is the game's picture ([frame.md](frame.md#one-world)): the

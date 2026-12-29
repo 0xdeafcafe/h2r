@@ -52,8 +52,9 @@ pub const DIRECT_MIN: f32 = 0.01;
 /// How far a sample's neighbours must be of its own face.
 const ERODE: i64 = 2;
 
-/// The light a face of normal `n` takes from `lights` (the day bay's, no
-/// shadow), linear RGB.
+/// The light a face of normal `n` takes from `lights` in [`measure`]'s
+/// model: the sun and the fill, no shadow and no light from the ground,
+/// linear RGB.
 pub fn light_at(n: [f32; 3], lights: &Lights) -> [f32; 3] {
     let s = lights.sun.direction();
     let ndl = (n[0] * s[0] + n[1] * s[1] + n[2] * s[2]).max(0.0);
