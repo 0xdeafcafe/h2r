@@ -137,6 +137,15 @@ palette! {
     0x422a28 => 0xffe9e6, 0xe8685c, 0.0; // Error wash
     0x283442 => 0xe1efff, 0x4ea6ea, 0.0; // Information wash
     0x1e323f => 0xe3f4fc, 0x55aaff, 0.0; // Activity wash
+    0x3a3a41 => 0xe3e6ee, 0xf1f1f1, 0.0; // Message of the owner's
+    0x2f2f34 => 0xf0f1f5, 0xf1f1f1, 0.0; // Card in a conversation
+    0x5b7f9e => 0x4a789f, 0x252526, 3.0; // Step that is done
+    0x8a8a90 => 0x767681, 0x252526, 3.0; // Dot of a step
+    0xb8b8bd => 0x50535c, 0x1e1e1e, 4.5; // Request of a step
+    0x3f4a55 => 0xc3cfdb, 0x252526, 0.0; // Track of the ring
+    0x9fd0ff => 0x2f7fbe, 0x252526, 3.0; // Inner ring
+    0x8d8d93 => 0x62646e, 0x252526, 4.5; // Words with a shine
+    0xfffffe => 0x101014, 0x252526, 7.0; // Peak of the shine
     0x080808 => 0x080808, 0x1e1e1e, 0.0; // Shadow (reduce opacity)
     0xffffff => 0xffffff, 0x007acc, 4.5; // Ink on blue
     0x131315 => 0xe2e5eb, 0xf1f1f1, 0.0; // List hover
@@ -322,6 +331,8 @@ mod tests {
             kit::SHEET_RULE, kit::SHEET_NONE, kit::SHEET_CLOSE, kit::SHEET_MARK,
             kit::ROW_LINE, kit::PLAYING, kit::NOTHING_OPEN, kit::PLAY_ON, kit::TICK_FILL,
             kit::TICK_LINE, kit::DANGER_LINE, kit::PLATE,
+            kit::MESSAGE, kit::TALK_CARD, kit::STEP_BAR, kit::STEP_RAIL, kit::STEP_DOT, kit::STEP_ASKED,
+            kit::RING_TRACK, kit::RING_INNER, kit::SHINE, kit::SHINE_PEAK,
             kit::DIALOG_LINE, kit::DIALOG_FOOT, kit::DIALOG_RULE,
             kit::DIALOG_WELL, kit::DIALOG_PICK, kit::DIALOG_LABEL, kit::DIALOG_DANGER, kit::DIALOG_LOSS,
             kit::DIALOG_ERROR, kit::STAGE_GOLD, kit::STAGE_LINK, kit::POSE_BG, kit::POSE_BONE, kit::POSE_JOINT,

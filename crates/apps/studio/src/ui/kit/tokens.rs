@@ -213,6 +213,24 @@ pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const GROUND_LINE: [f32; 4] = [LINK[0], LINK[1], LINK[2], 0.3];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
 
+/// A conversation: a message of the owner's, and the ground of a card, a
+/// question and a suggestion.
+pub(crate) const MESSAGE: [f32; 4] = rgb(58, 58, 65);
+pub(crate) const TALK_CARD: [f32; 4] = rgb(47, 47, 52);
+/// The steps of the assistant: a bar for one that is done, the line beside
+/// them, the dot of each, and the request of one as it was sent.
+pub(crate) const STEP_BAR: [f32; 4] = rgb(91, 127, 158);
+pub(crate) const STEP_RAIL: [f32; 4] = rgb(74, 74, 80);
+pub(crate) const STEP_DOT: [f32; 4] = rgb(138, 138, 144);
+pub(crate) const STEP_ASKED: [f32; 4] = rgb(184, 184, 189);
+/// The ring that turns while it works, and the shine over the words.
+pub(crate) const RING_TRACK: [f32; 4] = rgb(63, 74, 85);
+pub(crate) const RING_INNER: [f32; 4] = rgb(159, 208, 255);
+pub(crate) const SHINE: [f32; 4] = rgb(141, 141, 147);
+pub(crate) const SHINE_PEAK: [f32; 4] = rgb(255, 255, 254);
+/// Behind a caption over a picture.
+pub(crate) const CAPTION_SHADE: [f32; 4] = [0.0, 0.0, 0.0, 2.0 / 3.0];
+
 /// What a device stands on: light enough for a black one.
 pub(crate) const PLATE: [f32; 4] = rgb(99, 101, 107);
 
