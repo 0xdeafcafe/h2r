@@ -633,3 +633,20 @@ fn choosing_a_game_opens_its_menu_beside_the_button() {
         assert!(!has(h, "###connection-lab"));
     });
 }
+
+/// The row says why ick is not in the game there, and one press opens it.
+#[test]
+fn a_game_in_the_background_says_so_and_is_opened_there() {
+    let board = || Board { joins: vec![("tv".into(), stand_in::behind("Living Room"))], ..stand_in::board() };
+    state("background", board, |h, app, asked| {
+        on(app, "tv");
+        h.frames(app, 2).unwrap();
+        assert!(has(h, "###device-play"), "it can be played on as before");
+        h.capture(app, 2).unwrap();
+        press(h, app, "###device-join-mend");
+        assert_eq!(asked.borrow().last(), Some(&Ask::Open { device: "tv".into() }));
+        app.poll_devices();
+        h.frames(app, 2).unwrap();
+        assert!(!has(h, "###device-join-mend"));
+    });
+}

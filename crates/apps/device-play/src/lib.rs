@@ -26,6 +26,8 @@ pub mod find;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod items;
 #[cfg(not(target_arch = "wasm32"))]
+mod joining;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod kept;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod live;

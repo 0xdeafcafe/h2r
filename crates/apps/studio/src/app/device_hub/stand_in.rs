@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use super::Machine;
 use crate::app::App;
 use crate::devices::{
-    Ask, Beside, Board, Crash, Device, Frame, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, Sample, SetUp, Shot, Sort, Stage, Stands, Step, Still, Store, Trouble, View,
+    Ask, Beside, Board, Crash, Device, Frame, Holds, Item, Joins, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, Sample, SetUp, Shot, Sort, Stage, Stands, Step, Still, Store, Trouble, View,
 };
 
 fn ago(s: u64) -> Option<SystemTime> {
@@ -73,6 +73,16 @@ pub(crate) fn failed(device: &str, name: &str) -> Run {
         said: "ERROR: The device is locked. (com.apple.dt.CoreDeviceError error 10004)".into(),
     });
     run
+}
+
+/// Its game is open behind another app, where it can't be reached.
+pub(crate) fn behind(name: &str) -> Joins {
+    Joins::Behind(Trouble {
+        what: format!("The game on {name} is not on its screen"),
+        todo: "Its system lets a game answer only while it is in front. Open it on the device, or from here".into(),
+        mend: Some(Mend::Open),
+        said: "Connection refused (os error 61)".into(),
+    })
 }
 
 /// Stripes and a sky, so a picture is seen to be one: nothing of a game.
@@ -277,6 +287,7 @@ impl Machine for Pretend {
                     board.timings.remove(&device);
                 }
                 Ask::Link { device } => board.unlinked.retain(|id| *id != device),
+                Ask::Open { device } => board.joins.retain(|(of, _)| *of != device),
                 Ask::Mended { device } => board.runs.retain(|r| r.device != device || !r.failed()),
                 Ask::Look | Ask::Step { .. } | Ask::Debugger { .. } | Ask::Read { .. } | Ask::Bring { .. } | Ask::Clean { .. } => {}
             }

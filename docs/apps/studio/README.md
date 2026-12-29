@@ -613,7 +613,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | **Consoles, phones and headsets** ([guide](guide/devices.md)) | | | | | | |
 | Devices | Every iPhone, iPad, Apple TV, Quest and Xbox of yours on one page, by its own name | **Tools > Devices** | `1`, `2`, `R` | Yes | No | `devices.list` |
 | Add a device | The steps it needs, which tick themselves off | Devices | `A` | Yes | No | `device.setup`, `device.signing` |
-| Play on it | Builds, sends, starts and connects in one press. Later it sends only what changed | Devices | `P`, `S` | Yes | No | `device.play`, `device.build`, `device.stop` |
+| Play on it | Builds, sends, starts and connects in one press. Later it sends only what changed | Devices | `P`, `S` | Yes | No | `device.play`, `device.build`, `device.stop`, `device.open` |
 | Where Play goes | This computer or one of your devices | The box beside Play |  | Yes | No | `device.target` |
 | What is on it | Its levels, packages and saves, the room left, and a save brought back | Devices > What is on it | `D` | Yes | No | `device.files` |
 | The game on it | Its picture, its log, its frame times and its memory | Devices | `V`, `Left`, `Right`, `Escape` | Yes | No | `device.log`, `device.picture` |

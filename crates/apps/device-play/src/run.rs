@@ -3,6 +3,7 @@
 //! stopped at any point and goes on from there when it is asked again.
 
 use std::fmt::Display;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -14,7 +15,7 @@ pub use device_link::wire::Bots;
 use device_link::wire::{Set, Start, State, Status};
 use serde_json::json;
 
-use crate::board::{Device, Mend, Need, Run, Sends, Stage, Stands, Step, Trouble};
+use crate::board::{Device, Joins, Kind, Mend, Need, Reach, Run, Sends, Stage, Stands, Step, Trouble};
 use crate::build::{App, Job, Places};
 use crate::content::{Hashes, Much, Parcel, has, send, size_words, way_words};
 use crate::driver::Driver;
@@ -31,6 +32,8 @@ const BOOTS: Duration = Duration::from_secs(240);
 /// How long the app may take over one answer: it reads a file it did not
 /// take in itself once, to know it.
 const ANSWERS: Duration = Duration::from_secs(180);
+/// How long it may take to say how it stands, which it has at hand.
+const ASKED: Duration = Duration::from_secs(20);
 /// Between two looks at a device that is not ready.
 const LOOKS: Duration = Duration::from_millis(300);
 
@@ -390,6 +393,68 @@ pub fn visit(progress: &Progress, order: &Order, with: &With, opens: bool) -> Re
     })
 }
 
+/// What came of looking for a game that runs on a device already.
+pub struct Came {
+    /// How the device was reached, when it was.
+    pub reach: Option<Reach>,
+    pub found: There,
+}
+
+pub enum There {
+    Runs(Box<Reached>),
+    /// The game opens its level: it answers in a moment.
+    Starts,
+    /// None runs there, or nothing is known of the device to connect with.
+    None,
+    Not(Joins),
+}
+
+/// Connects to the game that runs there, whoever started it. The device is
+/// woken, nothing is built, sent or ended, and one that isn't linked with
+/// this computer is only woken. With `opens` the app is brought to the
+/// device's screen when it doesn't answer.
+pub fn join(progress: &Progress, order: &Order, with: &With, opens: bool) -> Came {
+    let told = |_: &str, _: Option<f32>| {};
+    let job = Job {
+        tools: with.tools,
+        stop: &progress.stop,
+        places: with.places,
+        hashes: with.hashes,
+        device: &order.device,
+        sends: &order.sends,
+        clean: false,
+        told: &told,
+        log: &|line| progress.log(line),
+    };
+    let device = &order.device;
+    let awake = match with.driver.wake(&job) {
+        Ok(awake) => awake,
+        Err(fail) => {
+            return Came {
+                reach: None,
+                found: There::Not(Joins::Away(unreached(device, &fail))),
+            };
+        }
+    };
+    let does = Does {
+        progress,
+        order,
+        with,
+        job: &job,
+    };
+    let found = does.join(awake.tunnel, opens).unwrap_or_else(|wrong| {
+        There::Not(match wrong {
+            Wrong::Trouble(trouble) => Joins::Shut(trouble),
+            // The tool lost the device in the middle of it.
+            Wrong::Fail(fail) => Joins::Away(unreached(device, &fail)),
+        })
+    });
+    Came {
+        reach: Some(awake.reach),
+        found,
+    }
+}
+
 /// What a game that runs already is to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Runs {
@@ -495,6 +560,92 @@ impl Does<'_> {
             return Ok(None);
         };
         Ok(client.status().ok().map(|status| (way, client, status)))
+    }
+
+    fn join(&self, tunnel: Option<IpAddr>, opens: bool) -> Result<There, Wrong> {
+        let device = &self.order.device;
+        if self.with.memory.of(&device.id).pairing.is_none() {
+            return Ok(There::None);
+        }
+        // Without the app that was built here it isn't known by name.
+        let Some(app) = self.with.driver.known(self.job)? else {
+            return Ok(There::None);
+        };
+        let mut why = match self.answers(&app, tunnel)? {
+            Ok(there) => return Ok(there),
+            Err(why) => why,
+        };
+        if opens {
+            self.with.driver.bring(self.job, &app)?;
+            let began = Instant::now();
+            while began.elapsed() < OPENS {
+                moment(self.job.stop)?;
+                why = match self.answers(&app, tunnel)? {
+                    Ok(There::None) => continue,
+                    Ok(there) => return Ok(there),
+                    Err(why) => why,
+                };
+            }
+        }
+        let Some(why) = why else {
+            return Ok(There::None);
+        };
+        if why.0 == NoLink::Strange {
+            return Err(no_link(device, why).into());
+        }
+        // What it said is from an earlier start when it isn't open.
+        if !self.with.driver.runs(self.job, &app)? {
+            return Ok(There::None);
+        }
+        Ok(There::Not(if why.0 == NoLink::Refused {
+            Joins::Behind(no_link(device, why))
+        } else {
+            Joins::Shut(no_link(device, why))
+        }))
+    }
+
+    /// Asks the app how it stands, by the tunnel before any address of the
+    /// device's own. The error is why it doesn't answer, and nothing when it
+    /// has not said where it would.
+    #[allow(clippy::type_complexity)]
+    fn answers(&self, app: &App, tunnel: Option<IpAddr>) -> Result<Result<There, Option<(NoLink, String)>>, Wrong> {
+        let Some(at) = self.listens(app)? else {
+            return Ok(Err(None));
+        };
+        let way = self.way(&at)?;
+        let first = way.at.first().filter(|a| Some(a.ip()) == tunnel).copied();
+        let connect = |at: &[SocketAddr]| Client::connect(at, &way.pairing);
+        let client = match first {
+            // It is this device for certain, so what it refuses there it
+            // refuses at every address, and each may take seconds.
+            Some(first) => connect(&[first]).or_else(|e| match e.0 {
+                NoLink::Refused => Err(e),
+                _ => connect(&way.at[1..]),
+            }),
+            None => connect(&way.at),
+        };
+        let mut client = match client {
+            Ok(client) => client,
+            Err(why) => return Ok(Err(Some(why))),
+        };
+        let silent = |e: String| Ok(Err(Some((NoLink::Silent, e))));
+        if let Err(e) = client.set_timeout(Some(ASKED)) {
+            return silent(e.to_string());
+        }
+        let status = match client.status() {
+            Ok(status) => status,
+            Err(e) => return silent(format!("{e:#}")),
+        };
+        drop(client);
+        Ok(Ok(match status.state {
+            State::Runs => There::Runs(Box::new(Reached {
+                way,
+                app: app.clone(),
+                status,
+            })),
+            State::Starting => There::Starts,
+            State::Held { .. } | State::Ended { .. } => There::None,
+        }))
     }
 
     /// Opens the app so that it waits for this computer, and connects to it.
@@ -814,6 +965,31 @@ fn no_disc(said: impl Display) -> Trouble {
     }
 }
 
+/// The device itself doesn't answer its tool.
+fn unreached(device: &Device, fail: &Fail) -> Trouble {
+    let name = &device.name;
+    let (what, todo) = match (fail, device.kind) {
+        (Fail::Missing(program), _) => (
+            format!("ick can't look for the game on {name}"),
+            format!("{program} is not on this computer. The set-up gets what is missing"),
+        ),
+        (_, Kind::Quest) => (
+            format!("{name} can't be reached"),
+            "Put it on, and see that it is on its cable or on the same network as this computer. ick tries again by itself".into(),
+        ),
+        _ => (
+            format!("{name} can't be reached"),
+            "Wake it, and see that it is on the same network as this computer. ick tries again by itself, and at once on Look again".into(),
+        ),
+    };
+    Trouble {
+        what,
+        todo,
+        mend: None,
+        said: fail.said(),
+    }
+}
+
 /// The app is open there and can't be reached, or is another's by now.
 pub fn no_link(device: &Device, (why, said): (NoLink, String)) -> Trouble {
     let name = &device.name;
@@ -822,6 +998,12 @@ pub fn no_link(device: &Device, (why, said): (NoLink, String)) -> Trouble {
             what: format!("{name} is linked with another computer by now"),
             todo: "Link it with this one again".into(),
             mend: Some(Mend::Link),
+            said,
+        },
+        NoLink::Refused => Trouble {
+            what: format!("The game on {name} is not on its screen"),
+            todo: "Its system lets a game answer only while it is in front. Open it on the device, or from here".into(),
+            mend: Some(Mend::Open),
             said,
         },
         NoLink::Silent => Trouble {

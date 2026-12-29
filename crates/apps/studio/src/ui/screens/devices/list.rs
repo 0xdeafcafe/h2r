@@ -54,7 +54,10 @@ fn says(hub: &Hub, device: &Device) -> (String, Option<f32>) {
         (_, Some(live)) if !live.plays.is_empty() => (format!("Playing {}", live.plays), None),
         (_, Some(_)) => ("Running".into(), None),
         _ if device.never.is_some() => ("Unavailable".into(), None),
-        _ => (connection(device.reach), None),
+        _ => {
+            let joins = hub.board.joins(&device.id).and_then(|j| told::joins(j, device.reach));
+            (joins.map_or_else(|| connection(device.reach), str::to_owned), None)
+        }
     }
 }
 
@@ -270,7 +273,10 @@ fn device_row(cx: &Cx<'_, '_>, hub: &Hub, device: &Device, shown: Option<&str>, 
     let (status, progress) = says(hub, device);
     let note = match hub.board.live(&device.id) {
         Some(live) => format!("{}. {} · {}", told::model(device), live.plays, told::clock(live.for_s)),
-        None => format!("{}. {}. {}", told::model(device), told::reach(device.reach), told::holds(&device.holds)),
+        None => match hub.board.joins(&device.id).and_then(told::joins_help) {
+            Some(why) => format!("{}. {why}", told::model(device)),
+            None => format!("{}. {}. {}", told::model(device), told::reach(device.reach), told::holds(&device.holds)),
+        },
     };
     let tip = Tip::new(&device.name, "Shows the game and files on this device").note(&note);
     let id = format!("device-{}", device.id);

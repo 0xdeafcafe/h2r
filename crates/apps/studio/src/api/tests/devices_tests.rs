@@ -109,3 +109,18 @@ fn a_save_that_is_only_there_is_not_removed_by_a_slip() {
     assert_eq!(asked.borrow().len(), 2);
     assert_eq!(code_of(api.call(&mut app, m::DEVICE_FILES, json!({"device": "tv", "op": "send", "items": ["s1"]}))), code::REFUSED);
 }
+
+#[test]
+fn a_game_in_the_background_is_said_and_opened() {
+    let t = Temp::new("devices-open");
+    let (mut app, mut api) = (app(&t), Api::new());
+    app.device_build.scan.set_for_test(crate::device_discovery::Found::default());
+    let board = crate::devices::Board { joins: vec![("tv".into(), stand_in::behind("Living Room"))], ..stand_in::board() };
+    let asked = stand_in::give(&mut app, board);
+    let said = call(&mut api, &mut app, m::DEVICES_LIST, json!({}));
+    let tv = said["yours"].as_array().unwrap().iter().find(|d| d["id"] == "tv").unwrap();
+    assert_eq!((tv["state"].as_str(), tv["joins"]["state"].as_str()), (Some("idle"), Some("background")));
+    assert!(tv["joins"]["trouble"]["todo"].as_str().unwrap().contains("from here"));
+    call(&mut api, &mut app, m::DEVICE_OPEN, json!({"device": "tv"}));
+    assert_eq!(asked.borrow().last(), Some(&Ask::Open { device: "tv".into() }));
+}

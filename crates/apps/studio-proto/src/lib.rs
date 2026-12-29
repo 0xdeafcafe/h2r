@@ -139,6 +139,7 @@ pub mod method {
     pub const DEVICE_TARGET: &str = "device.target";
     pub const DEVICE_PLAY: &str = "device.play";
     pub const DEVICE_STOP: &str = "device.stop";
+    pub const DEVICE_OPEN: &str = "device.open";
     pub const DEVICE_PAUSE: &str = "device.pause";
     pub const DEVICE_STEP: &str = "device.step";
     pub const DEVICE_DEBUGGER: &str = "device.debugger";

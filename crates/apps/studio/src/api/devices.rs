@@ -43,6 +43,13 @@ impl Provider for Devices {
                 r#"{"device":"phone","what":"game"}"#,
             ),
             def(
+                m::DEVICE_OPEN,
+                "Bring the game to a device's screen as it is there, and connect to it: for one whose `joins` in devices.list is `background`. Nothing is built, sent or ended. It answers when that has begun; devices.list then has it in `live`, or in `joins` with why not. REFUSED while a game is on its way there or connected already",
+                r#"{"device?":"string"}"#,
+                r#"{"device":"string"}"#,
+                r#"{"device":"tv"}"#,
+            ),
+            def(
                 m::DEVICE_STOP,
                 "End the game that runs on a device, or a run on its way there. What was built and sent is kept",
                 r#"{"device?":"string"}"#,
@@ -113,6 +120,7 @@ impl Provider for Devices {
         Some(match method {
             m::DEVICE_TARGET => target(app, &p),
             m::DEVICE_PLAY => play(app, &p),
+            m::DEVICE_OPEN => asked(app, &p, |device| Ask::Open { device }),
             m::DEVICE_STOP => asked(app, &p, |device| Ask::Stop { device }),
             m::DEVICE_PAUSE => pause(app, &p),
             m::DEVICE_STEP => step(app, &p),
