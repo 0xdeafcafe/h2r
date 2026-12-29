@@ -39,7 +39,7 @@ impl Part {
             General => ("general", "General", "Restart when built, get things ready in the background"),
             Appearance => ("appearance", "Appearance", "Theme, dark, light, as the computer is set, reduce motion"),
             Assistant => ("assistant", "Assistant", "Work in a copy or edit the draft"),
-            Connections => ("connections", "Connections", "Who answers: Claude, Codex or Ollama"),
+            Connections => ("connections", "Connections", "Who answers: Claude, Codex or Ollama, and how much of each plan is used"),
             Skills => ("skills", "Skills", "Add from a folder or link"),
             Tools => ("servers", "Tools from other programs", "Add a server or test it"),
             Spark => ("spark", "Guilty Spark", "Answers from the guide or an AI, hints, how often, pointing, all hints"),

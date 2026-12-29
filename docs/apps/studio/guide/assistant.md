@@ -14,6 +14,7 @@ Ask your own Claude or Codex to do a piece of work in ick, then look at what it 
 - **New conversation**: Begins another beside this one
 - **Connections**: Who answers: Claude, Codex, either through Rush, or Ollama
 - **The labels over the box**: What goes along with your words. Press one to leave it out
+- **The line under the box**: How much of your plan is used, and what this chat came to. Press it for every limit
 - **History > Waiting for you**: Work ready for your verdict, with each proposal's details
 
 ## Things people do first

@@ -10,6 +10,9 @@ pub(in crate::ui) mod changes;
 mod assistant;
 #[cfg(feature = "native")]
 mod asset;
+/// The browser build has no agent whose plan it could show.
+#[cfg(feature = "native")]
+mod usage;
 pub(crate) mod camera_track;
 pub(in crate::ui) mod cinematic;
 pub(in crate::ui) mod clip;

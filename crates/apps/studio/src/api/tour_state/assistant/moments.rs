@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::App;
 use crate::assistant::connect::Links;
-use crate::assistant::conversation::{Changed, Choice, Conversation, Entry, Row, Way, Went};
+use crate::assistant::conversation::{Changed, Choice, Conversation, Cost, Entry, Row, Way, Went};
 use crate::assistant::labels::Label;
 use crate::assistant::wire::{Ask, Message, Wants};
 use crate::assistant::{Assistant, steps};
@@ -169,6 +169,7 @@ pub(crate) fn moment(app: &mut App, at: Moment, step: Option<u64>) -> Result<(As
         title: if at == Moment::Empty { String::new() } else { "Cover at red base".into() },
         choice: Choice::new(Way::Claude, crate::app::rush_session::Harness::Claude),
         about: app.assistant_about(),
+        cost: Cost { usd: if at == Moment::Empty { 0.0 } else { 0.42 }, tokens: 0 },
         entries,
         ..Conversation::default()
     };

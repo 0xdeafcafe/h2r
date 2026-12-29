@@ -28,6 +28,7 @@ use crate::ui::kit::words;
 use crate::ui::screens::parts::{leaf, open_tag};
 use crate::ui::screens::pick::Pick;
 use crate::ui::screens::picture::sign_in;
+use crate::ui::screens::usage;
 use crate::ui::shell::Cx;
 
 const KEY: &str = "maker-like";
@@ -225,6 +226,8 @@ impl Like {
                     }
                 });
             }
+            let (maker, each) = (cx.app.imagegen.source_name(), cx.app.imagegen.picture_cost());
+            column.put(|width| usage::of_make(cx, maker, 3, each, width));
             column.put(|width| {
                 self.four(cx, width, ui.content_region_avail()[1], &of);
             });

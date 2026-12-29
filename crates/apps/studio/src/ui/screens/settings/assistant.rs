@@ -20,6 +20,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{line, Touch};
 use crate::ui::kit::{menu, talk, words};
+use crate::ui::screens::usage;
 use crate::ui::shell::Cx;
 
 #[path = "pictures.rs"]
@@ -243,6 +244,9 @@ impl Assistant {
         form::section(ui, "settings-assistant", "Assistant", "", &mut who, || {
             sections.mark(ui, Part::Connections);
             Self::who(cx);
+            layout::column(ui, |column| {
+                column.inset(super::field_inset(column.width()), |body| usage::cards(cx, body));
+            });
         });
         skills |= sections.mark(ui, Part::Skills);
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);

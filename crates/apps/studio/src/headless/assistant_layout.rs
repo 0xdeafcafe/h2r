@@ -18,6 +18,9 @@ use crate::ui::kit::talk::placed;
 
 /// The panel of the drawing.
 const DRAWN: [f32; 2] = [396.0, 776.0];
+/// How much higher the box stands than in the drawing of the panel: the line
+/// of usage under it, less the edge it takes the place of.
+const UNDER: f32 = 28.0 - 9.0;
 /// The middle of the drawing's room over the box, which is 53 to 655.
 const MIDDLE: f32 = 354.0;
 /// The parts that stand in the middle of that room.
@@ -88,7 +91,7 @@ impl Laid {
             .map(|(name, at, size)| {
                 let down = match first {
                     Some([_, top, _, end]) if CENTRED.contains(&name) => MIDDLE - (top + end) * 0.5,
-                    _ => DRAWN[1] - foot,
+                    _ => DRAWN[1] + UNDER - foot,
                 };
                 (name, [at[0] - left, at[1] + down], size)
             })

@@ -27,6 +27,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words;
 use crate::ui::screens::picture::sign_in;
+use crate::ui::screens::usage;
 use crate::ui::shell::Cx;
 
 /// How tall the strip of the tries is, and what is asked for in.
@@ -209,6 +210,8 @@ impl Concept {
             let again = !asset.concept.tries.is_empty();
             let make = Button::new("asset-make-pictures", if again { "Make again" } else { "Make" }, "Makes four pictures to choose from. Sends your words and these pictures");
             let first = asset.picture().is_none();
+            let (maker, each) = (cx.app.imagegen.source_name(), cx.app.imagegen.picture_cost());
+            column.put(|w| usage::of_make(cx, maker, TRIES, each, w));
             if column.put(|w| make.tone(if first { Tone::Primary } else { Tone::Plain }).width(w).off(off.as_deref()).show(ui)) {
                 act(cx, AssetAction::Pictures { id, count: TRIES, like: None });
             }

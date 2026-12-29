@@ -41,6 +41,7 @@ the list until **Show Guilty Spark's chats** at its foot is pressed.
 | A question, or a permission | A card with a gold edge: the choices and a field, or what it asks to do with a yes in that word (**Start**, **Run**, else **Allow**), **Not now** and, where the program offers it, **Always allow**. **The request** shows exactly what it would send. |
 | The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
 | The box | The labels, the words, who answers, what it may touch, and Send, all in one frame. `Return` sends and `Shift+Return` begins a line. While it works five dots run along the frame's top edge and Send is **Stop**, with the seconds beside it. Messages sent meanwhile wait above the box. Press one to take it back. The composer scrolls when the queue or draft needs more room. |
+| The line under the box | How much of the plan is used that answers, and what this chat came to. Pressed, it lists every limit of each connected account ([Usage](#usage)). Used up, it says when it is back and offers the other agent, where that one is connected. |
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
 **Take back** reverses the step while it is still the newest of its document
@@ -109,7 +110,8 @@ program that answers is missing or signed out, the panel says that first.
 `headless/assistant_layout.rs` lays the panel out 396 points wide in each
 state of the tour (`working`, `answered`, `opened`, `asking`, `failed` and
 `empty` of [`tour.stand_in`](agent-api/agent-api-workspace.md#isolated-tour-stand-ins))
-and holds every part to the drawing's numbers within a point. Change a
+and holds every part to the drawing's numbers within a point. The line of usage
+has a drawing of its own, and all else stands that much higher. Change a
 number there and in `ui/kit/talk.rs` together.
 
 ## Conversations
@@ -278,6 +280,14 @@ service's to refuse, and Send stays on.
 | High, full | from 80%, or a warning of the program's; from 100%, or what it calls critical |
 | No limits | an API key is billed by its maker, Ollama runs here, and Rush picks an account for each conversation. The page says which |
 | Not read | the reason, in words. The last reading stays, and an answer never waits for it |
+
+ick shows it in three places (`ui/screens/usage.rs`):
+
+| Where | What |
+|---|---|
+| Under the assistant's box | the limit shown first, with every limit of every account behind it |
+| Settings > Assistant | a card for each connected account: each limit, when it starts again, when it was asked, and **Look again** |
+| Over **Make** in Picture AI, in a picture's own Make view, in **Make three** and for the pictures of a new asset | what this one comes to, and the plan or the key it comes out of |
 
 A conversation keeps what its answers came to (`conversation::Cost`), in its
 file too. Claude Code estimates US dollars at the prices of the API; a plan
