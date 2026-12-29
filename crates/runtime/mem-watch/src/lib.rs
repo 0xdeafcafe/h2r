@@ -2,6 +2,7 @@
 //! Forensics for explaining a leak afterwards: docs/extensions/agent/agent-api.md
 //! ("Finding a leak after the fact").
 pub mod agent_activity;
+mod blocks;
 mod diagnostics;
 mod gauge;
 pub mod gpu;

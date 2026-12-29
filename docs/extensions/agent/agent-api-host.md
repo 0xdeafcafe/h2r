@@ -436,6 +436,9 @@ Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
   sampler and the editor's map loads and frames. Allocations outside a
   guard count as `unscoped`. The counts are requested bytes; foreign
   heaps (the GPU driver, C libraries) show only in the OS footprint.
+  On Apple's systems a block of 4 MiB or more is mapped from the system
+  and goes back when it is freed (`mem_watch`'s `blocks.rs`): macOS's
+  malloc would keep it in the footprint.
 - **Sampled stacks.** With `H2_MEM_SAMPLE` set to a mean interval such
   as `1M`, the allocator records the stack of a Poisson-sampled
   allocation and keeps it until the allocation is freed. Large

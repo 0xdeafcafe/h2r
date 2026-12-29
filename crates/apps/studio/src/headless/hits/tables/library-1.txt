@@ -58,6 +58,9 @@ world-properties-placed/on-the-ground
     press -> nothing
 strip-world/select
     press -> take_world_tool: tool=Select
+strip-world/slice
+    press -> take_world_tool: tool=Slice
+    press -> show_pane: slice
 strip-world/volume
     press -> take_world_tool: tool=Volume
     press -> show_pane: volume-empty

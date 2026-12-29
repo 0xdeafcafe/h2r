@@ -8,7 +8,7 @@
 //! value returned by the normal counter increment tests that bit, so the
 //! sampling-off allocation path needs no extra atomic load or sampling TLS.
 
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 
 use serde::Serialize;
+
+use crate::blocks::Blocks;
 
 const SAMPLE_BIT: u64 = 1 << 63;
 const TRAILER_SIZE: usize = size_of::<*const Tag>();
@@ -285,7 +287,7 @@ unsafe fn read_trailer(data: *mut u8, size: usize) -> (&'static Tag, bool) {
     )
 }
 
-/// System allocator with exact tag accounting. On alloc, the hot path adds a
+/// [`Blocks`] with exact tag accounting. On alloc, the hot path adds a
 /// trailer word to the layout, reads CURRENT, adds to two relaxed counters,
 /// branches on their sampling bit and writes the trailer. Free reads the
 /// trailer and subtracts from the same counters, on whichever thread frees it.
@@ -298,9 +300,9 @@ impl TaggedAllocator {
         };
         let data = unsafe {
             if zero {
-                System.alloc_zeroed(larger)
+                Blocks.alloc_zeroed(larger)
             } else {
-                System.alloc(larger)
+                Blocks.alloc(larger)
             }
         };
         if !data.is_null() {
@@ -319,7 +321,7 @@ impl TaggedAllocator {
     }
 }
 
-// SAFETY: every successful allocation uses the same extended layout for System
+// SAFETY: every successful allocation uses the same extended layout for Blocks
 // allocation and release. The trailer is beyond the caller's payload and holds
 // a process-lifetime tag. The original pointer alignment is preserved.
 unsafe impl GlobalAlloc for TaggedAllocator {
@@ -339,7 +341,7 @@ unsafe impl GlobalAlloc for TaggedAllocator {
         tag.allocations.fetch_sub(1, Ordering::Relaxed);
         // SAFETY: allocate/realloc could succeed only with this exact layout.
         unsafe {
-            System.dealloc(data, extended(layout).unwrap_unchecked());
+            Blocks.dealloc(data, extended(layout).unwrap_unchecked());
         }
     }
 
@@ -351,7 +353,7 @@ unsafe impl GlobalAlloc for TaggedAllocator {
             return ptr::null_mut();
         };
         let (tag, sampled) = unsafe { read_trailer(data, old.size()) };
-        // Detach before System can move the block and reuse the old address on
+        // Detach before Blocks can move the block and reuse the old address on
         // another thread. On failure restore the original live allocation.
         let sample = if sampled {
             take_sample(data.addr())
@@ -359,7 +361,7 @@ unsafe impl GlobalAlloc for TaggedAllocator {
             None
         };
         let new_data =
-            unsafe { System.realloc(data, extended(old).unwrap_unchecked(), larger.size()) };
+            unsafe { Blocks.realloc(data, extended(old).unwrap_unchecked(), larger.size()) };
         if new_data.is_null() {
             if let Some(old_sample) = sample {
                 let restored = insert_sample(data.addr(), old_sample);
