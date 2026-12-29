@@ -936,12 +936,20 @@ mod tests {
             keep: false,
         };
         let (shared, kept) = (Arc::new(Shared::default()), Arc::new(Kept::default()));
-        let first = steps(&ctx, &shared, &kept, &open);
+        // The imported world is read beside all the rest: it may come at any
+        // time before the world does.
+        let without_imported = |mut all: Vec<&'static str>| {
+            let at = all.iter().position(|s| *s == "imported").expect("the imported world is told of");
+            assert!(at + 1 < all.len(), "the world leaves its place empty: {all:?}");
+            all.remove(at);
+            all
+        };
+        let first = without_imported(steps(&ctx, &shared, &kept, &open));
         // The facts come from a thread of their own, and what is worked out
         // from the structure from another after it.
         let beside = ["facts", "camera", "collision"];
         let (beside_it, pictures): (Vec<_>, Vec<_>) =
-            first.iter().copied().filter(|s| *s != "imported").partition(|s| beside.contains(s));
+            first.iter().copied().partition(|s| beside.contains(s));
         assert_eq!(beside_it, beside, "{first:?}");
         assert_eq!(pictures[..3], ["sketch", "sketch", "objects"], "{first:?}");
         for layer in ["sky", "lit", "decals", "plants", "water"] {
@@ -952,30 +960,27 @@ mod tests {
             );
         }
         assert_eq!(first.iter().filter(|s| **s == "world").count(), 1);
-        let at = |step| first.iter().position(|s| *s == step);
-        assert!(at("imported") < at("world"), "the world leaves its place empty: {first:?}");
+        assert_eq!(first.last(), Some(&"world"), "{first:?}");
         assert_eq!(first.iter().filter(|s| **s == "sketch").count(), 3);
 
-        let again = steps(&ctx, &shared, &kept, &open);
+        let again = without_imported(steps(&ctx, &shared, &kept, &open));
         let drawn = [
-            "sketch", "objects", "sky", "lit", "decals", "plants", "water", "imported", "world",
+            "sketch", "objects", "sky", "lit", "decals", "plants", "water", "world",
         ];
         assert_eq!(again, [&beside[..], &drawn].concat());
 
         let copy = OpenParams { keep: true, ..open };
-        let mut edited = steps(&ctx, &shared, &kept, &copy);
-        assert_eq!(edited.len(), 11, "{edited:?}");
+        let mut edited = without_imported(steps(&ctx, &shared, &kept, &copy));
+        assert_eq!(edited.len(), 10, "{edited:?}");
         // All of it is there before the world is.
-        assert_eq!((edited[0], edited[10]), ("facts", "world"), "{edited:?}");
-        // The imported world waits for none of the rest, the facts neither.
-        edited[1..10].sort_unstable();
+        assert_eq!((edited[0], edited[9]), ("facts", "world"), "{edited:?}");
+        edited[1..9].sort_unstable();
         assert_eq!(
-            edited[1..10],
+            edited[1..9],
             [
                 "camera",
                 "collision",
                 "decals",
-                "imported",
                 "lit",
                 "objects",
                 "plants",
