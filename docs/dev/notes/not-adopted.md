@@ -7,6 +7,8 @@ One row per experiment that lost, with the note that measured it.
 | Four codegen units for Studio tests | 467 s against 271 s with Cargo's default | [Studio tests](#studio-tests-on-2026-12-17) |
 | 256 codegen units for Studio tests | 470 s against 338 s with Cargo's default | [Studio tests](#studio-tests-on-2026-12-17) |
 | Nightly Rust with Cranelift and `-Zthreads=8` for dev builds | Edit-and-rebuild 8 s to 7 s; one test fails under Cranelift | [2026-11-20-nightly-rust.md](2026-11-20-nightly-rust.md) |
+| `opt-level = 1` for Studio's tests on GitHub | The build went from 16 to 38 min with the workspace at 1, and lost its runner with `studio` alone at 1; the tests took 44% less | [2026-12-29-ci-speed.md](2026-12-29-ci-speed.md#settings-tried-on-studios-tests) |
+| A compiler cache written by the integration branch | 1.46 GB and 163 read errors in its first run; no saving measured | [2026-12-29-ci-speed.md](2026-12-29-ci-speed.md#studio-on-a-machine-of-its-own) |
 | A zeroed boxed fast-page table on macOS | Eight sparse guests retained 69.45 MiB. A demand-zero mapping held 7.72 MiB. | [Sparse fixture measurements](2026-12-12-test-planning.md#cpu-and-memory-per-sparse-fixture) |
 
 ## Studio tests on 2026-12-17

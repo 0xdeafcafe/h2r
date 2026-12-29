@@ -142,6 +142,13 @@ jobs:
             'CC=clang' >> $env:GITHUB_ENV
             'CXX=clang++' >> $env:GITHUB_ENV
           }
+      # An older commit has no such script.
+      - name: Read Studio's crate on four threads
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          wrapper="$GITHUB_WORKSPACE/scripts/ci/studio-threads.sh"
+          if [[ -x $wrapper ]]; then echo "RUSTC_WRAPPER=$wrapper" >> "$GITHUB_ENV"; fi
       - name: Compile once
         if: inputs.parts > 1
         shell: bash

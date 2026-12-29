@@ -150,6 +150,13 @@ jobs:
           platform: ${{ matrix.check != 'wasm' && 'linux' || '' }}
           rust: ${{ matrix.check == 'wasm' && '--target wasm32-unknown-unknown' || '' }}
           sccache: ${{ matrix.check != 'wasm' }}
+      # An older commit has no such script.
+      - name: Read Studio's crate on four threads
+        if: matrix.check != 'wasm'
+        shell: bash
+        run: |
+          wrapper="$GITHUB_WORKSPACE/scripts/ci/studio-threads.sh"
+          if [[ -x $wrapper ]]; then echo "RUSTC_WRAPPER=$wrapper" >> "$GITHUB_ENV"; fi
       - uses: ./.github/actions/wasm
         if: matrix.check == 'wasm'
       - name: Check packages and tests

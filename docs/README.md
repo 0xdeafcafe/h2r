@@ -614,6 +614,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [build-iteration-plan.md](dev/build-iteration-plan.md) covers warm desktop builds, crate dependencies and live shader and Rust reload.
 - [2026-12-03-build-iteration.md](dev/notes/2026-12-03-build-iteration.md) records the two-day desktop build audit and the plan review.
 - [2026-12-26-rebuild-time.md](dev/notes/2026-12-26-rebuild-time.md) times each crate of a `native-render` rebuild and lists what an edit in each engine crate rebuilds.
+- [2026-12-29-ci-speed.md](dev/notes/2026-12-29-ci-speed.md) says where GitHub Actions spends its minutes and what its caches hold.
 
 ## Tools (`tools/`)
 
