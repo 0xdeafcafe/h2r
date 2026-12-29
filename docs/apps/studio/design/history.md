@@ -45,7 +45,7 @@ What a package changes of Halo 2 is another question. That is on
 
 | Part | What it is |
 |---|---|
-| The list | Everything, the newest first, in a 332-point pane. Search and three filters stand above it: what, who and which package |
+| The list | Everything, the newest first, in a 332-point pane. Search and three filters stand above it: what, who and which package. In a pane made narrower the filters go on to another line |
 | The words | What the entry did, as a sentence. The label beside them renames it |
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
@@ -277,6 +277,10 @@ What waits is kept or discarded. Discarded, it stays in its day, and **Put it
 back** has it wait again. What is not saved goes back by Undo, so Redo has it
 again. Where an editor has its own Undo, the page brings that editor to the
 front.
+
+An open level shows what went back at once. An unsaved edit of the same value
+stays, and a notice says what the package has there now
+([editor-tags.md](../editor-tags.md), "The document").
 
 **Open it** brings what the entry changed to the front, where it is edited.
 

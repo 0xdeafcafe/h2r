@@ -240,6 +240,17 @@ const fn row(label: &'static str, path: &'static str, copy: Option<&'static str>
     SettingRow { label, path, copy }
 }
 
+/// Why a change of the setting at `path` is not seen where the material is
+/// drawn, and where what is drawn is changed. None where it is seen.
+pub fn not_seen(path: &str) -> Option<&'static str> {
+    match path {
+        "parameters[0].self_illum_color" => Some("The picture does not change. Its glow is under Colours, or in its picture."),
+        "parameters[0].specular_color" => Some("The picture does not change. Its highlight is under Colours and Numbers."),
+        p if p.starts_with("parameters[0].lightmap_") => Some("The picture does not change. It counts when a level's light is worked out."),
+        _ => None,
+    }
+}
+
 /// What the setting at `path` changes.
 fn does(path: &str) -> &'static str {
     match path {

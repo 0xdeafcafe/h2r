@@ -242,6 +242,7 @@ pub mod package_doc {
 pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
+mod package_follow;
 pub mod package_share;
 pub mod past;
 pub mod package_set;

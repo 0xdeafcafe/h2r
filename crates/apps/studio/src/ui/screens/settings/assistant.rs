@@ -111,7 +111,8 @@ fn entries(ui: &Ui, id: &str, test: Option<Button<'_>>, draw: impl FnOnce(&Table
     });
 }
 
-fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str, summary: Option<&str>) -> Touch {
+#[allow(clippy::too_many_arguments)]
+fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str, summary: Option<&str>, tested: Option<([f32; 4], &str)>) -> Touch {
     table.row(size::PANE_TOOLS);
     table.cell(0);
     let name = field::Shown { ink: t::TEXT, ..field::Shown::new(&format!("{id}-name"), tip, tip.name, ui.content_region_avail()[0].max(1.0)) }.show(ui);
@@ -120,6 +121,12 @@ fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str, summa
         !s.is_empty() && !s.contains('\n') && ui.calc_text_size(*s)[0] <= ui.content_region_avail()[0]
     });
     table.text_beside(&name, t::DIM, summary.unwrap_or(source));
+    // How its test went, under where it comes from: the row grows to say it whole.
+    if let Some((ink, words)) = tested {
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x, y + size::field()]);
+        words::paragraph(ui, words, ink, ui.content_region_avail()[0].max(1.0));
+    }
     table.cell(2);
     name
 }
@@ -176,6 +183,7 @@ fn places(on: &On, package: Option<&str>) -> (Vec<(String, Turn)>, usize) {
 }
 
 /// A skill or tool server with its scope, test and source actions.
+#[allow(clippy::too_many_arguments)]
 fn added(
     ui: &Ui,
     table: &Table<'_>,
@@ -184,11 +192,12 @@ fn added(
     source: &str,
     places: &(Vec<(String, Turn)>, usize),
     test: Option<Button<'_>>,
+    went: Option<([f32; 4], &str)>,
 ) -> Option<Asked> {
     let (all, at) = places;
     let options: Vec<&str> = all.iter().map(|(words, _)| words.as_str()).collect();
     let mut asked = None;
-    let name_hit = entry(ui, table, id, tip, source, test.is_none().then_some(tip.does));
+    let name_hit = entry(ui, table, id, tip, source, test.is_none().then_some(tip.does), went);
     let on = format!("{id}-on");
     let where_on = Tip::new("Where it is on", "The conversations that have it. A new choice counts from the next message");
     let (tested, open, anchor) = entry_tools(ui, id, name_hit, test, |width| {
@@ -373,7 +382,7 @@ impl Assistant {
             for own in OWN.iter().filter(|_| builtins) {
                 let id = format!("settings-skill-{}", own.id);
                 let tip = Tip::new(own.name, own.about).note("Comes with ick");
-                let name_hit = entry(ui, table, &id, tip, "Comes with ick", None);
+                let name_hit = entry(ui, table, &id, tip, "Comes with ick", None, None);
                 let was = !settings.own_off.contains(own.id);
                 let mut on = was;
                 let choices = ["Off", "Everywhere"];
@@ -401,7 +410,7 @@ impl Assistant {
                 let source = if from.contains("://") { "Web link" } else { "Local folder" };
                 let label = display_name(name);
                 let tip = Tip::new(&label, about).note(from);
-                match added(ui, table, &id, tip, source, &places(on, package.as_deref()), None) {
+                match added(ui, table, &id, tip, source, &places(on, package.as_deref()), None, None) {
                     Some(Asked::Turn(to)) => cx.app.assistant_turn_skill(name, to),
                     Some(Asked::Remove) => {
                         if let Err(why) = cx.app.assistant_remove_skill(name) {
@@ -464,7 +473,13 @@ impl Assistant {
                 let tip = Tip::new(&label, about).note(&line);
                 let test = format!("{id}-test");
                 let detail = format!("Starts it, asks which tools it brings, and ends it.\n{status}");
-                let asked = added(ui, table, &id, tip, source, &places(&server.on, package.as_deref()), Some(test_button(&test, busy, &detail)));
+                let went = match result {
+                    Some(Test::Asking(_)) => Some((t::DIM, status.as_str())),
+                    Some(Test::Went(Err(_))) => Some((t::ERROR, status.as_str())),
+                    Some(Test::Went(Ok(_))) => Some((t::LABEL, status.as_str())),
+                    None => None,
+                };
+                let asked = added(ui, table, &id, tip, source, &places(&server.on, package.as_deref()), Some(test_button(&test, busy, &detail)), went);
                 match asked {
                     Some(Asked::Turn(to)) => cx.app.assistant_turn_server(&server.name, to),
                     Some(Asked::Remove) => {

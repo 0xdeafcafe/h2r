@@ -580,7 +580,8 @@ A tooltip is one plain line in one weight and one ink, as in Visual Studio 2012
 
 Buttons with words, segments and every kind of tab say that their words are on
 them. Words cut short with a … are not in full (`tips::cut_short`), so the
-tooltip has them.
+tooltip has them. A name on a card keeps the last of what it says in brackets
+(`words::fit_name`): `Boulder (…giant)`.
 
 A row of a menu, a drop-down or a list has no tooltip, which would lie over
 its neighbours. The status bar says what it does, or why it is off, while it is
@@ -613,7 +614,8 @@ adds why.
 
 A control names a key only where the shortcut table's row does the same thing.
 The key is given as a `Bound`, never spelt in the words, so it follows the table
-and shows while Option is held. An empty state's button takes one through
+and shows while Option is held: under a tool, beside one in a strip of tools, at
+the right inside a wide field, and once for a name and its field. An empty state's button takes one through
 `feedback::empty_keyed`.
 
 ## The parts

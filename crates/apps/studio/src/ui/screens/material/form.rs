@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dear_imgui_rs::{TextureId, Ui};
 use map::TagId;
-use shader_edit::instance::{Driver, Edit, Lane, Named, Names, NodeId, Plain, Setting, ShaderTag, Slot, SlotKind, SlotValue, choices, curve_words};
+use shader_edit::instance::{Driver, Edit, Lane, Named, Names, NodeId, Plain, Setting, ShaderTag, Slot, SlotKind, SlotValue, choices, curve_words, not_seen};
 
 use super::disc::Disc;
 use super::{preview, words};
@@ -22,7 +22,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::picture_actions;
 use crate::ui::screens::parts::{named as named_field, row, thumbnail};
 use crate::ui::screens::pick::Pick;
@@ -692,47 +692,55 @@ impl Form {
         let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, at);
         let mut to = None;
         let id = format!("material-{at}");
-        let hit = row(ui, of.wide, &Property { id: at, tip, change: stands.change, was: &stands.was, off: of.off, ..Property::default() }, |w| match &setting.value {
-            Plain::Number(v) => {
-                let mut v = *v;
-                if Number::new(&id, tip, w).step(0.01, 3).change(stands.change).off(of.off).show(ui, &mut v) {
-                    to = Some(Plain::Number(v));
+        let hit = row(ui, of.wide, &Property { id: at, tip, change: stands.change, was: &stands.was, off: of.off, ..Property::default() }, |w| {
+            let x = ui.cursor_screen_pos()[0];
+            match &setting.value {
+                Plain::Number(v) => {
+                    let mut v = *v;
+                    if Number::new(&id, tip, w).step(0.01, 3).change(stands.change).off(of.off).show(ui, &mut v) {
+                        to = Some(Plain::Number(v));
+                    }
+                }
+                Plain::Whole(v) => {
+                    let mut n = *v as f32;
+                    if Number::new(&id, tip, w).step(0.2, 0).change(stands.change).off(of.off).show(ui, &mut n) {
+                        to = Some(Plain::Whole(n.round() as i64));
+                    }
+                }
+                Plain::Colour(c) => {
+                    let mut c = *c;
+                    if field::colour(ui, &id, tip, &mut c, w, stands.change, of.off) {
+                        to = Some(Plain::Colour(c));
+                    }
+                }
+                Plain::Text(text) => {
+                    let mut text = text.clone();
+                    if TextField::new(&id, tip, "None", w).change(stands.change).off(of.off).show(ui, &mut text) {
+                        to = Some(Plain::Text(text));
+                    }
+                }
+                Plain::Choice(on) => {
+                    let names: Vec<String> = choices(at).iter().map(|c| c.replace('_', " ")).collect();
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    let on = *on as usize;
+                    let shown = names.get(on).copied().unwrap_or("A choice with no name");
+                    if let Some(n) = Combo::new(&id, tip, shown, w).change(stands.change).off(of.off).choose(ui, &names, on) {
+                        to = Some(Plain::Choice(n as u32));
+                    }
+                }
+                Plain::Flags(bits) => {
+                    let mut bits = *bits;
+                    let names: Vec<String> = choices(at).iter().map(|c| c.replace('_', " ")).collect();
+                    let list: Vec<Flag<'_>> = names.iter().enumerate().map(|(bit, name)| Flag { bit: bit as u32, name, does: "" }).collect();
+                    if flags(ui, &id, &mut bits, None, &list, w, None, of.off) {
+                        to = Some(Plain::Flags(bits));
+                    }
                 }
             }
-            Plain::Whole(v) => {
-                let mut n = *v as f32;
-                if Number::new(&id, tip, w).step(0.2, 0).change(stands.change).off(of.off).show(ui, &mut n) {
-                    to = Some(Plain::Whole(n.round() as i64));
-                }
-            }
-            Plain::Colour(c) => {
-                let mut c = *c;
-                if field::colour(ui, &id, tip, &mut c, w, stands.change, of.off) {
-                    to = Some(Plain::Colour(c));
-                }
-            }
-            Plain::Text(text) => {
-                let mut text = text.clone();
-                if TextField::new(&id, tip, "None", w).change(stands.change).off(of.off).show(ui, &mut text) {
-                    to = Some(Plain::Text(text));
-                }
-            }
-            Plain::Choice(on) => {
-                let names: Vec<String> = choices(at).iter().map(|c| c.replace('_', " ")).collect();
-                let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                let on = *on as usize;
-                let shown = names.get(on).copied().unwrap_or("A choice with no name");
-                if let Some(n) = Combo::new(&id, tip, shown, w).change(stands.change).off(of.off).choose(ui, &names, on) {
-                    to = Some(Plain::Choice(n as u32));
-                }
-            }
-            Plain::Flags(bits) => {
-                let mut bits = *bits;
-                let names: Vec<String> = choices(at).iter().map(|c| c.replace('_', " ")).collect();
-                let list: Vec<Flag<'_>> = names.iter().enumerate().map(|(bit, name)| Flag { bit: bit as u32, name, does: "" }).collect();
-                if flags(ui, &id, &mut bits, None, &list, w, None, of.off) {
-                    to = Some(Plain::Flags(bits));
-                }
+            // Changed, and the picture beside it is as it was: say why.
+            if stands.change != Change::None && let Some(why) = not_seen(at) {
+                ui.set_cursor_screen_pos([x, ui.item_rect_max()[1] + space::icon()]);
+                crate::ui::kit::words::paragraph(ui, why, t::DIM, w);
             }
         });
         self.end(cx, at, &hit, to.map(|value| Edit::Setting { path: at.to_owned(), value }), of);

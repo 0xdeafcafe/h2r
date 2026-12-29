@@ -72,7 +72,7 @@ Three layers, each the one below with changes on top:
    │      (`TagDoc` overlay, undo steps, element origins)
  Saved   the disc with the patches the enabled local packages apply on
    │      the map, folded in on open (`App::apply_saved_baseline`,
-   │      `TagDoc::fold_base`); never undo steps
+   │      `TagDoc::fold_base`)
  Disc    the map as shipped (`Loaded::disc` keeps the bytes Saved covers)
 ```
 
@@ -87,6 +87,7 @@ and redo in the Tags tool step through tag edits.
 | Next open after a run that did not end | The recovery file is set aside under `<data>/drafts/recovered/`; `App::restore_draft` applies its lines as the draft, `App::discard_draft` drops it. |
 | Close, another level or Quit with **Don't save** or **Discard**, or a call with `discard` | The recovery file goes with the level (`App::drop_level_draft`): the next open offers nothing. A crash, a kill or an end without an answer keeps it. |
 | Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patch_layers::file_layers`): each tag's `block` lines as one new patch, each `set` line for every map or for this one alone, as its edit was made ([Everywhere, or one level](#everywhere-or-one-level)). A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
+| A package is written by History or the Changes page (undone, put back, a value taken out) | The open map follows it (`crates/apps/studio/src/app/package_follow.rs`). Each value goes into Saved as one undo step (`TagDoc::take_saved`), and the view draws it. A value with an unsaved edit keeps the edit, a notice says so with what the package has, and undoing the edit comes to the package's value. Entries of a list or a payload of another length read the tags again under the draft's lines, and Undo starts again. The level's own documents, its shape, an added tag or a picture open the level again when nothing in it is unsaved; else a notice says to close and open it. |
 | Choosing another package | Moves nothing: the next Save files the whole draft there. |
 
 What a line says (`app/edit_lines.rs`, the draft against Saved; the format

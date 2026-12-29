@@ -455,7 +455,9 @@ impl Sample {
                     });
                     body.gap(space::GROUP);
                 }
-                body.put(|width| self.preview(cx, width));
+                // Words begin where the section does; a picture has its whole width.
+                let left = if self.original.is_none() { space::edge() } else { 0.0 };
+                body.inset(Pad { left, ..Pad::default() }, |body| body.put(|width| self.preview(cx, width)));
             });
         });
     }

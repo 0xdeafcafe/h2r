@@ -228,6 +228,8 @@ impl LevelChecks {
             let pads = 2.0 * style.cell_padding()[0] * (columns.len() + 4) as f32;
             let last = show_button("checks-show").natural(ui) + space::ICON + size::TOOL;
             let shape = &shape.narrowed(last + pads + fixed + style.scrollbar_size() - area.width(), columns.len());
+            let fixed = shape.picture_col + shape.title_col + shape.status_col + shape.check_col * columns.len() as f32;
+            let room = (area.width() - fixed - pads - style.scrollbar_size()).floor().max(1.0);
             let Some(table) = row::Table::data(ui, "##check-level-rows", columns.len() + 4, area.size()) else { return };
             let fixed = |w| Some(TableColumnWidth::Fixed(w));
             table.column("##Picture", fixed(shape.picture_col));
@@ -248,7 +250,7 @@ impl LevelChecks {
                     table.cell(1);
                     words::muted(ui, source);
                 }
-                if let Some(press) = self.level_row(ui, app, cx.gpu, &table, shape, row, kind) {
+                if let Some(press) = self.level_row(ui, app, cx.gpu, &table, (shape, room), row, kind) {
                     ask = Some(press);
                 }
             }
@@ -277,20 +279,32 @@ impl LevelChecks {
         ask
     }
 
+    /// One level. `room` is how wide its last column is: what is wrong goes on
+    /// to more lines in it, and the row grows with them.
+    #[allow(clippy::too_many_arguments)]
     fn level_row(
         &mut self, ui: &Ui, app: &App, gpu: &mut crate::viewport::Gpu<'_>,
-        table: &row::Table<'_>, shape: &report::Ledger, row: &Row<'_>, kind: Kind,
+        table: &row::Table<'_>, (shape, room): (&report::Ledger, f32), row: &Row<'_>, kind: Kind,
     ) -> Option<Ask> {
         let key = &row.entry.level.load_name;
         let title = &row.entry.title;
         let id = format!("###checks-level-{key}");
         let mut open = None;
-        table.row(shape.row);
+        let picked = self.picked.contains(key);
+        let note = summary(row.result);
+        let buttons = show_button("checks-show").natural(ui) + 2.0 * space::ICON + size::TOOL;
+        // The buttons of a picked row stand under words they leave no room for.
+        let beside = !picked || ui.calc_text_size(&note)[0] + buttons <= room;
+        let words_w = if picked && beside { room - buttons } else { room };
+        let words_h = report::lines_height(ui, &note, words_w);
+        let need = if beside { words_h } else { words_h + space::ICON + size::button() };
+        let pad = 2.0 * ui.clone_style().cell_padding()[1];
+        let tall = shape.row.max(need + pad);
+        table.row(tall);
         table.cell(0);
-        let height = (shape.row - 2.0 * ui.clone_style().cell_padding()[1]).max(1.0);
+        let height = (tall - pad).max(1.0);
         let photo = Area::here(ui, [shape.picture_col - space::EDGE, height])
             .stick(Stick::Left, shape.thumbnail);
-        let picked = self.picked.contains(key);
         let tip = Tip::new(title, "Selects this level. Shift-click or Shift-Space adds it to the selection. Return shows the saved checks");
         let click = table.pick(&id, &tip, picked, height);
         let shown = ui.is_item_visible();
@@ -341,7 +355,6 @@ impl LevelChecks {
         }
 
         table.cell(if kind == Kind::Campaign { 8 } else { 9 });
-        let note = summary(row.result);
         if self.picked.contains(key) {
             let open_id = format!("checks-show-{key}");
             let run_id = format!("checks-run-{key}");
@@ -349,7 +362,12 @@ impl LevelChecks {
             let run_one = Tool::new(&run_id, Icon::Repeat, "Run this again", "Checks this level")
                 .off(app.play_check_run_off().or((!can_run(row)).then_some("The level's source is unavailable")));
             let cell = Area::here(ui, [ui.content_region_avail()[0], height]);
-            let mut line = Dock::new(ui, cell);
+            let mut whole = Dock::new(ui, cell);
+            if !beside {
+                let words = whole.cut(Edge::Top, Len::Is(words_h));
+                report::lines(ui, Area::new(words.corners().0, [words_w, words_h]), t::LABEL, &note);
+            }
+            let mut line = Dock::new(ui, whole.rest());
             line.gap(space::ICON);
             line.cut(Edge::Right, Len::Is(size::TOOL))
                 .stick(Stick::Centre, [size::TOOL; 2]).draw(ui, |_| {
@@ -359,9 +377,11 @@ impl LevelChecks {
                 .stick(Stick::Centre, [show.natural(ui), size::button()]).draw(ui, |_| {
                     if show.show(ui) { open = row.detail(); }
                 });
-            report::line(ui, line.rest(), t::LABEL, &note);
+            if beside {
+                report::line(ui, line.rest(), t::LABEL, &note);
+            }
         } else {
-            centre(ui, height, t::LABEL, &note);
+            report::lines(ui, Area::here(ui, [words_w, height]), t::LABEL, &note);
         }
         open
     }

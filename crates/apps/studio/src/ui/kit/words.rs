@@ -9,7 +9,7 @@ use crate::theme;
 mod measure;
 mod style;
 
-pub(crate) use measure::{fit, fit_key, fit_middle, text_top, thousands, wrap_lines};
+pub(crate) use measure::{fit, fit_key, fit_middle, fit_name, text_top, thousands, wrap_lines};
 pub(crate) use style::{
     bold_text, caption, caption_fit_middle, caption_label, caption_line, caption_text, caption_width,
     fit_caption, gap_after_item, group_header, group_header_reserving, hero, push_bold, push_caption,

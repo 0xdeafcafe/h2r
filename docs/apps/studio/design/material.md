@@ -39,7 +39,7 @@ in the field with the reason beside it. Reset gives a node its kind's name.
 | Pictures | One row each: the picture, small, with the large one in its tooltip; the tag it is; its image; and how many sizes smaller a copy of it the Xbox loads from the same distance (`lod_offset`), which the preview does not show as it has every size |
 | Colours | A colour of the tag, or three of its numbers that are one |
 | Numbers | A field for each number the material reads, by name. A tiling is **Across** and **Down**; where it starts shows when it is not 0, or from the row's **More** |
-| What moves, Settings, Used by | The curves, the material's own settings, the objects that have it |
+| What moves, Settings, Used by | The curves, the material's own settings, the objects that have it. A changed setting that only counts when a level's light is worked out says under its field that the picture does not change, and where what is drawn is set (`shader_edit::instance::not_seen`) |
 | Not known | Folded. The slots nobody knows the use of, by number, and what did not read |
 
 The names come from the passes that read each slot

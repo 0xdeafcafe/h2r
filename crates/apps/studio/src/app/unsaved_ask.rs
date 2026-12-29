@@ -134,7 +134,7 @@ impl App {
             return self.doc_title(*doc);
         }
         match self.pending_surface().unwrap_or(Surface::Scene) {
-            Surface::Scene => self.loaded_map().unwrap_or("The level").to_owned(),
+            Surface::Scene => self.loaded_map().map_or_else(|| "The level".to_owned(), |map| self.name_of_map(map)),
             Surface::Playlists => "The playlist file".to_owned(),
             Surface::UiScreens => "The UI screen".to_owned(),
             Surface::Hud => "The HUD map".to_owned(),

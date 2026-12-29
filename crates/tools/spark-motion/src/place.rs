@@ -98,6 +98,9 @@ const WORTH: f32 = 2400.0;
 const STRIP: f32 = 100.0;
 /// A control wider than this is a row or a field, which is pressed beside him.
 const BUTTON: f32 = 200.0;
+/// How much more it is to hide a part of such a button than of a row: he
+/// means one of a few choices, and the others are read with it.
+const CHOICE: f32 = 10.0;
 
 /// Where he rests in `room` while he says nothing: its corner at the foot, or
 /// up the same edge where a button of `others` is in that corner. None where
@@ -108,13 +111,17 @@ pub fn rest(room: Rect, tall: f32, others: &[Rect], was: Option<&Stand>) -> Opti
     let rows = ((corner.at[1] - ry - room[1] - CORNER) / UP).floor().max(0.0) as usize + 1;
     let one = |up: usize| {
         let at = [corner.at[0], corner.at[1] - up as f32 * UP];
-        let buttons = others.iter().filter(|o| o[2] - o[0] <= BUTTON);
+        let buttons = others.iter().filter(|o| button(o));
         (hides([at[0] - rx, at[1] - ry, at[0] + rx, at[1] + ry], buttons, room), Stand { at, pick: RESTS + up, ..corner })
     };
     let best = (0..rows).map(one).min_by(|a, b| a.0.total_cmp(&b.0))?;
     let kept = was.and_then(|w| w.pick.checked_sub(RESTS)).filter(|up| *up < rows).unwrap_or(0);
     let kept = one(kept);
     Some(if kept.0 <= best.0 + STRIP { kept.1 } else { best.1 })
+}
+
+fn button(a: &Rect) -> bool {
+    a[2] - a[0] <= BUTTON
 }
 
 fn area(a: Rect) -> f32 {
@@ -141,8 +148,8 @@ const PICTURE: f32 = 0.2;
 
 /// Where he hovers beside `on`, the control he means, with his box on the
 /// far side of him. Of the places that fit he takes the one that hides the
-/// least of `others`, and keeps the one he has while that is as good. None
-/// where nothing fits, such as beside a picture that fills the page.
+/// least of `others`, a button before a row, and keeps the one he has while
+/// that is as good. None where nothing fits, such as beside a picture that fills the page.
 pub fn beside(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Rect, others: &[Rect], was: Option<&Stand>) -> Option<Stand> {
     let [rx, ry] = reach(tall);
     let [l, t, r, b] = [room[0] + CORNER, room[1] + CORNER, room[2] - CORNER, room[3] - CORNER];
@@ -152,7 +159,10 @@ pub fn beside(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Rect, others: 
     let near = [((on[0] + on[2]) * 0.5).clamp(l + rx, r - rx), ((on[1] + on[3]) * 0.5).clamp(t + ry, b - ry)];
     let keep = [on[0] - CLEAR, on[1] - CLEAR, on[2] + CLEAR, on[3] + CLEAR];
     let within = |a: Rect| a[0] >= l - HAIR && a[1] >= t - HAIR && a[2] <= r + HAIR && a[3] <= b + HAIR;
-    let hides = |a: Rect| hides(a, others.iter().filter(|o| !holds(**o, on)), room);
+    let hides = |a: Rect| {
+        let others = || others.iter().filter(|o| !holds(**o, on));
+        hides(a, others(), room) + CHOICE * hides(a, others().filter(|o| button(o)), room)
+    };
     let one = |pick: usize| {
         let at = match pick / 10 {
             0 => [on[0] - BY - rx, near[1]],
@@ -375,6 +385,23 @@ mod tests {
         assert_eq!(first.pick, next.pick);
         // A picture that fills the page has no side.
         assert!(beside(room, TALL, Some(WORDS), [40.0, 90.0, 1400.0, 870.0], &[], None).is_none());
+    }
+
+    #[test]
+    fn he_leaves_the_choices_beside_the_one_he_means_in_sight() {
+        let room = [0.0, 0.0, 1440.0, 876.0];
+        // One of three choices, with a line of its own between wide rows and
+        // a list at the left: there is least under him over the choices.
+        let on = [408.0, 164.0, 458.0, 184.0];
+        let choices = [[460.0, 164.0, 530.0, 184.0], [532.0, 164.0, 580.0, 184.0]];
+        let rows = |[l, r]: [f32; 2], tops: &[f32]| tops.iter().map(|y| [l, *y, r, y + 24.0]).collect::<Vec<Rect>>();
+        let mut others = rows([408.0, 1010.0], &[58.0, 82.0, 106.0, 218.0, 242.0, 266.0]);
+        others.extend(rows([20.0, 390.0], &[82.0, 106.0, 130.0, 154.0, 178.0, 202.0, 226.0]));
+        others.extend(choices);
+        let stand = beside(room, 64.0, None, on, &others, None).unwrap();
+        let [x, y] = reach(64.0);
+        let him = [stand.at[0] - x, stand.at[1] - y, stand.at[0] + x, stand.at[1] + y];
+        assert!(choices.iter().all(|c| !meet(him, *c)), "{stand:?}");
     }
 
     #[test]

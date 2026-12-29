@@ -289,3 +289,99 @@ fn picking_a_waiting_entry_for_comparison_does_not_decide_it() {
     assert!(page["entries"].as_array().unwrap().iter().any(|e| e["key"] == "outpost" && e["waiting"] == true));
     assert_eq!(app.past.front().unwrap().0.stands, crate::app::past::Stands::Waiting);
 }
+
+fn shown_speed(api: &mut Api, app: &mut App) -> Value {
+    let tag = weap_ref(app);
+    call(api, app, m::TAG_READ, json!({"tag": tag}))["fields"]["speed"].clone()
+}
+
+fn save_weapon(api: &mut Api, app: &mut App) {
+    let tag = weap_ref(app);
+    call(api, app, m::TAG_SAVE, json!({"tag": tag}));
+}
+
+#[test]
+fn an_open_level_shows_at_once_what_history_put_back() {
+    let t = Temp::new("changes-follow");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let disc = shown_speed(&mut api, &mut app);
+    for v in [4.0, 5.0] {
+        set_speed(&mut api, &mut app, v);
+        save_weapon(&mut api, &mut app);
+    }
+    let rev = app.tags.rev();
+
+    app.change_revert("mine", "c-0002").unwrap();
+    assert_eq!(shown_speed(&mut api, &mut app), json!(4.0));
+    assert!(app.tags.rev() != rev, "what is drawn of it is drawn again");
+    assert!(!app.tags.is_changed(weap_id()), "nothing is unsaved for it");
+    // The value it had is an edit again, and taking that back is not one.
+    app.tags.undo().unwrap();
+    assert_eq!(shown_speed(&mut api, &mut app), json!(5.0));
+    assert!(app.tags.is_changed(weap_id()));
+    app.tags.redo().unwrap();
+    assert_eq!(shown_speed(&mut api, &mut app), json!(4.0));
+    assert!(!app.tags.is_changed(weap_id()));
+
+    // Undone again, and with the first change gone it is the disc's.
+    app.change_revert("mine", "c-0003").unwrap();
+    assert_eq!(shown_speed(&mut api, &mut app), json!(5.0));
+    app.change_revert("mine", "c-0004").unwrap();
+    let value = format!("{}/0", app.patches_read("mine").unwrap()[0].id);
+    app.value_out("mine", &value).unwrap();
+    assert_eq!(shown_speed(&mut api, &mut app), disc);
+    assert!(!app.tags.is_changed(weap_id()) && !app.tags.is_edited(weap_id()));
+}
+
+#[test]
+fn an_unsaved_edit_stays_over_what_history_put_back() {
+    let t = Temp::new("changes-follow-draft");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let tag = weap_ref(&app);
+    let disc = shown_speed(&mut api, &mut app);
+    set_speed(&mut api, &mut app, 4.0);
+    save_weapon(&mut api, &mut app);
+    // One edit of the same value, and one of another.
+    set_speed(&mut api, &mut app, 6.0);
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": tag, "path": "parts[0].value", "value": 9}));
+
+    app.change_revert("mine", "c-0001").unwrap();
+    assert_eq!(saved_speed(&app, "mine"), None);
+    assert_eq!(shown_speed(&mut api, &mut app), json!(6.0));
+    let read = call(&mut api, &mut app, m::TAG_READ, json!({"tag": tag}));
+    assert_eq!(read["fields"]["parts"][0]["value"], json!(9));
+    assert!(app.log().iter().any(|l| l.status.text().contains("keeps your unsaved change")));
+    // Undo takes the edit off what went back, not off what was saved then.
+    app.tags.undo().unwrap();
+    app.tags.undo().unwrap();
+    assert_eq!(shown_speed(&mut api, &mut app), disc);
+    assert!(!app.tags.is_changed(weap_id()));
+}
+
+#[test]
+fn a_list_that_history_put_back_keeps_the_unsaved_edits_beside_it() {
+    use crate::app::tag_tests::{app_with_registry, map_at_end, registry};
+    let t = Temp::new("changes-follow-list");
+    let (mut app, _, _) = app_with_registry(&t.0, map_at_end(), registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.edits_to_target();
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    let mut api = Api::new();
+    let tag = weap_ref(&app);
+    let entries = |app: &mut App, api: &mut Api| {
+        call(api, app, m::TAG_READ, json!({"tag": tag}))["fields"]["parts"].as_array().unwrap().len()
+    };
+    let had = entries(&mut app, &mut api);
+    call(&mut api, &mut app, m::TAG_BLOCK_ADD, json!({"tag": tag, "path": "parts"}));
+    save_weapon(&mut api, &mut app);
+    set_speed(&mut api, &mut app, 6.0);
+
+    app.change_revert("mine", "c-0001").unwrap();
+    assert_eq!(entries(&mut app, &mut api), had);
+    assert_eq!(shown_speed(&mut api, &mut app), json!(6.0));
+    assert!(app.recovered_draft().is_none(), "nothing is asked about it");
+}

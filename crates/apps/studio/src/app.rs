@@ -357,6 +357,7 @@ pub mod mods;
 pub mod package_doc;
 pub mod package_share;
 pub mod package_journal;
+mod package_follow;
 pub mod past;
 pub mod package_set;
 pub mod panel_state;

@@ -454,12 +454,14 @@ impl App {
         let ids: Vec<&String> = rows.iter().filter_map(|k| if let RowKey::Patch(id) = k { Some(id) } else { None }).collect();
         let mut n = 0;
         if !ids.is_empty() {
+            let gave = self.packages_gave();
             self.patches_edit(pkg, |list| {
                 let before = list.len();
                 list.retain(|p| !ids.contains(&&p.id));
                 n += before - list.len();
                 Ok(())
             })?;
+            self.follow_packages(gave.map(super::package_follow::Gave::of_tags), "take changes out of a package");
         }
         let data = self.data_root();
         let dir = dir_of(&data, pkg)?;

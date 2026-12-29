@@ -30,6 +30,22 @@ pub(crate) fn fit(ui: &Ui, text: &str, max: f32) -> String {
     chars[..lo].iter().collect::<String>().trim_end().to_owned() + ELLIPSIS
 }
 
+/// A name cut to fit `max` points: `Boulder (granite, giant)` keeps the last
+/// of what it says in brackets, by which it differs from the one beside it.
+pub(crate) fn fit_name(ui: &Ui, name: &str, max: f32) -> String {
+    if ui.calc_text_size(name)[0] <= max {
+        return name.to_owned();
+    }
+    last_told(name).filter(|short| ui.calc_text_size(short)[0] <= max).unwrap_or_else(|| fit(ui, name, max))
+}
+
+/// `Boulder (…giant)` for `Boulder (granite, giant)`.
+fn last_told(name: &str) -> Option<String> {
+    let (what, told) = name.strip_suffix(')')?.split_once(" (")?;
+    let (_, last) = told.rsplit_once(", ")?;
+    Some(format!("{what} ({ELLIPSIS}{last})"))
+}
+
 /// `text` cut in the middle to fit `max` points of the current font, so
 /// both ends of a path stay (`objects\wea…\battle_rifle`). Whole when it
 /// fits.
@@ -133,7 +149,15 @@ pub(crate) fn thousands(n: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_tail, thousands};
+    use super::{key_tail, last_told, thousands};
+
+    #[test]
+    fn a_name_keeps_the_last_of_what_tells_it_apart() {
+        assert_eq!(last_told("Boulder (granite, giant)").as_deref(), Some("Boulder (…giant)"));
+        assert_eq!(last_told("Rock (snow, tall, 2)").as_deref(), Some("Rock (…2)"));
+        assert_eq!(last_told("Boulder (narrow)"), None, "there is nothing to leave out");
+        assert_eq!(last_told("Banshee"), None);
+    }
 
     #[test]
     fn four_digits_have_a_separator() {
