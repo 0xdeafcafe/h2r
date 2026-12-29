@@ -49,7 +49,10 @@ App::poll_details -> Session::install_detail               UI thread
 2. `App::start_open` copies what the read needs out of the session
    (`Session::read_options`: whether scenes are built, the disc's scene
    palette, the cached scenes) and starts the worker. The old level
-   closes at once. The side panels stay quiet while the read runs. After
+   closes at once, and what a World tool held of it goes with it: Select
+   is in hand and no block-out or ghost of the last level is drawn
+   (`App::level_left`). The same level read again keeps its tool. The
+   side panels stay quiet while the read runs. After
    750 ms the status bar offers **Cancel** on every bench.
 3. The worker runs `work`: for a package, `session::package_source`
    resolves the patch over the disc's map (the disc's map alone, with
