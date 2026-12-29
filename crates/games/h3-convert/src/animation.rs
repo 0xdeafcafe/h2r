@@ -478,14 +478,18 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
     lose("additional node data entries", block(r, "additional_node_data")?.len());
 
     let mut members: Vec<(usize, usize)> = Vec::new();
+    let mut at_rest: Vec<usize> = Vec::new();
     for (i, a) in block(r, "animations")?.iter().enumerate() {
         let name = sid(m, a, "name")?;
         let frames = int(a, "frame_count")?;
         if frames <= 0 {
             return Err(Error::Unsupported(format!("{path}: {name} has {frames} frames")));
         }
-        if int(a, "node_count")? as usize != nodes {
-            return Err(invalid(format!("{path}: {name} has {} nodes, the graph {nodes}", int(a, "node_count")?)));
+        // A cinematic graph can hold a clip made for an earlier skeleton,
+        // which Halo 3 can't lay on this one. The other clips still convert.
+        let skeleton_differs = int(a, "node_count")? as usize != nodes;
+        if skeleton_differs {
+            lose("clips of another skeleton's node count (left at the rest pose)", 1);
         }
         let screen = int(a, "blend_screen_index")?;
         let screen = match screen {
@@ -533,6 +537,9 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
             return Err(invalid(format!("{path}: {name} has no resource member")));
         }
         members.push((group as usize, member as usize));
+        if skeleton_differs {
+            at_rest.push(i);
+        }
         g.animations.push(Animation {
             name,
             weight: float(a, "weight")?,
@@ -659,15 +666,24 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
         .map(|x| int(x, "zone_asset_datum").map(|d| d as u32))
         .collect::<Result<_>>()?;
     let mut by_group: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for (i, &(group, _)) in members.iter().enumerate() {
+    for &i in &at_rest {
+        g.animations[i].clip = Clip::rest(g.animations[i].clip.frames, nodes);
+        g.animations[i].frame_info = 0;
+    }
+    for (i, &(group, _)) in members.iter().enumerate().filter(|(i, _)| !at_rest.contains(i)) {
         by_group.entry(group).or_default().push(i);
     }
     let zone = set.main.zone()?;
     let play = set.main.play()?;
-    // Recover only a wholly stripped graph. A bad datum, mixed set of
-    // vacant and populated rows or wrong owner still fails the normal read.
+    // Recover only a wholly stripped graph: every group's slot vacant, or
+    // its own with the definition here and both pages left out. A bad datum,
+    // a mixed set or a wrong owner still fails the normal read.
     let stripped = groups.iter().all(|&d| {
-        d != u32::MAX && zone.resources.get((d & 0xffff) as usize).is_some_and(|e| e.is_vacant())
+        d != u32::MAX
+            && zone.resources.get((d & 0xffff) as usize).is_some_and(|e| {
+                e.is_vacant()
+                    || (e.parent == id && e.salt == (d >> 16) as u16 && e.stripped_animation(&zone, &play))
+            })
     });
     let mut recovered = Vec::new();
     let stripped_tag = stripped.then_some(tag);
@@ -676,6 +692,14 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
             .get(group)
             .ok_or_else(|| invalid(format!("{path}: resource group {group} of {}", groups.len())))?;
         let res = if let (Some(local), Some(disc)) = (&stripped_tag, &set.resources) {
+            if !disc.has_animation(&path) {
+                lose("clips with no data in any map (left at the rest pose)", animations.len());
+                for i in animations {
+                    g.animations[i].clip = Clip::rest(g.animations[i].clip.frames, nodes);
+                    g.animations[i].frame_info = 0;
+                }
+                continue;
+            }
             let candidates = disc.animation_group(&path, local, group)?;
             let data = indexed_group(&path, group, &candidates)?;
             let sources = candidates.iter().map(|r| r.0.as_str()).collect::<Vec<_>>().join(", ");
