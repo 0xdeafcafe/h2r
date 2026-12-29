@@ -378,6 +378,18 @@ The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the c
 
 The disc test `disc_sierra_linked_encounter_starts_once_and_restores_past_the_save` runs the converted scenario’s four threads together with delayed player availability and simulated trigger occupancy. It checks three distinct save requests, one set of placements and one camera release across VM restore. Live checkpoint acceptance and slot selection require a game check.
 
+## Checking a change to the importer
+
+A change to the importer or a converter it uses runs `cargo xtask
+import-check` before any ick build: first the parts of a map it touches,
+then all of them, then the whole imports
+([import-check.md](../../tools/import-check/import-check.md)).
+
+```sh
+cargo xtask import-check --game halo3 --parts --map guardian
+cargo xtask import-check --game halo3
+```
+
 ## Import CLI
 
 ```sh
@@ -597,7 +609,7 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 
 The command in `crates/apps/cmd-h1/src/h3_store_import.rs` parses native paths and flags. It calls the same `h3_import::h3_store_import::import` as the browser. Both hosts open independent cursors through `h1_import::disc::DiscRef`.
 
-The map list is tested on an invented disc with the retail listing (`default_import_selects_multiplayer_then_the_missions_then_the_films`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list all 22 maps and check the multiplayer menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes). `disc_every_map_enters_and_builds_under_each_sandbox` checks the command result and each install unit on a fresh import and a cached pass before building the maps.
+The map list is tested on an invented disc with the retail listing (`default_import_selects_multiplayer_then_the_missions_then_the_films`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list all 22 maps and check the multiplayer menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes). `cargo xtask import-check` checks each converter over every map, and imports every level into a store of its own ([import-check](../../tools/import-check/import-check.md)).
 
 ### After boot
 

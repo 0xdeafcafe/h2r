@@ -45,6 +45,9 @@ h2-game.workspace = true
 h3-game.workspace = true
 tempfile = "3"
 content-hash.workspace = true
+# The tests over a disc (tests/, cargo xtask import-check).
+import-check = { path = "../../tools/import-check" }
+level-geo = { path = "../../engine/level-geo" }
 
 [lints]
 workspace = true

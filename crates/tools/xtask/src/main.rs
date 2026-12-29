@@ -14,6 +14,7 @@ mod docs_move;
 mod features_match;
 mod generators;
 mod git;
+mod import_check;
 mod ledger;
 mod manifests;
 mod probe;
@@ -78,6 +79,9 @@ Commands:
              fail when a crate in h2's build (`-p cli`) resolves other features
              beside h2studio (`-p cli -p studio`), so the two never compile
              it twice (docs/dev/build-speed.md, One feature set)
+  import-check  the Halo 1 and Halo 3 importers over every map of the discs, with
+             no ick build: `[--game halo1|halo3] [--map NAME] [--parts|--whole]`
+             (docs/tools/import-check/import-check.md)
   device     a person's own devices: list, set up, build for, play on
              (`cargo xtask device` says more; docs/apps/device-play/device-play.md)
   gen        run a generator for checked-in data (`cargo xtask gen` lists them)
@@ -287,6 +291,7 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "docs-move" => docs_move::run,
         "census-slots" => census_slots::run,
         "features-match" => features_match::run,
+        "import-check" => import_check::run,
         "device" => device::run,
         "studio-docs" => studio_docs::run,
         "studio-tour" => studio_tour::run,

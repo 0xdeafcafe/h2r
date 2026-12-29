@@ -682,6 +682,18 @@ and the HUD read the loaded level's record:
 engine is Halo 2's in every sandbox; `health` and `hud` are the two things a
 sandbox changes beside its tags.
 
+## Checking a change to the importer
+
+A change to the importer or a converter it uses runs `cargo xtask
+import-check` before any ick build: first the parts of a map it touches,
+then all of them, then the whole imports
+([import-check.md](../../tools/import-check/import-check.md)).
+
+```sh
+cargo xtask import-check --game halo1 --parts --map a10
+cargo xtask import-check --game halo1
+```
+
 ## Import CLI
 
 ```sh
@@ -796,6 +808,7 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | memo: trace order and stored-bytes hash, a hit's outcomes equal a conversion's, a stale entry is no hit, disc wins through it, file kept, other converters' lines and cut-off lines dropped, clear | `crates/games/h1-store/tests/memo.rs` | invented tags |
 | `memoised`: a hit converts nothing, verify names a difference, no fingerprint and a failure are not recorded; every disc hit verified | `crates/games/h1-import/src/import_tests.rs`; `#[ignore]` `h1_import_tests.rs` (`verify_memo: true`) | invented; owner's disc |
 | a level's closure holds no key outside `halo1\` and listed templates | `crates/games/h1-convert/src/level_tests.rs` | invented set |
+| each level converted, then imported alone into a store of its own, read back, built under each sandbox and imported again; a broken map leaves the level as it was | `crates/games/h1-import/tests/` | `cargo xtask import-check`: owner's discs and maps |
 | the import: unlisted level with error, rerun skips, `--force`, Halo 2 missing, `status`, `errors`, own-errors closure check, older errors dropped, retried refused level, Halo PC before community | `crates/games/h1-import/src/import_tests.rs`; `#[ignore]` `h1_import_tests.rs` | invented; owner's disc and maps |
 | behaviour parity (`bloodgulch-h1`, `a30`) | `h2 parity`, `scripts/h1-parity.sh` ([parity.md](../h1-runtime/parity.md)) | owner's disc |
 

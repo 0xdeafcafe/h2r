@@ -1,0 +1,9 @@
+# Faults of the Halo 1 import that are known, each with why it stands
+# (docs/tools/import-check/import-check.md, "Known faults"). A new fault
+# fails `cargo xtask import-check`, and so does one listed here that is gone.
+#
+# [[known]]
+# part = "whole"           # or "level", the converters alone
+# maps = ["a10"]
+# fault = 'halo1\*: ...'   # `*` stands for any text
+# reason = "why it stands"

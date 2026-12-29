@@ -33,6 +33,12 @@ h1-store = { path = "../h1-store" }
 [dev-dependencies]
 tag-defs-data.workspace = true
 tempfile = "3"
+h1-game.workspace = true
+h2-game.workspace = true
+h3-game.workspace = true
+# The tests over a disc (tests/, cargo xtask import-check).
+import-check = { path = "../../tools/import-check" }
+workspace = { path = "../../tools/workspace" }
 
 [lints]
 workspace = true
