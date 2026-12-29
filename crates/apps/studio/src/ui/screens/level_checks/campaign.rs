@@ -1,9 +1,10 @@
+use dear_imgui_rs::Ui;
 use play_check::{CheckResult, Group, LevelReport, Status};
 
 use crate::ui::kit::{feedback, report, row, words};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::shell::Cx;
 
@@ -72,13 +73,13 @@ impl LevelChecks {
 
             col.put(|_| row::group_height(ui, "Checks", report::GROUP));
             for (id, word) in levels::CAMPAIGN_CHECKS.into_iter().zip(["Starts", "Encounters", "Doors and bridges", "Saves", "To the end"]) {
+                let Some(row) = check(&result, id) else {
+                    plain_line(ui, col, &format!("{word}   Not checked yet"));
+                    continue;
+                };
                 col.put(|_| {
-                    if let Some(row) = check(&result, id) {
-                        if select_check(ui, "checks-campaign", row, word, chosen.is_some_and(|c| c.id == row.id)) {
-                            ask = Some(show_check(View::Campaign, &result, row));
-                        }
-                    } else {
-                        words::muted(ui, format!("{word}   Not checked yet"));
+                    if select_check(ui, "checks-campaign", row, word, chosen.is_some_and(|c| c.id == row.id)) {
+                        ask = Some(show_check(View::Campaign, &result, row));
                     }
                 });
             }
@@ -86,10 +87,8 @@ impl LevelChecks {
             let mut crashes = checks.iter().filter(|row| row.id.starts_with("campaign.crash.")
                 || row.group == Group::Faults && row.status == Status::Failed).peekable();
             if crashes.peek().is_none() {
-                col.put(|_| {
-                    let count = number(end, "crashes").map_or_else(|| "Not checked yet".into(), |count| format!("{count:.0} observed"));
-                    words::muted(ui, count);
-                });
+                let count = number(end, "crashes").map_or_else(|| "Not checked yet".into(), |count| format!("{count:.0} observed"));
+                plain_line(ui, col, &count);
             }
             for row in crashes {
                 col.put(|_| {
@@ -99,22 +98,16 @@ impl LevelChecks {
                 });
             }
             col.put(|_| row::group_height(ui, "Played as", report::GROUP));
-            col.inset(Pad::sides(space::EDGE, 0.0), |col| {
-                col.put(|_| {
-                    let difficulty = check(&result, "campaign.difficulty").map_or("Not recorded", |row| row.message.as_str());
-                    words::muted(ui, format!("Difficulty   {difficulty}"));
-                });
-            });
+            let difficulty = check(&result, "campaign.difficulty").map_or("Not recorded", |row| row.message.as_str());
+            plain_line(ui, col, &format!("Difficulty   {difficulty}"));
             for (key, name) in [("saves", "Saves observed"), ("played_ticks", "Ticks played")] {
                 if let Some(value) = number(end, key) {
-                    col.inset(Pad::sides(space::EDGE, 0.0), |col| {
-                        col.put(|_| words::muted(ui, format!("{name}   {value:.0}")));
-                    });
+                    plain_line(ui, col, &format!("{name}   {value:.0}"));
                 }
             }
             col.put(|_| row::group_height(ui, "Cutscenes", report::GROUP));
             if cutscenes.is_empty() {
-                col.put(|_| words::muted(ui, "Not checked yet"));
+                plain_line(ui, col, "Not checked yet");
             }
             for row in &cutscenes {
                 col.put(|_| {
@@ -197,10 +190,16 @@ fn check<'a>(result: &'a LevelReport, id: &str) -> Option<&'a CheckResult> {
     result.checks.iter().find(|row| row.id == id)
 }
 
+/// A line that is only read, as tall and as far in as the group's rows.
+fn plain_line(ui: &Ui, col: &mut Column<'_>, said: &str) {
+    col.band(report::GROUP, |line| report::line(ui, line.pad(Pad::sides(space::EDGE, 0.0)), t::DIM, said));
+}
+
 fn trigger_name(row: &CheckResult) -> String {
     // Older reports give the trigger's name in the first sentence.
     let tagged = row.message.strip_prefix("Reached ").or_else(|| row.message.strip_prefix("Stopped at "))
-        .and_then(|message| message.split_once(", used by ").map(|(trigger, _)| trigger));
+        .and_then(|message| message.split_once(", used by ").map(|(trigger, _)| trigger))
+        .or_else(|| row.message.strip_suffix(" was not reached."));
     tagged.map_or_else(|| {
         let name = row.id.splitn(3, '.').nth(2).unwrap_or(&row.id);
         if row.id.starts_with("campaign.trigger.") {

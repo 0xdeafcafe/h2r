@@ -1048,12 +1048,14 @@ impl Screen for Picture {
             return Status { hint: hint.into(), cells };
         }
         if let Some(d) = &app.pixels.doc {
-            let words = format!("{} \u{d7} {}", d.width(), d.height());
+            // The size it is written in, which may not be the one it is painted at.
+            let [w, h] = app.picture_saved_size().unwrap_or([d.width(), d.height()]);
+            let words = format!("{w} \u{d7} {h}");
             let tag = front(app, app.front_page()).and_then(Front::tag);
             if let Some(words) = tag.and_then(|tag| frames::said(app, tag, self.at)) {
                 cells.insert(0, Cell { id: "frame", words, does: "Which of the tag's pictures is in front", acts: false });
             }
-            cells.insert(0, Cell { id: "size", words, does: "How large the picture is, in pixels", acts: false });
+            cells.insert(0, Cell { id: "size", words, does: "How large the picture is in the game, in pixels", acts: false });
             if self.copy > 0 {
                 let words = format!("Copy {} of {}", self.copy + 1, app.picture_copies());
                 cells.insert(0, Cell { id: "copy", words, does: "Which of its smaller copies is in front. The game draws them from farther away", acts: false });
