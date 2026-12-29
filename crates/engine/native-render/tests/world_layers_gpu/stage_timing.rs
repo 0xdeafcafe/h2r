@@ -201,7 +201,10 @@ fn encoded_stages_get_ordered_nonzero_times_from_their_passes() {
         assert!(own <= *s.nanos.as_ref().unwrap(), "{}: own {own}", s.key.stage);
     }
     assert!(first.own_ns.unwrap() > 0, "the first spin adds its own work");
-    assert_eq!(stage("unstamped").own_ns, None);
+    // With no time there is no own time: an adapter that stamps between
+    // commands times it, as above.
+    let unstamped = stage("unstamped");
+    assert_eq!(unstamped.own_ns.is_some(), unstamped.nanos.is_ok());
     assert!(t.own_nanos() <= span, "own {} span {span}", t.own_nanos());
     assert!(t.late <= RING as u64 + 1, "read a few frames late: {}", t.late);
     // The process's history has the frames too, for profile.gpu.
