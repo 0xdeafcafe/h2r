@@ -882,12 +882,19 @@ impl App {
 
     /// Whether the ground, cliffs, plants and water of whole level `id` come
     /// along.
+    #[cfg(feature = "native")]
     fn choose_ground(&mut self, id: u32, on: bool) -> Result<(), String> {
         let name = self.structure_name(id)?;
         let key = self.standing.get(id).map(|p| structure_pack::whole::key_with(&p.key, on)).ok_or_else(|| gone(id))?;
         let recipe = self.whole_level(&key, false)?.ok_or_else(|| format!("{name} is no whole level"))?;
         let verb = if on { "take along" } else { "leave out" };
         self.change_structures(format!("{verb} the ground of {name}"), |all| all.becomes(id, &recipe))
+    }
+
+    /// Whole levels aren't read in the browser, so none stands there.
+    #[cfg(not(feature = "native"))]
+    fn choose_ground(&mut self, _: u32, _: bool) -> Result<(), String> {
+        Err("A whole level can't be changed in the browser. Open the map in ick on a computer.".into())
     }
 
     /// Stands `faces`, which are in the map, as one thing called `name`, and

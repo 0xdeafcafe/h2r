@@ -105,14 +105,14 @@ mod tests {
         let faces = Arc::new(vec![[[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]]);
         let one = |id, x| One { id, shape: name(&faces), faces: Arc::clone(&faces), at: [x, 0.0, 0.0], yaw: 0.5 };
         let mut hold = BTreeSet::new();
-        let first = Stood(vec![one(1, 0.0), one(2, 5.0)]).call(3, dir.path(), &mut hold).unwrap();
+        let first = Stood(vec![one(1, 0.0), one(2, 5.0)]).call(3, &dir.0, &mut hold).unwrap();
         assert_eq!((first.serial, first.pieces.len()), (3, 2));
         let file = first.pieces[0].file.as_ref().unwrap();
         assert_eq!(std::fs::metadata(file).unwrap().len(), 3 * STAND_BYTES as u64);
         assert!(first.pieces[1].file.is_none(), "the same shape");
-        let moved = Stood(vec![one(1, 9.0)]).call(3, dir.path(), &mut hold).unwrap();
+        let moved = Stood(vec![one(1, 9.0)]).call(3, &dir.0, &mut hold).unwrap();
         assert_eq!((moved.pieces[0].file.is_none(), moved.pieces[0].at), (true, [9.0, 0.0, 0.0]));
-        assert!(Stood::default().call(3, dir.path(), &mut hold).unwrap().pieces.is_empty() && hold.is_empty());
-        assert!(Stood(vec![one(1, 0.0)]).call(3, dir.path(), &mut hold).unwrap().pieces[0].file.is_some());
+        assert!(Stood::default().call(3, &dir.0, &mut hold).unwrap().pieces.is_empty() && hold.is_empty());
+        assert!(Stood(vec![one(1, 0.0)]).call(3, &dir.0, &mut hold).unwrap().pieces[0].file.is_some());
     }
 }
