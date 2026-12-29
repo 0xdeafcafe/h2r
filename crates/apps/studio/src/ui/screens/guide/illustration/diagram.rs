@@ -15,6 +15,10 @@ use crate::ui::kit::words;
 const TIMELINE: f32 = size::GUIDE_SOUND_ARTICLE - size::LEFT.0 - size::GUIDE_TRACK_NAMES;
 
 pub(in crate::ui::screens::guide) fn sound(ui: &Ui, area: Area, selected: Option<usize>) {
+    // The circles on the frame reach past it. Where the page has no margin
+    // for them the picture gives it, or half of each would be cut away.
+    let clear = area.corners().0[0] - ui.window_pos()[0];
+    let area = area.pad(Pad::sides((prose::MARKER_REACH - clear).max(0.0), 0.0));
     area.paint(t::WINDOW);
     let mut dock = Dock::new(ui, area);
     let bar = dock.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
@@ -234,7 +238,9 @@ fn group(ui: &Ui, dock: &mut Dock<'_>, title: &str, fields: &[(&str, &str)]) -> 
         );
         let name_w = ui.calc_text_size(name)[0].ceil().min(cells[0].width());
         label(ui, cells[0].stick(Stick::Right, [name_w, row.height()]), name, t::LABEL);
-        let face = cells[1].stick(Stick::Left, [cells[1].width(), size::BUTTON]);
+        // A button has no mark after it, and takes that room for its words.
+        let wide = if name.is_empty() { cells[1].width() + space::WORD + cells[2].width() } else { cells[1].width() };
+        let face = row.pad(Pad { left: cells[1].corners().0[0] - row.corners().0[0], ..Pad::default() }).stick(Stick::Left, [wide, size::BUTTON]);
         if *name != "Loudest" {
             frame(face.paint(if name.is_empty() { t::BUTTON } else { t::FIELD }), t::FIELD_LINE);
         }
