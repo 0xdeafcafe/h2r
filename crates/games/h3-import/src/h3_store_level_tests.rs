@@ -740,7 +740,8 @@ fn only_a_film_level_borrows_the_player_a_mission_wrote() {
         level: LevelKind::Campaign,
         file: None,
     };
-    let chief = key(b"bipd", r"halo3\objects\characters\masterchief\masterchief");
+    // Any key serves: the step looks for the tag, not into it.
+    let chief = key(b"bitm", r"halo3\player");
     let mut out = Objects::default();
     let failed = || Err("no Chief here".to_owned());
     assert!(stand_in(&store, &source("005_intro"), &mut out, chief.clone(), Ok(())).is_ok());
