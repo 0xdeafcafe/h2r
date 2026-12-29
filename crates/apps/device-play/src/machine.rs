@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::board::{
-    Ask, Board, Crash, Device, Joins, Kind, Level, Line, Live, Mend, Reach, Run, Sends, SetUp, Stage,
+    Ask, Board, Code, Crash, Device, Joins, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, Sends, SetUp, Stage,
     Stands, Store, Trouble,
 };
+use crate::apple::Listed;
 use crate::build::Places;
 use crate::content::Hashes;
 use crate::driver::{self, Driver};
@@ -26,7 +27,7 @@ use crate::remedy;
 use crate::run::{self, Came, Order, Progress, Reached, There, What, With};
 use crate::talk::Way;
 use crate::tools::{Fail, Real, Stop, Tools};
-use crate::{crashes, debugger, items, relay, setup, xbox};
+use crate::{apple_pair, crashes, debugger, items, relay, setup, xbox};
 
 /// While a set-up is open, what it needs is looked at this often.
 const SET_UP: Duration = Duration::from_secs(3);
@@ -71,6 +72,21 @@ struct Inner {
     hashes: Hashes,
 }
 
+impl Inner {
+    /// What a step for the picked device is done with.
+    fn with<'a>(&'a self, sends: &'a Sends, found: &'a Found, picked: &'a str, stop: &'a Stop) -> setup::With<'a> {
+        setup::With {
+            tools: &*self.config.tools,
+            stop,
+            places: &self.config.places,
+            memory: &self.memory,
+            sends,
+            found,
+            picked: Some(picked),
+        }
+    }
+}
+
 enum News {
     Found(Found),
     /// What a look for a game that runs already found.
@@ -80,7 +96,10 @@ enum News {
     Store(String, Store),
     /// A copy of these ended.
     Moved(String, Option<Trouble>),
-    SetUp(SetUp),
+    /// By the step that does it, or by nothing but a look.
+    SetUp(Option<u64>, SetUp),
+    /// What Apple's tool calls the device that was paired from now on.
+    Paired(u64, String),
     /// Words for the log of the game there.
     Said(String, String),
 }
@@ -99,6 +118,22 @@ struct Going {
     does: JoinHandle<Outcome>,
 }
 
+/// A step of a set-up that is under way.
+struct Doing {
+    serial: u64,
+    stop: Stop,
+    pairs: Option<Pairs>,
+}
+
+/// An Apple TV that is being paired.
+struct Pairs {
+    codes: Sender<Code>,
+    /// It shows its code, and none was typed since.
+    asks: bool,
+    /// Has an end once the tool that waits for the code has.
+    ended: Receiver<()>,
+}
+
 pub struct Machine {
     inner: Arc<Inner>,
     to: Sender<News>,
@@ -111,7 +146,11 @@ pub struct Machine {
     clean: BTreeSet<String>,
     set_up: Option<Kind>,
     /// What a set-up does now, and how to stop it.
-    doing: Option<Stop>,
+    doing: Option<Doing>,
+    /// How many steps were begun.
+    serial: u64,
+    /// The device that was picked to be set up, as Apple's tool calls it.
+    picked: Option<String>,
     set_up_at: Instant,
     /// Failed runs, until they are tried again or left.
     failed: Vec<Run>,
@@ -142,6 +181,8 @@ impl Machine {
             clean: BTreeSet::new(),
             set_up: None,
             doing: None,
+            serial: 0,
+            picked: None,
             set_up_at: Instant::now(),
             failed: Vec::new(),
             reads: BTreeSet::new(),
@@ -298,17 +339,22 @@ impl Machine {
             Ask::Remove { device, items } => self.moves(device, items, sends, Moves::Remove),
             Ask::Bring { device, items } => self.moves(device, items, sends, Moves::Bring),
             Ask::SetUp { kind } => {
+                if self.set_up != Some(*kind) {
+                    self.leave_step();
+                }
                 self.set_up = Some(*kind);
                 self.look(sends)
             }
             Ask::Need { kind, need, typed } => {
-                if self.doing.is_some() {
-                    return Err("One step of the set-up is still under way".to_owned());
+                self.free_step()?;
+                if (*kind, *need) == (Kind::AppleTv, Need::PairCode) {
+                    let tv = self.unpaired(None, &sends(*kind))?;
+                    return self.pair(tv, sends);
                 }
                 let (kind, need, typed) = (*kind, *need, typed.clone());
                 self.set_up = Some(kind);
-                let stop = Stop::default();
-                self.doing = Some(stop.clone());
+                let (serial, stop) = self.begin(None);
+                let picked = self.picked.clone();
                 let (sends, found) = (sends(kind), Arc::clone(&self.found));
                 self.later("device-set-up", move |inner, to| {
                     let config = &inner.config;
@@ -319,22 +365,41 @@ impl Machine {
                         memory: &inner.memory,
                         sends: &sends,
                         found: &found,
+                        picked: picked.as_deref(),
                     };
                     let mut now = setup::look(&with, kind, None);
                     let doing = |words: &str| {
                         let mut now = now.clone();
                         for (of, met) in &mut now.needs {
                             if *of == need {
-                                *met = crate::board::Met::Doing(words.to_owned());
+                                *met = Met::Doing(words.to_owned());
                             }
                         }
-                        let _ = to.send(News::SetUp(now));
+                        let _ = to.send(News::SetUp(Some(serial), now));
                         (config.wake)();
                     };
                     let done = setup::act(&with, kind, need, &typed, &doing);
                     now = setup::look(&with, kind, done.err());
-                    let _ = to.send(News::SetUp(now));
+                    let _ = to.send(News::SetUp(Some(serial), now));
                 })
+            }
+            Ask::Pair { device } => {
+                self.free_step()?;
+                let tv = self.unpaired(Some(device), &sends(Kind::AppleTv))?;
+                self.pair(tv, sends)
+            }
+            Ask::Code { code } => {
+                let pairs = self.doing.as_mut().and_then(|d| d.pairs.as_mut());
+                let pairs = pairs.ok_or("No Apple TV is being paired. Ask it to pair first")?;
+                if !std::mem::take(&mut pairs.asks) {
+                    return Err("The Apple TV has not asked for its code yet".to_owned());
+                }
+                pairs.codes.send(code.clone()).map_err(|_| "The Apple TV does not wait for a code any more".to_owned())
+            }
+            Ask::StopPair => {
+                let doing = self.doing.as_ref().filter(|d| d.pairs.is_some());
+                doing.ok_or("No Apple TV is being paired")?.stop.stop();
+                Ok(())
             }
             Ask::Said { kind, need } => {
                 let said = self.inner.memory.say(*kind, *need);
@@ -343,9 +408,8 @@ impl Machine {
             }
             Ask::LeaveSetUp => {
                 self.set_up = None;
-                if let Some(stop) = self.doing.take() {
-                    stop.stop();
-                }
+                self.picked = None;
+                self.leave_step();
                 Ok(())
             }
             Ask::Link { device } => {
@@ -368,12 +432,112 @@ impl Machine {
         }
     }
 
+    fn free_step(&self) -> Result<(), String> {
+        match &self.doing {
+            Some(Doing { pairs: Some(_), .. }) => Err("An Apple TV is being paired already. Stop that first".to_owned()),
+            Some(_) => Err("One step of the set-up is still under way".to_owned()),
+            None => Ok(()),
+        }
+    }
+
+    fn begin(&mut self, pairs: Option<Pairs>) -> (u64, Stop) {
+        self.serial += 1;
+        let stop = Stop::default();
+        self.doing = Some(Doing { serial: self.serial, stop: stop.clone(), pairs });
+        (self.serial, stop)
+    }
+
+    /// Ends the step that is under way. A tool that waits for a code is gone
+    /// when this comes back, or a second later at the most.
+    fn leave_step(&mut self) {
+        let Some(doing) = self.doing.take() else { return };
+        doing.stop.stop();
+        if let Some(pairs) = doing.pairs {
+            let _ = pairs.ended.recv_timeout(Duration::from_secs(1));
+        }
+    }
+
+    /// The Apple TV that is asked to pair: `device`, or the only one there is.
+    fn unpaired(&self, device: Option<&str>, sends: &Sends) -> Result<Listed, String> {
+        if let Some(id) = device {
+            let of = self.device(id)?;
+            if of.kind != Kind::AppleTv {
+                return Err(format!("{} shows no code. It asks whether it trusts this computer", of.name));
+            }
+            let listed = self.found.apple.iter().find(|l| l.device.id == id);
+            return match listed {
+                Some(l) if l.paired => Err(format!("{} is paired already", of.name)),
+                Some(l) => Ok(l.clone()),
+                None => Err(format!("{} is not here. Open {} on it, and leave that page open", of.name, apple_pair::PAGE)),
+            };
+        }
+        let config = &self.inner.config;
+        let with = setup::With {
+            tools: &*config.tools,
+            stop: &Stop::default(),
+            places: &config.places,
+            memory: &self.inner.memory,
+            sends,
+            found: &self.found,
+            picked: self.picked.as_deref(),
+        };
+        setup::unpaired(&with).map_err(|t| format!("{}. {}", t.what, t.todo))
+    }
+
+    /// Asks `tv` to pair, and waits for the code it shows on a thread of its
+    /// own. What comes of it is looked at at once, so the set-up goes on.
+    fn pair(&mut self, tv: Listed, sends: &dyn Fn(Kind) -> Sends) -> Result<(), String> {
+        let kind = Kind::AppleTv;
+        let sends: AllSends = Kind::ALL.iter().map(|k| (k.key(), sends(*k))).collect();
+        let (codes, typed) = channel();
+        let (ends, ended) = channel::<()>();
+        self.set_up = Some(kind);
+        self.picked = Some(tv.own.clone());
+        let (serial, stop) = self.begin(Some(Pairs { codes, asks: false, ended }));
+        let found = Arc::clone(&self.found);
+        let began = self.later("device-pair", move |inner, to| {
+            let config = &inner.config;
+            let of = |kind: Kind| sends.get(kind.key()).cloned().unwrap_or_default();
+            // What was stopped still looks at how the rest stands.
+            let (its, quiet) = (of(kind), Stop::default());
+            let before = setup::look(&inner.with(&its, &found, &tv.own, &quiet), kind, None);
+            let tells = |stands: Met| {
+                let mut now = before.clone();
+                for (_, met) in now.needs.iter_mut().filter(|(need, _)| *need == Need::PairCode) {
+                    met.clone_from(&stands);
+                }
+                let _ = to.send(News::SetUp(Some(serial), now));
+                (config.wake)();
+            };
+            let done = apple_pair::pair(&inner.with(&its, &found, &tv.own, &stop), &tv, &typed, &tells);
+            drop(ends);
+            if stop.stopped() {
+                let now = setup::look(&inner.with(&its, &found, &tv.own, &quiet), kind, done.err());
+                let _ = to.send(News::SetUp(Some(serial), now));
+                return;
+            }
+            let (own, trouble) = match done {
+                Ok(own) => (own, None),
+                Err(trouble) => (tv.own.clone(), Some(trouble)),
+            };
+            let new = find::look(&*config.tools, &quiet, &config.places, &inner.hashes, &inner.memory, &of);
+            let now = setup::look(&inner.with(&its, &new, &own, &quiet), kind, trouble);
+            let _ = to.send(News::Paired(serial, own));
+            let _ = to.send(News::SetUp(Some(serial), now));
+            let _ = to.send(News::Found(new));
+        });
+        if began.is_err() {
+            self.doing = None;
+        }
+        began
+    }
+
     fn look(&mut self, sends: &dyn Fn(Kind) -> Sends) -> Result<(), String> {
         if self.looks {
             return Ok(());
         }
         let sends: AllSends = Kind::ALL.iter().map(|k| (k.key(), sends(*k))).collect();
-        let kind = self.set_up;
+        let (kind, picked) = (self.set_up, self.picked.clone());
         self.later("device-look", move |inner, to| {
             let config = &inner.config;
             let stop = Stop::default();
@@ -394,8 +558,9 @@ impl Machine {
                     memory: &inner.memory,
                     sends: &of(kind),
                     found: &found,
+                    picked: picked.as_deref(),
                 };
-                let _ = to.send(News::SetUp(setup::look(&with, kind, None)));
+                let _ = to.send(News::SetUp(None, setup::look(&with, kind, None)));
             }
             let _ = to.send(News::Found(found));
         })?;
@@ -586,12 +751,21 @@ impl Machine {
         } else if board.set_up.is_none() {
             board.set_up = self.set_up.map(|kind| SetUp {
                 kind,
-                needs: crate::board::Need::of(kind)
+                needs: Need::of(kind)
                     .iter()
-                    .map(|n| (*n, crate::board::Met::Looking))
+                    .map(|n| (*n, Met::Looking))
                     .collect(),
                 ..SetUp::default()
             });
+        }
+        // It is under way before its thread has a word to say.
+        if self.doing.as_ref().is_some_and(|d| d.pairs.is_some())
+            && let Some(up) = board.set_up.as_mut().filter(|up| !up.pairs())
+        {
+            for (_, met) in up.needs.iter_mut().filter(|(need, _)| *need == Need::PairCode) {
+                *met = Met::Doing("Asking it to pair".to_owned());
+            }
+            up.trouble = None;
         }
         // A step that is done on the device is seen here a moment later.
         let again = self.set_up.is_some() && self.doing.is_none() && !self.looks;
@@ -660,29 +834,41 @@ impl Machine {
                     store.trouble.clone_from(&trouble);
                 }
             }
-            News::SetUp(mut up) => {
-                if self.set_up != Some(up.kind) {
+            News::Paired(serial, own) => {
+                if self.doing.as_ref().is_some_and(|d| d.serial == serial) {
+                    self.picked = Some(own);
+                }
+            }
+            News::SetUp(by, mut up) => {
+                // One step at a time says how it goes, and a look says
+                // nothing of a step that is under way.
+                if self.set_up != Some(up.kind) || self.doing.as_ref().map(|d| d.serial) != by {
                     return;
                 }
                 // A failure goes once the step it asked for is seen done.
                 self.failed.retain(|run| {
                     let mend = run.trouble.as_ref().and_then(|t| t.mend.as_ref());
                     !up.needs.iter().any(|(need, met)| {
-                        matches!(met, crate::board::Met::Yes(_)) && mend == Some(&Mend::SetUp(up.kind, *need))
+                        matches!(met, Met::Yes(_)) && mend == Some(&Mend::SetUp(up.kind, *need))
                     })
                 });
+                if let Some(pairs) = self.doing.as_mut().and_then(|d| d.pairs.as_mut()) {
+                    pairs.asks = matches!(up.met(Need::PairCode), Some(Met::Asks(_)));
+                }
                 let doing = up
                     .needs
                     .iter()
-                    .any(|(_, m)| matches!(m, crate::board::Met::Doing(_)));
+                    .any(|(_, m)| matches!(m, Met::Doing(_) | Met::Asks(_)));
                 if self.doing.is_some() && !doing {
                     self.doing = None;
                     self.set_up_at = Instant::now();
                 } else if self.doing.is_none()
                     && up.trouble.is_none()
                     && let Some(old) = &board.set_up
+                    && done(old) >= done(&up)
                 {
-                    // What went wrong stays until something else is done.
+                    // What went wrong stays until something else is done, or
+                    // it was put right elsewhere.
                     up.trouble.clone_from(&old.trouble);
                 }
                 board.set_up = Some(up);
@@ -934,6 +1120,18 @@ impl Machine {
             .live
             .retain(|l| live.iter().any(|(f, _)| f.device == l.device));
     }
+}
+
+impl Drop for Machine {
+    /// No tool waits for a code that nobody can type any more.
+    fn drop(&mut self) {
+        self.leave_step();
+    }
+}
+
+/// How many steps of a set-up are done before the first that isn't.
+fn done(up: &SetUp) -> usize {
+    up.needs.iter().take_while(|(_, met)| matches!(met, Met::Yes(_))).count()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

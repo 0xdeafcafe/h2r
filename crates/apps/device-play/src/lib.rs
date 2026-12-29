@@ -12,6 +12,8 @@ mod apk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod apple;
 #[cfg(not(target_arch = "wasm32"))]
+mod apple_pair;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod build;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod content;

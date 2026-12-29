@@ -103,7 +103,7 @@ pub fn binaries(places: &Places, kind: Kind) -> Vec<(&'static str, PathBuf)> {
 /// Xcode's folder of tools. The one that is selected when it is a whole
 /// Xcode; the command line tools alone build for no device.
 fn developer_dir(tools: &dyn Tools) -> Result<PathBuf, Fail> {
-    let whole = |dir: &Path| dir.join("usr/bin/xcodebuild").is_file();
+    let whole = |dir: &Path| dir.join("usr/bin/xcodebuild").is_file() || (cfg!(test) && dir == Path::new("/Xcode"));|dir: &Path| dir.join("usr/bin/xcodebuild").is_file();
     if let Some(dir) = std::env::var_os("DEVELOPER_DIR").map(PathBuf::from) {
         return Ok(dir);
     }
@@ -190,6 +190,9 @@ fn unique() -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub device: Device,
+    /// What `devicectl` itself calls it. An Apple TV that isn't paired is paired
+    /// by this one: with its UDID the tool says it is done and pairs nothing.
+    pub own: String,
     /// The addresses it can be reached at while its tunnel is up.
     pub at: Vec<String>,
     /// Developer Mode, when it says.
@@ -241,6 +244,13 @@ fn one(d: &Value) -> Option<Listed> {
         ("tvOS", _) | (_, "appleTV") => Kind::AppleTv,
         (_, "iPad") => Kind::Tablet,
         ("iOS", _) | (_, "iPhone" | "iPod") => Kind::Phone,
+        // One that isn't paired may say no more than its model.
+        ("", "") => match text("/hardwareProperties/productType").as_str() {
+            code if code.starts_with("AppleTV") => Kind::AppleTv,
+            code if code.starts_with("iPad") => Kind::Tablet,
+            code if code.starts_with("iPhone") => Kind::Phone,
+            _ => return None,
+        },
         _ => return None,
     };
     let id = [text("/hardwareProperties/udid"), text("/identifier")]
@@ -264,7 +274,10 @@ fn one(d: &Value) -> Option<Listed> {
         Kind::Tablet => "iPadOS",
         _ => "iOS",
     };
-    let name = text("/deviceProperties/name");
+    let name = [text("/deviceProperties/name"), text("/properties/state/name")]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default();
     let mut at = vec![text("/connectionProperties/tunnelIPAddress")];
     for list in ["localHostnames", "potentialHostnames"] {
         let names = d.pointer(&format!("/connectionProperties/{list}"));
@@ -279,6 +292,7 @@ fn one(d: &Value) -> Option<Listed> {
     }
     at.retain(|a| !a.is_empty());
     Some(Listed {
+        own: Some(text("/identifier")).filter(|s| !s.is_empty()).unwrap_or_else(|| id.clone()),
         device: Device {
             name: if name.is_empty() {
                 kind.words().to_owned()
@@ -308,9 +322,31 @@ fn one(d: &Value) -> Option<Listed> {
     })
 }
 
+/// Has `devicectl` list the devices that wait to be paired over the network
+/// too. An Apple TV that no computer paired is on no list without it. The
+/// tool's help leaves it out, so one that doesn't know it is asked without.
+const NEARBY: &str = "--include-wireless-pairable-devices";
+
 pub fn list(tools: &dyn Tools, stop: &Stop, work: &Path) -> Result<Vec<Listed>, Fail> {
-    devicectl(tools, stop, work, |c| c.args(["list", "devices"])).map(|a| listed(&a))
+    let plain = |c: Call| c.args(["list", "devices"]);
+    let answer = match devicectl(tools, stop, work, |c| plain(c).arg(NEARBY)) {
+        Err(Fail::Said(why)) if why.contains(NEARBY) => devicectl(tools, stop, work, plain),
+        answer => answer,
+    };
+    answer.map(|a| listed(&a))
 }
+
+/// Asks the device that `devicectl` calls `own` to be paired with this Mac. An
+/// Apple TV shows a code then, and the tool asks for it on its input
+/// ([`CODE`]). It gives up by itself after so many seconds.
+pub fn pair(tools: &dyn Tools, own: &str, seconds: u64) -> Result<Call, Fail> {
+    Ok(xcrun(tools, "devicectl")?
+        .args(["manage", "pair", "--device", own, "--timeout"])
+        .arg(seconds.to_string()))
+}
+
+/// What `devicectl` says when it wants the code (`Enter pairing PIN:`).
+pub const CODE: &str = "pairing PIN";
 
 /// The team the checkout's own settings name (`Local.xcconfig`).
 pub(crate) fn has_team(root: &Path, name: &str) -> bool {
@@ -857,6 +893,37 @@ mod tests {
         assert!(open_in(&with("file:///private/var/containers/Bundle/Application/AB/H2TV.app/H2TV"), "H2TV"));
         assert!(!open_in(&with("file:///Applications/NotH2TV.app/H2TV"), "H2TV"));
         assert!(!open_in(&json!({}), "H2TV"));
+    }
+
+    /// One that no computer paired says little, and is on the list only when
+    /// that is asked for. A tool that knows no such list is asked for its own.
+    #[test]
+    fn a_television_nobody_paired_is_listed_where_the_tool_can() {
+        let temp = Temp::new("apple-nearby");
+        let offered = json!({ "result": { "devices": [{
+            "identifier": "OFFER-1",
+            "hardwareProperties": { "productType": "AppleTV14,1" },
+            "properties": { "state": { "name": "Loft" } },
+            "connectionProperties": { "pairingState": "unpaired" },
+        }] } });
+        for knows in [true, false] {
+            let answer = offered.to_string();
+            let tools = Acted::default().says("xcode-select", "/Xcode").does(move |call| {
+                if !call.words().contains("list devices") {
+                    return None;
+                }
+                if call.words().contains(NEARBY) && !knows {
+                    return Some(Err(Fail::Said(format!("Error: Unknown option '{NEARBY}'"))));
+                }
+                fs::write(call.args.last().unwrap(), &answer).unwrap();
+                Some(Ok(Vec::new()))
+            });
+            let all = list(&tools, &Stop::default(), &temp.0).unwrap();
+            let tv = &all[0];
+            assert_eq!((tv.device.name.as_str(), tv.device.kind, tv.device.reach), ("Loft", Kind::AppleTv, Reach::Untrusted));
+            assert!(!tv.paired && tv.own == "OFFER-1");
+            assert_eq!(tools.asked("list devices"), if knows { 1 } else { 2 });
+        }
     }
 
     /// The list has it as away. Asked by itself it answers, and brings the

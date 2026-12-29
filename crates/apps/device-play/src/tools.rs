@@ -312,7 +312,9 @@ impl Tools for Real {
     }
 
     fn open(&self, what: &str) -> Result<(), String> {
-        if what.contains("://") {
+        if what.starts_with("x-apple.systempreferences:") {
+            host_shell::files::open_settings(what)
+        } else if what.contains("://") {
             host_shell::files::open_link(what)
         } else {
             host_shell::files::open(Path::new(what))
@@ -383,6 +385,8 @@ pub mod acted {
         answers: Vec<Acts>,
         talks: Vec<Vec<Turn>>,
         turns: Mutex<usize>,
+        talked: Arc<AtomicBool>,
+        talking: Mutex<usize>,
     }
 
     impl Acted {
@@ -415,6 +419,17 @@ pub mod acted {
             self
         }
 
+        /// Sets `flag` once a program was talked to.
+        pub fn when_talked(mut self, flag: Arc<AtomicBool>) -> Self {
+            self.talked = flag;
+            self
+        }
+
+        /// How many programs are talked to now.
+        pub fn talking(&self) -> usize {
+            *self.talking.lock().unwrap()
+        }
+
         pub fn asked(&self, words: &str) -> usize {
             let calls = self.calls.lock().unwrap();
             calls.iter().filter(|c| c.contains(words)).count()
@@ -435,6 +450,25 @@ pub mod acted {
 
         fn talk(&self, call: &Call, stop: &Stop, hears: &mut dyn FnMut(&str) -> Answer) -> Result<(), Fail> {
             self.calls.lock().unwrap().push(call.words());
+            *self.talking.lock().unwrap() += 1;
+            let ended = self.goes_through(stop, hears);
+            *self.talking.lock().unwrap() -= 1;
+            self.talked.store(true, Ordering::Relaxed);
+            ended
+        }
+
+        fn find(&self, program: &str) -> Option<PathBuf> {
+            Some(PathBuf::from(program))
+        }
+
+        fn open(&self, what: &str) -> Result<(), String> {
+            self.calls.lock().unwrap().push(format!("open {what}"));
+            Ok(())
+        }
+    }
+
+    impl Acted {
+        fn goes_through(&self, stop: &Stop, hears: &mut dyn FnMut(&str) -> Answer) -> Result<(), Fail> {
             let at = {
                 let mut turns = self.turns.lock().unwrap();
                 *turns += 1;
@@ -467,15 +501,6 @@ pub mod acted {
                     }
                 }
             }
-            Ok(())
-        }
-
-        fn find(&self, program: &str) -> Option<PathBuf> {
-            Some(PathBuf::from(program))
-        }
-
-        fn open(&self, what: &str) -> Result<(), String> {
-            self.calls.lock().unwrap().push(format!("open {what}"));
             Ok(())
         }
     }

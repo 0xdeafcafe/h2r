@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use device_play::board::{
-    Ask, Board, Device, Kind, Met, Need, Play, Reach, Sends, Stage, Stands, Trouble,
+    Ask, Board, Code, Device, Kind, Met, Need, Play, Reach, Sends, Stage, Stands, Trouble,
 };
 use device_play::build::Job;
 use device_play::content::Hashes;
@@ -202,6 +202,37 @@ impl Desk {
         }
     }
 
+    /// [`Self::until`] with somebody at the terminal, who types the code of
+    /// an Apple TV when it asks.
+    fn until_typed(&mut self, asks: &mut Option<String>, mut is: impl FnMut(&Board, &mut Option<String>) -> bool) {
+        loop {
+            self.poll();
+            if is(&self.board, asks) {
+                return;
+            }
+            let Some(words) = asks.take() else {
+                thread::sleep(BEAT);
+                continue;
+            };
+            println!("{words}. Type it, or nothing to stop:");
+            let mut line = String::new();
+            let read = std::io::stdin().read_line(&mut line);
+            let ask = match Code::typed(&line) {
+                _ if read.is_err() || line.trim().is_empty() => Ask::StopPair,
+                Ok(code) => Ask::Code { code },
+                Err(why) => {
+                    println!("{why}");
+                    continue;
+                }
+            };
+            if let Err(why) = self.ask(&ask, None) {
+                println!("{why}");
+            }
+            // It says that it asks until it has heard the answer.
+            self.until(|b| b.set_up.as_ref().is_none_or(|s| !matches!(s.met(Need::PairCode), Some(Met::Asks(_)))));
+        }
+    }
+
     fn look(&mut self) -> Result<(), String> {
         self.ask(&Ask::Look, None)?;
         self.until(|b| b.looked && !b.looks);
@@ -219,7 +250,11 @@ impl Desk {
                 } else {
                     &d.model
                 },
-                reach(d.reach),
+                if (d.kind, d.reach) == (Kind::AppleTv, Reach::Untrusted) {
+                    "not paired yet"
+                } else {
+                    reach(d.reach)
+                },
                 d.id
             );
         }
@@ -236,7 +271,7 @@ impl Desk {
             b.set_up.as_ref().is_some_and(|s| {
                 !s.needs
                     .iter()
-                    .any(|(_, m)| matches!(m, Met::Looking | Met::Doing(_)))
+                    .any(|(_, m)| matches!(m, Met::Looking | Met::Doing(_) | Met::Asks(_)))
             })
         };
         self.until(ready);
@@ -245,9 +280,17 @@ impl Desk {
                 return Err(format!("An {} has no step {}", kind.words(), need.key()));
             }
             self.board.set_up = None;
+            if need == Need::PairCode && !typed.is_empty() {
+                return Err("The Apple TV shows its code once it is asked to pair. Leave the code out: it is asked for here".to_owned());
+            }
             self.ask(&Ask::Need { kind, need, typed }, None)?;
             let mut last = String::new();
-            self.until(|b| {
+            let mut asks = None;
+            self.until_typed(&mut asks, |b, asks| {
+                *asks = b.set_up.as_ref().and_then(|s| match s.met(Need::PairCode) {
+                    Some(Met::Asks(words)) => Some(words.clone()),
+                    _ => None,
+                });
                 let doing = b
                     .set_up
                     .iter()
@@ -271,7 +314,7 @@ impl Desk {
                 Met::Yes(words) => words.clone(),
                 Met::Never(why) => format!("can't be done: {why}"),
                 Met::Unseen => "can't be seen from here".to_owned(),
-                Met::No | Met::Looking | Met::Doing(_) => format!(
+                Met::No | Met::Looking | Met::Doing(_) | Met::Asks(_) => format!(
                     "to do: cargo xtask device setup {} {}{}",
                     kind.key(),
                     need.key(),
@@ -482,13 +525,13 @@ mod tests {
             stay: true,
         };
         assert_eq!((does, sends.iso.as_str()), (play, "/d/h2.iso"));
-        let (does, _) = said("setup apple-tv pair-code 1234").unwrap();
+        let (does, _) = said("setup xbox address 192.0.2.4").unwrap();
         assert_eq!(
             does,
             Does::SetUp {
-                kind: Kind::AppleTv,
-                need: Some(Need::PairCode),
-                typed: "1234".into()
+                kind: Kind::Xbox,
+                need: Some(Need::Address),
+                typed: "192.0.2.4".into()
             }
         );
         assert_eq!(said("build tvos").unwrap().0, Does::Build(Kind::AppleTv));
