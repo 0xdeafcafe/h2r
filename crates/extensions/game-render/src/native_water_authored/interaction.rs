@@ -8,7 +8,7 @@ use level_packs::{
     texture_pack::{Curve, Format, Texture},
     water_pack::{Layout, MapRef, Ripples},
 };
-use level_water::ripple::RIPPLES;
+use level_water::ripple::{RIPPLES, made};
 use native_render::water::MIRROR_REACH;
 use native_render::water::ripple::{self, Contact, Stamp};
 use native_render::world::WaterPlane;
@@ -226,14 +226,15 @@ impl Interactions {
                 continue;
             }
             let ripple = &RIPPLES[size_of(scale)];
+            let Some(made) = made(&ripple.entry()) else { continue };
             out.push(Stamp {
                 position: [x, y],
-                radius: ripple.start.radius,
-                strength: ripple.strength(),
+                radius: made.radius,
+                strength: made.strength,
                 rings: 0.0,
                 pattern: ripple.shape.from as u32,
-                life: ripple.seconds(),
-                spread: ripple.widens(),
+                life: made.seconds,
+                spread: made.widens,
             });
         }
         out
@@ -334,8 +335,9 @@ mod tests {
         let at = |x, scale| Contact { position: [x, 1., 1.], scale };
         let stamps = sea.halo3_impacts(&[at(1., 0.1), at(3., 0.9), at(3.1, 0.9), at(9., 0.9)]);
         let sizes: Vec<_> = stamps.iter().map(|s| (s.radius, s.strength, s.pattern)).collect();
-        assert_eq!(sizes, [(0.05, RIPPLES[0].strength(), 1), (0.2, RIPPLES[2].strength(), 1)]);
-        assert!((stamps[1].life - 1.0).abs() < 1e-6 && stamps[1].spread == RIPPLES[2].widens());
+        let [small, large] = [0, 2].map(|at| made(&RIPPLES[at].entry()).expect("a ripple"));
+        assert_eq!(sizes, [(0.05, small.strength, 1), (0.2, large.strength, 1)]);
+        assert!((stamps[1].life - 1.0).abs() < 1e-6 && stamps[1].spread == large.widens);
         assert!(sea.impacts(&[at(1., 0.1)]).is_empty(), "it is no freshwater");
     }
 

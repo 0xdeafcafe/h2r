@@ -29,7 +29,7 @@ flowchart LR
 | look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 98 `f32` by `param::*` (version 5 has 96 without the displacement scroll, version 4 has 87 without the slope bias or reflection ramp either, version 3 has 59 without the slope layers either); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
 | surface | look index, lightmap page (-1 none), cluster, vertices (25 `f32`: position, uv, normal, tangent, binormal, lightmap uv, the nine water values), triangles (`u32` x3) |
 | underwater setting | name (`water_physicsNN`), murkiness, fog colour (linear, unexposed): a `skya` `underwater_settings` element, in the sky's order (`h3_convert::water::underwater_settings`) |
-| ripples | a flag byte, then when 1: the pattern map (the `water_ripples` array's texture pack key), the `rwrd` definitions (path, flags word, one entry of eight `f32` named `unknown_0` to `unknown_7`: the first eight floats of the tag's 0x4c-byte root; a definition that does not read leaves its size out and is logged, the water and the other sizes stay) and the liquid global materials' three definition indices (small, medium, large) |
+| ripples | a flag byte, then when 1: the pattern map (the `water_ripples` array's texture pack key), the `rwrd` definitions (path, flags word, one entry of eight `f32`: radius, height, speed, speed bias, scatter, longest life, shortest life, rising share, the first eight floats of the tag's 0x4c-byte root; a definition that does not read leaves its size out and is logged, the water and the other sizes stay) and the liquid global materials' three definition indices (small, medium, large) |
 
 A look's arrays and cube are pack textures with their square slices stacked down one 2D texture, mips made per slice (`h3_convert::water::stacked`); an array's slice count is its height over its width. `v8u8` (the slope array) is stored biased: byte `b` is `(b - 128) / 127`, so the shader's `(t * 255 - 128) / 127` gives back the signed texel.
 
@@ -537,7 +537,7 @@ flowchart LR
 
 Bindings: group 0 from `gpu::RIPPLE_BINDING` (window block, slope buffer, sampler). The pattern is the pack's `water_ripples` array; without it the buffers exist and no ripple starts.
 
-Stamps come from the engine's decal and light part events (`part_scene::account` offers each as a `Contact`); the Halo 3 adapter keeps those within `MIRROR_REACH` of a water plane's height and inside its bounds, sizes them by the effect's scale, and makes each stamp from the first liquid material's definition (`stamp_of`: `unknown_0` amplitude, `unknown_2` radius, `unknown_5` life, `unknown_6` growth, all **S**).
+Stamps come from the engine's decal and light part events (`part_scene::account` offers each as a `Contact`); the Halo 3 adapter keeps those within `MIRROR_REACH` of a water plane's height and inside its bounds, sizes them by the effect's scale, and makes each stamp from the first liquid material's definition (`stamp_of`) by the sums of Halo 3's engine (`h3_water::ripple::made`, [the note](../../games/h3/notes/2026-12-29-water-settings.md)).
 
 On the Halo 1/2 adapter, built-in parts styled `freshwater` bind one generated 32×32 radial pattern (`game_render::native_water_authored::interaction`). The stamp shader supplies the travelling rings. Each BSP shares the Studio pick mesh with its own interaction state. A short vertical ray checks the actual triangles, including sloping rivers and parts that reflect a cube.
 

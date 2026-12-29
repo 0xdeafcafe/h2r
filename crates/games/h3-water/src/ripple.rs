@@ -136,24 +136,37 @@ const MOST_HEIGHT: f32 = 2.0;
 /// in 0x8244ae08; 0x82025498).
 const MOST_SPEED: f32 = 0.03 / 0.033;
 
-/// How Halo 3's engine makes a ripple of a definition (0x8244ae08 in its
-/// default.xex, which draws lots for the ranges). It also scales height and
-/// speed by how fast the thing that made it moved, which these leave at 1.
-impl Ripple {
+/// A ripple as it is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Made {
+    pub radius: f32,
+    /// The height its shape is drawn at.
+    pub strength: f32,
     /// The seconds it lives, on average: the shortest life and the square of
     /// a lot (0 to 1) of the rest.
-    pub fn seconds(&self) -> f32 {
-        self.life.shortest + (self.life.longest - self.life.shortest) / 3.0
-    }
-
+    pub seconds: f32,
     /// How much wider it is when it dies than when it starts.
-    pub fn widens(&self) -> f32 {
-        1.0 + self.start.speed.min(MOST_SPEED) * self.seconds() / self.start.radius
-    }
+    pub widens: f32,
+}
 
-    /// The height its shape is drawn at.
-    pub fn strength(&self) -> f32 {
-        (self.start.height * HEIGHT_SCALE).min(MOST_HEIGHT)
+/// How Halo 3's engine makes a ripple of a definition's first eight floats
+/// (0x8244ae08 in its default.xex, which draws lots for the ranges). It also
+/// scales height and speed by how fast the thing that made it moved, which
+/// this leaves at 1. `None` for one with no radius or life.
+pub fn made(&[radius, height, speed, _, _, longest, shortest, _]: &[f32; 8]) -> Option<Made> {
+    let seconds = shortest + (longest - shortest) / 3.0;
+    if !(radius > 0.0 && seconds > 0.0) {
+        return None;
+    }
+    let widens = 1.0 + speed.min(MOST_SPEED) * seconds / radius;
+    Some(Made { radius, strength: (height * HEIGHT_SCALE).min(MOST_HEIGHT), seconds, widens })
+}
+
+impl Ripple {
+    /// Its first eight floats, in the tag's order.
+    pub fn entry(&self) -> [f32; 8] {
+        let (start, life) = (&self.start, &self.life);
+        [start.radius, start.height, start.speed, start.speed_bias, start.scatter, life.longest, life.shortest, life.rising]
     }
 
     /// The tag's bytes, big-endian, without what follows its root.
@@ -174,9 +187,7 @@ impl Ripple {
 
     /// As the water pack holds one: its flags and first eight floats.
     fn packed(&self) -> RippleDefinition {
-        let (start, life) = (&self.start, &self.life);
-        let entry = [start.radius, start.height, start.speed, start.speed_bias, start.scatter, life.longest, life.shortest, life.rising];
-        RippleDefinition { name: self.name.to_owned(), header: self.flags, entries: vec![entry] }
+        RippleDefinition { name: self.name.to_owned(), header: self.flags, entries: vec![self.entry()] }
     }
 }
 

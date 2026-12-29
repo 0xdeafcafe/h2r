@@ -27,6 +27,8 @@ level-packs.workspace = true
 # The stored Halo 3 shader (`h3_tags::shader`) the looks are read from, and the
 # library that hands over its root.
 h3-tags.workspace = true
+# How Halo 3's engine makes a ripple of its definition.
+h3-water = { path = "../h3-water" }
 tags-material.workspace = true
 tags.workspace = true
 map.workspace = true

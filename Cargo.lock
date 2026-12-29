@@ -6800,6 +6800,7 @@ dependencies = [
  "frame-scene",
  "gfx",
  "h3-tags",
+ "h3-water",
  "hud-kit-core",
  "level-packs",
  "logging",

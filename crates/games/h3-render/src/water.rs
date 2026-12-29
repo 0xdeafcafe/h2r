@@ -223,14 +223,9 @@ pub fn install(
 /// scale stands for the sweetener's size).
 pub const SMALL_BELOW: f32 = 0.15;
 pub const MEDIUM_BELOW: f32 = 0.5;
-/// What a definition entry's first float (`unknown_0`) is multiplied by to
-/// be the stamp's strength (**S**; the disc gives no field names).
-pub const STRENGTH_SCALE: f32 = 10.0;
-/// What `unknown_6` is multiplied by to be the radius growth over the life
-/// (**S**).
-pub const SPREAD_SCALE: f32 = 4.0;
-/// Ring cycles of a Halo 3 stamp (**S**).
-pub const RING_CYCLES: f32 = native_render::water::ripple::RING_CYCLES;
+/// The slice of the pattern array a ripple starts as: the second, in every
+/// definition on the disc (`rwrd +0x30`, which the water pack does not hold).
+const SHAPE: u32 = 1;
 /// Contacts closer than this, in the plane, are one impact (a decal and a
 /// light of the same effect) (**S**).
 pub const SAME_IMPACT: f32 = 0.25;
@@ -246,24 +241,20 @@ pub fn size_of(scale: f32) -> usize {
     }
 }
 
-/// The stamp of definition `def`'s first entry at `at`, for size class
-/// `size` (the pattern slice), under the field roles the disc does not name
-/// (**S**: `unknown_0` the amplitude, `unknown_2` the radius in world units,
-/// `unknown_5` the life in seconds, `unknown_6` the growth). `None` for an
-/// entry with no radius or life.
-pub fn stamp_of(def: &level_packs::water_pack::RippleDefinition, size: usize, at: [f32; 2]) -> Option<native_render::water::ripple::Stamp> {
-    let e = def.entries.first()?;
-    if !(e[2] > 0.0 && e[5] > 0.0) {
-        return None;
-    }
+/// The stamp of definition `def`'s first entry at `at`, by the sums of Halo
+/// 3's engine ([`h3_water::ripple::made`]). It has rings where the definition
+/// swings. `None` for an entry with no radius or life.
+pub fn stamp_of(def: &level_packs::water_pack::RippleDefinition, at: [f32; 2]) -> Option<native_render::water::ripple::Stamp> {
+    let made = h3_water::ripple::made(def.entries.first()?)?;
+    let swings = def.header & h3_water::ripple::flag::SWINGS != 0;
     Some(native_render::water::ripple::Stamp {
         position: at,
-        radius: e[2],
-        strength: e[0] * STRENGTH_SCALE,
-        pattern: size as u32,
-        rings: RING_CYCLES,
-        life: e[5],
-        spread: 1.0 + e[6] * SPREAD_SCALE,
+        radius: made.radius,
+        strength: made.strength,
+        pattern: SHAPE,
+        rings: if swings { native_render::water::ripple::RING_CYCLES } else { 0.0 },
+        life: made.seconds,
+        spread: made.widens,
     })
 }
 
@@ -287,7 +278,7 @@ pub fn stamps(
         }
         let size = size_of(c.scale);
         let def = ripples.materials.iter().find_map(|m| m.sizes[size]).and_then(|k| ripples.definitions.get(usize::from(k)));
-        if let Some(stamp) = def.and_then(|d| stamp_of(d, size, [x, y])) {
+        if let Some(stamp) = def.and_then(|d| stamp_of(d, [x, y])) {
             out.push(stamp);
         }
     }
@@ -460,14 +451,14 @@ mod tests {
         ];
         let made = super::stamps(&ripples, &planes, &contacts);
         assert_eq!(made.len(), 3, "{made:?}");
-        assert_eq!(made.iter().map(|s| s.pattern).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!(made.iter().map(|s| (s.radius, s.pattern, s.rings)).collect::<Vec<_>>(), [(0.05, 1, 0.0), (0.15, 1, 0.0), (0.2, 1, 0.0)]);
         let small = made[0];
         assert_eq!(small.position, [2.0, 2.0]);
-        assert!((small.radius - 0.3).abs() < 1e-6 && (small.life - 0.2).abs() < 1e-6);
-        assert!((small.strength - 0.5).abs() < 1e-6 && (small.spread - 1.4).abs() < 1e-6, "{small:?}");
+        assert!((small.strength - 0.1).abs() < 1e-6 && (small.life - 0.4 / 3.0).abs() < 1e-6, "{small:?}");
+        assert!((small.spread - 1.8).abs() < 1e-5, "{small:?}");
         assert_eq!((super::size_of(0.1), super::size_of(0.3), super::size_of(0.9)), (0, 1, 2));
         // An entry with no radius makes none.
-        assert!(super::stamp_of(&def([0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), 0, [0.0; 2]).is_none());
+        assert!(super::stamp_of(&def([0.0, 0.1, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), [0.0; 2]).is_none());
     }
 
     /// The screen's tone curve inverts back to the exposed value.

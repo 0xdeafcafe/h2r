@@ -434,7 +434,7 @@ the workspace checks are in
 | `h3-render` | games | Halo 3's side of the engine's render seams: its material families (world, objects, probes, lights, water) and its luminance-driven exposure as a frame stage (docs/games/h3/materials.md) | [materials.md](games/h3/materials.md) | in progress |
 | `h3-sim` | games | Halo 3 biped movement as a native sim system, beside Halo 2's shields and damage (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
-| `h3-water` | games | Halo 3's water on a level that is not Halo 3's: the settings of its three multiplayer waters and its ripples, their maps read from the player's own Halo 3, and maps made in code for when there is none | [water.md](engine/native-render/water.md) | in progress |
+| `h3-water` | games | Halo 3's water on a level that is not Halo 3's: the settings of its three multiplayer waters and its ripples, their maps read from the player's own Halo 3, and maps made in code for when there is none (docs/engine/native-render/water.md) | [water.md](engine/native-render/water.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
 | `app-icon` | apps | The app icons: the game's for the unbundled Mac windows (content/app-icon) and ick's mark |  |  |
 | `ark-install` | apps | Install discovered sources into the local store for h2 import and Studio (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |

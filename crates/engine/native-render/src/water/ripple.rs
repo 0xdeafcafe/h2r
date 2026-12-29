@@ -32,9 +32,9 @@ pub const BUFFER_SIZE: u32 = 256;
 /// The window's radius, in world units: a point this far from the eye is at
 /// the buffer's edge (**S**; `k_ripple_buffer_radius` is the engine's).
 pub const WINDOW_RADIUS: f32 = 24.0;
-/// The most live particles; a new one past it drops the oldest (**S**;
-/// `k_vs_maximum_ripple_particle_number` is the engine's).
-pub const MAX_PARTICLES: usize = 256;
+/// The most live particles; a new one past it drops the oldest (Halo 3's
+/// `k_vs_maximum_ripple_particle_number`, `0x820589d8` in its default.xex).
+pub const MAX_PARTICLES: usize = 2048;
 /// The pattern array's slices (`water_ripples`).
 pub const PATTERN_SLICES: u32 = 3;
 /// What the water multiplies a slope texel's bias by (**V**, the pixel
@@ -55,8 +55,9 @@ pub const WINDOW_OUTER: f32 = 1.0;
 pub const WINDOW_FALLOFF: f32 = 0.5;
 /// The longest frame time a particle ages by (**S**).
 pub const MAX_FRAME_DT: f32 = 0.1;
-/// The contacts held between two draws (**S**).
-pub const MAX_CONTACTS: usize = 64;
+/// The contacts held between two draws (as many as Halo 3 starts in a
+/// frame, `0x8244a9e8`).
+pub const MAX_CONTACTS: usize = 128;
 /// The buffers' format: signed, additive-blendable, filterable.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 

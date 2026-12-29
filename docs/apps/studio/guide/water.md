@@ -22,7 +22,7 @@ Lay a lake, fill a hollow or draw a stream, and choose how it looks. Any level c
 2. **Fill a hollow**: Press `2` and click low ground. It fills to the lowest edge.
 3. **Draw a stream**: Press `3` and draw from high to low. It runs downhill.
 4. **Raise or lower it**: Drag the ring over its middle.
-5. **Pick a look**: Press a picture in **Look**. The water of Halo and Halo 3 is there too, once you have those games.
+5. **Pick a look**: Press a picture in **Look**. The water of Halo and Halo 3 is there too, once you have those games. **Halo 3 water** is Last Resort's.
 6. **Set it by hand**: Change the waves, the foam and how far one sees into it. The lock on a row keeps it when you pick another look.
 
 ## What Cmd+S keeps
