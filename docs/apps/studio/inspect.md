@@ -446,7 +446,8 @@ The listing grows so a client can draw a row without a table of its own:
 Use `render.mode` or Studio’s `inspect.mode` to choose how the game draws
 the scenario. **Lit** shows the finished game picture by default. Geometry
 and lighting inspection views are private to the editor and leave the
-simulation unchanged.
+simulation unchanged. A view the game cannot draw goes back to the one
+before, and the bench says why.
 
 In World, [View → Shading](frame.md#one-world) offers Game, Flat,
 Lightmap only, Texel density and Collision. The API exposes the remaining

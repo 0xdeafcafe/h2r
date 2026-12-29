@@ -196,9 +196,11 @@ pub struct Engine {
     pub note: Option<String>,
     /// Left by `bench.engine` and `inspect.mode`, taken by [`Play::engine_pump`].
     pub asks: Vec<Ask>,
-    /// The view's mode as the game last answered it (`render.mode`); `None`
-    /// is `lit`.
+    /// The view's mode: the one asked for until the game answers, then the
+    /// one it draws (`render.mode`); `None` is `lit`.
     pub mode: Option<String>,
+    /// The mode the game last said it draws, which a refused one leaves.
+    drawn: Option<String>,
     /// The lighting chosen in this Studio session (`None`: the game's own,
     /// [`Lighting::game_default`], sent to no game); applied to each game
     /// Studio starts.
@@ -596,17 +598,34 @@ impl Play {
                 e.in_flight = false;
                 e.capture = Some(v);
             }
-            (method::RENDER_MODE, Ok(v)) => {
-                e.note = None;
-                e.mode = v["mode"].as_str().filter(|m| *m != "lit").map(str::to_owned);
-            }
-            (method::RENDER_MODE, Err(why)) => e.note = Some(why.message),
+            (method::RENDER_MODE, answer) => e.mode_answered(answer.map_err(|why| why.message)),
             (_, Err(why)) => {
                 e.in_flight = false;
                 e.note = Some(why.message);
             }
             _ => {}
         }
+    }
+}
+
+impl Engine {
+    /// A new game draws lit, whatever the last one drew.
+    pub(super) fn mode_forgotten(&mut self) {
+        self.mode = None;
+        self.drawn = None;
+    }
+
+    /// The game's answer to `render.mode`. A mode it cannot draw leaves the
+    /// one before on, and the note says why.
+    fn mode_answered(&mut self, answer: Result<Value, String>) {
+        match answer {
+            Ok(v) => {
+                self.note = None;
+                self.drawn = v["mode"].as_str().filter(|m| *m != "lit").map(str::to_owned);
+            }
+            Err(why) => self.note = Some(why),
+        }
+        self.mode.clone_from(&self.drawn);
     }
 }
 
@@ -688,6 +707,27 @@ mod tests {
             live_params(&rows),
             [json!({"name": "sun.time", "value": 18.5}), json!({"name": "clouds.cover", "value": null})]
         );
+    }
+
+    /// The mode asked for is shown until the game answers; one it refuses
+    /// goes back to the one it draws.
+    #[test]
+    fn a_mode_the_game_refuses_is_not_the_mode_shown() {
+        let mut e = Engine { mode: Some("lights".into()), ..Engine::default() };
+        e.mode_answered(Err("lights needs the live lighting".into()));
+        assert_eq!((e.mode.as_deref(), e.note.as_deref()), (None, Some("lights needs the live lighting")));
+        e.mode = Some("depth".into());
+        e.mode_answered(Ok(json!({"mode": "depth"})));
+        assert_eq!((e.mode.as_deref(), e.note.as_deref()), (Some("depth"), None));
+        e.mode = Some("lights".into());
+        e.mode_answered(Err("no".into()));
+        assert_eq!(e.mode.as_deref(), Some("depth"));
+        e.mode_answered(Ok(json!({"mode": "lit"})));
+        assert_eq!(e.mode, None);
+        e.mode_answered(Ok(json!({"mode": "depth"})));
+        e.mode_forgotten();
+        e.mode_answered(Err("no".into()));
+        assert_eq!(e.mode, None, "the last game's mode is not this one's");
     }
 
     /// A dial and a sun change are queued for the game in the order made,

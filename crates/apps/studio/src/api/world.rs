@@ -80,7 +80,7 @@ const SUN: MethodDef = def(
 
 const INSPECT_MODE: MethodDef = def(
     m::INSPECT_MODE,
-    "The World's projection of the game's picture (docs/apps/studio/inspect.md, \"Views\"): `Preview | Lighting & art | Full` and each one's fold of modes. With no `name` it reads; `name` sets the paired game's view mode through `render.mode` (`wireframe`, `normals`, `depth`, `overdraw`, `lightmap`, `lightmap_density`, `lightmap_seams`, `lights`; `lit` or null resets). A private view override of the game: no package, tag or sim state changes. REFUSED with no game paired; the game refuses a mode it cannot draw (`lights`) and says why in `bench.engine`'s `note`",
+    "The World's projection of the game's picture (docs/apps/studio/inspect.md, \"Views\"): `Preview | Lighting & art | Full` and each one's fold of modes. With no `name` it reads; `name` sets the paired game's view mode through `render.mode` (`wireframe`, `normals`, `depth`, `overdraw`, `lightmap`, `lightmap_density`, `lightmap_seams`, `lights`; `lit` or null resets). A private view override of the game: no package, tag or sim state changes. REFUSED with no game paired; a mode the game cannot draw (`lights`) gives way to the one before once it answers, and `bench.engine`'s `note` says why",
     r#"{"name?":"string|null"}"#,
     r#"{"paired":"boolean","mode":"string","projection":"preview|lighting_art|full","modes":"[{name,projection}]"}"#,
     r#"{"name":"wireframe"}"#,
