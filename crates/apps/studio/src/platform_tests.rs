@@ -24,7 +24,7 @@ const ALLOWED: [(&str, &str); 11] = [
 ];
 
 /// The browser's half of the app, which has the page around it to talk to.
-const PAGE: [&str; 3] = ["app/browser/audition_output.rs", "app/browser/screen_kit.rs", "app/string_ids.rs"];
+const PAGE: [&str; 2] = ["app/browser/audition_output.rs", "app/browser/screen_kit.rs"];
 
 /// What names a platform, in code and in the line of a `cfg`.
 const TELLS: [&str; 8] = ["target_os", "target_family", "target_vendor", "target_arch", "std::os::", "consts::OS", "msg_send!", "libc::"];

@@ -376,6 +376,7 @@ fn ways(cx: &mut Cx<'_, '_>) {
     if look.switch(now == Way::Look).off(no_water.filter(|_| now != Way::Look)).show(cx.ui) {
         to = Some(if now == Way::Look { Way::Sheet } else { Way::Look });
     }
+    bar::next(cx.ui);
     let none = (cx.app.pool().is_none() && now != Way::Mirror).then_some("Pick a sheet, a lake or a stream first");
     let does = "Copies the picked water to the other side of a line you drag";
     let mirror = Tool::new("water-mirror", Icon::Mirror, "Mirror", does).key(Bound::Panel("Paint: the bar's fifth tool, and Water's"));

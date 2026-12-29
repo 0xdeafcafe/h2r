@@ -107,6 +107,19 @@ fn click(h: &mut Headless, app: &mut App, what: &str) {
     h.mouse([-1.0e4, -1.0e4], false);
 }
 
+/// Presses "Only what it changes" on the Presets lens's bar, or behind the
+/// arrow that has what a narrow bar has no room for, which is then closed.
+fn only_what_it_changes(h: &mut Headless, app: &mut App) {
+    const TOOL: &str = "##preset-changed";
+    h.frames(app, 2).unwrap();
+    if item_at(h, TOOL).is_some() {
+        return click(h, app, TOOL);
+    }
+    click(h, app, "##rules-more");
+    click(h, app, TOOL);
+    h.step(app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+}
+
 #[test]
 fn game_content_and_the_presets_lens_draw_on_real_data() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -149,9 +162,9 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         app.preset_apply(PresetEdit::Select("Long rush".into())).unwrap();
         written.push(shot(&mut h, &mut app, "presets", "screen-game-type", None));
         // Only the five values Long rush sets.
-        click(&mut h, &mut app, "##preset-changed");
+        only_what_it_changes(&mut h, &mut app);
         written.push(shot(&mut h, &mut app, "presets-changed", "screen-game-type", None));
-        click(&mut h, &mut app, "##preset-changed");
+        only_what_it_changes(&mut h, &mut app);
         // The starting weapon's menu, open: the names the script writes.
         // The form scrolls down to it first.
         h.frames(&mut app, 2).unwrap();

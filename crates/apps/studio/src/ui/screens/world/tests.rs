@@ -590,8 +590,16 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
     world("world-water", |h, app| {
         press(h, app, "strip-world>##water");
         assert!(h.scene.find("win:pane-world-water").is_ok());
-        for part in ["tools-world>Sheet###water-", "tools-world>##water-delete", "pane-world-water>###water-look-sea"] {
+        for part in ["tools-world>Sheet###water-", "pane-world-water>###water-look-sea"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        // Remove, or the arrow it is behind when the bar has no room for it.
+        assert!(["##water-delete", "##world-more"].iter().any(|part| h.scene.find(&format!("tools-world>{part}")).is_ok()));
+        // Every tool of the bar is on its one line. One under it is seen and
+        // takes no press.
+        let bar = h.scene.windows.iter().find(|w| w.name == "###tools-world").expect("the World's bar").rect;
+        for part in h.scene.items.iter().filter(|i| i.window == "###tools-world") {
+            assert!(part.rect[1] >= bar[1] && part.rect[3] <= bar[3], "{} is at {:?}, off the bar at {bar:?}", part.label, part.rect);
         }
         app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.5, None, None).unwrap();
         frames(h, app, 2);
@@ -1738,11 +1746,11 @@ fn a_mood_card_sets_the_whole_look_in_one_step_and_the_level_names_it() {
         assert_eq!(app.level_sky().cloned(), golden);
         press(h, app, "pane-world-sky>###sky-mood-big-storm");
         assert_eq!(app.level_sky().unwrap().wind.speed, golden.as_ref().unwrap().wind.speed, "a locked row stays");
-        press(h, app, "pane-world-sky>###sky-undo");
+        press(h, app, "pane-world-sky>##sky-undo");
         assert_eq!((app.level_sky().cloned(), app.mood_said().as_deref()), (golden, Some("Golden hour")));
-        press(h, app, "pane-world-sky>###sky-undo");
+        press(h, app, "pane-world-sky>##sky-undo");
         assert!(app.mood_locked().is_empty(), "the lock was a step of its own");
-        press(h, app, "pane-world-sky>###sky-undo");
+        press(h, app, "pane-world-sky>##sky-undo");
         assert_eq!((app.level_sky(), app.mood_said(), app.pairing.environment.draft.grade), (None, None, grade));
     });
 }
@@ -1795,7 +1803,7 @@ fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
         for part in ["###sky-lightning-strength", "###sky-lightning-near", "###sky-lightning-far", "###sky-thunder"] {
             assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
         }
-        press(h, app, "pane-world-sky>###sky-undo");
+        press(h, app, "pane-world-sky>##sky-undo");
         assert_eq!(app.level_sky(), Some(&rain), "one pick is one step");
         press(h, app, "pane-world-sky>###sky-weather-ash");
         assert_eq!(app.weather_now().unwrap().weather, sky_weather::Weather::Ash);

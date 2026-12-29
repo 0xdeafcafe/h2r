@@ -37,7 +37,7 @@ fn the_fonts_page_in_each_of_its_states() {
         h.frames(app, 3).unwrap();
     };
     // Painting is among what can be done with the character.
-    click(&mut h, &mut app, "pane-fonts-about>###font-character-more");
+    click(&mut h, &mut app, "pane-fonts-about>##font-character-more");
     click(&mut h, &mut app, "###font-paint");
     assert!(h.scene.find("screen-fonts>###font-glyph").is_ok());
     shot(&mut h, &mut app, "glyph");

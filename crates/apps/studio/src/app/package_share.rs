@@ -34,11 +34,13 @@ use super::package_doc::{archive, loaded_local};
 use super::patch_store::{SCRATCH, UNSORTED_OFF};
 
 /// Where a package built from the disc stays.
-const STAYS: &str = if cfg!(feature = "native") {
-    "Studio can't make its recipe yet, so it stays on this Mac."
-} else {
-    "Studio can't make its recipe yet, so it stays in this browser."
-};
+fn stays() -> &'static str {
+    if cfg!(feature = "native") {
+        host_shell::words::fixed("Studio can't make its recipe yet, so it stays on this Mac.")
+    } else {
+        "Studio can't make its recipe yet, so it stays in this browser."
+    }
+}
 
 /// What puts a [`Said`] right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -362,7 +364,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
                 if marked_patches {
                     c.stop(refusal(format!("{patches} in {}", c.name)), None);
                 }
-                c.note(host_shell::words::fixed(STAYS), None);
+                c.note(stays(), None);
             }
         }
     }

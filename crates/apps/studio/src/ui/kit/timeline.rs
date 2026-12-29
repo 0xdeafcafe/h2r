@@ -786,6 +786,10 @@ impl Timeline<'_> {
             drawn.push(Drawn { row: n, name, keys, clips });
         }
         ui.set_cursor_screen_pos([x, top]);
+        // The rail of a sound track has its own controls, drawn over this.
+        if self.tracks.iter().any(|t| t.audio.is_some()) {
+            ui.set_next_item_allow_overlap();
+        }
         let ground = aside(ui, || touch(ui, &format!("##{}-lanes", self.id), [width, all], &Tip::new("Timeline", "Drag to pick what is in the box")));
         if ground.hovered {
             super::tips::withdraw();

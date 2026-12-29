@@ -188,10 +188,11 @@ fn back_past_the_first_link_shows_the_level() {
     app.dispatch(Action::OpenDoc(doc));
     app.sync_bench();
     assert_eq!(app.front_doc(), Some(doc));
+    let tag = app.frame.chain.current().unwrap().address.clone();
     app.frame.chain.back(Some(None)).unwrap();
     app.sync_bench();
     assert_eq!((app.front_doc(), app.frame.chain.cursor), (Some(Doc::Map), None));
-    while app.frame.chain.current().is_none_or(|l| Some(&l.address) != app.tab_bench(doc).map(|l| &l.address)) {
+    while app.frame.chain.current().is_none_or(|l| l.address != tag) {
         app.frame.chain.forward().unwrap();
     }
     app.sync_bench();

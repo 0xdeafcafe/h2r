@@ -247,8 +247,11 @@ There are 24, each with a page, a moment and one button
 (`spark_guide::lines::HINTS`). One that shines on a control is due only while
 that control is on the page and on. A hint comes once. None comes over a
 dialog, or while somebody types, drags, plays or makes a video
-(`spark_guide::pace::Busy`). Escape or one press puts it away,
-and so does leaving the page or the tool it is about.
+(`spark_guide::pace::Busy`). Escape or one press puts it away.
+
+A hint that came by itself goes by itself when what it says is no longer so
+(`App::spark_holds`): a package was chosen, its page or tool was left, its
+button was pressed or went off. One opened from Settings stays to be read.
 
 He also says when a script did not compile, a save failed or the game
 stopped: plainly, with the program's own reason.

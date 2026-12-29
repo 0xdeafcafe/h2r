@@ -458,12 +458,19 @@ impl<'a> Walk<'a> {
                 o
             }
             // No block operation recorded where its elements came from: each
-            // is the Saved element at its address, or new.
+            // is the Saved element at its address, or new. A list a Save grew
+            // is Saved's where it lies now, though the disc has no such
+            // elements (`TagDoc::element_origin`).
             None => (0..n)
                 .map(|i| {
-                    has_twin
-                        .then(|| self.doc.element_origin(self.tag, first + i * size).ok())
-                        .flatten()
+                    let at = first + i * size;
+                    if !has_twin {
+                        return None;
+                    }
+                    if saved.contains(&Key::Saved(at)) {
+                        return Some(at);
+                    }
+                    self.doc.element_origin(self.tag, at).ok()
                 })
                 .collect(),
         };

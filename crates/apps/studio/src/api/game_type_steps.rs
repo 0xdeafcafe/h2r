@@ -92,7 +92,7 @@ fn call(r: &mut RulesEditor, method: &str, p: &P) -> Reply {
     let start = block.head.range.start;
     let next = rules_steps::read(&text, start).map_err(|why| refused(format!("Not changed: {why}")))?;
     if text != r.text {
-        r.apply_quietly(rules_edit::Edit::to(text, edit.range.start));
+        r.step_write(rules_edit::Edit::to(text, edit.range.start));
     }
     Ok(answer(&r.text, &next))
 }
@@ -188,6 +188,11 @@ mod tests {
         assert_eq!(r.text.matches("score(killer, 1)").count(), 2, "{}", r.text);
         ask(&mut r, m::RULES_STEP, at(json!({"do": "remove", "step": 2}))).unwrap();
         assert_eq!(r.text, SRC);
+        let filled = |r: &RulesEditor| r.text.matches("score(killer, 1)").count();
+        assert!(r.form_step(true) && filled(&r) == 2, "{}", r.text);
+        assert!(r.form_step(true) && filled(&r) == 1 && r.text != SRC, "{}", r.text);
+        assert!(r.form_step(true) && r.text == SRC, "{}", r.text);
+        assert!(!r.form_step(true));
 
         for (bad, code) in [
             (json!({"do": "remove", "step": 0}), code::REFUSED),

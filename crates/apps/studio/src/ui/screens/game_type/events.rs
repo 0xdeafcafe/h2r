@@ -233,7 +233,7 @@ impl Knows for Here<'_> {
 /// One undo step of the text, with the keyboard left where it is.
 fn change(r: &mut RulesEditor, edit: &Edit) {
     let text = edit.apply(&r.text);
-    r.apply_quietly(rules_edit::Edit::to(text, edit.range.start + edit.text.trim_end_matches([' ', '\n', '}']).len()));
+    r.step_write(rules_edit::Edit::to(text, edit.range.start + edit.text.trim_end_matches([' ', '\n', '}']).len()));
 }
 
 #[derive(Default)]
