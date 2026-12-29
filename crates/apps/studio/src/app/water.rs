@@ -52,13 +52,21 @@ pub enum Drag {
 /// moved or removed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuiltIn {
-    /// `bsp:<checksum>:<index>`: the key of its style in the document.
+    /// `bsp:<checksum>:<index>`, or `bsp:<checksum>:sea` for the open sea: the
+    /// key of its style in the document.
     pub id: String,
     pub look: String,
     /// Effective style from the game's last load, which can include other
     /// packages; none where no game has listed it.
     pub loaded_style: Option<String>,
     pub centre: Vec3,
+}
+
+impl BuiltIn {
+    /// Whether it is the level's open sea, out to the horizon.
+    pub fn is_sea(&self) -> bool {
+        self.id.starts_with("bsp:") && self.id.ends_with(":sea")
+    }
 }
 
 /// The style that leaves a water as it was made.
