@@ -1751,6 +1751,7 @@ mod tests {
             "##globals-damages",
             "##globals-armour",
             "##globals-comes-to",
+            "##pane-comes-to",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
