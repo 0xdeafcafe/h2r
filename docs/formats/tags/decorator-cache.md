@@ -88,8 +88,9 @@ held in front, so the old groups' ranges hold.
 
 - A grid too small doubles about its origin, which moves no leaf. Past 256
   cells an axis it refuses: no shipped level has more.
-- Ground colour, light and the fade are those of the shipped plant nearest,
-  in the cell or one beside it. With none near, both colours are middle grey.
+- Ground colour, light and the fade are the plant's own (`Plant::lit`, which
+  the Halo 3 import gives), or those of the shipped plant nearest, in the
+  cell or one beside it. With none near, both colours are middle grey.
 - A plant's variant follows the set's weights, by a hash of where it stands,
   so one place always gets one plant.
 - Kinds 2, 3 and 5 are refused. No shipped level draws 3 or 5 this way.

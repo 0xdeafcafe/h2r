@@ -157,6 +157,7 @@ fn plants(file: &Path) -> Result<Vec<Plant>, String> {
                 variant: None,
                 // Only a build puts a plant in a cluster.
                 cluster: 0,
+                lit: None,
             })
         })
         .collect()

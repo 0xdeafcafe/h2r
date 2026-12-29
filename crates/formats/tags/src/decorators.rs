@@ -196,15 +196,19 @@ pub struct Plant {
     pub variant: Option<u8>,
     /// The BSP cluster the point is in.
     pub cluster: i16,
+    /// What it is baked with, or as the shipped plant nearest it is.
+    pub lit: Option<Lit>,
 }
 
-/// The light and ground a plant is baked with, taken from the shipped plant
-/// nearest it.
+/// The light and ground a plant is baked with.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Lit {
-    ground: u32,
-    light: u32,
-    fade: f32,
+pub struct Lit {
+    /// The colour of the ground, `0x00RRGGBB`.
+    pub ground: u32,
+    /// The light, `0x00RRGGBB`: the picture's own colour at half.
+    pub light: u32,
+    /// From 0.4 to 1 in a shipped level.
+    pub fade: f32,
 }
 
 /// What stands for a neighbour where a level has none near: middle grey,
@@ -775,7 +779,11 @@ impl PlantGrid {
         let mut next = self.clone();
         for plants in next.sorted(look, plants)? {
             let at = next.reach(plants[0].0.position)?;
-            let near = next.lit_near(at, raw)?;
+            let near = if plants.iter().all(|(p, ..)| p.lit.is_some()) {
+                Vec::new()
+            } else {
+                next.lit_near(at, raw)?
+            };
             next.lay(at, set, look, &plants, &near, raw)?;
         }
         *self = next;
@@ -800,7 +808,8 @@ impl PlantGrid {
         Ok(by_cell.into_values().collect())
     }
 
-    /// Lay `plants` in the cell `at`, each lit as the nearest of `near`.
+    /// Lay `plants` in the cell `at`, each lit as it says or as the nearest
+    /// of `near`.
     fn lay(
         &mut self,
         at: [u32; 3],
@@ -853,10 +862,11 @@ impl PlantGrid {
             let mut box_ = [[f32::MAX; 3], [f32::MIN; 3]];
             let mut stood = Vec::with_capacity(plants.len());
             for (i, p) in plants.iter().enumerate() {
-                let lit = near
-                    .iter()
-                    .min_by(|a, b| away(a.0, p.position).total_cmp(&away(b.0, p.position)))
-                    .map_or(UNLIT, |(_, lit)| *lit);
+                let lit = p.lit.unwrap_or_else(|| {
+                    near.iter()
+                        .min_by(|a, b| away(a.0, p.position).total_cmp(&away(b.0, p.position)))
+                        .map_or(UNLIT, |(_, lit)| *lit)
+                });
                 let (bytes, laid) = instance(p, class, variant, v, corner, lit);
                 resource(&mut section, ResourceKind::Block, 0, INSTANCE as u16)
                     .extend_from_slice(&bytes);
