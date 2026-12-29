@@ -40,6 +40,13 @@ Things that look the same share one tag. Change it and they all change. *Edits a
 3. *Pick several*: Open *Edits apply to* and tick each one in the list.
 4. *Change your mind*: Press *Back to shared*, or `Cmd+Z`.
 
+## What a weapon fires
+What a weapon fires is the *Projectile* of each of its *Barrels*: a bullet, a grenade or a rocket.
+
+1. *Open the weapon*: Search the *Library* for its name, such as sniper rifle, and open the weapon itself.
+2. *Pick another projectile*: Type `projectile` in *Find a field*. Press *Projectile* under *Barrels* and pick what it fires from now on, such as a rocket.
+3. *Keep the original*: Copy the weapon first. *New from this*, in the menu of the whole tag, gives you one of your own to change.
+
 ## Finding anything with Cmd+K
 Press `Cmd+K` or `Cmd+P` to see recent work. Type part of a name, several words or the first letters of words in a row. Try `hll` for `hinge_light_long`. A long word can have one letter missing, wrong or swapped with its neighbour.
 

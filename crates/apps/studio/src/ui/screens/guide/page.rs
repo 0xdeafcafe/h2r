@@ -36,6 +36,7 @@ impl Guide {
             .or(text.map(|t| t.lead))
             .unwrap_or("Every key, and where it works. A place's keys work while it has the keyboard.");
         let mut hit = None;
+        let jump = self.jump.take();
         let all = Area::here(ui, cx.room).pad(Pad::sides(space::EDGE, 0.0));
         let width = if sound { size::GUIDE_SOUND_ARTICLE } else { size::GUIDE_ARTICLE };
         all.scroll(ui, &format!("##guide-{id}"), |column| {
@@ -85,7 +86,7 @@ impl Guide {
                 }
                 let next = match (making, text) {
                     (Some(topic), _) => made(ui, article, topic),
-                    (_, Some(text)) => told(ui, article, text, sound.then_some(&mut self.sound_mark)),
+                    (_, Some(text)) => told(ui, article, text, jump, sound.then_some(&mut self.sound_mark)),
                     _ => { every_key(ui, article); None },
                 };
                 hit = next.map(Hit::Go).or(hit.take());
@@ -196,11 +197,19 @@ fn key_table(ui: &Ui, body: &mut Column<'_>, title: &str, rows: &Keys) {
 }
 
 /// A page with a text of its own: what is where across it, then what is
-/// done at the left, and the keys at the right.
-fn told(ui: &Ui, body: &mut Column<'_>, text: &'static Text, mut sound_mark: Option<&mut Option<usize>>) -> Option<&'static str> {
+/// done at the left, and the keys at the right. The section `jump` is
+/// scrolled to.
+fn told(ui: &Ui, body: &mut Column<'_>, text: &'static Text, jump: Option<usize>, mut sound_mark: Option<&mut Option<usize>>) -> Option<&'static str> {
     let named = |s: &&Section| s.title == "What is where";
+    let asked = jump.and_then(|n| text.sections.get(n));
+    let arrives = |column: &Column<'_>, section: &Section| {
+        if asked.is_some_and(|asked| std::ptr::eq(asked, section)) {
+            column.scroll_to_next();
+        }
+    };
     let mut diagram_y = None;
     for section in text.sections.iter().filter(named) {
+        arrives(body, section);
         if body.width() >= size::DIALOG_CREATION && sound_mark.is_some() {
             body.space(size::ICON);
             body.band(size::GUIDE_DIAGRAM, |area| {
@@ -219,6 +228,7 @@ fn told(ui: &Ui, body: &mut Column<'_>, text: &'static Text, mut sound_mark: Opt
     body.space(prose::SECTION_GAP);
     two_columns(body, |left| {
         for section in text.sections.iter().filter(|s| !named(s)) {
+            arrives(left, section);
             heading(ui, left, section.title);
             if let (Some(mark), Some(y), "Five things people do first") = (sound_mark.as_deref_mut(), diagram_y, section.title) {
                 sound_steps(ui, left, section, mark, y);

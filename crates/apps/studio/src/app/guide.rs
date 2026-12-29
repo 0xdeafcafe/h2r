@@ -16,6 +16,15 @@ use super::shell::{Dest, Doc, LinkPage, Page};
 use super::shortcuts::Context;
 use super::world_tool::WorldTool;
 
+pub(crate) mod index;
+// The browser has the list of pages alone: nobody there answers a question.
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+mod search;
+
+pub use index::{saying, section_at};
+#[cfg(feature = "native")]
+pub(crate) use search::Does;
+
 /// The address of a page of the guide, `guide:<page>`.
 pub const KIND: &str = "guide";
 /// The pages that have no text of their own.
@@ -191,21 +200,6 @@ pub fn whole(id: &str) -> Option<Cow<'static, str>> {
     let topic = topic_of(id)?;
     let steps: String = topic.steps.iter().enumerate().map(|(i, step)| format!("{}. {step}\n", i + 1)).collect();
     Some(Cow::Owned(format!("# {}\n\n{}\n\n{}\n\n{steps}", topic.name, topic.lead, topic.about)))
-}
-
-/// Whether what `id` says has every word of `find`.
-pub fn says(id: &str, find: &str) -> bool {
-    let mut words = title(id).to_lowercase();
-    if let Some(topic) = topic_of(id) {
-        for more in [topic.about, topic.lead].iter().chain(&topic.steps) {
-            words.push(' ');
-            words.push_str(&more.to_lowercase());
-        }
-    }
-    if let Some((.., text)) = TEXTS.iter().find(|(known, ..)| *known == id) {
-        words.push_str(&text.to_lowercase());
-    }
-    find.to_lowercase().split_whitespace().all(|w| words.contains(w))
 }
 
 /// What trying something opens.
@@ -668,7 +662,8 @@ mod tests {
 
     #[test]
     fn a_page_is_found_by_what_it_says() {
-        assert!(says("make-sound", "zanzibar gate") && says("sound", "drop a wav"));
-        assert!(!says("sound", "warthog") && says(START, "getting"));
+        let says = |page: &str, typed: &str| saying(typed).contains(&page);
+        assert!(says("make-sound", "zanzibar gate") && says("sound", "drop a wav") && says("sound", "a wvaeform"));
+        assert!(!says("sound", "warthog") && says(START, "getting") && says(KEYS, "every key"));
     }
 }

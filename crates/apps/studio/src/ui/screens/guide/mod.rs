@@ -38,10 +38,14 @@ const PUT_BACK: &str = "guide-put-back";
 
 pub(super) struct Guide {
     fit: bool,
+    /// What of the page is scrolled to when it is next drawn: a card of
+    /// Getting started, or a section of a page with a text of its own.
     jump: Option<usize>,
     /// The numbered part picked by a Sound step.
     sound_mark: Option<usize>,
     find: String,
+    /// The words last looked for, and the pages that have them.
+    found: (String, Vec<&'static str>),
     /// The folders of the list that are shut.
     shut: Vec<Shelf>,
     /// The page shown, and the address it was asked by.
@@ -57,7 +61,7 @@ pub(super) struct Guide {
 
 impl Default for Guide {
     fn default() -> Self {
-        Self { fit: false, jump: None, sound_mark: None, find: String::new(), shut: Vec::new(), page: guide::START, asked: None, picked: 0, across: 5, open: [true; 4] }
+        Self { fit: false, jump: None, sound_mark: None, find: String::new(), found: Default::default(), shut: Vec::new(), page: guide::START, asked: None, picked: 0, across: 5, open: [true; 4] }
     }
 }
 
@@ -107,6 +111,9 @@ impl Guide {
             let topic = address.as_ref().and_then(guide::at).and_then(|(_, topic)| topic);
             if let Some(n) = topic.and_then(|topic| TOPICS.iter().position(|t| t.id == topic.id)) {
                 self.picked = n;
+            }
+            if let Some(n) = address.as_ref().and_then(guide::section_at) {
+                self.jump = Some(n);
             }
             self.asked = asked;
         }

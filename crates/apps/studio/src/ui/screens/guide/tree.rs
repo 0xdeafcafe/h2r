@@ -23,7 +23,11 @@ impl Guide {
             field::search(ui, "guide-find", Tip::new("Search the guide", "Lists the pages that say these words"), &placeholder, &mut self.find, bar.width());
         });
         let find = self.find.trim().to_owned();
-        let fits = |id: &str| find.is_empty() || guide::says(id, &find);
+        if self.found.0 != find {
+            self.found = (find.clone(), guide::saying(&find));
+        }
+        let found = self.found.1.clone();
+        let fits = |id: &str| find.is_empty() || found.contains(&id);
         let rest = dock.rest();
         let [alone, folders] = [vec![Shelf::Alone], Shelf::FOLDERS.to_vec()].map(|s| s.into_iter().flat_map(guide::pages).any(fits));
         if !alone && !folders {
