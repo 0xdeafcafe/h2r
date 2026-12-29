@@ -24,7 +24,7 @@ pub(super) const EDITING: MethodDef = def(
     "Repeat audio on its tracks, align or join clips, convert a clip source, split or shorten quiet stretches, snap to a zero crossing, or edit samples. Repeat inserts copies after their selection. Align joins starts or ends at at. Silence uses threshold_db and minimum project frames; shorten leaves up to keep frames. Snap returns the frame nearest at on clip. samples accepts a clip-local spectral_gain rectangle or draw points. read_samples returns the rendered stereo frames of the clip before its fader",
     r#"{"mix?":"integer","revision?":"integer","op":"repeat|align|join|convert|split_silence|shorten_silence|snap_zero|samples|read_samples","clips?":"[integer]","clip?":"integer","from?":"integer","to?":"integer","tracks?":"[integer]","copies?":"integer","ripple?":"off|tracks|all","edge?":"start|end","at?":"integer","reach?":"integer","threshold_db?":"number","minimum?":"integer","keep?":"integer","rate?":"integer","channels?":"1|2","edit?":"{op:spectral_gain,from,to,low_hz,high_hz,db}|{op:draw,channel?,points:[{frame,value}]}"}"#,
     r#"{"mix":"integer","revision":"integer","changed?":"boolean","clips?":"[integer]","frame?":"integer","samples?":"[number]"}"#,
-    r#"{"op":"samples","clip":12,"edit":{"op":"spectral_gain","from":4800,"to":9600,"low_hz":5800,"high_hz":9000,"db":-15}}"#,
+    r#"{"op":"samples","clip":2,"edit":{"op":"spectral_gain","from":100,"to":500,"low_hz":5800,"high_hz":9000,"db":-15}}"#,
 );
 
 pub(super) fn labels(app: &mut App, p: &P) -> Reply {

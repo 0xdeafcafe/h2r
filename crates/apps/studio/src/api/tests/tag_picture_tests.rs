@@ -34,7 +34,7 @@ pub(super) fn setup(app: &mut App, t: &Temp) {
     let registry = R.get_or_init(|| {
         let schema = ::tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n").unwrap();
         let mut defs = ::tags::defs::Defs::default();
-        defs.parse_into("test", "group weap 0x40\n  0x10 f32[3] bounding_offset\n").unwrap();
+        defs.parse_into("test", "group weap 0x40\n  0x0 unknown 0x10\n  0x10 f32[3] bounding_offset\n  0x1c unknown 0x24\n").unwrap();
         Registry::build(&schema, &defs)
     });
     let map = t.path("weapon.map");

@@ -1125,6 +1125,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.audition.headless = true;
             call(api, app, m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
             call(api, app, m::MIX_TRACK, json!({"op": "add"}));
+            // Two sides to compare.
+            if n == m::MIX_COMPARE {
+                call(api, app, m::MIX_EFFECT, json!({"on": {"finished": true}, "op": "add", "effect": {"kind": "gain", "db": -6}}));
+            }
         }
         m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
             // A script of the level's own, with an event.
