@@ -221,6 +221,7 @@ pub mod scope;
 pub mod seams;
 mod shell;
 mod shell_capture;
+mod shell_press;
 pub(crate) mod tour_state;
 pub mod server;
 pub(crate) mod sound;
@@ -1879,6 +1880,7 @@ impl Api {
                 tour_state::play_checks::METHOD,
                 problems::TOUR_START,
                 sandbox_design::TOUR_HUD_COMPARE,
+                shell_press::METHOD,
             ]);
         }
         table
@@ -1985,6 +1987,13 @@ impl Api {
         }
         if method == sandbox_design::TOUR_HUD_COMPARE.name && self.isolated_serve() {
             return sandbox_design::tour_hud_compare(app, &P(&params));
+        }
+        if method == shell_press::METHOD.name && self.isolated_serve() {
+            app.packages_changed();
+            let pose = self.tour_pose.as_ref().map(|pose| pose.get()).unwrap_or_default();
+            return tour_state::capture(pose, app, |app| {
+                shell_press::call(app, self.lent.as_mut(), &mut self.gpu, &P(&params))
+            });
         }
         // In Forge mode a call that edits the scenario is refused as the
         // window's action is (`app::forge_mode`).

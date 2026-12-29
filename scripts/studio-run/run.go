@@ -557,7 +557,7 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 				r.keeps = false
 			}
 		case "c", "g":
-			good = r.one(res, s)
+			good = r.one(res, r.pictured(f, ft, s))
 		}
 		if err != nil {
 			return false, err
@@ -724,7 +724,7 @@ func (r *Run) lines(f *File, ft *Feature, res *Result, s *Step, nth int) {
 			if !answered && res.State == "notrun" {
 				continue
 			}
-			p, err := r.picture(f, ft, l, s.Kind)
+			p, err := r.picture(f, ft, l, s)
 			if err != nil {
 				bad("no picture: " + err.Error())
 				continue
@@ -734,15 +734,50 @@ func (r *Run) lines(f *File, ft *Feature, res *Result, s *Step, nth int) {
 	}
 }
 
-func (r *Run) picture(f *File, ft *Feature, l *Line, kind string) (Pic, error) {
-	name := fmt.Sprintf("%02d-%s", ft.Num, l.Name)
-	file := filepath.Join(r.o.out, "pics", f.Name, name+".png")
+// presses are the calls that draw the page themselves: an open menu and the
+// words in a search box are gone after them, so their picture is theirs.
+const presses = "shell.press"
+
+func (r *Run) pictureFile(f *File, ft *Feature, l *Line) string {
+	return filepath.Join(r.o.out, "pics", f.Name, fmt.Sprintf("%02d-%s.png", ft.Num, l.Name))
+}
+
+// pictured is s, and for a press with a pic line the same press asked to keep
+// its last frame there.
+func (r *Run) pictured(f *File, ft *Feature, s *Step) *Step {
+	if s.Kind != "c" || s.Method != presses {
+		return s
+	}
+	for _, l := range s.After {
+		if l.Kind != "pic" {
+			continue
+		}
+		file := r.pictureFile(f, ft, l)
+		os.MkdirAll(filepath.Dir(file), 0o755)
+		os.Remove(file)
+		b, _ := json.Marshal(file)
+		drawn := *s
+		drawn.Params = strings.TrimSuffix(strings.TrimSpace(s.Params), "}") + `,"size":[1440,900],"scale":2,"out":` + string(b) + "}"
+		return &drawn
+	}
+	return s
+}
+
+func (r *Run) picture(f *File, ft *Feature, l *Line, s *Step) (Pic, error) {
+	file := r.pictureFile(f, ft, l)
+	var found, pending []string
+	if s.Kind == "c" && s.Method == presses {
+		if !isFile(file) {
+			return Pic{}, errors.New("the press left none")
+		}
+		found, pending = findings(r.last)
+		return Pic{File: r.pics.add(file), Like: r.like(f, ft, l), Found: found, Pending: pending}, nil
+	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return Pic{}, err
 	}
 	os.Remove(file)
-	var found, pending []string
-	if kind != "g" {
+	if s.Kind != "g" {
 		b, _ := json.Marshal(map[string]any{"out": file, "size": []int{1440, 900}, "scale": 2, "items": false, "settle_timeout_ms": settling.Milliseconds()})
 		v, err := r.ick.conn.call("shell.capture", b, 90*time.Second)
 		if err != nil {
@@ -766,16 +801,22 @@ func (r *Run) picture(f *File, ft *Feature, l *Line, kind string) (Pic, error) {
 			}
 		}
 	}
+	return Pic{File: r.pics.add(file), Like: r.like(f, ft, l), Found: found, Pending: pending}, nil
+}
+
+// like is the drawing a picture is set beside: the one its line names, else
+// the feature's own.
+func (r *Run) like(f *File, ft *Feature, l *Line) string {
 	like := l.Value
 	if like == "" {
 		if row := r.book.find(f.Area, ft.Num); row != nil {
 			like = row.Drawing
 		}
 	}
-	if like != "" {
-		like = r.pics.drawing(r.o.design, like)
+	if like == "" {
+		return ""
 	}
-	return Pic{File: r.pics.add(file), Like: like, Found: found, Pending: pending}, nil
+	return r.pics.drawing(r.o.design, like)
 }
 
 // findings reads what shell.capture says of its own picture.

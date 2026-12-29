@@ -7,7 +7,7 @@
 use serde_json::Value;
 use studio_proto::{code, method as m};
 
-use super::{Reply, RpcError, err, tour_state};
+use super::{Reply, RpcError, err, shell_press, tour_state};
 use crate::app::{Action, Answer, App};
 
 /// How to go on for a call that takes `discard`.
@@ -29,9 +29,10 @@ pub(super) fn over_unsaved(app: &App, name: &str, or: &str) -> Result<(), RpcErr
 }
 
 /// The calls whose question stays: a restart is the person's to answer
-/// (`held` of its answer says it waits), and a tour's stand-in is the picture.
+/// (`held` of its answer says it waits), a tour's stand-in is the picture, and
+/// a press is what a person's would be, question and all.
 pub(super) fn may_ask(method: &str) -> bool {
-    method == m::STUDIO_RESTART || method == tour_state::METHOD
+    method == m::STUDIO_RESTART || method == tour_state::METHOD || method == shell_press::METHOD.name
 }
 
 /// `reply`, or why it did not go on when the call left a question.
