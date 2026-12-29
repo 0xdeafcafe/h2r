@@ -365,7 +365,7 @@ The page handles art separately (`Session::build_scenes` off).
                                           └─> as large as fit ─> 3  the last
 ```
 
-Then the [materials](#the-levels-materials) take its place, some at a time. Each of the three is a sketch, as the [first pictures](../studio/level-view.md) of the renderer's process are (`native_view::sketch`, `Shape::plain_sketch`): base map times lightmap by the renderer's fixed pass, which needs none of the game's material programs.
+Then the [materials](#the-levels-materials) take its place, some at a time. Each of the three is a sketch, as the [first pictures](../studio/level-view.md) of the renderer's process are (`native_view::sketch`, `Shape::plain_sketch`): base map times lightmap by the renderer's fixed pass, which needs none of the game's material programs. The pages are doubled for it (`sketch::as_bright`), as the game's programs double what they multiply, so what stays a sketch is as bright as its materials would be. What lights an object is read from the pages as they are stored (`LevelLights::of_shapes`).
 
 | What | Most | Past it |
 |---|---|---|
@@ -374,6 +374,8 @@ Then the [materials](#the-levels-materials) take its place, some at a time. Each
 | base maps, decoded | 64 MiB | the same |
 
 The module's memory does not grow, hence the limits. Before each step, and before each model, the page asks whether 128 MiB, and twice what the structures take, are still free (`shell::room_for`). When they are not, it reads no more: what is drawn stays, and the log and the light button say why. The decoded copies go once they are uploaded.
+
+What a level of the disc takes of each, and how far apart the ground is that two of its structures have, is printed by `cargo run -p scenario-edit --example level_light -- DISC.iso 03a_oldmombasa`. It only reads.
 
 - **The hour.** The lightmap holds the light the level came with. With a sky of its own or another time of day, the art is drawn in its plain colours, and `Viewport::set_based_surface` lays the light of the hour over it.
 - **Edits.** An area with edits is left out of the art (`Viewport::leave_native_sections`) and drawn in grey as it is. Edits of tags made after the art was read do not show in it.
