@@ -1,0 +1,99 @@
+name: CI speed probe
+on:
+  push:
+    branches: [ci-speed-probe]
+permissions:
+  contents: read
+concurrency:
+  group: ci-speed-probe
+  cancel-in-progress: true
+env:
+  CARGO_BUILD_JOBS: 4
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  RUSTC_WRAPPER: ''
+  H2_GAPS: panic
+  H2_BUILD_SHA: unknown
+  H2_BUILD_BRANCH: unknown
+  H2_BUILD_UNIX: '0'
+  CC: clang
+  CXX: clang++
+jobs:
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: base, config: '', flags: '-Ztime-passes', perf: true}
+          - {name: threads, config: '', flags: '-Ztime-passes -Zthreads=4'}
+          - {name: studio-o1, config: '--config profile.dev.package.studio.opt-level=1', flags: '-Ztime-passes', part: '5'}
+          - {name: all-o1, config: '--config profile.dev.opt-level=1 --config profile.dev.package.\"*\".opt-level=0', flags: '-Ztime-passes', part: '5', perf: true}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/setup
+        with:
+          platform: linux
+          sccache: 'true'
+          nextest: 'true'
+          vulkan: 'true'
+          studio: 'true'
+      - name: Wrap the compiler
+        env:
+          FLAGS: ${{ matrix.flags }}
+        run: |
+          cat > "$RUNNER_TEMP/wrap" <<E
+          #!/bin/bash
+          a=" \$* "
+          if [[ \$a == *" --crate-name studio "* ]]; then
+            s=\$(date +%s)
+            RUSTC_BOOTSTRAP=1 "\$@" $FLAGS 2> >(tee "$RUNNER_TEMP/studio-\$s.err" >&2); c=\$?
+            echo "studio \$((\$(date +%s)-s))s test=\$([[ \$a == *' --test '* ]] && echo 1)" >> "$RUNNER_TEMP/studio.txt"
+            exit \$c
+          fi
+          exec sccache "\$@"
+          E
+          chmod +x "$RUNNER_TEMP/wrap"; cat "$RUNNER_TEMP/wrap"
+          echo "RUSTC_WRAPPER=$RUNNER_TEMP/wrap" >> "$GITHUB_ENV"
+      - name: Build Studio's tests
+        run: |
+          cargo nextest archive --locked --profile xtask --timings ${{ matrix.config }} -p studio --archive-file "$RUNNER_TEMP/tests.tar.zst"
+          ls -la "$RUNNER_TEMP/tests.tar.zst"; ls -laS target/debug/deps | grep -v -E '\.(rlib|rmeta|d|o)$' | head -20
+      - name: How the compile went
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/studio.txt"
+          for f in "$RUNNER_TEMP"/studio-*.err; do echo "== $f"; grep -aE '^time:' "$f" | awk '$2+0 > 1' || true; grep -ac . "$f"; done
+          sccache --show-stats
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: timings-${{ matrix.name }}
+          path: target/cargo-timings/cargo-timing.html
+          retention-days: 7
+      - name: Run one part of ten
+        if: matrix.part
+        continue-on-error: true
+        run: |
+          cargo nextest run --profile xtask --no-fail-fast --archive-file "$RUNNER_TEMP/tests.tar.zst" --workspace-remap "$GITHUB_WORKSPACE" --extract-to "$GITHUB_WORKSPACE" --extract-overwrite --partition "hash:${{ matrix.part }}/10"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.part
+        with:
+          name: junit-${{ matrix.name }}
+          path: target/nextest/xtask/junit.xml
+          retention-days: 7
+      - name: Where a test's time goes
+        if: matrix.perf
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y --no-install-recommends linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf=$(command -v perf); perf --version || perf=$(ls /usr/lib/linux-tools/*/perf | head -1)
+          bin=$(ls -S target/debug/deps/studio-* | grep -v '\.' | head -1); cd crates/apps/studio
+          for t in headless::hits::pages::shortcuts::five headless::hits::pages::package headless::flicker::still_pages_draw_the_same_frame_again ui::kit::page::boards::tests::a_line_is_dragged_to_a_dot_moved_and_dropped; do
+            echo "=== $t"
+            time "$perf" record -e cpu-clock -F 199 -o "$RUNNER_TEMP/p.data" -- "../../../$bin" --exact "$t" 2>&1 | tail -5
+            "$perf" report -i "$RUNNER_TEMP/p.data" --sort dso --stdio 2>/dev/null | grep -v '^#' | head -12
+            "$perf" report -i "$RUNNER_TEMP/p.data" --sort symbol --stdio 2>/dev/null | grep -v '^#' | cut -c1-180 | head -60
+          done
