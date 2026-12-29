@@ -530,6 +530,13 @@ impl Card<'_> {
         photo + CAPTION_LINE + 2.0 * CAPTION_PAD
     }
 
+    /// How wide a [`Self::swatch`] is that has all of its caption.
+    pub(crate) fn swatch_width(&self, ui: &Ui) -> f32 {
+        let _small = super::words::push_caption(ui);
+        let note = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + CAPTION_PAD };
+        (ui.calc_text_size(self.tip.name)[0] + note).ceil()
+    }
+
     /// One cropped picture with a single caption. The host chooses the
     /// picture size, including a narrower last column if space is tight.
     pub(crate) fn swatch(&self, ui: &Ui, [width, photo]: [f32; 2]) -> Touch {

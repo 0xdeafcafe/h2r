@@ -70,7 +70,7 @@ Water drawn as Halo 3's meets its bank as Halo 3's own levels have it: waves cal
 
 | Row | Does |
 |---|---|
-| **Shore** | **Measured from the ground**, **As made** or **None**. Water a Halo 3 level came with has the last two: its shore is painted |
+| **Shore** | **From the ground** (measured there), **As made** or **None**. Water a Halo 3 level came with has the last two: its shore is painted |
 | **Foam at edges** | how much lies along the shore. For a measured one |
 | **Foam reaches** | how far out it lies. For a measured one |
 | **Clear to** | how far down one sees into it |

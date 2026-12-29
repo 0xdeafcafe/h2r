@@ -57,8 +57,13 @@ impl SparkForm {
             }
         });
         let tip = Tip::new("How often", "The least time between two hints");
-        let off = (now.speaks != Speaks::On).then_some("He gives no hints now");
-        Property { id: "spark-often", tip, note: now.often.note(), off, ..Property::default() }.form(ui, |width, _| {
+        let off = match now.speaks {
+            Speaks::On => None,
+            Speaks::Faults => Some("No hints come while he speaks only when something is wrong"),
+            Speaks::Off => Some("No hints come while He speaks is Off"),
+        };
+        let note = if off.is_some() { "" } else { now.often.note() };
+        Property { id: "spark-often", tip, note, off, ..Property::default() }.form(ui, |width, _| {
             let at = OFTEN.iter().position(|(o, _)| *o == now.often).unwrap_or(0);
             let _off = disabled::off(ui, off);
             if let Some(n) = tabs::choice(ui, "How often", &OFTEN.map(|o| o.1), &OFTEN.map(|o| o.0.note()), "spark-often", at, width) {
@@ -85,17 +90,17 @@ impl SparkForm {
         let tip = Tip::new("Hints", "Each comes once");
         let seen = now.seen.len();
         let words = match seen {
-            0 => "None had yet.".to_owned(),
+            0 => "None given yet".to_owned(),
             n if n >= HINTS.len() => String::new(),
-            n => format!("{n} of {} had.", HINTS.len()),
+            n => format!("{n} of {} given", HINTS.len()),
         };
         Property { id: "spark-seen", tip, note: &words, ..Property::default() }.form(ui, |width, _| {
             bar::action_group(ui, |row| {
                 let words = if self.all { "Hide the hints".to_owned() } else { format!("All {} hints", HINTS.len()) };
-                if row.show(Button::new("spark-all", &words, "Every hint, what page it is about and whether you have had it")) {
+                if row.show(Button::new("spark-all", &words, "Every hint, what page it is about and whether he has given it")) {
                     self.all = !self.all;
                 }
-                let none = (seen == 0).then_some("You have had none yet");
+                let none = (seen == 0).then_some("He has given none yet");
                 if row.show(Button::new("spark-again", "Start again", "Every hint may come once more").off(none)) {
                     choose(app, |c| c.seen.clear());
                 }
@@ -136,8 +141,8 @@ impl SparkForm {
             let had = now.seen.iter().any(|s| s.id == hint.id);
             let key = format!("spark-hint-{}", hint.id);
             let does = format!("{} Comes when {}. A press shows it now", spark_guide::plain(hint.words), hint.when);
-            let name = format!("{}{}", hint.page, if had { ", had" } else { "" });
-            if Row::new(&key, &name).icon(if had { Icon::Done } else { Icon::Light }).does(&does).show(ui).clicked {
+            let (icon, note) = if had { (Icon::Done, "Given") } else { (Icon::Light, "") };
+            if Row::new(&key, hint.page).icon(icon).note(note).does(&does).show(ui).clicked {
                 app.spark_hint(hint);
             }
         }

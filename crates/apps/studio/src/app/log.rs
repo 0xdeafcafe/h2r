@@ -56,6 +56,8 @@ pub struct Log {
     /// footer keeps it for [`STATUS_ERROR_SECS`], or until it is opened or
     /// dismissed ([`Self::error_seen`]).
     unseen_error: Option<(String, f64)>,
+    /// It tells of the open level: no page without the level shows it.
+    unseen_of_level: bool,
     started: Instant,
     /// The tab in front, which each line is marked with.
     pub(super) front: Option<Doc>,
@@ -63,7 +65,7 @@ pub struct Log {
 
 impl Default for Log {
     fn default() -> Self {
-        Self { lines: Vec::new(), logged: 0, unseen_error: None, started: Instant::now(), front: None }
+        Self { lines: Vec::new(), logged: 0, unseen_error: None, unseen_of_level: false, started: Instant::now(), front: None }
     }
 }
 
@@ -129,6 +131,7 @@ impl Log {
             // Met again: it shows again, even when it was dismissed.
             if let Status::Error(e) = status {
                 self.unseen_error = Some((e, self.now()));
+                self.unseen_of_level = false;
             }
             return;
         }
@@ -140,6 +143,18 @@ impl Log {
     pub fn notice(&mut self, msg: impl Into<String>) {
         let msg = crate::plain::error(&msg.into()).into_owned();
         self.push(Status::Error(msg), false).notice = true;
+    }
+
+    /// A [`Self::notice`] of the open level: the footer has it only while
+    /// the level is in front.
+    pub fn level_notice(&mut self, msg: impl Into<String>) {
+        self.notice(msg);
+        self.unseen_of_level = true;
+    }
+
+    /// Whether the error nobody has seen tells of the open level.
+    pub fn unseen_is_of_level(&self) -> bool {
+        self.unseen_of_level
     }
 
     /// The newest error the footer shows: until it is opened in the Console
@@ -180,6 +195,7 @@ impl Log {
         let at = self.now();
         if let (Status::Error(e), false) = (&status, quiet) {
             self.unseen_error = Some((e.clone(), at));
+            self.unseen_of_level = false;
         }
         if self.lines.len() >= LOG_LIMIT {
             let extra = self.lines.len() + 1 - LOG_LIMIT;
@@ -255,6 +271,17 @@ mod tests {
         log.error("refused");
         assert_eq!(log.unseen_error_at(at + STATUS_ERROR_SECS), Some("refused"), "met again");
         assert_eq!(log.lines().len(), 1);
+    }
+
+    #[test]
+    fn a_notice_of_the_level_is_told_from_what_comes_after_it() {
+        let mut log = Log::default();
+        log.level_notice("9 flags are left out");
+        assert!(log.lines()[0].notice && log.unseen_is_of_level());
+        log.info("saved");
+        assert!(log.unseen_is_of_level());
+        log.error("refused");
+        assert!(!log.unseen_is_of_level());
     }
 
     #[test]

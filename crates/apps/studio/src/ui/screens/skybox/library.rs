@@ -90,6 +90,14 @@ enum Ask {
     Look(String),
 }
 
+/// A piece's name without the level's before it, which stands under it on its
+/// card: `Ascension heavens` of Ascension is `Heavens`.
+fn without_level(name: &str, map: &str) -> String {
+    let rest = name.split_once(' ').filter(|(first, _)| first.eq_ignore_ascii_case(map)).map(|(_, rest)| rest);
+    let mut letters = rest.unwrap_or(name).chars();
+    letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect())
+}
+
 /// Whether a piece is of `kind` and has `typed` in its name or its level's.
 fn fits(piece: &Shelved, map: &str, kind: usize, typed: &str) -> bool {
     let sort = kind == 0 || kind.checked_sub(1).and_then(|n| SORTS.get(n)) == Some(&piece.entry.sort);
@@ -221,7 +229,7 @@ impl Library {
             let moving = self.hover.as_mut().filter(|h| h.cut == piece.entry.cut)
                 .and_then(|h| h.draw(cx.app, ui.time()));
             let picture = moving.or(piece.tile.as_ref()).and_then(|tile| cx.studio.map_list.picture(cx.gpu, &format!("sky-tile-{n}#"), tile));
-            let name = piece_name(&piece.entry);
+            let name = without_level(&piece_name(&piece.entry), map);
             let faces = piece.entry.triangles;
             let sizes = crate::app::sky_shelf::picture_sizes(&piece.pictures);
             let detail = if sizes.is_empty() { String::new() } else { format!(", {sizes}") };
@@ -344,6 +352,13 @@ mod tests {
         let hills = piece("far_hills", Sort::Hills);
         assert!(fits(&hills, "Old Yard", 0, "") && fits(&hills, "Old Yard", 1, "Far h") && fits(&hills, "Old Yard", 0, "yard"));
         assert!(!fits(&hills, "Old Yard", 2, "") && !fits(&hills, "Old Yard", 0, "moon"));
+    }
+
+    #[test]
+    fn a_card_says_the_level_once() {
+        assert_eq!(without_level("Ascension heavens", "Ascension"), "Heavens");
+        assert_eq!(without_level("Coag stars", "Beaver Creek"), "Coag stars");
+        assert_eq!(without_level("Ascension", "Ascension"), "Ascension");
     }
 
     #[test]

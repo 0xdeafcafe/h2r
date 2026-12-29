@@ -201,7 +201,7 @@ impl App {
         for (id, _) in self.tags.copies() {
             let Some((group, name)) = self.tags.tag(id).map(|t| (t.group, t.name.clone())) else { continue };
             if !self.session.expect_tag_as(id, group, &name).unwrap_or(true) {
-                self.notice(format!("{name}, which a package adds, can't be placed on this level: another tag has its number"));
+                self.level_notice(format!("{name}, which a package adds, can't be placed on this level: another tag has its number"));
             }
         }
     }
@@ -230,7 +230,7 @@ impl App {
         };
         let read = level_patches::read(scenario, &map, &lists);
         for why in &read.left {
-            self.notice(format!(
+            self.level_notice(format!(
                 "{map}: the patches of {why} are not in the level shown. They stay in their package, and the game still gets them"
             ));
         }
@@ -254,7 +254,7 @@ impl App {
             }
         };
         if let Some(why) = refused {
-            self.notice(format!(
+            self.level_notice(format!(
                 "{map}: {} of {from} not read into the level ({why}). They stay in {from}, and the game still gets them",
                 patches_word(n)
             ));
@@ -347,7 +347,7 @@ impl App {
             .filter_map(|m| Some((m.vehicle()?, m.path.clone()))).collect();
         for (id, path) in vehicles {
             if !self.expect_vehicle(id, &path).unwrap_or(false) {
-                self.notice(format!("The level cannot use {path}: another tag has its number"));
+                self.level_notice(format!("The level cannot use {path}: another tag has its number"));
             }
         }
     }
@@ -371,12 +371,12 @@ impl App {
         });
         match &read {
             Ok(()) => self.info(format!("{map}: the level saved in {shown}")),
-            Err(why) => self.notice(format!(
+            Err(why) => self.level_notice(format!(
                 "{map}: the level saved in {shown} is not shown ({why}). Save leaves it as it is"
             )),
         }
         for (other, _) in docs {
-            self.notice(format!(
+            self.level_notice(format!(
                 "{map}: {} also has a level for it. A map takes one, so {shown}'s is used",
                 package_label(&other)
             ));

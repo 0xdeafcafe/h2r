@@ -202,9 +202,9 @@ impl Plan {
     fn make(&mut self, cx: &mut Cx<'_, '_>, b: &Bench) {
         let ui = cx.ui;
         let mut asked = false;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let does = "Makes brushes from the marks, to look at before they are taken";
-            asked = Button::new("plan-generate", "Make the brushes", does).width(land::half(w)).off(b.generate_off).show(ui);
+            asked = buttons.show(Button::new("plan-generate", "Make the brushes", does).width(land::half(w)).off(b.generate_off));
         });
         if asked {
             let done = cx.app.plan_bench_generate();

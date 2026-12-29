@@ -209,7 +209,7 @@ mod tests {
         let items = got["items"].as_array().unwrap();
         let often: Vec<_> = items.iter().filter(|i| i["label"].as_str().is_some_and(|l| l.ends_with("spark-often-2"))).collect();
         assert!(!often.is_empty());
-        assert!(often.iter().all(|i| i["tip"].as_str().is_some_and(|tip| tip.ends_with("He gives no hints now"))), "{often:?}");
+        assert!(often.iter().all(|i| i["tip"].as_str().is_some_and(|tip| tip.ends_with("o hints come while He speaks is Off"))), "{often:?}");
     }
 
     #[test]

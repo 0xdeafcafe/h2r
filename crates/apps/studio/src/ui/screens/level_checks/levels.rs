@@ -56,6 +56,18 @@ impl Row<'_> {
     }
 }
 
+/// How many of `all` levels can be played, of those that were checked.
+fn heading(kind: Kind, passed: usize, assessed: usize, all: usize) -> String {
+    let levels = crate::app::frame::plural(all, "level", "levels");
+    match (kind, all) {
+        // None of them failed either: nobody has looked.
+        _ if assessed == 0 => levels,
+        (Kind::Campaign, _) => format!("{passed} of {levels} can be played to the end"),
+        (Kind::Multiplayer, 1) => format!("{passed} of {levels} is playable"),
+        (Kind::Multiplayer, _) => format!("{passed} of {levels} are playable"),
+    }
+}
+
 impl LevelChecks {
     pub(super) fn levels(&mut self, cx: &mut Cx<'_, '_>, nav: Area, body: Area) -> Option<Ask> {
         let ui = cx.ui;
@@ -104,10 +116,7 @@ impl LevelChecks {
                 ChangeStatus::NewlyMended => mended += 1,
             }
         }
-        let title = match kind {
-            Kind::Campaign => format!("{passed} of {} levels can be played to the end", rows.len()),
-            Kind::Multiplayer => format!("{passed} of {} levels are playable", rows.len()),
-        };
+        let title = heading(kind, passed, assessed, rows.len());
         let details = if rows.is_empty() {
             "No installed levels in this group".to_owned()
         } else if assessed == 0 {
@@ -532,5 +541,19 @@ fn run_time(ms: u64) -> String {
         format!("Took {} min {} s", seconds / 60, seconds % 60)
     } else {
         format!("Took {seconds} s")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_heading_counts_in_words_that_fit_one_level_and_many() {
+        assert_eq!(heading(Kind::Multiplayer, 0, 1, 1), "0 of 1 level is playable");
+        assert_eq!(heading(Kind::Multiplayer, 1, 2, 20), "1 of 20 levels are playable");
+        assert_eq!(heading(Kind::Campaign, 1, 1, 1), "1 of 1 level can be played to the end");
+        assert_eq!(heading(Kind::Multiplayer, 0, 0, 1), "1 level", "not checked is not unplayable");
+        assert_eq!(heading(Kind::Campaign, 0, 0, 10), "10 levels");
     }
 }

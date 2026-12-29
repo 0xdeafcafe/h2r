@@ -491,9 +491,18 @@ impl Studio {
             w.portrait.paint(gpu, w.shows());
         }
         self.spark_press(ui, app, home, tall);
-        if let Some(words) = stand.words {
+        let Some(words) = stand.words else { return };
+        // On his way he may cross where his box goes, and would hide what it
+        // says. A field somebody types in stays where it is.
+        if stand.crosses(pose.at, drawn.tall) && !busy.typing {
+            crate::perf::keep_animating("spark");
+        } else {
             let room = if by { window } else { room };
             self.spark_box(ui, app, words, room);
+        }
+        // Escape is one press that puts him away, from his field too.
+        if ui.is_key_pressed(Key::Escape) && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) {
+            app.spark.hush();
         }
     }
 
@@ -644,10 +653,6 @@ impl Studio {
             self.spark.words_tall = tall;
             crate::perf::keep_drawing("spark");
         }
-        // Escape is one press that puts him away, from his field too.
-        if ui.is_key_pressed(Key::Escape) && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) {
-            app.spark.hush();
-        }
     }
 }
 
@@ -668,7 +673,7 @@ fn asks_or_sets(ui: &Ui, app: &mut App) {
     if menu::MenuRow::new("spark-ask", "Ask him\u{2026}").does("Opens his box, for a question").show(ui) {
         app.spark.listen();
     }
-    if menu::MenuRow::new("spark-settings", "Settings for Guilty Spark").does("When he speaks, how often, and the hints you have had").show(ui)
+    if menu::MenuRow::new("spark-settings", "Settings for Guilty Spark").does("When he speaks, how often, and the hints he has given").show(ui)
         && let Err(why) = app.open_page("settings")
     {
         app.error(why);

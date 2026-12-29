@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bitmap_edit::LayerId;
-use dear_imgui_rs::{Key, TextureId, Ui};
+use dear_imgui_rs::{Key, StyleVar, TextureId, Ui};
 use map::TagId;
 
 use super::small_picture::{picture, sample};
@@ -82,7 +82,11 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, item: &Item, r
             if verdicts_here && !item.state.closed() {
                 body.put(|width| draw_verdicts(cx, item, ready, width));
             }
-            body.put(|width| detail(ui, cx.app, st, item, cx.actions, cx.gpu, width));
+            // One under another from the same edge, each clear of the last.
+            body.put(|width| ui.group(|| {
+                let _gap = ui.push_style_var(StyleVar::ItemSpacing([space::icon(); 2]));
+                detail(ui, cx.app, st, item, cx.actions, cx.gpu, width);
+            }));
         });
     });
 }
@@ -144,7 +148,12 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
         st.comment.clear();
         st.prompt = item.image.as_ref().map(|c| c.prompt.clone()).unwrap_or_default();
     }
-    let head = |words: &str| paragraph(ui, words, t::DIM, w);
+    // What a part is, clear of the one over it.
+    let head = |words: &str| column_wide(ui, w, |column| {
+        column.space(space::word());
+        column.put(|width| paragraph(ui, words, t::DIM, width));
+        column.space(space::icon());
+    });
     let says = |words: &str| paragraph(ui, words, t::TEXT, w);
     let about = match &item.target {
         Some(target) => format!("{}: {}", kind_label(item.kind), target.label()),

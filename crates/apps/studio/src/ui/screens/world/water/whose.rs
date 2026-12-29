@@ -13,15 +13,16 @@ use crate::ui::shell::Cx;
 
 const NAME: &str = "Water of";
 
-/// A Halo's name, marked when it is the one water has until somebody picks.
-fn marked(cx: &Cx<'_, '_>, of: Halo) -> String {
-    if of == cx.app.water_usual_of() { format!("{} (default)", of.name()) } else { of.name().to_owned() }
+/// What a Halo's water is, and whether it is the one water has until somebody
+/// picks: its name alone is on its button, which has no room for more.
+fn does(cx: &Cx<'_, '_>, of: Halo) -> String {
+    if of == cx.app.water_usual_of() { format!("{}. Water has it until you pick", of.about()) } else { of.about().to_owned() }
 }
 
 /// The three of them, joined. The one that was pressed.
 fn three(cx: &Cx<'_, '_>, id: &str, ids: [&str; 3], on: Option<Halo>, off: Option<&str>, width: Option<f32>) -> Option<Halo> {
-    let names = Halo::ALL.map(|of| marked(cx, of));
-    let words: [(&str, &str); 3] = std::array::from_fn(|n| (names[n].as_str(), Halo::ALL[n].about()));
+    let does = Halo::ALL.map(|of| does(cx, of));
+    let words: [(&str, &str); 3] = std::array::from_fn(|n| (Halo::ALL[n].name(), does[n].as_str()));
     let on = on.and_then(|on| Halo::ALL.iter().position(|of| *of == on)).unwrap_or(usize::MAX);
     let picked = tabs::named_choices(cx.ui, id, &ids, &words, &[off; 3], on, width);
     picked.filter(|n| *n != on).map(|n| Halo::ALL[n])

@@ -91,7 +91,8 @@ fn camera(cx: &mut Cx<'_, '_>) {
     let words: Vec<&str> = std::iter::once("The middle").chain(names.iter().map(String::as_str)).collect();
     let on = cx.app.sky_screen.stand.as_ref().and_then(|at| names.iter().position(|n| n == at)).map_or(0, |n| n + 1);
     let tip = Tip::new("Standing at", "Where in the level the sky is seen from");
-    let width = crate::ui::kit::tokens::size::COMBO_MIN;
+    // Its icon stands before the words, which keep their room.
+    let width = crate::ui::kit::tokens::size::COMBO_MIN + crate::ui::kit::tokens::size::ICON + crate::ui::kit::tokens::space::icon();
     if let Some(n) = Combo::new("skybox-stand", tip, words[on], width).bar().icon(Icon::Players).choose(ui, &words, on) {
         cx.app.sky_screen.stand = n.checked_sub(1).map(|n| names[n].clone());
     }

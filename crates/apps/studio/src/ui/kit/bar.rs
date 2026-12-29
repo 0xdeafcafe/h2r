@@ -180,8 +180,14 @@ impl<'ui> ActionGroup<'ui> {
         out
     }
 
+    /// Place a button. One given less room than its words need is as wide as
+    /// they are, on the next line if it has to be.
     pub(crate) fn show(&mut self, button: Button<'_>) -> bool {
-        self.item(button.measured_width(self.ui), |ui| button.show(ui))
+        let mut width = button.measured_width(self.ui);
+        if width < button.least_width(self.ui) {
+            width = width.max(button.natural(self.ui).min(self.edge - self.start));
+        }
+        self.item(width, |ui| button.width(width).show(ui))
     }
 
     pub(crate) fn button(&mut self, label: &str, kind: crate::ui::kit::button::ButtonKind) -> bool {

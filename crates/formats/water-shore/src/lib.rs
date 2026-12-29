@@ -42,7 +42,7 @@ impl ShoreKind {
     /// As Studio says it.
     pub fn words(self) -> &'static str {
         match self {
-            Self::Measured => "Measured from the ground",
+            Self::Measured => "From the ground",
             Self::Made => "As made",
             Self::None => "None",
         }

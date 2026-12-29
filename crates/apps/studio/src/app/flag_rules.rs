@@ -57,10 +57,7 @@ impl App {
         self.problems.replace_rows(AREA, rows);
         if n > 0 {
             let (are, them) = if n == 1 { ("netgame flag is", "it") } else { ("netgame flags are", "them") };
-            self.notice(format!(
-                "{n} {are} left out of every game: the map holds no flag or bomb setting for {them}. \
-                 Problems lists {them}, and Fix all there puts {them} in play"
-            ));
+            self.level_notice(format!("{n} {are} left out of every game. Problems can put {them} in play"));
         }
     }
 

@@ -9,6 +9,7 @@
 
 pub(crate) mod cap;
 pub(crate) mod keyboard;
+mod under;
 
 use std::cell::RefCell;
 
@@ -27,6 +28,8 @@ struct Label {
     chord: String,
     /// The keys work from anywhere on the page, so the card leaves them out.
     works: bool,
+    /// The part writes its keys itself: no label says them again.
+    written: bool,
     min: [f32; 2],
     max: [f32; 2],
 }
@@ -72,8 +75,17 @@ pub(super) fn labels() -> bool {
 
 pub(super) fn label(chord: String, min: [f32; 2], max: [f32; 2], works: bool) {
     if !chord.is_empty() {
-        KEYS.with(|k| k.borrow_mut().labels.push(Label { chord, works, min, max }));
+        KEYS.with(|k| k.borrow_mut().labels.push(Label { chord, works, written: false, min, max }));
     }
+}
+
+/// The part just drawn has written its keys, `chord`, on itself.
+pub(crate) fn wrote(chord: &str) {
+    KEYS.with(|k| {
+        if let Some(label) = k.borrow_mut().labels.iter_mut().rev().find(|l| l.chord == chord) {
+            label.written = true;
+        }
+    });
 }
 
 /// The keys that work where the keyboard is, asked for only while Option
@@ -302,9 +314,16 @@ pub(super) fn draw(ui: &Ui) {
     if ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
         works.clear();
     }
-    let screen = ui.io().display_size();
-    let parts: Vec<works::Labelled<'_>> = labels.iter().map(|l| (if l.works { l.chord.as_str() } else { "" }, [l.min, l.max])).collect();
-    let card = works::lay(&works, &parts, screen);
+    if labels.is_empty() && works.is_empty() {
+        return;
+    }
+    let sizes: Vec<[f32; 2]> = {
+        let _bold = crate::ui::kit::words::push_bold(ui);
+        let _size = ui.push_font_with_size(None, theme::CAPTION_SIZE);
+        labels.iter().map(|l| [cap::label_width(ui, &l.chord) + 2.0 * PAD, cap::COMPACT_HEIGHT]).collect()
+    };
+    let words = if labels.is_empty() { Vec::new() } else { under::letters() };
+    let (card, places) = settle(&labels, &sizes, &works, &words, ui.io().display_size());
     if card.is_some() || !labels.is_empty() {
         crate::paint_probe::pose::options_drawn();
     }
@@ -316,36 +335,65 @@ pub(super) fn draw(ui: &Ui) {
     if let Some(card) = &card {
         card.draw(ui);
     }
-    if labels.is_empty() {
-        return;
-    }
-    const PAD: f32 = 4.0;
     let _bold = crate::ui::kit::words::push_bold(ui);
     let _size = ui.push_font_with_size(None, theme::CAPTION_SIZE);
     let dl = theme::paint_over_all();
-    let mut placed: Vec<Part> = Vec::new();
-    let covered = |n: usize| card.as_ref().is_some_and(|c| c.covered[n]);
-    let parts: Vec<Part> = labels.iter().map(|l| (l.min, l.max)).collect();
-    let again = |n: usize| labels[n + 1..].iter().any(|l| l.chord == labels[n].chord && names(parts[n], (l.min, l.max)));
-    for (n, l) in labels.iter().enumerate().filter(|(n, _)| !covered(*n) && !again(*n)) {
-        let w = cap::label_width(ui, &l.chord) + 2.0 * PAD;
-        let (a, b) = place(parts[n], [w, cap::COMPACT_HEIGHT], in_strip(parts[n], &parts), screen, &placed);
+    for (l, (a, b)) in labels.iter().zip(places).filter_map(|(l, at)| Some((l, at?))) {
         dl.add_rect(a, b, t::TEXT).filled(true).build();
         cap::label(ui, &l.chord, [a[0] + PAD, a[1]], cap::COMPACT_HEIGHT, |at, run| {
             dl.add_text(at, t::ON_LIGHT, run);
         });
-        placed.push((a, b));
     }
 }
 
+/// The space at each side of a label's keys.
+const PAD: f32 = 4.0;
+
 type Part = ([f32; 2], [f32; 2]);
 
-/// Whether `a` is the name of the field `b`: just left of it, on its line.
-/// Both have the key, which is shown once, on the field.
-fn names(a: Part, b: Part) -> bool {
+/// The card, and where each label goes, `sizes` large: `None` for one that
+/// is not drawn. A label that has no room clear of the `words` on screen and
+/// of the others is left out, and its key is on the card.
+fn settle<'a>(labels: &[Label], sizes: &[[f32; 2]], works: &'a [Works], words: &[Part], screen: [f32; 2]) -> (Option<works::Card<'a>>, Vec<Option<Part>>) {
+    let parts: Vec<Part> = labels.iter().map(|l| (l.min, l.max)).collect();
+    let again: Vec<bool> = (0..labels.len())
+        .map(|n| labels[n + 1..].iter().any(|l| l.chord == labels[n].chord && same_key(parts[n], (l.min, l.max))))
+        .collect();
+    let mut left_out = vec![false; labels.len()];
+    loop {
+        let shown: Vec<works::Labelled<'_>> = labels
+            .iter()
+            .enumerate()
+            .map(|(n, l)| (if l.works && !left_out[n] && !again[n] { l.chord.as_str() } else { "" }, [l.min, l.max]))
+            .collect();
+        let card = works::lay(works, &shown, screen);
+        let mut taken: Vec<Part> = card.iter().map(|c| (c.min, c.max)).collect();
+        let mut places = vec![None; labels.len()];
+        let mut lost = left_out.clone();
+        for (n, l) in labels.iter().enumerate() {
+            if l.written || again[n] || left_out[n] || card.as_ref().is_some_and(|c| c.covered[n]) {
+                continue;
+            }
+            places[n] = place(parts[n], sizes[n], in_strip(parts[n], &parts), screen, &taken, words);
+            taken.extend(places[n]);
+            lost[n] = places[n].is_none();
+        }
+        // Only more of them are left out each time, so this ends.
+        if lost == left_out {
+            return (card, places);
+        }
+        left_out = lost;
+    }
+}
+
+/// Whether `a` and `b` have one key that is shown once, on `b`: `a` is the
+/// name of the field `b`, just left of it on its line, or the two are tabs
+/// of one strip.
+fn same_key(a: Part, b: Part) -> bool {
     const NEAR: f32 = 24.0;
     let gap = b.0[0] - a.1[0];
-    (0.0..=NEAR).contains(&gap) && a.0[1] < b.1[1] && b.0[1] < a.1[1]
+    let line = gap >= 0.0 && a.0[1] < b.1[1] && b.0[1] < a.1[1];
+    line && (gap <= NEAR || (a.0[1] == b.0[1] && a.1[1] == b.1[1]))
 }
 
 /// Whether `part` is a tool with another right under or over it, as in the
@@ -359,25 +407,54 @@ fn in_strip(part: Part, parts: &[Part]) -> bool {
     })
 }
 
-/// Where a label `size` big goes over a part: under its picture, beside it
-/// in a strip of tools, or at the right inside a wide one, in the window
-/// and clear of those already `placed`.
-fn place((min, max): Part, size: [f32; 2], strip: bool, screen: [f32; 2], placed: &[Part]) -> Part {
+/// Whether two are less than `gap` apart.
+fn meet(a: Part, b: Part, gap: f32) -> bool {
+    (0..2).all(|n| a.0[n] < b.1[n] + gap && b.0[n] < a.1[n] + gap)
+}
+
+/// Where a label `size` big goes on a part: the first of its [`spots`] that
+/// is in the window, on none of the `words` and clear of what is `taken`.
+fn place(part: Part, size: [f32; 2], strip: bool, screen: [f32; 2], taken: &[Part], words: &[Part]) -> Option<Part> {
+    /// A letter's corners stand this far off its ink.
+    const ROUND: f32 = 1.0;
+    let near: Vec<Part> = words.iter().copied().filter(|w| meet(*w, part, size[0].max(size[1]))).collect();
+    spots(part, size, strip, screen).into_iter().map(|[x, y]| ([x, y], [x + size[0], y + size[1]])).find(|at| {
+        at.0[0] >= 0.0 && at.0[1] >= 0.0 && at.1[0] <= screen[0] && at.1[1] <= screen[1]
+            && !taken.iter().any(|t| meet(*at, *t, 1.0))
+            && !near.iter().any(|w| meet(*at, *w, -ROUND))
+    })
+}
+
+/// The places for a label `w` by `h` on a part, the best first: beside its
+/// picture in a strip of tools, at the right inside a wide one and on
+/// leftwards from there, else under its picture or over it, moved along no
+/// further than it still touches the part.
+fn spots((min, max): Part, [w, h]: [f32; 2], strip: bool, screen: [f32; 2]) -> Vec<[f32; 2]> {
     const WIDE: f32 = 120.0;
     /// What a tool has round its picture.
     const RIM: f32 = 2.0;
-    let wide = max[0] - min[0] > WIDE;
-    let mut x = if wide { max[0] - size[0] - 24.0 } else if strip { max[0] - RIM } else { (min[0] + max[0] - size[0]) * 0.5 };
-    let y = if wide || strip { (min[1] + max[1] - size[1]) * 0.5 } else { max[1] - RIM };
-    let y = y.clamp(0.0, (screen[1] - size[1]).max(0.0)).round();
-    x = x.max(0.0);
-    for (a, b) in placed {
-        if x < b[0] + 1.0 && x + size[0] > a[0] - 1.0 && y < b[1] && y + size[1] > a[1] {
-            x = b[0] + 2.0;
+    /// A field's own mark at its right.
+    const MARK: f32 = 24.0;
+    const EDGE: f32 = 4.0;
+    const MOST: f32 = 24.0;
+    let across = max[0] - min[0];
+    let middle = ((min[1] + max[1] - h) * 0.5).round();
+    let mut out = Vec::new();
+    if across > WIDE {
+        let first = (max[0] - w - MARK).round();
+        out.extend((0_u16..).map(|n| first - 8.0 * f32::from(n)).take_while(|x| *x >= min[0] + EDGE).map(|x| [x, middle]));
+    } else if strip {
+        return vec![[(max[0] - RIM).round(), middle], [(min[0] + RIM - w).round(), middle]];
+    }
+    let centre = ((min[0] + max[0] - w) * 0.5).clamp(0.0, (screen[0] - w).max(0.0)).round();
+    let most = ((across + w) * 0.5 - EDGE).clamp(0.0, MOST);
+    for y in [max[1] - RIM, min[1] + RIM - h] {
+        out.push([centre, y.round()]);
+        for n in (1_u16..).map(|n| 2.0 * f32::from(n)).take_while(|n| *n <= most) {
+            out.extend([[centre + n, y.round()], [centre - n, y.round()]]);
         }
     }
-    let x = x.min((screen[0] - size[0]).max(0.0)).round();
-    ([x, y], [x + size[0], y + size[1]])
+    out
 }
 
 /// The letters and digits a list is typed in.
@@ -463,10 +540,58 @@ mod tests {
     #[test]
     fn labels_stay_in_the_window_and_apart() {
         let screen = [200.0, 100.0];
-        let first = place(([0.0, 80.0], [22.0, 100.0]), [30.0, 14.0], false, screen, &[]);
+        let first = place(([0.0, 80.0], [22.0, 100.0]), [30.0, 14.0], false, screen, &[], &[]).unwrap();
         assert!(first.0[0] >= 0.0 && first.1[1] <= 100.0);
-        let next = place(([22.0, 80.0], [44.0, 100.0]), [30.0, 14.0], false, screen, &[first]);
-        assert!(next.0[0] >= first.1[0]);
+        let next = place(([22.0, 80.0], [44.0, 100.0]), [30.0, 14.0], false, screen, &[first], &[]).unwrap();
+        assert!(next.0[0] > first.1[0]);
+    }
+
+    #[test]
+    fn a_label_keeps_off_the_words() {
+        let screen = [1440.0, 900.0];
+        // A row of a list with "5 min ago" at its end.
+        let row = ([270.0, 300.0], [1130.0, 340.0]);
+        let ago = ([1062.0, 314.0], [1118.0, 326.0]);
+        let (a, b) = place(row, [12.0, 14.0], false, screen, &[], &[ago]).unwrap();
+        assert!(b[0] <= ago.0[0] + 1.0 && a[0] > row.0[0], "before it, on the row");
+        assert_eq!(a[1], 313.0);
+        // A tool over a tab with a name, and words over it too.
+        let tool = ([20.0, 54.0], [42.0, 76.0]);
+        let tab = ([10.0, 80.0], [90.0, 94.0]);
+        let (a, _) = place(tool, [26.0, 14.0], false, screen, &[], &[tab]).unwrap();
+        assert!(a[1] < tool.0[1], "over it when its foot has no room");
+        assert_eq!(place(tool, [26.0, 14.0], false, screen, &[], &[tab, ([0.0, 40.0], [90.0, 54.0])]), None);
+    }
+
+    fn told(chord: &str, min: [f32; 2], max: [f32; 2]) -> Label {
+        Label { chord: chord.into(), works: true, written: false, min, max }
+    }
+
+    #[test]
+    fn a_label_with_no_room_is_on_the_card_and_a_written_one_is_said_once() {
+        let screen = [1440.0, 900.0];
+        let works = [Works { place: "Everywhere", rows: [("S", "Save"), ("O", "Open"), ("K", "Find")].map(|(k, d)| (k.to_owned(), d.to_owned())).to_vec() }];
+        let labels = [
+            told("S", [100.0, 54.0], [122.0, 76.0]),
+            told("O", [300.0, 54.0], [322.0, 76.0]),
+            Label { written: true, ..told("K", [500.0, 54.0], [522.0, 76.0]) },
+        ];
+        let words = [([250.0, 30.0], [380.0, 100.0])];
+        let (card, places) = settle(&labels, &[[14.0, 14.0]; 3], &works, &words, screen);
+        assert!(places[0].is_some() && places[1].is_none() && places[2].is_none());
+        assert_eq!(card.unwrap().keys().collect::<Vec<_>>(), ["O"]);
+    }
+
+    #[test]
+    fn labels_side_by_side_are_never_on_one_another() {
+        let screen = [1440.0, 900.0];
+        let labels: Vec<Label> = (0..12_u8).map(|n| told(&format!("k{n}"), [20.0 + 24.0 * f32::from(n), 54.0], [42.0 + 24.0 * f32::from(n), 76.0])).collect();
+        let (_, places) = settle(&labels, &[[30.0, 14.0]; 12], &[], &[], screen);
+        let drawn: Vec<Part> = places.into_iter().flatten().collect();
+        assert!(drawn.len() >= 9, "{}", drawn.len());
+        for (n, a) in drawn.iter().enumerate() {
+            assert!(drawn[n + 1..].iter().all(|b| !meet(*a, *b, 0.0)));
+        }
     }
 
     #[test]
@@ -476,20 +601,22 @@ mod tests {
         let strip = [tool(250.0, 110.0), tool(250.0, 133.0), tool(250.0, 156.0)];
         for part in strip {
             assert!(in_strip(part, &strip));
-            let (min, _) = place(part, [12.0, 14.0], true, screen, &[]);
+            let (min, _) = place(part, [12.0, 14.0], true, screen, &[], &[]).unwrap();
             assert!(min[0] >= part.1[0] - 3.0 && min[1] > part.0[1], "beside its picture");
         }
         let bar = [tool(20.0, 55.0), tool(44.0, 55.0), tool(20.0, 110.0)];
         assert!(!in_strip(bar[0], &bar));
-        let (min, _) = place(bar[0], [18.0, 14.0], false, screen, &[]);
+        let (min, _) = place(bar[0], [18.0, 14.0], false, screen, &[], &[]).unwrap();
         assert!(min[1] >= bar[0].1[1] - 3.0, "under its picture");
     }
 
     #[test]
-    fn a_name_and_its_field_show_their_key_once() {
+    fn a_name_and_its_field_and_a_strip_of_tabs_show_their_key_once() {
         let name = ([1146.0, 170.0], [1190.0, 190.0]);
         let field = ([1198.0, 170.0], [1370.0, 190.0]);
-        assert!(names(name, field) && !names(field, name));
-        assert!(!names(name, ([1198.0, 200.0], [1370.0, 220.0])), "another line");
+        assert!(same_key(name, field) && !same_key(field, name));
+        assert!(!same_key(name, ([1198.0, 200.0], [1370.0, 220.0])), "another line");
+        let tab = |x: f32| ([x, 84.0], [x + 60.0, 106.0]);
+        assert!(same_key(tab(30.0), tab(300.0)) && !same_key(tab(300.0), tab(30.0)));
     }
 }

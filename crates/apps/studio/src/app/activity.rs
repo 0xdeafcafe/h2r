@@ -312,11 +312,12 @@ impl App {
                         task.step = format!("map {} of {} \u{b7} {}", at + 1, queue.items.len(), task.step);
                     }
                 } else if let Some(p) = install.as_ref().filter(|p| p.job == id) {
-                    task.name = format!("{label}: {}", p.source);
+                    let (name, share) = self.converting_words(p);
+                    task.name = name;
                     task.step = if p.cancelled { "Stopping after the current level or file".to_owned() } else { one_line(&p.line) };
                     task.cancel = (!p.cancelled).then_some(CANCEL_CONVERT);
-                    if p.total > 0 {
-                        task.amount = Amount::Share(p.done as f32 / p.total as f32);
+                    if let Some(share) = share {
+                        task.amount = Amount::Share(share);
                     }
                 }
                 task

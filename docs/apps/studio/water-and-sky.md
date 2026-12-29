@@ -392,7 +392,7 @@ and the game draws it with that Halo's own preset
 nothing for Halo 3's, which is what water is until it is told otherwise. New
 water of every kind starts as the Halo picked last, a rectangle and flooded low
 ground too. With none picked it starts as Halo 3's, or as Halo 1's on a level
-from Halo 1 (`Halo::usual_on`), and the list marks that one **(default)**.
+from Halo 1 (`Halo::usual_on`), and the tip of that one says so (a placed sheet's list marks it **(default)**).
 
 | Water of | Has | Off in the pane, with why |
 |---|---|---|

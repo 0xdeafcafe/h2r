@@ -244,8 +244,13 @@ pub(super) fn world(cx: &mut Cx<'_, '_>, area: Area, result: &LevelReport) -> Op
         })
     };
     if !correct || cx.app.play_check.opening() {
-        let title = if cx.app.play_check.opening() { "Opening the level…" } else { "No level picture" };
-        let note = cx.app.play_check.open_error().unwrap_or("The level's source needs to be available to show its picture.");
+        let checks = &cx.app.play_check;
+        let (title, note) = match checks.open_error() {
+            _ if checks.opening() => ("Opening the level…", "Its picture comes once it is open."),
+            Some(why) => ("The level did not open", why),
+            None if cx.app.play_check_source_is_here(level.game, &level.name) => ("The level is not open", "Try it here opens it at the place of the check."),
+            None => ("No picture of the level", "The game it is from is not among the open ones. Open its disc or folder in Games."),
+        };
         no_report(cx.ui, area, title, note);
         return None;
     }

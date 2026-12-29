@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn a_painted_shore_is_kept_or_left_out_and_ours_has_all_three() {
         let words = |bank| kinds(bank).iter().map(|k| k.words()).collect::<Vec<_>>();
-        assert_eq!(words(Bank::Ours), ["Measured from the ground", "As made", "None"]);
+        assert_eq!(words(Bank::Ours), ["From the ground", "As made", "None"]);
         assert_eq!(words(Bank::Painted), ["As made", "None"]);
         assert_eq!(at(kinds(Bank::Painted), Shore::default().kind), 0, "nobody chose: it is as it was made");
         assert_eq!(at(kinds(Bank::Ours), ShoreKind::None), 2);
