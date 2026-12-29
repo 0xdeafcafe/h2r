@@ -528,7 +528,7 @@ impl Studio {
             monitor::rings(ui, &w.rings, w.shows(), stand.words);
             w.portrait.paint(gpu, w.shows());
         }
-        self.spark_press(ui, app, home, tall, window);
+        self.spark_press(ui, app, home, tall, window, put.is_some());
         let Some(words) = stand.words else { return };
         // On his way he may cross where his box goes, and would hide what it
         // says. A field somebody types in stays where it is.
@@ -607,15 +607,17 @@ impl Studio {
     }
 
     /// The part of the window he is pressed on.
-    fn spark_press(&mut self, ui: &Ui, app: &mut App, home: [f32; 2], tall: f32, window: Rect) {
+    fn spark_press(&mut self, ui: &Ui, app: &mut App, home: [f32; 2], tall: f32, window: Rect, put: bool) {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let [l, top] = [home[0] - tall * 0.5, home[1] - tall * 0.5];
         let host = Host::rect([l, top, tall, tall]);
         let mut flags = WindowFlags::NO_DECORATION | WindowFlags::NO_BACKGROUND | WindowFlags::NO_FOCUS_ON_APPEARING;
         // A button he hangs over is still pressed: he only takes what is his.
+        // But where somebody put him he is pressed himself, or nobody could
+        // move him again.
         let under = app.spark.screen.iter().filter(|c| !c.hidden).map(|c| c.rect);
-        if !self.spark.menu && self.spark.carried.is_none() && place::gives_way([l, top, l + tall, top + tall], ui.io().mouse_pos(), under) {
+        if !self.spark.menu && !put && place::gives_way([l, top, l + tall, top + tall], ui.io().mouse_pos(), under) {
             flags |= WindowFlags::NO_MOUSE_INPUTS;
         }
         let (mut asks, mut menu_open) = (false, false);
@@ -1043,9 +1045,9 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let corner = h.studio.spark.stand.unwrap().at;
         let to = |at: [f32; 2]| Step::Move(format!("{},{}", at[0], at[1]));
-        // Not over a button, which would take the press.
-        let free = |at: &[f32; 2]| app.spark.screen.iter().all(|c| !near([(c.rect[0] + c.rect[2]) * 0.5, (c.rect[1] + c.rect[3]) * 0.5], *at, 60.0));
-        let spot = (4..10).flat_map(|x| (3..8).map(move |y| [x as f32 * 100.0, y as f32 * 100.0])).find(free).expect("room for him");
+        // Over a button, where he still takes the press.
+        let middles = app.spark.screen.iter().filter(|c| !c.hidden).map(|c| [(c.rect[0] + c.rect[2]) * 0.5, (c.rect[1] + c.rect[3]) * 0.5]);
+        let spot = middles.map(|at| at.map(f32::round)).find(|[x, y]| (450.0..950.0).contains(x) && (250.0..700.0).contains(y)).expect("a button to put him on");
         let there = format!("{},{}", spot[0], spot[1]);
         for step in [to(corner), Step::Down, to(spot)] {
             h.step(&mut app, &step).unwrap();

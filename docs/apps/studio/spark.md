@@ -285,6 +285,7 @@ it at the next start and in a window of another size, whole in it
 (`spark_motion::place::put`).
 
 - His box opens on a side of him that has room.
+- He takes the press there, over a button too, so that he can be moved again.
 - He still flies to a control he guides somebody to, and then back to that
   place. Dragged away from a control, he shines on it from where he was put.
 - He still [visits](#a-visit) the assistant's panel. Dragged out of it, he
