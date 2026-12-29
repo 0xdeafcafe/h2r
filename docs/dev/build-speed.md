@@ -441,7 +441,7 @@ with the other Mac tests, sharing the dependencies.
 `scripts/ci/test-packages.sh` shares the drawing filter in
 `scripts/ci/studio-gpu.filter`. Linux and Mac Studio selections are
 complements. The test archives use hash partitions. The Linux Studio
-build keeps `studio-build-timings` for seven days. The native launcher
+and branch builds keep their `build-timings` for seven days. The native launcher
 and web features compile independently with the actual revision.
 
 CI selects Studio on matching master pushes. A newer push to a
@@ -529,17 +529,24 @@ suites start alongside type checks and device builds.
 `scripts/ci/install-rust.sh` sets `RUSTUP_TOOLCHAIN` and prints the versions.
 
 Only master saves shared caches. Git LFS uses the same object set across
-systems. Rust jobs share the registry per system. Only Windows packaging
+systems. Rust jobs share one entry per system with the crates Cargo
+downloads, keyed on `Cargo.lock` alone. Only Windows packaging
 keeps a compiled dependency cache. The browser SDK, Worker home and
 [Live deployment markers](../live/live-worker/live-worker-deploy.md#deploy-from-ci)
 have separate keys. Archives and reports do not occupy cache space.
 
-Linux native builds, Pages and Live build jobs use sccache for Rust
-with incremental compilation off. Windows packaging, the iOS library
-and Mac and Windows test builders use sccache only for workspace
-crates. This keeps third-party dependencies out of the compiler cache
-on those systems. Branch builds read the cache. XBE
-uses sccache only for the public CLI and stops it before the download.
+Linux jobs use sccache for Rust with incremental compilation off. It
+keeps one entry per compiled crate, which master writes and every branch
+reads. GitHub drops the entries used longest ago once the repository is
+over 10 GB, so a job whose entries nothing reads costs every other job
+its own. Windows, Mac, iOS and XBE jobs compile without sccache for that
+reason ([measurements](notes/2026-12-29-ci-speed.md)).
+
+In the package tests and the branch check, `scripts/ci/studio-threads.sh`
+gives rustc four threads for the `studio` crate. That switch is unstable,
+so the script turns it on for that one crate and leaves the pinned stable
+compiler as it is for the others.
+
 The C toolchain and final links still run on the runner. Pages supplies
 a complete browser bundle to Live on the same master push.
 

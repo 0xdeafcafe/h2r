@@ -448,9 +448,9 @@ Never use the master dispatch to run untrusted code.
 | Input | Effect |
 |---|---|
 | `commit` | Full trusted SHA to check from master. Empty uses the selected ref |
-| `parts` | 1 runs directly. 2 to 32 share an archive |
+| `parts` | 1 runs directly. 2 to 32 share an archive of Studio's tests, while the other packages run on one more machine |
 | `filter` | One nextest filterset. A filtered run neither claims nor records a package pass |
-| `errors` | Comma-separated packages to type-check with tests and all errors, plus the slim Studio web build |
+| `errors` | Comma-separated packages to type-check with tests and all errors, with the slim Studio web build beside it |
 | `wasm` | Run the same browser checks as CI |
 | `docs` | Run package doctests in the builder. Preflight checks changed documentation independently |
 | `all` | Ignore previous passes for the named packages |

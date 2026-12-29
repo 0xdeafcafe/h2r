@@ -50,17 +50,21 @@ job_field() {
 for job in repo types linux-check buck ios xbox studio tests windows pages-check linux pages; do
     expect changes "$(job_field ci "$job" needs)"
 done
-for pair in windows/build buck/buck ios/ios xbox/uwp ci/types check/types; do
-    [ "$pair" = ci/types ] || expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
-    expect "$([ "$pair" = ci/types ] && echo false || echo true)" "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
+for pair in windows/build buck/buck ios/ios xbox/uwp; do
+    expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
+    expect true "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
 done
 expect '[desktop, package]' "$(job_field windows build target)"
-for pair in windows/studio studio/check studio/tests check/tests; do
+for pair in windows/studio studio/check studio/tests; do
     expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
 done
 expect plan "$(job_field tests build needs)"
 expect '[plan, build]' "$(job_field tests test needs)"
-for pair in ci/tests studio/tests tests/test; do
+# A branch check starts everything at once, and each check says all it has.
+for job in repo tests studio types; do
+    expect selection "$(job_field check "$job" needs)"
+done
+for pair in ci/tests ci/types check/types studio/tests tests/test; do
     expect false "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
 done
 
