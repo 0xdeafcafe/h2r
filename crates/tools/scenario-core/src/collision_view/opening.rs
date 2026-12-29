@@ -1,6 +1,6 @@
 //! The opaque prefix of the collision classifier's grid serves the opening
 //! view. Glass joins it only after the view is chosen.
-use super::{Grid, Ray, Tri, Vec3, add, scale, sub};
+use super::{Grid, Ray, Tri, add, scale, sub};
 use crate::geometry::Camera;
 
 pub struct RenderIndex {

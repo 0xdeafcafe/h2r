@@ -271,8 +271,8 @@ fn the_twin_moves_every_section_into_its_wgeo_tag() {
     assert_eq!(word(header + 8 * 5), 3);
 
     // The twin's structure is wide and names its render block; the source's is not.
-    let (pointer, size) = render_block(&mut map, bsp).unwrap().expect("a render block");
-    assert_eq!((pointer.file, size > 0), (ResourceFile::Local, true));
+    let block = render_block(&mut map, bsp).unwrap().expect("a render block");
+    assert!(!block.is_empty());
     let mut source_map = Map::from_reader(Cursor::new(&source[..])).unwrap();
     assert_eq!(render_block(&mut source_map, bsp).unwrap(), None);
     let retail = StructureSections::read(&mut source_map, &mut Bytes(&source), bsp).unwrap();
