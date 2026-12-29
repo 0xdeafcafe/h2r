@@ -7,7 +7,7 @@ package main
 // Calls that start the game, or matches of it, as a process of ick's own.
 var startsGame = map[string]bool{
 	"game.start": true, "game.play": true, "playtest.run": true, "train.start": true, "train.watch": true,
-	"play_check.start": true, "check.sweep": true,
+	"play_check.start": true,
 }
 
 // Calls that ask a model on somebody's account, or send something away.

@@ -1,0 +1,5 @@
+{"level":{"game":"halo2","name":"coagulation","load_name":"halo2/coagulation","kind":"multiplayer"},
+ "checks":[
+  {"id":"opens","group":"opens","status":"passed","message":"The level entered gameplay.","position":null,"thing":null,"tick":90},
+  {"id":"spawns.3","group":"spawns","status":"failed","message":"A player start is in a wall.","position":[84.0,-131.0,13.8],"thing":null,"tick":120,"expected":"A start with room for the player."}],
+ "changes":[]}
