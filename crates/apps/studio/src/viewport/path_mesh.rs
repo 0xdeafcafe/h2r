@@ -125,7 +125,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
     let Some(preview) = preview(desk) else { return };
     if cfg!(feature = "native") && !by_game {
         let mut prims = Vec::new();
-        project_batches(&mut prims, preview.marks.batches(), camera, size, None);
+        project_batches(&mut prims, preview.marks.batches(), camera, size, None, 0.0);
         let paint = theme::paint();
         let at = |p: [f32; 2]| [p[0] + origin[0], p[1] + origin[1]];
         let _clip = paint.clip(origin, at(size));

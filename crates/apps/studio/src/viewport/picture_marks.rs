@@ -170,14 +170,20 @@ const NEAR_W: f32 = 0.01;
 /// screen (points), so a volume's edge hides where a wall crosses it.
 const WIRE_PIECE: f32 = 12.0;
 
+/// How strongly X-ray draws what the level hides, as the Draft does
+/// (`scenario_edit::render::gameplay_batches`).
+const XRAY: f32 = 0.25;
+
 /// Projects the gameplay `batches` seen from `camera` into a picture
 /// `size` points across, as the GPU draws them in the Draft: fills,
 /// then wires, then glyphs (grown with distance, `geometry::glyph_scale`).
 /// A wire crossing the lens plane is cut there; a triangle behind it is
 /// left out. With the level's `depth` from the same camera, a glyph whose
 /// centre, a fill whose corners and centre, and a piece of wire whose
-/// middle the level stands in front of are left out. `out` is replaced.
-pub(crate) fn project_batches(out: &mut Vec<Prim>, batches: &Batches, camera: &Camera, size: [f32; 2], depth: Option<&Depth>) {
+/// middle the level stands in front of are left out. With `hidden`
+/// above 0 (X-ray) they are drawn at that share of their strength instead.
+/// `out` is replaced.
+pub(crate) fn project_batches(out: &mut Vec<Prim>, batches: &Batches, camera: &Camera, size: [f32; 2], depth: Option<&Depth>, hidden: f32) {
     out.clear();
     let m = camera.view_proj(size[0] / size[1].max(1.0));
     let eye = camera.eye();
@@ -198,9 +204,10 @@ pub(crate) fn project_batches(out: &mut Vec<Prim>, batches: &Batches, camera: &C
             // A glyph is one mark: its centre decides. A fill (a volume's
             // face) fades by how much of it is in front.
             let shown = if whole {
-                f32::from(u8::from(seen(mid)))
+                if seen(mid) { 1.0 } else { hidden }
             } else {
-                clip.iter().chain([&mid]).filter(|c| seen(**c)).count() as f32 / 4.0
+                let front = clip.iter().chain([&mid]).filter(|c| seen(**c)).count() as f32 / 4.0;
+                front + (1.0 - front) * hidden
             };
             if shown <= 0.0 {
                 continue;
@@ -243,9 +250,12 @@ pub(crate) fn project_batches(out: &mut Vec<Prim>, batches: &Batches, camera: &C
         let at = |t: f32| -> [f32; 4] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
         for k in 0..pieces {
             let (t0, t1) = (k as f32 / pieces as f32, (k + 1) as f32 / pieces as f32);
-            if seen(at((t0 + t1) * 0.5)) {
-                out.push(Prim::Line(point(at(t0)), point(at(t1)), w.color, width));
+            let shown = if seen(at((t0 + t1) * 0.5)) { 1.0 } else { hidden };
+            if shown <= 0.0 {
+                continue;
             }
+            let [r, g, b, alpha] = w.color;
+            out.push(Prim::Line(point(at(t0)), point(at(t1)), [r, g, b, alpha * shown], width));
         }
     }
     tris(out, &batches.glyphs, true);
@@ -460,7 +470,8 @@ impl PictureMarks {
             } else {
                 self.projected.repack(&self.drawn, &self.palette, camera, size, &selection.0, selection.1, hover);
                 let points = size.map(|n| n as f32);
-                project_batches(&mut self.prims, &self.projected.batches, camera, points, Some(&self.depth));
+                let hidden = if desk.layers.xray { XRAY } else { 0.0 };
+                project_batches(&mut self.prims, &self.projected.batches, camera, points, Some(&self.depth), hidden);
             }
             // The quiet ones stay under the pointer.
             self.projected.keep_targets(&self.index, camera, size);
@@ -468,7 +479,7 @@ impl PictureMarks {
             mirror::update_picture_labels(
                 &mut self.labels,
                 &self.projected,
-                &self.depth,
+                (!desk.layers.xray).then_some(&self.depth),
                 desk.layers.all_labels,
                 |t| drawn.contains(&t),
                 hover,
@@ -531,7 +542,7 @@ mod tests {
 
     fn project(batches: &Batches, camera: &Camera) -> Vec<Prim> {
         let mut prims = Vec::new();
-        project_batches(&mut prims, batches, camera, [640.0, 480.0], None);
+        project_batches(&mut prims, batches, camera, [640.0, 480.0], None, 0.0);
         prims
     }
 
@@ -573,7 +584,7 @@ mod tests {
         let mut prims = project(&batches, &cam);
         let memory = prims.as_ptr();
         batches.wires.truncate(1);
-        project_batches(&mut prims, &batches, &cam, [640.0, 480.0], None);
+        project_batches(&mut prims, &batches, &cam, [640.0, 480.0], None, 0.0);
         assert_eq!(prims, project(&batches, &cam));
         assert_eq!((prims.len(), prims.as_ptr()), (1, memory));
     }
@@ -613,5 +624,31 @@ mod tests {
         let behind = geometry::add(cam.eye(), geometry::sub(cam.eye(), t));
         let batches = Batches { glyphs: vec![vertex(behind); 3], ..Batches::default() };
         assert!(project(&batches, &cam).is_empty());
+    }
+
+    /// What stands behind a wall is left out, and with X-ray it is drawn
+    /// at a quarter of its strength.
+    #[test]
+    fn xray_draws_what_a_wall_hides_at_a_quarter() {
+        let cam = camera();
+        let (eye, [ahead, right, up]) = (cam.eye(), cam.basis());
+        // Halfway to the target, across the whole view.
+        let at = |x: f32, y: f32| -> [f32; 3] { std::array::from_fn(|i| eye[i] + ahead[i] * 5.0 + right[i] * x + up[i] * y) };
+        let wall = geometry::Tri { p: [at(-90.0, -90.0), at(90.0, -90.0), at(0.0, 90.0)], n: ahead.map(|v| -v) };
+        let depth = Depth::draw(&[wall], &cam, 640.0 / 480.0);
+        let t = cam.target;
+        let vertex = |at: [f32; 3]| Vertex { position: at, normal: [0.0, 0.0, 1.0], color: [1.0, 0.5, 0.0], alpha: 0.8, center: t };
+        let batches = Batches {
+            wires: vec![Wire::new(t, geometry::add(t, [0.0, 0.0, 0.1]), [1.0; 3], 1.0, 2.0)],
+            glyphs: vec![vertex(t), vertex(geometry::add(t, [0.1, 0.0, 0.0])), vertex(geometry::add(t, [0.0, 0.0, 0.1]))],
+            ..Batches::default()
+        };
+        let mut prims = Vec::new();
+        project_batches(&mut prims, &batches, &cam, [640.0, 480.0], Some(&depth), 0.0);
+        assert!(prims.is_empty(), "{prims:?}");
+        project_batches(&mut prims, &batches, &cam, [640.0, 480.0], Some(&depth), XRAY);
+        let strength: Vec<f32> = prims.iter().map(|p| match p { Prim::Tri(_, c) | Prim::Line(_, _, c, _) => c[3] }).collect();
+        assert_eq!(strength.len(), 2, "{prims:?}");
+        assert!((strength[0] - 0.25).abs() < 1e-4 && (strength[1] - 0.2).abs() < 1e-4, "{strength:?}");
     }
 }

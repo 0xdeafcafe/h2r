@@ -700,6 +700,7 @@ impl Hand for Volume {
     }
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.volume_tool = false;
         cx.studio.viewport.volume_faces = false;
         cx.studio.viewport.volume_isolate = false;
         self.face = None;
@@ -710,6 +711,7 @@ impl Hand for Volume {
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let view = &mut cx.studio.viewport;
+        view.volume_tool = true;
         let selected = cx.app.session.selected_volume();
         if let Some((world, index, face)) = cx.app.world.picked_face.take()
             && world == cx.app.session.world_rev() && selected == Some(index)
@@ -799,5 +801,9 @@ mod volume_tests {
         assert!(!h.studio.viewport.drawing_volume);
         assert!(h.scene.find(face).is_err());
         assert!(h.scene.find("pane-world-properties>###volume-move-face").is_err());
+        assert!(h.studio.viewport.volume_tool, "the box and its handles stay with the tool");
+        app.take_world_tool(WorldTool::Select).unwrap();
+        h.frames(&mut app, 4).unwrap();
+        assert!(!h.studio.viewport.volume_tool);
     }
 }

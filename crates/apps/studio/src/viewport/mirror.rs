@@ -647,12 +647,13 @@ pub(crate) fn update_labels(
 /// "Studio's marks over the picture"): only the selection's, a map
 /// annotation's and the one under the pointer show, unless every label is
 /// asked for (`all_labels`). A quiet marker (one `drawn` says no to) has
-/// none, whatever is near the pointer, until it is `hover`ed itself. One the level's depth (`depth`, the picture's
-/// camera) stands in front of is hidden.
+/// none, whatever is near the pointer, until it is `hover`ed itself. One the
+/// level's depth (`depth`, the picture's camera) stands in front of is hidden,
+/// unless X-ray is on (no `depth`).
 pub(crate) fn update_picture_labels(
     labels: &mut [Label],
     projected: &Projected,
-    depth: &super::picture_depth::Depth,
+    depth: Option<&super::picture_depth::Depth>,
     all_labels: bool,
     drawn: impl Fn(Target) -> bool,
     hover: Option<Target>,
@@ -667,7 +668,7 @@ pub(crate) fn update_picture_labels(
         label.pointer_hover = !quiet;
         label.base = label.target.is_none() || !quiet && (label.selected || all_labels);
         let [x, y, z] = label.position;
-        label.occluded = !label.selected && !depth.visible([x, y, z + 0.5]);
+        label.occluded = !label.selected && depth.is_some_and(|d| !d.visible([x, y, z + 0.5]));
     }
 }
 

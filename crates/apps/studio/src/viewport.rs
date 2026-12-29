@@ -529,6 +529,9 @@ pub struct ViewportView {
     /// The next left drag on the level draws a trigger volume
     /// ([`tools::drawn_volume`]).
     pub drawing_volume: bool,
+    /// The Volume tool is in hand: the volumes it works on draw, and the
+    /// selected one has its gizmo, whatever the layers say.
+    pub(crate) volume_tool: bool,
     /// The drawn volume's first corner, and the surface it was pressed on.
     volume_from: Option<(GizmoSurface, [f32; 3])>,
     pub(crate) volume_faces: bool,
@@ -667,6 +670,7 @@ impl ViewportView {
             under: None,
             placing_text: None,
             drawing_volume: false,
+            volume_tool: false,
             volume_from: None,
             volume_faces: false,
             volume_isolate: false,
@@ -752,7 +756,7 @@ impl ViewportView {
     /// The marks being worked on (`picture_marks::Focus`): the Outliner's
     /// row, what the armed tool places, and what the pointer is over.
     fn focus(&self, stage: &dyn Stage, frame: usize) -> picture_marks::Focus {
-        let volumes = self.drawing_volume || self.tools.on_volumes() || self.volume_faces;
+        let volumes = self.volume_tool || self.drawing_volume || self.tools.on_volumes() || self.volume_faces;
         let mut focus = picture_marks::Focus { volumes, hover: self.hover, live_hover: self.hover_live, unseen: Arc::clone(&self.unseen), ..Default::default() };
         if self.volume_isolate {
             focus.isolated_volume = stage.desk().session.selected_volume();
@@ -1333,11 +1337,11 @@ impl ViewportView {
         // The selected world-space trigger volume, when one is shown.
         if let Some(index) = stage.desk().session.selected_volume()
             && let Some(before) = stage.desk().session.selected_volume_frame()
-            && stage.desk().session.volumes().is_some_and(|v| {
+            && (self.volume_tool || stage.desk().session.volumes().is_some_and(|v| {
                 v.kinds(index)
                     .into_iter()
                     .any(|k| stage.desk().layers.visible(LayerId::Volume(k)))
-            })
+            }))
             && let Some(mut model) = before.matrix()
         {
             self.world_gizmo_begin(at, &gizmo);
@@ -2087,6 +2091,9 @@ mod tests {
         assert!(viewport.focus(&app, 20).volumes);
         viewport.disarm();
         assert_eq!(viewport.focus(&app, 20), picture_marks::Focus::default());
+        // Nothing left to draw, and the tool still in hand.
+        viewport.volume_tool = true;
+        assert!(viewport.focus(&app, 20).volumes);
     }
 
     #[test]
