@@ -621,16 +621,16 @@ fn choosing_a_game_opens_its_menu_beside_the_button() {
         let ([left, top, right, bottom], _) = h.scene.find(button).unwrap();
         h.step(app, &click(button)).unwrap();
         h.frames(app, 3).unwrap();
-        assert!(has(h, "###connection-lab"), "a game on another computer");
-        assert!(has(h, "Living Room · Coagulation, Slayer###connect-"), "the game on a device, by the device's name");
-        assert!(!has(h, "###session-director") && !has(h, "###session-pause"), "the status bar's menu stays shut");
-        let ([row, above, _, below], _) = h.scene.find("###connection-lab").unwrap();
+        assert!(has(h, "###menu-connection-lab"), "a game on another computer");
+        assert!(has(h, "Living Room · Coagulation, Slayer###menu-connect-"), "the game on a device, by the device's name");
+        assert!(!has(h, "###menu-session-director") && !has(h, "###menu-session-pause"), "the status bar's menu stays shut");
+        let ([row, above, _, below], _) = h.scene.find("###menu-connection-lab").unwrap();
         assert!(row < right && row >= left - 24.0, "level with the button: {row} beside {left}..{right}");
         assert!(above >= bottom - 1.0 || below <= top + 1.0, "under the button or over it, never on it");
         h.capture(app, 1).unwrap();
         h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
         h.frames(app, 2).unwrap();
-        assert!(!has(h, "###connection-lab"));
+        assert!(!has(h, "###menu-connection-lab"));
     });
 }
 
