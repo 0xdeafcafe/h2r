@@ -1692,6 +1692,9 @@ impl App {
     pub(super) fn doc_step(&mut self, id: TagId, undo: bool) -> Result<Option<(Stack, String)>, String> {
         let top = self.doc_top(id);
         let floor = top.map_or(0, |(_, serial)| serial);
+        if undo {
+            self.doc_forget_undone(id, floor);
+        }
         let stack = if undo {
             top.map(|(stack, _)| stack)
         } else {

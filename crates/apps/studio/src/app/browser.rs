@@ -1324,9 +1324,12 @@ impl App {
 
     /// Takes it, and says nothing. None when there is no step to take.
     fn doc_step(&mut self, id: map::TagId, undo: bool) -> Result<Option<()>, String> {
-        let Some((_, beside)) = self.tag_next(id, undo) else { return Ok(None) };
+        let Some((serial, beside)) = self.tag_next(id, undo) else { return Ok(None) };
         if beside {
             return Ok(self.take_beside(id, undo).then_some(()));
+        }
+        if undo {
+            self.doc_forget_undone(id, serial);
         }
         let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
         self.push_tag_patches();
@@ -1337,6 +1340,9 @@ impl App {
     /// Whether it was taken.
     fn take_beside(&mut self, id: map::TagId, undo: bool) -> bool {
         let floor = self.tag_next(id, true).map_or(0, |(n, _)| n);
+        if undo {
+            self.doc_forget_undone(id, floor);
+        }
         match (self.is_graph(id), undo) {
             (true, true) => self.anim_undo_in(id),
             (true, false) => self.anim_redo_in(id, floor),
@@ -1829,6 +1835,9 @@ impl App {
         };
         if self.step_beside(id, undo) {
             return;
+        }
+        if undo && let Some((serial, _)) = self.tag_next(id, true) {
+            self.doc_forget_undone(id, serial);
         }
         let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
         self.push_tag_patches();

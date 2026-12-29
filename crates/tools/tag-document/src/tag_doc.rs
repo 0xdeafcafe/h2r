@@ -772,6 +772,12 @@ impl TagDoc {
             .map(|s| s.serial)
     }
 
+    /// Drops the undone steps of `tag` older than step `before`, which was
+    /// made in another history of the tag after they were undone.
+    pub fn forget_undone(&mut self, tag: TagId, before: u64) {
+        self.redo.retain(|s| s.tag != Some(tag) || s.serial >= before);
+    }
+
     /// Reports a write of `ranges` to `tag`. Consecutive writes of one
     /// tag, class and label (every frame of a drag) are one change, and
     /// a document nobody drains keeps the last [`super::live::KEEP`].

@@ -524,6 +524,21 @@ impl App {
         self.anim_take_step(tag, false, floor)
     }
 
+    /// Drops the undone steps of `tag`'s documents older than step `before`,
+    /// which was made in the graph or in another of them after they were
+    /// undone.
+    pub(crate) fn anim_forget_undone(&mut self, tag: TagId, before: u64) {
+        let docs: Vec<u64> = self.animation_documents(tag).map(|(id, _)| id).collect();
+        for id in docs {
+            if let Ok(i) = doc_index(id) {
+                self.anim.docs[i].clip.forget_undone(before);
+            }
+            if let Some(steps) = self.anim.draft_steps.get_mut(&id) {
+                steps.forget_undone(before);
+            }
+        }
+    }
+
     fn anim_next_step(&self, tag: TagId, undo: bool, floor: u64) -> Option<(u64, u64)> {
         let steps = self.animation_documents(tag).flat_map(|(id, doc)| {
             let keys = if undo { doc.clip.step_serial() } else { doc.clip.redo_serial() };

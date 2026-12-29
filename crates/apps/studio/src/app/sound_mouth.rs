@@ -494,6 +494,13 @@ impl App {
             .map(|s| s.serial)
     }
 
+    /// Drops the undone steps of sound `id`'s curve older than step `before`,
+    /// which was made in its fields after they were undone.
+    pub(super) fn sound_mouth_forget_undone(&mut self, id: TagId, before: u64) {
+        let (key, ..) = self.sound_key(id);
+        self.audition.mouth.redo.retain(|s| s.slot.0 != key || s.slot.1 != id || s.serial >= before);
+    }
+
     /// The number of each of those steps, the next one first.
     pub(super) fn sound_mouth_steps(&self, id: TagId, undo: bool) -> impl Iterator<Item = u64> {
         let (key, ..) = self.sound_key(id);

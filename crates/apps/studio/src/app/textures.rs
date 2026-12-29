@@ -673,6 +673,14 @@ impl Textures {
         Some(self.history[i].serial)
     }
 
+    /// Drops the undone steps of bitmap `tag` older than step `before`, which
+    /// was made in its fields after they were undone. One that goes with
+    /// another tag's step goes again with that.
+    pub(super) fn forget_undone(&mut self, tag: TagId, before: u64) {
+        let carried = &self.carried;
+        self.redo.retain(|s| s.tag() != tag || s.serial >= before || carried.contains_key(&s.serial));
+    }
+
     /// The number of bitmap `tag`'s oldest undone step, the next a redo of
     /// its tab takes.
     pub fn redo_serial(&self, tag: TagId) -> Option<u64> {

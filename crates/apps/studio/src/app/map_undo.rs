@@ -456,6 +456,16 @@ impl App {
         done
     }
 
+    /// Step `top` of tag `id` is about to be undone. What was undone in any
+    /// of the tag's histories before it was made is gone for good: with `top`
+    /// undone nothing would tell it from what Redo may take.
+    pub(super) fn doc_forget_undone(&mut self, id: map::TagId, top: u64) {
+        self.tags.forget_undone(id, top);
+        self.textures.forget_undone(id, top);
+        self.anim_forget_undone(id, top);
+        self.sound_mouth_forget_undone(id, top);
+    }
+
     /// The number of the step Undo (`undo`), or Redo, of the map takes next.
     pub(super) fn map_next_serial(&self, undo: bool) -> Option<u64> {
         self.map_next(undo).map(|(_, serial)| serial)
