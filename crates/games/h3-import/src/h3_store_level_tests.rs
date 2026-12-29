@@ -744,15 +744,15 @@ fn only_a_film_level_borrows_the_player_a_mission_wrote() {
     let chief = key(b"bitm", r"halo3\player");
     let mut out = Objects::default();
     let failed = || Err("no Chief here".to_owned());
-    assert!(stand_in(&store, &source("005_intro"), &mut out, chief.clone(), Ok(())).is_ok());
-    let missing = stand_in(&store, &source("005_intro"), &mut out, chief.clone(), failed()).unwrap_err();
+    assert!(stand_in(&mut store, &source("005_intro"), &mut out, chief.clone(), Ok(())).is_ok());
+    let missing = stand_in(&mut store, &source("005_intro"), &mut out, chief.clone(), failed()).unwrap_err();
     assert!(missing.contains("no Chief here") && missing.contains("no imported mission"), "{missing}");
     let root = map::build::Block::new(vec![0; 8]);
     let tag = Built::new_in(Game::Halo3, chief.clone(), &root, &[], None, &h1_store::Refs::new(), None).unwrap();
     store.put_built(&source("010_jungle"), 1, &tag).unwrap();
-    assert!(stand_in(&store, &source("020_base"), &mut out, chief.clone(), failed()).is_err());
+    assert!(stand_in(&mut store, &source("020_base"), &mut out, chief.clone(), failed()).is_err());
     assert!(out.losses.is_empty());
-    stand_in(&store, &source("130_epilogue"), &mut out, chief.clone(), failed()).unwrap();
+    stand_in(&mut store, &source("130_epilogue"), &mut out, chief.clone(), failed()).unwrap();
     assert_eq!(out.losses.len(), 1);
     assert!(out.losses[0].0 == chief && out.losses[0].1.contains("no Chief here"));
 }
