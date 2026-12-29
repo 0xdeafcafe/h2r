@@ -26,4 +26,20 @@ runs:
         sudo chmod 600 /mnt/swapfile
         sudo mkswap /mnt/swapfile
         sudo swapon /mnt/swapfile
+        # A compiler's memory packs well: the kernel keeps what it swaps out
+        # compressed in memory and writes the disk only when that is full. A
+        # runner busy swapping to its disk can miss its call to GitHub, which
+        # then gives the job up.
+        zswap=/sys/module/zswap/parameters
+        if [[ -d $zswap ]]; then
+          for one in zstd lz4 lzo; do
+            echo "$one" | sudo tee "$zswap/compressor" > /dev/null 2>&1 && break
+          done
+          echo 45 | sudo tee "$zswap/max_pool_percent" > /dev/null
+          echo 1 | sudo tee "$zswap/enabled" > /dev/null
+          grep . "$zswap"/{enabled,compressor,max_pool_percent}
+        else
+          echo "this kernel has no zswap: swapping goes to the disk"
+        fi
+        sudo sysctl -w vm.swappiness=100 vm.page-cluster=0
         free -h
