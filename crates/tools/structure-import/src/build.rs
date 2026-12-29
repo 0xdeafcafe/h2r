@@ -98,6 +98,10 @@ pub struct Options {
     pub up: Option<Up>,
     /// Largest side of a picture; larger ones are shrunk.
     pub max_picture: u32,
+    /// Every placed object has collision of its own, also where the
+    /// structure's could hold it. Off, only those it has no room for do:
+    /// computer players do not walk on one that stands apart.
+    pub objects_apart: bool,
 }
 
 impl Default for Options {
@@ -106,6 +110,7 @@ impl Default for Options {
             scale: None,
             up: None,
             max_picture: 1024,
+            objects_apart: false,
         }
     }
 }
@@ -2838,7 +2843,7 @@ pub fn build(
     let (corners, indices) = load_of(&faces.faces);
     let materials = palette.list.len();
     let placed = if tris.iter().any(|t| t.object.is_some()) {
-        timing::timed(&mut t, "placed", || Apart::of(&mut tris, &resolved).build(&mut tris, materials))
+        timing::timed(&mut t, "placed", || Apart::of(&mut tris, &resolved, opts.objects_apart).build(&mut tris, materials))
     } else {
         Solids::default()
     };

@@ -3,9 +3,11 @@
 //!
 //! Each object is cut apart from itself alone and has a collision BSP of its
 //! own, so two that pass through each other cut nothing, and only the faces
-//! of no object count against what one structure BSP holds. [`Apart::of`]
-//! says how they part, for the count ([`limits::takes`]) and the build alike;
-//! [`Apart::build`] compiles them.
+//! of no object count against what one structure BSP holds. Computer players
+//! walk on the structure's own faces only, so nothing stands apart while the
+//! structure can hold it all, and past that it keeps the objects with the most
+//! floor for their faces. [`Apart::of`] says how they part, for the count
+//! ([`limits::takes`]) and the build alike; [`Apart::build`] compiles them.
 
 use content_kit::stage::brushed::{DEFINITION_SURFACES, PlacedSolid};
 
@@ -57,6 +59,35 @@ pub(super) struct Solids {
     pub(super) problems: Vec<String>,
 }
 
+/// How much of what a structure BSP holds is filled at most: the rooms' portals
+/// cut more faces than are counted here.
+const FILLED: f32 = 0.9;
+/// The shares of that the objects that stay are picked for, tried in turn:
+/// where two pass through each other they are cut into more faces than they
+/// have apart.
+const SHARES: [f32; 3] = [0.9, 0.65, 0.35];
+/// How steep a floor is at most: its normal's height.
+const FLOOR: f32 = 0.7;
+
+/// Whether one structure BSP holds the solid faces of `tris`.
+fn is_held(tris: &[&Tri], resolved: &[Resolved]) -> bool {
+    let apart = collision_build::disjoint(&polygons(tris, resolved));
+    let most = collision_build::Limits::STRUCTURE;
+    collision_build::counts(&apart.polygons, collision_build::DEFAULT_WELD).is_ok_and(|n| {
+        let counted = [(n.surfaces, most.surfaces), (n.planes, most.planes), (n.edges, most.edges), (n.vertices, most.vertices)];
+        counted.iter().all(|&(n, most)| n as f32 <= most as f32 * FILLED)
+    })
+}
+
+/// The area of `t` a body can stand on.
+fn floor(t: &Tri) -> f32 {
+    let [a, b, c] = t.pts;
+    let (u, v) = (sub(b, a), sub(c, a));
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let twice = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if n[2] > twice * FLOOR { twice / 2.0 } else { 0.0 }
+}
+
 /// Gives an object's triangles to the structure.
 fn send_back(tris: &mut [Tri], of: &[usize]) {
     for &t in of {
@@ -67,9 +98,17 @@ fn send_back(tris: &mut [Tri], of: &[usize]) {
 impl Apart {
     /// The objects of `tris`, each in as many parts as it needs. What cannot
     /// stand apart is the structure's after this: its triangles name no
-    /// object. A structure is never left without a solid face.
-    pub(super) fn of(tris: &mut [Tri], resolved: &[Resolved]) -> Self {
+    /// object. A structure is never left without a solid face. Only what the
+    /// structure cannot hold stands apart, unless `all` is to.
+    pub(super) fn of(tris: &mut [Tri], resolved: &[Resolved], all: bool) -> Self {
         let mut out = Self::default();
+        if !tris.iter().any(|t| t.collides && t.object.is_some()) {
+            return out;
+        }
+        if !all && is_held(&tris.iter().filter(|t| t.collides).collect::<Vec<_>>(), resolved) {
+            tris.iter_mut().for_each(|t| t.object = None);
+            return out;
+        }
         let mut numbers: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
         for (i, t) in tris.iter().enumerate().filter(|(_, t)| t.collides) {
             if let Some(n) = t.object {
@@ -102,7 +141,48 @@ impl Apart {
                 }
             }
         }
+        if !all {
+            out.keep_floors(tris, resolved);
+            out.notes.push(format!(
+                "the structure cannot hold all solid faces: {} placed objects have collision of their own, and computer players do not walk on them",
+                out.objects.len()
+            ));
+        }
         out
+    }
+
+    /// Gives the structure as many objects as it has room for, those with the
+    /// most floor for their faces first.
+    fn keep_floors(&mut self, tris: &mut [Tri], resolved: &[Resolved]) {
+        let faces = |o: &Object| o.parts.iter().map(|p| p.surfaces).sum::<usize>();
+        let worth = |o: &Object| o.tris.iter().map(|&t| floor(&tris[t])).sum::<f32>() / faces(o).max(1) as f32;
+        let mut ranked: Vec<(f32, usize, u32)> = self.objects.iter().map(|o| (worth(o), faces(o), o.number)).collect();
+        ranked.retain(|&(worth, ..)| worth > 0.0);
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.cmp(&b.2)));
+        let own = tris.iter().filter(|t| t.collides && t.object.is_none()).count();
+        let most = collision_build::Limits::STRUCTURE.surfaces as f32 * FILLED;
+        for share in SHARES {
+            // A triangle is a face at most, before it is cut.
+            let mut left = ((most * share) as usize).saturating_sub(own);
+            let mut kept = BTreeSet::new();
+            for &(_, faces, number) in &ranked {
+                if faces <= left {
+                    left -= faces;
+                    kept.insert(number);
+                }
+            }
+            if kept.is_empty() {
+                return;
+            }
+            let stays = |t: &&Tri| t.collides && t.object.is_none_or(|n| kept.contains(&n));
+            if is_held(&tris.iter().filter(stays).collect::<Vec<_>>(), resolved) {
+                self.objects.retain(|o| !kept.contains(&o.number));
+                for t in tris.iter_mut().filter(|t| t.object.is_some_and(|n| kept.contains(&n))) {
+                    t.object = None;
+                }
+                return;
+            }
+        }
     }
 
     pub(super) fn parts(&self) -> impl Iterator<Item = &Part> {

@@ -146,7 +146,7 @@ The collision is compiled from the colliding faces with `collision_build::Limits
 
 ### Placed objects
 
-A mesh may be the solid faces of one placed object (`Mesh::object`). Those faces leave the structure's collision and have a BSP of their own, as a level's instanced geometry has. No file says so: only [structures of the pack](#structures-of-the-pack) do. A scene with none builds as if there were no such thing.
+A mesh may be the solid faces of one placed object (`Mesh::object`). While the structure's collision can hold them all they are part of it. Past that, objects leave it and each has a BSP of its own, as a level's instanced geometry has. No file says so: only [structures of the pack](#structures-of-the-pack) do. A scene with none builds as if there were no such thing.
 
 ```
  solid faces ─┬─ of no object ──► the structure's BSP (sbsp +0x14) ─► level MOPP, key type 1
@@ -157,6 +157,7 @@ A mesh may be the solid faces of one placed object (`Mesh::object`). Those faces
 
 | Part | Rule | Code |
 |---|---|---|
+| Which stand apart | None while the structure's faces, planes, edges and corners stay under nine tenths of what one BSP holds. Past that all do, but for as many as there is room for, those with the most floor for their faces first: computer players walk on the structure's own faces only. `Options::objects_apart` parts them all | `Apart::of`, `Apart::keep_floors` |
 | Overlaps | Cut apart within an object only. Two objects in each other stay whole | `apart::Apart::of` |
 | Faces | Fewer than 0x2000 to a BSP: a body's query names a face of one in 13 bits. An object with more is halved across its longest side until each part has fewer, with a note | `apart::parts_of`, `tag_writers::instances::DEFINITION_SURFACES` |
 | Where it stands | Its faces are about the middle of its box, to a whole unit; the placement is there, unturned, at scale 1 | `Brushed::placed`, `content_kit::stage::kit` |

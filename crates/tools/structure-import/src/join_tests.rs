@@ -150,7 +150,7 @@ fn a_scene_joined_twice_is_two_sets_of_objects() {
 
 #[test]
 fn placed_objects_go_back_into_a_scene() {
-    let opts = Options::default();
+    let opts = Options { objects_apart: true, ..Options::default() };
     let solid = cuboid([0.5, 0.5, 3.0], [1.5, 1.0, 4.0], false, 1);
     let mut scene = block();
     scene.meshes.push(Mesh { name: COLLISION_MESH.into(), object: Some(6), ..solid });

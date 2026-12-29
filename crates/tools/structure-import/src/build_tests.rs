@@ -1610,8 +1610,22 @@ fn yard(solids: Vec<SceneMesh>) -> Scene {
     meshes_scene(&["wall", "+sky"], meshes)
 }
 
+/// Every placed object apart, though the structure could hold them.
+fn all_apart() -> Options {
+    Options { objects_apart: true, ..Options::default() }
+}
+
 fn built_yard(solids: Vec<SceneMesh>) -> Built {
-    build(&yard(solids), &Options::default(), &any_shader).expect("builds")
+    build(&yard(solids), &all_apart(), &any_shader).expect("builds")
+}
+
+#[test]
+fn objects_the_structure_can_hold_are_its_own() {
+    let [[lo, hi], _] = INTO_EACH_OTHER;
+    let with = |object| build(&yard(vec![solid(object, &sides(lo, hi, 0))]), &Options::default(), &any_shader).unwrap();
+    let (placed, plain) = (with(Some(4)), with(None));
+    assert_eq!(placed.brushed, plain.brushed);
+    assert_eq!(placed.report.notes, plain.report.notes);
 }
 
 /// Two boxes one unit into each other, their tops and two of their sides on
@@ -1677,7 +1691,7 @@ fn a_structure_keeps_the_smallest_object_when_it_has_nothing_else_solid() {
     large.extend(sides([6.0; 3], [7.0; 3], 0));
     let mut scene = yard(vec![solid(Some(0), &large), solid(Some(1), &sides(c, d, 0))]);
     scene.meshes.remove(1);
-    let built = build(&scene, &Options::default(), &any_shader).expect("builds");
+    let built = build(&scene, &all_apart(), &any_shader).expect("builds");
     let r = &built.report;
     assert_eq!((r.collision_surfaces, r.placed_objects, r.placed_surfaces), (6, 1, 12));
     assert!(r.notes.iter().any(|n| n.starts_with("nothing solid is the structure's own")), "{:?}", r.notes);

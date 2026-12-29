@@ -114,7 +114,7 @@ fn the_mesh_a_package_keeps_loads_back() {
     std::fs::create_dir_all(&sources).unwrap();
     let scene = room(20.0);
     assert_eq!(scene.triangles(), 12);
-    let options = Options { scale: None, up: Some(Up::Y), max_picture: 512 };
+    let options = Options { scale: None, up: Some(Up::Y), max_picture: 512, ..Options::default() };
     let doc = structure_import::doc::Document::new("room.glb", &options);
     std::fs::write(sources.join(structure_import::doc::MESH), structure_import::glb::write(&scene).unwrap()).unwrap();
     std::fs::write(sources.join(structure_import::doc::FILE), doc.to_yaml().unwrap()).unwrap();
@@ -128,7 +128,7 @@ fn the_mesh_a_package_keeps_loads_back() {
 
 /// A mesh to restructure with, read from no file.
 fn mesh() -> Mesh {
-    Mesh::new(room(20.0), Options { scale: None, up: Some(Up::Y), max_picture: 512 }, "room.glb")
+    Mesh::new(room(20.0), Options { scale: None, up: Some(Up::Y), max_picture: 512, ..Options::default() }, "room.glb")
 }
 
 fn no_disc(stem: &str) -> Result<Vec<u8>, String> {
@@ -176,7 +176,7 @@ fn a_glb_import_keeps_the_file_bytes_and_reads_back_equal() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = room_file();
     std::fs::write(dir.join("room.glb"), &file).unwrap();
-    let options = Options { scale: None, up: Some(Up::Y), max_picture: 512 };
+    let options = Options { scale: None, up: Some(Up::Y), max_picture: 512, ..Options::default() };
     let mesh = Mesh::read(&dir.join("room.glb"), options.clone()).unwrap();
     assert_eq!(mesh.kept.as_deref(), Some(file.as_slice()));
     assert_eq!(&*mesh.source().unwrap(), file.as_slice());

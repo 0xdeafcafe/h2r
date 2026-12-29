@@ -6,8 +6,8 @@
 //! the light and the pictures. A structure past a limit is counted to the
 //! end, so that it can be said by how much.
 //!
-//! A placed object has collision of its own (`apart`): the
-//! solid limits are the structure's alone, `object_faces` the most any one
+//! What the structure has no room for has collision of its own, each placed
+//! object apart (`apart`): the solid limits are the structure's alone, `object_faces` the most any one
 //! object's collision has. An object that turns out not to compile alone goes
 //! to the structure only when it is built, and the build's report says so.
 
@@ -90,7 +90,7 @@ pub fn takes(scene: &Scene, opts: &Options) -> Result<Takes> {
     let (mut tris, _, _) = gather(scene, &world, &resolved, &mut palette);
     let faces = make_faces(scene, &world, &tris, &resolved);
     let (corners, indices) = load_of(&faces.faces);
-    let placed = Apart::of(&mut tris, &resolved);
+    let placed = Apart::of(&mut tris, &resolved, opts.objects_apart);
     let apart = collision_build::disjoint(&polygons(&own(&tris), &resolved));
     let solid = collision_build::counts(&apart.polygons, collision_build::DEFAULT_WELD);
     let solid = solid.map_err(|e| compile_error(&e))?;

@@ -84,9 +84,10 @@ fn placed_objects_are_counted_apart_as_the_build_makes_them() {
     }));
     let own = SceneMesh { name: "collision".into(), ..scene.meshes[0].clone() };
     scene.meshes.push(own);
-    let takes = takes(&scene, &Options::default()).unwrap();
+    let opts = Options { objects_apart: true, ..Options::default() };
+    let takes = takes(&scene, &opts).unwrap();
     let named = |name: &str| Some(TagKey::new(map::FourCC(*b"shad"), name));
-    let built = build(&scene, &Options::default(), &named).unwrap();
+    let built = build(&scene, &opts, &named).unwrap();
     assert_eq!(built.brushed.collision.surfaces.len(), 25);
     assert_eq!(of(&takes, "solid_faces").value, 25);
     assert_eq!(of(&takes, "object_faces").value, 16);
@@ -107,4 +108,23 @@ fn what_is_too_much_for_the_structure_fits_as_objects() {
     // 36,100 faces: halved until each is under 8,192.
     assert_eq!(of(&takes, "objects").value, 8);
     assert!(of(&takes, "object_faces").value <= 0x1fff);
+}
+
+/// Computer players walk on the structure's own faces only: past what it holds
+/// it keeps the floors, and what nobody stands on goes first.
+#[test]
+fn a_structure_with_no_room_for_all_keeps_the_floors() {
+    let solid = |object, mesh: SceneMesh| SceneMesh { name: "collision".into(), object, ..mesh };
+    let mut walls = steps(170).meshes.remove(0);
+    for p in &mut walls.positions {
+        // Stood on its side.
+        *p = [p[0], -p[2], p[1]];
+    }
+    let mut scene = steps(1);
+    let floor = scene.meshes[0].clone();
+    scene.meshes.extend([solid(None, floor), solid(Some(0), walls), solid(Some(1), steps(100).meshes.remove(0))]);
+    let takes = takes(&scene, &Options::default()).unwrap();
+    assert!(takes.fits(), "{:?}", takes.limits);
+    let own = of(&takes, "solid_faces").value;
+    assert!((10_000..=10_001).contains(&own), "the steps are the structure's, the walls are not: {own}");
 }

@@ -74,6 +74,7 @@ impl Document {
             scale: self.scale,
             up,
             max_picture: self.max_picture,
+            ..Options::default()
         })
     }
 

@@ -320,7 +320,7 @@ slice. It stops the build, and the stage says which limit and by how much:
 
 | Key | At most | Because |
 |---|---|---|
-| `solid_faces`: those of no placed object | 32,767 | a surface is named in 16 bits with a sign (`collision_build::Limits::STRUCTURE`) |
+| `solid_faces`: those of no placed object that stands apart | 32,767 | a surface is named in 16 bits with a sign (`collision_build::Limits::STRUCTURE`) |
 | `solid_planes` | 32,768 | a plane is named in 15 bits, the sixteenth says which way it faces |
 | `solid_edges`, `solid_corners` | 65,535 | 16 bits |
 | `object_faces`: the most one placed object has | 8,191 | a body names a face of one in 13 bits (`tag_writers::instances::DEFINITION_SURFACES`). An object with more is parted, so this is never passed |
@@ -333,8 +333,9 @@ Slice pane has a bar for the solid faces, the rooms and each limit that is
 passed, amber when it is over. Drawn triangles have no limit of their own:
 they are parted into rooms.
 
-A level's placed objects, which are most of what is solid in one, keep
-collision of their own ([Placed objects](structure-import.md#placed-objects)).
+When the solid faces are too many for one structure, a level's placed objects,
+which are most of what is solid in one, keep collision of their own
+([Placed objects](structure-import.md#placed-objects)).
 Only the walls, the floors and the ground of the level itself, a shape made by
 hand and what stands in the map with no placed object share the 32,767. Two
 copies of a level are two sets of objects.
