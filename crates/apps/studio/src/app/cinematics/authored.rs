@@ -786,11 +786,12 @@ impl App {
     /// high as somebody stands, still looking at what they looked at.
     fn cinematic_lift(&self, doc: &mut Cinematic) {
         for p in &mut doc.points {
+            // Under a hill there can be more of the level: a base goes down
+            // into its own, so what is below a point tells nothing by itself.
+            let nothing_below = self.session.ground_below(p.position).is_none();
             let above = [p.position[0], p.position[1], p.position[2] + HILL];
-            if self.session.ground_below(p.position).is_some() {
-                continue;
-            }
-            let Some(ground) = self.session.ground_below(above) else { continue };
+            let top = || self.session.ground_below(above).filter(|_| nothing_below);
+            let Some(ground) = self.session.ground_over(p.position).or_else(top) else { continue };
             let [yaw, pitch, _] = p.orientation;
             let far = 6.0 * std::f32::consts::SQRT_2;
             let target: Vec3 = std::array::from_fn(|k| {

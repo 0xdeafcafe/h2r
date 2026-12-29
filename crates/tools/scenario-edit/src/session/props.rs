@@ -63,6 +63,16 @@ impl Session {
         geometry::surface_with_normal(self.world().0, &ray)
     }
 
+    /// The ground `at` is under: the first level surface straight above it,
+    /// when that one faces up, away from `at`. `None` under a ceiling, whose
+    /// face is down, and under the sky.
+    pub fn ground_over(&self, at: Vec3) -> Option<Vec3> {
+        let ray = Ray { origin: at, dir: [0.0, 0.0, 1.0] };
+        let hits = self.world().0.iter().filter_map(|t| Some((ray.triangle(&t.p)?, t.n[2] > 0.0)));
+        let (far, up) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        up.then(|| [at[0], at[1], at[2] + far])
+    }
+
     /// Put every selected placement on the ground below it, as one undo
     /// step; with `align`, a placement with a full rotation also tilts
     /// (pitch and roll, the yaw stays) to the surface's normal, upright
@@ -267,6 +277,22 @@ mod tests {
         assert!(ed.snap_to_ground(false).is_err());
         assert_eq!(position(&ed, (BlockKind::Weapons, 0)), before);
         assert!(!ed.can_undo());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_ground_over_a_point_is_a_floor_seen_from_beneath() {
+        let (dir, mut ed) = open("over");
+        // A cellar under the ground, as a base has: a point between the two has
+        // a floor below it, and is in the hill all the same.
+        ed.set_world_for_tests([floor(-20.0), floor(4.0)].concat());
+        let over = |ed: &Session, z: f32| ed.ground_over([1.0, 2.0, z]).map(|at| at[2]);
+        assert_eq!(over(&ed, 1.0), Some(4.0));
+        assert_eq!(over(&ed, 5.0), None, "the sky");
+        // A ceiling over the floor faces down: a room, not a hill.
+        let ceiling = floor(3.0).into_iter().map(|t| Tri { n: [0.0, 0.0, -1.0], ..t });
+        ed.set_world_for_tests([floor(-20.0), ceiling.collect(), floor(4.0)].concat());
+        assert_eq!(over(&ed, 1.0), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 

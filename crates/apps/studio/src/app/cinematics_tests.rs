@@ -402,6 +402,38 @@ fn a_cinematic_picked_while_the_scripts_are_read_stays_shown() {
     assert_eq!(app.cinematics.want, None);
 }
 
+/// A second angle beside a base stands in the hill, over the cellar of the
+/// base: it comes up over the ground, and the first, in the open, stays.
+#[test]
+fn a_ready_shape_has_no_camera_in_the_hill_it_stands_beside() {
+    use geometry::Tri;
+    let t = Temp::new("cinematics-hill");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let eye = app.session.camera().eye();
+    let flat = |z: f32, from: f32, to: f32| {
+        let c = |x: f32, y: f32| [eye[0] + x, eye[1] + y, eye[2] + z];
+        let n = [0.0, 0.0, 1.0];
+        [Tri { p: [c(from, from), c(to, from), c(to, to)], n }, Tri { p: [c(from, from), c(to, to), c(from, to)], n }]
+    };
+    let cellar = flat(-9.0, -50.0, 50.0).to_vec();
+    app.session.set_world_for_tests(cellar.clone());
+    app.cinematic_new("Open", authored::Template::TwoShot, None).unwrap();
+    let points = |app: &App| app.cinematics.authored.docs.last().unwrap().points.iter().map(|p| p.position).collect::<Vec<_>>();
+    let [first, second] = points(&app)[..] else { panic!("two points") };
+    assert_eq!(second[2], eye[2], "nothing over either");
+
+    // The hill is over the second alone.
+    let n = [0.0, 0.0, 1.0];
+    let c = |x: f32, y: f32| [second[0] + x, second[1] + y, eye[2] + 2.0];
+    let hill = Tri { p: [c(-2.0, -2.0), c(2.0, -2.0), c(0.0, 3.0)], n };
+    app.session.set_world_for_tests([cellar, vec![hill]].concat());
+    app.cinematic_new("Hill", authored::Template::TwoShot, None).unwrap();
+    let now = points(&app);
+    assert_eq!(now[0], first);
+    assert!(now[1][2] > eye[2] + 2.0, "{now:?}");
+    assert_eq!(now[1][..2], second[..2]);
+}
+
 #[test]
 fn the_scrubbed_camera_cuts_then_travels_the_straight_line() {
     let source = "(script static void intro\n  (cinematic_start)\n  (camera_set cam_a 0)\n  (sleep 30)\n  \
