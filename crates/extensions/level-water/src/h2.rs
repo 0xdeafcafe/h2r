@@ -58,6 +58,7 @@ use native_render::water::{Light, Mode};
 use native_render::world::{Aabb, LightmapKey, Owner, World};
 
 use crate::light::{LightMap, named};
+use crate::sea::Open;
 
 /// Where the compiled water templates keep the bump map and the
 /// reflection among their bitmaps (`water_pool`: bump, reflection, the
@@ -473,6 +474,8 @@ pub struct Built {
     /// The light measured for water somebody laid ([`crate::light::lay`]),
     /// which its surfaces name in place of a lightmap page.
     pub lights: Vec<LightMap>,
+    /// Of the level's open sea, where it is drawn here ([`crate::sea`]).
+    pub sea: Option<Open>,
 }
 
 /// `world`'s transparent parts of the materials in `shaders`, as water
@@ -531,6 +534,7 @@ pub fn build(world: &World, shaders: &BTreeMap<u16, Shader>, checksum: u32) -> B
         parts,
         dropped,
         lights: Vec::new(),
+        sea: None,
     }
 }
 
@@ -639,21 +643,40 @@ fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 }
 
 fn water_fog(world: vec3<f32>, eye: vec3<f32>) -> WaterFog {
-    return WaterFog(vec3<f32>(1.0), vec3<f32>(0.0));
+    let far = clamp((distance(world, eye) - SEA_NEAR) / (SEA_FAR - SEA_NEAR), 0.0, 1.0);
+    let amount = select(0.0, far, abs(world.z - SEA_HEIGHT) < SEA_WAVES);
+    return WaterFog(vec3<f32>(1.0 - amount), water_from_screen(SEA_COLOUR) * amount);
 }
 "#;
 
-/// [`LIGHT_WGSL`] with its bindings.
-pub fn light_wgsl() -> String {
-    LIGHT_WGSL.replace("LIGHT_PAGE", &LIGHT_BINDING.to_string()).replace("LIGHT_SAMPLER", &(LIGHT_BINDING + 1).to_string())
+/// Nothing further than this from the open sea's height is its water, world
+/// units: more than its waves rise.
+const SEA_WAVES: f32 = 1.0;
+
+/// [`LIGHT_WGSL`] with its bindings, and the fog the level's open `sea` goes to
+/// in the distance. No other water has one of its own.
+pub fn light_wgsl(sea: Option<&Open>) -> String {
+    let fog = sea.and_then(|sea| Some((sea.height, sea.fog?)));
+    // With none, nothing is as near the height as it has to be.
+    let (height, waves) = fog.map_or((0.0, -1.0), |(height, _)| (height, SEA_WAVES));
+    let (near, far, colour) = fog.map_or((0.0, 1.0, [0.0; 3]), |(_, fog)| (fog.near, fog.far, fog.colour));
+    let [r, g, b] = colour;
+    LIGHT_WGSL
+        .replace("LIGHT_PAGE", &LIGHT_BINDING.to_string())
+        .replace("LIGHT_SAMPLER", &(LIGHT_BINDING + 1).to_string())
+        .replace("SEA_NEAR", &format!("({near:?})"))
+        .replace("SEA_FAR", &format!("({far:?})"))
+        .replace("SEA_HEIGHT", &format!("({height:?})"))
+        .replace("SEA_WAVES", &format!("({waves:?})"))
+        .replace("SEA_COLOUR", &format!("vec3<f32>({r:?}, {g:?}, {b:?})"))
 }
 
 /// The light Halo 2's water reads: a lightmap page and its sampler, and no
-/// view block.
-pub fn light() -> Light {
+/// view block. `sea` as for [`light_wgsl`].
+pub fn light(sea: Option<&Open>) -> Light {
     let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
     Light {
-        wgsl: light_wgsl(),
+        wgsl: light_wgsl(sea),
         entries: vec![
             entry(
                 LIGHT_BINDING,
@@ -696,10 +719,10 @@ pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, built: &Built, lightmaps:
             .clone();
         vec![LightResource::Texture(view), LightResource::Sampler(sampler.clone())]
     };
-    let water = Water::new(device, queue, &built.pack, Some(&built.textures), &light(), &mut light_for)?;
+    let water = Water::new(device, queue, &built.pack, Some(&built.textures), &light(built.sea.as_ref()), &mut light_for)?;
     logging::info!(
         target: "native_render",
-        "halo 2 water: {} surfaces, {} triangles tessellated, {} mirror planes; dynamic lights and the atmosphere are not read",
+        "halo 2 water: {} surfaces, {} triangles tessellated, {} mirror planes; dynamic lights are not read",
         built.pack.surfaces.len(),
         water.triangles(),
         water.planes().len()
@@ -1135,16 +1158,24 @@ mod tests {
     /// atmosphere, the reflections, the body) parses and validates as one.
     #[test]
     fn the_water_source_validates() {
-        let module = wgpu::naga::front::wgsl::parse_str(&native_render::water::source(&light())).unwrap();
-        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
-            .validate(&module)
-            .unwrap();
-        let w = light_wgsl();
+        let fog = crate::sea::Fog { near: 5.0, far: 110.0, colour: [0.25, 0.5, 1.0] };
+        let misty = Open { look: "ocean".into(), height: -6.81, far: 512.0, fog: Some(fog) };
+        let clear = Open { fog: None, ..misty.clone() };
+        for sea in [None, Some(&clear), Some(&misty)] {
+            let module = wgpu::naga::front::wgsl::parse_str(&native_render::water::source(&light(sea))).unwrap();
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap();
+            assert!(!light_wgsl(sea).contains("SEA_"));
+        }
+        assert_eq!(light_wgsl(Some(&clear)), light_wgsl(None), "no fog of its own");
+        assert!(light_wgsl(Some(&misty)).contains("(-6.81)"));
+        let w = light_wgsl(None);
         for f in ["fn water_light(", "fn water_dynamic(", "fn water_fog("] {
             assert!(w.contains(f), "{f}");
         }
         assert!(w.contains(&format!("@group(1) @binding({LIGHT_BINDING}) var water_page")));
         assert!(!w.contains("LIGHT_"));
-        assert_eq!(light().entries.len(), 2);
+        assert_eq!(light(None).entries.len(), 2);
     }
 }

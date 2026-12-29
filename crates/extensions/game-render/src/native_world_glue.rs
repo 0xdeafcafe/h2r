@@ -104,8 +104,13 @@ pub struct Ready {
     /// The draw must use the adapter that installed the water lighting
     /// bindings, even on a dry map with only Studio placements.
     pub(super) uses_h3_water_pack: bool,
-    /// Structure parts replaced by water. The sorted list skips them.
+    /// Structure parts replaced by water: its pools, and the foam of an open
+    /// sea that is another game's. The sorted list skips them.
     pub(super) h2_water_parts: HashSet<(Owner, u32)>,
+    /// A person chose another game's water for the open sea, so the pack has
+    /// it and the guest's ocean is not drawn (`native_ocean_glue`;
+    /// docs/engine/native-render/water.md, "The open sea").
+    pub(super) sea_replaced: bool,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -2066,8 +2071,11 @@ fn load_ready(
     // Built for every BSP: a level with no water shader has an empty pack
     // (it binds no water), which the placed water of the packages is laid
     // into at the install (`native_water_authored::lay`).
-    let h2_water = crate::native_water_h2::build(&world, &h2_shaders, checksum);
-    let h2_water_parts: HashSet<(Owner, u32)> = h2_water.parts.clone();
+    let mut h2_water = crate::native_water_h2::build(&world, &h2_shaders, checksum);
+    h2_water.sea = open_sea(&mut map, bsp_tag);
+    let mut sea_replaced = false;
+    let mut sea_parts = HashSet::<(Owner, u32)>::new();
+    let mut h2_water_parts: HashSet<(Owner, u32)> = h2_water.parts.clone();
     let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
     // Both conversions use the same lightmap writer and carry its h1lm
     // word. The installed family knows which surfaces actually read a cube.
@@ -2231,6 +2239,15 @@ fn load_ready(
                 level_water::light::Baked::of(&world.vertices, &world.indices, parts, &|k| lightmaps.get(&k).cloned())
             };
             freshwater = crate::native_water_authored::lay_h2(&key.map, &mut built, &ground, &baked);
+            if let Some(sea) = &built.sea {
+                sea_replaced = true;
+                sea_parts = level_water::sea::parts_of(&stage_world, &built.parts, sea.height);
+                for (owner, parts) in &mut section_parts {
+                    parts.retain(|part| !sea_parts.contains(&(*owner, *part)));
+                }
+                logging::info!(target: "native_world", "{} BSP {}: the open sea is another game's, and {} parts along it are not drawn", key.map, key.index, sea_parts.len());
+                h2_water_parts.extend(sea_parts.iter().copied());
+            }
             if agent::hot::region::is_incursion(Some(&key.map)) {
                 inlets = Some(crate::native_water_authored::inlets::Inlets::bind(
                     &mut built.pack, &mut built.textures.textures,
@@ -2422,6 +2439,7 @@ fn load_ready(
         freshwater,
         uses_h3_water_pack,
         h2_water_parts,
+        sea_replaced,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),
         section_parts,
@@ -2493,6 +2511,9 @@ fn load_ready(
         let mut water = crate::native_water_glue::load(
             &mut map, &mut files, &shaders, &stage_world, &lightmaps, &mut stage_images, &mut decoder, &edge_foreign,
         );
+        // What is blended along a sea that is another game's went with it.
+        water.parts.retain(|(part, _)| !sea_parts.contains(part));
+        water.part_set.retain(|part, _| !sea_parts.contains(part));
         let mut empty = water.part_set.is_empty();
         render_bridge::water_stats::set_found("edge_parts", water.part_set.len() as u64);
         if !empty || !water.pools.is_empty() {
@@ -2561,6 +2582,21 @@ fn load_ready(
         ]);
     }
     Ok(())
+}
+
+/// The open sea of the BSP `bsp` as its tags have it: none where its draw has
+/// none, which is every BSP whose definition the game skips.
+fn open_sea<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, bsp: TagId) -> Option<level_water::sea::Open> {
+    let ocean = match tags::ocean::read(map, bsp) {
+        Ok(ocean) => ocean?,
+        Err(why) => {
+            logging::warn!(target: "native_world", "the open sea of {bsp:?} does not read, so it stays the game's own: {why}");
+            return None;
+        }
+    };
+    let look = map.tag(ocean.shader).ok().and_then(|tag| tag.name.clone()).unwrap_or_default();
+    let fog = ocean.fog.map(|f| level_water::sea::Fog { near: f.near, far: f.far, colour: f.colour });
+    Some(level_water::sea::Open { look, height: ocean.height, far: ocean.far, fog })
 }
 
 /// The skip's table: each part the world draws (by owner and part index),

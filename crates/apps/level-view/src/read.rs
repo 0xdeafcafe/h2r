@@ -410,7 +410,7 @@ impl Job {
             // What is seen through goes with it: the shapes are the world's.
             let water = {
                 let palette = palette.clone();
-                let parts: Vec<_> = shapes.iter().filter_map(Shape::see_through).collect();
+                let parts: Vec<_> = shapes.iter().map(Shape::see_through).collect();
                 let data = self.open.bakes.as_ref().map(|b| b.data.as_path());
                 threads.spawn(move || {
                     let load = || Water::load(&self.ctx, source, palette.as_ref(), parts, data);

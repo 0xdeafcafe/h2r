@@ -94,7 +94,7 @@ fn built(waters: &[(Look, [f32; 4])]) -> Built {
         let placed = Placed { id: format!("w{n}"), look: String::new(), height: 1.0, rect: *rect };
         pack.surfaces.push(Surface { page: page_code(Some(BRIGHT)), ..surface_of(&placed, n as u16) });
     }
-    Built { pack, textures: Default::default(), parts: Default::default(), dropped: 0, lights: Vec::new() }
+    Built { pack, textures: Default::default(), parts: Default::default(), dropped: 0, lights: Vec::new(), sea: None }
 }
 
 fn halo3() -> Look {

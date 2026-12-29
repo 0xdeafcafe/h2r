@@ -399,7 +399,7 @@ fn own_water() -> scenario_edit::water::LevelWater {
         look: "scenarios\\shaders\\lake".into(),
         centre: [0.0, 0.0, z],
         tris: vec![scenario_edit::geometry::Tri { p: [[-4.0, -4.0, z], [4.0, -4.0, z], [0.0, 4.0, z]], n: [0.0, 0.0, 1.0] }],
-        part: n,
+        part: Some(n),
     };
     LevelWater { bodies: vec![lake(0, 1.0), lake(3, 2.0)], ..LevelWater::default() }
 }

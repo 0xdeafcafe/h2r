@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use level_packs::water_pack::{Pack, Surface, Vertex};
 
+use crate::sea::is_sea;
 use crate::surfaces::{has_waves, made_by_halo3};
 
 /// The longest edge, world units: fifteen points along it are 0.27 apart, and
@@ -18,21 +19,28 @@ const EDGE: f32 = 4.0;
 /// Most triangles all of it is cut into. Over it the edges are twice as long,
 /// and twice again.
 const MOST: usize = 60_000;
+/// The room there is always, whatever the open sea has.
+const LEAST: usize = MOST / 3;
 
 /// Cuts the triangles of `pack`'s Halo 3 water that no Halo 3 level came with.
-/// An edge two triangles share is cut alike in both, so no crack opens.
+/// An edge two triangles share is cut alike in both, so no crack opens. The
+/// level's open sea is cut already (`water_shore::sea`), and what it has comes
+/// out of what there is for the rest.
 pub fn split(pack: &mut Pack) {
     let ours: Vec<usize> = (0..pack.surfaces.len())
         .filter(|&i| {
             let surface = &pack.surfaces[i];
-            let of_a_level = pack.looks.get(usize::from(surface.look)).is_some_and(|look| made_by_halo3(&look.name));
+            let of_a_level = pack.looks.get(usize::from(surface.look)).is_some_and(|look| made_by_halo3(&look.name) || is_sea(look));
             has_waves(pack, surface) && !of_a_level
         })
         .collect();
     let Some(widest) = ours.iter().filter_map(|&i| longest(&pack.surfaces[i])).reduce(f32::max) else { return };
+    let is_open = |s: &&Surface| pack.looks.get(usize::from(s.look)).is_some_and(is_sea);
+    let open: usize = pack.surfaces.iter().filter(is_open).map(|s| s.triangles.len()).sum();
+    let most = MOST.saturating_sub(open).max(LEAST);
     let mut edge = EDGE;
     while edge < widest {
-        let mut left = MOST;
+        let mut left = most;
         let cut: Option<Vec<Surface>> = ours
             .iter()
             .map(|&i| {

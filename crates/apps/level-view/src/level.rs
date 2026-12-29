@@ -276,6 +276,9 @@ impl Loaded {
             water.take_from(&mut lock(worlds));
             self.parted = true;
         }
+        // Before the frame is made: a style chosen for the open sea takes the
+        // foam along it, and the original brings it back.
+        water.part_sea(&mut lock(worlds));
     }
 
     /// Notes which sets of `level.plants` the last frame drew in `look`. One

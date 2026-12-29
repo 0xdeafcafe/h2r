@@ -23,6 +23,8 @@ tags.workspace = true
 level-geo = { path = "../../engine/level-geo" }
 tags-material.workspace = true
 thiserror.workspace = true
+# Where the open sea is, from the ground (src/water.rs).
+water-shore = { path = "../../formats/water-shore" }
 bytemuck = { version = "1", features = ["derive"] }
 xiso.workspace = true
 # Decode pass state on the CPU.

@@ -23,6 +23,7 @@ pub mod h2;
 pub mod light;
 #[cfg(all(test, feature = "gpu"))]
 mod reflection_tests;
+pub mod sea;
 mod sheets;
 pub mod shore;
 mod split;

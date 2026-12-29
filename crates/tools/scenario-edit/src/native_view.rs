@@ -1249,6 +1249,12 @@ pub struct NativeWorld {
     /// The sections left out ([`Self::leave_sections`]), each with where its
     /// vertices were in its own space.
     without: HashMap<Owner, Vec<[f32; 3]>>,
+    /// The parts that go with the level's open sea ([`Self::leave_sea`]),
+    /// those of `game_parts` among them, and the parts of layer 3 another world
+    /// draws ([`Self::leave_lit`]).
+    sea: HashSet<(Owner, u32)>,
+    game_left: Vec<(Owner, u32)>,
+    lit_elsewhere: HashSet<(Owner, u32)>,
     /// When it was made: the clock its materials animate by, unless
     /// [`Self::at`] gave them another.
     since: timeline::host_clock::Instant,
@@ -1314,7 +1320,8 @@ struct DrawnLayer {
     layer: u8,
     constants: native_render::fog_gpu::LayerSamples,
     selected: Vec<(Owner, u32)>,
-    /// Those another world of the frame draws ([`NativeWorld::leave_lit`]).
+    /// Those another world of the frame draws ([`NativeWorld::leave_lit`]),
+    /// and those no one does ([`NativeWorld::leave_sea`]).
     left: Vec<(Owner, u32)>,
     fogs: layers_load::Fogs,
     /// Each part's bounds centre, for a layer drawn back to front
@@ -1515,6 +1522,9 @@ impl NativeWorld {
             names: Arc::clone(&load.names),
             folded: None,
             without: HashMap::new(),
+            sea: HashSet::new(),
+            lit_elsewhere: HashSet::new(),
+            game_left: Vec::new(),
             since: timeline::host_clock::Instant::now(),
             clock: None,
             undrawn: None,
@@ -1557,6 +1567,9 @@ impl NativeWorld {
             names: Arc::default(),
             folded: None,
             without: HashMap::new(),
+            sea: HashSet::new(),
+            lit_elsewhere: HashSet::new(),
+            game_left: Vec::new(),
             since: timeline::host_clock::Instant::now(),
             clock: None,
             undrawn: None,
@@ -1620,9 +1633,33 @@ impl NativeWorld {
     /// Leaves layer 3 of `parts` to another world of the frame, and draws that
     /// of every other part.
     pub fn leave_lit(&mut self, parts: &HashSet<(Owner, u32)>) {
-        for layer in self.layers.iter_mut().filter(|l| l.layer == LAYER_3) {
-            let all = std::mem::take(&mut layer.selected).into_iter().chain(std::mem::take(&mut layer.left));
-            (layer.left, layer.selected) = all.partition(|part| parts.contains(part));
+        self.lit_elsewhere.clone_from(parts);
+        self.part_out();
+    }
+
+    /// Draws none of `parts`, which lie along the level's open sea and go with
+    /// it, and draws again those that were left out before and are not among
+    /// them.
+    pub fn leave_sea(&mut self, parts: &HashSet<(Owner, u32)>) {
+        if self.sea != *parts {
+            self.sea.clone_from(parts);
+            self.part_out();
+        }
+    }
+
+    /// Parts what is drawn from what is not, by who else draws it and by the
+    /// sea.
+    fn part_out(&mut self) {
+        let (sea, lit) = (&self.sea, &self.lit_elsewhere);
+        let part = |selected: &mut Vec<(Owner, u32)>, left: &mut Vec<(Owner, u32)>, lit: Option<&HashSet<(Owner, u32)>>| {
+            let all = std::mem::take(selected).into_iter().chain(std::mem::take(left));
+            (*left, *selected) = all.partition(|part| sea.contains(part) || lit.is_some_and(|lit| lit.contains(part)));
+        };
+        for layer in &mut self.layers {
+            part(&mut layer.selected, &mut layer.left, (layer.layer == LAYER_3).then_some(lit));
+        }
+        if let Some(parts) = &mut self.game_parts {
+            part(parts, &mut self.game_left, None);
         }
     }
 

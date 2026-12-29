@@ -1,7 +1,7 @@
 use super::*;
 use level_packs::water_sheets::{Sheet, SheetLook};
 use scenario_core::geometry::Tri;
-use scenario_core::water::Body;
+use scenario_core::water::{Body, Sea};
 use sim_core::water::Bodies;
 use sim_objects::buoyancy::{Floater, step_in};
 use sim_objects::vehicle_behaviour::Motion;
@@ -34,7 +34,7 @@ fn halo2_level() -> (LitWorld, LevelWater) {
         look: "scenarios\\shaders\\sea".into(),
         centre: [0.0, 0.0, SEA],
         tris: Vec::<Tri>::new(),
-        part: 1,
+        part: Some(1),
     };
     (world, LevelWater { bodies: vec![sea], ..LevelWater::default() })
 }
@@ -94,8 +94,8 @@ fn the_simulated_height_is_the_drawn_height() {
     doc.sheets.push(sheet("tarn", [0.0; 2], true));
     let mut drawn = Pack { structure_checksum: PLAYING.checksum, ..Pack::default() };
     own_water(&mut drawn, &world, &water);
-    let ground = ground_of(&world);
-    let (_, _, textures) = surfaces::apply_from(&mut drawn, &doc, &|| flat(PLAIN), Some(&ground), &mut Pictures::none());
+    let ground = ground_of(&world.parts);
+    let (_, _, textures) = surfaces::apply_from(&mut drawn, &doc, &|| flat(PLAIN), Some(&ground), None, &mut Pictures::none());
     let textures = Textures { structure_checksum: drawn.structure_checksum, textures };
     let (picture, skipped) = super::super::body(&drawn.surfaces, &drawn.looks, &drawn.underwater, &textures);
     assert_eq!((picture.surfaces.len(), skipped), (2, 0));
@@ -179,4 +179,54 @@ fn an_import_and_what_is_laid_on_it_each_have_their_own_volumes() {
     assert!(bodies.sample([0.0, 0.0, 10.0], 0).is_some_and(|s| s.height > 10.0), "the tarn");
     let bare = lay(&Doc::default(), PLAYING, Some((own.pack, own.textures)), || panic!("nothing to lay")).expect("the import");
     assert_eq!(bare.own, bare.pack.surfaces.len());
+}
+
+/// The four walls of a box over the bed, which face `out`.
+fn walls(lo: f32, hi: f32, out: f32) -> WorldPart {
+    let mut part = WorldPart::default();
+    for (a, b, facing) in [
+        ([lo, lo], [hi, lo], [0.0, -out, 0.0]),
+        ([lo, hi], [hi, hi], [0.0, out, 0.0]),
+        ([lo, lo], [lo, hi], [-out, 0.0, 0.0]),
+        ([hi, lo], [hi, hi], [out, 0.0, 0.0]),
+    ] {
+        let n = part.positions.len() as u32;
+        part.positions.extend([[a[0], a[1], BED], [b[0], b[1], BED], [b[0], b[1], SEA + 4.0], [a[0], a[1], SEA + 4.0]]);
+        part.normals.extend([facing; 4]);
+        part.tris.extend([[n, n + 1, n + 2], [n, n + 2, n + 3]]);
+    }
+    part
+}
+
+/// A bed out in open water, with a hall on it that no water comes to.
+fn open_level() -> (LitWorld, LevelWater) {
+    let world = LitWorld { parts: vec![quad(BED, false), walls(5.0, 19.0, 1.0), walls(6.0, 18.0, -1.0)], ..LitWorld::default() };
+    let sea = Sea { checksum: PLAYING.checksum, look: "scenarios\\shaders\\ocean".into(), height: SEA, far: 256.0, fog: None };
+    let body = Body { id: sea.id(), look: sea.look.clone(), centre: [0.0, 0.0, SEA], tris: Vec::new(), part: None };
+    (world, LevelWater { bodies: vec![body], seas: vec![sea], ..LevelWater::default() })
+}
+
+#[test]
+fn a_crate_floats_in_a_level_s_open_sea_in_halo_3_s_style_and_not_in_a_hall_under_its_height() {
+    let of = |style: &str| {
+        let mut doc = Doc::default();
+        doc.styles.insert(level_packs::water_authored::sea_id(PLAYING.checksum), style.into());
+        let bodies = Bodies::default();
+        if let Some(laid) = lay(&doc, PLAYING, None, || Some(open_level())) {
+            laid.register(&bodies, PLAYING);
+        }
+        bodies
+    };
+    let sea = of("halo3");
+    assert_eq!(sea.len(), 1, "one body of water, however many boxes it is in");
+    for at in [[0.0, 0.0, 3.0], [30.0, -20.0, 3.0], [-20.0, 25.0, 3.0]] {
+        let (at, v) = drop_crate(&sea, at);
+        assert!((at[2] - SEA).abs() < 0.5, "it floats at the sea's height: {at:?}");
+        assert!(v[0].hypot(v[1]) < 0.3, "still water: {v:?}");
+    }
+    assert!(sea.sample([12.0, 12.0, 0.0], 0).is_none(), "the hall is dry");
+    assert!(drop_crate(&sea, [12.0, 12.0, 3.0]).0[2] < BED);
+    for style in ["original", "halo2", "halo1"] {
+        assert!(of(style).is_empty(), "{style}");
+    }
 }

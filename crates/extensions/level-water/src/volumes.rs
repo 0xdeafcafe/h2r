@@ -9,6 +9,7 @@
 //!
 //! ```text
 //!  a level's own water, a rectangle ─> a box, its bottom from the ground ─┐
+//!  the open sea ─────────────────────> boxes where water comes to ────────┤
 //!  a sheet that stands ──────────────> a box, down to its deepest corner ─┼─> the pack's
 //!  a sheet that runs ────────────────> a box for each bend, and its flow ─┘   underwater settings
 //! ```
@@ -19,6 +20,7 @@
 use level_packs::water_authored::UV_PER_UNIT;
 use level_packs::water_pack::{Pack, Surface, Underwater, Volume};
 use level_packs::water_sheets::{Sheet, SheetUnder};
+use water_shore::sea::Sea;
 use water_shore::{Ground, Triangle};
 
 use crate::shore::HARDLY;
@@ -43,12 +45,16 @@ const TURNS: [(f32, f32); 4] = [(0.94, 1.0), (0.82, 2.0), (0.5, 4.0), (-1.0, f32
 /// that floats, and each is looked at.
 const BENDS: usize = 32;
 
+/// The most boxes the open sea has, for the same reason.
+const REACHES: usize = 48;
+
 /// Puts the volumes of the laid water in `pack`: of its surfaces `chosen`,
-/// Halo 3's water on a level's own or a rectangle, under one setting, and of
-/// `sheets` under one each.
+/// Halo 3's water on a level's own or a rectangle, under one setting, of
+/// the open `sea` under another, and of `sheets` under one each.
 pub(crate) fn lay<'a>(
     pack: &mut Pack,
     chosen: &[usize],
+    sea: Option<&Sea>,
     sheets: impl Iterator<Item = (usize, &'a Sheet)>,
     ground: Option<&Ground>,
 ) {
@@ -57,6 +63,9 @@ pub(crate) fn lay<'a>(
     let still: Vec<Volume> = chosen.iter().filter_map(|&at| over(of(at)?, ground)).collect();
     if !still.is_empty() {
         settings.push(setting("placed", None, still));
+    }
+    if let Some(sea) = sea {
+        settings.push(setting("sea", None, sea.boxes(REACHES).iter().map(|r| reach(r, sea.height())).collect()));
     }
     for (at, sheet) in sheets {
         let Some(surface) = of(at) else { continue };
@@ -84,6 +93,23 @@ fn over(surface: &Surface, ground: Option<&Ground>) -> Option<Volume> {
     let beds = ground.map(|ground| ground.beds(&points)).unwrap_or_default();
     let lowest = beds.into_iter().flatten().reduce(f32::min).map_or(f32::INFINITY, |bed| bed - PAST);
     boxed(triangles(surface), [1.0, 0.0], lowest.min(lo[2] - DEEP), [0.0; 3])
+}
+
+/// The box of part of the open sea: down past its lowest bed, no less deep than
+/// Last Resort's, and not into a room under it.
+fn reach(of: &water_shore::sea::Reach, top: f32) -> Volume {
+    let bed = of.bed.map_or(f32::INFINITY, |bed| bed - PAST).min(top - DEEP);
+    let bottom = of.roof.map_or(bed, |roof| bed.max(roof));
+    let ([x0, y0], [x1, y1]) = (of.lo, of.hi);
+    let planes = vec![
+        [0.0, 0.0, 1.0, top],
+        [0.0, 0.0, -1.0, -bottom],
+        [1.0, 0.0, 0.0, x1 + PAST],
+        [-1.0, 0.0, 0.0, PAST - x0],
+        [0.0, 1.0, 0.0, y1 + PAST],
+        [0.0, -1.0, 0.0, PAST - y0],
+    ];
+    Volume { planes, flow: [0.0; 3] }
 }
 
 /// Points spread over `surface`, on it.

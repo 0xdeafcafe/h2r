@@ -71,7 +71,8 @@ pub struct SeeThrough {
     pub checksum: u32,
     /// The shaders its parts' materials index.
     pub shaders: Vec<TagId>,
-    /// Its vertices and indices, with the see-through parts alone.
+    /// Its vertices and indices, its see-through parts, and where those it
+    /// draws whole are.
     pub world: World,
     /// The parts it draws whole, each its material and its range of the
     /// indices: the ground its water lies on.
@@ -189,12 +190,10 @@ impl Shape {
     }
 
     /// What of it is seen through (glass, water), for a layer that draws some
-    /// of it by a pass of its own; `None` when nothing is.
-    pub fn see_through(&self) -> Option<SeeThrough> {
+    /// of it by a pass of its own. A BSP with none of that may still have an
+    /// open sea, which is no part of it.
+    pub fn see_through(&self) -> SeeThrough {
         let world = &self.loaded.world;
-        if world.transparents.is_empty() {
-            return None;
-        }
         // The whole parts' pages as the game binds them: a linear page's
         // coordinates are not ones to read it by.
         let mut pages = self.game_pages();
@@ -205,7 +204,7 @@ impl Shape {
                 pages.insert(key, page.clone());
             }
         }
-        Some(SeeThrough {
+        SeeThrough {
             bsp: self.loaded.bsp,
             index: self.index,
             checksum: self.loaded.checksum,
@@ -220,9 +219,10 @@ impl Shape {
                 vertices: world.vertices.clone(),
                 indices: world.indices.clone(),
                 transparents: world.transparents.clone(),
+                draws: world.draws.clone(),
                 ..World::default()
             },
-        })
+        }
     }
 
     /// The BSP of the map it is.

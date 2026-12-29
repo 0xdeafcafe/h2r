@@ -133,6 +133,11 @@ const SCRATCH: u32 = 0x50;
 
 /// The ocean's draw on the device: boot's glue (`native_ocean_glue`).
 pub trait OceanHost: Send + Sync {
+    /// Whether the world has the ocean as water of another game's, which it
+    /// draws with its pools: this draw is not made.
+    fn is_replaced(&self, _mem: &dyn GuestMemory) -> bool {
+        false
+    }
     /// The quads of `draw`'s ocean: the definition's section as the map
     /// holds it (retail's `[geometry + 0x20]` indices at `[geometry +
     /// 0x24]`, drawn at `0x0003c598`), read at the world's load.
@@ -216,6 +221,16 @@ fn count_skipped(end: End) {
     }
 }
 
+/// Whether the ocean is another game's water in this world
+/// ([`OceanHost::is_replaced`]), counted.
+fn gives_way(mem: &dyn GuestMemory) -> bool {
+    if !ocean_host().is_some_and(|host| host.is_replaced(mem)) {
+        return false;
+    }
+    crate::water_stats::refused("ocean_replaced", 1);
+    true
+}
+
 /// A gap the ocean raised: logged once by name ([`ocean_unported`]),
 /// counted every frame; the ocean is not drawn.
 fn count_gap(gap: &str) {
@@ -229,6 +244,9 @@ pub(crate) fn draw_scene(mem: &mut dyn GuestMemory, clear: bool, scratch: u32, f
         End::Ocean { definition, clear } => (definition, clear),
         end => return count_skipped(end),
     };
+    if gives_way(&*mem) {
+        return;
+    }
     let drawn = crate::gap::catch(|| {
         let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
         let mut device = Live { host, scratch, mxcsr: fp.mxcsr, x87_control: fp.x87_control };
@@ -263,6 +281,7 @@ fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -
     let (draw, clear) = (arg(&*mem, ARG_DRAW), arg(&*mem, ARG_CLEAR));
     let call = water_end(&*mem, draw, clear);
     (cpu.eax, cpu.ecx) = match call.end {
+        End::Ocean { .. } if gives_way(&*mem) => call.registers(),
         End::Ocean { definition, clear } => {
             WATER_OCEAN.call();
             let (scratch, mxcsr, x87_control, ecx) = (esp.wrapping_sub(SCRATCH), cpu.mxcsr, cpu.x87.control, cpu.ecx);

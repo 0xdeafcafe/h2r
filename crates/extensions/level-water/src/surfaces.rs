@@ -13,7 +13,9 @@ use level_packs::water_authored::{self as authored, Appended, ShoreKind};
 use level_packs::water_pack::{Layout, Look, Pack, Surface};
 use serde_json::{Value, json};
 use water_shore::Ground;
+use water_shore::sea::Sea;
 
+use crate::sea::{self, Open};
 use crate::shore::Wanted;
 use crate::styles::KEYS;
 
@@ -44,6 +46,27 @@ impl BuiltIn {
             positions: surface.vertices.iter().map(|v| v.position).collect(),
             indices: surface.triangles.clone(),
         }
+    }
+
+    /// The open sea: `cover` is where it is, seen from above.
+    fn of_sea(id: String, open: &Open, found: &Sea) -> Self {
+        let (mut positions, mut indices) = (Vec::new(), Vec::new());
+        for [lo, hi] in found.cover() {
+            let n = positions.len() as u32;
+            positions.extend([[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]].map(|[x, y]| [x, y, open.height]));
+            indices.extend([[n, n + 1, n + 2], [n, n + 2, n + 3]]);
+        }
+        let corner = |of: fn(f32, f32) -> f32, from: f32| {
+            positions.iter().fold([from, from, open.height], |to: Point, p| [of(to[0], p[0]), of(to[1], p[1]), open.height])
+        };
+        let bounds = (corner(f32::min, f32::INFINITY), corner(f32::max, f32::NEG_INFINITY));
+        Self { id, look: open.look.clone(), style: authored::ORIGINAL.into(), centre: found.middle(), bounds, positions, indices }
+    }
+
+    /// Whether it is the open sea in another style than the level's: what the
+    /// game draws of it then gives way.
+    pub fn is_sea_replaced(&self) -> bool {
+        self.style != authored::ORIGINAL && self.id.ends_with(":sea")
     }
 
     pub fn json(&self) -> Value {
@@ -120,19 +143,22 @@ pub fn apply(
     plain: &dyn Fn() -> Look,
     ground: Option<&Ground>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
-    apply_from(pack, doc, plain, ground, &mut Pictures::none())
+    apply_from(pack, doc, plain, ground, None, &mut Pictures::none())
 }
 
-/// [`apply`], with Halo 3's maps from `pictures`, which then says what of them
-/// was made in code.
+/// [`apply`], with the level's open sea where it has one, and Halo 3's maps
+/// from `pictures`, which then says what of them was made in code. The sea is
+/// the last of the level's own waters, and in no style it is only listed: the
+/// game draws it.
 pub fn apply_from(
     pack: &mut Pack,
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
     ground: Option<&Ground>,
+    open: Option<&Open>,
     pictures: &mut Pictures,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
-    lay(pack, doc, plain, ground, pictures, crate::styles::make_from)
+    lay(pack, doc, plain, ground, open, pictures, crate::styles::make_from)
 }
 
 pub fn apply_with(
@@ -142,7 +168,7 @@ pub fn apply_with(
     ground: Option<&Ground>,
     mut make: impl FnMut(&str, u64) -> Option<(Look, Vec<Texture>, [f32; 9])>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
-    lay(pack, doc, plain, ground, &mut Pictures::none(), |style, first, _| make(style, first))
+    lay(pack, doc, plain, ground, None, &mut Pictures::none(), |style, first, _| make(style, first))
 }
 
 fn lay(
@@ -150,6 +176,7 @@ fn lay(
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
     ground: Option<&Ground>,
+    open: Option<&Open>,
     pictures: &mut Pictures,
     mut make: impl FnMut(&str, u64, &mut Pictures) -> Option<(Look, Vec<Texture>, [f32; 9])>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
@@ -228,6 +255,28 @@ fn lay(
         }
         built.push(row);
     }
+    let mut seas = None;
+    if let Some(open) = open {
+        let id = authored::sea_id(pack.structure_checksum);
+        let found = sea::find(open, ground);
+        let mut row = BuiltIn::of_sea(id, open, &found);
+        let style = doc.styles.get(&row.id).map_or(authored::ORIGINAL, String::as_str);
+        // Clear water is made of the level's own maps, and the game's sea has
+        // none for it: it is made of Halo 2's as a style.
+        let from = if style == "freshwater" { "halo2" } else { style };
+        let made = preset(&row.id, from, &mut pack.looks, &mut done.skipped);
+        let look = made.and_then(|(look, wave)| Some((pack.looks.get(usize::from(look))?.clone(), wave)));
+        let look = look.map(|(look, wave)| (if style == "freshwater" { freshwater(&look) } else { look }, wave));
+        let laid = look.and_then(|(look, wave)| sea::lay(pack, open, &found, (look, wave), shore_of(&row.id), &mut done));
+        if let Some(surface) = laid {
+            row.style = style.to_owned();
+            if style == "halo3" {
+                wanted.push(Wanted { surface, shore: shore_of(&row.id), waves: LAST_RESORT.height() });
+                seas = Some(found);
+            }
+        }
+        built.push(row);
+    }
     // Append in document order, including when the original look is absent
     // but an explicit portable preset can draw this particular surface.
     for s in &doc.surfaces {
@@ -256,7 +305,7 @@ fn lay(
     let (shores, sheets) = crate::sheets::lay(pack, doc, &mut done, &mut extra, pictures);
     wanted.extend(shores);
     crate::shore::lay(pack, &wanted, ground, &mut extra, &mut done);
-    crate::volumes::lay(pack, &chosen, sheets.into_iter().map(|(at, of)| (at, &doc.sheets[of])), ground);
+    crate::volumes::lay(pack, &chosen, seas.as_ref(), sheets.into_iter().map(|(at, of)| (at, &doc.sheets[of])), ground);
     ripples(pack, &mut extra, pictures);
     (done, built, extra)
 }

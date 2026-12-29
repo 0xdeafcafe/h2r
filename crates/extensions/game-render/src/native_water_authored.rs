@@ -26,6 +26,7 @@ pub(crate) mod interaction;
 pub(crate) use level_water::surfaces::water_maps;
 use level_water::Pictures;
 use level_water::light::{self, Baked};
+use level_water::sea::Open;
 use level_water::shore::Ground;
 use level_water::styles;
 use level_water::surfaces;
@@ -79,20 +80,25 @@ pub fn read(map: &str) -> authored::Resolved {
 /// what did not read, once a load. Water with no painted shore gets one from
 /// `ground`.
 pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look, ground: &Ground) -> (Appended, Vec<Texture>) {
-    let (done, extra, ..) = lay_with_mesh(map, pack, plain, ground);
+    let (done, extra, ..) = lay_with_mesh(map, pack, plain, ground, None);
     (done, extra)
 }
 
 /// Keep the same immutable triangles for Studio picking and for contacts
 /// with this particular BSP. A background reload can replace STATE early.
 /// `baked` samples the level's baked light, where some of the water asks for it.
+/// `built.sea` stays only where the pack has the level's open sea: the guest
+/// draws it everywhere else.
 pub(crate) fn lay_h2(
     map: &str,
     built: &mut crate::native_water_h2::Built,
     ground: &Ground,
     baked: &dyn Fn() -> Baked,
 ) -> Option<interaction::Interactions> {
-    let (_, extra, rows, by_its_sky) = lay_with_mesh(map, &mut built.pack, &crate::native_water_h2::plain_look, ground);
+    let (_, extra, rows, by_its_sky) = lay_with_mesh(map, &mut built.pack, &crate::native_water_h2::plain_look, ground, built.sea.as_ref());
+    if !rows.iter().any(surfaces::BuiltIn::is_sea_replaced) {
+        built.sea = None;
+    }
     built.textures.textures.extend(extra);
     if light::is_wanted(built, by_its_sky) {
         light::lay(built, &baked(), by_its_sky);
@@ -101,17 +107,19 @@ pub(crate) fn lay_h2(
 }
 
 /// What was laid, its maps, the level's own water as it is listed, and whether
-/// the level has a sky of its own that its sheets are lit by.
+/// the level has a sky of its own that its sheets are lit by. `sea` is its
+/// open sea as the tags have it.
 fn lay_with_mesh(
     map: &str,
     pack: &mut Pack,
     plain: &dyn Fn() -> Look,
     ground: &Ground,
+    sea: Option<&Open>,
 ) -> (Appended, Vec<Texture>, Arc<[surfaces::BuiltIn]>, bool) {
     let found = read(map);
     let looks: Vec<String> = pack.looks.iter().map(|l| l.name.clone()).collect();
     let mut pictures = crate::native_map::data_root().map_or_else(Pictures::none, |root| Pictures::imported(&root));
-    let (done, built_in, extra) = surfaces::apply_from(pack, &found.doc, plain, Some(ground), &mut pictures);
+    let (done, built_in, extra) = surfaces::apply_from(pack, &found.doc, plain, Some(ground), sea, &mut pictures);
     level_water::split(pack);
     let stood_in = pictures.why();
     if let Some(why) = &stood_in {

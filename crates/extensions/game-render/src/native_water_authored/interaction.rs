@@ -278,6 +278,7 @@ mod tests {
             parts: Default::default(),
             dropped: 0,
             lights: Vec::new(),
+            sea: None,
         };
         built.pack.looks.push(plain_look());
         built.pack.surfaces.push(mesh);
