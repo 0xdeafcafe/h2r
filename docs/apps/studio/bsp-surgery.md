@@ -305,14 +305,13 @@ the end of a table:
 | A definition whose section pointer lies in a grown block | `RawAppend` places a pointer in the source's metadata only | to write |
 | Blocks nested in a grown definition | `GeometryGrown` has no relocations; `TreeGrown::rebase` has | to write |
 | The definition's collision BSP | definition `+0x70` | the compiler exists |
-| The definition's physics shape | definition `+0xb0` | a writer exists in `h1_convert::bsp_physics` |
-| The level MOPP, keyed for every placement: Havok finds an instance through it alone | `sbsp +0x1e0` | a writer exists in `h1_convert::instances::level_mopp` |
-| The cluster's instance MOPP and index list | cluster `+0xa8` and its index block | to write |
+| The definition's physics shape | definition `+0xb0` | a writer exists in `tag_writers::bsp_physics` |
+| The level MOPP, keyed for every placement: Havok finds an instance through it alone | `sbsp +0x1e0` | a writer exists in `tag_writers::instances::level_mopp` |
+| The cluster's instance MOPP and index list | cluster `+0xa8` and its index block | the MOPP: a writer exists in `tag_writers::instances`; the list, which the volume query `0x16a440` and the drawing go by: to write |
 | The lightmap group's per-placement tables, indexed by placement with no bounds check | `ltmp` group `+0x30`, `+0x48`, `+0x50` | to write |
 
-The two writers are in a game crate, and Studio's geometry crates name no
-game: they move to a shared crate first. The result has to be seen and
-walked into in the game.
+The two writers are in `tag-writers`, which names no game. The result has to
+be seen and walked into in the game.
 
 ## Not verified
 

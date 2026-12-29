@@ -1,12 +1,14 @@
 [package]
 name = "tag-writers"
-description = "Shared map writers for sound gestalts, locale tables and stored skies"
+description = "Shared map writers for sound gestalts, locale tables, stored skies and placed collision"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [dependencies]
 map.workspace = true
+# The Havok code of a placed object and of the level it stands in.
+mopp = { path = "../mopp" }
 tags.workspace = true
 tag-repo-build.workspace = true
 thiserror.workspace = true

@@ -7,9 +7,20 @@ use std::borrow::Borrow;
 
 use map::TagId;
 use map::build::{Block, FixupKind};
-use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp};
+use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp, Child};
 
-use crate::{Error, Result};
+/// Why instances could not be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("{0} structure surfaces; Havok MOPP code keys at most 65536")]
+    TooManySurfaces(usize),
+    #[error("over 65535 placements")]
+    TooManyPlacements,
+    #[error("the written sbsp has no cluster block")]
+    NoClusters,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
 
 /// Halo 2 instanced geometry definition size (`sbsp+0x138`).
 pub const DEFINITION: usize = 0xc8;
@@ -24,6 +35,13 @@ pub const DEFINITION_PHYSICS: usize = 0xb0;
 pub const PLACEMENT: usize = 0x58;
 /// Cluster field: the instance MOPP code block.
 pub const CLUSTER_INSTANCE_MOPP: usize = 0xa8;
+/// Halo 2 cluster size (`sbsp+0x9c`).
+const CLUSTER: usize = 0xb0;
+/// Surfaces a definition stays under: a body's box query names one of an
+/// instance's surfaces in 13 bits (`0x001eea50`).
+pub const DEFINITION_SURFACES: usize = 0x2000;
+/// How near a plane a placement's box counts as on both its sides.
+const BESIDE: f32 = 1e-3;
 
 /// One reusable collision BSP and its local bounds.
 pub struct Definition<T> {
@@ -71,6 +89,14 @@ impl<T: Borrow<Bsp>> Instances<T> {
     /// contacts) collides with an instance only when the level's program
     /// keys it (docs/games/h3/geometry.md, "Instance physics").
     pub fn level_mopp(&self, collision: &Bsp) -> Result<Vec<u8>> {
+        self.level_mopp_in(collision, None)
+    }
+
+    /// [`Self::level_mopp`] for a level whose bodies may be anywhere in
+    /// `region` (`[x min, x max, y min, y max, z min, z max]`), past what is
+    /// solid in it. With no placement it is the
+    /// program of the structure alone (`mopp::build::build_structure_in`).
+    pub fn level_mopp_in(&self, collision: &Bsp, region: Option<[f32; 6]>) -> Result<Vec<u8>> {
         if collision.surfaces.len() > 0x1_0000 {
             return Err(Error::TooManySurfaces(collision.surfaces.len()));
         }
@@ -84,7 +110,7 @@ impl<T: Borrow<Bsp>> Instances<T> {
                 continue;
             }
             if i > 0xffff {
-                return Err(Error::Invalid("over 65535 placements"));
+                return Err(Error::TooManyPlacements);
             }
             let mut lo = [f32::INFINITY; 3];
             let mut hi = [f32::NEG_INFINITY; 3];
@@ -100,7 +126,51 @@ impl<T: Borrow<Bsp>> Instances<T> {
                 vertices: vec![lo, hi],
             });
         }
-        Ok(mopp::build(&surfaces).to_block())
+        let region = region.map(|[x0, x1, y0, y1, z0, z1]| mopp::Aabb { min: [x0, y0, z0], max: [x1, y1, z1] });
+        Ok(mopp::build::build_in(&surfaces, region).to_block())
+    }
+
+    /// The world box of every collidable placement's sphere, or `None`
+    /// without one: `[x min, x max, y min, y max, z min, z max]`. The level's
+    /// body only pairs with a body inside the box of the structure's own
+    /// collision vertices (`0x001eed40`), so a level whose placements reach
+    /// past those has to widen it.
+    pub fn bounds(&self) -> Option<[f32; 6]> {
+        let mut out: Option<[f32; 6]> = None;
+        for p in self.placements.iter().filter(|p| p.collidable) {
+            let (c, r) = p.sphere;
+            let b = out.get_or_insert([c[0], c[0], c[1], c[1], c[2], c[2]]);
+            for a in 0..3 {
+                b[2 * a] = b[2 * a].min(c[a] - r);
+                b[2 * a + 1] = b[2 * a + 1].max(c[a] + r);
+            }
+        }
+        out
+    }
+
+    /// Per cluster, the collidable placements that reach into one of its
+    /// leaves, for [`Self::write_instances`]: a ray looks for a placement in
+    /// the clusters of the leaves it passes. `leaf_cluster` is the cluster of
+    /// each leaf of `collision`; a leaf it leaves out is in the first.
+    pub fn in_clusters(&self, collision: &Bsp, leaf_cluster: &[u16], clusters: usize) -> Result<Vec<Vec<u16>>> {
+        let mut out = vec![Vec::new(); clusters.max(1)];
+        for (i, p) in self.placements.iter().enumerate() {
+            let shape = self.definitions.get(p.definition as usize);
+            if !p.collidable || shape.is_none_or(|d| d.collision.borrow().surfaces.is_empty()) {
+                continue;
+            }
+            let number = u16::try_from(i).map_err(|_| Error::TooManyPlacements)?;
+            for leaf in leaves_by(collision, p.sphere) {
+                let cluster = leaf_cluster.get(leaf).copied().unwrap_or(0);
+                let Some(list) = out.get_mut(usize::from(cluster)) else {
+                    continue;
+                };
+                if list.last() != Some(&number) {
+                    list.push(number);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Adds the instanced geometry definitions (each with its BSP physics
@@ -178,7 +248,7 @@ impl<T: Borrow<Bsp>> Instances<T> {
                 FixupKind::Block { child, .. } if f.offset == 0x9c => Some(child),
                 _ => None,
             })
-            .ok_or(Error::Invalid("the written sbsp has no cluster block"))?;
+            .ok_or(Error::NoClusters)?;
         for (c, list) in cluster_placements.iter().enumerate() {
             if list.is_empty() {
                 continue;
@@ -195,7 +265,7 @@ impl<T: Borrow<Bsp>> Instances<T> {
                 .collect();
             let code = mopp::build(&surfaces).to_block();
             clusters.block(
-                (crate::structure::CLUSTER * c + CLUSTER_INSTANCE_MOPP) as u32,
+                (CLUSTER * c + CLUSTER_INSTANCE_MOPP) as u32,
                 code.len() as u32,
                 Block::new(code).aligned(16),
             );
@@ -203,3 +273,37 @@ impl<T: Borrow<Bsp>> Instances<T> {
         Ok(())
     }
 }
+
+/// The leaves of `bsp` the box round a sphere reaches.
+fn leaves_by(bsp: &Bsp, (centre, radius): ([f32; 3], f32)) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut left = vec![if bsp.nodes.is_empty() { Child::Leaf(0) } else { Child::Node(0) }];
+    while let Some(next) = left.pop() {
+        let node = match next {
+            Child::None => continue,
+            Child::Leaf(leaf) => {
+                out.push(leaf as usize);
+                continue;
+            }
+            Child::Node(node) => bsp.nodes.get(node as usize),
+        };
+        let Some(node) = node else { continue };
+        let Some(plane) = bsp.planes.get(usize::from(node.plane)) else {
+            continue;
+        };
+        let [x, y, z, d] = plane.0;
+        let off = x * centre[0] + y * centre[1] + z * centre[2] - d;
+        let reach = radius * (x.abs() + y.abs() + z.abs()) + BESIDE;
+        if off <= reach {
+            left.push(node.back);
+        }
+        if off >= -reach {
+            left.push(node.front);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "instances_tests.rs"]
+mod tests;

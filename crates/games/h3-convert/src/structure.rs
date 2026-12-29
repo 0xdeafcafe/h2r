@@ -1477,11 +1477,14 @@ impl Converted {
 
     /// The level MOPP keys both terrain surfaces and collidable instances.
     pub fn level_mopp(&self) -> Result<Vec<u8>> {
-        Ok(self.physics_instances().level_mopp(&self.collision)?)
+        Ok(self.physics_instances().level_mopp(&self.collision).map_err(h1_convert::Error::from)?)
     }
 
     /// Instanced collision, BSP physics slots and per-cluster MOPPs.
     pub fn write_instances(&self, root: &mut Block) -> Result<()> {
-        Ok(self.physics_instances().write_instances(root, TagId::NULL, &self.cluster_placements)?)
+        Ok(self
+            .physics_instances()
+            .write_instances(root, TagId::NULL, &self.cluster_placements)
+            .map_err(h1_convert::Error::from)?)
     }
 }

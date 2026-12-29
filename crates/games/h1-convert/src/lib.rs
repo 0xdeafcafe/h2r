@@ -28,7 +28,6 @@ tag_defs_data::install_for_tests!();
 
 pub mod ambience;
 pub mod apply;
-pub mod bsp_physics;
 pub mod camera;
 pub mod clusters;
 pub mod collision;
@@ -42,7 +41,6 @@ pub mod fresh;
 pub mod globals;
 pub mod h1_shaders;
 pub mod health_hud;
-pub mod instances;
 pub mod kit;
 pub mod leaf_triangles;
 pub mod lens;
@@ -67,6 +65,9 @@ pub mod surface_query;
 pub mod textures;
 pub mod ui;
 pub mod vitality;
+
+/// The shared writers of collision instances, by the paths the converters use.
+pub use tag_writers::{bsp_physics, instances};
 
 /// Why a conversion was refused.
 #[derive(Debug, thiserror::Error)]
@@ -111,6 +112,9 @@ pub enum Error {
     /// The structure has more surfaces than its MOPP code can key.
     #[error("{0} structure surfaces; Havok MOPP code keys at most 65536")]
     TooManySurfaces(usize),
+    /// Collision instances could not be written.
+    #[error(transparent)]
+    Instances(#[from] tag_writers::instances::Error),
     /// A fresh map couldn't be assembled.
     #[error("fresh map: {0}")]
     Fresh(String),

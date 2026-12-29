@@ -173,7 +173,7 @@ Instance collision cannot join the structure BSP: Halo 2's surface and edge indi
 
 The cluster instance MOPPs are not Havok's: a placement the level MOPP does not key has no contacts (a biped falls through, rays still hit). `Converted::level_mopp` keys the structure's surfaces (type 1) and each collidable placement with collision, over the world box of its definition's collision vertices.
 
-The engine reaches an instance's Havok shape through a definition's BSP physics slot (one `0x70` slot a definition, written by `write_instances` with `h1_convert::bsp_physics::slot`), so the sim collides with an instance as with retail instanced geometry. A collidable placement whose scale is not 1 (141 of 479) takes a scaled copy of its definition (`Definition::scaled`, counted by `Converted::scaled_definitions`) and is written with scale 1; render geometry keeps the placement's scale. Engine path and slot layout: the evidence note, "Instance physics".
+The engine reaches an instance's Havok shape through a definition's BSP physics slot (one `0x70` slot a definition, written by `write_instances` with `tag_writers::bsp_physics::slot`), so the sim collides with an instance as with retail instanced geometry. A collidable placement whose scale is not 1 (141 of 479) takes a scaled copy of its definition (`Definition::scaled`, counted by `Converted::scaled_definitions`) and is written with scale 1; render geometry keeps the placement's scale. Engine path and slot layout: the evidence note, "Instance physics".
 
 ### Losses
 

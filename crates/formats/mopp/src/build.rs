@@ -263,7 +263,7 @@ pub fn build(surfaces: &[Surface]) -> Code {
 
 /// Include the region bodies can query when choosing the origin and
 /// scale. Only real surfaces enter the tree and receive keys.
-fn build_in(surfaces: &[Surface], region: Option<crate::Aabb>) -> Code {
+pub fn build_in(surfaces: &[Surface], region: Option<crate::Aabb>) -> Code {
     let mut min = region.as_ref().map_or([f32::INFINITY; 3], |b| b.min);
     let mut max = region.as_ref().map_or([f32::NEG_INFINITY; 3], |b| b.max);
     for s in surfaces {

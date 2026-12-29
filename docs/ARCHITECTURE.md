@@ -178,7 +178,7 @@ the workspace checks are in
 | `tag-defs-data` | formats | The checked-in tag definition files, which binaries install into `tags` at startup | [tag-definitions.md](formats/tags/tag-definitions.md) | done |
 | `tag-names` | formats | Developer comparison of retail plugin layouts against the checked-in tag definitions |  |  |
 | `tag-repo-build` | formats | *(no description)* † |  |  |
-| `tag-writers` | formats | Shared map writers for sound gestalts, locale tables and stored skies |  |  |
+| `tag-writers` | formats | Shared map writers for sound gestalts, locale tables, stored skies and placed collision |  |  |
 | `tags` | formats | Reviewed tag definitions, fixed-record codecs and owned domain types, including sound ([sound.md](formats/tags/sound.md)), localized text ([localization.md](formats/tags/localization.md)) and the effects family ([effects.md](formats/tags/effects.md)) † | [sound.md](formats/tags/sound.md), [localization.md](formats/tags/localization.md), [effects.md](formats/tags/effects.md) | done |
 | `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |

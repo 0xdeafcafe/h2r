@@ -115,7 +115,7 @@ surfaces); the box, material owner and code come from the slot.
 `tags::collision::BspPhysics` decodes them; `h1_objects::coll` writes them
 for converted Halo 1 objects. A structure BSP's instanced geometry
 definition carries one slot at `+0xb0` (the engine's `[definition + 0xb4]`
-collection, tree at `+0x40`); `h1_convert::bsp_physics::slot` writes both
+collection, tree at `+0x40`); `tag_writers::bsp_physics::slot` writes both
 ([geometry.md](../../games/h3/geometry.md), "Instance physics").
 
 The polygon builder copies the owner to `+0x1c`. For structure contacts,

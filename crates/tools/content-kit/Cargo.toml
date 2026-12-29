@@ -50,6 +50,7 @@ toml.workspace = true
 fixture = []
 
 [dev-dependencies]
+mopp = { path = "../../formats/mopp" }
 tag-defs-data.workspace = true
 workspace = { path = "../workspace" }
 xiso.workspace = true
