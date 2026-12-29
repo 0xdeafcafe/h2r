@@ -45,9 +45,15 @@ pub const SPHERE: usize = 0;
 pub const ORTHOGONAL: usize = 1;
 pub const FRUSTUM: usize = 2;
 
-/// The gel most of the game's own cones have, and the light volume a beam is
-/// made from unless the call names one.
-const SOFT_GEL: &str = r"bitm:scenarios\objects\lights\bitmaps\generic\circular_softfade_gel";
+/// The soft round gels a cone takes the first of that the map holds: the one
+/// most of the game's own cones have, the plain round one, and the hand
+/// torch's. The game lights nothing with a cone that has none.
+const SOFT_GELS: [&str; 3] = [
+    r"bitm:scenarios\objects\lights\bitmaps\generic\circular_softfade_gel",
+    r"bitm:scenarios\objects\lights\bitmaps\generic\gel_circle_fade",
+    r"bitm:objects\characters\masterchief\bitmaps\flashlight_gel",
+];
+/// The light volume a beam is made from unless the call names one.
 const BEAM_LIKE: &str = r"MGS2:objects\characters\masterchief\flashlight";
 
 /// A way a light's brightness changes: a wave of the game's periodic
@@ -514,9 +520,9 @@ fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, Stri
         _ if ball => None,
         Some(gel) => gel.clone(),
         None => {
-            let usual = tag_id_of(&app.tags, SOFT_GEL).map(|_| SOFT_GEL.to_owned());
+            let usual = soft_gel(|key| tag_id_of(&app.tags, key).is_some());
             if usual.is_none() {
-                wrote.notes.push("the game gives its cones a gel, and this map does not hold the usual one: this light has none unless gel names one".into());
+                wrote.notes.push("a cone lights nothing in the game without a gel, and this map holds none of the usual ones: name one with gel".into());
             }
             usual
         }
@@ -685,6 +691,11 @@ fn facing(from: [f32; 3], to: [f32; 3]) -> Option<[f32; 3]> {
 }
 
 // ---- the package's sources -------------------------------------------------
+
+/// The first of [`SOFT_GELS`] that is `held`.
+fn soft_gel(held: impl Fn(&str) -> bool) -> Option<String> {
+    SOFT_GELS.into_iter().find(|key| held(key)).map(str::to_owned)
+}
 
 /// A float without the digits its 32 bits do not hold.
 fn num(v: f32) -> f64 {

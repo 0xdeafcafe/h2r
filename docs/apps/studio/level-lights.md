@@ -146,8 +146,10 @@ the map has (`like`, else the hand torch's) with its length, its radius at
 both ends, its strength and its colour changed. A map that holds neither
 refuses the beam.
 
-**Gel.** Every cone of the game's checked has one. A new cone takes the soft
-round one when the map holds it, and otherwise has none, with a note.
+**Gel.** Every cone of the game's checked has one, and the game lights
+nothing with a cone that has none. A new cone takes the first soft round gel
+the map holds (`new_light::SOFT_GELS`; the last is the hand torch's). A map
+with none of them says so in a note.
 
 ### Lit and not lit
 

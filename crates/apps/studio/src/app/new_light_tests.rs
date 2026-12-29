@@ -62,7 +62,7 @@ fn every_preset_is_a_light_the_package_builds() {
     for p in PRESETS {
         assert!(names.insert(p.name), "{} is there twice", p.name);
         assert_eq!(p.spec.refusal(), None, "{}", p.name);
-        let doc = light_source(&p.spec, Some(SOFT_GEL), Some(BEAM_LIKE)).unwrap();
+        let doc = light_source(&p.spec, Some(SOFT_GELS[0]), Some(BEAM_LIKE)).unwrap();
         check("tags/light_1.ligh.yaml", &yaml_text(&doc).unwrap());
         if let Some(b) = &p.spec.beam {
             check("tags/light_1.MGS2.yaml", &beam_source(b, p.spec.colour, BEAM_LIKE).unwrap());
@@ -280,4 +280,11 @@ fn a_play_copy_is_given_the_new_lights_the_level_places() {
     app.session.undo();
     app.sync_play_tags();
     assert!(scenario(&app).playable().unwrap().is_none());
+}
+
+#[test]
+fn a_cone_takes_the_first_soft_gel_its_map_holds() {
+    assert_eq!(soft_gel(|_| true).as_deref(), Some(SOFT_GELS[0]));
+    assert_eq!(soft_gel(|key| key.contains("masterchief")).as_deref(), Some(SOFT_GELS[2]));
+    assert_eq!(soft_gel(|_| false), None);
 }
