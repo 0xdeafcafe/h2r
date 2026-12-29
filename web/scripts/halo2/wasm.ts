@@ -9,8 +9,9 @@
 // (docs/apps/h2-web/web-play.md, "The boot load"). The intro movie (feature
 // `movie`) is in both builds.
 import { $ } from "bun";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { H2W, missing } from "../../src/halo2/moduleImports";
 
 const root = resolve(import.meta.dir, "../../..");
 const build = $`cargo build -p h2-web --release --target wasm32-unknown-unknown`.cwd(root).nothrow();
@@ -19,9 +20,14 @@ if ((await build).exitCode !== 0) {
   await $`cargo build -p h2-web --release --target wasm32-unknown-unknown --no-default-features --features module,movie`.cwd(root);
 }
 const target = process.env.CARGO_TARGET_DIR ?? resolve(root, "target");
+const built = resolve(target, "wasm32-unknown-unknown/release/h2_web.wasm");
+// The worker starts the module without wasm-bindgen's glue: a module that asks
+// for more than the worker gives would build, and open no disc.
+const asks = missing(await WebAssembly.compile(readFileSync(built)), { h2w: H2W });
+if (asks.length) throw new Error(`h2-web.wasm asks the page for what worker.ts doesn't give: ${asks.join(", ")}`);
 mkdirSync(resolve(import.meta.dir, "../../public/halo2"), { recursive: true });
 copyFileSync(
-  resolve(target, "wasm32-unknown-unknown/release/h2_web.wasm"),
+  built,
   resolve(import.meta.dir, "../../public/halo2/h2-web.wasm"),
 );
 console.log("public/halo2/h2-web.wasm");

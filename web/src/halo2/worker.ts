@@ -4,6 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
+import { withStandIns, type H2W } from "./moduleImports";
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
 import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, TagsListed, XboxMade } from "./protocol";
@@ -106,6 +107,7 @@ let mod: Exports | null = null;
 let asked = 0;
 
 const imports = {
+  // The names are H2W in moduleImports.ts, which the build checks.
   h2w: {
     read_at(handle: number, offset: number, ptr: number, len: number): number {
       const f = files.get(handle);
@@ -121,14 +123,15 @@ const imports = {
       const doing = new TextDecoder().decode(new Uint8Array(mod!.memory.buffer, ptr, len));
       self.postMessage({ id: asked, heard: { doing, done, of } satisfies Heard } as Reply);
     },
-  },
+  } satisfies Record<(typeof H2W)[number], unknown>,
 };
 
 async function load(url: string): Promise<Exports> {
   if (mod) return mod;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`the Rust module isn't at ${url} (${res.status}); build it with \`bun run wasm\``);
-  const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), imports);
+  const module = await WebAssembly.compile(await res.arrayBuffer());
+  const instance = await WebAssembly.instantiate(module, withStandIns(module, imports));
   mod = instance.exports as unknown as Exports;
   return mod;
 }
