@@ -162,8 +162,20 @@ fn dress(
         *source = target;
     }
     let key = private(layer, MODE, name)?;
+    own_geometry(&mut tree, &key);
     layer.put(LooseTag { key: key.clone(), body: Body::Tree(tree) });
     Ok(key)
+}
+
+/// Each section of a render model names the model it is of, and the game
+/// stops on one that names another. No other field of it names a model
+/// (tag-defs-data/defs/mode.txt).
+fn own_geometry(tree: &mut Tree, key: &TagKey) {
+    for (_, value) in tree.nodes.iter_mut().flat_map(|n| n.fields.iter_mut()) {
+        if let Value::Ref(owner) = value && owner.group == MODE {
+            owner.clone_from(key);
+        }
+    }
 }
 
 /// The opaque template and its neutral defaults are required by the range

@@ -15,6 +15,10 @@ fn tree_mut(tag: &mut LooseTag) -> &mut Tree {
     tree
 }
 
+// tag-defs-data/defs/mode.txt: the sections, and the model each is of.
+const SECTIONS: u32 = 0x24;
+const OWNER: u32 = 0x38 + 0x18;
+
 /// Add only the player references the stage's size fixture leaves empty.
 /// The body and hands share a shader. Only the body has the visor.
 pub(in super::super) fn add_player(src: &mut fixture::Fake) {
@@ -47,6 +51,9 @@ pub(in super::super) fn add_player(src: &mut fixture::Fake) {
             set_ref(&mut slots, 0x28, Some(&visor));
         }
         set_block(tree_mut(&mut mode), 0, MATERIALS, slots);
+        let mut section = node(0x5c, 1);
+        section.fields.push((OWNER, Value::Ref(mode.key.clone())));
+        set_block(tree_mut(&mut mode), 0, SECTIONS, section);
         src.tags.push(mode);
     }
     for key in [shell, visor] {
@@ -86,6 +93,10 @@ fn private_slots_leave_shared_models_and_weapon_references_alone() {
         let unit = read(&mut layer, &player).unwrap();
         let model = read(&mut layer, &ref_at(&unit.nodes[0], 0x34).unwrap()).unwrap();
         let mut body = read(&mut layer, &ref_at(&model.nodes[0], 0).unwrap()).unwrap();
+        for (copy, key) in [(&mut arms, ref_at(row, 0)), (&mut body, ref_at(&model.nodes[0], 0))] {
+            let section = block(copy, SECTIONS, 0x5c).unwrap().unwrap();
+            assert_eq!(reference(section, OWNER), key.as_ref(), "the copy's geometry is its own");
+        }
         let arm = block(&mut arms, MATERIALS, 0x20).unwrap().unwrap();
         let suit = block(&mut body, MATERIALS, 0x20).unwrap().unwrap();
         let panel = ref_at(suit, 8).unwrap();
