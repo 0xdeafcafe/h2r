@@ -224,7 +224,7 @@ The transport is `app::anim::Transport` at 30 Hz: play, pause, stop
 | Textured | the game's renderer (`object_picture::ObjectPicture::model`), in the light picked ([level-lights.md](level-lights.md#the-light-of-an-objects-picture)); `preview::render_posed` until that has drawn and where that refuses it. `model.render` and `anim.sample` are drawn the same way, off the window |
 | Shaded | `raster::surface`: the skinned triangles, grey, lit from the eye, depth tested |
 | Wireframe | `raster::surface` with `wire`: the triangles' edges |
-| Bones, Markers | each node to its parent, the markers as dots: draw-list lines in the window, drawn into the PNG by `anim.sample` |
+| Bones, Markers | each node to its parent, the markers as dots: draw-list lines in the window, drawn into the PNG by `anim.sample`. The markers are the tag's as it is edited (`App::model_marks`): one that was added is there before the level is saved |
 
 What the look carries is drawn with it (`model_view::fitted`): each object at
 its marker, by its own marker, in its default look, with what it carries
