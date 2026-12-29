@@ -231,6 +231,13 @@ impl Body {
         body
     }
 
+    /// Every piece in `materials`, which are as many as it was read with.
+    pub(crate) fn wear(&mut self, materials: Vec<Material>) {
+        let materials = Arc::new(materials);
+        self.pieces.iter_mut().for_each(|piece| piece.materials = materials.clone());
+        self.rev += 1;
+    }
+
     pub(crate) fn pieces(&self) -> &[Piece] {
         &self.pieces
     }

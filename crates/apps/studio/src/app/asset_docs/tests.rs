@@ -136,6 +136,26 @@ fn a_cut_is_made_whole_or_not_at_all() {
 }
 
 #[test]
+fn a_model_wears_the_pictures_its_materials_have() {
+    let t = Temp::new("asset-worn");
+    let mut app = app(&t);
+    let id = app.asset_make("mine", "truck", Kind::Vehicle, Start::Scratch).unwrap();
+    app.asset_model_file(id, &t.path("truck.obj")).unwrap();
+    app.asset_colour(id, "body", &picture(&t, "paint.png")).unwrap();
+    app.asset_model_turn(id);
+    let open = app.asset_docs.get(id).unwrap();
+    let paint = Arc::new(Picture { width: 1, height: 1, rgba: vec![9; 4] });
+    let has = |materials: &[::structure_import::Material]| -> Vec<String> {
+        materials.iter().filter(|m| m.picture.as_ref().is_some_and(|p| p.rgba == [9; 4])).map(|m| m.name.clone()).collect()
+    };
+    let mut asset = open.asset().clone();
+    assert_eq!(has(&open.loaded().unwrap().materials(&asset.materials, |_| Some(paint.clone()))), ["body"]);
+    assert!(has(&open.loaded().unwrap().materials(&asset.materials, |_| None)).is_empty(), "it is not read yet");
+    asset.materials.get_mut("body").unwrap().shader = Some("shad:a".into());
+    assert!(has(&open.loaded().unwrap().materials(&asset.materials, |_| Some(paint.clone()))).is_empty(), "a shader of the game colours it");
+}
+
+#[test]
 fn a_sheet_finds_its_views_and_takes_its_scale_from_one_line() {
     let t = Temp::new("asset-sheet");
     let mut app = app(&t);

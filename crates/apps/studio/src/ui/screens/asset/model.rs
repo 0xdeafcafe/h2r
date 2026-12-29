@@ -10,7 +10,8 @@ use scenario_edit::geometry::{Camera, Ortho};
 
 use super::concept::fitted;
 use super::{Way, act, edit, nothing, say, ways};
-use crate::app::asset_docs::{AssetAction, Comparison, Loaded, STAND};
+use crate::app::asset_docs::{AssetAction, Comparison, Loaded, STAND, painted};
+use crate::app::file_pictures::Seen as FileSeen;
 use crate::app::map_pack::Picture;
 use crate::app::model_build::{Body, Inks, Surface};
 use crate::app::model_view::Orbit;
@@ -58,6 +59,8 @@ const KEPT: &str = "asset-model";
 pub(super) struct View {
     of: Option<(u64, Arc<Loaded>)>,
     body: Body,
+    /// The pictures of the asset's materials that are on it.
+    worn: Vec<Arc<Picture>>,
     surface: Surface,
     /// How many models it was of: another one is drawn again.
     turn: u64,
@@ -87,8 +90,36 @@ impl View {
         if same {
             self.body.orbit = orbit;
         }
+        self.worn.clear();
         self.turn += 1;
         self.of = Some((id, loaded.clone()));
+    }
+
+    /// Puts the pictures of the asset's materials on the model, each once it
+    /// is read.
+    fn wear(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some((id, loaded)) = self.of.clone() else { return };
+        let Ok(asset) = cx.app.asset_docs.get(id).map(|open| open.asset().clone()) else { return };
+        let mut worn = Vec::new();
+        for rel in asset.materials.values().filter_map(painted) {
+            if let FileSeen::Is(picture) = cx.app.asset_picture_seen(id, rel) {
+                worn.push((rel, picture));
+            }
+        }
+        if worn.len() == self.worn.len() && worn.iter().zip(&self.worn).all(|((_, now), was)| Arc::ptr_eq(now, was)) {
+            return;
+        }
+        self.body.wear(loaded.materials(&asset.materials, |rel| worn.iter().find(|(name, _)| *name == rel).map(|(_, picture)| picture.clone())));
+        self.worn = worn.into_iter().map(|(_, picture)| picture).collect();
+    }
+
+    /// The model without the asset's pictures, which a build puts on.
+    fn bare(&self) -> Body {
+        let mut body = self.body.clone();
+        if let Some((_, loaded)) = &self.of {
+            body.wear(loaded.materials(&Default::default(), |_| None));
+        }
+        body
     }
 
     pub(super) fn body(&mut self) -> &mut Body {
@@ -113,6 +144,7 @@ impl View {
 
     /// Draws it over `area`. `steers`: a drag of it turns the model.
     pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, area: Area, tip: &str, steers: impl FnOnce(&Seen) -> bool) -> Option<Seen> {
+        self.wear(cx);
         let ui = cx.ui;
         area.draw(ui, |area| {
             let room = area.size();
@@ -325,7 +357,7 @@ impl ModelPage {
         match hand {
             Some(Hand::Pieces) => {
                 if let Ok(open) = cx.app.asset_docs.get_mut(id) {
-                    open.build = Some(self.view.body.clone());
+                    open.build = Some(self.view.bare());
                 }
             }
             Some(Hand::Turn) => act(cx, AssetAction::ModelTurn(id)),

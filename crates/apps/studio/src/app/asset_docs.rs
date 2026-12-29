@@ -28,7 +28,7 @@ mod things;
 
 pub(crate) use concept::{Asked, JobSort};
 pub(crate) use concept::{LIKES, TRIES, tag_of};
-pub(crate) use model::{Loaded, STAND};
+pub(crate) use model::{Loaded, STAND, painted};
 pub use things::{NewForm, address};
 
 /// The key of an asset's tab: `asset:<package>/<name>`.

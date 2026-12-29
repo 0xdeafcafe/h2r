@@ -143,8 +143,10 @@ fn start(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewForm, width: f32) {
         cell.put(|width| match index {
             0 => {
                 let ways = [("Scratch", "Start with a blank asset"), ("One in the game", "Choose a tag to borrow from")];
+                // Each as wide as its words, which fill the drawn width.
+                let shared = (width < size::CARD_CREATION_SWITCH).then_some(width);
                 if let Some(which) = tabs::named_choices(
-                    ui, "asset-new-start", &[], &ways, &[], usize::from(form.from_game), Some(width),
+                    ui, "asset-new-start", &[], &ways, &[], usize::from(form.from_game), shared,
                 ) {
                     form.from_game = which == 1;
                     d.keep_open_on_return();
