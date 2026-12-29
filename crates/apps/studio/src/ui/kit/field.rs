@@ -333,6 +333,7 @@ pub(crate) struct Combo<'a> {
     ink: [f32; 4],
     off: Option<&'a str>,
     along: Option<f32>,
+    quiet: bool,
 }
 
 /// An editable choice with the caller's own popup contents and a full ID.
@@ -341,6 +342,11 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<cr
     let name = id.trim_start_matches('#').split("##").next().filter(|name| !name.is_empty()).unwrap_or("Choice");
     Combo::from_label(&label, Tip::new(name, "Opens the available choices"), preview, width.max(size::COMBO_MIN)).begin_list(ui, false)
 }
+
+/// A choice without a box: the room at its sides, its icon and its arrow.
+const QUIET_PAD: f32 = 6.0;
+const QUIET_ICON: f32 = 14.0;
+const QUIET_ARROW: f32 = 12.0;
 
 /// A list longer than this has a search at its top.
 const LONG: usize = 12;
@@ -356,7 +362,7 @@ thread_local! {
 
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None, along: None }
+        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None, along: None, quiet: false }
     }
 
     /// Keep a full Dear ImGui label, including its original ID separators.
@@ -375,6 +381,24 @@ impl<'a> Combo<'a> {
     pub(crate) fn bar(mut self) -> Self {
         self.bar = true;
         self
+    }
+
+    /// It has no box, and is as wide as its words ([`Self::natural`]): one of
+    /// the few choices in the row under what is typed.
+    pub(crate) fn quiet(mut self, ui: &Ui) -> Self {
+        self.quiet = true;
+        self.width = self.width.min(self.natural(ui)).max(1.0);
+        self
+    }
+
+    /// How wide it is with all of its words, drawn [`Self::quiet`].
+    pub(crate) fn natural(&self, ui: &Ui) -> f32 {
+        2.0 * QUIET_PAD + self.lead() + ui.calc_text_size(self.shown)[0].ceil() + space::ICON + QUIET_ARROW
+    }
+
+    /// The room of its icon, drawn [`Self::quiet`].
+    fn lead(&self) -> f32 {
+        if self.icon.is_some() { QUIET_ICON + space::ICON } else { 0.0 }
     }
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
@@ -432,6 +456,9 @@ impl<'a> Combo<'a> {
 
     /// A secondary fact yields to the current choice when space runs out.
     pub(super) fn face_with(&self, ui: &Ui, fact: &str) -> Touch {
+        if self.quiet {
+            return self.quiet_face(ui);
+        }
         let _off = field_off(ui, self.off);
         let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
         super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
@@ -489,6 +516,35 @@ impl<'a> Combo<'a> {
             let border = if self.ink == t::ERROR { FieldBorder::Invalid } else { FieldBorder::Value(self.change) };
             well.finish(ui, &dl, on.min, on.max, border, on.focused || on.held || open);
         }
+        on
+    }
+
+    fn quiet_face(&self, ui: &Ui) -> Touch {
+        let _off = field_off(ui, self.off);
+        let h = size::QUIET_CHOICE;
+        let default_label = label(self.shown, self.id);
+        let room = self.width - 2.0 * QUIET_PAD - self.lead() - space::ICON - QUIET_ARROW;
+        let fits = crate::ui::kit::words::fit(ui, self.shown, room.max(0.0));
+        let mut note = String::new();
+        let tip = if fits == self.shown { self.tip } else { self.tip.telling(self.shown, &mut note) };
+        let on = touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &tip);
+        if on.id != 0 {
+            cut_to(self.shown, &fits);
+        }
+        let dl = theme::paint();
+        let open = ui.is_popup_open(&format!("##{}-list", self.id));
+        if (on.hovered || open) && self.off.is_none() {
+            fill(&dl, on.min, on.max, t::FIELD_HOVER);
+        }
+        let mut x = on.min[0] + QUIET_PAD;
+        if let Some(icon) = self.icon {
+            icon::draw_at(ui, icon, [x, mid(on.min[1], h, QUIET_ICON)], QUIET_ICON, 1.0);
+            x += self.lead();
+        }
+        text(ui, &dl, x, on.min[1], h, room, self.ink, self.shown);
+        let arrow = on.max[0] - QUIET_PAD - QUIET_ARROW;
+        icon::draw_at(ui, Icon::Down, [arrow, mid(on.min[1], h, QUIET_ARROW)], QUIET_ARROW, 0.75);
+        on.ring(ui, &dl, false);
         on
     }
 

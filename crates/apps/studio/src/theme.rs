@@ -405,6 +405,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     CAPTION_FONT.with(|f| f.set(Some(caption)));
     CODE_FONT.with(|f| f.set(Some(code)));
     TITLE_FONT.with(|f| f.set(Some(title)));
+    HERO_FONT.with(|f| f.set(Some(hero)));
     ICON_FONT.with(|f| f.set(Some(icons)));
     let fonts = Fonts {
         terminal,
@@ -448,6 +449,8 @@ thread_local! {
     pub(crate) static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The SemiBold 16 font of a page header's title, set by [`load_fonts`].
     pub(crate) static TITLE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
+    /// The light letters of a hero line, set by [`load_fonts`].
+    pub(crate) static HERO_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
 }
 
 /// The tint under the pointer on a [`fold`] (a fold has no fill at rest).

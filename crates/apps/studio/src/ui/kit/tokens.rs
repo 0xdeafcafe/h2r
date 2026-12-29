@@ -493,7 +493,6 @@ pub(crate) mod size {
 
     // Assistant, devices and performance.
     pub(crate) const ASSISTANT_PANE: f32 = 396.0;
-    pub(crate) const ASSISTANT_SCOPE: f32 = 180.0;
     pub(crate) const DEVICE_CHART: f32 = 52.0;
     /// Full device list dock above Connection.
     pub(crate) const DEVICE_LIST_HEIGHT: f32 = 424.0;
@@ -694,6 +693,8 @@ pub(crate) mod size {
     /// The one thing a page is there to do.
     pub(crate) const BIG_BUTTON: f32 = 32.0;
     pub(crate) const TOOL: f32 = 24.0;
+    /// A choice without a box, in the row under what is typed.
+    pub(crate) const QUIET_CHOICE: f32 = 24.0;
     pub(crate) const TITLE: f32 = 28.0;
     pub(crate) const TOOLBAR: f32 = 28.0;
     pub(crate) const MENU_BAR: f32 = 24.0;
