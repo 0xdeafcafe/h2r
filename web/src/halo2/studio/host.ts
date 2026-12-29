@@ -70,6 +70,18 @@ const FAILED_RESTORES = SESSION_FILE + ".failed";
 let restoringWorkspace: string | null = null;
 let restoreFailures = 0;
 let restorationStarted: number | undefined;
+
+/** The workspace ended the editor: the next start says so, and does not open the same one a third time. */
+export function workspaceCrashed() {
+  try {
+    sessionStorage.setItem(LAST_CRASH, "true");
+    if (restoringWorkspace) {
+      sessionStorage.setItem(FAILED_RESTORES, JSON.stringify([restoringWorkspace, restoreFailures + 1]));
+    }
+  } catch {
+    // Crash markers need tab storage.
+  }
+}
 let nextWorkspace: Uint8Array | undefined;
 let askBeforeLeaving = false;
 
@@ -593,14 +605,7 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       }
       break;
     case "workspaceCrashed":
-      try {
-        sessionStorage.setItem(LAST_CRASH, "true");
-        if (restoringWorkspace) {
-          sessionStorage.setItem(FAILED_RESTORES, JSON.stringify([restoringWorkspace, restoreFailures + 1]));
-        }
-      } catch {
-        // Crash markers need tab storage.
-      }
+      workspaceCrashed();
       break;
     case "keep":
       await keep(text, bytes ?? new Uint8Array());

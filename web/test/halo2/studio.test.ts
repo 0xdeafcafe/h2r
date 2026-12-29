@@ -4,6 +4,7 @@ import { pieces } from "../../src/halo2/pieces";
 import { joined, layerPath, parted } from "../../src/halo2/studio/madeMaps";
 import { builtLevel } from "../../src/halo2/studio/packageLevels";
 import { NO_ROOM, why, xboxFile } from "../../src/halo2/studio/xbox";
+import { stopped } from "../../src/halo2/studio/stopped";
 import { tagLists } from "../../src/halo2/studio/tagLists";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { HostEvent } from "../../src/halo2/studio/model";
@@ -12,6 +13,20 @@ import type { DiscReport, MapReport } from "../../src/halo2/report";
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
 const report = (maps: MapReport[], problems: DiscReport["problems"] = []): DiscReport =>
   ({ source: "iso", partition_offset: 0, files: 3, xbe: null, maps, problems }) as DiscReport;
+
+describe("the module's end", () => {
+  const trap = (stack: string) => Object.assign(new WebAssembly.RuntimeError("unreachable"), { stack });
+  test("too little memory is said as that, and another trap as a stop", () => {
+    expect(stopped(trap("unreachable at std::alloc::rust_oom at step"))?.message).toContain("ran out of memory");
+    const other = stopped(trap("unreachable at studio::app"));
+    expect(other?.message).toStartWith("The editor stopped");
+    expect(other?.detail).toContain("studio::app");
+  });
+  test("what is not the module's end is left alone", () => {
+    expect(stopped(new Error("Using exceptions for control flow"))).toBeNull();
+    expect(stopped(undefined)).toBeNull();
+  });
+});
 
 describe("hostEvents", () => {
   test("a disc's maps go to Studio as page.rs reads them", () => {
