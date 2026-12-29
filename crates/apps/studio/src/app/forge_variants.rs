@@ -1,4 +1,3 @@
-                let placed = matches!(edit, ForgeAction::Place { .. } | ForgeAction::PlaceMarker { .. });
 //! Forge map variants as documents (docs/extensions/forge/forge-map-variants.md, "The
 //! map variant file"; docs/apps/studio/studio-flow.md, "Forge variants and
 //! items").
@@ -1394,6 +1393,7 @@ impl App {
             | ForgeAction::Delete { .. }
             | ForgeAction::Reset { .. }) => {
                 let before = open.doc.clone();
+                let placed = matches!(edit, ForgeAction::Place { .. } | ForgeAction::PlaceMarker { .. });
                 let made = match edit {
                     ForgeAction::Place { block, item, at } => place(&mut open.doc, block, item, at),
                     ForgeAction::Move { target, at } => parse_target(&target)
