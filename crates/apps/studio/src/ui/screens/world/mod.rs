@@ -702,8 +702,10 @@ impl Screen for World {
         }
         #[cfg(feature = "native")]
         {
-            // Under the word at the top of a level as it was.
-            let under = if cx.app.level_colours_open() { size::TOOL + space::WORD } else { 0.0 };
+            // Under the word at the top of a level as it was, and the name of
+            // the part that is edited.
+            let word = if cx.app.level_colours_open() { size::TOOL + space::WORD } else { 0.0 };
+            let under = word.max(cx.studio.viewport.mesh_label_foot());
             let corner = area.pad(Pad { top: space::WORD + under, ..Pad::all(space::WORD) });
             if !structures::ask(cx, corner) {
                 self.bake_ask(cx, corner);

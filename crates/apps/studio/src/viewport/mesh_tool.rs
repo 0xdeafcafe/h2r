@@ -167,6 +167,9 @@ pub struct MeshInput {
     /// The lasso being drawn from there (the Geometry tool's Lasso), in
     /// the picture's 0..1.
     lasso: Vec<[f32; 2]>,
+    /// How far down the picture the name of what is edited goes, points:
+    /// what else stands in that corner goes under it. 0 with none.
+    label_foot: f32,
     /// The edge under the cursor, and the picture it is on: a loop cut
     /// goes through it.
     hover: Option<(GizmoSurface, EdgeId)>,
@@ -245,6 +248,11 @@ fn inside(uv: [f32; 2]) -> bool {
 }
 
 impl ViewportView {
+    /// How far down the picture the name of what is edited goes, points.
+    pub(crate) fn mesh_label_foot(&self) -> f32 {
+        self.tools.mesh.label_foot
+    }
+
     /// The edge under the cursor on either picture.
     pub(crate) fn mesh_hover(&self) -> Option<EdgeId> {
         self.tools.mesh.hover.map(|(_, e)| e)
@@ -410,6 +418,7 @@ impl ViewportView {
         size: [f32; 2],
         by_game: bool,
     ) {
+        self.tools.mesh.label_foot = 0.0;
         let Some(target) = mesh_target(desk.modeling) else {
             return;
         };
@@ -539,6 +548,7 @@ impl ViewportView {
             .filled(true)
             .rounding(4.0)
             .build();
+        self.tools.mesh.label_foot = at[1] + h + 3.0 - origin[1];
         list.add_circle([at[0] + 5.0, at[1] + h * 0.5], 4.0, outline).filled(true).build();
         if let Some(second) = kind.second_outline() {
             list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
