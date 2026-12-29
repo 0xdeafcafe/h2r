@@ -52,7 +52,7 @@ pub struct Modeling {
     /// the last op for the redo panel ([`super::mesh_tool`]).
     pub tool: super::mesh_tool::MeshTool,
     /// The map the session is over (`Session::world_rev`).
-    for_rev: Option<u64>,
+    pub(super) for_rev: Option<u64>,
     /// What is saved of the models made of files ([`own`]).
     own_saved: own::Saved,
 }
@@ -522,6 +522,9 @@ impl App {
         // Editing an area is the geometry mode on that area.
         self.bsp_groups();
         self.areas.note_open(t);
+        if matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef) {
+            self.geometry_in_hand();
+        }
         Ok(())
     }
 

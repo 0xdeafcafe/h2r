@@ -304,10 +304,8 @@ impl App {
                     if self.blockout.takes_undo() {
                         return (self.blockout.can_undo(), self.blockout.can_redo());
                     }
-                    if self.geometry_takes_undo() {
-                        return self.geometry_can();
-                    }
-                    self.map_can()
+                    let (shape, map) = (self.geometry_can(), self.map_can());
+                    (shape.0 || map.0, shape.1 || map.1)
                 }
                 ToolKind::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
                 ToolKind::UiScreens => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),

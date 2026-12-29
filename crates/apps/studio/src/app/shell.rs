@@ -870,8 +870,10 @@ impl App {
                     (undo > 0, redo > 0)
                 })
             }
-            Doc::Map if self.geometry_takes_undo() => self.geometry_can(),
-            Doc::Map => self.map_can(),
+            Doc::Map => {
+                let (shape, map) = (self.geometry_can(), self.map_can());
+                (shape.0 || map.0, shape.1 || map.1)
+            }
             // The Presets lens has its own history (one step a form change),
             // and so have the script's options; the text widget keeps what
             // is typed.

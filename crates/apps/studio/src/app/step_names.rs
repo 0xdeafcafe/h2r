@@ -121,7 +121,7 @@ impl App {
                 if self.blockout.takes_undo() {
                     return own(self.blockout.steps(undo), most);
                 }
-                if self.geometry_takes_undo() {
+                if self.geometry_takes_undo(undo) {
                     return self.mesh_steps(undo, most);
                 }
                 self.map_steps(undo, false, most)
@@ -166,7 +166,7 @@ impl App {
             Doc::Tag(id) if self.copy_of_bitmap(id) => self.picture_doc_steps(undo, most),
             Doc::Tag(id) => self.tag_steps(id, undo, most),
             Doc::Map if self.scripts_in_front() => self.compiles(undo, most),
-            Doc::Map if self.geometry_takes_undo() => self.mesh_steps(undo, most),
+            Doc::Map if self.geometry_takes_undo(undo) => self.mesh_steps(undo, most),
             Doc::Map => self.map_steps(undo, false, most),
             Doc::Rules => self.game_type_steps(undo, most),
             Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.picture_doc_steps(undo, most),
@@ -269,6 +269,8 @@ impl App {
             steps.extend(self.textures.painted_steps(undo).map(|(serial, does)| (serial, does.into())));
             let painted = self.textures.painted_since(true).map(|(_, serial)| serial);
             floor = floor.max(self.modeling.session.step_serial()).max(painted);
+        } else {
+            steps.extend(self.mesh_away(undo).map(|(serial, what)| (serial, what.into())));
         }
         self.together.fold(&mut steps, undo);
         in_order(steps, undo, floor.unwrap_or(0), most)

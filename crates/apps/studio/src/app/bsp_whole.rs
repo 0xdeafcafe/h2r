@@ -36,7 +36,6 @@ use scenario_edit::geometry::{Camera, Ray};
 use scenario_edit::save::MapSource;
 
 use super::App;
-use super::bsp_areas::AreaMode;
 use super::bsp_build::{BuildOp, BuildTools, Trying};
 use super::mesh_tool::{self, ToolKey};
 use super::side_reads::{Kind, Then, Want};
@@ -466,7 +465,7 @@ impl App {
         #[cfg(feature = "native")]
         let materials = self.with_added(tag, materials)?;
         let opened = self.modeling.session.open_structure_read(targets);
-        self.areas.mode = AreaMode::Geometry;
+        self.geometry_in_hand();
         self.areas.hover = None;
         self.bsp.health = None;
         self.bsp.whole =

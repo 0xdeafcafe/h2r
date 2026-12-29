@@ -25,7 +25,10 @@
 //! edits alone (`App::undo_redo_doc`). A model's page steps the timeline
 //! with the meshes' steps in their place in it, and what was painted on a
 //! picture since one of those repainted it ([`App::model_step`]): the
-//! geometry session numbers its steps on the same counter.
+//! geometry session numbers its steps on the same counter. The level's shape
+//! has Undo to itself while it is open and has a step to take
+//! ([`App::geometry_takes_undo`]). Put away its edits are the level's still,
+//! and they are in the timeline too.
 use super::App;
 use super::modeling::ModelAction;
 use super::shell::Page;
@@ -38,6 +41,9 @@ use scenario_edit::CARRIED;
 fn number<T>((number, _): (u64, T)) -> u64 {
     number
 }
+
+/// The name of a mesh's step that only selects (`mesh_edit::MeshOp::does`).
+const SELECTED: &str = "select";
 
 /// Whether the Sky tool changes the tags of `group`: the clouds and the world
 /// of a map that holds them. The page keeps a level's clouds itself.
@@ -72,6 +78,8 @@ pub(super) enum Stack {
     Pictures,
     /// The level's picture and words ([`super::map_picture`]).
     Picture,
+    /// The open meshes' edits, once none is worked on ([`App::mesh_away`]).
+    Mesh,
     /// What was painted on a picture since it was repainted with a mesh's
     /// step ([`super::textures`]). On a model's page alone.
     Painted(map::TagId),
@@ -98,7 +106,48 @@ impl App {
     }
 
     pub(super) fn geometry_can(&self) -> (bool, bool) {
-        (!self.geometry_steps(true).is_empty(), !self.geometry_steps(false).is_empty())
+        (self.geometry_takes_undo(true), self.geometry_takes_undo(false))
+    }
+
+    /// The edited shapes are the open level's, not those of one that went
+    /// and that nothing has looked at since ([`Self::sync_modeling`]).
+    fn geometry_is_here(&self) -> bool {
+        self.modeling.for_rev == Some(self.session.world_rev())
+    }
+
+    /// A mesh is being worked on, or the whole level's shape. In the browser
+    /// that is with the World in front.
+    pub(super) fn geometry_open(&self) -> bool {
+        self.geometry_is_here()
+            && (self.modeling.session.active.is_some() || self.bsp.whole.is_some())
+            && (cfg!(feature = "native") || self.front_page() == Page::World)
+    }
+
+    /// Whether Undo (`undo`), or Redo, of the level takes a step of the shape
+    /// that is open. With none left that way the rest of the map's follow.
+    pub(super) fn geometry_takes_undo(&self, undo: bool) -> bool {
+        self.geometry_open() && !self.geometry_steps(undo).is_empty()
+    }
+
+    /// The meshes' steps while none is worked on, the next one first: they
+    /// are saved with the level, and Undo reaches them in their turn. What was
+    /// only selected shows nowhere then and is no step.
+    pub(super) fn mesh_away(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let open = self.modeling.session.active.is_some() || self.bsp.whole.is_some();
+        let away = !open && self.geometry_is_here();
+        away.then(|| self.modeling.session.steps(undo).filter(|(_, does)| *does != SELECTED)).into_iter().flatten()
+    }
+
+    /// Step `serial` of [`Self::mesh_away`], with what was selected on the
+    /// way to it.
+    fn mesh_away_step(&mut self, serial: u64, undo: bool) {
+        while self.modeling.session.steps(undo).next().is_some_and(|step| step.0 != serial && step.1 == SELECTED) {
+            let session = &mut self.modeling.session;
+            if !(if undo { session.undo() } else { session.redo() }) {
+                break;
+            }
+        }
+        self.run_model(if undo { ModelAction::Undo } else { ModelAction::Redo });
     }
 
     pub(super) fn geometry_step(&mut self, undo: bool) {
@@ -126,6 +175,7 @@ impl App {
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
             (Stack::Picture, self.picture_newest()),
+            (Stack::Mesh, self.mesh_away(true).next().map(number)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -156,6 +206,8 @@ impl App {
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
             (Stack::Picture, self.picture_undone(floor)),
+            // One whose picture was painted since is wrong by now.
+            (Stack::Mesh, self.mesh_away(false).next().map(number).filter(over).filter(|step| self.carried_refusal(*step, false).is_none())),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -285,7 +337,7 @@ impl App {
     #[cfg(feature = "native")]
     pub(super) fn sky_next(&self, undo: bool) -> bool {
         let own = self.world_tool() == WorldTool::Building || self.cameras_take_undo() || self.plan_takes_undo();
-        if self.front_page() != Page::World || own || self.blockout.takes_undo() || self.geometry_takes_undo() {
+        if self.front_page() != Page::World || own || self.blockout.takes_undo() || self.geometry_open() {
             return false;
         }
         let sheet = self.terrain.sheet().filter(|_| self.terrain.takes_undo());
@@ -312,7 +364,7 @@ impl App {
             return false;
         }
         let Some((Stack::Pictures, serial)) = self.map_next(undo) else { return false };
-        let mesh = |undo| self.geometry_takes_undo().then(|| self.geometry_steps(undo).first().map(|step| step.0)).flatten();
+        let mesh = |undo| self.geometry_open().then(|| self.geometry_steps(undo).first().map(|step| step.0)).flatten();
         let sheet = self.terrain.sheet().filter(|_| self.terrain.takes_undo());
         let ground = |undo, made| sheet.and_then(|sheet| sheet.in_turn(undo, made).next()).map(number);
         let sky = |undo| {
@@ -503,6 +555,10 @@ impl App {
                     self.info(if undo { "undid what was painted on its picture" } else { "redid what was painted on its picture" });
                 }
                 done
+            }
+            Stack::Mesh => {
+                self.mesh_away_step(serial, undo);
+                true
             }
             Stack::Structures => {
                 let label = self.structures_step(undo);

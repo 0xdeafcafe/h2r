@@ -447,6 +447,19 @@ impl App {
 }
 
 impl App {
+    /// The level's shape opened by a call or a click and not by its tool:
+    /// Geometry is in hand. A tab that stands for another tool goes with
+    /// that, or the next picture would take it again and close the shape.
+    pub(super) fn geometry_in_hand(&mut self) {
+        #[cfg(feature = "native")]
+        let was = self.world_tool();
+        self.areas.mode = AreaMode::Geometry;
+        #[cfg(feature = "native")]
+        if self.level_tab().is_some_and(super::level_tab::LevelTab::is_of_a_tool) {
+            self.tab_with_tool(was, WorldTool::Geometry);
+        }
+    }
+
     /// Take Geometry: the whole level, not the one area picked last. A level
     /// with none to open says so (`WholeAction::Open`).
     fn hold_geometry(&mut self) {

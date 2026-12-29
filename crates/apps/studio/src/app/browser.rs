@@ -1275,11 +1275,9 @@ impl App {
         if self.model_in_front() {
             return self.model_can();
         }
-        if self.geometry_takes_undo() {
-            return self.geometry_can();
-        }
-        let (undo, redo) = self.map_can();
-        (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+        let (shape, map) = (self.geometry_can(), self.map_can());
+        let can = |undo, (shape, map): (bool, bool)| shape || map || self.tool_steps(undo).is_some();
+        (can(true, (shape.0, map.0)), can(false, (shape.1, map.1)))
     }
 
     /// The camera track in front, by its package's item.
@@ -1364,12 +1362,6 @@ impl App {
     /// its meshes.
     fn model_in_front(&self) -> bool {
         self.front_tag_doc().is_some() && self.shows_model(self.front_page())
-    }
-
-    /// Whether Undo is the level geometry's: while an area or the whole of it
-    /// is open and the World in front.
-    fn geometry_takes_undo(&self) -> bool {
-        self.front_page() == shell::Page::World && (self.modeling.session.active.is_some() || self.bsp.whole.is_some())
     }
 
     /// Whose the next step is while a tool of the World that has edits of its
@@ -1590,7 +1582,7 @@ impl App {
                     self.edit_nothing(undo);
                 }
             }
-            Action::Undo | Action::Redo if self.geometry_takes_undo() => self.geometry_step(action == Action::Undo),
+            Action::Undo | Action::Redo if self.geometry_takes_undo(action == Action::Undo) => self.geometry_step(action == Action::Undo),
             Action::Undo => {
                 if !self.map_step(true) {
                     self.edit_nothing(true);
