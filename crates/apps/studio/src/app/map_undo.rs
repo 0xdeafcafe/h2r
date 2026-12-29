@@ -132,7 +132,7 @@ impl App {
     /// The meshes' steps while none is worked on, the next one first: they
     /// are saved with the level, and Undo reaches them in their turn. What was
     /// only selected shows nowhere then and is no step.
-    pub(super) fn mesh_away(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> + '_ {
+    pub(super) fn mesh_away(&self, undo: bool) -> impl Iterator<Item = (u64, &'static str)> {
         let open = self.modeling.session.active.is_some() || self.bsp.whole.is_some();
         let away = !open && self.geometry_is_here();
         away.then(|| self.modeling.session.steps(undo).filter(|(_, does)| *does != SELECTED)).into_iter().flatten()
