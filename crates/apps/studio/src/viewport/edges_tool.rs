@@ -91,7 +91,7 @@ impl ViewportView {
         // The press that began it is not for it.
         let is_new = !std::mem::replace(&mut edges.trying, true);
         let key = |cap: &'static str, word: &'static str| StripKey { cap, word, lit: false, colour: None };
-        let groups = [vec![key("\u{21b5}", "Keep it"), key("esc", "Put it back")], vec![key("tab", "Next edge")]];
+        let groups = [vec![key("enter", "Keep it"), key("esc", "Put it back")], vec![key("tab", "Next edge")]];
         key_strip::draw(ui, over.origin, over.size, Some(title), &groups);
         if is_new || ui.io().want_text_input() || ui.is_any_item_active() {
             return;

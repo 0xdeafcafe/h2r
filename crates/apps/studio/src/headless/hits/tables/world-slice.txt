@@ -1,0 +1,64 @@
+Slice
+
+pane-world-slice/slice
+    press -> focus_pane: slice
+pane-world-slice/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, pane-world-slice, slice-pane, status-row, tools-world, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-world-properties, pane-world-slice, slice-pane, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-world-level, pane-world-properties, pane-world-slice, screen-world, slice-pane, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, level-rows, pane-level, pane-world-level, pane-world-slice, screen-world, slice-pane, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-world-slice, screen-world, slice-pane, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, pane-properties, pane-world-properties, pane-world-slice, slice-pane, status-row, world-properties-placed
+pane-world-slice/put-it-away
+    press -> shows in document-tabs, edge-row, pane-world-slice, screen-world, slice-pane, splitter-right, tools-world
+pane-world-slice/close
+    press -> shows in document-tabs, pane-properties, pane-world-properties, pane-world-slice, slice-pane, world-properties-placed
+slice-pane/slice
+    press -> shows in slice-pane
+slice-pane/turn
+    press -> nothing
+slice-pane/turn-2
+    off: Nothing is selected to slice
+    press -> nothing
+slice-pane/not-changed
+    press -> nothing
+slice-pane/tilt
+    press -> nothing
+slice-pane/tilt-2
+    off: Nothing is selected to slice
+    press -> nothing
+slice-pane/not-changed-2
+    press -> nothing
+slice-pane/moved-by
+    press -> nothing
+slice-pane/moved-by-2
+    off: Nothing is selected to slice
+    press -> nothing
+slice-pane/not-changed-3
+    press -> nothing
+slice-pane/upright
+    press -> shows in slice-pane
+slice-pane/upright-2
+    press -> shows in slice-pane
+slice-pane/everything-selected
+    press -> nothing
+slice-pane/0-things
+    off: Nothing is selected to slice
+    press -> nothing
+slice-pane/not-changed-5
+    off: Nothing is selected to slice
+    press -> nothing
+slice-pane/slice-2
+    off: Open a map made by New map first
+    press -> nothing
+slice-pane/leave-it
+    press -> take_world_tool: tool=Select
+    press -> show_pane: properties
+pane-world-slice/slice-2
+    press -> nothing
+pane-world-slice/properties
+    press -> shows in document-tabs, pane-properties, pane-world-properties, pane-world-slice, slice-pane, world-properties-placed
+slice-pane: 2 more that say "Marks a value that is not as it was"

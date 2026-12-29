@@ -108,7 +108,7 @@ fn the_structures_of_a_map_are_listed_without_a_pack_or_a_disc() {
     let r = call(&mut api, &mut app, m::STRUCTURE_PLACED, json!({"map": "yard"}));
     assert_eq!(
         r["structures"],
-        json!([{"id": 1, "key": "tower", "name": "Tower", "file": null, "at": [1.0, 2.0, 0.5], "turn": 90.0, "things": 0}])
+        json!([{"id": 1, "key": "tower", "name": "Tower", "file": null, "at": [1.0, 2.0, 0.5], "turn": 90.0, "things": 0, "cuts": [], "played": false}])
     );
     assert_eq!(r["waiting"], Value::Null);
     std::fs::write(sources.join("placing.toml"), PLACED.replace("90.0", "45.0")).unwrap();

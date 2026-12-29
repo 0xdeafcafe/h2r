@@ -514,12 +514,12 @@ impl SliceInput {
         let (title, groups) = match turning {
             Some(turns) => {
                 let number = StripKey { cap: if typed.is_empty() { "0-9" } else { typed }, word: "Exactly", lit: !typed.is_empty(), colour: None };
-                (Some(if turns { "Turn" } else { "Move" }), vec![vec![number], vec![key("\u{21b5}", "Keep", None), key("esc", "Put back", None)]])
+                (Some(if turns { "Turn" } else { "Move" }), vec![vec![number], vec![key("enter", "Keep", None), key("esc", "Put back", None)]])
             }
             None => (None, vec![
                 vec![key("G", "Move", None), key("R", "Turn", None)],
                 vec![key("X", "Across", Some(theme::AXES[0])), key("Y", "Along", Some(theme::AXES[1]))],
-                vec![key("\u{21b5}", "Slice", None)],
+                vec![key("enter", "Slice", None)],
             ]),
         };
         key_strip::draw(ui, over.origin, over.size, title, &groups);

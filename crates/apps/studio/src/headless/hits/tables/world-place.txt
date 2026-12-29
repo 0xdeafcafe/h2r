@@ -38,6 +38,8 @@ pane-library/find-a-piece
     type 30 -> shows in library-pieces-list, pane-library
 library-pieces-list/new-entries
     press -> shows in library-pieces-list
+library-pieces-list/levels
+    press -> shows in library-pieces-list
 library-pieces-list/structures
     press -> nothing
 library-pieces-list/try-again
