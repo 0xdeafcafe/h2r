@@ -14066,6 +14066,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "water-edit",
+ "weapon-glyph",
  "web-sys",
  "wgpu 30.0.2",
  "windows-sys 0.61.2",

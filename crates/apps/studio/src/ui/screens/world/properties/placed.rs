@@ -558,7 +558,8 @@ impl Sheet<'_> {
             }
             for (tag, name) in tags {
                 let path = self.scenario.tag_name(tag.id).unwrap_or_default();
-                if MenuRow::new(&format!("placed-item-{:x}", tag.id.0), &name).icon(class::icon(tag.group))
+                let mark = weapon_mark::of(&crate::app::kinds::group_id(tag.group), path).unwrap_or(weapon_mark::Mark::Icon);
+                if MenuRow::new(&format!("placed-item-{:x}", tag.id.0), &name).icon(class::icon(tag.group)).mark(mark)
                     .does(path).check(tag == r && !look.differ).show(ui)
                 {
                     picked = Some(tag);
@@ -576,7 +577,10 @@ impl Sheet<'_> {
         let ui = self.ui;
         crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
             let field_w = (look.w - size::field()).max(1.0);
-            let mut combo = Combo::new(look.id, look.tip, look.words, field_w).icon(icon).change(look.change);
+            let mark = tag.filter(|_| !look.differ).and_then(|r| {
+                weapon_mark::of(&crate::app::kinds::group_id(r.group), self.scenario.tag_name(r.id)?)
+            });
+            let mut combo = Combo::new(look.id, look.tip, look.words, field_w).icon(icon).mark(mark).change(look.change);
             // The level names one it does not have.
             if on.is_none() && !look.differ {
                 combo = combo.ink(t::ERROR);

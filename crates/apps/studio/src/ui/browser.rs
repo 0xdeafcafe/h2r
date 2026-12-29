@@ -195,6 +195,7 @@ impl Studio {
         crate::theme::motion::set_reduced(host_shell::look().reduced_motion);
         kit::icon::upload(gpu, &mut self.map_list);
         kit::game_art::upload(gpu, &mut self.map_list, app);
+        kit::weapon_mark::upload(gpu, &mut self.map_list, app);
         app.send_picture_asks();
         self.map_list.bsp_pictures(gpu, app);
         app.pixels.begin_frame();

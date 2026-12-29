@@ -16,7 +16,7 @@ use crate::ui::kit::pane::window;
 use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::words;
+use crate::ui::kit::{weapon_mark, words};
 
 const POPUP: &str = "##link-field-picker";
 const WIDTH: f32 = 440.0;
@@ -78,6 +78,24 @@ pub(crate) fn link_choices<'d, 'k>(
     (likely, recent)
 }
 
+/// The rest of the list by kind, for a field that takes several: the kinds
+/// of what is suggested first, the most used of them on top, then the others
+/// as they come. Each kind is one run of the list; the lengths of the runs.
+pub(super) fn by_kind(rest: &mut [&TagEntry], suggested: impl IntoIterator<Item = FourCC>) -> Vec<(FourCC, usize)> {
+    let mut order: Vec<FourCC> = Vec::new();
+    for group in suggested.into_iter().chain(rest.iter().map(|tag| tag.group)) {
+        if !order.contains(&group) {
+            order.push(group);
+        }
+    }
+    let place: HashMap<FourCC, usize> = order.iter().enumerate().map(|(i, group)| (*group, i)).collect();
+    rest.sort_by_key(|tag| place.get(&tag.group).copied());
+    order.into_iter().filter_map(|group| {
+        let many = rest.iter().filter(|tag| tag.group == group).count();
+        (many > 0).then_some((group, many))
+    }).collect()
+}
+
 pub(crate) const EXTERNAL: &str = "Bring this tag into the level to link it";
 
 pub(crate) fn external_match(doc: &TagDoc, groups: &[FourCC], kind: Option<FourCC>, query: &str, key: &TagKey) -> bool {
@@ -106,7 +124,8 @@ fn row_at(
     let sound = matches!(&tag.group.0, b"snd!" | b"lsnd");
     let folder = tag.name.rsplit_once('\\').map_or("", |(folder, _)| folder);
     let note = count.map(|n| if n == 1 { "1 tag uses it here".into() } else { format!("{n} tags use it here") });
-    let mut row = Row::new(&id, name).icon(icon).selected(selected, true).does("Links this tag");
+    let mark = weapon_mark::of(&tags::defs::fourcc_text(tag.group), &tag.name);
+    let mut row = Row::new(&id, name).icon(icon).mark(mark).selected(selected, true).does("Links this tag");
     if let Some(note) = &note {
         row = row.note(note).subtitle(words.unwrap_or(folder)).pitch(LIKELY_ROW);
     } else {
@@ -212,7 +231,14 @@ pub(super) fn draw(
     let hidden = likely.len() - n_likely;
     let mut shown: HashSet<_> = likely[..n_likely].iter().filter_map(|entry| entry.tag.map(|tag| tag.id)).collect();
     shown.extend(recent.iter().map(|tag| tag.id));
-    let rest: Vec<_> = all.iter().copied().filter(|tag| !shown.contains(&tag.id)).collect();
+    let mut rest: Vec<_> = all.iter().copied().filter(|tag| !shown.contains(&tag.id)).collect();
+    // A field of one kind has one list. A search keeps its best hits on top,
+    // whatever their kind.
+    let runs = if groups.len() == 1 || !open.query.is_empty() {
+        Vec::new()
+    } else {
+        by_kind(&mut rest, likely.iter().map(|peer| peer.key.group).chain(recent.iter().map(|tag| tag.group)))
+    };
     let all_title = match groups {
         [g] if &g.0 == b"unic" => "All text lists",
         [g] if &g.0 == b"hmt " => "All message lists",
@@ -323,25 +349,36 @@ pub(super) fn draw(
                 ui.set_scroll_here_y(0.5);
             }
         }
-        menu::group(ui, &format!("{all_title}  {}", words::thousands(all.len())));
+        if runs.is_empty() {
+            menu::group(ui, &format!("{all_title}  {}", words::thousands(all.len())));
+        }
         if all.is_empty() {
             words::muted(ui, "No matching tags in this level");
         }
-        let mut clipper = ListClipper::new(rest.len()).items_height(SHORT_ROW).begin(ui);
-        if (keys.changed || keys.up || keys.down)
-            && let Some(i) = open.cursor.and_then(|i| i.checked_sub(first_all)).filter(|&i| i < rest.len())
-        {
-            clipper.include_item_by_index(i);
-        }
-        for i in clipper.iter() {
-            let tag = rest[i];
-            let i = i + first_all;
-            if row_at(ui, doc, tag, None, picked(i), st, right, samples(tag).as_deref()) || enter == Some(i) {
-                choice = Some(Choice::Link(tag));
+        let one = [(None, rest.len())];
+        let several: Vec<_> = runs.iter().map(|&(group, many)| (Some(group), many)).collect();
+        let mut from = 0;
+        for &(group, many) in if several.is_empty() { &one[..] } else { &several } {
+            if let Some(group) = group {
+                menu::group(ui, &format!("{}  {}", row::kind_name(doc, group), words::thousands(many)));
             }
-            if picked(i) && (keys.changed || keys.up || keys.down) {
-                ui.set_scroll_here_y(0.5);
+            let mut clipper = ListClipper::new(many).items_height(SHORT_ROW).begin(ui);
+            if (keys.changed || keys.up || keys.down)
+                && let Some(i) = open.cursor.and_then(|i| i.checked_sub(first_all + from)).filter(|&i| i < many)
+            {
+                clipper.include_item_by_index(i);
             }
+            for i in clipper.iter() {
+                let tag = rest[from + i];
+                let i = from + i + first_all;
+                if row_at(ui, doc, tag, None, picked(i), st, right, samples(tag).as_deref()) || enter == Some(i) {
+                    choice = Some(Choice::Link(tag));
+                }
+                if picked(i) && (keys.changed || keys.up || keys.down) {
+                    ui.set_scroll_here_y(0.5);
+                }
+            }
+            from += many;
         }
     });
     let groups_to_make = open.links.new_groups.get_or_insert_with(|| new_groups(doc, groups));

@@ -112,6 +112,12 @@ fn a_reference_lists_every_allowed_tag_with_no_cap() {
         .unwrap();
 
     assert_eq!(tags(&doc, &[demo], None, "").len(), COUNT);
+    // An empty field that takes both starts with the kind that is suggested.
+    let mut rest = tags(&doc, &[], None, "");
+    assert_eq!(link::by_kind(&mut rest, [other]), [(other, 1), (demo, COUNT)]);
+    assert_eq!(rest[0].name, "things\\odd_one");
+    assert_eq!(rest[1].name, "things\\thing_0000", "the others keep their order");
+    assert_eq!(link::by_kind(&mut rest, []), [(other, 1), (demo, COUNT)], "with none suggested they stay as they are");
     assert_eq!(kinds(&doc, &[demo]), [demo]);
     assert_eq!(
         tags(&doc, &[], None, "").len(),

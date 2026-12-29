@@ -3,7 +3,7 @@
 //! one of the disc's as a form ([`form`]) or as nodes to read ([`disc`]).
 //! Beside it the preview, what is picked, what is wrong and the code.
 
-mod disc;
+pub(in crate::ui) mod disc;
 mod form;
 mod node;
 mod preview;

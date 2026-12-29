@@ -383,6 +383,7 @@ pub(crate) struct MenuRow<'a> {
     words: &'a str,
     does: &'a str,
     icon: Option<Icon>,
+    mark: Option<super::weapon_mark::Mark>,
     key: Bound,
     note: &'a str,
     checked: bool,
@@ -414,6 +415,13 @@ impl<'a> MenuRow<'a> {
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Its place for the picture of a weapon, in the rows of a searched
+    /// list. Every row of the list has one, so the names line up.
+    pub(crate) fn mark(mut self, mark: super::weapon_mark::Mark) -> Self {
+        self.mark = Some(mark);
         self
     }
 
@@ -543,10 +551,22 @@ impl<'a> MenuRow<'a> {
         }
         let [left, y] = body.min;
         let marked = self.checked || self.picked;
-        let grid = picker.then(|| super::row::RowGrid::new(ui, left, w, 0, more));
+        let mut grid = picker.then(|| super::row::RowGrid::new(ui, left, w, 0, more));
+        if let (Some(grid), Some(_)) = (&mut grid, self.mark) {
+            grid.name += super::weapon_mark::SLOT[0] - size::ICON;
+        }
         let icon_alpha = if disabled { 0.35 } else { 1.0 };
         let mark_x = grid.map_or(left + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, |g| g.icon);
-        if let Some(icon) = self.icon {
+        if let (Some(icon), Some(mark), true) = (self.icon, self.mark, picker) {
+            let slot = super::weapon_mark::SLOT;
+            let at = [mark_x, mid(y, height, slot[1])];
+            if marked {
+                let mut edge = t::LINK;
+                edge[3] = icon_alpha;
+                line(&dl, [at[0] - 2.0, at[1] - 2.0], [at[0] + slot[0] + 2.0, at[1] + slot[1] + 2.0], edge);
+            }
+            super::weapon_mark::draw(ui, mark, icon, at, slot, icon_alpha, lit);
+        } else if let Some(icon) = self.icon {
             let at = [mark_x, mid(y, height, size::ICON)];
             if marked {
                 let mut edge = t::LINK;

@@ -21,6 +21,7 @@ use tags_material::ShaderLibrary;
 use super::bitmap_preview::{Skin, Users, Ways, Worn};
 use super::fx::render;
 use super::graph_picture::{self, Mesh};
+use super::map_pack::Picture;
 use super::shader::{self, ShaderRead};
 use super::{App, object_light, shader_users, tag_api};
 pub(crate) use super::object_light::LightKey;
@@ -84,6 +85,7 @@ pub(crate) struct ArtReads {
     looks: Reads<LookKey, DiscLook>,
     systems: Reads<(TagId, u64), render::System>,
     things: Reads<TagId, Thing>,
+    weapons: Reads<String, Picture>,
     pub(super) users: Reads<(), shader_users::Graph>,
     /// Who draws a bitmap, and what they are drawn as, for its preview.
     pub(super) bitmap_users: Reads<String, Users>,
@@ -178,6 +180,32 @@ impl App {
         )
     }
 
+    /// The picture of the weapon `key` names (`weap:path`, or an item
+    /// collection's `itmc:path`, whose first weapon it is), once it is read
+    /// ([`crate::ui::kit::weapon_mark`]).
+    pub(crate) fn art_weapon(&mut self, key: &str) -> Option<Got<Picture>> {
+        self.art_read(
+            &key.to_owned(),
+            |art| &mut art.weapons,
+            |app| {
+                let tags = app.shown_tags();
+                let is = |id: TagId, group: &[u8; 4]| tags.tag(id).is_some_and(|t| t.group.0 == *group);
+                let mut id = tag_api::find_tag(tags, key).ok_or("this map has no such tag")?;
+                if is(id, b"itmc") {
+                    let links = tags.tag_refs(id, app.session.scenario()).links;
+                    id = links.iter().map(|link| link.tag).find(|to| is(*to, b"weap")).ok_or("it has no weapon")?;
+                }
+                let map = app.shown_map()?;
+                Ok(move || {
+                    let (mut map, mut files) = map.open()?;
+                    let ctx = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+                    let piece = preview::object(&mut map, &ctx, &mut files, id, None)?;
+                    weapon_mark(&piece, &preview::markers(&ctx, piece.mode)?)
+                })
+            },
+        )
+    }
+
     /// The disc's material `shader` on `shape` in the level's light, with
     /// its unsaved edits, once it is read.
     pub(crate) fn art_look(&mut self, key: &LookKey) -> Option<Got<DiscLook>> {
@@ -266,4 +294,31 @@ impl App {
             },
         )
     }
+}
+
+/// How dark a seam of a weapon's picture is.
+const SEAM: f32 = 0.6;
+
+/// The outline of the weapon `piece`, white with its seams cut in, its
+/// barrel to the right.
+fn weapon_mark(piece: &preview::Piece, markers: &[preview::ModelMarker]) -> Got<Picture> {
+    use weapon_glyph::draw::{Tri, Weapon, icon};
+    let model = &piece.model.model;
+    let mut tris = Vec::new();
+    for part in &model.draws {
+        let from = part.first_index as usize;
+        let Some(corners) = model.indices.get(from..from + part.index_count as usize) else { continue };
+        for three in corners.as_chunks::<3>().0 {
+            let [Some(a), Some(b), Some(c)] = three.map(|i| model.vertices.get(i as usize)) else { continue };
+            tris.push(Tri { p: [a, b, c].map(|v| v.position), n: [a, b, c].map(|v| v.normal), id: u32::from(part.material) });
+        }
+    }
+    let markers = markers.iter().map(|m| (m.name.clone(), preview::marker_frame(piece, m).position)).collect();
+    let [width, height] = crate::ui::kit::weapon_mark::TEXELS.map(|n| n as usize);
+    let (icon, _) = icon(&Weapon { label: "weapon".to_owned(), tris, markers }, width, height).map_err(|e| e.to_string())?;
+    let rgba = icon.cover.iter().zip(&icon.cut).flat_map(|(cover, cut)| {
+        let ink = ((1.0 - SEAM * cut.min(1.0)) * 255.0).round() as u8;
+        [ink, ink, ink, (cover.min(1.0) * 255.0).round() as u8]
+    }).collect();
+    Ok(Picture { width: icon.width as u32, height: icon.height as u32, rgba })
 }

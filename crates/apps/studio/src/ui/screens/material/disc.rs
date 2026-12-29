@@ -93,7 +93,7 @@ struct Face {
 }
 
 #[derive(Default)]
-pub(super) struct Disc {
+pub(in crate::ui) struct Disc {
     pub(super) camera: Option<(Camera, crate::app::model_view::framing::Bounds)>,
     /// The 3D views show no light (`App::lit`).
     pub flat: bool,
@@ -156,7 +156,11 @@ impl Disc {
             self.names = doc.as_ref().map(|d| d.shader.names()).unwrap_or_default();
             (self.doc, self.nodes) = (Some(doc), Some(nodes));
         }
-        let want = (tag, rev, on, app.light_key());
+        self.look_at(app, (tag, rev, on, app.light_key()));
+    }
+
+    /// Reads the look `want` unless it is the one held.
+    fn look_at(&mut self, app: &mut App, want: LookKey) {
         // One is read at a time: while a value is dragged the next look is
         // the newest one, not every one between. Twice, so the next is
         // asked for in the frame the last comes in.
@@ -282,6 +286,18 @@ impl Disc {
             stage_backdrop::composite_grid(gpu.device, gpu.queue, face.surface.color(), face.surface.depth(), &look.camera, Some(look.bounds), BACKGROUND, grid);
         }
         self.id.map(|id| id.texture_id())
+    }
+
+    /// The material by itself on a ball, for the hover card of its tag
+    /// (docs/apps/studio/frame.md, "Tag hover card"). None while it is read.
+    pub(in crate::ui) fn ball(&mut self, app: &mut App, gpu: &mut Gpu<'_>, tag: TagId, size: [u32; 2]) -> Option<Got<TextureId>> {
+        self.open(app, tag);
+        self.look_at(app, (tag, app.shown_tags().rev(), Shape::Sphere, app.light_key()));
+        if let Some(Err(why)) = &self.look {
+            return Some(Err(why.clone()));
+        }
+        let at = Look { on: Shape::Sphere, size, moving: false, held: None, seconds: 0.0 };
+        self.paint_shape(gpu, &at, Backdrop::Plain).map(Ok)
     }
 
     /// Whether the picture is not yet of the tag as it is now.

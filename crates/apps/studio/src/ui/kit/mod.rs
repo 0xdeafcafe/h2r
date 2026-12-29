@@ -11,6 +11,7 @@ pub(crate) mod audit;
 pub(crate) mod audio;
 pub(crate) mod bar;
 pub(crate) mod bsp_map;
+pub(crate) mod weapon_mark;
 pub(crate) mod button;
 pub(crate) mod card;
 pub(crate) mod chart;

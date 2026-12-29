@@ -165,8 +165,10 @@ pub(crate) enum PeekKind {
     /// A waveform, silent until Space.
     Sound { looping: bool },
     Stage,
-    /// The first bitmap a shader or legacy particle reaches, labelled as
-    /// such: it is not the rendered result.
+    /// A shader, on a ball by the game's own passes.
+    Material,
+    /// The first bitmap a legacy particle reaches, labelled as such: it is
+    /// not the rendered result.
     Texture,
     /// Identity only.
     Info,
@@ -178,7 +180,8 @@ pub(crate) fn peek_kind(group: map::FourCC) -> PeekKind {
         b"snd!" => PeekKind::Sound { looping: false },
         b"lsnd" => PeekKind::Sound { looping: true },
         b"deca" | b"effe" | b"prt3" => PeekKind::Stage,
-        b"PRTM" | b"shad" => PeekKind::Texture,
+        b"shad" => PeekKind::Material,
+        b"PRTM" => PeekKind::Texture,
         _ if crate::app::kinds::kind(group).preview == crate::app::kinds::Preview::ModelRender => PeekKind::Picture,
         _ => PeekKind::Info,
     }

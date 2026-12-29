@@ -544,7 +544,8 @@ fn reference(
                     let leaf = crate::app::tag_tree::leaf(&t.name);
                     let label = format!("{leaf}##{}##pick-t{i}", t.name);
                     let kind = row::kind_name(doc, t.group);
-                    let item = Row::from_label(&label).icon(crate::ui::tags::class::icon(t.group))
+                    let mark = crate::ui::kit::weapon_mark::of(&::tags::defs::fourcc_text(t.group), &t.name);
+                    let item = Row::from_label(&label).icon(crate::ui::tags::class::icon(t.group)).mark(mark)
                         .note(&kind).does("Click to preview or double-click to use this tag");
                     if d.pick(item, open.cursor == Some(i)) {
                         open.cursor = Some(i);

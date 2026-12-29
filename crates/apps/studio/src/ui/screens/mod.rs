@@ -61,7 +61,7 @@ pub(in crate::ui) mod film;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod maker;
 pub(in crate::ui) mod mocap;
-mod material;
+pub(in crate::ui) mod material;
 /// The menus are drawn by the game's own code, which the browser's build has
 /// with this feature.
 #[cfg(any(feature = "native", feature = "web-screens"))]

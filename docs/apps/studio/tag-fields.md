@@ -335,6 +335,14 @@ with `tag.choices`. Each edit is one undo step.
 
   An empty field's picker opens beside the field and puts **Likely** and
   **Recent** above the full list. A click or Return links the candidate.
+  When the field takes several kinds the full list has a heading for each,
+  and the kinds of what is likely come first (`picker::link::by_kind`): a
+  field that suggests two effects lists the level's effects next. A search
+  is one list, best matches first.
+  A weapon has its own picture beside its name, here, in a tag field and on
+  a weapon placed in the level: its outline as the HUD draws one, made from
+  its model (`ui/kit/weapon_mark.rs`). An item collection has that of its
+  first weapon.
   **Choose tag** on a filled field searches by group, path and kind name. Matches at
   the start of the name come first, followed by matches elsewhere in
   the name, then in the path or kind (`picker::tags`). Narrow by kind

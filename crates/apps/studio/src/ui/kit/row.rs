@@ -106,6 +106,7 @@ pub(crate) struct Row<'a> {
     picture: Option<TextureId>,
     picture_pixels: Option<[u32; 2]>,
     cutout: Option<(TextureId, [f32; 2])>,
+    mark: Option<super::weapon_mark::Mark>,
     art_side: Option<f32>,
     enlarge: bool,
     picture_slot: bool,
@@ -225,6 +226,12 @@ impl<'a> Row<'a> {
     pub(crate) fn picture_in(mut self, picture: Option<TextureId>, size: [f32; 2]) -> Self {
         self.picture_size = Some(size);
         self.picture(picture)
+    }
+
+    /// The picture of the weapon it names, in a wider place than its icon's.
+    pub(crate) fn mark(mut self, mark: Option<super::weapon_mark::Mark>) -> Self {
+        self.mark = mark;
+        self
     }
 
     /// Keep the source dimensions so the landscape well crops to fill.
@@ -427,7 +434,7 @@ impl<'a> Row<'a> {
         } else if self.landscape {
             let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
             grid.name = grid.icon + slot + space::WORD;
-        } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size) {
+        } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size).or(self.mark.map(|_| super::weapon_mark::SLOT)) {
             grid.name += wide - size::ICON;
         } else if plain {
             grid.name = x + space::edge();
@@ -550,6 +557,9 @@ impl<'a> Row<'a> {
                 });
                 super::card::picture::part(ui, picture, [a, b_icon], uv, theme::value_ink(theme::white(faint)));
                 line(&dl, a, b_icon, t::FIELD_LINE);
+            } else if let (Some(icon), Some(mark)) = (self.icon, self.mark) {
+                let slot = super::weapon_mark::SLOT;
+                super::weapon_mark::draw(ui, mark, icon, [grid.icon, mid(y, height, slot[1])], slot, icon_alpha, lit);
             } else if let Some(icon) = self.icon {
                 icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);
             }

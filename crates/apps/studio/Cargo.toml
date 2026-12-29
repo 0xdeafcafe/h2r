@@ -295,6 +295,8 @@ tag-links.workspace = true
 tag-document = { path = "../../tools/tag-document" }
 # Small pictures of a map's things, which the page's worker draws too.
 tag-pictures = { path = "../../tools/tag-pictures" }
+# A weapon's outline beside its name (src/ui/kit/weapon_mark.rs).
+weapon-glyph = { path = "../../tools/weapon-glyph" }
 # Which picture a field of numbers has, and its handles (src/fields/picture.rs;
 # docs/apps/studio/field-pictures.md).
 field-pictures = { path = "../../tools/field-pictures" }

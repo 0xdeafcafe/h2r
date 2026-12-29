@@ -325,6 +325,7 @@ pub(crate) struct Combo<'a> {
     tip: Tip<'a>,
     shown: &'a str,
     icon: Option<Icon>,
+    mark: Option<super::weapon_mark::Mark>,
     width: f32,
     bar: bool,
     cell: bool,
@@ -362,7 +363,7 @@ thread_local! {
 
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None, along: None, quiet: false }
+        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, mark: None, change: Change::None, open: false, ink: t::TEXT, off: None, along: None, quiet: false }
     }
 
     /// Keep a full Dear ImGui label, including its original ID separators.
@@ -406,6 +407,12 @@ impl<'a> Combo<'a> {
         self
     }
 
+    /// The picture of the weapon it names, in the place of its icon.
+    pub(crate) fn mark(mut self, mark: Option<super::weapon_mark::Mark>) -> Self {
+        self.mark = mark;
+        self
+    }
+
     pub(crate) fn change(mut self, change: Change) -> Self {
         self.change = change;
         self
@@ -441,7 +448,8 @@ impl<'a> Combo<'a> {
 
     /// The room its value has in a box `h` high.
     fn room(&self, h: f32) -> f32 {
-        let lead = VALUE_PAD + if self.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
+        let icon = if self.mark.is_some() { super::weapon_mark::slot(self.width)[0] } else { size::ICON };
+        let lead = VALUE_PAD + if self.icon.is_some() { icon + space::icon() } else { 0.0 };
         self.width - lead - h - space::icon()
     }
 
@@ -488,7 +496,11 @@ impl<'a> Combo<'a> {
         }
         let mut x = on.min[0] + VALUE_PAD;
         let alpha = if well.disabled { 0.35 } else { 1.0 };
-        if let Some(icon) = self.icon {
+        if let (Some(icon), Some(mark)) = (self.icon, self.mark) {
+            let slot = super::weapon_mark::slot(self.width);
+            super::weapon_mark::draw(ui, mark, icon, [x, mid(on.min[1], h, slot[1])], slot, alpha, false);
+            x += slot[0] + space::icon();
+        } else if let Some(icon) = self.icon {
             icon::draw_at(ui, icon, [x, mid(on.min[1], h, size::ICON)], size::ICON, alpha);
             x += size::ICON + space::icon();
         }
@@ -1614,7 +1626,9 @@ impl TagField<'_> {
         let buttons = buttons + usize::from(linked) + usize::from(play.is_some());
         let tools = max[0] - BORDER - buttons as f32 * action_pitch();
         let left = x + VALUE_PAD;
-        let name_x = left + size::ICON + space::icon();
+        let mark = super::weapon_mark::of(self.class, self.path).filter(|_| self.icon == Icon::Weapon);
+        let slot = if mark.is_some() { super::weapon_mark::slot(self.width) } else { [size::ICON; 2] };
+        let name_x = left + slot[0] + space::icon();
         // A long path keeps its end, the tag's own name, and its tip has
         // all of it.
         let room = tools - name_x - space::icon() * 0.5;
@@ -1626,7 +1640,12 @@ impl TagField<'_> {
             cut_to(shown, &path);
         }
         if name_x <= max[0] {
-            icon::draw_at(ui, self.icon, [left, mid(y, size::field(), size::ICON)], size::ICON, if well.disabled { 0.35 } else { 1.0 });
+            let alpha = if well.disabled { 0.35 } else { 1.0 };
+            let at = [left, mid(y, size::field(), slot[1])];
+            match mark {
+                Some(mark) => super::weapon_mark::draw(ui, mark, self.icon, at, slot, alpha, false),
+                None => icon::draw_at(ui, self.icon, at, size::ICON, alpha),
+            }
         }
         if !none {
             let name = self.path.rsplit('\\').next().unwrap_or(self.path);

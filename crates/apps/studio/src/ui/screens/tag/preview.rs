@@ -61,7 +61,7 @@ fn shows(group: FourCC) -> Option<Shows> {
         peek::PeekKind::Picture => Shows::Model,
         peek::PeekKind::Sound { looping } => Shows::Sound { looping },
         peek::PeekKind::Stage => Shows::Effect,
-        peek::PeekKind::Texture => Shows::Texture,
+        peek::PeekKind::Material | peek::PeekKind::Texture => Shows::Texture,
         peek::PeekKind::Info if group.0 == *b"bloc" => Shows::Model,
         peek::PeekKind::Info => return None,
     })

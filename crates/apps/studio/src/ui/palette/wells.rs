@@ -61,7 +61,7 @@ impl Wells {
         let picture = if let Some(stem) = id.strip_prefix("level:h2:") {
             app.halo2_card(stem).and_then(|card| card.picture.clone())
         } else if let Some((map, group, path)) = tag_parts(id) {
-            if !matches!(preview::peek_kind(group), PeekKind::Picture | PeekKind::Texture) { return false; }
+            if !matches!(preview::peek_kind(group), PeekKind::Picture | PeekKind::Material | PeekKind::Texture) { return false; }
             self.held.1 += ui.io().delta_time();
             if self.held.1 < 0.15 {
                 crate::perf::keep_drawing("command pane settling");
@@ -89,7 +89,7 @@ impl Wells {
         }
         tag.as_ref()?;
         let bitmap = match preview::peek_kind(key.group) {
-            PeekKind::Texture => self.texture.get_or_insert_with(|| preview::texture_of(app, key)).as_ref()?,
+            PeekKind::Material | PeekKind::Texture => self.texture.get_or_insert_with(|| preview::texture_of(app, key)).as_ref()?,
             _ if key.group.0 == *b"bitm" => key,
             _ => {
                 app.begin_object_cutouts();

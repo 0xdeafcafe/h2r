@@ -237,6 +237,7 @@ workspace_library(
         "//crates/tools/try-range:try-range",
         "//crates/tools/voice-teach:voice-teach",
         "//crates/tools/water-edit:water-edit",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         "//crates/tools/workspace:workspace",
     ] + select({
         "config//os:linux": [
@@ -457,6 +458,7 @@ workspace_test(
         "//crates/tools/try-range:try-range",
         "//crates/tools/voice-teach:voice-teach",
         "//crates/tools/water-edit:water-edit",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         "//crates/tools/workspace:workspace",
     ] + select({
         "config//os:linux": [
@@ -672,6 +674,7 @@ workspace_binary(
         "//crates/tools/try-range:try-range",
         "//crates/tools/voice-teach:voice-teach",
         "//crates/tools/water-edit:water-edit",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         "//crates/tools/workspace:workspace",
         ":studio",
     ] + select({

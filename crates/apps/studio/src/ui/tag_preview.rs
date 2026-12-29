@@ -532,6 +532,8 @@ pub(crate) struct Card {
     sound: Sound,
     #[cfg(feature = "native")]
     fx: crate::fields::fx::FxUi,
+    /// The last shader shown, on its ball.
+    material: Box<crate::ui::screens::material::disc::Disc>,
     /// The bitmap found for a [`PeekKind::Texture`] tag.
     texture: Option<(PreviewKey, Option<TagKey>)>,
     /// The tag whose picture has had its "Loading" frame.
@@ -614,6 +616,10 @@ impl Card {
                 }
                 return;
             }
+            PeekKind::Material => {
+                self.material(ui, app, key, gpu, ready);
+                return;
+            }
             PeekKind::Texture => {
                 let cache_key = preview_key(app, key, true);
                 if self.texture.as_ref().is_none_or(|(old, _)| *old != cache_key) {
@@ -669,6 +675,31 @@ impl Card {
         });
     }
 
+    /// A shader on a ball, or why there is none.
+    fn material(&mut self, ui: &Ui, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, ready: bool) {
+        let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else {
+            crate::ui::kit::words::muted(ui, OPEN_TO_PREVIEW);
+            return;
+        };
+        let read = if ready { self.material.ball(app, gpu, id, HOVER_SIZE) } else { None };
+        if ready && read.is_none() {
+            crate::perf::keep_drawing("tag preview loading");
+        }
+        Area::here(ui, CARD_SLOT).draw(ui, |area| {
+            picture::preview_slot(ui, "##peek-material", area.size(), theme::type_glyph::tag(key.group), read.is_some(), |a, b, alpha| match &read {
+                Some(Ok(texture)) => {
+                    let tint = theme::ink(theme::white(alpha));
+                    picture::fitted(ui, *texture, HOVER_SIZE.map(|n| n as f32), [a, [b[0] - a[0], b[1] - a[1]]], f32::INFINITY, tint);
+                }
+                Some(Err(why)) => {
+                    let (title, hint) = no_preview(why);
+                    picture::unavailable_at(ui, [a, b], alpha, title, &hint);
+                }
+                None => {}
+            });
+        });
+    }
+
     /// Space on an offered sound: play it, or stop it.
     fn audition(&mut self, app: &mut App, key: &TagKey, looping: bool) {
         // Space is Studio's peek key too; on a sound it auditions only.
@@ -707,6 +738,7 @@ mod tests {
         assert_eq!(kind(b"deca"), PeekKind::Stage);
         assert_eq!(kind(b"effe"), PeekKind::Stage);
         assert_eq!(kind(b"prt3"), PeekKind::Stage);
+        assert_eq!(kind(b"shad"), PeekKind::Material);
         assert_eq!(kind(b"unic"), PeekKind::Info);
     }
 
