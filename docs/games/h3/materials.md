@@ -41,6 +41,7 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 
 | Piece | Rule |
 |---|---|
+| No render method | a material naming none is the placeholder, as a structure's is; the rest of the model draws (`model::unnamed_material`) |
 | Part | a part whose material is a stored Halo 3 shader leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
 | Material families | Standard, halogram, decal and terrain share the fragment stage. Terrain on a model uses the blend map and layers from its material and the SH rows from the object's light probe. Invalid geometry is reported when the model loads. |
 | Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |

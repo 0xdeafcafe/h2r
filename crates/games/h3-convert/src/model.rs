@@ -40,7 +40,7 @@ use tags::defs::{self, Defs, Val};
 use tags::repo::TagKey;
 
 use crate::geometry::{self, Compression, MeshDef};
-use crate::structure::{block, floats, int, key, resource_of};
+use crate::structure::{NO_RENDER_METHOD, SHADER, block, floats, int, key, resource_of};
 use crate::{Error, Result, invalid};
 
 /// `mode` vertex type: rigid (one node per mesh).
@@ -149,6 +149,12 @@ pub(crate) mod instances;
 mod sky_attachment;
 pub(crate) use sky_attachment::attach_sky_child;
 
+/// The material of an element that names no render method: the placeholder a
+/// structure's takes, so the rest of the model still draws.
+fn unnamed_material(prefix: &str) -> Material {
+    Material { key: key(prefix, SHADER, NO_RENDER_METHOD), group: FourCc(u32::from_be_bytes(*b"rmsh")) }
+}
+
 fn indexed_buffers(
     path: &str,
     index: usize,
@@ -243,7 +249,9 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
             .tag_ref("render_method")
             .ok_or_else(|| invalid("a model material has no render_method"))?;
         if rm.datum.is_none() {
-            return Err(invalid(format!("{path}: a material with no render method")));
+            out.materials.push(unnamed_material(prefix));
+            native.push(None);
+            continue;
         }
         let name = m
             .tag_name(rm.datum)
@@ -252,7 +260,7 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
             key: key(prefix, FourCC(*b"shad"), name),
             group: m.tag_group(rm.datum)?,
         });
-        native.push(rm.datum);
+        native.push(Some(rm.datum));
     }
     // A material a native family draws names its stored Halo 3 shader
     // (`h3_tags::shader`) at its chart-less key; an object's parts are lit
@@ -260,6 +268,10 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
     // "Object materials").
     // Any other is the placeholder, named with the pick that refuses it.
     for (mat, rm) in out.materials.iter_mut().zip(native) {
+        let Some(rm) = rm else {
+            out.losses.push("a material names no render method: drawn as the placeholder".into());
+            continue;
+        };
         let name = mat.key.path.strip_prefix(prefix).unwrap_or(&mat.key.path).to_owned();
         match crate::shader::family_of(&mut set.main, rm) {
             Ok(_) => mat.key = crate::shader::chart_key(prefix, &name, crate::shader::Chart::None),

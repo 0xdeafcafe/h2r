@@ -150,6 +150,13 @@ fn halogram_decal_and_water_methods_draw_transparent() {
 }
 
 #[test]
+fn a_material_with_no_render_method_is_the_placeholder_and_not_an_error() {
+    let m = unnamed_material("halo3\\");
+    assert_eq!(m.key, TagKey::new(FourCC(*b"shad"), r"halo3\shaders\invalid"));
+    assert_eq!(m.group, FourCc::new("rmsh").unwrap());
+}
+
+#[test]
 fn the_materials_name_their_placeholder_shaders() {
     let m = model(vec![mesh(1, false)]);
     let h1 = to_halo1(&m, false).unwrap();
