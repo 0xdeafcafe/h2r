@@ -82,7 +82,11 @@ fn a_move_a_bake_a_copy_and_a_delete_are_undo_steps_of_the_level() {
 /// tag: one Undo takes all of them back, and one Redo makes them again.
 #[test]
 fn an_edit_of_several_fields_is_one_undo_step() {
-    let (_t, mut app) = level_with_a_light_tag("light-one-step");
+    // A light tag as long as the game's: the invented one has no fields.
+    let mut map = fixture::fixture_with_spare(*b"ligh");
+    fixture::put(&mut map, fixture::INDEX + 32 + 4 * 12 + 3 * 16 + 12, 0xe4);
+    let t = Temp::with("light-one-step", &map);
+    let mut app = t.open();
     add(&mut app, LAMP, [1.0, 2.0, 3.0]).unwrap();
     let look = |app: &mut App| {
         let row = rows(app).remove(0);
