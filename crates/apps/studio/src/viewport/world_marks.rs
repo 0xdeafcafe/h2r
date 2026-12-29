@@ -21,7 +21,9 @@ use scenario_edit::gameplay_view::{Batches, Wire};
 use scenario_edit::geometry::{self, Vec3};
 use scenario_edit::marker_view::Vertex;
 
+use super::desk::Desk;
 use super::mirror::Scene;
+use super::nav;
 #[cfg(feature = "native")]
 use crate::app::physics_lab::PhysicsLab;
 use super::placed;
@@ -225,11 +227,13 @@ fn vertex(position: Vec3, center: Vec3, normal: Vec3, color: [f32; 4]) -> Vertex
     Vertex { position, normal, color: [color[0], color[1], color[2]], alpha: color[3], center }
 }
 
-/// The marks the panel keeps between frames: the live scene's, made again
-/// only when the scene changed.
+/// The marks the panel keeps between frames: the live scene's and the
+/// Navigation layers', each made again only when it changed.
 #[derive(Default)]
 pub(crate) struct State {
     live: Option<PlacementGeometry>,
+    /// The Navigation layers' ground, and what it was made of.
+    nav: Option<(nav::Shown, PlacementGeometry)>,
 }
 
 /// The physics inspector's trail (docs/apps/studio/physics-lab.md, "Trail"):
@@ -255,9 +259,10 @@ pub(super) fn physics_trail(lab: &PhysicsLab, open: Option<&str>, frame: usize, 
     }
 }
 
-/// Every overlay's marks in world space, packed: what `tools` adds, and
-/// `live`, the Live layer's scene. `live_changed` says it is a new one.
-pub(crate) fn collect(state: &mut State, live: &Scene, live_changed: bool, tools: impl FnOnce(&mut Marks)) -> PlacementGeometry {
+/// Every overlay's marks in world space, packed: what `tools` adds,
+/// `live`, the Live layer's scene, and the ground `desk`'s Navigation layers
+/// show. `live_changed` says the scene is a new one.
+pub(crate) fn collect(state: &mut State, desk: &Desk<'_>, live: &Scene, live_changed: bool, tools: impl FnOnce(&mut Marks)) -> PlacementGeometry {
     if live_changed || state.live.is_none() {
         let mut marks = Marks::default();
         live.world(&mut marks);
@@ -266,9 +271,21 @@ pub(crate) fn collect(state: &mut State, live: &Scene, live_changed: bool, tools
     let mut marks = Marks::default();
     tools(&mut marks);
     let own = marks.geometry();
-    match state.live.as_ref() {
+    let own = match state.live.as_ref() {
         Some(live) if !live.is_empty() => placed::merge(live, &own),
         _ => own,
+    };
+    let Some(shown) = nav::Shown::of(desk) else {
+        state.nav = None;
+        return own;
+    };
+    if state.nav.as_ref().is_none_or(|(of, _)| *of != shown) {
+        let ground = nav::world(desk.session, &shown).geometry();
+        state.nav = Some((shown, ground));
+    }
+    match &state.nav {
+        Some((_, ground)) => placed::merge(&own, ground),
+        None => own,
     }
 }
 

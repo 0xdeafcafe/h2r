@@ -232,6 +232,8 @@ fn bring(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewMapForm) {
     }
     if on {
         d.note(starter_map::bring::told(&level));
+    } else if let Some(why) = &off {
+        d.note(why);
     }
 }
 
