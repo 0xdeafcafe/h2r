@@ -159,6 +159,25 @@ pub(crate) fn line(ui: &Ui, area: Area, colour: [f32; 4], value: &str) {
     }
 }
 
+/// How tall [`lines`] of `value` are in `width`.
+pub(crate) fn lines_height(ui: &Ui, value: &str, width: f32) -> f32 {
+    if value.is_empty() { 0.0 } else { words::wrap_lines(ui, value, width.max(1.0)).len() as f32 * size::BODY_LINE }
+}
+
+/// Words on as many lines as they take, in the middle of `area`.
+pub(crate) fn lines(ui: &Ui, area: Area, colour: [f32; 4], value: &str) {
+    if area.is_empty() || value.is_empty() {
+        return;
+    }
+    let all = words::wrap_lines(ui, value, area.width());
+    let [x, y] = area.corners().0;
+    let top = y + ((area.height() - all.len() as f32 * size::BODY_LINE) * 0.5).floor().max(0.0);
+    let paint = theme::paint();
+    for (n, words) in all.iter().enumerate() {
+        text(ui, &paint, x, top + n as f32 * size::BODY_LINE, size::BODY_LINE, area.width(), colour, words);
+    }
+}
+
 /// A verdict as a dot, and how many beside it when there is something to count.
 pub(crate) fn dot(ui: &Ui, area: Area, ink: [f32; 4], value: &str) {
     if area.is_empty() {
