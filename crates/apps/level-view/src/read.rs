@@ -355,7 +355,7 @@ impl Job {
             let executable =
                 threads.spawn(|| self.timed("the executable's tables", || tables(&self.open)));
             let imported = threads.spawn(move || {
-                let load = || Imported::of(&self.ctx, files(source)?, self.open.data());
+                let load = || Imported::of(&self.ctx, files(source)?, self.open.data(), &|| self.current());
                 self.part("the imported world", load, Step::Imported)
             });
             let readers = self.stage("the map", || {
@@ -585,15 +585,16 @@ impl Job {
         Ok((facts, placed.opening))
     }
 
+    /// Fails once another level, or this one again, is asked for.
+    fn current(&self) -> Result<(), String> {
+        self.is_current().then_some(()).ok_or_else(|| SUPERSEDED.to_owned())
+    }
+
     /// The opening camera and the collision, each sent when it is worked
     /// out. With no structure to read the camera frames the placements.
     fn survey(&self, source: &MapSource, markers: &[Marker], poses: OpeningPoses) -> Result<Survey, String> {
         background::load_current();
-        let current = || {
-            self.is_current()
-                .then_some(())
-                .ok_or_else(|| SUPERSEDED.to_owned())
-        };
+        let current = || self.current();
         let mut open = source.open().ok();
         let parts = self.timed("the structure, for the camera and collision", || {
             let map = open.as_mut()?;

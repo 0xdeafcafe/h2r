@@ -156,7 +156,7 @@ fn an_imported_halo_3_level_leaves_nothing_undrawn() {
         sources(&mut api, &mut app, disc.parent().expect("the folder of the discs"));
         call(&mut api, &mut app, m::DOC_OPEN, json!({"level": format!("halo3:{level}"), "discard": true}));
         let source = app.session.source().expect("it is open").clone();
-        let imported = Imported::of(&ctx, files(&source).unwrap(), Some(&data)).unwrap();
+        let imported = Imported::of(&ctx, files(&source).unwrap(), Some(&data), &|| Ok(())).unwrap();
         assert!(!imported.draws().is_empty(), "{level} has no material of Halo 3's");
         lacks.extend(imported.gaps().into_iter().map(|gap| format!("{level}: {gap}")));
         let water = call(&mut api, &mut app, m::WATER_LIST, json!({}));

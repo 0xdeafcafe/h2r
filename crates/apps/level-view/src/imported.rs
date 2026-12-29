@@ -45,8 +45,9 @@ pub struct Imported {
 impl Imported {
     /// The imported structures of the open map `map`, whose raw pointers select
     /// `files`. `data` is the game's data folder, where an import writes a
-    /// level's light, pictures and water. A level of Halo 2 has none.
-    pub fn of(ctx: &gfx::GfxContext, (mut map, mut files): Files, data: Option<&Path>) -> Result<Self, String> {
+    /// level's light, pictures and water. A level of Halo 2 has none. `goes_on`
+    /// fails when nobody waits for it any more, and it with it.
+    pub fn of(ctx: &gfx::GfxContext, (mut map, mut files): Files, data: Option<&Path>, goes_on: &dyn Fn() -> Result<(), String>) -> Result<Self, String> {
         let count = load::scenario_bsps(&mut map).map_err(|e| e.to_string())?.len();
         let pictures = Pictures::of(&mut map, data)?;
         let mut unread = Vec::new();
@@ -54,6 +55,7 @@ impl Imported {
         // Each is on the device before the next is read: a mission has a dozen,
         // and together they take more memory than there is.
         for index in 0..count {
+            goes_on()?;
             match Read::of(&mut map, &mut native_view::Files(&mut files), index, data, &pictures) {
                 Ok(Some(read)) => {
                     let mut drawn = Drawn::new(read, &ctx.device, &ctx.queue);
@@ -231,7 +233,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("level-view-imported-{}", std::process::id()));
         std::fs::write(&path, scenario_edit::fixture::fixture_with_textured_bsp()).unwrap();
         let files = crate::scene::files(&scenario_edit::MapSource::file(&path)).unwrap();
-        let imported = Imported::of(&ctx, files, None).unwrap();
+        let imported = Imported::of(&ctx, files, None, &|| Ok(())).unwrap();
         assert!(imported.is_empty() && imported.draws().is_empty() && imported.gaps().is_empty());
         std::fs::remove_file(&path).unwrap();
     }
