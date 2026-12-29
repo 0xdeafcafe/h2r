@@ -18,6 +18,9 @@ a vehicle, a weapon or a thing with health. Studio on the desktop
 - `Spot` is a place in the world with the stage laid from it: where the thing
   is made, where each `Part` (the ramp, the slope, the drop) starts it, and
   where the player stands.
+- `Room::plan` keeps the level's other weapons to choose from, but for those
+  that name a tag the level lacks or that was not taken exactly. The subject
+  itself has to be whole: the build names the tag that is not.
 - `room::plain` is the room with nothing put on it. The feature `build` adds
   `room` and `course`, with the crates that write a map. Studio's page leaves
   it out: its worker builds.

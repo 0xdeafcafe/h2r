@@ -7,7 +7,7 @@
 use dear_imgui_rs::{Key, TextureId, Ui};
 use map::TagId;
 
-use super::trial_tools::{drive_buttons, launch_words, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
+use super::trial_tools::{drive_buttons, launch_words, refusal, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
 use crate::app::App;
 use crate::play::try_it::{self, Kind, Op};
 use crate::ui::interact;
@@ -175,6 +175,9 @@ fn said(cx: &Cx<'_, '_>, state: &TrialUi, kind: Kind, id: TagId, room: [f32; 2])
     } else {
         return;
     };
+    if level == Level::Error {
+        return refusal(ui, Area::here(ui, room), size::PANE_TOOLS + space::word(), &words);
+    }
     let width = (feedback::state_width(ui, &words) + size::ICON + space::WORD).min(room[0] - 2.0 * space::word());
     let pad = Pad { bottom: size::PANE_TOOLS + space::word(), ..Pad::all(space::word()) };
     let notice = Area::here(ui, room).inset(Stick::BottomLeft, [width, size::MESSAGE_ROW], pad);
