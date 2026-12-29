@@ -126,7 +126,7 @@ func ickMethods(root string) (map[string]Method, error) {
 // method; its definitions have no one form.
 func gameMethods(root string) (map[string]Method, error) {
 	files, err := rustFiles(root, "crates/extensions/agent/src", "crates/extensions/agent-proto/src",
-		"crates/extensions/agent-proto-render/src", "crates/extensions/game/src")
+		"crates/extensions/agent-proto-render/src", "crates/extensions/game/src", "crates/extensions/debug-menu/src/sources")
 	if err != nil {
 		return nil, err
 	}
