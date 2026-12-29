@@ -40,6 +40,15 @@ pub(crate) struct Touched {
     pub middle: Vec3,
 }
 
+impl Touched {
+    /// A box round its spots.
+    pub fn bounds(&self) -> [Vec3; 2] {
+        let least = |k: usize| self.spots.iter().map(|p| p[k]).fold(f32::MAX, f32::min);
+        let most = |k: usize| self.spots.iter().map(|p| p[k]).fold(f32::MIN, f32::max);
+        [std::array::from_fn(least), std::array::from_fn(most)]
+    }
+}
+
 /// The corners of `face`.
 pub(crate) fn corners(face: &Face) -> [Vec3; 3] {
     face.corners.map(|c| c.position)

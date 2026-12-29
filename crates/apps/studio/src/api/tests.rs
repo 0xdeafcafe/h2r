@@ -3180,6 +3180,10 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::STRUCTURE_LIMITS
                 )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
+            // A join needs a map made by map.new with two things in it
+            // (`join_tests`).
+            (None, Err(e))
+                if d.name.starts_with("join.") && matches!(e.code, code::INVALID_PARAMS | code::REFUSED) => {}
             // Buildings need a disc, one in hand, or a map to stand in
             // (`building_tests`).
             (None, Err(e))

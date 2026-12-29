@@ -106,9 +106,9 @@ fn away(a: Vec3, b: Vec3, third: Vec3, faces: Vec3) -> Vec3 {
     level
 }
 
-/// Every edge near `middle` that something can be joined at.
-pub(crate) fn edges(faces: &[Face], middle: Vec3) -> Vec<Edge> {
-    let bounds = [middle.map(|v| v - ROUND), middle.map(|v| v + ROUND)];
+/// Every edge in or near the box `area` that something can be joined at.
+pub(crate) fn edges(faces: &[Face], [low, high]: [Vec3; 2]) -> Vec<Edge> {
+    let bounds = [low.map(|v| v - ROUND), high.map(|v| v + ROUND)];
     let is_near = |face: &Face| {
         let t = corners(face);
         (0..3).all(|k| {

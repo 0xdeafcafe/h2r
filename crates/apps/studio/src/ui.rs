@@ -539,6 +539,7 @@ impl Studio {
         app.poll_assets();
         app.poll_new_lines();
         app.poll_assistant();
+        app.poll_join();
         app.poll_bot_nav();
         app.poll_light_probe();
         app.poll_ground();
@@ -623,6 +624,7 @@ impl Studio {
         app.poll_assets();
         app.poll_new_lines();
         app.poll_assistant();
+        app.poll_join();
         app.poll_bot_nav();
         app.poll_light_probe();
         app.poll_ground();

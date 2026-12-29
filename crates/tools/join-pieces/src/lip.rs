@@ -196,7 +196,7 @@ pub(crate) fn find(skin: &Skin, area: &Area, towards: Option<Vec3>) -> Option<Li
     let touched = area.touched(skin)?;
     let on = nearest_face(skin, &touched)?;
     let up = facing(&skin.faces[on]);
-    let all = edges(&skin.faces, touched.middle);
+    let all = edges(&skin.faces, touched.bounds());
     let flat = |e: &Edge| {
         let along = sub(e.ends[1], e.ends[0]);
         along[2].abs() <= FLOOR * length(along)

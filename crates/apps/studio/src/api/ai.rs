@@ -136,7 +136,7 @@ fn bad(e: impl Into<String>) -> RpcError {
 
 /// The layer's error as an RPC error: its name leads the message and is
 /// in `data.error`.
-fn fail(e: AiError) -> RpcError {
+pub(super) fn fail(e: AiError) -> RpcError {
     let c = match e {
         AiError::NoProvider(_)
         | AiError::Unsupported(_)
