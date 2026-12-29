@@ -3,7 +3,12 @@
 use crate::disjoint::{Shape, conflict};
 use crate::fixtures::cube;
 use crate::geom;
-use crate::{DEFAULT_WELD, Error, Polygon, build, disjoint, disjoint_welded};
+use crate::{Compiled, DEFAULT_WELD, Error, Options, Polygon, WELDED, build, build_with, disjoint, disjoint_welded};
+
+/// The build of what [`disjoint_welded`] made.
+fn build_welded(polygons: &[Polygon]) -> crate::Result<Compiled> {
+    build_with(polygons, &Options { weld: WELDED, ..Options::default() })
+}
 
 /// A rectangle on `z`, facing +z.
 fn rect(x0: f32, y0: f32, x1: f32, y1: f32, z: f32) -> Polygon {
@@ -163,7 +168,7 @@ fn a_small_face_a_little_out_of_true_is_on_the_wall_it_lies_on() {
     // Its own plane is a hand off the wall by the wall's far corner.
     let wall = rect(0.0, 0.0, 40.0, 40.0, 0.0);
     let mut tab = rect(1.0, 1.0, 1.3, 1.3, 0.0);
-    (tab.points[1][2], tab.points[2][2]) = (0.0004, 0.0004);
+    (tab.points[1][2], tab.points[2][2]) = (0.0002, 0.0002);
     let input = [wall.clone(), tab];
     assert!(matches!(build(&input).unwrap_err(), Error::Overlap { .. }));
     let d = disjoint(&input);
@@ -179,7 +184,31 @@ fn what_welding_moves_over_its_neighbour_is_cut() {
     assert_eq!(before.polygons, input);
     assert!(matches!(build(&before.polygons).unwrap_err(), Error::Overlap { .. }));
     let d = disjoint_welded(&input, DEFAULT_WELD);
-    build(&d.polygons).expect("compiles");
+    build_welded(&d.polygons).expect("compiles");
     no_pair_conflicts(&d.polygons);
     assert!(d.covered.is_empty() && (total(&d.polygons) - total(&input)).abs() < 0.01, "{d:?}");
+}
+
+#[test]
+fn two_floors_laid_through_each_other_a_hair_out_of_true_compile() {
+    // Tiles of two sizes on one plane, each corner up to a weld out of place.
+    let mut seed = 1u32;
+    let mut out = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((seed >> 16) as f32 / 65_535.0 - 0.5) * 2.0 * DEFAULT_WELD
+    };
+    let mut input = Vec::new();
+    for (size, from, count) in [(1.0f32, 0.0f32, 8), (0.73, 3.1, 10)] {
+        for tile in 0..count * count {
+            let (x, y) = (from + (tile % count) as f32 * size, from + (tile / count) as f32 * size);
+            let mut p = rect(x, y, x + size, y + size, 0.0);
+            p.points.iter_mut().for_each(|c| (c[0], c[1]) = (c[0] + out(), c[1] + out()));
+            input.push(p);
+        }
+    }
+    let d = disjoint_welded(&input, DEFAULT_WELD);
+    build_welded(&d.polygons).expect("compiles");
+    // The second floor's overlap with the first is 4.9 by 4.9.
+    let covers = 64.0 + 7.3 * 7.3 - 4.9 * 4.9;
+    assert!((total(&d.polygons) - covers).abs() < 0.1, "{}", total(&d.polygons));
 }

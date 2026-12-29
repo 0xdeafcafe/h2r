@@ -221,6 +221,10 @@ pub struct Options {
 /// three metres, so this is a few millimetres.
 pub const DEFAULT_WELD: f32 = 1e-3;
 
+/// The weld of polygons that are welded already ([`disjoint_welded`]): corners
+/// apart by no more than their rounding, and less than two faces may overlap by.
+pub const WELDED: f32 = 3e-5;
+
 impl Default for Options {
     fn default() -> Self {
         Self {

@@ -29,7 +29,7 @@ use std::collections::BTreeSet;
 use crate::geom::{self, V3};
 use crate::prep::Welder;
 use crate::tree2d::{self, LINE_EPS, P2};
-use crate::{Polygon, TWO_SIDED};
+use crate::{Polygon, TWO_SIDED, WELDED};
 
 /// Least dot product of two normals that agree.
 const NORMAL_DOT: f64 = 1.0 - 1e-5;
@@ -167,19 +167,19 @@ pub(crate) fn cut(p: &[V3], k: &Shape) -> Vec<Vec<V3>> {
     pieces
 }
 
-/// Rounds of [`disjoint_welded`]: what is moved over its neighbour is a
-/// weld wide, and gone in one or two.
+/// Rounds of [`disjoint_welded`]: after the first, what is left is as wide as
+/// a rounded corner.
 const ROUNDS: usize = 6;
 
-/// [`disjoint`] of what the build makes of `polygons`: it welds corners
-/// within `weld`, which moves a face over its neighbour by as much, and those
-/// of the pieces too. So corners are welded first, and what was cut is welded
-/// and looked at again until nothing overlaps.
+/// [`disjoint`] of `polygons` with their corners within `weld` made one,
+/// which moves a face over its neighbour by as much. It is for a build whose
+/// own weld is [`WELDED`]: a wider one moves the pieces' corners back over
+/// what they were cut by, however often they are cut.
 pub fn disjoint_welded(polygons: &[Polygon], weld: f32) -> Disjoint {
     let mut out = Disjoint { polygons: polygons.to_vec(), source: (0..polygons.len()).collect(), ..Disjoint::default() };
     let mut cut = BTreeSet::new();
-    for _ in 0..ROUNDS {
-        let mut welder = Welder::new(weld);
+    for round in 0..ROUNDS {
+        let mut welder = Welder::new(if round == 0 { weld } else { WELDED });
         for p in out.polygons.iter_mut().flat_map(|p| &mut p.points).filter(|p| p.iter().all(|c| c.is_finite())) {
             let at = welder.add(*p);
             *p = welder.points[at as usize];

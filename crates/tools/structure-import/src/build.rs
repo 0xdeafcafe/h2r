@@ -974,9 +974,11 @@ fn own(tris: &[Tri]) -> Vec<&Tri> {
 }
 
 /// How a structure's collision and a placed object's are built: their leaves
-/// hold 23-bit first references (`Limits::STRUCTURE`), past retail's 16.
+/// hold 23-bit first references (`Limits::STRUCTURE`), past retail's 16, and
+/// their corners are welded before they are cut apart (`disjoint_welded`).
 fn structure_limits() -> collision_build::Options {
     collision_build::Options {
+        weld: collision_build::WELDED,
         limits: collision_build::Limits::STRUCTURE,
         ..Default::default()
     }

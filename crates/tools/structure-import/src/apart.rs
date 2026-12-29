@@ -73,7 +73,7 @@ const FLOOR: f32 = 0.7;
 fn is_held(tris: &[&Tri], resolved: &[Resolved]) -> bool {
     let apart = collision_build::disjoint_welded(&polygons(tris, resolved), collision_build::DEFAULT_WELD);
     let most = collision_build::Limits::STRUCTURE;
-    collision_build::counts(&apart.polygons, collision_build::DEFAULT_WELD).is_ok_and(|n| {
+    collision_build::counts(&apart.polygons, collision_build::WELDED).is_ok_and(|n| {
         let counted = [(n.surfaces, most.surfaces), (n.planes, most.planes), (n.edges, most.edges), (n.vertices, most.vertices)];
         counted.iter().all(|&(n, most)| n as f32 <= most as f32 * FILLED)
     })
@@ -290,7 +290,7 @@ fn counted(polys: &[Polygon]) -> Alone<Part> {
     for p in polys.iter_mut().flat_map(|p| &mut p.points) {
         *p = sub(*p, at);
     }
-    let counts = collision_build::counts(&polys, collision_build::DEFAULT_WELD).map_err(|e| e.to_string())?;
+    let counts = collision_build::counts(&polys, collision_build::WELDED).map_err(|e| e.to_string())?;
     Ok(Part { at, polys, surfaces: counts.surfaces })
 }
 

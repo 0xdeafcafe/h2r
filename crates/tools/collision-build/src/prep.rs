@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::geom::{self, V3};
-use crate::{Error, MAX_RING, Polygon, Report, Result, TWO_SIDED};
+use crate::{DEFAULT_WELD, Error, MAX_RING, Polygon, Report, Result, TWO_SIDED};
 
 /// Largest distance a corner may lie off its polygon's plane before the
 /// polygon is triangulated (world units).
@@ -163,6 +163,22 @@ impl Welder {
     }
 }
 
+impl Welder {
+    /// This welder, its points as they are, welding what is added from here on
+    /// within `weld` when that is farther.
+    fn reaching(mut self, weld: f32) -> Self {
+        if self.weld < f64::from(weld) {
+            self.weld = f64::from(weld);
+            self.cells.clear();
+            for (i, &p) in self.points.iter().enumerate() {
+                let c = p.map(|c| (f64::from(c) / self.weld).floor() as i64);
+                self.cells.entry(c).or_default().push(i as u32);
+            }
+        }
+        self
+    }
+}
+
 /// Whether a ring (positions) is convex about `n`.
 pub(crate) fn convex(points: &[V3], n: V3) -> bool {
     let k = points.len();
@@ -266,7 +282,9 @@ pub(crate) fn prepare(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], weld: f32
     }
     report.welded = welder.merged;
 
-    // Portals after every polygon, so no surface vertex moves.
+    // Portals after every polygon, so no surface vertex moves. A room's edge is
+    // drawn beside its walls' corners, not on them, however these are welded.
+    let mut welder = welder.reaching(DEFAULT_WELD);
     let mut portal_rings: Vec<Vec<u32>> = Vec::with_capacity(portals.len());
     for (i, portal) in portals.iter().enumerate() {
         if !portal.iter().flatten().all(|c| c.is_finite()) {
