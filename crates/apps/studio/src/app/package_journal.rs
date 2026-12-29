@@ -118,12 +118,13 @@ fn manifest_in(dir: &Path) -> Result<Manifest, String> {
 
 /// The folder of local package `pkg`; `None` for `scratch` before it is
 /// made.
+#[track_caller]
 pub(crate) fn dir_of(data: &Path, pkg: &str) -> Result<Option<PathBuf>, String> {
-    match package_doc::local_dir(data, pkg) {
-        Ok(d) => Ok(Some(d)),
-        Err(_) if pkg == SCRATCH && !data.join(::workspace::PACKAGES_DIR).join(SCRATCH).fs_exists() => Ok(None),
-        Err(e) => Err(e.to_string()),
+    // Its folder is made with its name, so the others need not be asked.
+    if pkg == SCRATCH && !data.join(::workspace::PACKAGES_DIR).join(SCRATCH).fs_exists() {
+        return Ok(None);
     }
+    package_doc::local_dir(data, pkg).map(Some).map_err(|e| e.to_string())
 }
 
 #[cfg(feature = "native")]

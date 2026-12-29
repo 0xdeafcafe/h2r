@@ -11,7 +11,7 @@ use content::disc_mark::{self, Way};
 use content::package::{Item, LOCK_FILE, Set};
 use serde_json::{Value, json};
 
-use super::files::{Known, Res, alone, known, root, set_file};
+use super::files::{Known, Res, known, one, root, set_file};
 use super::load_set::{target, target_id};
 use crate::app::package_set::read_set;
 
@@ -153,11 +153,7 @@ pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
 /// which take a walk of the whole tag store ([`problems`]).
 pub(in crate::app) fn read_unchecked(data: &Path, set: &GameSet, id: &str) -> Res {
     // The others are asked nothing.
-    let k = match alone(data, id) {
-        Some(k) => k,
-        None => known(data),
-    };
-    over(&k, set, id, Vec::new())
+    over(&one(data, id), set, id, Vec::new())
 }
 
 /// The findings of [`read_with`] alone. What kept them from being read is

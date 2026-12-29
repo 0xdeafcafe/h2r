@@ -4,10 +4,11 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
+use std::panic::Location;
 
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
-    static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static READS: RefCell<Vec<(&'static str, &'static Location<'static>)>> = const { RefCell::new(Vec::new()) };
     static MADE: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -42,9 +43,9 @@ unsafe impl GlobalAlloc for OfThread {
     }
 }
 
-pub(super) fn read(what: &'static str) {
+pub(super) fn read(what: &'static str, asked: &'static Location<'static>) {
     if ON.get() {
-        READS.with_borrow_mut(|all| all.push(what));
+        READS.with_borrow_mut(|all| all.push((what, asked)));
     }
 }
 
@@ -52,6 +53,9 @@ pub(super) fn read(what: &'static str) {
 #[derive(Debug, Default)]
 pub(crate) struct Watched {
     pub(crate) reads: Vec<&'static str>,
+    /// The line that asked for each of `reads`: the first caller up that is
+    /// not itself `#[track_caller]`.
+    pub(crate) asked: Vec<&'static Location<'static>>,
     pub(crate) allocations: u64,
 }
 
@@ -62,5 +66,7 @@ pub(crate) fn watch(work: impl FnOnce()) -> Watched {
     ON.set(true);
     work();
     ON.set(false);
-    Watched { allocations: MADE.get() - before, reads: READS.take() }
+    let allocations = MADE.get() - before;
+    let (reads, asked) = READS.take().into_iter().unzip();
+    Watched { reads, asked, allocations }
 }
