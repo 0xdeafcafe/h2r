@@ -144,11 +144,12 @@ impl Stage for H3WaterStage {
         // Draw and sample the waves at the same sealed frame tick.
         let tick = native_render::sun_live::noted_tick();
         let time = native_render::water::sim::game_seconds(tick);
-        let underwater = self.ready.uses_h3_water_pack
-            && self.ready.wave_structure.is_some_and(|structure| {
-                let [x, y, z, _] = h3_render::world::eye_of(view);
-                sim_bridge::level_water::is_underwater(structure, [x, y, z], tick)
-            });
+        // The simulation holds Halo 3's water alone, an import's and what a
+        // map's items lay, so no other game's fogs the view.
+        let underwater = self.ready.wave_structure.is_some_and(|structure| {
+            let [x, y, z, _] = h3_render::world::eye_of(view);
+            sim_bridge::level_water::is_underwater(structure, [x, y, z], tick)
+        });
         let guard = self.ready.gpu();
         let Some(gpu) = guard.as_ref() else { return nothing() };
         let mode = native_render::water::Mode::of(native_render::options::reflections());
@@ -164,7 +165,7 @@ impl Stage for H3WaterStage {
             if let (Some(inlets), Some(mask), Some(water)) = (&self.ready.inlets, self.inlets, gpu.level_water()) {
                 inlets.effects.draw(inlets.generated(mask), native_render::sun_live::noted_tick(), water.ripples());
             }
-            crate::native_water_h2::draw(gpu, t, view, time, mode, &|b| {
+            crate::native_water_h2::draw(gpu, t, view, time, mode, underwater, &|b| {
                 self.inlets.is_none_or(|mask| crate::native_water_authored::inlets::visible(mask, b))
             })
         };

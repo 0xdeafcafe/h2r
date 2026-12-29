@@ -329,7 +329,7 @@ pub fn draw(
     // level's underwater setting. Above water the blocks are unchanged.
     let daylight = native_render::water::Daylight::now();
     let mut active = if underwater {
-        native_render::water::under::select(water.underwater())
+        native_render::water::under::select(water.underwater(), eye)
     } else {
         None
     };
@@ -371,18 +371,8 @@ pub fn draw(
         }
     }
     let fog = active.map(|a| water.under_pass().encode(t, frame.clone(), &a, eye, exposure));
-    let surfaces = water.encode(t, frame, lights, blocks, [eye[0], eye[1]], visible);
-    match (surfaces, fog) {
-        (surfaces, None) => surfaces,
-        (None, Some(fog)) => Some((0, fog)),
-        (Some((n, draw)), Some(fog)) => Some((
-            n,
-            Box::new(move |encoder: &mut wgpu::CommandEncoder| {
-                draw(encoder);
-                fog(encoder);
-            }),
-        )),
-    }
+    let surfaces = water.encode(t, frame, lights, blocks, native_render::water::ripple::Eye::of(&view.constants), visible);
+    native_render::water::under::after(surfaces, fog)
 }
 
 #[cfg(test)]

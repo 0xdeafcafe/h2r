@@ -285,8 +285,7 @@ pub fn of_halo3(pack: &Pack) -> Pack {
 
 /// Whether `surface` of `pack` is drawn as Halo 3's water.
 pub fn has_waves(pack: &Pack, surface: &Surface) -> bool {
-    use level_packs::water_pack::map::DISPLACEMENT;
-    pack.looks.get(usize::from(surface.look)).is_some_and(|l| l.maps[DISPLACEMENT].layout == Layout::Array)
+    pack.looks.get(usize::from(surface.look)).is_some_and(Look::has_waves)
 }
 
 /// `doc` with Halo 3's water alone, which is all of it a simulation has a use

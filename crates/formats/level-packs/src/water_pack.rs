@@ -255,6 +255,12 @@ impl Look {
     pub fn paired_normals(&self) -> bool {
         self.maps[map::DISPLACEMENT].layout == Layout::Flat && self.maps[map::SLOPE].layout == Layout::Flat
     }
+
+    /// An array of waves, which move the surface. Halo 3's water alone has
+    /// one.
+    pub fn has_waves(&self) -> bool {
+        self.maps[map::DISPLACEMENT].layout == Layout::Array
+    }
 }
 
 /// One water vertex.

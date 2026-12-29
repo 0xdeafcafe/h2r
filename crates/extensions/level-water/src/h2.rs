@@ -720,26 +720,36 @@ pub fn draw(
     view: &ViewInputs,
     time: f32,
     mode: Mode,
+    underwater: bool,
     visible: &dyn Fn(&Aabb) -> bool,
 ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
-    encode(gpu.level_water()?, t, view, time, mode, visible)
+    encode(gpu.level_water()?, t, view, time, mode, underwater, visible)
 }
 
 /// The commands that draw `water` for `view` on `t` at
 /// `time` seconds under the Reflections row's `mode`, the surfaces whose
-/// bounds `visible` passes. `None` when the level has no water or the view
-/// sees none of it.
+/// bounds `visible` passes, then, with the eye `underwater`, the fog of the
+/// volume it is in over the frame, as a Halo 3 level's
+/// ([`native_render::water::under`]). `None` when the level has no water or
+/// the view sees none of it from above.
 pub fn encode(
     water: &Water,
     t: &ExternalAttachments,
     view: &ViewInputs,
     time: f32,
     mode: Mode,
+    underwater: bool,
     visible: &dyn Fn(&Aabb) -> bool,
 ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
+    use native_render::water::{ripple, under};
+
     let c = view.constants[7];
     let eye = [c[0], c[1], c[2]];
     let daylight = native_render::water::Daylight::now();
+    let mut active = if underwater { under::select(water.underwater(), eye) } else { None };
+    if let (Some(_), Some(a)) = (daylight, &mut active) {
+        a.fog = native_render::atmosphere::fog_colour(a.fog);
+    }
     let blocks = water
         .looks()
         .map(|(l, curves)| {
@@ -747,12 +757,15 @@ pub fn encode(
             if let Some(day) = daylight {
                 day.set_look(&mut block);
             }
+            under::set_look(&mut block, active.as_ref());
             block
         })
         .collect();
     water.retessellate(&t.device, eye);
     let frame: Vec<u8> = native_render::family::frame_bytes(view).iter().flat_map(|f| f.to_ne_bytes()).collect();
-    water.encode(t, frame, Vec::new(), blocks, [eye[0], eye[1]], visible)
+    let fog = active.map(|a| water.under_pass().encode(t, frame.clone(), &a, eye, EXPOSURE));
+    let surfaces = water.encode(t, frame, Vec::new(), blocks, ripple::Eye::of(&view.constants), visible);
+    under::after(surfaces, fog)
 }
 
 #[cfg(test)]

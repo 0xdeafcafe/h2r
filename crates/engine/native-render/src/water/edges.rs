@@ -14,7 +14,7 @@
 //! ring of its edges' points is joined to a uniform inner grid by strips,
 //! so every triangle edge is made of exactly the points of its factor.
 
-use level_packs::water_pack::Surface;
+use level_packs::water_pack::{Look, Surface};
 
 use super::{GpuVertex, MAX_LEVEL, TRIANGLE_BUDGET, point};
 
@@ -26,8 +26,13 @@ pub const FADE_RATE: f32 = 0.025;
 /// The distance past which every factor is 1.
 pub const REACH: f32 = 1.0 / FADE_RATE;
 
-/// Retail's `100 / diagonal` (**S**: the diagonal is not read; 4 here).
+/// A factor's scale on water with no waves of its own to shape (**S**).
 pub const DETAIL: f32 = 25.0;
+
+/// [`DETAIL`] on water with an array of waves: retail's `100 / diagonal`,
+/// the diagonal being the sine of the half-angle to the view's corner, 0.63
+/// for 70 degrees across at 16:9.
+pub const WAVED_DETAIL: f32 = 160.0;
 
 /// The nearest distance an edge counts as: a factor never grows past
 /// this for an eye on the surface.
@@ -39,6 +44,12 @@ pub const REBUILD_DISTANCE: f32 = 4.0;
 /// How many times [`detail_under`] halves the detail before it gives up
 /// (a level whose triangles alone are over the budget).
 const MAX_HALVINGS: u32 = 24;
+
+/// What `look`'s surfaces multiply the detail by: [`WAVED_DETAIL`] over
+/// [`DETAIL`] with waves, 1 with none.
+pub fn gain(look: &Look) -> f32 {
+    if look.has_waves() { WAVED_DETAIL / DETAIL } else { 1.0 }
+}
 
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
@@ -97,12 +108,12 @@ pub fn surface_triangles(s: &Surface, eye: [f32; 3], detail: f32) -> usize {
 }
 
 /// The largest detail scale, 1 down by halves, that keeps `surfaces`
-/// seen from `eye` under `budget` triangles; the last tried when even the
-/// untessellated triangles are over it.
-pub fn detail_under(surfaces: &[Surface], eye: [f32; 3], budget: usize) -> f32 {
+/// seen from `eye`, each at `gain` times it, under `budget` triangles; the
+/// last tried when even the untessellated triangles are over it.
+pub fn detail_under(surfaces: &[Surface], gain: &dyn Fn(&Surface) -> f32, eye: [f32; 3], budget: usize) -> f32 {
     let mut detail = 1.0;
     for _ in 0..MAX_HALVINGS {
-        if surfaces.iter().map(|s| surface_triangles(s, eye, detail)).sum::<usize>() <= budget {
+        if surfaces.iter().map(|s| surface_triangles(s, eye, detail * gain(s))).sum::<usize>() <= budget {
             break;
         }
         detail *= 0.5;
@@ -111,8 +122,8 @@ pub fn detail_under(surfaces: &[Surface], eye: [f32; 3], budget: usize) -> f32 {
 }
 
 /// [`detail_under`] the level's budget ([`TRIANGLE_BUDGET`]).
-pub fn detail_for(surfaces: &[Surface], eye: [f32; 3]) -> f32 {
-    detail_under(surfaces, eye, TRIANGLE_BUDGET)
+pub fn detail_for(surfaces: &[Surface], gain: &dyn Fn(&Surface) -> f32, eye: [f32; 3]) -> f32 {
+    detail_under(surfaces, gain, eye, TRIANGLE_BUDGET)
 }
 
 /// `s` tessellated per edge for `eye` at `detail`: vertices per triangle,

@@ -4,8 +4,7 @@
 // of the maths is `ripple::stamp_texel`; Halo 3's pass is
 // docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md, "The stamp".
 
-// x, y the eye; z 1 over the window radius; w 1 while ripples are live.
-@group(0) @binding(0) var<uniform> ripple_window: vec4<f32>;
+@group(0) @binding(0) var<uniform> ripple_window: RippleWindow;
 @group(0) @binding(1) var ripple_pattern: texture_2d_array<f32>;
 @group(0) @binding(2) var ripple_pattern_sampler: sampler;
 

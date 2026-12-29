@@ -434,11 +434,12 @@ impl Stage for Pass {
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let bsps = lock(&self.bsps);
         // No stage of this frame draws a lake's mirror, so a style that
-        // reflects one takes its own cube.
+        // reflects one takes its own cube. Nor is the view fogged under the
+        // water: what lies on a sea's bed is worked on from there.
         let drawn = bsps
             .get(self.at)
             .and_then(|b| b.drawn.as_ref())
-            .and_then(|water| h2::encode(water, t, view, self.time, Mode::Retail, &|_| true));
+            .and_then(|water| h2::encode(water, t, view, self.time, Mode::Retail, false, &|_| true));
         StageWork::Encoded(match drawn {
             Some((draws, commands)) => ExternalEncoded { ranges: 0, draws, passes: 1, commands },
             None => native_render::frame_graph::nothing(),

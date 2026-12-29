@@ -7,7 +7,7 @@
 //! into a height buffer (the stamp pass, `ripple_stamp.wgsl`), summed by
 //! additive blend; a full-screen pass (`ripple_step.wgsl`) turns that into
 //! the buffer the water reads: biased height, two slopes, a window weight.
-//! The window is camera-centred with a square-root distance warp
+//! The window follows the camera ([`Window`]), with a square-root distance warp
 //! ([`WARP_WGSL`]). With no live particle the water draws as it does with
 //! none (`water.wgsl` reads the window's `w`).
 //!
@@ -30,8 +30,12 @@ use wgpu::util::DeviceExt as _;
 /// engine render target, not a tag).
 pub const BUFFER_SIZE: u32 = 256;
 /// The window's radius, in world units: a point this far from the eye is at
-/// the buffer's edge (**S**; `k_ripple_buffer_radius` is the engine's).
+/// the buffer's edge (**S**), on water with no waves.
 pub const WINDOW_RADIUS: f32 = 24.0;
+/// The window's radius on water with waves, and how far ahead of the eye it
+/// is shifted, in half-widths of the buffer (Halo 3's executable, both).
+pub const WAVED_RADIUS: f32 = 10.0;
+pub const WINDOW_SHIFT: f32 = 0.95;
 /// The most live particles; a new one past it drops the oldest (Halo 3's
 /// `k_vs_maximum_ripple_particle_number`, `0x820589d8` in its default.xex).
 pub const MAX_PARTICLES: usize = 2048;
@@ -62,17 +66,24 @@ pub const MAX_CONTACTS: usize = 128;
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// The window's warp in WGSL, shared by the stamp pass and the water:
-/// a world point to the buffer's coordinates, `w` being `(eye.x, eye.y,
-/// 1 / radius, on)`. The CPU copy is [`window_uv`].
+/// a world point to the buffer's coordinates. The CPU copy is
+/// [`Window::uv`].
 pub const WARP_WGSL: &str = r#"
-fn ripple_uv(p: vec2<f32>, w: vec4<f32>) -> vec2<f32> {
-    let d = (p - w.xy) * w.z;
+struct RippleWindow {
+    // x, y the eye; z 1 over the radius; w 1 while a ripple is live.
+    eye: vec4<f32>,
+    // x, y where the eye is in the buffer, in half-widths from its middle.
+    centre: vec4<f32>,
+};
+
+fn ripple_uv(p: vec2<f32>, w: RippleWindow) -> vec2<f32> {
+    let d = (p - w.eye.xy) * w.eye.z;
     let l = length(d);
     var k = vec2<f32>(0.0, 0.0);
     if (l > 0.000001) {
         k = d / sqrt(l);
     }
-    return clamp(0.5 * k + vec2<f32>(0.5, 0.5), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));
+    return clamp(0.5 * (k + w.centre.xy) + vec2<f32>(0.5, 0.5), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));
 }
 "#;
 
@@ -211,13 +222,72 @@ impl Particles {
     }
 }
 
-/// A world point's buffer coordinates for a window centred on `eye` of
-/// `radius` (`ripple_uv`).
-pub fn window_uv(p: [f32; 2], eye: [f32; 2], radius: f32) -> [f32; 2] {
-    let d = [(p[0] - eye[0]) / radius, (p[1] - eye[1]) / radius];
-    let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
-    let k = if l > 1e-6 { 1.0 / l.sqrt() } else { 0.0 };
-    [(0.5 * d[0] * k + 0.5).clamp(0.0, 1.0), (0.5 * d[1] * k + 0.5).clamp(0.0, 1.0)]
+/// An eye as the ripple window needs it, in the water's plane.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Eye {
+    pub at: [f32; 2],
+    /// How far the window goes the way it looks: [`WINDOW_SHIFT`] for a view
+    /// along the water, less for one that looks down on it.
+    pub ahead: [f32; 2],
+}
+
+impl Eye {
+    /// The eye of a view's constants (`program::ViewInputs::constants`):
+    /// `c[0]`, `c[1]` and `c[3]` its clip x, y and w rows, `c[7]` its place.
+    pub fn of(constants: &[[f32; 4]]) -> Self {
+        let long = |row: [f32; 4]| (row[0] * row[0] + row[1] * row[1] + row[2] * row[2]).sqrt();
+        let (x, y, w) = (constants[0], constants[1], constants[3]);
+        let at = [constants[7][0], constants[7][1]];
+        let (across, up, forward) = (long(x), long(y), long(w));
+        if across <= 0.0 || up <= 0.0 || forward <= 0.0 {
+            return Self { at, ahead: [0.0; 2] };
+        }
+        // The sine of the half-angle to the view's corner.
+        let corner = (forward / across).hypot(forward / up);
+        let sine = corner / (1.0 + corner * corner).sqrt();
+        let along = [w[0] / forward, w[1] / forward];
+        let level = along[0].hypot(along[1]);
+        if level <= 1e-6 {
+            return Self { at, ahead: [0.0; 2] };
+        }
+        let reach = WINDOW_SHIFT * (level / sine).min(1.0) / level;
+        Self { at, ahead: along.map(|v| v * reach) }
+    }
+}
+
+/// The part of the water the buffers cover.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    pub eye: [f32; 2],
+    pub radius: f32,
+    /// Where the eye is in the buffer, in half-widths from its middle.
+    pub centre: [f32; 2],
+}
+
+impl Window {
+    /// The eye in the middle, [`WINDOW_RADIUS`] to every side.
+    pub fn around(eye: [f32; 2]) -> Self {
+        Self { eye, radius: WINDOW_RADIUS, centre: [0.0; 2] }
+    }
+
+    /// Halo 3's: most of it ahead of the eye, about 38 units with the view
+    /// along the water.
+    pub fn ahead(eye: Eye) -> Self {
+        Self { eye: eye.at, radius: WAVED_RADIUS, centre: eye.ahead.map(|v| -v) }
+    }
+
+    /// A world point's buffer coordinates (`ripple_uv`).
+    pub fn uv(&self, p: [f32; 2]) -> [f32; 2] {
+        let d = [(p[0] - self.eye[0]) / self.radius, (p[1] - self.eye[1]) / self.radius];
+        let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        let k = if l > 1e-6 { 1.0 / l.sqrt() } else { 0.0 };
+        std::array::from_fn(|i| (0.5 * (d[i] * k + self.centre[i]) + 0.5).clamp(0.0, 1.0))
+    }
+
+    /// The shader's block (`RippleWindow`).
+    fn block(&self, on: bool) -> [[f32; 4]; 2] {
+        [[self.eye[0], self.eye[1], 1.0 / self.radius, if on { 1.0 } else { 0.0 }], [self.centre[0], self.centre[1], 0.0, 0.0]]
+    }
 }
 
 /// A ring's factor at quad distance `d`: the cosine of `phase - d * freq`,
@@ -255,11 +325,14 @@ pub fn step_texel(here: [f32; 2], right: f32, down: f32, uv: [f32; 2]) -> [f32; 
     [biased(0.5 * (1.0 + h)), biased(0.5 * (right - h) + 0.5), biased(0.5 * (down - h) + 0.5), border * here[1].clamp(0.0, 1.0)]
 }
 
+/// The shader's `RippleWindow`, in bytes.
+const WINDOW_BYTES: u64 = std::mem::size_of::<[[f32; 4]; 2]>() as u64;
+
 /// What a frame records: the window block and the live particles.
 #[derive(Clone, Debug)]
 pub struct Frame {
-    /// `(eye.x, eye.y, 1 / radius, on)`.
-    pub window: [f32; 4],
+    /// The shader's `RippleWindow`.
+    pub window: [[f32; 4]; 2],
     pub particles: Vec<GpuParticle>,
 }
 
@@ -306,7 +379,7 @@ impl Ripples {
         let slope = target("water ripple slope");
         let window = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water ripple window"),
-            size: 16,
+            size: WINDOW_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -458,16 +531,15 @@ impl Ripples {
         }
     }
 
-    /// The frame to record for an eye at `eye` (world x, y): the particles
-    /// aged by the real time since the last call ([`MAX_FRAME_DT`] at most).
-    pub fn frame(&self, eye: [f32; 2]) -> Frame {
+    /// The frame to record in `window`: the particles aged by the real time
+    /// since the last call ([`MAX_FRAME_DT`] at most).
+    pub fn frame(&self, window: &Window) -> Frame {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let dt = s.last.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(MAX_FRAME_DT));
         s.particles.advance(dt);
         let particles = s.particles.gpu();
-        let on = if particles.is_empty() { 0.0 } else { 1.0 };
-        Frame { window: [eye[0], eye[1], 1.0 / WINDOW_RADIUS, on], particles }
+        Frame { window: window.block(!particles.is_empty()), particles }
     }
 
     /// Records `frame`'s passes on `encoder`: the window block and the
@@ -476,7 +548,7 @@ impl Ripples {
     /// window block is still written, off).
     pub fn record(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &Frame) {
         let staged = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water ripple window"), contents: bytemuck::bytes_of(&frame.window), usage: wgpu::BufferUsages::COPY_SRC });
-        encoder.copy_buffer_to_buffer(&staged, 0, &self.window, 0, 16);
+        encoder.copy_buffer_to_buffer(&staged, 0, &self.window, 0, WINDOW_BYTES);
         if frame.particles.is_empty() {
             return;
         }

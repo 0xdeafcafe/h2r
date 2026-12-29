@@ -86,11 +86,11 @@ struct Look {
 @group(3) @binding(1) var scene_depth: texture_depth_2d;
 
 // The ripples (`water::ripple`, docs/engine/native-render/water.md,
-// "Ripples"): the window block (eye x, y, 1 over the radius, 1 while a ripple
-// is live) and the buffer the step pass makes (height, slope along u,
+// "Ripples"): the window block (`ripple::WARP_WGSL`) and the buffer the step
+// pass makes (height, slope along u,
 // slope along v, window weight, each biased 0.5). Every read is behind
 // `ripple_on`: with none live the water is as it was without them.
-@group(0) @binding(2) var<uniform> ripple_window: vec4<f32>;
+@group(0) @binding(2) var<uniform> ripple_window: RippleWindow;
 @group(0) @binding(3) var ripple_slope: texture_2d<f32>;
 @group(0) @binding(4) var ripple_sampler: sampler;
 // `ripple::SLOPE_GAIN` and `ripple::DISPLACEMENT`.
@@ -98,7 +98,7 @@ const RIPPLE_SLOPE_GAIN: f32 = 6.0;
 const RIPPLE_DISPLACEMENT: f32 = 0.1;
 
 fn ripple_on() -> bool {
-    return ripple_window.w > 0.5;
+    return ripple_window.eye.w > 0.5;
 }
 
 // The reflections' reads (`shaders::psh::ssr`): the fragment's position and
