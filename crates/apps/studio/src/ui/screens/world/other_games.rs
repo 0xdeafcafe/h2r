@@ -118,7 +118,7 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str, game: Game) {
 }
 
 /// How far the disc is converted, and what waits for it.
-fn converting(cx: &mut Cx<'_, '_>, game: Game) {
+pub(super) fn converting(cx: &mut Cx<'_, '_>, game: Game) {
     let Some(progress) = cx.app.content_progress().filter(|p| p.finished.is_none()) else { return };
     let ours = cx.app.imports_sources(game).iter().any(|s| crate::app::content_sources::source_id(s) == progress.source);
     let wanted = cx.app.other_games.wanted(game).map(str::to_owned);

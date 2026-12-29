@@ -3,7 +3,7 @@
 //! owner's disc, the favourites and the last placed, and the new entries
 //! that need no tag. Each is shown by its picture. A press takes one in hand;
 //! a drag carries it. The structures of the player's own pack are among them
-//! ([`super::structures`]).
+//! ([`super::structures`]), under the whole levels ([`super::whole`]).
 
 use std::collections::BTreeSet;
 
@@ -42,6 +42,7 @@ pub(in crate::ui) struct Pieces {
     list: bool,
     alphabetical: bool,
     pub(super) structures: super::structures::Shelf,
+    whole_levels: super::whole::Whole,
     pub(super) open: BTreeSet<&'static str>,
     pub(super) whole: BTreeSet<&'static str>,
     /// Why the disc was not read, until it is tried again.
@@ -94,9 +95,13 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     cx.studio.pieces.turn = state.turn;
     let mut did = Vec::new();
     if cx.app.world.browse_structures || cx.app.structure_shelf.picked.is_some() {
+        if cx.app.structure_shelf.picked.is_none() {
+            super::whole::draw(cx, &mut state.whole_levels, find);
+        }
         super::structures::draw(cx, &mut state.structures, find, true);
     } else if cx.app.palettes.known().is_none() {
         plain(cx, &mut state, find, &mut did);
+        super::whole::draw(cx, &mut state.whole_levels, find);
         super::structures::draw(cx, &mut state.structures, find, false);
         waiting(cx, &mut state);
     } else {
@@ -248,6 +253,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
         }
         // Keep the entries without a tag and the owner's packs available alongside the disc.
         plain(cx, state, find, did);
+        super::whole::draw(cx, &mut state.whole_levels, find);
         super::structures::draw(cx, &mut state.structures, find, false);
     });
     if let Some(i) = picked {
