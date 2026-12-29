@@ -558,6 +558,29 @@ impl Headless {
         self.ctx.io_mut().add_key_analog_event(key, over >= 0.5, over);
     }
 
+    /// Turns the wheel over the window that has `target` until it shows
+    /// whole, as a person does before a press on it.
+    fn reveal(&mut self, app: &mut App, target: &str) -> Result<()> {
+        const TURNS: usize = 60;
+        for _ in 0..TURNS {
+            let (rect, _) = self.scene.find(target)?;
+            let window = self.scene.items.iter().find(|i| i.rect == rect).map(|i| i.window.clone());
+            let Some(held) = window.and_then(|name| self.scene.windows.iter().find(|w| w.name == name)) else {
+                return Ok(());
+            };
+            let [left, top, right, foot] = held.inner;
+            if rect[1] >= top && rect[3] <= foot {
+                return Ok(());
+            }
+            let at = [(left + right) / 2.0, (top + foot) / 2.0];
+            self.mouse = at;
+            self.ctx.io_mut().add_mouse_pos_event(at);
+            self.frames(app, 2)?;
+            self.step(app, &Step::Wheel(if rect[1] < top { 1.0 } else { -1.0 }))?;
+        }
+        anyhow::bail!("{target} could not be scrolled into sight")
+    }
+
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {
@@ -630,6 +653,23 @@ impl Headless {
                 self.ctx.io_mut().add_mouse_wheel_event([0.0, *dy]);
                 self.frames(app, 3)?;
             }
+            Step::Hold(key, down) => {
+                self.ctx.io_mut().add_key_event(*key, *down);
+                self.frames(app, 1)?;
+            }
+            Step::Until(target, there) => {
+                const LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+                let start = std::time::Instant::now();
+                while self.scene.find(target).is_ok() != *there {
+                    if start.elapsed() > LIMIT {
+                        anyhow::bail!("{target} {} after 20 s", if *there { "was not drawn" } else { "was still drawn" });
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    self.frames(app, 1)?;
+                }
+                self.frames(app, 2)?;
+            }
+            Step::Reveal(target) => self.reveal(app, target)?,
         }
         Ok(())
     }

@@ -268,3 +268,27 @@ func TestAQuestionLeftOpenIsSeen(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAPressKeepsItsOwnPicture(t *testing.T) {
+	r := &Run{o: &Options{out: t.TempDir()}}
+	f, ft := &File{Name: "60-x"}, &Feature{Num: 7}
+	s := &Step{Kind: "c", Method: "shell.press", Params: `{"do":"click a"}`}
+	if r.pictured(f, ft, s) != s {
+		t.Error("a press with no pic line is as it was written")
+	}
+	s.After = []*Line{{Kind: "pic", Name: "found"}}
+	got, err := checkJSON(r.pictured(f, ft, s).Params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["do"] != "click a" || got["out"] != r.pictureFile(f, ft, s.After[0]) {
+		t.Errorf("not the press with its picture: %v", got)
+	}
+	if s.Params != `{"do":"click a"}` {
+		t.Error("the step itself was changed")
+	}
+	s.Method = "shell.open"
+	if r.pictured(f, ft, s) != s {
+		t.Error("another call takes no out")
+	}
+}

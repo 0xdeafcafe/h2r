@@ -25,7 +25,6 @@ impl Drop for BeingRead {
 }
 
 /// How many run now.
-#[cfg(test)]
 pub(crate) fn running() -> usize {
     RUNNING.load(Ordering::SeqCst)
 }

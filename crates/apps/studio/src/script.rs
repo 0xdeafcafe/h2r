@@ -42,6 +42,12 @@ pub enum Step {
     Sleep(u64),
     /// Scroll the mouse wheel (positive is up).
     Wheel(f32),
+    /// Hold a key, or let it go, over the steps after.
+    Hold(dear_imgui_rs::Key, bool),
+    /// Run frames until a target is drawn, or until it is not.
+    Until(String, bool),
+    /// Turn the wheel over a target's window until it shows whole.
+    Reveal(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +59,10 @@ pub enum Button {
 
 /// Steps separated by `;`: `hover <t>`, `click <t>`, `rclick <t>`,
 /// `dclick <t>`, `move <t>`, `down`, `up`, `type <text>`,
-/// `key <name>[*n]`, `wait <frames>`, `sleep <ms>`, `wheel <dy>`.
+/// `key [<modifier>+]<name>[*n]`, `hold <key>`, `release <key>`,
+/// `drag <t> => <t>`, `reveal <t>`, `until <t>` (it is drawn), `gone <t>`,
+/// `wait <frames>`, `sleep <ms>`, `wheel <dy>`. A modifier is `cmd` (Ctrl
+/// where a keyboard has no Command), `ctrl`, `shift` or `alt`.
 pub fn parse(text: &str) -> Result<Vec<Step>> {
     let mut out = Vec::new();
     for s in text.split(';').map(str::trim).filter(|s| !s.is_empty()) {
@@ -80,8 +89,25 @@ pub fn parse(text: &str) -> Result<Vec<Step>> {
                     Some((k, n)) => (k.to_owned(), n.parse()?),
                     None => (v, 1),
                 };
-                Step::Key(key(&name)?, n)
+                let mut held: Vec<&str> = name.split('+').collect();
+                let last = key(held.pop().unwrap_or_default())?;
+                let held = held.into_iter().map(key).collect::<Result<Vec<_>>>()?;
+                out.extend(held.iter().map(|k| Step::Hold(*k, true)));
+                out.push(Step::Key(last, n));
+                out.extend(held.iter().rev().map(|k| Step::Hold(*k, false)));
+                continue;
             }
+            "hold" => Step::Hold(key(&need("a key")?)?, true),
+            "release" => Step::Hold(key(&need("a key")?)?, false),
+            "drag" => {
+                let v = need("two targets")?;
+                let Some((from, to)) = v.split_once("=>") else { bail!("--do: drag <from> => <to>, not {v:?}") };
+                out.extend([Step::Hover(from.trim().into()), Step::Down, Step::Move(to.trim().into()), Step::Up]);
+                continue;
+            }
+            "reveal" => Step::Reveal(need("a target")?),
+            "until" => Step::Until(need("a target")?, true),
+            "gone" => Step::Until(need("a target")?, false),
             "wait" => Step::Wait(need("frames")?.parse()?),
             "sleep" => Step::Sleep(need("milliseconds")?.parse()?),
             "wheel" => Step::Wheel(need("an amount")?.parse()?),
@@ -93,7 +119,21 @@ pub fn parse(text: &str) -> Result<Vec<Step>> {
 
 fn key(name: &str) -> Result<dear_imgui_rs::Key> {
     use dear_imgui_rs::Key as K;
-    Ok(match name.to_ascii_lowercase().as_str() {
+    const LETTERS: [K; 26] = [
+        K::A, K::B, K::C, K::D, K::E, K::F, K::G, K::H, K::I, K::J, K::K, K::L, K::M,
+        K::N, K::O, K::P, K::Q, K::R, K::S, K::T, K::U, K::V, K::W, K::X, K::Y, K::Z,
+    ];
+    const DIGITS: [K; 10] =
+        [K::Key0, K::Key1, K::Key2, K::Key3, K::Key4, K::Key5, K::Key6, K::Key7, K::Key8, K::Key9];
+    let name = name.trim().to_ascii_lowercase();
+    if let [one] = name.as_bytes() {
+        match one {
+            b'a'..=b'z' => return Ok(LETTERS[usize::from(one - b'a')]),
+            b'0'..=b'9' => return Ok(DIGITS[usize::from(one - b'0')]),
+            _ => {}
+        }
+    }
+    Ok(match name.as_str() {
         "backspace" => K::Backspace,
         "delete" => K::Delete,
         "enter" => K::Enter,
@@ -104,10 +144,20 @@ fn key(name: &str) -> Result<dear_imgui_rs::Key> {
         "left" => K::LeftArrow,
         "right" => K::RightArrow,
         "home" => K::Home,
-        "e" => K::E,
-        "w" => K::W,
-        "f" => K::F,
         "end" => K::End,
+        "space" => K::Space,
+        "pageup" => K::PageUp,
+        "pagedown" => K::PageDown,
+        "comma" => K::Comma,
+        "slash" => K::Slash,
+        "f1" => K::F1,
+        "f2" => K::F2,
+        "f5" => K::F5,
+        "f6" => K::F6,
+        "cmd" if cfg!(target_os = "macos") => K::ModSuper,
+        "cmd" | "ctrl" => K::ModCtrl,
+        "shift" => K::ModShift,
+        "alt" => K::ModAlt,
         _ => bail!("--do: unknown key {name:?}"),
     })
 }
@@ -218,7 +268,7 @@ pub fn labels<'a>(targets: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 /// The targets a script's steps aim at.
 pub fn targets(steps: &[Step]) -> impl Iterator<Item = &str> {
     steps.iter().filter_map(|s| match s {
-        Step::Hover(t) | Step::Click(t, _) | Step::Move(t) => Some(t.as_str()),
+        Step::Hover(t) | Step::Click(t, _) | Step::Move(t) | Step::Until(t, _) | Step::Reveal(t) => Some(t.as_str()),
         _ => None,
     })
 }
@@ -281,6 +331,17 @@ mod tests {
         assert_eq!(steps[2], Step::Key(dear_imgui_rs::Key::Backspace, 3));
         assert_eq!(steps[3], Step::Wait(4));
         assert!(parse("jump x").is_err());
+        use dear_imgui_rs::Key as K;
+        let shift = parse("key shift+a; drag Lockout => win:##document-tabs; until Save").unwrap();
+        assert_eq!(shift[..3], [Step::Hold(K::ModShift, true), Step::Key(K::A, 1), Step::Hold(K::ModShift, false)]);
+        assert_eq!(
+            shift[3..7],
+            [Step::Hover("Lockout".into()), Step::Down, Step::Move("win:##document-tabs".into()), Step::Up]
+        );
+        assert_eq!(shift[7], Step::Until("Save".into(), true));
+        assert_eq!(labels(targets(&shift)), ["Lockout", "Save"], "each part a step waits for is looked for");
+        assert!(parse("drag Lockout").is_err());
+        assert!(parse("key shift+").is_err());
         let wanted = labels(targets(&steps).chain(["win:x", "Combo>##map#2@3,4", "1,2"]));
         assert_eq!(wanted, ["View", "Reset layout", "##map"]);
     }
