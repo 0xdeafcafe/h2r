@@ -52,6 +52,30 @@ fn linear(c: vec3<f32>) -> vec3<f32> {
 const KEY: vec3<f32> = vec3<f32>(-0.52, 0.68, 0.52);
 const RIM: vec3<f32> = vec3<f32>(0.70, -0.10, -0.70);
 
+// When something is wrong he keeps his own shape and wears 2401 Penitent
+// Tangent's colours (docs/apps/studio/spark.md, "How he looks"): that
+// monitor's red, a third of it round him, and rust on duller metal.
+const TANGENT: vec3<f32> = vec3<f32>(1.0, 0.087, 0.087);
+const TANGENT_PLAIN: vec3<f32> = vec3<f32>(0.80, 0.72, 0.62);
+const TANGENT_RUST: vec3<f32> = vec3<f32>(0.40, 0.20, 0.073);
+
+fn chance(p: vec3<f32>) -> f32 {
+    var q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+// Soft patches, 0 to 1.
+fn patches(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let t = p - i;
+    let s = t * t * (3.0 - 2.0 * t);
+    let e = vec2<f32>(0.0, 1.0);
+    let low = mix(mix(chance(i), chance(i + e.yxx), s.x), mix(chance(i + e.xyx), chance(i + e.yyx), s.x), s.y);
+    let high = mix(mix(chance(i + e.xxy), chance(i + e.yxy), s.x), mix(chance(i + e.xyy), chance(i + e.yyy), s.x), s.y);
+    return mix(low, high, s.z);
+}
+
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     let base = linear(textureSample(base_map, smooth_, in.uv).rgb);
@@ -64,7 +88,11 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     let rim = normalize(RIM);
 
     let grey = vec3<f32>(dot(base, vec3<f32>(0.3, 0.5, 0.2)));
-    let metal = mix(base, grey, 0.35);
+    let red = look.mood.z;
+    let speck = patches(in.own * 4.5 + 7.0) * 0.6 + patches(in.own * 13.0 + 31.0) * 0.4;
+    let rust = smoothstep(0.42, 0.66, speck);
+    let worn = mix(TANGENT_PLAIN, TANGENT_RUST, rust);
+    let metal = mix(base, grey, 0.35) * mix(vec3<f32>(1.0), worn, red);
 
     // Deep parts get little of the light: they lie inside him, or face in.
     let deep = length(in.own);
@@ -85,27 +113,28 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     let tint = mix(look.facing.rgb * look.facing.w, look.grazing.rgb * look.grazing.w, fresnel);
     let window = smoothstep(0.74, 0.96, dot(r, normalize(vec3<f32>(-0.45, 0.80, 0.40))));
     let glint = pow(max(dot(n, normalize(key + view)), 0.0), 90.0);
-    let shine = sorts.r * air;
+    let shine = sorts.r * air * mix(1.0, mix(0.55, 0.15, rust), red);
     c += shine * (room * tint * 0.9 + vec3<f32>(0.95, 0.98, 1.0) * (window * 0.75 + glint * 2.4));
 
     // The cold edge on the side away from the light.
     let edge = pow(1.0 - max(dot(n, view), 0.0), 2.4);
     let from_behind = smoothstep(-0.15, 0.75, dot(n, rim));
     let shell = smoothstep(0.55, 0.9, deep);
-    c += vec3<f32>(0.16, 0.48, 1.0) * edge * from_behind * 2.6 * shell;
-    c += vec3<f32>(0.55, 0.72, 1.0) * edge * 0.16 * shell;
+    c += mix(vec3<f32>(0.16, 0.48, 1.0), TANGENT * 0.45, red) * edge * from_behind * 2.6 * shell;
+    c += mix(vec3<f32>(0.55, 0.72, 1.0), vec3<f32>(0.70, 0.52, 0.42), red) * edge * 0.16 * shell;
 
     // What glows by itself.
     let glow = look.mood.x;
-    let red = look.mood.z;
-    let ink = mix(vec3<f32>(0.05, 0.36, 1.0), vec3<f32>(1.0, 0.05, 0.02), red);
-    let hot = mix(vec3<f32>(0.62, 0.90, 1.0), vec3<f32>(1.0, 0.62, 0.42), red);
+    let ink = mix(vec3<f32>(0.05, 0.36, 1.0), TANGENT, red);
+    let hot = mix(vec3<f32>(0.62, 0.90, 1.0), vec3<f32>(1.0, 0.60, 0.55), red);
+    // His body glows a third as bright as his eye.
+    let body = mix(1.0, 0.36, red);
     let shines = smoothstep(0.08, 0.70, sorts.g);
     let strength = max(base.b, max(base.g, base.r));
     let off_eye = (in.own - look.eye.xyz).yz;
     let from_eye = length(off_eye);
     let in_lens = smoothstep(0.55, 0.70, in.own.x) * (1.0 - smoothstep(0.27, 0.31, from_eye));
-    c = mix(c, ink * (0.02 + 1.5 * strength * strength) * (0.25 + 0.75 * glow), shines * (1.0 - in_lens));
+    c = mix(c, ink * (0.02 + 1.5 * body * strength * strength) * (0.25 + 0.75 * glow), shines * (1.0 - in_lens));
 
     // The lens: black glass, a crisp ring and a small hot core. As he
     // thinks it closes to a slit.
@@ -125,7 +154,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     c += ink * near_eye * 0.85 * glow * (0.25 + metal * 2.0);
     // And there is light in him: it shows through every opening.
     let within = (1.0 - open_air) * (1.0 - smoothstep(0.45, 1.0, deep)) * (1.0 - in_lens);
-    c += ink * within * 0.40 * glow * (0.45 + metal * 1.6);
+    c += ink * within * 0.40 * body * glow * (0.45 + metal * 1.6);
 
     // Bright parts roll off, dark ones stay dark.
     c = max(c, vec3<f32>(0.0));

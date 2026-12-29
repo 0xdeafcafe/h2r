@@ -798,6 +798,25 @@ impl Bridge {
         self.published.as_ref().is_some_and(|p| !matches!(p["state"].as_str(), Some("off" | "none" | "connecting" | "lost")))
     }
 
+    /// Studio's game was started at rest, is on its way or up, and nobody
+    /// has played it. Its state goes the way of any start (`Booting`, then
+    /// `Playing`): `held` tells it from a game somebody is in.
+    pub fn unplayed(&self) -> bool {
+        self.held && self.play_state != super::warm::PlayState::Warm
+    }
+
+    /// Lets go of what waits for the game, and says why where it was asked.
+    pub(super) fn drop_play_due(&mut self, why: &str) {
+        if let Some((_, request)) = self.play_due.take() {
+            self.trying.refused(&request, why);
+        }
+    }
+
+    /// Nobody plays Studio's game: it was started at rest, or kept by Stop.
+    pub fn at_rest(&self) -> bool {
+        self.held || self.play_state == super::warm::PlayState::Warm
+    }
+
     pub fn game_start(&self) -> GameStart {
         match (self.live_world, self.game_never, self.game_auto) {
             (true, ..) => GameStart::Background,

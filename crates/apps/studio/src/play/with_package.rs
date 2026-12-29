@@ -23,7 +23,6 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::playtest::{Destination, Place, Reload};
-use super::warm::PlayState;
 use super::warm_copy::Ready;
 use super::{Apply, MapMatch, Play, Request, Waiting, launch, raw_sync, setup};
 use crate::app::App;
@@ -414,8 +413,7 @@ impl Play {
     }
 
     fn may_reload_unasked(&self, app: &App) -> bool {
-        app.pairing.held
-            && app.pairing.play_state == PlayState::Idle
+        app.pairing.unplayed()
             && self.waiting == Waiting::Idle
             && self.reload_copy.is_none()
             && self.has_method(MAP_RELOAD)
@@ -490,7 +488,7 @@ impl Play {
         if !app.pairing.held || self.sandbox_changed(app) || !self.package_due(app) {
             return Some(r);
         }
-        if app.pairing.play_state == PlayState::Idle && self.has_method(MAP_RELOAD) {
+        if app.pairing.unplayed() && self.has_method(MAP_RELOAD) {
             self.packed.failed = None;
             self.packed.tried = None;
             self.packed.wait = true;

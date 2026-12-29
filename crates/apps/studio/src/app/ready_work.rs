@@ -402,7 +402,7 @@ impl App {
         let seen = Seen {
             touched: self.pairing.hand.touched(now),
             flying: self.ready_work.flying,
-            game: matches!(self.pairing.play_state, PlayState::Booting | PlayState::Playing),
+            game: matches!(self.pairing.play_state, PlayState::Booting | PlayState::Playing) && !self.pairing.at_rest(),
             building: self.rebuild.busy() || self.new_map_running().is_some() || self.xbox.exporting() || self.jobs.running().next().is_some(),
         };
         let was = std::mem::replace(&mut *self.ready_work.shared.seen.lock().unwrap_or_else(|e| e.into_inner()), seen);

@@ -139,7 +139,7 @@ impl App {
     /// A run is what the World shows: the renderer draws it, whatever game
     /// is at rest behind it. Somebody who plays keeps the game's picture.
     pub(crate) fn run_takes_the_world(&self) -> bool {
-        self.pairing.play_state == crate::play::warm::PlayState::Idle && self.run_now() != Now::Nothing
+        (self.pairing.play_state == crate::play::warm::PlayState::Idle || self.pairing.at_rest()) && self.run_now() != Now::Nothing
     }
 }
 

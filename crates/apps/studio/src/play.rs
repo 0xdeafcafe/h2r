@@ -1666,7 +1666,11 @@ impl Play {
         }
         app.pairing.game_audio = on;
         let state = if on { "on" } else { "off" };
-        let resting = self.child.is_some() && matches!(app.pairing.play_state, PlayState::Idle | PlayState::Warm);
+        let resting = self.child.is_some() && match app.pairing.play_state {
+            PlayState::Idle | PlayState::Warm => true,
+            PlayState::Playing => app.pairing.held,
+            PlayState::Booting => false,
+        };
         if resting {
             app.info(format!("Game audio {state}: the live view starts again"));
             self.release_game(app, WarmEvent::Release);
@@ -2546,7 +2550,7 @@ impl Play {
                 self.drop_getting_in();
             }
             if waits || r.replaces_play() {
-                app.pairing.play_due = None;
+                app.pairing.drop_play_due("Something else was asked of the game before it was ready");
             }
             if waits {
                 self.play_when_ready(app, r, link.start_due);

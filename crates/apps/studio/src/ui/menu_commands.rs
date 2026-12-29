@@ -14,7 +14,6 @@ use crate::app::world::GameAt;
 use crate::app::{Action, App, Surface};
 use crate::devices::{self, Ask};
 use crate::play::pair::{self, Request};
-use crate::play::warm::PlayState;
 
 /// Why `item` is off, or that it is not, where it is the device's that Play
 /// goes to. `None` for one that is this computer's.
@@ -79,7 +78,7 @@ fn play_on_device(app: &mut App, device: String) {
         Some(Ok(_)) if walks => {
             // The edits, and the walk, go to one game: the one that rests
             // here behind the level lets go.
-            if app.pairing.held && app.pairing.play_state == PlayState::Idle {
+            if app.pairing.unplayed() {
                 app.pairing.requests.push(Request::EndGame);
             }
             let at = app.session.camera().eye();

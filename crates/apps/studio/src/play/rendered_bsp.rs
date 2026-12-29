@@ -36,7 +36,7 @@ impl Play {
         } else {
             None
         };
-        let held = app.pairing.held && app.pairing.play_state == super::warm::PlayState::Idle;
+        let held = app.pairing.unplayed();
         let live = Live { on_level, bsp, refusal, held, blocked };
         let frame = app.pairing.picture.as_ref().and_then(|p| Some((p.serial(), p.frame()?.rev)));
         let landed = live.held && app.areas.rendered.switch.is_some_and(|s| Some(s.to()) == live.bsp);

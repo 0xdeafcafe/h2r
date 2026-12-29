@@ -11,6 +11,10 @@
 //!   ^              |                  |                       |
 //!   +--Stop/Gone---+------------------+---Stop(no keep)-------+--MapSwitch/Gone/Pressure
 //! ```
+//!
+//! A game started at rest goes the same way with `Bridge::held` set: Booting,
+//! then Playing, and nobody plays it until `held` is let go. Ask
+//! `Bridge::unplayed` or `Bridge::at_rest`, not the state alone.
 
 use std::time::Duration;
 
