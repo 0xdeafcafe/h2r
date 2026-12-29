@@ -292,6 +292,7 @@ pub(super) fn told(app: &App, hand: &InRooms) -> Reply {
         "reading": tool.rooms.is_reading(),
         "triangles": hand.body.mass.skins.len(),
         "stands": tool.stands(),
+        "at": tool.ghost().map(|g| g.at),
     });
     let shape = json!({
         "floors": b.floors.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),

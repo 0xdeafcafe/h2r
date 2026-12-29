@@ -49,7 +49,7 @@ being read off the disc is read to its end and kept for the next time.
 | `building.checks` | what is right and wrong with it, in sentences |
 | `building.place {at, turn?, id?}` | stands it in the open map |
 | `building.save {name?}` | writes its file |
-| `building.get {file?}` | the tool as it stands, and a file's document |
+| `building.get {file?}` | the tool as it stands, with `hand.at` where the building in hand is shown, and a file's document |
 
 Single pieces have calls of their own ([below](#from-single-pieces)).
 
@@ -171,7 +171,7 @@ meets the open one.
 | Building outline | The floors with their rooms and piece counts, **Outside**, **Light from openings**, and **Open edges** by room and side. A press picks it in the view |
 | Building | Name, **Built like**, **Taken from**. Shape: floors, floor height, two sides match, broken up, seed, **Show 12 more**, **Fill open edges**. The picked room: size, floor, ways in, light. Checks |
 | Pieces that fit | The offers for the picked edge or empty room, by kind and by name. A card shows the piece where it would go, and pressed again keeps it |
-| The picture | Gold lines for open edges with a dot at each corner, a blue line round the piece in hand with its name and how it fits, and the counts of the picked room |
+| The picture | What is kept, as solid as the level, and the piece in hand as a ghost. Gold lines for open edges with a dot at each corner, a blue line round the piece in hand with its name and how it fits, and the counts of the picked room |
 
 | Key or press | Does |
 |---|---|

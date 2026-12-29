@@ -105,6 +105,9 @@ pub(crate) struct Ghosts {
     /// What the screen asks for each frame: taken as it is drawn.
     pub(crate) next: Option<Next>,
     pub(crate) standing: Vec<(Arc<Piece>, Vec<Stand>)>,
+    /// What a building in hand has already: drawn as solid as the level, under
+    /// the ghosts.
+    pub(crate) built: Vec<(Arc<Piece>, Vec<Stand>)>,
     /// Where what is on its way stood ([`super::left_behind`]).
     pub(super) left: Vec<(Arc<Piece>, Vec<Stand>)>,
     pub(crate) people: Vec<Person>,
@@ -114,6 +117,7 @@ pub(crate) struct Ghosts {
     landing: Option<Placed>,
     shown: Option<Shown<Standing>>,
     left_shown: Option<Shown<Standing>>,
+    built_shown: Option<Shown<Standing>>,
     acting: Option<Shown<Acting>>,
     people_outlines: Outlines,
     people_depth: OutlineDepth,
@@ -265,6 +269,18 @@ impl ViewportView {
         }
     }
 
+    /// What is built of a building in hand, under every ghost.
+    fn ghosts_built(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, over: &Over<'_>) {
+        let built = std::mem::take(&mut self.tools.ghost.built);
+        let shown = &mut self.tools.ghost.built_shown;
+        if built.is_empty() {
+            return Shown::put_away(shown, gpu);
+        }
+        if let Some(id) = Shown::picture(shown, gpu, sorted(&built), over.camera, pixels(ui, over), None, STAND) {
+            lay(ui, over, id, [1.0; 4]);
+        }
+    }
+
     /// Draws what is asked for over the picture. `free` is a pointer on the
     /// picture and off everything over it.
     pub(super) fn ghosts(&mut self, ui: &Ui, stage: &mut dyn Stage, gpu: &mut Gpu<'_>, over: &Over<'_>, free: bool) -> bool {
@@ -273,6 +289,7 @@ impl ViewportView {
         if let Some(track) = actor.filter(|_| ui.is_mouse_clicked(MouseButton::Left)) {
             stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(Some(Pick::Track(track)))));
         }
+        self.ghosts_built(ui, gpu, over);
         let next = self.tools.ghost.next.take();
         let mut groups = std::mem::take(&mut self.tools.ghost.standing);
         self.tools.ghost.landing = next.as_ref().and_then(|next| self.landing(ui, stage, over, next.way, free));

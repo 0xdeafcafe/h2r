@@ -110,7 +110,7 @@ impl Provider for Building {
             ),
             def(
                 m::BUILDING_GET,
-                "The Building tool as it stands: the style, the work under way, the cards offered last, the building in hand and the open map's building files. With `file`, that file's document as well. The pictures are kept for a day and are marked as made from the disc",
+                "The Building tool as it stands: the style, the work under way, the cards offered last, the building in hand, with `at` where it is shown in the level, and the open map's building files. With `file`, that file's document as well. The pictures are kept for a day and are marked as made from the disc",
                 r#"{"file?":"string (a name, without .building.yaml)"}"#,
                 GOT,
                 "{}",
@@ -378,6 +378,7 @@ fn state(app: &App) -> Reply {
                     "parts": parts(hand),
                     "checks": hand.checks,
                     "stands": tool.stands(),
+                    "at": tool.ghost().map(|g| g.at),
                     "pictures": pictures,
                 }),
             )
