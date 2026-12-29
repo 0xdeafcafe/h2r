@@ -259,6 +259,9 @@ pub struct Loads {
     /// The action to run again once the open in flight lands (one that
     /// needs the level it opened: a tag of another map).
     then: Option<super::Action>,
+    /// The new map the open in flight shows, whose first tool is taken once
+    /// it lands ([`App::land_new_map`]).
+    new_map: Option<String>,
     /// Set while an agent call that started an open is answered again
     /// once it landed: opens run inline, and the one that landed is not
     /// read again.
@@ -386,6 +389,14 @@ impl Loads {
         }
     }
 
+    /// Whether the new map `name` is still being read, and is told when it
+    /// lands: no tool can be taken in a level that is closed.
+    pub(super) fn lands_new_map(&mut self, name: &str) -> bool {
+        let reads = self.pending.is_some();
+        self.new_map = reads.then(|| name.to_owned());
+        reads
+    }
+
     /// The play copy of the open that landed last, when no open started
     /// since. Play checks that it still fits the document.
     pub(crate) fn take_play_copy(&mut self) -> Option<PlayCopy> {
@@ -416,6 +427,7 @@ impl Loads {
             self.end(p.open, Err(msg));
         }
         self.then = None;
+        self.new_map = None;
     }
 }
 
@@ -761,6 +773,7 @@ impl App {
         let p = self.loads.pending.take().expect("checked above");
         debug_assert_eq!(p.generation, self.loads.generation);
         let then = self.loads.then.take();
+        let new_map = self.loads.new_map.take();
         let landed = r.is_ok();
         let front = self.restart_load_keeps_focus().then(|| (self.tool, self.frame.chain.clone()));
         self.land(p.open, r, p.tool);
@@ -775,6 +788,9 @@ impl App {
         self.sync_tool_tabs(focus_new);
         if landed {
             self.open_saved_events();
+        }
+        if let Some(name) = new_map.filter(|_| landed && self.loads.last_ok()) {
+            self.land_new_map(&name);
         }
         if let Some(action) = then.filter(|_| landed && self.loads.last_ok()) {
             self.run(action);

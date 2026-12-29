@@ -1,13 +1,16 @@
 //! The stage's lightmap, computed from the layout's lights
-//! (`Layout::lights`): direct light and a constant fill, no bounce.
+//! (`Layout::lights`): direct light, and round it the sky's fill and what open
+//! ground gives back. No ray bounces.
 //!
 //! Every bay is lit by its [`Light`]:
 //!
 //! - **flat**: `lights.flat` grey everywhere, no direction and no shadow;
 //! - **dark**: `lights.dark` grey everywhere, near-black;
 //! - **day**: the sun (`lights.sun`) on every face square to it, cut by the
-//!   shadow of the bay's own faces ([`Mesh::occluded`]), and the sky fill,
-//!   which a face takes by how far up it looks: `fill * (0.5 + 0.5 * n.z)`.
+//!   shadow of the bay's own faces ([`Mesh::occluded`]), and the light
+//!   from all round by how far up the face looks (`Lights::around`): the sky's
+//!   fill looking up, the sunlit ground's looking down. Nothing shades it, so a
+//!   side away from the sun and the inside of a room can both be seen.
 //!
 //! A brushed structure of [`Lighting::Flat`] ([`bake_lit`]) is lit flat
 //! whatever its bay says. It reserves a chart per face for the later GPU
@@ -264,8 +267,8 @@ fn chart_light(layout: &Layout, mesh: &Mesh, chart: &Chart, rays: &[V3]) -> Vec<
                     direct += square / rays.len() as f32;
                 }
             }
-            let (up, direct) = ((0.5 + 0.5 * p.normal[2]) * p.sky, lights.sun.power * direct * p.sun);
-            [0, 1, 2].map(|c| lights.fill[c] * up + lights.sun.color[c] * direct)
+            let (around, direct) = (lights.around(p.normal[2]), lights.sun.power * direct * p.sun);
+            [0, 1, 2].map(|c| around[c] * p.sky + lights.sun.color[c] * direct)
         })
         .collect()
 }
@@ -423,7 +426,7 @@ fn try_bake(
     })
 }
 
-/// The day bay's light at `p` on face `idx`: the sky fill by how far the
+/// The day bay's light at `p` on face `idx`: what is all round by how far the
 /// face looks up, and the sun unless something of the bay is between.
 fn day_light(
     layout: &Layout,
@@ -435,13 +438,13 @@ fn day_light(
 ) -> [f32; 3] {
     let f = &mesh.faces[idx];
     let lights = &layout.lights;
-    let up = 0.5 + 0.5 * f.normal[2];
+    let around = lights.around(f.normal[2]);
     let origin = add(p, scale(f.normal, light_data().bias));
     let visible: f32 = facing.iter().filter_map(|&(ray, weight)| {
         (!occluders.occluded(f.bay, idx, origin, ray)).then_some(weight)
     }).sum();
     let direct = lights.sun.power * visible;
-    [0, 1, 2].map(|c| lights.fill[c] * up + lights.sun.color[c] * direct)
+    [0, 1, 2].map(|c| around[c] + lights.sun.color[c] * direct)
 }
 
 impl Baked {

@@ -570,7 +570,9 @@ impl App {
                     if let Some(id) = r.saves_to {
                         self.choose_edit_target(super::working_package::EditChoice::Existing(id));
                     }
-                    self.land_new_map(&w.name);
+                    if !self.loads.lands_new_map(&w.name) {
+                        self.land_new_map(&w.name);
+                    }
                 }
                 // The window's import: the level is lit flat until the GPU
                 // bake lights it (docs/apps/studio/structure-import.md, "Lighting").
@@ -597,6 +599,64 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::string_drafts::DraftKey;
+
+    /// The window reads the built map on a worker with the last level closed,
+    /// and only an open level has a tool.
+    #[test]
+    fn a_new_map_has_its_first_tool_once_it_is_read() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = content::store::maps_dir(t.path()).join("yard");
+        let sources = dir.join("sources").join("yard");
+        std::fs::create_dir_all(&sources).unwrap();
+        let brushes = Template::named("courtyard").unwrap().structure.unwrap();
+        std::fs::write(sources.join(starter_map::BLOCKOUT_FILE), brushes.to_yaml().unwrap()).unwrap();
+        let map = scenario_edit::fixture::fixture();
+        let manifest = format!(
+            "[package]\nformat = 1\nname = \"Yard\"\ntool = \"studio\"\n\n[base]\nmap = \"yard\"\nderived = true\n\n[[patch]]\nfile = \"yard.map\"\nsha256 = \"{}\"\n",
+            content_hash::Sha256::of(&map)
+        );
+        std::fs::write(dir.join("yard.map"), map).unwrap();
+        std::fs::write(dir.join("manifest.toml"), manifest).unwrap();
+
+        let mut app = App::new();
+        app.set_data_root(t.path().to_owned());
+        app.loads.background = true;
+        app.dialogs.land = true;
+        let (tx, rx) = mpsc::channel();
+        app.new_map = Some(Running {
+            title: "Yard".into(),
+            saves_to: None,
+            kind: Kind::Multiplayer,
+            started: Instant::now(),
+            bake: false,
+            by: "owner".into(),
+            anew: false,
+            replaces: None,
+            structures: None,
+            said: None,
+            rx,
+        });
+        let written = Written {
+            name: "yard".into(),
+            kind: Kind::Multiplayer,
+            dir,
+            map_id: String::new(),
+            scenario: String::new(),
+            replaced: None,
+            before: None,
+            timings: Vec::new(),
+        };
+        tx.send(Ok(written)).unwrap();
+        app.poll_new_map();
+        assert!(app.loads.busy() && !app.session.is_open(), "{:?}", app.status());
+        assert!(!app.blockout.on);
+
+        app.wait_loads();
+        assert_eq!(app.opened_package(), Some("yard"), "{:?}", app.status());
+        assert!(app.blockout.on);
+        assert_eq!(app.plan.tool.kind, Some(plan_gen::Section::Regions));
+        assert!(app.log().iter().any(|l| l.status.text().contains("draw its plan with the Plan tool")));
+    }
 
     /// A build of the map `yard` that is done and asks to take the place of
     /// the one that is there, and what it was told.

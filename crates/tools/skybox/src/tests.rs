@@ -173,11 +173,11 @@ fn names(key: &TagKey) -> Val {
     Val::Ref { group: key.group.as_u32(), target: Target::Key(key.clone()) }
 }
 
-/// A template whose sky pass lays the first picture on stage 3.
+/// A template whose sky pass lays the first picture, in slot 3, on stage 1.
 fn template() -> Record {
     let range = |first: i64, count: i64| Val::Int(count << 9 | first);
-    // All four parts of the constants 18 + 6 and 19 + 6.
-    let row = |n: i64| Val::Int(13 << 5 | 0x10 | (6 + n));
+    // All four parts of the constants 18 + 2 and 19 + 2, for slot 3.
+    let row = |n: i64| Val::Int(3 << 10 | 13 << 5 | 0x10 | (2 + n));
     let stem = |path: &str, values| part_of(b"stem", path, values);
     let mut layers = vec![stem("postprocess.layers", vec![]); 16];
     set(&mut layers[15], vec![("passes", range(0, 1))]);

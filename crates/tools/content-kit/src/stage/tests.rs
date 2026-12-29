@@ -560,8 +560,8 @@ fn the_day_bay_is_brighter_on_the_suns_side_of_a_reference() {
     // In the sun it has the fill and the sun's share.
     let want = l.lights.fill[0] + l.lights.sun.color[0] * l.lights.sun.power * sun[2];
     assert!((lit[0] - want).abs() < 0.03, "{lit:?} against {want}");
-    // A face the sun cannot reach has the fill's share of it only: the
-    // cube's side away from the sun.
+    // A face the sun cannot reach has only what is all round it: the cube's
+    // side away from the sun.
     let side = mesh
         .faces
         .iter()
@@ -580,6 +580,24 @@ fn the_day_bay_is_brighter_on_the_suns_side_of_a_reference() {
     let p = mesh.faces[side].points[0];
     let dark_side = baked.sample(side, [p[0], p[1], b[5] / 2.0]);
     assert!(dark_side[0] < lit[0] - 0.3, "{dark_side:?} against {lit:?}");
+    // It can still be seen: a third of what the lit floor has, or more.
+    assert!(dark_side.iter().zip(lit).all(|(d, l)| *d > l / 3.0), "{dark_side:?} against {lit:?}");
+}
+
+#[test]
+fn light_from_all_round_is_the_skys_above_and_the_grounds_below() {
+    let lights = crate::stage::layout::Lights::default();
+    let (up, side, down) = (lights.around(1.0), lights.around(0.0), lights.around(-1.0));
+    for c in 0..3 {
+        assert!((up[c] - lights.fill[c]).abs() < 1e-4, "ground in the shade has the fill: {up:?}");
+        let light = |v: f32| v.powf(2.2);
+        assert!((light(side[c]) - (light(up[c]) + light(down[c])) / 2.0).abs() < 1e-4, "half of each: {side:?}");
+        assert!(down[c] > 0.3, "a ceiling over sunlit ground is not black: {down:?}");
+    }
+    // With no light there is none from the ground.
+    let mut none = lights;
+    (none.fill, none.sun.power) = ([0.0; 3], 0.0);
+    assert_eq!(none.around(0.0), [0.0; 3]);
 }
 
 /// What the dark bay's light is under.

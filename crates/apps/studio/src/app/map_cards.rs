@@ -14,7 +14,9 @@
 //!   level picker the same names and pictures of a source that is not open.
 //!   A loose map no such list names (a downloaded one, or one of Halo 2 for
 //!   Windows) says both itself (`ark_install::level_card`).
-//! - **Map Pack**: the installed records ([`super::map_pack`]).
+//! - **Map Pack**: the installed records ([`super::map_pack`]), and what
+//!   each map's own scenario says ([`read_own`]): the disc's main menu was
+//!   made before them and lists none.
 //! - **Halo 1** (an open Halo 1 disc or folder): `ui.map`'s map and level
 //!   lists (`h1_convert::ui`, as a conversion's card is made) for the name
 //!   and description; the picture is the menu's own in `ui.map`
@@ -341,6 +343,28 @@ fn decoded<R: Read + Seek>(
     })
 }
 
+/// What the level in `map` says of itself (`ui_levels::read_own`), its
+/// picture in the map with it. Blocking.
+pub fn read_own<R: Read + Seek>(map: &mut Map<R>) -> Option<Card> {
+    let own = ui_levels::read_own(map).ok()??;
+    let picture = own.picture.and_then(|id| linear(map, id)).map(Arc::new);
+    let kind = if own.campaign { Kind::Campaign } else { Kind::Multiplayer };
+    Some(Card { name: own.name, description: own.description, picture, kind })
+}
+
+/// The part of a file a map is, the whole of it with none.
+type Region = Option<(u64, u64)>;
+
+/// [`read_own`] of the map at `region` of `path`.
+fn own_card(path: &Path, region: Region) -> Option<Card> {
+    let file = std::fs::File::open(path).ok()?;
+    let (base, len) = match region {
+        Some(region) => region,
+        None => (0, file.metadata().ok()?.len()),
+    };
+    read_own(&mut Map::from_region(std::io::BufReader::new(file), base, len).ok()?)
+}
+
 fn linear<R: Read + Seek>(map: &mut Map<R>, id: u32) -> Option<Picture> {
     let t = tags::rgba_bitmap::Template::read(map, map::TagId(id)).ok()?;
     let (width, height) = t.size();
@@ -594,6 +618,11 @@ impl App {
         self.h2_cards.get(name)
     }
 
+    /// The card of the Map Pack's map `name`, once read.
+    pub(super) fn pack_card(&self, name: &str) -> Option<&Card> {
+        self.pack_cards.get(name)
+    }
+
     /// Shows `card` for map `name`: what the edits make of the disc's
     /// ([`super::map_picture`]).
     pub(super) fn set_halo2_card(&mut self, name: &str, card: Card) {
@@ -648,6 +677,34 @@ impl App {
         self.h2_cards.start(move || {
             let source = MapSource::open(&path).map_err(|e| format!("{e:#}"))?;
             read_halo2(&source)
+        });
+    }
+
+    /// Read the Map Pack's cards: each map's own, else its installed
+    /// record's.
+    pub(super) fn read_pack_cards(&mut self) {
+        let maps: Vec<(String, PathBuf, Region, Card)> = (self.map_pack().iter())
+            .filter_map(|m| {
+                let (path, region) = self.pack_location(&m.map)?.ok()?;
+                let record = Card {
+                    name: m.name.clone(),
+                    description: m.description.clone(),
+                    picture: m.picture.clone(),
+                    kind: Kind::Multiplayer,
+                };
+                Some((m.map.clone(), path, region, record))
+            })
+            .collect();
+        if maps.is_empty() {
+            self.pack_cards.clear();
+            return;
+        }
+        self.pack_cards.start(move || {
+            let mut out = Cards::default();
+            for (stem, path, region, record) in maps {
+                out.add(&stem, own_card(&path, region).unwrap_or(record));
+            }
+            Ok(out)
         });
     }
 
@@ -710,6 +767,7 @@ impl App {
         for (what, set) in [
             ("the Halo 2 maps' names and pictures", &mut self.h2_cards),
             ("the Halo 1 maps' names and pictures", &mut self.h1_cards),
+            ("the Map Pack's names and pictures", &mut self.pack_cards),
             ("the packages' pictures", &mut self.pkg_cards),
         ] {
             if let Some(e) = set.poll(wait) {

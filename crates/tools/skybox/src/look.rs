@@ -37,7 +37,7 @@ impl Laid {
 pub struct Look {
     /// The last word of the template's name.
     pub template: String,
-    /// By texture stage. What is drawn is all of them multiplied.
+    /// By texture slot. What is drawn is all of them multiplied.
     pub pictures: Vec<Laid>,
     /// It is light, added to what is behind; it covers it by the pictures'
     /// alpha otherwise.
@@ -56,6 +56,18 @@ fn some<'a>(all: &'a [Record], word: i64) -> &'a [Record] {
 pub(crate) fn stands_in(path: &str) -> bool {
     let (folder, name) = path.rsplit_once('\\').unwrap_or(("", path));
     folder.ends_with("default_bitmaps\\bitmaps") && (name.starts_with("default_") || name.starts_with("color_"))
+}
+
+/// Which picture a vector binding lays, by its texture slot, and which of its
+/// two rows: 0 across, 1 down. Nothing for a binding of anything else.
+///
+/// The slot is in the word itself (bits 10 to 12): the register is the
+/// stage's that the pass draws the slot on, and the cloud and light templates
+/// draw slot 0 on stage 1.
+fn row_of(target: u16) -> Option<(usize, usize)> {
+    let constant = target & 0x10 != 0;
+    let lays = matches!((target >> 5) & 0x1f, 5..=20);
+    (constant && lays).then(|| (usize::from((target >> 10) & 7), usize::from(target & 1)))
 }
 
 /// The components a vector binding writes, by its mode (`0x00017130`).
@@ -99,27 +111,25 @@ impl Look {
             return Ok(None);
         };
         let bound = |range: &str| some(block(drawn, "bindings"), int(by, range));
-        // The rows of stage `n` are the constants 18 + 2n and 19 + 2n.
-        let mut constants = [[0.0f32; 4]; 16];
+        let mut rows = [[[0.0f32; 4]; 2]; 8];
         let vectors = block(post, "vectors");
         for b in bound("vertex_constants") {
             let target = int(b, "target") as u16;
             let Some(from) = vectors.get(int(b, "source") as usize).map(vector) else { continue };
-            if target & 0x10 != 0 {
-                for &c in components((target >> 5) & 0x1f) {
-                    constants[usize::from(target & 0xf)][c] = from[c];
-                }
+            let Some((slot, row)) = row_of(target) else { continue };
+            for &c in components((target >> 5) & 0x1f) {
+                rows[slot][row][c] = from[c];
             }
         }
         let bitmaps = block(post, "bitmaps");
         let mut pictures: Vec<(usize, Laid)> = bound("bitmaps")
             .iter()
             .filter_map(|b| {
-                let stage = (int(b, "target") & 0xff) as usize;
+                let slot = (int(b, "target") & 0xff) as usize;
                 let picture = names(bitmaps.get(int(b, "source") as usize)?, "bitmap")?;
-                let row = |n: usize| constants.get(2 * stage + n).copied().unwrap_or_default();
+                let [across, down] = rows.get(slot).copied().unwrap_or_default();
                 let real = !stands_in(&picture.path);
-                real.then(|| (stage, Laid { picture, across: row(0), down: row(1) }))
+                real.then_some((slot, Laid { picture, across, down }))
             })
             .collect();
         pictures.sort_by_key(|p| p.0);
@@ -163,6 +173,17 @@ mod tests {
         ] {
             assert_eq!(adds(name), add, "{name}");
         }
+    }
+
+    /// The words of the retail templates' sky passes.
+    #[test]
+    fn a_picture_s_rows_are_found_by_its_slot_and_not_by_the_register() {
+        // `sky_one_alpha_env` draws a slot on the stage of its number, and
+        // `one_add_illum_detail` and the clouds on the one after.
+        assert_eq!([0x5d2, 0x5f3, 0xdd6, 0xdf7].map(row_of), [Some((1, 0)), Some((1, 1)), Some((3, 0)), Some((3, 1))]);
+        assert_eq!([0x1d2, 0x1f3, 0x5d4, 0x5f5].map(row_of), [Some((0, 0)), Some((0, 1)), Some((1, 0)), Some((1, 1))]);
+        // A colour of the vertices, and one of a constant.
+        assert_eq!([0x1c8a, 0x1c9a].map(row_of), [None, None]);
     }
 
     #[test]
