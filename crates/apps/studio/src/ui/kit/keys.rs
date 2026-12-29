@@ -323,11 +323,13 @@ pub(super) fn draw(ui: &Ui) {
     let _bold = crate::ui::kit::words::push_bold(ui);
     let _size = ui.push_font_with_size(None, theme::CAPTION_SIZE);
     let dl = theme::paint_over_all();
-    let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
+    let mut placed: Vec<Part> = Vec::new();
     let covered = |n: usize| card.as_ref().is_some_and(|c| c.covered[n]);
-    for l in labels.iter().enumerate().filter(|(n, _)| !covered(*n)).map(|(_, l)| l) {
+    let parts: Vec<Part> = labels.iter().map(|l| (l.min, l.max)).collect();
+    let again = |n: usize| labels[n + 1..].iter().any(|l| l.chord == labels[n].chord && names(parts[n], (l.min, l.max)));
+    for (n, l) in labels.iter().enumerate().filter(|(n, _)| !covered(*n) && !again(*n)) {
         let w = cap::label_width(ui, &l.chord) + 2.0 * PAD;
-        let (a, b) = place(l.min, l.max, [w, cap::COMPACT_HEIGHT], screen, &placed);
+        let (a, b) = place(parts[n], [w, cap::COMPACT_HEIGHT], in_strip(parts[n], &parts), screen, &placed);
         dl.add_rect(a, b, t::TEXT).filled(true).build();
         cap::label(ui, &l.chord, [a[0] + PAD, a[1]], cap::COMPACT_HEIGHT, |at, run| {
             dl.add_text(at, t::ON_LIGHT, run);
@@ -336,14 +338,37 @@ pub(super) fn draw(ui: &Ui) {
     }
 }
 
-/// Where a label `size` big goes over a part at `min`..`max`: across its
-/// foot, or at the right inside a wide one, in the window and clear of
-/// those already `placed`.
-fn place(min: [f32; 2], max: [f32; 2], size: [f32; 2], screen: [f32; 2], placed: &[([f32; 2], [f32; 2])]) -> ([f32; 2], [f32; 2]) {
+type Part = ([f32; 2], [f32; 2]);
+
+/// Whether `a` is the name of the field `b`: just left of it, on its line.
+/// Both have the key, which is shown once, on the field.
+fn names(a: Part, b: Part) -> bool {
+    const NEAR: f32 = 24.0;
+    let gap = b.0[0] - a.1[0];
+    (0.0..=NEAR).contains(&gap) && a.0[1] < b.1[1] && b.0[1] < a.1[1]
+}
+
+/// Whether `part` is a tool with another right under or over it, as in the
+/// strip at the left of a picture: a label at its foot would be on that one.
+fn in_strip(part: Part, parts: &[Part]) -> bool {
+    let tall = part.1[1] - part.0[1];
+    let same = |a: f32, b: f32| (a - b).abs() < 1.0;
+    parts.iter().any(|p| {
+        let off = (p.0[1] - part.0[1]).abs();
+        same(p.0[0], part.0[0]) && same(p.1[0], part.1[0]) && off > 1.0 && off < tall * 1.5
+    })
+}
+
+/// Where a label `size` big goes over a part: under its picture, beside it
+/// in a strip of tools, or at the right inside a wide one, in the window
+/// and clear of those already `placed`.
+fn place((min, max): Part, size: [f32; 2], strip: bool, screen: [f32; 2], placed: &[Part]) -> Part {
     const WIDE: f32 = 120.0;
+    /// What a tool has round its picture.
+    const RIM: f32 = 2.0;
     let wide = max[0] - min[0] > WIDE;
-    let mut x = if wide { max[0] - size[0] - 24.0 } else { (min[0] + max[0] - size[0]) * 0.5 };
-    let y = if wide { (min[1] + max[1] - size[1]) * 0.5 } else { max[1] - 7.0 };
+    let mut x = if wide { max[0] - size[0] - 24.0 } else if strip { max[0] - RIM } else { (min[0] + max[0] - size[0]) * 0.5 };
+    let y = if wide || strip { (min[1] + max[1] - size[1]) * 0.5 } else { max[1] - RIM };
     let y = y.clamp(0.0, (screen[1] - size[1]).max(0.0)).round();
     x = x.max(0.0);
     for (a, b) in placed {
@@ -438,9 +463,33 @@ mod tests {
     #[test]
     fn labels_stay_in_the_window_and_apart() {
         let screen = [200.0, 100.0];
-        let first = place([0.0, 80.0], [22.0, 100.0], [30.0, 14.0], screen, &[]);
+        let first = place(([0.0, 80.0], [22.0, 100.0]), [30.0, 14.0], false, screen, &[]);
         assert!(first.0[0] >= 0.0 && first.1[1] <= 100.0);
-        let next = place([22.0, 80.0], [44.0, 100.0], [30.0, 14.0], screen, &[first]);
+        let next = place(([22.0, 80.0], [44.0, 100.0]), [30.0, 14.0], false, screen, &[first]);
         assert!(next.0[0] >= first.1[0]);
+    }
+
+    #[test]
+    fn a_label_keeps_off_the_pictures_of_the_tools() {
+        let screen = [1440.0, 900.0];
+        let tool = |x: f32, y: f32| ([x, y], [x + 22.0, y + 22.0]);
+        let strip = [tool(250.0, 110.0), tool(250.0, 133.0), tool(250.0, 156.0)];
+        for part in strip {
+            assert!(in_strip(part, &strip));
+            let (min, _) = place(part, [12.0, 14.0], true, screen, &[]);
+            assert!(min[0] >= part.1[0] - 3.0 && min[1] > part.0[1], "beside its picture");
+        }
+        let bar = [tool(20.0, 55.0), tool(44.0, 55.0), tool(20.0, 110.0)];
+        assert!(!in_strip(bar[0], &bar));
+        let (min, _) = place(bar[0], [18.0, 14.0], false, screen, &[]);
+        assert!(min[1] >= bar[0].1[1] - 3.0, "under its picture");
+    }
+
+    #[test]
+    fn a_name_and_its_field_show_their_key_once() {
+        let name = ([1146.0, 170.0], [1190.0, 190.0]);
+        let field = ([1198.0, 170.0], [1370.0, 190.0]);
+        assert!(names(name, field) && !names(field, name));
+        assert!(!names(name, ([1198.0, 200.0], [1370.0, 220.0])), "another line");
     }
 }
