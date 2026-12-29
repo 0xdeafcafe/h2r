@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -114,10 +114,25 @@ impl Fail {
     }
 }
 
+/// What a program that is talked to is told.
+pub enum Answer {
+    Nothing,
+    /// These bytes, on its standard input.
+    Says(Vec<u8>),
+    /// It is ended, as [`Stop`] ends it.
+    Ends,
+}
+
 pub trait Tools: Send + Sync {
     /// Runs `call` to its end and answers what it wrote on its standard
     /// output. `each` hears every line of both outputs as it comes.
     fn run(&self, call: &Call, stop: &Stop, each: &mut dyn FnMut(&str)) -> Result<Vec<u8>, Fail>;
+
+    /// Runs `call`, which asks for something on the way. `hears` is given
+    /// what it writes as it comes, a question with no line's end too, and
+    /// nothing at least ten times a second; it says what is answered. What is
+    /// answered is in no words of a failure unless the program repeats it.
+    fn talk(&self, call: &Call, stop: &Stop, hears: &mut dyn FnMut(&str) -> Answer) -> Result<(), Fail>;
 
     /// Where a program is, for what only wants to know.
     fn find(&self, program: &str) -> Option<PathBuf>;
@@ -150,8 +165,8 @@ impl Default for Real {
     }
 }
 
-impl Tools for Real {
-    fn run(&self, call: &Call, stop: &Stop, each: &mut dyn FnMut(&str)) -> Result<Vec<u8>, Fail> {
+impl Real {
+    fn start(&self, call: &Call, input: Stdio) -> Result<(Child, Tree), Fail> {
         let name = call.program.to_string_lossy().into_owned();
         let program = if Path::new(&call.program).components().count() > 1 {
             PathBuf::from(&call.program)
@@ -171,20 +186,28 @@ impl Tools for Real {
             command.current_dir(dir);
         }
         command
-            .stdin(if call.input.is_empty() {
-                Stdio::null()
-            } else {
-                Stdio::piped()
-            })
+            .stdin(input)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (mut child, tree) = Tree::spawn(&mut command).map_err(|e| {
+        Tree::spawn(&mut command).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
                 Fail::Missing(name.clone())
             } else {
                 Fail::Said(format!("{name}: {e}"))
             }
-        })?;
+        })
+    }
+}
+
+impl Tools for Real {
+    fn run(&self, call: &Call, stop: &Stop, each: &mut dyn FnMut(&str)) -> Result<Vec<u8>, Fail> {
+        let name = call.program.to_string_lossy().into_owned();
+        let input = if call.input.is_empty() {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        };
+        let (mut child, tree) = self.start(call, input)?;
         if let Some(mut to) = child.stdin.take() {
             let bytes = call.input.clone();
             thread::spawn(move || {
@@ -236,6 +259,54 @@ impl Tools for Real {
         Err(Fail::Said(last.into_iter().collect::<Vec<_>>().join("\n")))
     }
 
+    fn talk(&self, call: &Call, stop: &Stop, hears: &mut dyn FnMut(&str) -> Answer) -> Result<(), Fail> {
+        let name = call.program.to_string_lossy().into_owned();
+        let (mut child, tree) = self.start(call, Stdio::piped())?;
+        // It is open for as long as the program runs: its end is an answer too.
+        let mut to = child.stdin.take();
+        let (tell, told) = mpsc::channel();
+        if let Some(out) = child.stdout.take() {
+            pieces(out, tell.clone());
+        }
+        if let Some(err) = child.stderr.take() {
+            pieces(err, tell);
+        }
+        let mut last = String::new();
+        loop {
+            let piece = match told.recv_timeout(Duration::from_millis(100)) {
+                Ok(piece) => String::from_utf8_lossy(&piece).into_owned(),
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => String::new(),
+            };
+            last.push_str(&piece);
+            let ends = match hears(&piece) {
+                Answer::Nothing => false,
+                Answer::Ends => true,
+                Answer::Says(bytes) => {
+                    // One that ended meanwhile says why itself.
+                    if let Some(to) = &mut to {
+                        let _ = to.write_all(&bytes).and_then(|()| to.flush());
+                    }
+                    false
+                }
+            };
+            if ends || stop.stopped() {
+                let _ = tree.kill(&mut child);
+                let _ = child.wait();
+                return Err(Fail::Stopped);
+            }
+        }
+        let status = child
+            .wait()
+            .map_err(|e| Fail::Said(format!("{name}: {e}")))?;
+        if status.success() {
+            return Ok(());
+        }
+        let lines: Vec<&str> = last.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+        let kept = lines[lines.len().saturating_sub(KEPT)..].join("\n");
+        Err(Fail::Said(format!("{kept}\n{name} ended with {status}")))
+    }
+
     fn find(&self, program: &str) -> Option<PathBuf> {
         host_shell::program::find(program, &self.dirs, Path::is_file)
     }
@@ -268,6 +339,24 @@ fn follow(from: impl Read + Send + 'static, out: bool, tell: mpsc::Sender<(bool,
     });
 }
 
+/// What `from` has as it comes, whether a line is whole or not.
+fn pieces(mut from: impl Read + Send + 'static, tell: mpsc::Sender<Vec<u8>>) {
+    thread::spawn(move || {
+        let mut piece = [0; 4096];
+        loop {
+            match from.read(&mut piece) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    if tell.send(piece[..n].to_vec()).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// Tools that answer what a test says, and keep what they were asked.
 #[cfg(test)]
 pub mod acted {
@@ -275,12 +364,25 @@ pub mod acted {
 
     use super::*;
 
-    type Answer = Box<dyn Fn(&Call) -> Option<Result<Vec<u8>, Fail>> + Send + Sync>;
+    type Acts = Box<dyn Fn(&Call) -> Option<Result<Vec<u8>, Fail>> + Send + Sync>;
+
+    /// A turn of a program that asks.
+    #[derive(Clone, Debug)]
+    pub enum Turn {
+        Says(&'static str),
+        /// It goes on only when it is answered exactly this.
+        Hears(&'static str),
+        /// It never says another word.
+        Hangs,
+        Fails(&'static str),
+    }
 
     #[derive(Default)]
     pub struct Acted {
         pub calls: Mutex<Vec<String>>,
-        answers: Vec<Answer>,
+        answers: Vec<Acts>,
+        talks: Vec<Vec<Turn>>,
+        turns: Mutex<usize>,
     }
 
     impl Acted {
@@ -306,6 +408,13 @@ pub mod acted {
             self
         }
 
+        /// The next program that is talked to goes through `turns`, then ends
+        /// well.
+        pub fn talks(mut self, turns: impl Into<Vec<Turn>>) -> Self {
+            self.talks.push(turns.into());
+            self
+        }
+
         pub fn asked(&self, words: &str) -> usize {
             let calls = self.calls.lock().unwrap();
             calls.iter().filter(|c| c.contains(words)).count()
@@ -322,6 +431,43 @@ pub mod acted {
                 .iter()
                 .find_map(|answer| answer(call))
                 .unwrap_or(Ok(Vec::new()))
+        }
+
+        fn talk(&self, call: &Call, stop: &Stop, hears: &mut dyn FnMut(&str) -> Answer) -> Result<(), Fail> {
+            self.calls.lock().unwrap().push(call.words());
+            let at = {
+                let mut turns = self.turns.lock().unwrap();
+                *turns += 1;
+                *turns - 1
+            };
+            let mut said = Vec::new();
+            for turn in self.talks.get(at).into_iter().flatten() {
+                let mut piece = "";
+                match turn {
+                    Turn::Fails(why) => return Err(Fail::Said((*why).to_owned())),
+                    Turn::Says(words) => piece = words,
+                    Turn::Hears(_) | Turn::Hangs => {}
+                }
+                loop {
+                    if stop.stopped() {
+                        return Err(Fail::Stopped);
+                    }
+                    match hears(std::mem::take(&mut piece)) {
+                        Answer::Ends => return Err(Fail::Stopped),
+                        Answer::Says(bytes) => said.extend(bytes),
+                        Answer::Nothing => {}
+                    }
+                    match turn {
+                        Turn::Says(_) => break,
+                        Turn::Hears(words) if !said.is_empty() => {
+                            assert_eq!(String::from_utf8(std::mem::take(&mut said)).unwrap(), *words);
+                            break;
+                        }
+                        _ => thread::sleep(Duration::from_millis(5)),
+                    }
+                }
+            }
+            Ok(())
         }
 
         fn find(&self, program: &str) -> Option<PathBuf> {
@@ -377,6 +523,42 @@ mod tests {
             &mut |_| asked.stop(),
         );
         assert_eq!(ended, Err(Fail::Stopped));
+    }
+
+    /// The question has no line's end, as many have none.
+    #[test]
+    fn a_tool_that_asks_is_answered_while_it_runs() {
+        let asks = Call::new("sh").args(["-c", "printf 'Code: '; read code; test \"$code\" = 42 || { echo wrong; exit 4; }"]);
+        let with = |answer: &'static str| {
+            let (mut heard, mut said) = (String::new(), false);
+            Real::default().talk(&asks, &Stop::default(), &mut |piece| {
+                heard.push_str(piece);
+                if said || !heard.contains("Code:") {
+                    return Answer::Nothing;
+                }
+                said = true;
+                Answer::Says(answer.as_bytes().to_vec())
+            })
+        };
+        assert_eq!(with("42\n"), Ok(()));
+        let Err(Fail::Said(why)) = with("41\n") else { panic!("it took the wrong one") };
+        assert!(why.contains("wrong") && !why.contains("41"), "{why}");
+    }
+
+    #[test]
+    fn a_tool_that_waits_for_an_answer_is_ended() {
+        let waits = Call::new("sh").args(["-c", "printf 'Code: '; read code"]);
+        let ended = Real::default().talk(&waits, &Stop::default(), &mut |piece| {
+            if piece.is_empty() { Answer::Nothing } else { Answer::Ends }
+        });
+        assert_eq!(ended, Err(Fail::Stopped));
+        let stop = Stop::default();
+        let asked = stop.clone();
+        let stopped = Real::default().talk(&waits, &stop, &mut |_| {
+            asked.stop();
+            Answer::Nothing
+        });
+        assert_eq!(stopped, Err(Fail::Stopped));
     }
 
     #[test]
