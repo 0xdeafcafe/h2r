@@ -83,7 +83,7 @@ stay out of the static geometry. Coincident copies of the same object
 share one contact shape. Each structure loads its own instances at a BSP
 switch.
 
-`h1_convert::instances` writes a reusable collision BSP per shape, its
+`tag_writers::instances` writes a reusable collision BSP per shape, its
 physics slot, the placements and the MOPP keys for the structure and
 each intersecting cluster. `Pose::placement` turns the axes by yaw, pitch
 and roll in that order. The collision material keeps the source substance.

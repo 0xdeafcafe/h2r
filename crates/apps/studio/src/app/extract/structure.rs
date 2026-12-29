@@ -170,6 +170,7 @@ mod tests {
     fn a_mesh_is_a_primitive_per_material_with_its_own_vertices() {
         let mesh = Mesh {
             name: "cluster_0".into(),
+            object: None,
             positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]],
             normals: vec![[0.0, 0.0, 1.0]; 4],
             uvs: Vec::new(),

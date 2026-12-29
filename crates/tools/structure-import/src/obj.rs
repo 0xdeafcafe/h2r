@@ -100,6 +100,7 @@ impl Builder {
         }
         let mut mesh = Mesh {
             name: b.name,
+            object: None,
             positions: b.positions,
             normals: Vec::new(),
             uvs: Vec::new(),

@@ -32,7 +32,7 @@ workspace_library(
     name = "tag-writers",
     crate = "tag_writers",
     crate_root = "crates/formats/tag-writers/src/lib.rs",
-    description = "Shared map writers for sound gestalts, locale tables and stored skies",
+    description = "Shared map writers for sound gestalts, locale tables, stored skies and placed collision",
     features = [],
     manifest = "crates/formats/tag-writers",
     package = "tag-writers",
@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
+        "//crates/formats/mopp:mopp",
         "//crates/formats/tag-repo-build:tag-repo-build",
         "//crates/formats/tags:tags",
     ],
@@ -50,7 +51,7 @@ workspace_test(
     name = "unit-tests",
     crate = "tag_writers",
     crate_root = "crates/formats/tag-writers/src/lib.rs",
-    description = "Shared map writers for sound gestalts, locale tables and stored skies",
+    description = "Shared map writers for sound gestalts, locale tables, stored skies and placed collision",
     features = [],
     manifest = "crates/formats/tag-writers",
     package = "tag-writers",
@@ -59,6 +60,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
+        "//crates/formats/mopp:mopp",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tag-repo-build:tag-repo-build",
         "//crates/formats/tags:tags",

@@ -510,6 +510,7 @@ fn portal_mesh(
 pub(crate) fn empty_mesh(name: &str) -> Mesh {
     Mesh {
         name: name.into(),
+        object: None,
         positions: Vec::new(),
         normals: Vec::new(),
         uvs: Vec::new(),
@@ -702,6 +703,7 @@ pub fn assemble(
     for (name, parts) in groups {
         let mut mesh = Mesh {
             name: name.clone(),
+            object: None,
             positions: Vec::new(),
             normals: Vec::new(),
             uvs: Vec::new(),

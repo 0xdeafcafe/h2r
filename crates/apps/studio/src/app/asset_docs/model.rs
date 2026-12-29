@@ -148,7 +148,7 @@ fn quarter(scene: &mut Scene) {
 
 /// `mesh` with only `triangles`, and only the corners they use.
 fn only(mesh: &Mesh, name: &str, triangles: impl IntoIterator<Item = Triangle>) -> Mesh {
-    let mut out = Mesh { name: name.to_owned(), positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
+    let mut out = Mesh { name: name.to_owned(), object: None, positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
     let mut at: BTreeMap<u32, u32> = BTreeMap::new();
     for t in triangles {
         let vertices = t.vertices.map(|v| {

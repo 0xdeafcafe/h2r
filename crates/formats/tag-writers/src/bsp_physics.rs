@@ -1,9 +1,9 @@
 //! The Halo 2 BSP physics slot over a collision BSP (docs/formats/tags/collision.md,
 //! "BSP physics"): a Havok shape over the BSP inside a MOPP tree whose code
-//! keys the BSP's surfaces by index. A `coll` permutation carries one per BSP
-//! (`h1_objects::coll`); a structure BSP's instanced geometry definition
-//! carries one at `+0xb0` (`h3_convert::structure`, docs/games/h3/geometry.md,
-//! "Instance physics"). The engine fills in every vtable and pointer at load.
+//! keys the BSP's surfaces by index. A `coll` permutation carries one per BSP;
+//! a structure BSP's instanced geometry definition carries one at
+//! `+0xb0` ([`crate::instances`], docs/games/h3/geometry.md, "Instance
+//! physics"). The engine fills in every vtable and pointer at load.
 
 use map::TagId;
 use map::build::Block;
@@ -45,7 +45,8 @@ pub fn bsp_mopp(bsp: &Bsp) -> Vec<u8> {
 }
 
 /// Sharing key for a MOPP code block: placed once however many slots hold
-/// the same bytes.
+/// the same bytes. The words
+/// before the code stay as they are: changing them changes the maps built.
 fn share_key(bytes: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();

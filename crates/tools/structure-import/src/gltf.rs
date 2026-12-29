@@ -439,6 +439,7 @@ impl Doc<'_> {
         }
         let mut out = Mesh {
             name,
+            object: None,
             positions: Vec::new(),
             normals: Vec::new(),
             uvs: Vec::new(),

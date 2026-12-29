@@ -19,7 +19,7 @@ use scenario_edit::{
     BlockKind, Command, FieldType, Role, Scenario, Session, SetField, TagRef, Value,
 };
 use serde::Serialize;
-use structure_import::join::{Corner, collision_of, join, mesh_of, solid_name};
+use structure_import::join::{Corner, collision_of, join, mesh_of, object_of, solid_name};
 use structure_import::{Options, Scene};
 use structure_pack::along::{CHANNEL, FLAG_TYPE, GROUPS};
 use structure_pack::pack::{FOLDER, INDEX, file_of, picture_of};
@@ -403,7 +403,8 @@ pub(crate) fn stand_bare(
 }
 
 /// A structure where it stands, in the game's axes and units: what is drawn,
-/// and what is solid as the level had it.
+/// and what is solid as the level had it, each placed object apart from the
+/// rest.
 fn scene_of(
     packed: &Packed,
     stand: &Stand,
@@ -433,28 +434,28 @@ fn scene_of(
     let drawn = mesh_of(&format!("structure {}", packed.summary.recipe.key), faces);
 
     let mut solid: BTreeMap<String, u32> = BTreeMap::new();
-    let rings: Vec<(Vec<[f32; 3]>, u32)> = packed
-        .collision
-        .solids
-        .iter()
-        .map(|s| {
-            let shader = s
-                .material
-                .map(|m| packed.collision.materials[usize::from(m)].as_str());
-            let material = *solid
-                .entry(solid_name(shader, s.flags))
-                .or_insert_with_key(|name| {
-                    materials.push(named(name.clone(), None, false));
-                    materials.len() as u32 - 1
-                });
-            (s.ring.iter().map(|p| stand.point(*p)).collect(), material)
-        })
-        .collect();
+    // What is of no placed object is the structure's own, and first.
+    let mut objects: BTreeMap<Option<u32>, Vec<(Vec<[f32; 3]>, u32)>> = BTreeMap::new();
+    for s in &packed.collision.solids {
+        let shader = s
+            .material
+            .map(|m| packed.collision.materials[usize::from(m)].as_str());
+        let material = *solid
+            .entry(solid_name(shader, s.flags))
+            .or_insert_with_key(|name| {
+                materials.push(named(name.clone(), None, false));
+                materials.len() as u32 - 1
+            });
+        let ring = s.ring.iter().map(|p| stand.point(*p)).collect();
+        objects.entry(s.placement).or_default().push((ring, material));
+    }
     let mut meshes = vec![drawn];
-    if !rings.is_empty() {
-        meshes.push(collision_of(
-            rings.iter().map(|(ring, m)| (ring.as_slice(), *m)),
-        ));
+    for (object, rings) in &objects {
+        let rings = rings.iter().map(|(ring, m)| (ring.as_slice(), *m));
+        meshes.push(match object {
+            Some(number) => object_of(*number, rings),
+            None => collision_of(rings),
+        });
     }
     Scene {
         up: structure_import::Up::Z,

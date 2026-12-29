@@ -431,6 +431,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         props: Vec::new(),
         normals: Vec::new(),
         collision: level,
+        placed: Vec::new(),
         zones: None,
         lighting: Lighting::Quick,
         chart: None,

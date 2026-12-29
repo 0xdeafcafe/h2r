@@ -1080,6 +1080,7 @@ mod brushed_parts {
             props: Vec::new(),
             normals: Vec::new(),
             collision: Bsp::default(),
+            placed: Vec::new(),
             zones: None,
             lighting: Default::default(),
             chart: None,
@@ -1271,6 +1272,7 @@ mod brushed_parts {
                 sky: Vec::new(),
             }),
             collision,
+            placed: Vec::new(),
             mesh,
             lighting: Default::default(),
             chart: None,
@@ -1483,6 +1485,106 @@ mod brushed_parts {
     fn zones_install_as_clusters_and_portals() {
         let r = built(zoned());
         assert_eq!((r.clusters, r.portals), (2, 1));
+    }
+
+    /// A cube two across that stands about `at`, its faces seen from outside.
+    fn cube(at: [f32; 3]) -> crate::stage::brushed::PlacedSolid {
+        let mut faces = Vec::new();
+        for axis in 0..3 {
+            for side in [-1.0f32, 1.0] {
+                let mut ring = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[u, v]| {
+                    let mut p = [side; 3];
+                    p[(axis + 1) % 3] = u;
+                    p[(axis + 2) % 3] = v;
+                    p
+                });
+                if side < 0.0 {
+                    ring.reverse();
+                }
+                faces.push(collision_build::Polygon::new(ring.to_vec(), 0));
+            }
+        }
+        let collision = collision_build::build(&faces).unwrap().bsp;
+        crate::stage::brushed::PlacedSolid { at, collision }
+    }
+
+    #[test]
+    fn a_placed_object_is_found_by_a_shot_and_by_a_body() {
+        use collision_build::query::{locate, vector};
+        use tags::geometry::TagView;
+        use tags::structure::{InstancedGeometryDefinition, InstancedGeometryInstance, instance_definitions};
+
+        // One over the floor, and one far past the last of it.
+        let stand = [[0.0, 0.0, 8.0], [300.0, 4.0, 8.0]];
+        let mut b = zoned();
+        b.placed = stand.map(cube).to_vec();
+        b.check().unwrap();
+        let bytes = whole_on(super::base::make(), b).unwrap().bytes;
+
+        let mut map = ::map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        let tag = map.tags().iter().find(|t| t.group == crate::stage::kit::SBSP).unwrap();
+        let (id, base) = (tag.id, tag.location.unwrap().address);
+        let bytes = map.read_tag_bytes(id).unwrap();
+        let view = TagView::new(&bytes, base);
+        let row = view.block(view.bytes(), 0x14, Bsp::STRUCTURE_SIZE).unwrap()[0];
+        let at = row.as_ptr() as usize - bytes.as_ptr() as usize;
+        let level = Bsp::decode_structure(&bytes, base, at).unwrap();
+        let definitions = instance_definitions(&view).unwrap();
+        let placements = InstancedGeometryInstance::placements(&view, definitions.len()).unwrap();
+        let clusters = view.block(view.bytes(), 0x9c, 0xb0).unwrap();
+        let leaves = view.block(view.bytes(), 0x2c, 8).unwrap();
+        let mopp = |of: &[u8], field: usize| mopp::Code::parse(&view.block(of, field, 1).unwrap().concat()).unwrap();
+        let near = |p: [f32; 3], by: f32| mopp::Aabb { min: p.map(|v| v - by), max: p.map(|v| v + by) };
+        let bodies = mopp(view.bytes(), 0x1e0);
+        assert_eq!((definitions.len(), placements.len(), clusters.len()), (2, 2, 2));
+
+        for (i, (p, at)) in placements.iter().zip(stand).enumerate() {
+            assert_eq!((p.position, p.definition), (at, i as i16));
+            // A shot straight down on it stops at its top.
+            let shape = InstancedGeometryDefinition::collision(&view, definitions[i]).unwrap();
+            let hit = vector(&shape, [0.25, 0.25, 5.0], [0.25, 0.25, -5.0]).hit.unwrap();
+            assert!((hit.t - 0.4).abs() < 1e-5, "{}", hit.t);
+            // The room the shot goes through names the object.
+            let leaf = locate(&level, [at[0], at[1], at[2] + 3.0]).unwrap();
+            let room = u16::from_le_bytes([leaves[leaf][0], leaves[leaf][1]]);
+            let shots = mopp(clusters[usize::from(room)], 0xa8);
+            assert!(mopp::query_box(&shots, &near(at, 1.5)).unwrap().contains(&(i as u32)), "object {i} in room {room}");
+            // A body on it is given it, and only it, of the two.
+            let key = mopp::geom::instance_key;
+            let keys = mopp::query_box(&bodies, &near([at[0], at[1], at[2] + 1.0], 0.25)).unwrap();
+            assert!(keys.contains(&key(i)) && !keys.contains(&key(1 - i)), "{keys:x?}");
+        }
+        // The level's body reaches as far as what is solid in it.
+        let far = level.vertices.iter().map(|v| v.point[0]).fold(0.0, f32::max);
+        assert!(far >= 301.0, "{far}");
+    }
+
+    #[test]
+    fn a_structure_with_no_placed_object_names_none() {
+        let bytes = whole_on(super::base::make(), zoned()).unwrap().bytes;
+        let mut map = ::map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        let id = map.tags().iter().find(|t| t.group == crate::stage::kit::SBSP).unwrap().id;
+        let root = map.read_tag_bytes(id).unwrap();
+        assert_eq!(root[0x138..0x148], [0; 16]);
+    }
+
+    #[test]
+    fn check_refuses_a_placed_object_the_engine_could_not_find() {
+        let with = |f: &dyn Fn(&mut crate::stage::brushed::PlacedSolid)| {
+            let mut b = zoned();
+            let mut solid = cube([0.0; 3]);
+            f(&mut solid);
+            b.placed.push(solid);
+            b
+        };
+        assert!(with(&|_| ()).check().is_ok());
+        assert!(refused(&with(&|p| p.at[0] = f32::NAN)));
+        assert!(refused(&with(&|p| p.collision = Bsp::default())));
+        assert!(refused(&with(&|p| p.collision.surfaces[0].material = 99)));
+        assert!(refused(&with(&|p| {
+            let one = p.collision.surfaces[0];
+            p.collision.surfaces = vec![one; crate::stage::brushed::DEFINITION_SURFACES];
+        })));
     }
 
     #[test]

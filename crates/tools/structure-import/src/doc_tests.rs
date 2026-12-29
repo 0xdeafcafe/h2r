@@ -6,6 +6,7 @@ fn the_record_round_trips_through_yaml() {
         scale: Some(0.01),
         up: Some(Up::Z),
         max_picture: 512,
+        ..Options::default()
     };
     let doc = Document::new("/home/me/room.glb", &opts);
     assert_eq!(doc.file, MESH);

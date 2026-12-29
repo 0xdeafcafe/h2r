@@ -36,6 +36,8 @@ use crate::names::{self, Name, Special};
 use crate::scene::{self, Scene, Up};
 use crate::{Error, Result, picture};
 
+use apart::{Apart, Solids};
+
 /// The report's version.
 pub const VERSION: u32 = 1;
 
@@ -96,6 +98,10 @@ pub struct Options {
     pub up: Option<Up>,
     /// Largest side of a picture; larger ones are shrunk.
     pub max_picture: u32,
+    /// Every placed object has collision of its own, also where the
+    /// structure's could hold it. Off, only those it has no room for do:
+    /// computer players do not walk on one that stands apart.
+    pub objects_apart: bool,
 }
 
 impl Default for Options {
@@ -104,6 +110,7 @@ impl Default for Options {
             scale: None,
             up: None,
             max_picture: 1024,
+            objects_apart: false,
         }
     }
 }
@@ -154,6 +161,14 @@ pub struct Report {
     /// Colliding polygons wholly under others on one plane, left out of
     /// collision.
     pub overlaps_covered: usize,
+    /// Placed objects whose collision is their own, not in `collision_surfaces`.
+    pub placed_objects: usize,
+    /// The collision BSPs they have: one that has too many faces for one is in
+    /// several.
+    pub placed_parts: usize,
+    /// The faces of those together, and the most any one has.
+    pub placed_surfaces: usize,
+    pub placed_largest: usize,
     /// Collision polygons that can be climbed (`^`).
     pub climbable: usize,
     /// Collision polygons that are not drawn (`@` and `*`).
@@ -213,7 +228,8 @@ pub struct Report {
     pub collision_meshes: usize,
     pub notes: Vec<String>,
     pub problems: Vec<String>,
-    /// Wall time by stage: `gather`, `faces`, `collision` (the collider's
+    /// Wall time by stage: `gather`, `faces`, `placed` (the collision of placed
+    /// objects, when there are any), `collision` (the collider's
     /// set-up), `compile` (every collision compile, `count` of them), `place`
     /// (faces into rooms, summed over the rounds; 0 for a level of one room)
     /// and `finish`.
@@ -554,6 +570,8 @@ struct Tri {
     pts: [[f32; 3]; 3],
     drawn: bool,
     collides: bool,
+    /// The placed object it is solid for; `None`: the structure itself.
+    object: Option<u32>,
 }
 
 /// What reading the triangles counted.
@@ -669,7 +687,8 @@ fn gather(
             }
             // A sky and a seam sealer collide with no material, as retail
             // levels' do, and take no palette slot.
-            let slot = if matches!(resolved[res].name.special, Some(Special::Sky(_) | Special::SeamSealer)) {
+            let closes = matches!(resolved[res].name.special, Some(Special::Sky(_) | Special::SeamSealer));
+            let slot = if closes {
                 collision_build::NO_MATERIAL
             } else {
                 palette.slot(resolved, res)
@@ -682,6 +701,8 @@ fn gather(
                 pts,
                 drawn,
                 collides,
+                // What closes the level is the structure's, whoever has it.
+                object: mesh.object.filter(|_| collides && !closes),
             });
         }
     }
@@ -857,10 +878,13 @@ impl Faces {
 /// Every mesh's drawn triangles as faces.
 fn make_faces(scene: &Scene, world: &World, tris: &[Tri], resolved: &[Resolved]) -> Faces {
     let mut out = Faces::default();
-    for (mi, mesh) in scene.meshes.iter().enumerate() {
-        let drawn: Vec<(&Tri, [Corner; 3])> = tris
+    // A mesh's triangles stand together.
+    for of_mesh in tris.chunk_by(|a, b| a.mesh == b.mesh) {
+        let mi = of_mesh[0].mesh;
+        let mesh = &scene.meshes[mi];
+        let drawn: Vec<(&Tri, [Corner; 3])> = of_mesh
             .iter()
-            .filter(|t| t.mesh == mi && t.drawn)
+            .filter(|t| t.drawn)
             .map(|t| (t, corners(t, mesh)))
             .collect();
         out.drawn_triangles += drawn.len();
@@ -885,7 +909,7 @@ fn make_faces(scene: &Scene, world: &World, tris: &[Tri], resolved: &[Resolved])
 /// The colliding triangles as polygons, a group for each set of surface
 /// flags (two-sided, invisible, climbable), in flag order; each polygon
 /// carries its group's flags.
-fn polygons(tris: &[Tri], resolved: &[Resolved]) -> Vec<Polygon> {
+fn polygons(tris: &[&Tri], resolved: &[Resolved]) -> Vec<Polygon> {
     let groups: BTreeSet<u8> = tris
         .iter()
         .filter(|t| t.collides)
@@ -944,7 +968,50 @@ fn polygon_area(p: &Polygon) -> f64 {
     (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() / 2.0
 }
 
-/// The colliding polygons, compiled as often as the rooms need.
+/// The colliding triangles that are no placed object's.
+fn own(tris: &[Tri]) -> Vec<&Tri> {
+    tris.iter().filter(|t| t.collides && t.object.is_none()).collect()
+}
+
+/// How a structure's collision and a placed object's are built: their leaves
+/// hold 23-bit first references (`Limits::STRUCTURE`), past retail's 16.
+fn structure_limits() -> collision_build::Options {
+    collision_build::Options {
+        limits: collision_build::Limits::STRUCTURE,
+        ..Default::default()
+    }
+}
+
+/// What `compile` makes of `polys`. A pair of polygons it still refuses for
+/// overlapping loses its smaller one, with a problem that says where (`polys`
+/// stand about `at`), up to [`OVERLAP_RETRIES`] times in all.
+fn settle<T>(
+    polys: &mut Vec<Polygon>,
+    at: [f32; 3],
+    retries: &mut usize,
+    problems: &mut Vec<String>,
+    compile: impl Fn(&[Polygon]) -> collision_build::Result<T>,
+) -> collision_build::Result<T> {
+    loop {
+        match compile(polys) {
+            Err(collision_build::Error::Overlap { a, b })
+                if *retries < OVERLAP_RETRIES && a.max(b) < polys.len() =>
+            {
+                let drop = if polygon_area(&polys[b]) < polygon_area(&polys[a]) { b } else { a };
+                let middle = centroid(&polys[drop].points);
+                let [x, y, z] = std::array::from_fn(|a| middle[a] + at[a]);
+                problems.push(format!(
+                    "collision: a face at ({x:.2}, {y:.2}, {z:.2}) overlaps another on one plane and cannot be cut apart; left out of collision"
+                ));
+                polys.remove(drop);
+                *retries += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// The structure's own colliding polygons, compiled as often as the rooms need.
 struct Collider {
     polys: Vec<Polygon>,
     cut: usize,
@@ -954,13 +1021,14 @@ struct Collider {
 }
 
 impl Collider {
-    /// The colliding triangles as polygons, those that overlap on one
-    /// plane cut apart (`collision_build::disjoint`).
+    /// The colliding triangles that are no placed object's as polygons, those
+    /// that overlap on one plane cut apart (`collision_build::disjoint`).
     fn new(tris: &[Tri], resolved: &[Resolved]) -> Result<Self> {
-        if !tris.iter().any(|t| t.collides) {
+        let own = own(tris);
+        if own.is_empty() {
             return Err(Error::Build("no triangle collides".into()));
         }
-        let apart = collision_build::disjoint(&polygons(tris, resolved));
+        let apart = collision_build::disjoint(&polygons(&own, resolved));
         Ok(Self {
             polys: apart.polygons,
             cut: apart.cut.len(),
@@ -970,35 +1038,12 @@ impl Collider {
         })
     }
 
-    /// The BSP with `portals` as splitters, and its clusters. A pair of
-    /// polygons the build still refuses loses its smaller one, with a
-    /// problem, up to [`OVERLAP_RETRIES`] times in all.
+    /// The BSP with `portals` as splitters, and its clusters ([`settle`]).
     fn compile(&mut self, portals: &[Vec<[f32; 3]>]) -> Result<Zoned> {
-        // A structure's leaves hold 23-bit first references
-        // (`Limits::STRUCTURE`), past retail's 16.
-        let opts = collision_build::Options {
-            limits: collision_build::Limits::STRUCTURE,
-            ..Default::default()
-        };
-        loop {
-            match collision_build::build_zoned(&self.polys, portals, &opts) {
-                Ok(z) => return Ok(z),
-                Err(collision_build::Error::Overlap { a, b })
-                    if self.retries < OVERLAP_RETRIES && a.max(b) < self.polys.len() =>
-                {
-                    let polys = &self.polys;
-                    let drop = if polygon_area(&polys[b]) < polygon_area(&polys[a]) { b } else { a };
-                    let at = centroid(&polys[drop].points);
-                    self.problems.push(format!(
-                        "collision: a face at ({:.2}, {:.2}, {:.2}) overlaps another on one plane and cannot be cut apart; left out of collision",
-                        at[0], at[1], at[2]
-                    ));
-                    self.polys.remove(drop);
-                    self.retries += 1;
-                }
-                Err(e) => return Err(compile_error(&e)),
-            }
-        }
+        settle(&mut self.polys, [0.0; 3], &mut self.retries, &mut self.problems, |polys| {
+            collision_build::build_zoned(polys, portals, &structure_limits())
+        })
+        .map_err(|e| compile_error(&e))
     }
 
     /// The collision of the BSP `bsp`, compiled last.
@@ -2638,6 +2683,10 @@ fn material_problems(scene: &Scene, resolved: &[Resolved], palette: &Palette, tr
 /// The notes of the build, after the scene's own.
 fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts, tris: &[Tri]) -> Vec<String> {
     let mut notes = scene.notes.clone();
+    let mut drawn = vec![false; scene.meshes.len()];
+    for t in tris.iter().filter(|t| t.drawn) {
+        drawn[t.mesh] = true;
+    }
     if scene.metres.is_none() && opts.scale.is_none() {
         notes.push("the file has no unit: read as metres".into());
     }
@@ -2650,7 +2699,7 @@ fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts, 
     for (mi, m) in scene.meshes.iter().enumerate() {
         // Coordinates matter only to a mesh with a drawn face (not a
         // collision or portal mesh).
-        if m.uvs.is_empty() && tris.iter().any(|t| t.mesh == mi && t.drawn) {
+        if m.uvs.is_empty() && drawn[mi] {
             notes.push(format!(
                 "mesh {} ({}): no texture coordinates; projected from the world",
                 mi, m.name
@@ -2778,7 +2827,7 @@ pub fn build(
     shader: &dyn Fn(&str) -> Option<TagKey>,
 ) -> Result<Built> {
     let mut t: Vec<Timing> = Vec::new();
-    let (space, resolved, palette, world, tris, portal_tris, counts) = timing::timed(&mut t, "gather", || -> Result<_> {
+    let (space, resolved, palette, world, mut tris, portal_tris, counts) = timing::timed(&mut t, "gather", || -> Result<_> {
         let space = Space::new(scene, opts)?;
         let resolved = resolve_all(scene, shader, opts);
         let mut palette = Palette::new(resolved.len());
@@ -2793,6 +2842,11 @@ pub fn build(
     let inputs = portal_polygons(&portal_tris);
     let (corners, indices) = load_of(&faces.faces);
     let materials = palette.list.len();
+    let placed = if tris.iter().any(|t| t.object.is_some()) {
+        timing::timed(&mut t, "placed", || Apart::of(&mut tris, &resolved, opts.objects_apart).build(&mut tris, materials))
+    } else {
+        Solids::default()
+    };
     let (mut coll, faces, zones, rc) = if inputs.is_empty() && corners <= ROOM_CAP && indices <= ROOM_CAP {
         let mut collider = timing::timed(&mut t, "collision", || Collider::new(&tris, &resolved))?;
         let z = timing::timed(&mut t, "compile", || collider.compile(&[]))?;
@@ -2840,8 +2894,11 @@ pub fn build(
     let surfaces = coll.bsp.surfaces.len();
     let mut found = material_problems(scene, &resolved, &palette, &tris);
     found.append(&mut coll.problems);
+    found.extend(placed.problems);
     let mut notes = notes(scene, opts, &resolved, &counts, &tris);
-    notes.extend(overlap_note(coll.cut, coll.covered));
+    let (cut, covered) = (coll.cut + placed.cut, coll.covered + placed.covered);
+    notes.extend(overlap_note(cut, covered));
+    notes.extend(placed.notes);
     if rc.folded > 0 {
         notes.push(format!("{} sealed pockets with drawn faces joined the nearest room", rc.folded));
     }
@@ -2882,12 +2939,16 @@ pub fn build(
         joined: faces.joined,
         drawn_triangles: faces.drawn_triangles,
         drawn_vertices: faces.corners,
-        collision_polygons: coll.polygons,
+        collision_polygons: coll.polygons + placed.polygons,
         collision_surfaces: surfaces,
-        overlaps_cut: coll.cut,
-        overlaps_covered: coll.covered,
-        climbable: coll.climbable,
-        invisible: coll.invisible,
+        overlaps_cut: cut,
+        overlaps_covered: covered,
+        placed_objects: placed.objects,
+        placed_parts: placed.placed.len(),
+        placed_surfaces: placed.surfaces,
+        placed_largest: placed.largest,
+        climbable: coll.climbable + placed.climbable,
+        invisible: coll.invisible + placed.invisible,
         scale: space.scale,
         up: if space.y_up { "y" } else { "z" }.into(),
         bounds: bounds(&tris),
@@ -2925,6 +2986,7 @@ pub fn build(
             Vec::new()
         },
         collision: coll.bsp,
+        placed: placed.placed,
         normals: if flat { Vec::new() } else { faces.normals },
         zones,
         lighting: Lighting::Flat,
@@ -2936,6 +2998,8 @@ pub fn build(
     Ok(Built { brushed, report })
 }
 
+#[path = "apart.rs"]
+mod apart;
 #[path = "limits.rs"]
 pub mod limits;
 

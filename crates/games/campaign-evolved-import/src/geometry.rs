@@ -112,6 +112,7 @@ impl BspGeometry {
             let swatch = SWATCHES[i % SWATCHES.len()];
             let mut mesh = Mesh {
                 name: name.clone(),
+                object: None,
                 positions: Vec::new(),
                 normals: Vec::new(),
                 uvs: Vec::new(),

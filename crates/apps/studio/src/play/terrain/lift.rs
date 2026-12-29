@@ -28,10 +28,21 @@ impl Rest {
     /// when they have changed since.
     pub fn read(data: &Path, name: &str, brushes: Option<Document>) -> Result<Rest, String> {
         let said = |e: starter_map::Error| e.to_string();
-        let solid = Blocks::of(&starter_map::solid_besides_ground(data, name, brushes).map_err(said)?)?;
-        let parts = starter_map::ground::parts(starter_map::package_map(data, name).map_err(said)?).map_err(said)?;
+        let built = starter_map::package_map(data, name).map_err(said)?;
+        let solid = starter_map::solid_besides_ground(data, name, brushes).map_err(said)?;
+        let solid = Blocks::over(&solid, &level_mopp(&built)?)?;
+        let parts = starter_map::ground::parts(built).map_err(said)?;
         Ok(Rest { solid, parts })
     }
+}
+
+/// The level MOPP of the built map `file`: it names the placed objects, which
+/// are as solid with the ground gone as with it.
+fn level_mopp(file: &[u8]) -> Result<Vec<u8>, String> {
+    let mut map = map::Map::from_reader(std::io::Cursor::new(file)).map_err(|e| e.to_string())?;
+    let structure = map.tags().iter().find(|t| t.group.0 == *b"sbsp").ok_or("the map has no structure")?.id;
+    let read = geometry_edit::level_collision::read(&mut map, structure).map_err(|e| e.to_string())?;
+    Ok(read.level.mopp)
 }
 
 /// What a thread answers with when it is done.

@@ -2607,6 +2607,7 @@ dependencies = [
  "h1-objects",
  "hostfs",
  "map",
+ "mopp",
  "png 0.18.1",
  "pogo",
  "scenario-core",
@@ -14310,6 +14311,7 @@ name = "tag-writers"
 version = "0.1.0"
 dependencies = [
  "map",
+ "mopp",
  "tag-defs-data",
  "tag-repo-build",
  "tags",

@@ -20,7 +20,7 @@ const STEPS: [(&str, &[&str]); 9] = [
     ("Drawing its sky", &[SKY]),
     ("Reading its ground from the disc", &[DISC]),
     ("Shaping what is drawn", &["gather", "faces"]),
-    ("Making it solid", &["collision", "compile", "place", "finish"]),
+    ("Making it solid", &["placed", "collision", "compile", "place", "finish"]),
     ("Lighting it", &["bitmaps", "dress", "light", "render", "structure"]),
     ("Taking the tags it needs", &["closure"]),
     ("Putting the map together", &["pack"]),

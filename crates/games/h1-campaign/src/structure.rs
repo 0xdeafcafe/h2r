@@ -255,7 +255,7 @@ fn prepare(
         h1, src.world_bounds(), parents, &base.materials, &mut textures.collision,
     )?;
     let collision_materials = textures.collision.len();
-    let mopp = instances.level_mopp(&collision)?;
+    let mopp = instances.level_mopp(&collision).map_err(h1_convert::Error::from)?;
     let checksum = fnv(&sections, wide.as_ref().map_or(&[][..], |(runs, _)| runs.as_slice()));
     let pathfinding = pathfind::generate::generate(
         &collision, instances.placements.len(), checksum, &Default::default(),
@@ -385,7 +385,9 @@ impl Prepared {
             return Err(invalid("the converted sbsp should be built"));
         };
         let clusters = scenery::clusters(&self.instances.placements, self.cluster_bounds().into_iter())?;
-        self.instances.write_instances(root, TagId::NULL, &clusters)?;
+        self.instances
+            .write_instances(root, TagId::NULL, &clusters)
+            .map_err(h1_convert::Error::from)?;
         root.fixups.retain(|f| f.offset != PATHFINDING);
         root.block(PATHFINDING, 1, element);
         Ok(section)

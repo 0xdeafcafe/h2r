@@ -5,7 +5,7 @@ use super::*;
 /// A box from `lo` to `hi` in the file's space, each side with corners of
 /// its own.
 fn block(name: &str, lo: [f32; 3], hi: [f32; 3], material: Option<u32>) -> Mesh {
-    let mut mesh = Mesh { name: name.to_owned(), positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
+    let mut mesh = Mesh { name: name.to_owned(), object: None, positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
     for k in 0..3 {
         for (side, at) in [(1.0f32, hi), (-1.0, lo)] {
             let mut normal = [0.0; 3];
@@ -180,7 +180,7 @@ fn a_file_with_no_shading_keeps_its_edges_and_is_round_where_it_bends() {
     let (s, c) = 20f32.to_radians().sin_cos();
     let positions = vec![[0.0, -1.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [c, 0.0, -s]];
     let triangles = [[0, 1, 2], [0, 3, 1]].map(|vertices| Triangle { vertices, material: None }).to_vec();
-    let bent = Mesh { name: "bent".into(), positions, normals: Vec::new(), uvs: vec![[0.0; 2]; 4], triangles };
+    let bent = Mesh { name: "bent".into(), object: None, positions, normals: Vec::new(), uvs: vec![[0.0; 2]; 4], triangles };
     let bent = plan(&source(scene(vec![bent], Vec::new()), Take::default()), "bent", None).unwrap();
     assert_eq!(bent.model.parts[0].vertices.len(), 4);
 }

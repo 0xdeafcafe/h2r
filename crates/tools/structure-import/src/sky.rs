@@ -110,6 +110,7 @@ mod tests {
             materials: (0..materials).map(material).collect(),
             meshes: vec![Mesh {
                 name: "rock".into(),
+                object: None,
                 positions: vec![[0.0, 0.0, 0.0], [3.048, 0.0, 0.0], [0.0, 6.096, 0.0], [0.0, 0.0, 9.144]],
                 normals: Vec::new(),
                 uvs: Vec::new(),

@@ -72,6 +72,7 @@ fn room(mats: [Option<u32>; 6]) -> SceneMesh {
     }
     SceneMesh {
         name: "room".into(),
+        object: None,
         positions,
         normals: Vec::new(),
         uvs: Vec::new(),
@@ -346,6 +347,7 @@ fn a_quad_lying_on_a_wall_imports_and_reports_the_overlap() {
     // A square on the wall at x = 0, facing into the room like the wall.
     let overlay = SceneMesh {
         name: "overlay".into(),
+        object: None,
         positions: vec![[0.0, 1.0, 2.0], [0.0, 2.0, 2.0], [0.0, 2.0, 4.0], [0.0, 1.0, 4.0]],
         normals: Vec::new(),
         uvs: Vec::new(),
@@ -541,7 +543,7 @@ fn quad_scene(materials: &[&str], quads: &[Quad]) -> Scene {
             triangles.push(Triangle { vertices: t, material: Some(*m) });
         }
     }
-    let mesh = SceneMesh { name: "rooms".into(), positions, normals: Vec::new(), uvs: Vec::new(), triangles };
+    let mesh = SceneMesh { name: "rooms".into(), object: None, positions, normals: Vec::new(), uvs: Vec::new(), triangles };
     let mut scene = scene_of(materials, vec![mesh]);
     scene.up = Up::Z;
     scene.metres = Some(METRES_PER_UNIT);
@@ -731,7 +733,7 @@ fn grid_scene(name: &str) -> Scene {
     for t in [[base, base + 1, base + 2], [base, base + 2, base + 3]] {
         triangles.push(Triangle { vertices: t, material: Some(1) });
     }
-    let mesh = SceneMesh { name: name.into(), positions, normals: Vec::new(), uvs: Vec::new(), triangles };
+    let mesh = SceneMesh { name: name.into(), object: None, positions, normals: Vec::new(), uvs: Vec::new(), triangles };
     let mut scene = scene_of(&["tiles!", "ground@"], vec![mesh]);
     scene.up = Up::Z;
     scene.metres = Some(METRES_PER_UNIT);
@@ -1299,7 +1301,7 @@ fn quad_mesh(name: &str, quads: &[Quad]) -> SceneMesh {
             triangles.push(Triangle { vertices: t, material: Some(*m) });
         }
     }
-    SceneMesh { name: name.into(), positions, normals: Vec::new(), uvs: Vec::new(), triangles }
+    SceneMesh { name: name.into(), object: None, positions, normals: Vec::new(), uvs: Vec::new(), triangles }
 }
 
 /// A scene of `meshes` in world units with Z up.
@@ -1490,6 +1492,7 @@ fn more_room_names_than_a_structure_holds_are_refused() {
         let x = i as f32;
         SceneMesh {
             name: format!("cluster_{i}"),
+            object: None,
             positions: vec![[x, 0.0, 0.0], [x + 0.5, 0.0, 0.0], [x, 0.5, 0.0]],
             normals: Vec::new(),
             uvs: Vec::new(),
@@ -1584,4 +1587,121 @@ fn a_non_convex_portal_outline_comes_back_as_convex_pieces() {
     assert!((whole - 3.0).abs() < 1e-5, "{whole}");
     assert!((pieces - whole).abs() < 1e-5, "{pieces} of {whole}");
     assert!(polygons.iter().all(|p| p.res == 1));
+}
+
+// Placed objects.
+
+/// The six faces of a box, seen from outside.
+fn sides(lo: [f32; 3], hi: [f32; 3], material: u32) -> Vec<Quad> {
+    let side = |axis: usize, up: bool| (rect(axis, if up { hi } else { lo }[axis], up, lo, hi), material);
+    (0..3).flat_map(|axis| [side(axis, false), side(axis, true)]).collect()
+}
+
+/// What is solid and not drawn, of the placed object `object` or of none.
+fn solid(object: Option<u32>, quads: &[Quad]) -> SceneMesh {
+    SceneMesh { object, ..quad_mesh("collision", quads) }
+}
+
+/// A floor of ten units, drawn and solid, with `solids` over it.
+fn yard(solids: Vec<SceneMesh>) -> Scene {
+    let floor = [(rect(2, 0.0, true, [0.0; 3], [10.0, 10.0, 0.0]), 0)];
+    let mut meshes = vec![quad_mesh("floor", &floor), solid(None, &floor)];
+    meshes.extend(solids);
+    meshes_scene(&["wall", "+sky"], meshes)
+}
+
+/// Every placed object apart, though the structure could hold them.
+fn all_apart() -> Options {
+    Options { objects_apart: true, ..Options::default() }
+}
+
+fn built_yard(solids: Vec<SceneMesh>) -> Built {
+    build(&yard(solids), &all_apart(), &any_shader).expect("builds")
+}
+
+#[test]
+fn objects_the_structure_can_hold_are_its_own() {
+    let [[lo, hi], _] = INTO_EACH_OTHER;
+    let with = |object| build(&yard(vec![solid(object, &sides(lo, hi, 0))]), &Options::default(), &any_shader).unwrap();
+    let (placed, plain) = (with(Some(4)), with(None));
+    assert_eq!(placed.brushed, plain.brushed);
+    assert_eq!(placed.report.notes, plain.report.notes);
+}
+
+/// Two boxes one unit into each other, their tops and two of their sides on
+/// one plane.
+const INTO_EACH_OTHER: [[[f32; 3]; 2]; 2] = [[[1.0, 1.0, 1.0], [3.0, 3.0, 3.0]], [[2.0, 1.0, 1.0], [4.0, 3.0, 3.0]]];
+
+#[test]
+fn placed_objects_that_overlap_do_not_cut_each_other_apart() {
+    let of = |object: fn(u32) -> Option<u32>| {
+        let boxes = INTO_EACH_OTHER.iter().zip(0..);
+        built_yard(boxes.map(|([lo, hi], n)| solid(object(n), &sides(*lo, *hi, 0))).collect())
+    };
+    let one = of(|_| None);
+    assert!(one.report.overlaps_cut + one.report.overlaps_covered > 0);
+    assert!(one.brushed.placed.is_empty());
+
+    let apart = of(Some);
+    let r = &apart.report;
+    assert_eq!((r.overlaps_cut, r.overlaps_covered), (0, 0));
+    assert_eq!((r.collision_surfaces, r.collision_polygons), (1, 13), "the floor alone is the structure's");
+    assert_eq!((r.placed_objects, r.placed_parts, r.placed_surfaces, r.placed_largest), (2, 2, 12, 6));
+    assert_eq!(apart.brushed.mesh, one.brushed.mesh, "what is drawn is the same");
+    for (p, [lo, hi]) in apart.brushed.placed.iter().zip(INTO_EACH_OTHER) {
+        let corners = p.collision.vertices.iter().map(|v| std::array::from_fn(|a| v.point[a] + p.at[a]));
+        assert_eq!(bounds_of(corners), [lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]]);
+    }
+    let names: Vec<&str> = r.timings.iter().map(|t| t.stage).collect();
+    assert_eq!(names, ["gather", "faces", "placed", "collision", "compile", "place", "finish"]);
+}
+
+/// `count` boxes of a unit to each axis, a unit between them.
+fn many(count: [usize; 3]) -> Vec<Quad> {
+    let at = |x: usize, y: usize, z: usize| [x, y, z].map(|v| v as f32 * 2.0 + 1.0);
+    let mut out = Vec::new();
+    for x in 0..count[0] {
+        for y in 0..count[1] {
+            for z in 0..count[2] {
+                let lo = at(x, y, z);
+                out.extend(sides(lo, lo.map(|v| v + 1.0), 0));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn an_object_of_more_faces_than_a_body_can_name_is_parted() {
+    let most = content_kit::stage::brushed::DEFINITION_SURFACES;
+    let quads = many([15, 10, 10]);
+    assert!(quads.len() >= most);
+    let b = built_yard(vec![solid(Some(7), &quads)]);
+    let r = &b.report;
+    assert_eq!((r.collision_surfaces, r.placed_objects, r.placed_parts), (1, 1, 2));
+    assert_eq!(r.placed_surfaces, quads.len());
+    assert!(r.placed_largest < most, "{}", r.placed_largest);
+    assert!(r.notes.iter().any(|n| n.starts_with("placed object 7") && n.contains("2 parts")), "{:?}", r.notes);
+}
+
+#[test]
+fn a_structure_keeps_the_smallest_object_when_it_has_nothing_else_solid() {
+    let [[a, b], [c, d]] = INTO_EACH_OTHER;
+    let mut large = sides(a, b, 0);
+    large.extend(sides([6.0; 3], [7.0; 3], 0));
+    let mut scene = yard(vec![solid(Some(0), &large), solid(Some(1), &sides(c, d, 0))]);
+    scene.meshes.remove(1);
+    let built = build(&scene, &all_apart(), &any_shader).expect("builds");
+    let r = &built.report;
+    assert_eq!((r.collision_surfaces, r.placed_objects, r.placed_surfaces), (6, 1, 12));
+    assert!(r.notes.iter().any(|n| n.starts_with("nothing solid is the structure's own")), "{:?}", r.notes);
+}
+
+#[test]
+fn a_sky_face_of_an_object_closes_the_level() {
+    let [[lo, hi], _] = INTO_EACH_OTHER;
+    let mut quads = sides(lo, hi, 0);
+    quads.push((rect(2, 9.0, false, [0.0; 3], [10.0, 10.0, 0.0]), 1));
+    let r = built_yard(vec![solid(Some(0), &quads)]).report;
+    assert_eq!((r.collision_surfaces, r.placed_surfaces), (2, 6));
 }
