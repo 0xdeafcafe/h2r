@@ -1143,12 +1143,14 @@ fn apply_map_items(
     let source = resources::Source::new(build);
     let base = Base::Shared(&source);
     let map = map::Map::from_reader(base.reader()).map_err(|e| e.to_string())?;
-    let (applied, held) = crate::rewrite::applied_to(packages, &taken, &target, &map);
+    let (applied, held) = crate::served::applied_to(packages, &taken, &target, &map);
     drop(map);
     record.held = held;
     if applied.is_empty() {
         return Ok((record, None));
     }
+    #[cfg(not(feature = "game"))]
+    crate::without_game::stop(&applied, &target)?;
     let (patched, off) = crate::onto::build_with_fewer(&applied, strict, |applied| {
         let patched = crate::onto::build_sandbox_items(
             base,
@@ -1447,7 +1449,7 @@ fn report_to(served: &crate::Served, on_served: Option<&OnServed>, level: &str, 
         for refusal in &record.refused {
             eprintln!("packages: level {name}: {refusal}");
         }
-        crate::rewrite::merge(served, &name, record);
+        crate::served::merge(served, &name, record);
     }
     if let Some(f) = on_served {
         f(level, a.entry.as_ref());

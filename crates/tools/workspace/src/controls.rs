@@ -52,6 +52,7 @@ pub fn read(package: &Loaded) -> Result<Option<Sets>, String> {
     decode(&item.maps, bytes).map(Some)
 }
 
+#[cfg(feature = "game")]
 fn active(packages: &[Loaded]) -> Vec<Sets> {
     packages.iter().filter_map(|p| match read(p) {
         Ok(sets) => sets,
@@ -64,6 +65,7 @@ fn active(packages: &[Loaded]) -> Vec<Sets> {
 
 /// Both hosts pass the enabled packages in load order. Install even an
 /// empty list so a second session cannot inherit the first one's controls.
+#[cfg(feature = "game")]
 pub(crate) fn publish(packages: &[Loaded]) {
     ::game::pointer_cursor::install(active(packages));
     // The first menu can precede a map load. The map loader applies these

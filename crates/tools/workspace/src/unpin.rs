@@ -33,6 +33,7 @@ impl MapUnpin {
     }
 
     /// Keep the old bytes of templates a later builder references by address.
+    #[cfg(feature = "game")]
     pub(crate) fn preserving(mut self, preserve: BTreeSet<TagId>) -> Self {
         self.preserve = preserve;
         self

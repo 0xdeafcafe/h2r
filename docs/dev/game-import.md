@@ -232,7 +232,7 @@ folds into it when a slice rewrites it ([multi-game.md](multi-game.md)
 | `game-core` | `LevelPolicy`: health model, HUD style, converted-level marker | `health.rs`, `hud.rs`, `campaign_cache.rs` (`game_registry::of_campaign_level`) |
 | `game-render` | `Attachment`: a reader per attachment group | `level_imported::Structure` (`light`, `textures`, `water`), `sky_clouds_package.rs` |
 | `sim-objects` | `MovementStep`: a game's movement step (`crates/games/h3-sim` registers it; boot calls `register`) | `sim_bridge::tag_store::start_movement` |
-| `font` | glyph sets from stored tags | `formats/font/src/h1_weapons`, `workspace/src/kits.rs` (`glyphs`) |
+| `font` | glyph sets from stored tags | `formats/font/src/h1_weapons`, `workspace/src/kits/steps.rs` (`glyphs`) |
 
 ### Commands
 

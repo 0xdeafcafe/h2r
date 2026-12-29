@@ -10,6 +10,16 @@ publish = false
 doc = ["apps/studio/studio-redesign.md", "tools/workspace/tag-workspace.md"]
 status = "in progress"
 
+[features]
+default = ["game"]
+# What only the game's own code can do: the UI items, a hopper image, the
+# rewrite of the game's files and the kits' steps. Everyone takes it but the
+# importers, whose tests build without the game, Live or the network
+# (docs/tools/import-check/import-check.md). Without it such an item is refused
+# by name (`without_game`). This crate's own tests need it, but for
+# tests/without_game.rs.
+game = ["dep:game", "dep:live-proto"]
+
 [dependencies]
 hostfs.workspace = true
 # The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
@@ -99,7 +109,7 @@ firefight = { path = "../../formats/firefight" }
 
 # The UI screen tag generator and retail edit format. The crate is `game-core`; the code
 # keeps naming it `game` (the façade `game` re-exports all of it).
-game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["rules"] }
+game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["rules"], optional = true }
 
 # The `vr-tuning` builder's document (`vr_tuning`).
 vr-tuning = { path = "../../platform/vr-tuning" }
@@ -119,9 +129,10 @@ shader-edit = { path = "../shader-edit" }
 vr-grip.workspace = true
 
 # Validate the playlist editor's hopper images and download envelopes.
-live-proto.workspace = true
+live-proto = { workspace = true, optional = true }
 
 [dev-dependencies]
+live-proto.workspace = true
 sim-objects.workspace = true
 sim-tags.workspace = true
 sim-world.workspace = true

@@ -320,6 +320,8 @@ fn settle(
     mut assets: Option<&mut dyn Assets>,
     streamed: bool,
 ) -> Result<(TagSet, Report, Option<Overlay>), String> {
+    #[cfg(not(feature = "game"))]
+    crate::without_game::stop(packages, target)?;
     let Some(strict) = strict else {
         return match attempt(base, packages, target, None, assets, streamed) {
             Ok(built) => Ok(built),

@@ -21,7 +21,8 @@ tags.workspace = true
 toml.workspace = true
 xiso.workspace = true
 timeline = { path = "../../runtime/timeline" }
-workspace = { path = "../../tools/workspace" }
+# Without the game: importing needs none of it, and neither do the tests.
+workspace = { path = "../../tools/workspace", default-features = false }
 sky-clouds = { path = "../../platform/sky-clouds" }
 # A Halo 3 level's authored world (`[world]`, h3_store_level.rs).
 sky-light = { path = "../../platform/sky-light" }

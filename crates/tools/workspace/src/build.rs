@@ -300,6 +300,8 @@ impl Cx<'_> {
         TagKey::new(group, path.replace('/', "\\"))
     }
 
+    /// Carry on from `set`, the map a `screens` or `settings` item built.
+    #[cfg(feature = "game")]
     pub(crate) fn pin_snapshot(&mut self, set: TagSet, unpin: Result<MapUnpin, String>) {
         *self.set = set;
         self.state.snapshot_unpin = Some(unpin);
