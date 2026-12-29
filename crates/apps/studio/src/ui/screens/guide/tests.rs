@@ -71,7 +71,7 @@ fn the_search_lists_the_pages_that_say_it() {
     h.capture(&mut app, 2).unwrap();
     h.scene.find("###guide-page-sound").unwrap();
     assert!(h.scene.find("###guide-page-sky").is_err() && h.scene.find("###guide-folder-Make").is_err());
-    h.step(&mut app, &Step::Type("zzz".into())).unwrap();
+    h.step(&mut app, &Step::Type(" zzz".into())).unwrap();
     h.capture(&mut app, 2).unwrap();
     h.step(&mut app, &click("###guide-none")).unwrap();
     h.capture(&mut app, 2).unwrap();

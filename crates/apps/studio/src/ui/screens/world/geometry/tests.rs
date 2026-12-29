@@ -328,6 +328,14 @@ fn the_name_of_an_open_area_keeps_its_corner() {
     let mut h = window(&mut app, WorldTool::Select);
     assert_eq!(h.studio.viewport.mesh_label_foot(), 0.0, "nothing is edited");
     app.dispatch(Action::Model(crate::app::modeling::ModelAction::Open(target)));
+    // It is read on a thread of its own.
+    for _ in 0..1_000 {
+        if app.modeling.session.active.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
     h.step(&mut app, &Step::Wait(2)).unwrap();
-    assert!(h.studio.viewport.mesh_label_foot() > 0.0);
+    assert!(h.studio.viewport.mesh_label_foot() > 0.0, "{:?}", app.modeling.session.active);
 }
