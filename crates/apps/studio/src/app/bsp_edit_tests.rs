@@ -34,6 +34,12 @@ fn mode_names_are_the_apis() {
 }
 
 #[test]
+fn a_refusal_is_said_without_the_areas_number() {
+    assert_eq!(in_words("cluster:e38c0218:0: The two cut ends do not face each other"), "The two cut ends do not face each other");
+    assert_eq!(in_words("open an area first: click one"), "Open an area first: click one");
+}
+
+#[test]
 fn a_click_opens_the_floor_in_face_mode_and_coplanar_takes_the_rest() {
     let (mut app, dir) = opened("click");
     assert!(app.bsp_status().is_none(), "nothing open");

@@ -159,6 +159,13 @@ pub fn mode_name(m: SelectMode) -> &'static str {
     }
 }
 
+/// A refusal as a person reads it: without the area's own number in front
+/// (`cluster:e38c0218:0: `), which is for the agent API.
+fn in_words(why: &str) -> String {
+    let said = why.split_once(": ").filter(|(area, _)| Target::parse(area).is_some()).map_or(why, |(_, said)| said);
+    super::mood::capital(said)
+}
+
 impl App {
     pub(super) fn run_bsp(&mut self, a: BspAction) {
         let r = match a {
@@ -238,7 +245,7 @@ impl App {
             BspAction::Save { .. } => self.save_bsp(),
         };
         if let Err(e) = r {
-            self.error(format!("BSP: {e}"));
+            self.error(in_words(&e));
         }
         self.push_geometry_changes();
     }
