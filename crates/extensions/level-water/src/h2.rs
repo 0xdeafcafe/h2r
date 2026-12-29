@@ -35,7 +35,8 @@
 //! docs/engine/native-render/water.md, "Halo 1".
 //!
 //! The light ([`light`]): the lightmap page of the part's lightmap key at
-//! its lightmap coordinates for `water_light`; no dynamic lights
+//! its lightmap coordinates for `water_light`, or for water somebody laid the
+//! light measured round it ([`crate::light`]); no dynamic lights
 //! (`water_dynamic` is zero: **G**, the engine's Halo 2 light list is not
 //! bound to the water); no atmosphere (`water_fog` leaves the colour as it
 //! is: Halo 2's authored fog is the frame's fog pass, which draws over the
@@ -55,6 +56,8 @@ use native_render::stage_images::{LayeredImages, MapStageSource, StageDecoder, S
 use native_render::water::gpu::{LIGHT_BINDING, LightResource, Water};
 use native_render::water::{Light, Mode};
 use native_render::world::{Aabb, LightmapKey, Owner, World};
+
+use crate::light::{LightMap, named};
 
 /// Where the compiled water templates keep the bump map and the
 /// reflection among their bitmaps (`water_pool`: bump, reflection, the
@@ -467,6 +470,9 @@ pub struct Built {
     pub parts: HashSet<(Owner, u32)>,
     /// Triangles that name a vertex the world lacks, left out.
     pub dropped: usize,
+    /// The light measured for water somebody laid ([`crate::light::lay`]),
+    /// which its surfaces name in place of a lightmap page.
+    pub lights: Vec<LightMap>,
 }
 
 /// `world`'s transparent parts of the materials in `shaders`, as water
@@ -524,6 +530,7 @@ pub fn build(world: &World, shaders: &BTreeMap<u16, Shader>, checksum: u32) -> B
         textures: texture_pack::Pack { structure_checksum: checksum, textures },
         parts,
         dropped,
+        lights: Vec::new(),
     }
 }
 
@@ -659,9 +666,9 @@ pub fn light() -> Light {
     }
 }
 
-/// `built` bound, each surface lit by its lightmap page from `lightmaps`
-/// (white where the part has none, or its page did not decode: logged
-/// once). `None` for a level whose surfaces are all empty.
+/// `built` bound, each surface lit by its lightmap page from `lightmaps`, or
+/// by the light measured for it (white where it has neither, or its page did
+/// not decode: logged once). `None` for a level whose surfaces are all empty.
 pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, built: &Built, lightmaps: &dyn Fn(LightmapKey) -> Option<Image>) -> Option<Water> {
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("halo 2 water light"),
@@ -674,14 +681,17 @@ pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, built: &Built, lightmaps:
     let mut light_for = |code: i32| -> Vec<LightResource> {
         let view = pages
             .entry(code)
-            .or_insert_with(|| match page_key(code).and_then(lightmaps) {
-                Some(image) => native_render::gpu::texture(device, queue, &image, "halo 2 water lightmap"),
-                None => {
-                    if code >= 0 {
-                        logging::warn_once!(target: "native_render", "halo 2 water: lightmap page {code:#x} is not decoded; lit in white");
-                    }
-                    white.clone()
+            .or_insert_with(|| {
+                if let Some(measured) = named(built, code) {
+                    return measured.texture(device, queue);
                 }
+                if let Some(image) = page_key(code).and_then(lightmaps) {
+                    return native_render::gpu::texture(device, queue, &image, "halo 2 water lightmap");
+                }
+                if code >= 0 {
+                    logging::warn_once!(target: "native_render", "halo 2 water: lightmap page {code:#x} is not decoded; lit in white");
+                }
+                white.clone()
             })
             .clone();
         vec![LightResource::Texture(view), LightResource::Sampler(sampler.clone())]

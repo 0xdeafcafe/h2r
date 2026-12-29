@@ -2226,7 +2226,11 @@ fn load_ready(
             if built.dropped > 0 {
                 logging::info!(target: "native_world", "{} BSP {}: {} water triangles name vertices the world lacks and are left out", key.map, key.index, built.dropped);
             }
-            freshwater = crate::native_water_authored::lay_h2(&key.map, &mut built, &ground);
+            let baked = || {
+                let parts = world.draws.iter().map(|d| (d.lightmap, d.first_index, d.index_count));
+                level_water::light::Baked::of(&world.vertices, &world.indices, parts, &|k| lightmaps.get(&k).cloned())
+            };
+            freshwater = crate::native_water_authored::lay_h2(&key.map, &mut built, &ground, &baked);
             if agent::hot::region::is_incursion(Some(&key.map)) {
                 inlets = Some(crate::native_water_authored::inlets::Inlets::bind(
                     &mut built.pack, &mut built.textures.textures,

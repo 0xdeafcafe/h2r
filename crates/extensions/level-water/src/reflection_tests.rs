@@ -25,6 +25,7 @@ fn halo3_water_on_a_dry_level_reads_the_lake_mirror_on_the_gpu() {
         textures: level_packs::texture_pack::Pack { textures: extra, ..Default::default() },
         parts: Default::default(),
         dropped: 0,
+        lights: Vec::new(),
     };
     let lake = h2::new(device, queue, &built, &|_| None).unwrap();
     assert_eq!(lake.planes().len(), 1);

@@ -1,7 +1,7 @@
 # Water surfaces
 
 Status: Partly built. Halo 3's water (`rmw `) and Halo 2's water (a structure part of a `water` shader template) draw through it. Halo 3's draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. Its ripples draw (stamp and step passes before the water), and the underwater view draws (the eye under a surface). Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/level-water/src/h2.rs` (the Halo 2 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/formats/level-packs/src/water_authored.rs` (placed water), `crates/extensions/game-render/src/native_water_authored.rs`, `crates/extensions/level-water/src/styles.rs` (the presets), `crates/formats/water-shore` and `crates/extensions/level-water/src/shore.rs` (the shore), `crates/games/h3-water` (Halo 3's water on other levels), `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`, `level-water/src/h2.rs` (its `tests`), `level-water/src/styles.rs`, `h3-water/src/tests.rs`, `h3-water/src/stand_in.rs`, `h1-render/src/lib.rs` (`the_preset_ripples_cross_and_climb`).
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/level-water/src/h2.rs` (the Halo 2 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/formats/level-packs/src/water_authored.rs` (placed water), `crates/extensions/game-render/src/native_water_authored.rs`, `crates/extensions/level-water/src/styles.rs` (the presets), `crates/formats/water-shore` and `crates/extensions/level-water/src/shore.rs` (the shore), `crates/extensions/level-water/src/light.rs` (the light on laid water), `crates/games/h3-water` (Halo 3's water on other levels), `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`, `level-water/src/h2.rs` (its `tests`), `level-water/src/styles.rs`, `level-water/src/light_tests.rs`, `h3-water/src/tests.rs`, `h3-water/src/stand_in.rs`, `h1-render/src/lib.rs` (`the_preset_ripples_cross_and_climb`).
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game: each game feeds it a pack and a light (Halo 3's from the converter, Halo 2's from the loaded BSP). The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -63,7 +63,7 @@ Halo 2 has no water pack file: the load lifts the water out of the BSP it has re
 | bitmap 1, a cube | the environment cube, faces square (at most `CUBE_SIDE`, 256, box-filtered), alpha forced opaque so none of it is sun |
 | bitmap 1, a flat image | a cube of its mean colour |
 
-Halo 2's pass is `r0 = t3.a * t1` (the Fresnel weighing the reflection), then the refraction `t2`, with no waves, foam, colour or lightmap, so the look is a clear still body: the scene behind, bent by the bump, and the reflection by Fresnel. The adapter's light is the lightmap page at the surface's lightmap coordinates (`water_light`; the look's weights for it are zero, as retail's pass reads no lightmap); `water_dynamic` is zero and `water_fog` leaves the colour as it is, since Halo 2's authored fog is the frame's fog pass, which draws over the water's depth.
+Halo 2's pass is `r0 = t3.a * t1` (the Fresnel weighing the reflection), then the refraction `t2`, with no waves, foam, colour or lightmap, so the look is a clear still body: the scene behind, bent by the bump, and the reflection by Fresnel. The adapter's light is the lightmap page at the surface's lightmap coordinates (`water_light`; the look's weights for it are zero, as retail's pass reads no lightmap), or the light [measured round water somebody laid](#the-light-on-it); `water_dynamic` is zero and `water_fog` leaves the colour as it is, since Halo 2's authored fog is the frame's fog pass, which draws over the water's depth.
 
 The parts leave the old path where the water has them: the sorted layer 15 skips them (`native_layers_glue::frame::draw`, `Ready::h2_water_parts`), the layer 6 edge blend never takes their materials (`native_water_glue::load`'s `foreign` set), and the same first stage of the sorted list (`H3WaterStage`) draws them with `level_water::h2::draw`. A water shader with no bump map draws a flat body, and one whose shader library does not read keeps its parts on the old path; each logs its cause once.
 
@@ -148,7 +148,7 @@ refraction offset. A shader carrying only the tile has one layer at
 
 ### Placed water
 
-A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add surfaces to the level's water: flat rectangles an author places in Studio ([water.md](../../apps/studio/water.md)). The BSP load reads the package stack for its map and lays each surface into the pack before it is bound (`game_render::native_water_authored::lay` from `native_world_glue`): into the Halo 3 pack, or into the Halo 2 pack, which is built for every BSP and is empty for a level with no water shader. A surface takes the look of the pack that has its name; `plain` (`level_water::h2::plain_look`: no bump, no reflection map, the Halo 2 refraction) is added to the pack when a surface asks for it. A surface is four vertices facing up and two triangles, lit by no page (the Halo 3 mean light, white for Halo 2), and gives the simulation no waves. `water.reload` loads the world again for new water ([agent-api.md](../../extensions/agent/agent-api.md), "water").
+A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add surfaces to the level's water: flat rectangles an author places in Studio ([water.md](../../apps/studio/water.md)). The BSP load reads the package stack for its map and lays each surface into the pack before it is bound (`game_render::native_water_authored::lay` from `native_world_glue`): into the Halo 3 pack, or into the Halo 2 pack, which is built for every BSP and is empty for a level with no water shader. A surface takes the look of the pack that has its name; `plain` (`level_water::h2::plain_look`: no bump, no reflection map, the Halo 2 refraction) is added to the pack when a surface asks for it. A surface is four vertices facing up and two triangles, lit by no page (the Halo 3 mean light, white for Halo 2, which a Halo 1 or 3 style has [measured](#the-light-on-it) in its place), and gives the simulation no waves. `water.reload` loads the world again for new water ([agent-api.md](../../extensions/agent/agent-api.md), "water").
 
 ### Presets
 
@@ -241,7 +241,37 @@ It is made once, when the level's water is laid: on the loading thread in the ga
 
 Ground sculpted in Studio moves the shore in a running game only once the level is built and loaded again: the game measures from the structure and not from live patches.
 
-**Tests:** `water-shore/src/tests.rs`, `level-water/src/shore.rs` (its `tests`), `ground_dug_under_water_moves_its_shore`, and on a disc `zanzibar_s_beach_as_it_was_made_and_with_its_shore`, which writes the beach before and after.
+`water_shore::lies` is how much foam there is at a depth and a distance from the shore. Studio's own picture of poured and placed water (`level-picture/src/dress.wgsl`) lays its foam by the same rule at each pixel, breaks it up by a foam picture made in code with Halo 3's mean alpha (0.655), and fades the water in over the same depth, so what is poured looks in Studio as it does in the game.
+
+**Tests:** `the_shader_s_shore_is_the_game_s` (`level-picture`), `water-shore/src/tests.rs`, `level-water/src/shore.rs` (its `tests`), `ground_dug_under_water_moves_its_shore`, and on a disc `zanzibar_s_beach_as_it_was_made_and_with_its_shore`, which writes the beach before and after.
+
+### The light on it
+
+Water drawn as Halo 3's or Halo 1's on another level takes the baked light of what stands round it (`level_water::light`): its body, its foam and its sun spot are as dark in a cave as the cave is. The page and the coordinates the level's own water part has are not used, since Halo 2's pass reads none.
+
+```text
+ the faces the level draws whole, and their pages ─> Baked: a sample each unit ─┐
+ surfaces in such a style ─> bodies that touch ─────────────────────────────────┴─> LightMap ─> bound as the body's page
+```
+
+| | |
+|---|---|
+| A sample | its place, the way it faces, its area and `(2 * page)^2`: the game draws ground at twice its page in screen values, and the water's light goes to the screen by a root, so both darken alike |
+| A texel | one a unit, 2 to 48 a side, linear half floats over the body's box |
+| Its light | every sample near, by `area / (distance^2 + 0.75^2)^2` |
+| Near | within 8 units of the body, else 32, else 128, else the whole level |
+| Left out | faces turned away (cosine under -0.5): the hill on a cave, the far side of a wall. They count where there is nothing else |
+| No baked light in the level | white, and the log says so |
+
+It is measured where the shore is, once for each laying, and the log says how many surfaces it lit. Dynamic scales it with the sky as it scales a page. Lamps that move with the game are not in it.
+
+The reflected cube is dimmed as Halo 3 dims it and no more: the light, past `shadow_intensity_mark`, weighs the sun spot, and the sky under the `sunspot_cut` keeps its strength whatever the light is ([the shader](#the-shader), step 4). Last Resort's cut and coefficient leave 0.15 of the cube in the dark.
+
+A [sheet](#sheets) is measured for only where its document has no `sky`: with one, its colour has that sky's light in it already, and its foam is lit in white.
+
+Studio's picture of poured and placed water is lit the same on a level with no sky of the map's own, corner by corner (`level-view/src/water.rs`, `Water::lit`).
+
+**Tests:** `level-water/src/light_tests.rs`, `poured_water_has_the_light_of_the_ground_round_it` (`level-view`).
 
 ### Sheets
 
@@ -261,7 +291,7 @@ A `water` item may also hold bodies with a mesh of their own (`level_packs::wate
 | `material` | the level's own look of that name in place of all of these, lying flat |
 | the document's `sky` (`Mirror`) | the environment cube, its alpha over the sunspot cut round the sun, with a reflection coefficient of 1: Halo 3's cube is dark, and its 15 makes up for that |
 
-A sheet is lit by no page, so its colour is what the document gives. It gives the simulation no waves: nothing floats on it and an eye under it sees no fog.
+A sheet is lit by no page, so under a `sky` of the document's its colour is what the document gives; with none it takes [the light round it](#the-light-on-it). It gives the simulation no waves: nothing floats on it and an eye under it sees no fog.
 
 ### Tessellation
 

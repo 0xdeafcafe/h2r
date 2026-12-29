@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 
 /// The most corners all of its water has together.
 pub const MAX_CORNERS: usize = 1 << 20;
+/// For a corner of a [`Pool`] that does not know how far its shore is.
+pub const UNKNOWN: f32 = -1_000_000.0;
 /// The widest a sky's picture is.
 pub const MAX_WIDTH: u32 = 8192;
 
@@ -44,8 +46,12 @@ impl std::fmt::Debug for Dome {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pool {
-    /// The light it gives back, in linear light: its colour under the sky.
+    /// Its colour under a white light, linear.
     pub colour: [f32; 3],
+    /// The light on it, linear: none is white, one is all over it, and else
+    /// each corner has its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub light: Vec<[f32; 3]>,
     /// The depth at which hardly any of the bed shows, world units.
     pub clarity: f32,
     /// How strong its ripples are, 0 to 1.
@@ -55,12 +61,13 @@ pub struct Pool {
     /// How high its waves are and how far from one to the next, world units.
     #[serde(default)]
     pub waves: [f32; 2],
-    /// How far out from a shore foam lies and how much, 0 to 1, for water whose
-    /// corners do not know where the shore is.
+    /// How far out from its shore foam lies and how much, 0 to 1. It lies there
+    /// as `water_shore::lies` has it, which is how a game lays it.
     #[serde(default)]
     pub shore: [f32; 2],
-    /// x, y, z, the depth under it where nothing is seen behind it, and how
-    /// much foam lies there.
+    /// x, y, z, the depth under it where nothing is seen behind it, and how far
+    /// the shore is, below 0 on land; [`UNKNOWN`] where nobody measured, which
+    /// takes it from the depth.
     pub corners: Vec<[f32; 5]>,
     pub triangles: Vec<[u32; 3]>,
 }
@@ -121,6 +128,12 @@ impl Dressing {
             let look = look.chain(&pool.waves).chain(&pool.shore);
             if !look.chain(pool.corners.iter().flatten()).copied().all(f32::is_finite) || pool.clarity <= 0.0 {
                 return Err(format!("water {i}: a number of it cannot be drawn"));
+            }
+            if !matches!(pool.light.len(), 0 | 1) && pool.light.len() != pool.corners.len() {
+                return Err(format!("water {i}: {} lights for {} corners", pool.light.len(), pool.corners.len()));
+            }
+            if !pool.light.iter().flatten().all(|v| v.is_finite() && *v >= 0.0) {
+                return Err(format!("water {i}: a light of it cannot be drawn"));
             }
             if pool.triangles.iter().flatten().any(|&c| c as usize >= pool.corners.len()) {
                 return Err(format!("water {i}: a triangle names a corner that is not there"));
@@ -254,7 +267,7 @@ impl DressStage {
 
 const UNIFORM: usize = 36;
 /// Floats a corner of the water has in its buffer.
-const CORNER: usize = 15;
+const CORNER: usize = 18;
 
 pub(crate) fn bytes(floats: &[f32]) -> Vec<u8> {
     floats.iter().flat_map(|v| v.to_ne_bytes()).collect()
@@ -334,7 +347,7 @@ impl Pipes {
             ],
         });
 
-        let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32x4];
+        let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32x4, 5 => Float32x3];
         let corners = [Some(wgpu::VertexBufferLayout {
             array_stride: (CORNER * 4) as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -477,9 +490,10 @@ fn water(pools: &[Pool]) -> (Vec<f32>, Vec<u32>) {
     for pool in pools {
         let first = (corners.len() / CORNER) as u32;
         let [r, g, b] = pool.colour;
-        for [x, y, z, depth, foam] in &pool.corners {
-            corners.extend([*x, *y, *z, *depth, *foam, r, g, b, pool.clarity, pool.ripples, pool.shine]);
+        for (i, [x, y, z, depth, away]) in pool.corners.iter().enumerate() {
+            corners.extend([*x, *y, *z, *depth, *away, r, g, b, pool.clarity, pool.ripples, pool.shine]);
             corners.extend(pool.waves.iter().chain(&pool.shore));
+            corners.extend(pool.light.get(i).or(pool.light.first()).unwrap_or(&[1.0; 3]));
         }
         indices.extend(pool.triangles.iter().flatten().map(|i| first + i));
     }

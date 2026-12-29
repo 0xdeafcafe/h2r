@@ -518,7 +518,10 @@ impl Loaded {
             collision: self.collision.as_deref(),
             fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
             camera,
-            dressing: wanted.dressing.clone(),
+            dressing: wanted.dressing.as_ref().map(|worn| match &self.water {
+                Some(Ok(water)) => lock(water).lit(worn),
+                _ => Arc::clone(worn),
+            }),
             air: wanted.air.clone().map(|air| (air, seconds)),
             mist,
             falling,

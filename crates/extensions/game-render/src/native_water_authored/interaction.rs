@@ -277,6 +277,7 @@ mod tests {
             textures: Default::default(),
             parts: Default::default(),
             dropped: 0,
+            lights: Vec::new(),
         };
         built.pack.looks.push(plain_look());
         built.pack.surfaces.push(mesh);

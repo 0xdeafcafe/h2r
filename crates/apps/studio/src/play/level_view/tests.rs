@@ -67,7 +67,7 @@ fn a_page_looks_through_lenses_for_as_long_as_it_asks() {
 fn what_the_map_wears_crosses_as_files() {
     use level_picture::dress::{Dome, Dressing, Falls, Pool};
     let t = Temp::new("level-view-dress");
-    let pool = Pool { colour: [0.1; 3], clarity: 2.0, ripples: 0.0, shine: 0.0, waves: [0.0; 2], shore: [0.0; 2], corners: vec![[0.0; 5]; 3], triangles: vec![[0, 1, 2]] };
+    let pool = Pool { colour: [0.1; 3], light: vec![], clarity: 2.0, ripples: 0.0, shine: 0.0, waves: [0.0; 2], shore: [0.0; 2], corners: vec![[0.0; 5]; 3], triangles: vec![[0, 1, 2]] };
     let falls = Falls { sky: sky_edit::Sky::default(), tags: "tags".into() };
     let worn = Dressing {
         sky: Some(Dome { width: 2, height: 1, rgba: vec![7; 8] }),

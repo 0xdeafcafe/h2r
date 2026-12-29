@@ -26,6 +26,8 @@ wgpu = "30"
 [dev-dependencies]
 key-curves = { path = "../../formats/key-curves" }
 serde_json.workspace = true
+# The shore a game lays, which the shader's numbers are held to.
+water-shore = { path = "../../formats/water-shore" }
 
 [lints]
 workspace = true

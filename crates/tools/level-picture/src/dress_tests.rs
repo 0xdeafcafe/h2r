@@ -19,6 +19,7 @@ fn camera() -> RenderCamera {
 fn pool() -> Pool {
     Pool {
         colour: [0.1, 0.2, 0.3],
+        light: Vec::new(),
         clarity: 2.0,
         ripples: 0.5,
         shine: 0.02,
@@ -78,6 +79,39 @@ fn the_pools_are_one_mesh_with_each_its_own_look() {
 }
 
 #[test]
+fn a_pool_is_lit_white_or_all_over_or_corner_by_corner() {
+    let light = |light: Vec<[f32; 3]>| {
+        let (corners, _) = water(&[Pool { light, ..pool() }]);
+        corners.chunks_exact(CORNER).map(|c| [c[15], c[16], c[17]]).collect::<Vec<_>>()
+    };
+    assert_eq!(light(vec![]), [[1.0; 3]; 3]);
+    assert_eq!(light(vec![[0.1, 0.2, 0.3]]), [[0.1, 0.2, 0.3]; 3]);
+    let each = vec![[0.1; 3], [0.2; 3], [0.3; 3]];
+    assert_eq!(light(each.clone()), each);
+    let wet = |light| Dressing { water: vec![Pool { light, ..pool() }], ..Default::default() }.check();
+    assert!(wet(each).is_ok() && wet(vec![[0.1; 3]; 2]).is_err() && wet(vec![[f32::NAN; 3]]).is_err());
+}
+
+/// Foam lies in Studio's picture where a game has it: the shader's numbers are
+/// `water_shore`'s, and its picture hides under half of what is behind it.
+#[test]
+fn the_shader_s_shore_is_the_game_s() {
+    let source = include_str!("dress.wgsl");
+    let number = |name: &str| -> f32 {
+        let from = format!("const {name}: f32 = ");
+        let at = source.find(&from).unwrap_or_else(|| panic!("no {name}")) + from.len();
+        source[at..].split(';').next().unwrap().parse().unwrap()
+    };
+    let numbers = ["FADE", "SHALLOW", "LINE", "LINE_SHARE", "RUNS_OUT", "UNKNOWN"].map(number);
+    let theirs = [water_shore::FADE, water_shore::SHALLOW, water_shore::LINE, water_shore::LINE_SHARE, water_shore::RUNS_OUT, UNKNOWN];
+    assert_eq!(numbers, theirs);
+    // The sea, a unit from its line on sand that falls one in four.
+    let sea = water_shore::Shore { reach: 2.2, foam: 0.85, waves: 0.35 };
+    let shown = water_shore::lies(0.25, 1.0, &sea) as f32 * number("FOAM_MEAN").powi(2);
+    assert!(shown < 0.2, "{shown} of it is foam");
+}
+
+#[test]
 fn what_cannot_be_drawn_is_refused() {
     let sky = |width, height, bytes| Dressing {
         sky: Some(Dome { width, height, rgba: vec![0; bytes] }),
@@ -105,6 +139,7 @@ fn a_map_wears_its_sky_and_its_water() {
     let far = 300.0;
     let lake = Pool {
         colour: [0.0, 0.5, 0.0],
+        light: Vec::new(),
         clarity: 0.1,
         ripples: 0.0,
         shine: 0.0,

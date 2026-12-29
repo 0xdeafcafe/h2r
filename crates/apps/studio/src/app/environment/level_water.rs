@@ -12,7 +12,7 @@ use ground_edit::{Ground, Stretch};
 use hostfs as fs;
 use level_packs::water_authored::{Doc, Shore, ShoreKind};
 use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook};
-use level_picture::dress::Pool;
+use level_picture::dress::{Pool, UNKNOWN};
 use water_edit::{LEVEL, Op, Pools, Shape, Waters};
 
 use super::level_docs;
@@ -51,9 +51,9 @@ pub(super) fn read(sources: &Path) -> Result<Option<Waters>, String> {
 pub(super) struct Drawn {
     sheets: Vec<Sheet>,
     stands: Vec<Stretch>,
-    /// How far out foam lies on each sheet and how much, where there is no
-    /// height sheet for its corners to know the shore by.
-    shores: Vec<[f32; 2]>,
+    /// Of each sheet, how far out foam lies and how much, and how far the shore
+    /// is from every corner: [`UNKNOWN`] where there is no height sheet.
+    shores: Vec<([f32; 2], Vec<f32>)>,
 }
 
 /// Lays `waters` on `ground` and makes its surfaces. With no height sheet
@@ -71,7 +71,8 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
         if mesh.triangles.is_empty() {
             continue;
         }
-        shores.push(if on_sheet || look.shore == ShoreKind::None { [0.0; 2] } else { [look.foam.width, look.foam.amount] });
+        let foam = if look.shore == ShoreKind::None { [0.0; 2] } else { [look.foam.width, look.foam.amount] };
+        shores.push((foam, mesh.vertices.iter().map(|v| if on_sheet { v.shore } else { UNKNOWN }).collect()));
         let round = |v: f32| (v * 1_000.0).round() / 1_000.0;
         let corners = mesh
             .vertices
@@ -122,14 +123,15 @@ impl Drawn {
         self.sheets
             .iter()
             .zip(&self.shores)
-            .map(|(s, shore)| Pool {
-                colour: lit(s.look.colour, light),
+            .map(|(s, (shore, away))| Pool {
+                colour: s.look.colour,
+                light: light.into_iter().collect(),
                 clarity: s.look.clarity,
                 ripples: s.look.ripples,
                 shine: s.look.shine,
                 waves: [s.look.waves[0], s.look.waves[1]],
                 shore: *shore,
-                corners: s.corners.iter().map(|&[x, y, z, depth, _, foam, ..]| [x, y, z, depth, foam]).collect(),
+                corners: s.corners.iter().zip(away).map(|(&[x, y, z, depth, ..], &away)| [x, y, z, depth, away]).collect(),
                 triangles: s.triangles.clone(),
             })
             .collect()

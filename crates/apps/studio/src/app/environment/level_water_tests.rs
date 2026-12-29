@@ -35,8 +35,16 @@ fn the_picture_and_the_game_get_the_same_water() {
     let pools = drawn.pools(None);
     for (pool, sheet) in pools.iter().zip(&doc.sheets) {
         assert_eq!((&pool.triangles, pool.colour), (&sheet.triangles, sheet.look.colour));
-        assert!(pool.corners.iter().zip(&sheet.corners).all(|(p, s)| p[..4] == s[..4] && p[4] == s[5]));
+        assert!(pool.corners.iter().zip(&sheet.corners).all(|(p, s)| p[..4] == s[..4]));
+        let shore = sheet.shore.expect("a shore");
+        assert_eq!(pool.shore, [shore.reach, shore.foam], "foam lies as far out in both");
+        // The nearer the shore the more foam, by the corner's own measure.
+        assert!(pool.corners.iter().zip(&sheet.corners).all(|(p, s)| (p[4] < shore.reach) == (s[5] > 0.0) || (p[4] - shore.reach).abs() < 0.05));
     }
+    let light = Some([0.5, 0.25, 2.0]);
+    let pool = &drawn.pools(light)[0];
+    assert_eq!((pool.colour, pool.light.as_slice()), (doc.sheets[0].look.colour, &[light.unwrap()][..]), "its foam is lit too");
+    assert!(pool.corners.iter().all(|c| c[4] > level_picture::dress::UNKNOWN));
 }
 
 #[test]
