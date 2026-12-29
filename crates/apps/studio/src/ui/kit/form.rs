@@ -109,20 +109,60 @@ impl Property<'_> {
         on
     }
 
+    /// What a changed value was, the whole words and the longest of them
+    /// that `room` shows, and what a press on it does.
+    fn was_words(&self, ui: &Ui, room: f32) -> Option<(String, String, &'static str)> {
+        if self.was.is_empty() {
+            return None;
+        }
+        match self.change {
+            Change::None => None,
+            Change::Everywhere => {
+                let words = format!("was {}", self.was);
+                Some((words.clone(), words, "Puts it back"))
+            }
+            Change::Level => {
+                let whole = format!("{} everywhere else", self.was);
+                let fits = ui.calc_text_size(&whole)[0] <= room;
+                let shown = if fits { whole.clone() } else { format!("{} elsewhere", self.was) };
+                Some((whole, shown, "Takes this level's own value away"))
+            }
+        }
+    }
+
+    /// Whether [`Self::trail`] is read whole in `room`. A row whose is not
+    /// gives it a line of its own under the field.
+    pub(crate) fn trail_fits(&self, ui: &Ui, room: f32) -> bool {
+        match self.was_words(ui, room) {
+            Some((_, shown, _)) => room > TRAIL_LEAST && ui.calc_text_size(&shown)[0] <= room,
+            None => self.note.is_empty() || ui.calc_text_size(self.note)[0] <= room,
+        }
+    }
+
+    /// What [`Self::trail`] says, at the cursor under the field and as many
+    /// lines as a note takes in `room`. Answers how tall it is.
+    fn trail_under(&self, ui: &Ui, room: f32, hit: &mut RowHit) -> f32 {
+        if self.was_words(ui, room).is_some() {
+            self.trail(ui, room, hit);
+            return size::field();
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let lines = crate::ui::kit::words::wrap_lines(ui, self.note, room);
+        for (n, line) in lines.iter().enumerate() {
+            text(ui, &theme::paint(), x, y + n as f32 * size::BODY_LINE, size::BODY_LINE, room, t::DIM, line);
+        }
+        lines.len() as f32 * size::BODY_LINE + space::WORD
+    }
+
     /// The end of a form's row: what the value was, at the cursor in
     /// `room` points, and a press on it puts it back; the note when it is
     /// not changed.
     pub(crate) fn trail(&self, ui: &Ui, room: f32, hit: &mut RowHit) {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
-        let was = match self.change {
-            Change::None => None,
-            Change::Everywhere => Some((format!("was {}", self.was), "Puts it back")),
-            Change::Level => Some((format!("{} everywhere else", self.was), "Takes this level's own value away")),
-        };
-        match was {
-            Some((words, does)) if room > 24.0 && !self.was.is_empty() => {
-                let shown = crate::ui::kit::words::fit(ui, &words, room);
+        match self.was_words(ui, room) {
+            Some((words, shown, does)) if room > TRAIL_LEAST => {
+                let shown = crate::ui::kit::words::fit(ui, &shown, room);
                 let w = ui.calc_text_size(&shown)[0].ceil();
                 let off = crate::ui::kit::touch::disabled::off(ui, self.off);
                 let on = touch(ui, &label(&words, &format!("{}-was", self.id)), [w, size::field()], &Tip::new(&words, does));
@@ -307,13 +347,19 @@ impl Property<'_> {
         let _ = crate::paint_probe::pose::anchor(self.id, self.tip.name, [y, foot], None);
         audit_form_row(ui, self.tip.name, [x, y, x + avail, foot], label_w - space::icon());
         let note_room = room - w - space::WORD;
-        if note_room > 0.0 {
-            ui.set_cursor_screen_pos([x + label_w + w + space::WORD, y + inset]);
-            self.trail(ui, note_room, &mut hit);
-        }
+        let tall = if self.trail_fits(ui, note_room) {
+            if note_room > 0.0 {
+                ui.set_cursor_screen_pos([x + label_w + w + space::WORD, y + inset]);
+                self.trail(ui, note_room, &mut hit);
+            }
+            0.0
+        } else {
+            ui.set_cursor_screen_pos([x + label_w, foot]);
+            self.trail_under(ui, room, &mut hit)
+        };
         self.take_value(ui, [x, y], [x + label_w + w, foot], &mut hit);
-        row_drawn(ui, row, [x, y], [x + avail, foot]);
-        end_at(ui, [x, foot]);
+        row_drawn(ui, row, [x, y], [x + avail, foot + tall]);
+        end_at(ui, [x, foot + tall]);
         hit
     }
 }
@@ -328,6 +374,8 @@ fn audit_form_row(ui: &Ui, label: &str, area: [f32; 4], label_width: f32) {
 
 const PROPERTY_TRAIL: f32 = size::MARKER + 2.0 * space::FIELD;
 const MARK_HIT_PAD: f32 = 2.0;
+/// Less room than this after a field says nothing of what it was.
+const TRAIL_LEAST: f32 = 24.0;
 
 /// A page's rows stand a little further apart than a tag's, which are many.
 fn row_height() -> f32 {
@@ -1059,5 +1107,53 @@ mod tests {
         assert_eq!(first_width(&widths, &gone, 180.0), Some(76.0));
         assert_eq!(first_width(&widths, &gone, 40.0), Some(LEAST_W));
         assert_eq!(first_width(&[90.0], &(0..0), 40.0), None, "alone, it is where this is");
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use dear_imgui_rs::Condition;
+
+    use super::*;
+    use crate::headless::{Headless, ONE_CONTEXT};
+
+    /// How tall a row with these words after its field is, in a form `wide`.
+    fn tall(h: &mut Headless, wide: f32, row: Property<'_>) -> f32 {
+        let mut tall = 0.0;
+        h.draw(|ui| {
+            ui.window("##form-trail").size([wide, 300.0], Condition::Always).build(|| {
+                let top = ui.cursor_screen_pos()[1];
+                row.form(ui, |w, _| ui.dummy([w, size::field()]));
+                tall = ui.cursor_screen_pos()[1] - top;
+            });
+        }).unwrap();
+        tall
+    }
+
+    #[test]
+    fn words_after_a_field_go_under_it_where_they_do_not_fit() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1600.0, 800.0], 1.0) else { return };
+        let plain = Property { id: "trail", tip: Tip::new("Scope", "Where edits go"), ..Property::default() };
+        let note = Property { note: "Edits go into the open draft. Nothing is saved until you save it yourself.", ..plain };
+        let was = Property { change: Change::Level, was: "7.65", ..plain };
+        let one = tall(&mut h, 1500.0, plain);
+        assert_eq!(tall(&mut h, 1500.0, note), one, "beside the field where there is room");
+        assert_eq!(tall(&mut h, 1500.0, was), one);
+        assert!(tall(&mut h, 560.0, note) > one, "whole, under the field, where there is not");
+        assert!(tall(&mut h, 460.0, was) > one);
+    }
+
+    #[test]
+    fn what_a_value_is_everywhere_else_is_said_shorter_before_it_is_cut() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
+        h.draw(|ui| {
+            let row = Property { change: Change::Level, was: "7.65", ..Property::default() };
+            let shorter = ui.calc_text_size("7.65 elsewhere")[0].ceil();
+            assert_eq!(row.was_words(ui, 500.0).unwrap().1, "7.65 everywhere else");
+            assert_eq!(row.was_words(ui, shorter).unwrap().1, "7.65 elsewhere");
+            assert!(row.trail_fits(ui, shorter) && !row.trail_fits(ui, shorter - 4.0));
+        }).unwrap();
     }
 }

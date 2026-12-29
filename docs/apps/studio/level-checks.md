@@ -32,7 +32,7 @@ checks apply to that mark.
 run. The level files retain the last reported observation for each check.
 A run of one group leaves the other groups in place.
 
-A missing check reads **Not checked yet**. A physics measurement in the
+A missing check reads **Not checked** in the table and **Not checked yet** on its page. A physics measurement in the
 Halo 1 column comes from the requested Halo 1 movement path. The page
 shows missing mover evidence separately.
 
