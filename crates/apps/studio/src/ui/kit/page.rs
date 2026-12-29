@@ -1188,7 +1188,7 @@ fn floats(ui: &Ui) {
         ui.dummy([1.0, space::edge()]);
         feedback::progress(ui, 260.0, None);
         heading(ui, "Toast");
-        feedback::toast(ui, "kit-toast", Level::Done, "Saved to My package", "Show", "Shows the file");
+        feedback::toast(ui, "kit-toast", Level::Done, "Saved to My package", "Show", "Shows the file", 400.0);
         heading(ui, "Nothing here");
         let from = ui.cursor_screen_pos();
         pane::ground(ui, [280.0, 130.0], false);

@@ -406,24 +406,29 @@ pub(crate) enum ToastHit {
 }
 
 /// A message that comes and goes over the page, with the one thing there
-/// is to do about it ("" for none).
-pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> Option<ToastHit> {
+/// is to do about it ("" for none), in `room` points. Words with no room are
+/// cut, and read whole under the pointer.
+pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str, room: f32) -> Option<ToastHit> {
     let height = size::field().max(size::button()).max(size::ICON) + 10.0;
     let shown = said(level, words);
-    let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     let act_id = format!("{id}-act");
     let button = Button::new(&act_id, act, does).tone(Tone::Link);
     let act_w = if act.is_empty() { 0.0 } else { button.natural(ui) + space::word() };
-    let words_w = ui.calc_text_size(words)[0];
-    let w = space::word() + size::ICON + space::icon() + words_w + space::word() + act_w + size::field() + space::icon();
+    let beside = space::word() + size::ICON + space::icon() + space::word() + act_w + size::field() + space::icon();
+    let words = crate::ui::kit::words::fit(ui, &shown, (room - beside).max(1.0));
+    let words_w = ui.calc_text_size(&words)[0];
+    let w = beside + words_w;
     let b = [x + w, y + height];
     let dl = theme::paint();
     toast_face(&dl, [x, y], b, level);
     let mut at = x + space::word();
     icon::draw(ui, level.icon(), [at, mid(y, height, size::ICON)]);
     at += size::ICON + space::icon();
-    text(ui, &dl, at, y, height, words_w + 1.0, t::TEXT, words);
+    text(ui, &dl, at, y, height, words_w + 1.0, t::TEXT, &words);
+    if words != *shown && ui.is_window_hovered() && ui.is_mouse_hovering_rect([at, y], [at + words_w, b[1]]) {
+        super::tips::tooltip_data_now(ui, &crate::ui::kit::words::wrap_lines(ui, &shown, size::FORM_W));
+    }
     at += words_w + space::word();
     let mut hit = None;
     if !act.is_empty() {

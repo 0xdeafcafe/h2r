@@ -230,7 +230,7 @@ pub(super) fn ask(cx: &mut Cx<'_, '_>, area: Area) -> bool {
     }
     let words = "The structures are built in once the map's edits are saved";
     let does = "Saves the map, which is then built again with its structures";
-    let hit = area.draw(cx.ui, |_| feedback::toast(cx.ui, "world-structures", feedback::Level::Info, words, "Save and build", does));
+    let hit = area.draw(cx.ui, |area| feedback::toast(cx.ui, "world-structures", feedback::Level::Info, words, "Save and build", does, area.width()));
     match hit.flatten() {
         Some(feedback::ToastHit::Act) => cx.actions.push(Action::Save),
         Some(feedback::ToastHit::Close) => cx.app.structures_put_away(),

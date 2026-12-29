@@ -176,7 +176,7 @@ stand still in a game, and what has depth drifts with the wind.
 ## The Library
 
 Pieces cut from the game's own skies, shown by their pictures: All, Hills,
-Clouds, Moons, Ring, Built, Glows, Backdrops, Mine. Search takes the piece's
+Clouds, Moons, Ring, Built, Glows, Backdrops, Mine, in a list where they have no room side by side. Search takes the piece's
 name and its level's. The skies are read the first time the pane is in front,
 one after another, and the pieces show as they come. **Mine** has the meshes
 of the package and an **Add a mesh** card, which takes a `.glb`.
