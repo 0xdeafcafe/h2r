@@ -118,6 +118,11 @@ fn a_reference_lists_every_allowed_tag_with_no_cap() {
     assert_eq!(rest[0].name, "things\\odd_one");
     assert_eq!(rest[1].name, "things\\thing_0000", "the others keep their order");
     assert_eq!(link::by_kind(&mut rest, []), [(other, 1), (demo, COUNT)], "with none suggested they stay as they are");
+    // The kinds to press beside it: the suggested first, the others by name.
+    let named = |group: FourCC| if group == demo { "Zebra".to_owned() } else { "ant".to_owned() };
+    let listed = |suggested: &[FourCC]| link::kind_rows(&rest, suggested, named).into_iter().map(|(group, _, many)| (group, many)).collect::<Vec<_>>();
+    assert_eq!(listed(&[]), [(other, 1), (demo, COUNT)]);
+    assert_eq!(listed(&[demo]), [(demo, COUNT), (other, 1)]);
     assert_eq!(kinds(&doc, &[demo]), [demo]);
     assert_eq!(
         tags(&doc, &[], None, "").len(),

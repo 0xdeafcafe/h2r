@@ -11,15 +11,20 @@ use crate::app::interact::{Payload, Target};
 use crate::app::Action;
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane::window;
 use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{weapon_mark, words};
 
 const POPUP: &str = "##link-field-picker";
 const WIDTH: f32 = 440.0;
+/// The list of kinds at the left of it, for a field that takes several, and
+/// the least rows it has room for.
+const KINDS: f32 = 176.0;
+const KIND_ROWS: f32 = 14.0;
 const LIKELY_ROW: f32 = 38.0;
 const SHORT_ROW: f32 = 20.0;
 const LIKELY: usize = 5;
@@ -97,6 +102,39 @@ pub(super) fn by_kind(rest: &mut [&TagEntry], suggested: impl IntoIterator<Item 
         let many = rest.iter().filter(|tag| tag.group == group).count();
         (many > 0).then_some((group, many))
     }).collect()
+}
+
+/// The kinds of `tags` and how many there are of each: the suggested first,
+/// the others by name.
+pub(super) fn kind_rows(tags: &[&TagEntry], suggested: &[FourCC], name: impl Fn(FourCC) -> String) -> Vec<(FourCC, String, usize)> {
+    let mut many: HashMap<FourCC, usize> = HashMap::new();
+    for tag in tags {
+        *many.entry(tag.group).or_default() += 1;
+    }
+    let mut rows: Vec<_> = many.into_iter().map(|(group, many)| (group, name(group), many)).collect();
+    let place = |group: &FourCC| suggested.iter().position(|g| g == group).unwrap_or(usize::MAX);
+    rows.sort_by_cached_key(|(group, name, _)| (place(group), name.to_lowercase(), group.0));
+    rows
+}
+
+/// The kinds to press, one of which the list beside it is kept to.
+fn kind_list(ui: &Ui, area: Area, rows: &[(FourCC, String, usize)], kept: Option<FourCC>) -> Option<Option<FourCC>> {
+    let mut pressed = None;
+    area.draw(ui, |area| window::scroll(ui, "##link-kinds", area.size(), WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, "The picker owns its arrow keys", || {
+        let whole = words::thousands(rows.iter().map(|row| row.2).sum());
+        if Row::new("link-kind-all", "All kinds").icon(Icon::Label).note(&whole).pitch(SHORT_ROW)
+            .selected(kept.is_none(), true).does("Lists the tags of every kind").show(ui).clicked {
+            pressed = Some(None);
+        }
+        for (group, name, many) in rows {
+            let id = format!("link-kind-{}", tags::defs::fourcc_text(*group).trim_end());
+            if Row::new(&id, name).icon(crate::ui::tags::class::icon(*group)).note(&words::thousands(*many)).pitch(SHORT_ROW)
+                .selected(kept == Some(*group), true).does("Lists the tags of this kind alone").show(ui).clicked {
+                pressed = Some(Some(*group));
+            }
+        }
+    }));
+    pressed
 }
 
 pub(crate) const EXTERNAL: &str = "Bring this tag into the level to link it";
@@ -185,15 +223,19 @@ pub(super) fn draw(
 ) -> bool {
     use tags::registry::Kind;
 
-    let groups: &[FourCC] = match &open.field.kind {
+    let takes: &[FourCC] = match &open.field.kind {
         Kind::TagRef { groups } | Kind::Datum { groups } => groups,
         _ => return true,
     };
+    // The kind that was pressed stands for all the field takes.
+    let kept = open.kind;
+    let groups = kept.as_ref().map_or(takes, std::slice::from_ref);
+    let several = super::kinds(doc, takes).len() > 1;
     if opening {
         ui.open_popup(POPUP);
         crate::ui::kit::keys::take();
     }
-    let Some(_popup) = menu::field_popup(ui, POPUP, anchor, WIDTH) else {
+    let Some(_popup) = menu::field_popup(ui, POPUP, anchor, if several { WIDTH + KINDS } else { WIDTH }) else {
         if opening {
             open.opening = true;
         }
@@ -219,7 +261,8 @@ pub(super) fn draw(
     let wide = ui.content_region_avail()[0];
     let (changed, _) = Search::new("pick-link-search", &hint, wide)
         .input(ui, &mut open.query, &mut false, opening, dear_imgui_rs::InputTextFlags::empty());
-    let all = super::tags_for(doc, Some(open.tag), groups, None, &open.query, available_text);
+    let every = super::tags_for(doc, Some(open.tag), takes, None, &open.query, available_text);
+    let all: Vec<_> = every.iter().copied().filter(|tag| kept.is_none_or(|kind| tag.group == kind)).collect();
     st.listed = all.iter().map(|tag| tag.name.clone()).collect();
     let (raw, pending): (&[_], Option<&str>) = match &open.peers {
         LinkPeers::Reading => {
@@ -242,7 +285,9 @@ pub(super) fn draw(
     } else {
         by_kind(&mut rest, likely.iter().map(|peer| peer.key.group).chain(recent.iter().map(|tag| tag.group)))
     };
+    let kept_title = kept.map(|kind| row::kind_name(doc, kind));
     let all_title = match groups {
+        _ if kept_title.is_some() => kept_title.as_deref().unwrap_or_default(),
         [g] if &g.0 == b"unic" => "All text lists",
         [g] if &g.0 == b"hmt " => "All message lists",
         [g] if &g.0 == b"snd!" => "All sounds",
@@ -311,7 +356,24 @@ pub(super) fn draw(
         + (recent.len() + rest.len().clamp(1, ALL_VISIBLE) + usize::from(more)
             + usize::from(pending.is_some()) + usize::from(text_status.is_some())) as f32 * SHORT_ROW
         + heading * (1 + usize::from(n_likely > 0) + usize::from(!recent.is_empty())) as f32;
-    window::scroll(ui, "##link-candidates", [0.0, h], WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, "The picker owns its arrow keys", || {
+    let h = if several { h.max(KIND_ROWS * SHORT_ROW) } else { h };
+    let mut place = Area::here(ui, [wide, h]);
+    if several {
+        let mut suggested: Vec<FourCC> = Vec::new();
+        for group in raw.iter().map(|(key, _)| key.group).chain(st.recent_links.iter().map(|key| key.group)) {
+            if !suggested.contains(&group) {
+                suggested.push(group);
+            }
+        }
+        let rows = kind_rows(&every, &suggested, |group| row::kind_name(doc, group));
+        let parts = place.columns(&[Len::Is(KINDS), Len::REST], space::word());
+        if let Some(kind) = kind_list(ui, parts[0], &rows, kept) {
+            open.kind = kind;
+            open.links.moved = false;
+        }
+        place = parts[1];
+    }
+    place.draw(ui, |place| window::scroll(ui, "##link-candidates", place.size(), WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, "The picker owns its arrow keys", || {
         if let Some(note) = pending {
             words::muted(ui, note);
         }
@@ -387,8 +449,9 @@ pub(super) fn draw(
             }
             from += many;
         }
-    });
-    let groups_to_make = open.links.new_groups.get_or_insert_with(|| new_groups(doc, groups));
+    }));
+    let groups_to_make: Vec<FourCC> = open.links.new_groups.get_or_insert_with(|| new_groups(doc, takes))
+        .iter().copied().filter(|&group| kept.is_none_or(|kind| kind == group)).collect();
     let sound = cfg!(feature = "native") && groups == [FourCC(*b"snd!")];
     let picture = cfg!(feature = "native") && groups == [FourCC(*b"bitm")];
     let title = if groups.len() == 1 { format!("New {kind}…") } else { "New tag…".into() };
@@ -428,7 +491,7 @@ pub(super) fn draw(
                 use crate::app::shell::{Dest, LinkPage};
                 actions.push(Action::Go(Dest::Key(LinkPage::NewPicture.key().into())));
             } else {
-                st.link_new = Some(groups_to_make.clone());
+                st.link_new = Some(groups_to_make);
             }
         }
         Some(Choice::Library) => {

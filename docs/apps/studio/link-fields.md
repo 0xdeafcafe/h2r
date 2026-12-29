@@ -17,6 +17,7 @@ Switch: none.
 | Action | Result |
 |---|---|
 | Click the empty well or press Return | Search the tags the field can use. **Likely** counts other tags that use each target in this field. **Recent** shows links made in this session |
+| Press a kind at the left | List the tags of that kind alone, where the field takes several. The kinds this field is most used with stand first, and **All kinds** lists everything again |
 | Point to a choice or use Up and Down | See its preview when available. Return links the selected tag. Right plays a selected sound |
 | Type a search | Match the kind, name or path. The words of English text lists also match when the level's locale table is readable |
 | Drag the ring | Compatible Library rows, tag tabs and linked fields light up. Hold over the level tab to enter the level. Aim at a placed thing to link its tag |

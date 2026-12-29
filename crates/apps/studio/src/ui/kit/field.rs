@@ -222,10 +222,11 @@ pub(crate) fn tick_face(dl: &Paint, a: [f32; 2], state: Tick, hovered: bool, dis
     }
 }
 
-/// Dear ImGui's own frame drawn clear: the box under it is the kit's.
+/// Dear ImGui's own frame and focus ring drawn clear: the box under it is the
+/// kit's, whose border says that it has the keyboard.
 pub(super) fn bare<T>(draw: impl FnOnce() -> T) -> T {
     let _boxed = crate::ui::kit::field::state::boxed();
-    const FRAME: [StyleColor; 4] = [StyleColor::FrameBg, StyleColor::FrameBgHovered, StyleColor::FrameBgActive, StyleColor::Border];
+    const FRAME: [StyleColor; 5] = [StyleColor::FrameBg, StyleColor::FrameBgHovered, StyleColor::FrameBgActive, StyleColor::Border, StyleColor::NavCursor];
     for c in FRAME {
         theme::push_colour(c, theme::FLAT_BUTTON);
     }
