@@ -1,5 +1,5 @@
 //! What a structure would take of what a map can hold, counted before it is
-//! built (docs/apps/studio/half-levels.md, "What fits").
+//! built (docs/apps/studio/whole-levels.md, "What fits").
 //!
 //! The faces are gathered, joined and cut apart as [`build`](super::build)
 //! does it. What is left out is what takes the time: the trees, the rooms,

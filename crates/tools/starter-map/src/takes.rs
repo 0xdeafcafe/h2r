@@ -1,5 +1,5 @@
 //! What a map would take with these structures in it, counted before it is
-//! built (docs/apps/studio/half-levels.md, "What fits").
+//! built (docs/apps/studio/whole-levels.md, "What fits").
 
 use std::path::Path;
 

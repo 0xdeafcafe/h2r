@@ -2,7 +2,7 @@
 //! texture's average, and the picture it is drawn with
 //! (docs/apps/studio/structure-pack.md, "Finding structures" and "The pack").
 use std::collections::{BTreeMap, HashMap};
-use std::io::BufReader;
+use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -18,6 +18,8 @@ use scenario_core::geometry::SHARED_CACHES;
 use scenario_core::scene::{self, BitmapRole, Image};
 use structure_import::Picture;
 use structure_import::level::{shader_cuts_out, shader_picture};
+
+use crate::elsewhere::{Paint, Painted, Stood};
 
 /// Where a level's pictures and faces are: its own file and the shared ones.
 pub fn files(source: &MapSource, level: &str) -> Result<ResourceFiles> {
@@ -38,23 +40,60 @@ pub fn files(source: &MapSource, level: &str) -> Result<ResourceFiles> {
 }
 
 /// A level open for its materials' textures.
-pub struct Looks {
-    map: Map<BufReader<File>>,
+pub struct Looks<R = BufReader<File>> {
+    map: Map<R>,
     files: ResourceFiles,
     /// By shader: the structure BSPs of a level share most of theirs.
     read: BTreeMap<u32, Option<Rgb>>,
     /// By bitmap: shaders share them too.
     pictures: HashMap<TagId, Option<Picture>>,
+    /// Reads the shaders that are not the game's own.
+    paint: Option<Box<dyn Paint>>,
+    /// Which structure the shaders asked for are of.
+    on: Stood,
+    painted: HashMap<(u32, TagId), Painted>,
 }
 
 impl Looks {
     pub fn open(source: &MapSource, level: &str) -> Result<Looks> {
-        Ok(Looks {
-            map: source.open_map(level)?,
-            files: files(source, level)?,
+        Ok(Looks::of(source.open_map(level)?, files(source, level)?, None))
+    }
+}
+
+impl<R: Read + Seek> Looks<R> {
+    /// Of a map that is open already.
+    pub fn of(map: Map<R>, files: ResourceFiles, paint: Option<Box<dyn Paint>>) -> Looks<R> {
+        Looks {
+            map,
+            files,
             read: BTreeMap::new(),
             pictures: HashMap::new(),
-        })
+            paint,
+            on: Stood::default(),
+            painted: HashMap::new(),
+        }
+    }
+
+    /// The shaders asked for from here on are of this structure BSP.
+    pub fn stand_in(&mut self, on: Stood) {
+        self.on = on;
+    }
+
+    /// A shader of another game. `None` for the game's own.
+    fn painted(&mut self, shader: TagId) -> Option<&Painted> {
+        let paint = self.paint.as_mut()?;
+        let is_own = |t: &map::Tag| t.group.0 == *b"shad";
+        if self.map.tag(shader).ok().is_none_or(is_own) {
+            return None;
+        }
+        let on = self.on;
+        let key = (on.bsp, shader);
+        if !self.painted.contains_key(&key) {
+            let bytes = self.map.read_tag_bytes(shader).ok();
+            let painted = bytes.and_then(|b| paint.paint(&b, on)).unwrap_or_default();
+            self.painted.insert(key, painted);
+        }
+        self.painted.get(&key)
     }
 
     /// The colour of each shader. `None` for one with no texture of its own
@@ -84,6 +123,9 @@ impl Looks {
     /// The whole picture a shader is drawn with, if it has one that can be
     /// read.
     pub fn picture(&mut self, shader: TagId, name: &str) -> Option<Picture> {
+        if let Some(painted) = self.painted(shader) {
+            return painted.picture.clone();
+        }
         let (map, files) = (&mut self.map, &mut self.files);
         shader_picture(
             map,
@@ -97,10 +139,21 @@ impl Looks {
 
     /// Whether that picture's clear texels are holes in what it is on.
     pub fn cuts_out(&mut self, shader: TagId) -> bool {
+        if let Some(painted) = self.painted(shader) {
+            return painted.cut_out;
+        }
         shader_cuts_out(&mut self.map, shader)
     }
 
     fn colour(&mut self, shader: TagId) -> Option<Rgb> {
+        if let Some(painted) = self.painted(shader) {
+            let picture = painted.picture.as_ref()?;
+            return average(Image {
+                width: picture.width,
+                height: picture.height,
+                rgba: picture.rgba.clone(),
+            });
+        }
         let (_, bitmaps) = scene::shader_bitmaps(&mut self.map, shader).ok()?;
         let base = bitmaps.into_iter().find(|id| {
             let tag = self.map.tag(*id).ok();

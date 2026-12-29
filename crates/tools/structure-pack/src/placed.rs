@@ -9,8 +9,9 @@ use mesh_edit::math::Vec3;
 use serde::Deserialize;
 
 use crate::along::ThingKind;
-use crate::pack::{Index, Stand};
+use crate::pack::{Index, Packed, Stand};
 use crate::recipe::Recipe;
+use crate::slice::{Cut, Keep, Left, Plane, middle_of};
 
 /// The file, beside the level's other sources.
 pub const FILE: &str = "placed.toml";
@@ -27,7 +28,8 @@ pub struct Brought {
     pub at: Vec3,
 }
 
-/// One structure of the pack, standing in a level.
+/// One structure of the pack, standing in a level: whole, or what flat cuts
+/// left of it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placed {
@@ -37,6 +39,16 @@ pub struct Placed {
     pub at: Vec3,
     #[serde(default)]
     pub turn: f32,
+    /// Where of the structure `at` is. It has another middle once it is cut.
+    #[serde(default)]
+    pub middle: Vec3,
+    /// What a game is played with came along too: where players start, flags,
+    /// weapons and vehicles. Only a whole level has any.
+    #[serde(default)]
+    pub played: bool,
+    /// What is left of it is on the kept side of each.
+    #[serde(default, rename = "cut")]
+    pub cuts: Vec<Cut>,
     #[serde(default, rename = "brought")]
     pub things: Vec<Brought>,
 }
@@ -47,6 +59,67 @@ impl Placed {
             at: self.at,
             turn: self.turn,
         }
+    }
+
+    /// Where all of it would stand, when a part of it stands here.
+    pub fn whole_stand(&self) -> Stand {
+        let stand = self.stand();
+        Stand {
+            at: stand.point(self.middle.map(|x| 0.0 - x)),
+            ..stand
+        }
+    }
+
+    /// Whether the two are the same of the same structure, wherever they
+    /// stand.
+    pub fn is_as(&self, other: &Placed) -> bool {
+        self.key == other.key
+            && self.cuts == other.cuts
+            && self.middle == other.middle
+            && self.played == other.played
+    }
+
+    /// What tells its shape from any other's: its key, and its cuts when it
+    /// has any.
+    pub fn shape(&self) -> String {
+        if self.cuts.is_empty() {
+            return self.key.clone();
+        }
+        let mut out = self.key.clone();
+        for cut in &self.cuts {
+            let _ = write!(out, " {} {:?}", cut.keep.key(), cut.plane);
+        }
+        let _ = write!(out, " {:?}", self.middle);
+        out
+    }
+
+    /// What of `packed`, which is all of the structure, it is.
+    pub fn of(&self, packed: &Packed) -> Packed {
+        let all = self.played || !packed.things.iter().any(|t| t.kind.is_played());
+        if self.cuts.is_empty() && all {
+            return packed.clone();
+        }
+        packed.sliced(&self.cuts, self.middle, self.played)
+    }
+
+    /// What of `faces`, which are all of the structure's, it is.
+    pub fn faces(&self, faces: Vec<[Vec3; 3]>) -> Vec<[Vec3; 3]> {
+        if self.cuts.is_empty() {
+            return faces;
+        }
+        let left = Left::new(&self.cuts);
+        let own = |p: Vec3| std::array::from_fn(|k| p[k] - self.middle[k]);
+        let kept = faces.into_iter().flat_map(|f| left.face(f));
+        kept.map(|f| f.map(own)).collect()
+    }
+
+    /// Why its numbers are none, if they are not.
+    fn problem(&self) -> Option<&'static str> {
+        let numbers = self.at.iter().chain(&self.middle).chain([&self.turn]);
+        if !numbers.into_iter().all(|x| x.is_finite()) {
+            return Some("at and turn are numbers");
+        }
+        self.cuts.iter().find_map(Cut::problem)
     }
 }
 
@@ -71,6 +144,9 @@ pub struct Add {
     pub at: Vec3,
     #[serde(default)]
     pub turn: f32,
+    /// As [`Placed::played`].
+    #[serde(default)]
+    pub played: bool,
 }
 
 /// A structure of a level to put elsewhere. What is left out stays.
@@ -82,6 +158,9 @@ pub struct Move {
     pub at: Option<Vec3>,
     #[serde(default)]
     pub turn: Option<f32>,
+    /// As [`Placed::played`].
+    #[serde(default)]
+    pub played: Option<bool>,
 }
 
 /// What to change of the structures in a level, all at once: each change
@@ -93,6 +172,9 @@ pub struct Change {
     pub add: Vec<Add>,
     /// Take the pack's cut of every structure that stands there.
     pub renew: bool,
+    /// Recipes the pack need not have: those of whole levels, which are cut
+    /// for it when a map is built with them ([`crate::whole::recipe`]).
+    pub wholes: Vec<Recipe>,
 }
 
 /// All of a level's.
@@ -136,8 +218,8 @@ impl Placements {
             if read.placed[..i].iter().any(|other| other.id == p.id) {
                 return bad("it is there twice");
             }
-            if !p.at.iter().chain([&p.turn]).all(|x| x.is_finite()) {
-                return bad("at and turn are numbers");
+            if let Some(why) = p.problem() {
+                return bad(why);
             }
             if !read.recipes.iter().any(|r| r.key == p.key) && read.building(&p.key).is_none() {
                 return bad(&format!("there is no recipe for {}", p.key));
@@ -187,7 +269,9 @@ impl Placements {
                 }
                 if let Some(p) = self.get_mut(id) {
                     p.key.clone_from(&building.key);
-                    (p.at, p.turn) = (stand.at, stand.turn);
+                    // `stand` is all of the building's, and a part of it stands
+                    // where that has it.
+                    (p.at, p.turn) = (stand.point(p.middle), stand.turn);
                 }
                 id
             }
@@ -218,6 +302,9 @@ impl Placements {
             key: key.into(),
             at: stand.at,
             turn: stand.turn,
+            middle: [0.0; 3],
+            played: false,
+            cuts: Vec::new(),
             things: Vec::new(),
         });
         id
@@ -237,13 +324,18 @@ impl Placements {
                 .ok_or_else(|| format!("move: no structure {} stands in the map", m.id))?;
             p.at = m.at.unwrap_or(p.at);
             p.turn = m.turn.unwrap_or(p.turn);
+            p.played = m.played.unwrap_or(p.played);
         }
         let of_pack = |key: &str| {
+            let whole = change.wholes.iter().find(|r| r.key == key);
             let row = pack.get(key).map(|row| &row.summary.recipe);
-            row.ok_or_else(|| format!("the pack has no structure {key}"))
+            whole
+                .or(row)
+                .ok_or_else(|| format!("the pack has no structure {key}"))
         };
         if change.renew {
-            for r in &mut to.recipes {
+            // There is one way only to cut nothing.
+            for r in to.recipes.iter_mut().filter(|r| !r.is_whole()) {
                 r.clone_from(of_pack(&r.key)?);
             }
         }
@@ -253,15 +345,64 @@ impl Placements {
                 at: a.at,
                 turn: a.turn,
             };
-            ids.push(to.add(of_pack(&a.key)?, stand));
+            let id = to.add(of_pack(&a.key)?, stand);
+            if let Some(p) = to.get_mut(id) {
+                p.played = a.played;
+            }
+            ids.push(id);
         }
         for p in &to.placed {
-            if !p.at.iter().chain([&p.turn]).all(|x| x.is_finite()) {
-                return Err(format!("{}: at and turn are numbers", p.key));
+            if let Some(why) = p.problem() {
+                return Err(format!("{}: {why}", p.key));
             }
         }
         *self = to;
         Ok(ids)
+    }
+
+    /// Cuts number `id` along `plane`, a place and a direction in the map, into
+    /// two that stand where it stood. `faces` are all of its structure's, in
+    /// its own space. It stays the part in front of the plane, and the answer
+    /// is the number of the part behind. None where the plane does not meet it.
+    pub fn slice(
+        &mut self,
+        id: u32,
+        plane: &Plane,
+        faces: &[[Vec3; 3]],
+    ) -> Result<Option<u32>, String> {
+        let gone = || format!("no structure {id} stands in the map");
+        let whole = self.get(id).ok_or_else(gone)?.clone();
+        let stand = whole.stand();
+        let plane = plane
+            .within(&stand, whole.middle)
+            .ok_or("at and normal are numbers, and normal has a length")?;
+        let part = |keep: Keep| {
+            let mut p = whole.clone();
+            p.cuts.push(Cut { plane, keep });
+            let left = Left::new(&p.cuts);
+            let kept = faces.iter().flat_map(|f| left.face(*f));
+            let middle = middle_of(kept, whole.middle[2])?;
+            p.at = stand.point(std::array::from_fn(|k| middle[k] - whole.middle[k]));
+            p.middle = middle;
+            // What came to the map goes with the part it is in.
+            let own = |at: Vec3| -> Vec3 {
+                let at = stand.point_back(at);
+                std::array::from_fn(|k| at[k] + whole.middle[k])
+            };
+            p.things.retain(|t| left.owns(own(t.at)));
+            Some(p)
+        };
+        let (Some(front), Some(mut back)) = (part(Keep::Front), part(Keep::Back)) else {
+            return Ok(None);
+        };
+        back.id = self.stand(&whole.key, stand);
+        let new = back.id;
+        for p in [front, back] {
+            if let Some(at) = self.get_mut(p.id) {
+                *at = p;
+            }
+        }
+        Ok(Some(new))
     }
 
     pub fn get(&self, id: u32) -> Option<&Placed> {
@@ -277,12 +418,17 @@ impl Placements {
     /// Stands another of what `from` stands as number `id`.
     pub fn add_as(&mut self, from: &Placements, id: u32, stand: Stand) -> Result<u32, String> {
         let gone = || format!("no structure {id} stands in the map");
-        let key = &from.get(id).ok_or_else(gone)?.key;
-        match (from.recipe(key), from.building(key)) {
-            (Some(recipe), _) => Ok(self.add(recipe, stand)),
-            (None, Some(building)) => self.add_building(building, stand, None),
-            (None, None) => Err(gone()),
+        let of = from.get(id).ok_or_else(gone)?;
+        let new = match (from.recipe(&of.key), from.building(&of.key)) {
+            (Some(recipe), _) => self.add(recipe, stand),
+            (None, Some(building)) => self.add_building(building, stand, None)?,
+            (None, None) => return Err(gone()),
+        };
+        if let Some(p) = self.get_mut(new) {
+            (p.middle, p.played) = (of.middle, of.played);
+            p.cuts.clone_from(&of.cuts);
         }
+        Ok(new)
     }
 
     /// Stands number `id` here as it does in `from`, in place of any that
@@ -309,7 +455,7 @@ impl Placements {
     pub fn stands_as(&self, other: &Placements) -> bool {
         self.placed.len() == other.placed.len()
             && self.placed.iter().all(|p| {
-                let same = |q: &Placed| q.key == p.key && q.stand() == p.stand();
+                let same = |q: &Placed| q.is_as(p) && q.stand() == p.stand();
                 let cut = match (self.recipe(&p.key), other.recipe(&p.key)) {
                     (Some(a), Some(b)) => a.cuts_as(b),
                     // A building's key says what it is made of.
@@ -347,6 +493,20 @@ impl Placements {
                 "\n[[placed]]\nid = {}\nkey = \"{}\"\nat = {:?}\nturn = {:?}\n",
                 p.id, p.key, p.at, p.turn
             );
+            if p.middle != [0.0; 3] {
+                let _ = writeln!(out, "middle = {:?}", p.middle);
+            }
+            if p.played {
+                out.push_str("played = true\n");
+            }
+            for cut in &p.cuts {
+                let _ = write!(
+                    out,
+                    "\n[[placed.cut]]\nplane = {:?}\nkeep = \"{}\"\n",
+                    cut.plane,
+                    cut.keep.key()
+                );
+            }
             for t in &p.things {
                 let kind = serde_json::to_string(&t.kind).unwrap_or_default();
                 let _ = write!(
@@ -495,6 +655,7 @@ mod tests {
             id: ids[1],
             at: Some([4.0, 0.0, 0.0]),
             turn: None,
+            played: None,
         };
         let bad = Change {
             remove: vec![ids[0]],
@@ -503,8 +664,9 @@ mod tests {
                 key: "gate".into(),
                 at: [0.0; 3],
                 turn: 0.0,
+                played: false,
             }],
-            renew: false,
+            ..Change::default()
         };
         let before = p.clone();
         let why = p.change(&nothing, &bad).unwrap_err();

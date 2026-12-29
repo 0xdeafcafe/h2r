@@ -14,8 +14,13 @@ use scenario_core::scenario::{Scenario, Value};
 use scenario_core::{BlockKind, Role};
 use structure_pack::along::{FLAG_TYPE, TELEPORTER};
 use structure_pack::{Cluster, Collision, Field, Level, Solid, Thing, ThingKind};
+use tags::geometry::RawSource;
 
 use crate::building::{self, Placements};
+
+/// How far out of a room's bounds a thing may stand and be in it: one on a wall
+/// is a little within the wall.
+const ROUND: f32 = 0.25;
 
 /// A level's structure BSPs, as a structure is cut from them.
 pub struct Structures {
@@ -23,6 +28,8 @@ pub struct Structures {
     pub levels: Vec<Level>,
     /// For each of `levels`, the shader of each of its materials.
     pub shaders: Vec<Vec<TagId>>,
+    /// For each of `levels`, the number the files beside it know it by.
+    pub checksums: Vec<u32>,
     /// Sections that did not decode.
     pub failed: usize,
     /// What did not read, and why. The rest is whole.
@@ -41,13 +48,21 @@ pub fn drawn(source: &MapSource, name: &str) -> Result<Structures> {
 }
 
 fn read(source: &MapSource, name: &str, light: bool, solid: bool) -> Result<Structures> {
-    let read = if light {
-        building::lit(source, name)?
-    } else {
-        building::level(source, name, Placements::Every)?
-    };
     let mut map = source.open_map(name)?;
-    let scenario = Scenario::read(&mut map)?;
+    let mut raw = source.resources(name)?;
+    read_open(&mut map, &mut raw, name, light, solid)
+}
+
+/// The same of a level that is open already, wherever it is from.
+pub(crate) fn read_open<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    name: &str,
+    light: bool,
+    solid: bool,
+) -> Result<Structures> {
+    let read = building::read_open(map, raw, name, Placements::Every, light)?;
+    let scenario = Scenario::read(map)?;
     let placed = markers(&scenario);
     let played: Vec<[f32; 3]> = placed
         .iter()
@@ -56,16 +71,16 @@ fn read(source: &MapSource, name: &str, light: bool, solid: bool) -> Result<Stru
         .collect();
     let things: Vec<Thing> = placed
         .iter()
-        .filter_map(|m| thing(&scenario, m, &|id| path(&map, id)))
+        .filter_map(|m| thing(&scenario, m, &|id| path(map, id)))
         .collect();
-    let bsps = scenario_bsps(&mut map)?;
+    let bsps = scenario_bsps(map)?;
     let mut notes = Vec::new();
     let mut lightmaps = read.lightmaps.into_iter();
     let mut levels = Vec::with_capacity(bsps.len());
     let structures = read.structures.into_iter().zip(read.rooms);
     for ((structure, rooms), &id) in structures.zip(&bsps) {
         let collision = if solid {
-            collision(&mut map, id, &mut notes)
+            collision(map, id, &mut notes)
                 .with_context(|| format!("{name}, structure {}", structure.bsp))?
         } else {
             Collision::default()
@@ -84,15 +99,30 @@ fn read(source: &MapSource, name: &str, light: bool, solid: bool) -> Result<Stru
             lightmap: lightmaps.next().unwrap_or_default(),
             collision,
             things: things.clone(),
+            elsewhere: Vec::new(),
             played: played.clone(),
         });
     }
+    part_things(&mut levels);
     Ok(Structures {
         levels,
         shaders: read.shaders,
+        checksums: read.checksums,
         failed: read.failed,
         notes,
     })
+}
+
+/// Says of each structure BSP which things stand in another. One that stands in
+/// none of their rooms, over an open level say, is every one's.
+fn part_things(levels: &mut [Level]) {
+    let holds = |level: &Level, at| level.clusters.iter().any(|c| c.holds(at, ROUND));
+    for i in 0..levels.len() {
+        let others = |at| levels.iter().enumerate().any(|(j, l)| j != i && holds(l, at));
+        let things = levels[i].things.iter().enumerate();
+        let away = things.filter(|(_, t)| !holds(&levels[i], t.at) && others(t.at));
+        levels[i].elsewhere = away.map(|(n, _)| n as u32).collect();
+    }
 }
 
 fn path<R: Read + Seek>(map: &Map<R>, id: TagId) -> Option<String> {
@@ -177,8 +207,8 @@ fn wound(s: CollisionSurface) -> Vec<[f32; 3]> {
     ring
 }
 
-/// A placement as something a structure may bring, unless a game is played
-/// with it.
+/// A placement as something a structure may bring. What a game is played with
+/// only a whole level does (`ThingKind::is_played`).
 fn thing(scenario: &Scenario, m: &Marker, path: &dyn Fn(TagId) -> Option<String>) -> Option<Thing> {
     let kind = match m.block {
         BlockKind::Scenery => ThingKind::Scenery,
@@ -188,14 +218,23 @@ fn thing(scenario: &Scenario, m: &Marker, path: &dyn Fn(TagId) -> Option<String>
         BlockKind::SoundScenery => ThingKind::Sound,
         BlockKind::LightFixtures => ThingKind::Light,
         BlockKind::Decals => ThingKind::Decal,
-        BlockKind::NetgameFlags => ThingKind::Teleporter,
+        BlockKind::NetgameFlags => ThingKind::Flag,
+        BlockKind::StartingLocations => ThingKind::Start,
+        BlockKind::Vehicles => ThingKind::Vehicle,
+        BlockKind::Weapons => ThingKind::Weapon,
+        BlockKind::Equipment => ThingKind::Equipment,
+        BlockKind::NetgameEquipment => ThingKind::Pickup,
         _ => return None,
     };
     let get = |field| scenario.get(m.block, m.index, field).ok();
-    if kind == ThingKind::Teleporter {
-        let is = get(FLAG_TYPE).and_then(Value::as_int)?;
-        TELEPORTER.contains(&is).then_some(())?;
-    }
+    let is_end = || {
+        let is = get(FLAG_TYPE).and_then(Value::as_int);
+        is.is_some_and(|is| TELEPORTER.contains(&is))
+    };
+    let kind = match kind {
+        ThingKind::Flag if is_end() => ThingKind::Teleporter,
+        kind => kind,
+    };
     let def = scenario.block(m.block).def;
     let turn = match (def.role(Role::Rotation), def.role(Role::Facing)) {
         (Some(f), _) => get(f.name).and_then(Value::as_vec3).unwrap_or_default(),
@@ -255,8 +294,34 @@ mod tests {
     }
 
     #[test]
-    fn scenery_and_teleporters_are_things_and_weapons_and_starts_are_not() {
-        let plain = things(fixture::fixture());
+    fn a_thing_is_of_the_part_it_stands_in() {
+        let room = |x: f32| Cluster { bounds: [x, x + 10.0, 0.0, 10.0, 0.0, 10.0], sky: false };
+        let thing = |x: f32| Thing {
+            kind: ThingKind::Scenery,
+            index: 0,
+            tag: "it".into(),
+            at: [x, 5.0, 5.0],
+            turn: [0.0; 3],
+            scale: 1.0,
+            fields: Vec::new(),
+        };
+        let part = |x: f32| Level {
+            clusters: vec![room(x)],
+            things: vec![thing(5.0), thing(15.0), thing(500.0), thing(10.0)],
+            ..Level::default()
+        };
+        let mut levels = [part(0.0), part(10.0)];
+        part_things(&mut levels);
+        assert_eq!(levels.each_ref().map(|l| l.elsewhere.clone()), [vec![1], vec![0]]);
+    }
+
+    #[test]
+    fn weapons_and_starts_are_things_a_game_is_played_with() {
+        let (played, plain): (Vec<Thing>, Vec<Thing>) = things(fixture::fixture())
+            .into_iter()
+            .partition(|t| t.kind.is_played());
+        let kinds: Vec<ThingKind> = played.iter().map(|t| t.kind).collect();
+        assert!(kinds.contains(&ThingKind::Flag), "{kinds:?}");
         let kinds: Vec<ThingKind> = plain.iter().map(|t| t.kind).collect();
         // Its one flag is where a bomb starts.
         assert_eq!(kinds, [ThingKind::Scenery]);
@@ -266,7 +331,7 @@ mod tests {
         let mut bytes = fixture::fixture();
         bytes[sfile(FLAGS_AT) + 0x10] = TELEPORTER[0] as u8;
         let with = things(bytes);
-        assert_eq!(with.len(), 2);
+        assert_eq!(with.iter().filter(|t| !t.kind.is_played()).count(), 2);
         let end = with
             .iter()
             .find(|t| t.kind == ThingKind::Teleporter)

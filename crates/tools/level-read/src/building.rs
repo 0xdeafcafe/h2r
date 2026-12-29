@@ -4,15 +4,17 @@
 //! instanced object where it first stands, and the doorways between rooms.
 //! [`Placements::Every`] keeps each object everywhere it stands instead.
 use std::collections::BTreeMap;
+use std::io::{Read, Seek};
 
 use anyhow::{Context, Result};
 use building_kit::{Corner, Face, Material, Opening, Part, Structure};
 use editor_core::MapSource;
 use level_geo::store::StructureSections;
+use map::{Map, Tag, TagId};
 use pathfind::interior::{self, Portal};
 use scenario_core::geometry::{Lit, WorldPart, bsp_shaders, scenario_bsp_lightmaps, section_parts};
 use structure_pack::Light;
-use tags::geometry::TagView;
+use tags::geometry::{RawSource, TagView};
 use tags::structure::{InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender};
 
 /// `sbsp +0x5c`: portals, `0x24` bytes: back and front cluster (`i16`) at
@@ -45,6 +47,9 @@ pub struct Level {
     /// For each of `structures`, how each of its faces is lit. Empty unless
     /// [`lit`] read it.
     pub lightmaps: Vec<Vec<Option<Light>>>,
+    /// For each of `structures`, the number the files beside its level know it
+    /// by.
+    pub checksums: Vec<u32>,
     pub failed: usize,
 }
 
@@ -87,33 +92,48 @@ pub fn lit(source: &MapSource, name: &str) -> Result<Level> {
 fn read(source: &MapSource, name: &str, placements: Placements, light: bool) -> Result<Level> {
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
-    let bsps = scenario_bsp_lightmaps(&mut map)?;
+    read_open(&mut map, &mut raw, name, placements, light)
+}
+
+/// The same of a level that is open already, wherever it is from.
+pub(crate) fn read_open<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    name: &str,
+    placements: Placements,
+    light: bool,
+) -> Result<Level> {
+    let bsps = scenario_bsp_lightmaps(map)?;
     let (mut structures, mut rooms, mut objects, mut drawn_with, mut failed) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
-    let mut lightmaps = Vec::new();
+    let (mut lightmaps, mut checksums) = (Vec::new(), Vec::new());
     for (bsp, &(id, lightmap)) in bsps.iter().enumerate() {
         let what = || format!("{name}, structure {bsp}");
-        let render = StructureRender::read(&mut map, id).with_context(what)?;
-        let shaders = bsp_shaders(&mut map, id).with_context(what)?;
-        let sections = StructureSections::read(&mut map, &mut raw, id)
+        let render = StructureRender::read(map, id).with_context(what)?;
+        let shaders = bsp_shaders(map, id).with_context(what)?;
+        let same = drawn_alike(map, &shaders);
+        let sections = StructureSections::read(map, raw, id)
             .map_err(|e| anyhow::anyhow!("{}: {e}", what()))?;
         let lightmap = lightmap.filter(|_| light);
-        let (lit, _) = Lit::read(&mut map, &mut raw, lightmap, render.checksum, 0);
+        let (lit, _) = Lit::read(map, raw, lightmap, render.checksum, 0);
         let mut builder = Builder::new(name, bsp as u32);
         let mut name_of = |shader: map::TagId| {
             (shader != map::TagId::NULL)
-                .then(|| map.tag(shader).ok().and_then(|t| t.name.clone()))
+                .then(|| map.tag(shader).ok().and_then(plain_name))
                 .flatten()
                 .unwrap_or_else(|| NO_SHADER.to_string())
         };
 
         let materials = Some(render.material_count as usize);
         for (i, c) in render.clusters.iter().enumerate() {
-            match sections.cluster(i, &c.geometry, &mut raw, materials) {
+            match sections.cluster(i, &c.geometry, raw, materials) {
                 Ok(None) => {}
                 Ok(Some(s)) => {
                     match section_parts(&s, &shaders, lit.cluster(i), None, &|p| p, &|n| n) {
-                        Some(parts) => builder.add(Part::Room(i as u32), &parts, &mut name_of),
+                        Some(mut parts) => {
+                            as_one(&mut parts, &same);
+                            builder.add(Part::Room(i as u32), &parts, &mut name_of);
+                        }
                         None => failed += 1,
                     }
                 }
@@ -129,7 +149,7 @@ fn read(source: &MapSource, name: &str, placements: Placements, light: bool) -> 
                 let times = placed(&render.instances, i).count() as u32;
                 builder.structure.times.insert(i as u32, times);
             }
-            match sections.definition(i, &d.geometry, &mut raw, materials) {
+            match sections.definition(i, &d.geometry, raw, materials) {
                 Ok(None) => {}
                 Ok(Some(s)) => {
                     for (number, at) in stands {
@@ -144,7 +164,10 @@ fn read(source: &MapSource, name: &str, placements: Placements, light: bool) -> 
                             ),
                         };
                         match section_parts(&s, &shaders, page, own, &place, &turn) {
-                            Some(parts) => builder.add(Part::Object(number), &parts, &mut name_of),
+                            Some(mut parts) => {
+                                as_one(&mut parts, &same);
+                                builder.add(Part::Object(number), &parts, &mut name_of);
+                            }
                             None => {
                                 failed += 1;
                                 break;
@@ -163,6 +186,7 @@ fn read(source: &MapSource, name: &str, placements: Placements, light: bool) -> 
         builder.structure.openings = openings(&portals);
         drawn_with.push(builder.shaders());
         structures.push(builder.structure);
+        checksums.push(render.checksum);
         lightmaps.push(if light { builder.light } else { Vec::new() });
         let cluster = |c: &tags::structure::Cluster| Cluster {
             bounds: c.bounds,
@@ -195,8 +219,53 @@ fn read(source: &MapSource, name: &str, placements: Placements, light: bool) -> 
         objects,
         shaders: drawn_with,
         lightmaps,
+        checksums,
         failed,
     })
+}
+
+/// Whether a shader is one of the game's own. Another game's stays as it was in
+/// a level that was brought over.
+fn is_own(tag: &Tag) -> bool {
+    tag.group.0 == *b"shad"
+}
+
+/// A shader's name. One of another game's has the page of the lightmap it was
+/// lit by behind an `@`, which is no part of what it looks like.
+fn plain_name(tag: &Tag) -> Option<String> {
+    let name = tag.name.as_deref()?;
+    if is_own(tag) {
+        return Some(name.to_owned());
+    }
+    Some(name.split_once('@').map_or(name, |(name, _)| name).to_owned())
+}
+
+/// The shaders that look like one before them, and which that is.
+fn drawn_alike<R: Read + Seek>(map: &Map<R>, shaders: &[TagId]) -> BTreeMap<u32, TagId> {
+    alike(shaders.iter().filter_map(|id| map.tag(*id).ok()))
+}
+
+fn alike<'a>(shaders: impl Iterator<Item = &'a Tag>) -> BTreeMap<u32, TagId> {
+    let mut first: BTreeMap<String, TagId> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    for tag in shaders.filter(|t| !is_own(t)) {
+        let Some(name) = plain_name(tag) else {
+            continue;
+        };
+        let one = *first.entry(name).or_insert(tag.id);
+        if one != tag.id {
+            out.insert(tag.id.0, one);
+        }
+    }
+    out
+}
+
+fn as_one(parts: &mut [WorldPart], same: &BTreeMap<u32, TagId>) {
+    for part in parts {
+        if let Some(one) = same.get(&part.shader.0) {
+            part.shader = *one;
+        }
+    }
 }
 
 /// The placements of the object `definition`, each with its number. One
@@ -426,6 +495,36 @@ mod tests {
         assert_eq!(b.shaders(), [map::TagId(7); 2]);
         assert_eq!(s.faces[2].corners[1].position, [1.0, 0.0, 0.0]);
         assert_eq!(s.faces[0].part, Part::Room(4));
+    }
+
+    #[test]
+    fn one_shader_of_another_game_is_one_material_whatever_page_lit_it() {
+        let tag = |id: u32, group: &[u8; 4], name: &str| Tag {
+            id: TagId(id),
+            group: map::FourCC(*group),
+            name: Some(name.into()),
+            index_address: 0,
+            index_size: 0,
+            location: None,
+        };
+        let tags = [
+            tag(1, b"shad", r"shaders\wall@2"),
+            tag(2, b"rmsh", r"levels\wall@0"),
+            tag(3, b"rmsh", r"levels\wall@vertex"),
+            tag(4, b"rmsh", r"levels\floor"),
+        ];
+        let names: Vec<String> = tags.iter().filter_map(plain_name).collect();
+        // A name of the game's own is left as it is.
+        let want = [r"shaders\wall@2", r"levels\wall", r"levels\wall", r"levels\floor"];
+        assert_eq!(names, want);
+        let same = alike(tags.iter());
+        assert_eq!(same, BTreeMap::from([(3, TagId(2))]));
+        let mut parts = [2, 3, 4].map(|id| WorldPart {
+            shader: TagId(id),
+            ..WorldPart::default()
+        });
+        as_one(&mut parts, &same);
+        assert_eq!(parts.map(|p| p.shader.0), [2, 2, 4]);
     }
 
     #[test]

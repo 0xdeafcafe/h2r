@@ -1,10 +1,13 @@
 //! Invented meshes for the tests. Nothing here is from a disc.
 
 use building_kit::{Corner, Face, Material, Part, Structure};
-use mesh_edit::math::{Vec3, cross, normalize, sub};
+use mesh_edit::math::{Vec3, cross, length, normalize, sub};
 
-use crate::level::{Cluster, Level};
-use crate::recipe::{Kind, Leave, Recipe, State, Style, Volume};
+use crate::along::{Thing, ThingKind};
+use crate::collide::{INVISIBLE, Solid};
+use crate::level::{Cluster, Level, placement, points};
+use crate::recipe::{Kind, Leave, LevelRow, Recipe, State, Style, Volume};
+use crate::{Packed, Proposal, Taken, Words};
 
 /// Materials by their place in [`Sketch::new`]'s level.
 pub const STONE: u16 = 0;
@@ -110,4 +113,102 @@ pub fn recipe(cut: Vec<Volume>) -> Recipe {
         close: Vec::new(),
         note: String::new(),
     }
+}
+
+/// Ground with a tree, a building, glass and a crate across the middle, a wall
+/// along the middle, and walls nobody sees round it.
+pub fn everything() -> Level {
+    let mut s = Sketch::new();
+    s.ground([-20.0, -16.0], [20.0, 16.0], 0.0);
+    s.cuboid([-7.0, -5.0, -0.5], [9.0, 5.0, 4.0], STONE);
+    let pane = [[-3.0, 0.1], [3.7, 0.1]].map(|[x, y]| [[x, y, 1.0], [x, y, 2.0]]);
+    let [[a, b], [c, d]] = pane;
+    s.quad([a, c, d, b], GLASS);
+    // In the plane at x of 1.
+    s.quad(
+        [
+            [1.0, 6.0, 0.0],
+            [1.0, 9.0, 0.0],
+            [1.0, 9.0, 3.0],
+            [1.0, 6.0, 3.0],
+        ],
+        STONE,
+    );
+    s.part = Part::Object(3);
+    s.cuboid([0.5, -12.0, 0.0], [1.9, -10.0, 1.0], STONE);
+    s.part = Part::Object(4);
+    s.cuboid([-12.0, -12.0, -0.5], [-10.0, -10.0, 2.0], GROUND);
+    let mut level = s.level();
+
+    level.collision.materials = level
+        .structure
+        .materials
+        .iter()
+        .map(|m| m.name.clone())
+        .collect();
+    let faces = level.structure.faces.iter();
+    level.collision.solids = faces
+        .map(|f| Solid {
+            ring: points(f).to_vec(),
+            material: Some(f.material),
+            flags: 0,
+            placement: placement(f),
+        })
+        .collect();
+    // Far from anything that is drawn.
+    let unseen = [[-20.0, 15.0], [20.0, 15.0]].map(|[x, y]| [[x, y, 5.0], [x, y, 40.0]]);
+    let [[a, b], [c, d]] = unseen;
+    level.collision.solids.push(Solid {
+        ring: vec![a, c, d, b],
+        material: None,
+        flags: INVISIBLE,
+        placement: None,
+    });
+    level.things = vec![
+        thing(ThingKind::Scenery, [-15.0, 14.0, 30.0]),
+        thing(ThingKind::Light, [15.0, 0.0, 9.0]),
+        thing(ThingKind::Start, [-8.0, 8.0, 0.2]),
+        thing(ThingKind::Weapon, [8.0, 8.0, 0.4]),
+        // In the plane at x of 1 itself.
+        thing(ThingKind::Machine, [1.0, 0.0, 0.0]),
+    ];
+    level.played = vec![[-8.0, 8.0, 0.2], [8.0, 8.0, 0.4]];
+    level
+}
+
+fn thing(kind: ThingKind, at: Vec3) -> Thing {
+    Thing {
+        kind,
+        index: 0,
+        tag: r"objects\it".into(),
+        at,
+        turn: [0.0; 3],
+        scale: 1.0,
+        fields: Vec::new(),
+    }
+}
+
+/// All of `level` as the pack holds it.
+pub fn packed_whole(level: &Level) -> Packed {
+    let row = LevelRow {
+        name: "invented".into(),
+        title: "Invented".into(),
+        style: Style::Human,
+        ground: Vec::new(),
+        built: Vec::new(),
+        rock: Vec::new(),
+    };
+    let mut p = Proposal::new(crate::whole::recipe(&row, 0, None), Taken::default());
+    let library = building_kit::Library::of_modules(
+        &building_kit::Style::new("invented", "Invented", &["invented"], &[]),
+        Vec::new(),
+    );
+    p.close(level, &Words::default(), &library);
+    Packed::new(level, &p, "Invented", &|_| None)
+}
+
+/// The area of a flat convex way round.
+pub fn ring_area(ring: &[Vec3]) -> f32 {
+    let fan = (1..ring.len() - 1).map(|k| cross(sub(ring[k], ring[0]), sub(ring[k + 1], ring[0])));
+    fan.map(|c| 0.5 * length(c)).sum()
 }

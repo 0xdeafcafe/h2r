@@ -151,3 +151,37 @@ fn a_pack_that_does_not_read_is_never_written_over() {
     assert!(why.contains("an older build cut it"), "{why}");
     assert!(why.contains("h2 structures pack"), "{why}");
 }
+
+#[test]
+fn a_build_from_the_disc_leaves_the_levels_it_does_not_have() {
+    let t = tempfile::tempdir().unwrap();
+    let whole = |level: &str| {
+        let row = LevelRow {
+            name: level.into(),
+            title: "One".into(),
+            style: structure_pack::Style::Human,
+            ground: Vec::new(),
+            built: Vec::new(),
+            rock: Vec::new(),
+        };
+        structure_pack::whole::recipe(&row, 0, None)
+    };
+    let [own, other] = [whole("lockout"), whole("other_level")];
+    let of = |recipe: &Recipe| {
+        let mut row = row(&recipe.key);
+        row.summary.recipe = recipe.clone();
+        row
+    };
+    let index = Index {
+        structures: vec![of(&own), of(&other), row("tower")],
+        ..Index::default()
+    };
+    write_atomic(&t.path().join(INDEX), &disc_mark::seal(&index.encode())).unwrap();
+    let recipes = Recipes::built_in().unwrap();
+    let kept = brought(t.path(), &recipes).structures;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].summary.recipe, other);
+
+    // A shared map that names one of the disc's has it cut from the disc.
+    assert_eq!(missing(&index, &[own]), Vec::<&Recipe>::new());
+}

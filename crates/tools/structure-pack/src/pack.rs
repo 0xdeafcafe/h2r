@@ -57,8 +57,8 @@ pub struct Stand {
 }
 
 impl Stand {
-    /// Where the disc has it.
-    fn of(recipe: &Recipe, bounds: &[Vec3; 2]) -> Stand {
+    /// Where the disc has it: `bounds` are round all it has there.
+    pub fn of(recipe: &Recipe, bounds: &[Vec3; 2]) -> Stand {
         let middle = |k: usize| 0.5 * (bounds[0][k] + bounds[1][k]);
         Stand {
             at: [middle(0), middle(1), recipe.ground],
@@ -90,12 +90,12 @@ impl Stand {
         std::array::from_fn(|k| p[k] + self.at[k])
     }
 
-    fn vector_back(&self, [x, y, z]: Vec3) -> Vec3 {
+    pub(crate) fn vector_back(&self, [x, y, z]: Vec3) -> Vec3 {
         let (s, c) = self.sin_cos();
         [c * x + s * y, c * y - s * x, z]
     }
 
-    fn point_back(&self, p: Vec3) -> Vec3 {
+    pub(crate) fn point_back(&self, p: Vec3) -> Vec3 {
         self.vector_back(std::array::from_fn(|k| p[k] - self.at[k]))
     }
 }
@@ -326,7 +326,10 @@ impl Packed {
         let mut bounds = EMPTY;
         let corners = faces.iter().flat_map(|f| f.corners);
         corners.for_each(|c| grow(&mut bounds, c.position));
-        let stand = Stand::of(&p.recipe, &bounds);
+        let mut stand = Stand::of(&p.recipe, &bounds);
+        if p.recipe.is_whole() {
+            stand.at[2] = crate::whole::floor(level);
+        }
 
         let mut materials = Vec::new();
         let mut numbers = vec![None; level.structure.materials.len()];

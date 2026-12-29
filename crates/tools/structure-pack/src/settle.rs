@@ -13,7 +13,7 @@ use crate::joint::{Joint, joints};
 use crate::level::Level;
 use crate::matter::Words;
 use crate::recipe::{Kind, Recipe, Volume, fine};
-use crate::rim::{Across, OpenEdge, rim};
+use crate::rim::{OpenEdge, rim};
 use crate::snap::snap;
 use crate::take::{Taken, take};
 
@@ -52,8 +52,9 @@ pub fn settle(
 ) -> (Taken, Settled) {
     let words = &words.of(recipe.kind);
     let taken = take(level, recipe, words);
-    if recipe.is_half() {
-        let settled = half(level, recipe, &taken, words);
+    if recipe.is_whole() {
+        // Nothing was cut, so nothing is closed.
+        let settled = with_the_rest(level, recipe, &taken, Settled::default(), words);
         return (taken, settled);
     }
     let edges = rim(level, &taken, words);
@@ -75,8 +76,9 @@ pub fn settle_moved(
 ) -> (Recipe, Taken, Settled) {
     let words = &words.of(recipe.kind);
     let (mut out, taken) = cut(level, recipe, words);
-    if recipe.is_half() {
-        let settled = half(level, recipe, &taken, words);
+    if recipe.is_whole() {
+        // Nothing was cut, so nothing is closed.
+        let settled = with_the_rest(level, recipe, &taken, Settled::default(), words);
         return (out, taken, settled);
     }
     let edges = rim(level, &taken, words);
@@ -96,19 +98,6 @@ pub fn settle_moved(
         settled = with_the_rest(level, &out, &taken, settled, words);
     }
     (out, taken, settled)
-}
-
-/// A half of a level: its edges stay open. Where its recipe says so the sides
-/// of its cut are covered, and nothing else is.
-fn half(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Settled {
-    let mut settled = Settled::default();
-    if recipe.capped {
-        settled.edges = rim(level, taken, words);
-        settled.edges.retain(|e| matches!(e.across, Across::Cut(_)));
-        settled.foot.grounded = vec![false; settled.edges.len()];
-        cap(level, recipe, taken, words, &mut settled);
-    }
-    with_the_rest(level, recipe, taken, settled, words)
 }
 
 /// Closes the holes of a structure that was taken out.

@@ -3,8 +3,9 @@
 //! (docs/apps/studio/structure-pack.md, "What comes along").
 //!
 //! Never what a game is played with: where players start, flags, weapons
-//! and vehicles are the map maker's to place. Only a half of a level brings
-//! them, when it is asked for them.
+//! and vehicles are the map maker's to place. Only a whole level
+//! brings them, and a map leaves them out until it is asked for them
+//! ([`crate::Placed::played`]).
 
 use std::collections::BTreeSet;
 
@@ -17,7 +18,6 @@ use crate::matter::{Matter, Words, matter};
 use crate::near::Near;
 use crate::recipe::Recipe;
 use crate::take::{Taken, Volumes};
-use crate::volume::Convex;
 
 /// How far past the volume a thing may stand: a door is in the middle of
 /// the doorway a side runs along.
@@ -173,7 +173,7 @@ pub fn along(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Al
     if level.things.is_empty() {
         return out;
     }
-    if recipe.is_half() {
+    if recipe.is_whole() {
         out.things = all_there(level, recipe);
     } else {
         on_it(level, recipe, taken, words, &mut out);
@@ -210,19 +210,15 @@ pub fn along(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Al
     out
 }
 
-/// The things in a half of a level.
+/// The things in a level.
 fn all_there(level: &Level, recipe: &Recipe) -> Vec<u32> {
-    let half = recipe.cut.iter().find_map(Convex::new);
     let leave = Volumes::new(level, &recipe.leave.volumes, true);
-    let comes = |thing: &Thing| {
-        half.as_ref().is_some_and(|h| h.owns(thing.at))
-            && !leave.nearly_hold(level, thing.at, 0.0)
-            && (recipe.brings_played() || !thing.kind.is_played())
-    };
     let things = level.things.iter().enumerate();
     things
-        .filter(|(_, t)| comes(t))
-        .map(|(i, _)| i as u32)
+        .map(|(i, t)| (i as u32, t))
+        .filter(|(i, _)| !level.elsewhere.contains(i))
+        .filter(|(_, t)| !leave.nearly_hold(level, t.at, 0.0))
+        .map(|(i, _)| i)
         .collect()
 }
 

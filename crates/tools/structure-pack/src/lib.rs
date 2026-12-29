@@ -15,8 +15,8 @@
 //! - [`snap`]: a cut moved to the level's own corners and doorways.
 //! - [`collide`]: what of the level's collision is the structure's.
 //! - [`along`]: the doors, lights, scenery and the like that come with it.
-//! - [`half`]: one side of a line through a level, with everything there, and
-//!   the level seen from above to draw the line on.
+//! - [`whole`]: a level with everything there, as one more structure.
+//! - [`slice`]: flat cuts through what stands in a map.
 //! - [`settle`]: all of that done to a chosen structure.
 //! - [`pieces`]: a structure split into walls, floors and roofs.
 //! - [`pack`]: a structure on its own, as the pack holds it.
@@ -35,7 +35,6 @@ pub mod collide;
 pub mod cutter;
 pub mod find;
 pub mod foot;
-pub mod half;
 mod hang;
 pub mod joint;
 pub mod level;
@@ -50,9 +49,11 @@ pub mod rim;
 pub mod settle;
 mod shell;
 pub mod sketch;
+pub mod slice;
 pub mod snap;
 pub mod take;
 pub mod volume;
+pub mod whole;
 
 #[cfg(test)]
 mod fixtures;
@@ -65,16 +66,16 @@ pub use collide::{Collided, Collision, Solid, Through, collide};
 pub use cutter::Cutter;
 pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number, stand_alone};
 pub use foot::{Foot, Loose, Rim, foot};
-pub use half::{Holds, Slice};
 pub use joint::{Joint, JointKind};
 pub use level::{Cluster, Level, Light};
 pub use matter::{Matter, Words, is_street, matter};
 pub use pack::{Index, Packed, Stand};
 pub use placed::{Placed, Placements};
-pub use recipe::{Close, Keep, Kind, Recipe, Recipes, State, Style, Volume};
+pub use recipe::{Close, Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
 pub use settle::{Extent, Settled};
 pub use sketch::Sketch;
+pub use slice::{Cut, Keep, Plane};
 pub use snap::snap;
 pub use take::{CutEdge, Taken, TakenFace, take};
 pub use volume::{Convex, Side};

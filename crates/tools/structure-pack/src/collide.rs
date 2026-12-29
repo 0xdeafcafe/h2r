@@ -4,7 +4,7 @@
 //! The level's own collision, never one made from the picture: a structure
 //! keeps its ramps over stairs, its ladders and its low walls. Only the
 //! pieces that close a hole are solid as they are drawn, since a piece has
-//! no collision of its own. A half of a level keeps all that is solid in it,
+//! no collision of its own. A whole level keeps all that is solid in it,
 //! the walls nobody sees with the rest.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,8 +129,8 @@ pub fn collide(
     if level.collision.solids.is_empty() {
         return out;
     }
-    if recipe.is_half() {
-        return all_there(level, recipe, closed, words);
+    if recipe.is_whole() {
+        return all_there(level, recipe);
     }
     let ground: Vec<bool> = level
         .collision
@@ -197,27 +197,22 @@ pub fn collide(
     out
 }
 
-/// All that is solid in a half of a level, split where it ends.
-fn all_there(level: &Level, recipe: &Recipe, closed: &Closed, words: &Words) -> Collided {
+/// All that is solid in a level.
+fn all_there(level: &Level, recipe: &Recipe) -> Collided {
     let mut out = Collided::default();
-    let cut = Volumes::new(level, &recipe.cut, false);
     let leave = Volumes::new(level, &recipe.leave.volumes, true);
     let mut names = Names::new(&level.collision.materials);
     for solid in &level.collision.solids {
         let behind = |number| recipe.leave.placements.contains(&number);
-        if solid.placement.is_some_and(behind) {
+        if solid.placement.is_some_and(behind) || leave.in_a_room(level, solid.middle()) {
             continue;
         }
-        let inside = cut.split(ring(&solid.ring)).0;
-        let inside = inside.into_iter().flat_map(|p| leave.split(p).1);
-        let inside = inside.filter(|p| !leave.in_a_room(level, middle(p)) && area(p) >= SLIVER);
-        let inside: Vec<Vec<Node>> = inside.collect();
-        out.split += usize::from(inside.iter().flatten().any(|n| n.cut.is_some()));
-        for part in inside {
-            out.keep(solid, part.iter().map(|n| n.at).collect(), &mut names);
+        for part in leave.split(ring(&solid.ring)).1 {
+            if area(&part) >= SLIVER {
+                out.keep(solid, part.iter().map(|n| n.at).collect(), &mut names);
+            }
         }
     }
-    out.add_patches(level, closed, words, &mut names);
     out.collision.materials = names.used;
     out
 }

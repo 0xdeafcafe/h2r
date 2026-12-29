@@ -109,8 +109,8 @@ fn outlines(volume: &Volume, level: &Level) -> Vec<Vec<[f32; 2]>> {
                     .to_vec(),
             ]
         }
-        // As far as the level goes.
-        Volume::Half { line, .. } => vec![line.to_vec()],
+        // All of it is inside.
+        Volume::Whole { .. } => Vec::new(),
         // Too many small ones to be a help.
         Volume::Flats { .. } => Vec::new(),
         Volume::Rooms { rooms } => rooms

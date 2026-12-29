@@ -1,5 +1,5 @@
 //! What a collision will hold, counted from its polygons before its trees
-//! are built (docs/apps/studio/half-levels.md, "What fits").
+//! are built (docs/apps/studio/whole-levels.md, "What fits").
 //!
 //! The welding and the surfaces are the build's own ([`crate::prep`]), so
 //! these are the numbers it would refuse. It goes on where the build has to

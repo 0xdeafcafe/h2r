@@ -3,6 +3,7 @@
 
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use building_chunks::Form;
@@ -14,14 +15,17 @@ use structure_pack::placed::Building as Named;
 use structure_pack::{Cutter, Packed, Recipe};
 
 use crate::chunks::{FOLDER, Ready, styles};
+use crate::elsewhere::{Elsewhere, Sources};
+use crate::pack::{self, Watch};
 use crate::rooms::{self, Pieces};
-use crate::pack;
 
 /// Cuts from `source`, and keeps a building style's structures in the cache
 /// folder `cache`, as the Building tool does.
 pub struct OffDisc {
     pub source: MapSource,
     pub cache: PathBuf,
+    /// The levels brought from another game, when there are any to cut from.
+    pub elsewhere: Option<Arc<dyn Elsewhere>>,
 }
 
 /// What the geometry of a building is kept under: its name, and what its file
@@ -102,7 +106,9 @@ impl Cutter for OffDisc {
     }
 
     fn structures(&self, data: &std::path::Path, recipes: &[Recipe]) -> Result<(), String> {
-        pack::add(&self.source, data, recipes).map(|_| ()).map_err(told)
+        let sources = Sources { disc: &self.source, elsewhere: self.elsewhere.as_deref() };
+        let watch = Watch { stop: &|| false, say: &|_| {} };
+        pack::add_from(sources, data, recipes, None, watch).map(|_| ()).map_err(told)
     }
 
     fn building(&self, dir: &std::path::Path, building: &Named, form: &str) -> Result<Packed, String> {
@@ -134,7 +140,7 @@ mod tests {
     #[test]
     fn a_disc_without_the_style_says_so() {
         let dir = tempfile::tempdir().unwrap();
-        let off = OffDisc { source: MapSource::Folder(dir.path().to_path_buf()), cache: dir.path().join("cache") };
+        let off = OffDisc { source: MapSource::Folder(dir.path().to_path_buf()), cache: dir.path().join("cache"), elsewhere: None };
         assert!(off.levels("not a building").is_err());
         assert_eq!(off.structures(dir.path(), &[]), Ok(()));
         assert!(off.map("invented").unwrap_err().contains("no invented.map"));

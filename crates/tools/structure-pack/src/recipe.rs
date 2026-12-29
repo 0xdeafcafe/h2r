@@ -33,9 +33,6 @@ use crate::matter::Words;
 /// The file format this build reads and writes.
 pub const FORMAT: u32 = 1;
 
-/// The two places of a line are at least this far apart.
-const SHORTEST: f32 = 0.01;
-
 /// The committed recipes.
 const BUILT_IN: &str = include_str!("../recipes/structures.toml");
 
@@ -236,51 +233,13 @@ pub enum Volume {
         #[serde(default)]
         turn: f32,
     },
-    /// One side of a straight line, with everything of the level there: its
-    /// ground and plants, all that stops things and all that is placed
-    /// (`crate::half`). It is the only volume of its recipe.
-    Half {
-        /// Two places on the line, from above.
-        line: [[f32; 2]; 2],
-        keep: Keep,
-        /// Nothing below this height, and nothing above `to`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<f32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        to: Option<f32>,
-        /// Where players start, flags, weapons and vehicles come along too.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        played: bool,
-    },
+    /// All of a structure BSP: its ground and plants, all that stops things and
+    /// all that is placed (`crate::whole`). It is the only volume of its recipe.
+    Whole { whole: bool },
     /// Whole rooms, as the disc divides the level.
     Rooms { rooms: Vec<u32> },
     /// Whole flat sides of the level's rooms, each by a place on it.
     Flats { flats: Vec<[f32; 3]> },
-}
-
-/// A side of a line, for someone who goes along it from its first place to
-/// its second.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Keep {
-    Left,
-    Right,
-}
-
-impl Keep {
-    pub fn key(self) -> &'static str {
-        match self {
-            Keep::Left => "left",
-            Keep::Right => "right",
-        }
-    }
-
-    pub fn other(self) -> Keep {
-        match self {
-            Keep::Left => Keep::Right,
-            Keep::Right => Keep::Left,
-        }
-    }
 }
 
 /// An opening of the cut that is closed.
@@ -425,16 +384,9 @@ impl Recipe {
         bare(self) == bare(other)
     }
 
-    /// Whether it is one side of a line through a level, which brings
-    /// everything there.
-    pub fn is_half(&self) -> bool {
-        self.cut.iter().any(|v| matches!(v, Volume::Half { .. }))
-    }
-
-    /// Whether what a game is played with comes along.
-    pub(crate) fn brings_played(&self) -> bool {
-        let played = |v: &Volume| matches!(v, Volume::Half { played: true, .. });
-        self.cut.iter().any(played)
+    /// Whether it is a structure BSP with everything in it.
+    pub fn is_whole(&self) -> bool {
+        self.cut.iter().any(|v| matches!(v, Volume::Whole { .. }))
     }
 
     pub(crate) fn problems(&self) -> Vec<String> {
@@ -449,8 +401,8 @@ impl Recipe {
         if self.cut.is_empty() && self.placements.as_ref().is_none_or(Vec::is_empty) {
             out.push("nothing is cut: it needs a volume or placements".into());
         }
-        if self.is_half() && self.cut.len() > 1 {
-            out.push("a half is the only volume of its recipe".into());
+        if self.is_whole() && self.cut.len() > 1 {
+            out.push("a whole level is the only volume of its recipe".into());
         }
         if !self.ground.is_finite() || !self.front.is_finite() {
             out.push("ground and front are numbers".into());
@@ -562,17 +514,7 @@ impl Volume {
                 || !numbers(&[*turn])
                 || !size.iter().all(|s| *s > 0.0 && s.is_finite()))
             .then(|| "a box has a size above nothing each way".into()),
-            Volume::Half { line, from, to, .. } => {
-                let [a, b] = *line;
-                let long = (b[0] - a[0]).hypot(b[1] - a[1]);
-                if !numbers(line.as_flattened()) || !(long >= SHORTEST) {
-                    return Some("a line goes through two places that are apart".into());
-                }
-                let low = from.unwrap_or(f32::MIN);
-                let high = to.unwrap_or(f32::MAX);
-                (!numbers(&[low, high]) || !(low < high))
-                    .then(|| "a half goes from a lower height to a higher one".into())
-            }
+            Volume::Whole { whole } => (!whole).then(|| "a whole level is all of it".into()),
             Volume::Rooms { rooms } => rooms.is_empty().then(|| "no rooms are named".into()),
             Volume::Flats { flats } => (flats.is_empty() || !numbers(flats.as_flattened()))
                 .then(|| "a flat side is named by a place on it".into()),
@@ -593,28 +535,7 @@ impl Volume {
                 list(size, |x| number(*x)),
                 number(*turn)
             ),
-            Volume::Half {
-                line,
-                keep,
-                from,
-                to,
-                played,
-            } => {
-                let mut out = format!(
-                    "{{ line = {}, keep = \"{}\"",
-                    list(line, |p| list(p, |x| number(*x))),
-                    keep.key()
-                );
-                for (name, height) in [("from", from), ("to", to)] {
-                    if let Some(height) = height {
-                        let _ = write!(out, ", {name} = {}", number(*height));
-                    }
-                }
-                if *played {
-                    out.push_str(", played = true");
-                }
-                out + " }"
-            }
+            Volume::Whole { .. } => "{ whole = true }".into(),
             Volume::Rooms { rooms } => format!("{{ rooms = {} }}", list(rooms, u32::to_string)),
             Volume::Flats { flats } => {
                 format!("{{ flats = {} }}", list(flats, |p| list(p, |x| number(*x))))

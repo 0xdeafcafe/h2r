@@ -9,7 +9,7 @@
 use mesh_edit::math::{Vec3, cross, dot, length, lerp, normalize, sub};
 
 use crate::level::{EMPTY, grow};
-use crate::recipe::{Keep, Volume};
+use crate::recipe::Volume;
 
 /// How far off a side still counts as on it.
 const ON: f32 = 1e-4;
@@ -22,7 +22,7 @@ pub struct Side {
     /// Which volume of that list.
     pub volume: u16,
     /// Which side of the volume: a prism's outline edges in order, then its
-    /// bottom and its top. A half has its line for an outline.
+    /// bottom and its top.
     pub plane: u16,
 }
 
@@ -53,13 +53,7 @@ impl Convex {
                     centre[2] + 0.5 * size[2],
                 ))
             }
-            Volume::Half {
-                line,
-                keep,
-                from,
-                to,
-                ..
-            } => Some(Convex::half(*line, *keep, *from, *to)),
+            Volume::Whole { .. } => Some(Convex::behind(Vec::new())),
             Volume::Rooms { .. } | Volume::Flats { .. } => None,
         }
     }
@@ -83,35 +77,15 @@ impl Convex {
         }
     }
 
-    /// One side of a line. The other side of it has the same line to the
-    /// last bit, whichever way round either is written, so a face across it
-    /// is split at the same points for both.
-    fn half(line: [[f32; 2]; 2], keep: Keep, from: Option<f32>, to: Option<f32>) -> Convex {
-        let [mut a, mut b] = line;
-        let mut left = keep == Keep::Left;
-        if a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])).is_gt() {
-            (a, b, left) = (b, a, !left);
-        }
-        let out = normalize([b[1] - a[1], a[0] - b[0], 0.0]);
-        let far = dot(out, [a[0], a[1], 0.0]);
-        let line = if left {
-            (out, far)
-        } else {
-            (out.map(|x| -x), -far)
-        };
-        let low = from.unwrap_or(f32::NEG_INFINITY);
-        let high = to.unwrap_or(f32::INFINITY);
-        let wide = f32::INFINITY;
-        // What lies in the line is the left one's, and what lies in a height
-        // is what is above it's.
-        let mut open = vec![2];
-        if !left {
-            open.push(0);
-        }
+    /// What is behind every one of `planes`, each by its normal, how far along
+    /// it the plane is, and whether what lies in it is behind it too. It has
+    /// no other end.
+    pub(crate) fn behind(planes: Vec<(Vec3, f32, bool)>) -> Convex {
+        let open = planes.iter().enumerate().filter(|(_, (_, _, with))| !with);
         Convex {
-            sides: vec![line, ([0.0, 0.0, -1.0], -low), ([0.0, 0.0, 1.0], high)],
-            bounds: [[-wide, -wide, low], [wide, wide, high]],
-            open,
+            open: open.map(|(i, _)| i as u16).collect(),
+            sides: planes.iter().map(|(out, far, _)| (*out, *far)).collect(),
+            bounds: [[f32::NEG_INFINITY; 3], [f32::INFINITY; 3]],
         }
     }
 
@@ -123,12 +97,11 @@ impl Convex {
         })
     }
 
-    /// Whether `polygon` lies in a side that is open.
-    fn is_beside(&self, polygon: &[Node]) -> bool {
-        self.open.iter().any(|plane| {
-            let (out, far) = self.sides[usize::from(*plane)];
-            polygon.iter().all(|n| (dot(out, n.at) - far).abs() <= ON)
-        })
+    /// Whether `polygon` lies in side `plane`, and that is open.
+    fn is_beside(&self, polygon: &[Node], plane: usize) -> bool {
+        let (out, far) = self.sides[plane];
+        self.open.contains(&(plane as u16))
+            && polygon.iter().all(|n| (dot(out, n.at) - far).abs() <= ON)
     }
 
     pub fn holds(&self, p: Vec3) -> bool {
@@ -156,11 +129,14 @@ impl Convex {
         side: impl Fn(u16) -> Side,
     ) -> (Option<Vec<Node>>, Vec<Vec<Node>>) {
         let mut outside = Vec::new();
-        if !self.may_meet(&polygon) || self.is_beside(&polygon) {
+        if !self.may_meet(&polygon) {
             return (None, vec![polygon]);
         }
         let mut rest = polygon.clone();
         for (plane, &(out, far)) in self.sides.iter().enumerate() {
+            if self.is_beside(&rest, plane) {
+                return (None, vec![polygon]);
+            }
             let (within, beyond) = split(rest, out, far, side(plane as u16));
             outside.extend(beyond);
             match within {
