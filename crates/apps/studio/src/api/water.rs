@@ -9,21 +9,21 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::water::{checked_builtin_style, checked_own_style, checked_style, placed_key};
+use crate::app::water::{checked_builtin_style, checked_style, placed_key};
 
 const TOOL: MethodDef = def(
     m::WATER_TOOL,
-    "Choose the Water tool, a surface or a water style. `on` opens or closes the tool. `picker` opens or closes the look dialog. `look` sets the look for new water and the selected placed surface. `select` picks a placed or built-in id, or an empty string clears selection. `style` changes the selected surface; `default`, for the level's own water only, takes the choice back, and it is Halo 3 water under Evolve on a Halo 2 level and as it was made under Retail. Use `new_style` alone for future rectangles or `built_in_style` alone for every built-in surface that is listed. `shore` changes how the selected water meets its bank, and `level_shore` how all of the level's own and placed water does: `kind` is `measured` (from the ground under it), `made` (as the water was made) or `none`, `foam` how much lies at the edge (0 to 1), `reach` how far out it lies and `clear` the depth one sees to (world units, null for the look's own). A field not given stays. Only water drawn as Halo 3's has a shore. Each edit is one undo step. Answers water.list. NO_DOCUMENT with no open level, INVALID_PARAMS for missing targets or unknown styles. See docs/apps/studio/water.md",
+    "Choose the Water tool, a surface or a water style. `on` opens or closes the tool. `picker` opens or closes the look dialog. `look` sets the look for new water and the selected placed surface. `select` picks a placed or built-in id, or an empty string clears selection. `style` changes the selected surface, and is saved with the map: it is drawn so under every lighting. `original` is as it was made, which is what the level's own water is until it has a style, and over a style another package gives it. Use `new_style` alone for future rectangles or `built_in_style` alone for every built-in surface that is listed. `shore` changes how the selected water meets its bank, and `level_shore` how all of the level's own and placed water does: `kind` is `measured` (from the ground under it), `made` (as the water was made) or `none`, `foam` how much lies at the edge (0 to 1), `reach` how far out it lies and `clear` the depth one sees to (world units, null for the look's own). A field not given stays. Only water drawn as Halo 3's has a shore. Each edit is one undo step. Answers water.list. NO_DOCUMENT with no open level, INVALID_PARAMS for missing targets or unknown styles. See docs/apps/studio/water.md",
     r#"{"on?":"boolean","picker?":"boolean","look?":"string","select?":"string (a surface or built-in id; \"\" picks none)","style?":"default|original|halo1|halo2|halo3","new_style?":"original|halo1|halo2|halo3","built_in_style?":"default|original|halo1|halo2|halo3|freshwater","shore?":"{kind?: measured|made|none, foam?, reach?, clear?: number|null}","level_shore?":"{kind?, foam?, reach?, clear?}"}"#,
-    r#"{"on":"boolean","picker":"boolean","selected":"string|null","builtin_selected":"string|null","source":"placed|built_in|null","style":"string|null","new_style":"string","built_in":"[{id,look,centre,style,drawn_as,loaded_style: string|null, shore: {kind,foam,reach,clear,off}}]","shore":"{kind,foam,reach,clear,off}|null","look":"string","looks":"[string]","map":"string|null","package":"string|null","file":"string|null","surfaces":"[{id,rect,height,look,style,shore}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null (why water cannot be placed now)","can_undo":"boolean","can_redo":"boolean"}"#,
+    r#"{"on":"boolean","picker":"boolean","selected":"string|null","builtin_selected":"string|null","source":"placed|built_in|null","style":"string|null","new_style":"string","built_in":"[{id,look,centre,style,loaded_style: string|null, shore: {kind,foam,reach,clear,off}}]","shore":"{kind,foam,reach,clear,off}|null","look":"string","looks":"[string]","map":"string|null","package":"string|null","file":"string|null","surfaces":"[{id,rect,height,look,style,shore}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null (why water cannot be placed now)","can_undo":"boolean","can_redo":"boolean"}"#,
     r#"{"on":true}"#,
 );
 
 const LIST: MethodDef = def(
     m::WATER_LIST,
-    "List the water of the open level, placed and built in. Each surface (docs/apps/studio/water.md) with its id, rectangle (`rect` [x0, y0, x1, y1], world units), height (world units), look and style, the level's own waters (`built_in`, read from its tags, or those of the area a running game is in, as it lists them; `style` is `default` where nobody chose, `drawn_as` is what that comes to, `loaded_style` is the game's and null without one), the shore of each (`off` is why it has none), the picked one and its source, the looks the level offers, the package and file the surfaces are written to and where the game stands on loading them (`reload`). Reads the open level's `water` item without putting the tool in hand. NO_DOCUMENT with no level open",
+    "List the water of the open level, placed and built in. Each surface (docs/apps/studio/water.md) with its id, rectangle (`rect` [x0, y0, x1, y1], world units), height (world units), look and style, the level's own waters (`built_in`, read from its tags, or those of the area a running game is in, as it lists them; `style` is `original` where this package has none, `loaded_style` is what the game drew, with every package's, and null without a game), the shore of each (`off` is why it has none), the picked one and its source, the looks the level offers, the package and file the surfaces are written to and where the game stands on loading them (`reload`). Reads the open level's `water` item without putting the tool in hand. NO_DOCUMENT with no level open",
     r#"{}"#,
-    r#"{"on":"boolean","picker":"boolean","selected":"string|null","builtin_selected":"string|null","source":"placed|built_in|null","style":"string|null","new_style":"string","built_in":"[{id,look,centre,style,drawn_as,loaded_style: string|null, shore: {kind,foam,reach,clear,off}}]","shore":"{kind,foam,reach,clear,off}|null","look":"string","looks":"[string]","map":"string","package":"string","file":"string","surfaces":"[{id,rect,height,look,style,shore}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null","can_undo":"boolean","can_redo":"boolean"}"#,
+    r#"{"on":"boolean","picker":"boolean","selected":"string|null","builtin_selected":"string|null","source":"placed|built_in|null","style":"string|null","new_style":"string","built_in":"[{id,look,centre,style,loaded_style: string|null, shore: {kind,foam,reach,clear,off}}]","shore":"{kind,foam,reach,clear,off}|null","look":"string","looks":"[string]","map":"string","package":"string","file":"string","surfaces":"[{id,rect,height,look,style,shore}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null","can_undo":"boolean","can_redo":"boolean"}"#,
     r#"{}"#,
 );
 
@@ -166,7 +166,7 @@ fn state(app: &App) -> Value {
         "style": app.water.selected_key().map(|k| app.water.style_of(&k).to_owned()),
         "shore": app.water.selected_key().map(|k| shore_json(app, &k, app.water_picked_bank().err())),
         "new_style": app.water_new_style(),
-        "built_in": w.built_in.iter().map(|b| json!({"id": b.id, "look": b.look, "centre": b.centre, "style": app.water.style_of(&b.id), "drawn_as": app.water_drawn_as(b), "loaded_style": b.loaded_style, "shore": shore_json(app, &b.id, app.water_own_bank(b).err())})).collect::<Vec<_>>(),
+        "built_in": w.built_in.iter().map(|b| json!({"id": b.id, "look": b.look, "centre": b.centre, "style": app.water.style_of(&b.id), "loaded_style": b.loaded_style, "shore": shore_json(app, &b.id, app.water_own_bank(b).err())})).collect::<Vec<_>>(),
         "look": app.desk().water_look(),
         "looks": app.desk().water_looks(),
         "map": map,
@@ -210,7 +210,7 @@ fn tool(app: &mut App, p: &P) -> Reply {
         checked_builtin_style(s).map_err(invalid)?;
     }
     if let Some(s) = style {
-        checked_own_style(s).map_err(invalid)?;
+        checked_style(s).map_err(invalid)?;
     }
     if let Some(s) = new_style {
         checked_style(s).map_err(invalid)?;
