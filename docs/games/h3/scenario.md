@@ -181,7 +181,7 @@ Whether the converted flocks fly in a Halo 2 build is not checked here; the floc
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
 
-Direct campaign bipeds use the unit exported by this mission’s actor step.
+Direct campaign bipeds use the unit exported by this mission’s actor step: its squads’ units, then each Marine, Grunt, Brute, Jackal, Elite and Monitor it places by hand (`characters::placed_actors`).
 The writer requires the matching `bipd`, writes the `0x60` placements and
 `0x68` palette, and carries the variant, colours, vitality, dead flag and
 player entry restriction. It reports other unit flags as losses.
