@@ -116,6 +116,9 @@ fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
     unit_result(&sum, "clean").unwrap();
     let why = sum.check_complete().unwrap_err().to_string();
     assert!(why.contains("chill: 2 unresolved") && why.contains("missing: not imported: bad map"), "{why}");
+    let kept = MapReport { stem: "010_jungle".into(), failed: Some("bad map".into()), kept: true, ..MapReport::default() };
+    let why = Summary { maps: vec![kept], shared: Vec::new() }.check_complete().unwrap_err().to_string();
+    assert!(why.contains("010_jungle: stays as it was imported before, the new import failed: bad map"), "{why}");
     Summary::default().check_complete().unwrap();
 }
 
@@ -1031,6 +1034,71 @@ fn campaign_receipt_tells_a_failed_write_from_a_wrong_checksum() {
     let packs = BTreeMap::from([(6, Ok(0x5)), (7, Err(written.clone())), (8, Ok(0x8))]);
     let why = receipt.verify(&packs).unwrap_err().to_string();
     assert_eq!(why, format!("opening BSP 7 (checksum 0x17140317) not written: {written}"));
+}
+
+/// Every campaign level refused by a new converter lost the import it had:
+/// a failed conversion now leaves the level's entry and its packs as they
+/// were, whether it failed before or after its own entry was in.
+#[test]
+fn a_failed_conversion_leaves_the_level_as_it_was_imported_before() {
+    let data = tempfile::tempdir().unwrap();
+    let root = content::store::tags_root(data.path());
+    std::fs::create_dir_all(&root).unwrap();
+    let mut store = Store::open_game(Game::Halo3, &root).unwrap();
+    let source = source_of("010_jungle", LevelKind::Campaign);
+    let scenario = TagKey::new(FourCC(*b"scnr"), r"halo3\levels\solo\010_jungle\010_jungle");
+    let earlier = h1_store::LevelEntry {
+        stem: "010_jungle".into(),
+        kind: LevelKind::Campaign,
+        source: source.kind,
+        sandbox: "halo3".into(),
+        scenario: scenario.clone(),
+        variants: BTreeMap::new(),
+        info: Default::default(),
+    };
+    let newer = h1_store::LevelEntry { sandbox: "newer".into(), ..earlier.clone() };
+    let pack = data.path().join(level_packs::texture_pack::DIRECTORY).join("010_jungle-bsp0/textures.h2tp");
+    std::fs::create_dir_all(pack.parent().unwrap()).unwrap();
+    let write = |text: &str| {
+        let tmp = pack.with_extension("tmp");
+        std::fs::write(&tmp, text).unwrap();
+        std::fs::rename(&tmp, &pack).unwrap();
+    };
+    let failed = || MapReport { stem: "010_jungle".into(), failed: Some("cluster 7".into()), ..MapReport::default() };
+
+    for entered in [false, true] {
+        write("earlier");
+        store.put_back_level(earlier.clone()).unwrap();
+        let held = Earlier::hold(data.path(), store.level("010_jungle").unwrap()).unwrap();
+        write("new");
+        if entered {
+            store.put_back_level(newer.clone()).unwrap();
+        }
+        assert_eq!(refuse(&mut store, "010_jungle", &scenario, "cluster 7".into()), "cluster 7");
+        let mut report = failed();
+        let mut said = Vec::new();
+        settle_earlier(&mut store, data.path(), Some(held), &mut report, &mut |l| said.push(l));
+        assert!(report.kept, "entered {entered}");
+        assert_eq!(store.level("010_jungle"), Some(&earlier), "entered {entered}");
+        assert_eq!(std::fs::read_to_string(&pack).unwrap(), "earlier", "entered {entered}");
+        assert_eq!(said, ["010_jungle: the new import failed; the level still plays as it was imported before"]);
+        assert!(store.refused_levels().contains_key("010_jungle"), "and the failure is listed");
+    }
+
+    // One that holds keeps what it wrote.
+    let held = Earlier::hold(data.path(), &earlier).unwrap();
+    write("new");
+    let mut report = MapReport { stem: "010_jungle".into(), ..MapReport::default() };
+    let mut said = Vec::new();
+    settle_earlier(&mut store, data.path(), Some(held), &mut report, &mut |l| said.push(l));
+    assert!(!report.kept && said.is_empty(), "{said:?}");
+    assert_eq!(std::fs::read_to_string(&pack).unwrap(), "new");
+
+    // A level never imported before stays out, and nothing says it plays.
+    store.withdraw_level("010_jungle").unwrap();
+    let mut report = failed();
+    settle_earlier(&mut store, data.path(), None, &mut report, &mut |l| said.push(l));
+    assert!(!report.kept && said.is_empty(), "{said:?}");
 }
 
 /// A store that cannot write: every refusal and error record fails, as on

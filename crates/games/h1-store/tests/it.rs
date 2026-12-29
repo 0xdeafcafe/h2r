@@ -1011,6 +1011,47 @@ fn a_refused_level_is_listed_and_loses_its_old_entry() {
 }
 
 #[test]
+fn a_refused_conversion_is_listed_and_keeps_the_old_entry() {
+    let (d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let (scnr, _, _) = level(&mut s, "a10", &a, 1);
+    s.add_level(entry("a10", &scnr)).unwrap();
+    s.refuse_conversion("a10", std::slice::from_ref(&scnr)).unwrap();
+    assert_eq!(s.level("a10"), Some(&entry("a10", &scnr)));
+    assert_eq!(s.refused_levels()["a10"], std::slice::from_ref(&scnr));
+    // A level never entered is listed and stays out.
+    s.refuse_conversion("b30", std::slice::from_ref(&scnr)).unwrap();
+    assert!(s.level("b30").is_none());
+    drop(s);
+    let s = Store::open(d.path()).unwrap();
+    assert_eq!(s.level_names(), ["a10"]);
+    assert_eq!(s.refused_levels().len(), 2);
+}
+
+#[test]
+fn an_earlier_entry_goes_back_over_a_newer_one_even_with_errors_on_its_tags() {
+    let (d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let (scnr, sky, _) = level(&mut s, "a10", &a, 1);
+    let earlier = entry("a10", &scnr);
+    s.add_level(earlier.clone()).unwrap();
+    let mut newer = earlier.clone();
+    newer.sandbox = "newer".into();
+    s.add_level(newer.clone()).unwrap();
+    assert_eq!(s.level("a10"), Some(&newer));
+    s.record_error("a10", &sky, "the new copy did not convert").unwrap();
+    s.put_back_level(earlier.clone()).unwrap();
+    assert_eq!(s.level("a10"), Some(&earlier));
+    drop(s);
+    let mut s = Store::open(d.path()).unwrap();
+    assert_eq!(s.level("a10"), Some(&earlier));
+    // Withdrawn, and withdrawing nothing is no error.
+    s.withdraw_level("a10").unwrap();
+    s.withdraw_level("a10").unwrap();
+    assert!(s.level("a10").is_none() && !s.root().join("halo1/levels/a10.toml").exists());
+}
+
+#[test]
 fn source_errors_keep_every_distinct_reason_across_passes_and_reopen() {
     let (d, mut store) = open();
     let x = k("zone");

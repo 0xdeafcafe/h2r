@@ -683,8 +683,10 @@ h2 agent store.status
 `game_core::level_imports` holds them.
 
 - `levels`: each `game` (`halo3`), `level` (the stem), `state`
-  (`waiting`, `converting`, `done`, `failed` with `why`), `wanted` (a load
-  waits for it, so it goes first) and `line` (its conversion's last line).
+  (`waiting`, `converting`, `done`, `failed` with `why`, or `kept` with
+  `why`: the conversion failed and the level loads as it was imported
+  before), `wanted` (a load waits for it, so it goes first)
+  and `line` (its conversion's last line).
 - `pending`: how many are waiting or converting. Empty `levels` when the
   start left nothing for later (always, unless `H2_IMPORT_LATER=1`).
 

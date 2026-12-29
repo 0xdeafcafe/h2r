@@ -683,7 +683,7 @@ pub fn level<R: Read + Seek>(
         let stem = &source.stem;
         if let Some(k) = &step.scenario {
             let _ = store.record_error(stem, k, &why);
-            let _ = store.refuse_level(stem, std::slice::from_ref(k));
+            let _ = store.refuse_conversion(stem, std::slice::from_ref(k));
         }
         step.entered = false;
         step.refused.push(format!("{stem}: {why}"));

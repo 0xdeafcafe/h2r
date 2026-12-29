@@ -5,7 +5,7 @@
 //! | Piece | Written |
 //! |---|---|
 //! | a cluster's retail sections ([`pieces`]) | one [`WideSection`]: the sections' streams end to end, `u32` indices and ranges ([`cluster`]) |
-//! | the cluster's parts | the `sbsp` cluster's guest part table: each part's record with its index and subpart ranges zero, the visibility code and reorder table over the parts' boxes, no subparts, indices or vertices ([`cut`]) |
+//! | the cluster's parts, those past what a guest layer item can name joined with others of their material ([`parts`]) | the `sbsp` cluster's guest part table: each part's record with its index and subpart ranges zero, the visibility code and reorder table over the parts' boxes, no subparts, indices or vertices ([`cut`]) |
 //! | the cluster's section info | the writer's, from [`Cluster::proxy`]: part counts and kinds, bounds, predicted shaders; then the vertex, triangle and subpart counts zero ([`apply`]) |
 //! | the leaf triangle runs | each leaf keeps its cluster with no run; no surface references (`+0x4c`) ([`apply`]) |
 //! | every cluster, then every instanced definition | one section each of a `wgeo` tag naming the scenario structure slot, a definition's none ([`add_tag`]) |
@@ -20,10 +20,13 @@
 //! retail's counts. The proxy is never drawn: its block is replaced by the
 //! cut part table before the tag is laid out.
 
+pub mod parts;
+
 use h1_convert::structure::{
     self as h1s, CLUSTER, PART_KIND, PART_KIND_DECAL, Part, RAW_FRAME, SECTION, Section, Vertex,
 };
 use level_geo::store::GUEST_PARTS;
+use level_geo::render::WideSubpart;
 use level_geo::{GeoLimits, WideSection, wgeo};
 use map::build::{Block, FixupKind, RawRef, TagPayload, TagSet};
 use map::{FourCC, RawPointer, ResourceFile, TagId};
@@ -37,6 +40,11 @@ pub const RAW_ALIGN: u32 = 0x200;
 /// A part record's index and subpart ranges: first index, index count,
 /// first subpart, subpart count (`tags::geometry::Part`).
 const PART_RANGES: std::ops::Range<usize> = 6..0xe;
+/// A part record's sphere centre, sphere radius and box
+/// ([`h1s::part_sphere`]).
+const PART_CENTRE: std::ops::Range<usize> = 0x10..0x1c;
+const PART_RADIUS: std::ops::Range<usize> = 0x2c..0x30;
+const PART_BOX: std::ops::Range<usize> = 0x30..0x48;
 /// The section fields a guest part table drops: subparts, indices and the
 /// vertex descriptors (`STRUCTURE_SECTION`).
 const DROPPED_BLOCKS: [u16; 3] = [8, 0x20, 0x38];
@@ -82,9 +90,10 @@ pub fn pieces<'a>(first: &'a Section, overflow: &'a [(u16, Section)], c: usize) 
 }
 
 /// One cluster's pieces as one wide section and its proxy. `kind` gives a
-/// part's kind from its material. Refused, naming the count, past the
-/// [`GUEST_PARTS`] parts a guest layer item names by a byte (a wide
-/// section is never split), and for pieces on two lightmap pages.
+/// part's kind from its material. Past the [`GUEST_PARTS`] parts a guest
+/// layer item names by a byte, parts of one material are joined
+/// ([`parts::groups`]). Refused: a cluster still past it, which draws more
+/// materials than that, and pieces on two lightmap pages.
 pub fn cluster(pieces: &[&Section], kind: impl Fn(u16) -> u16) -> Result<Cluster, String> {
     let Some(first) = pieces.first() else {
         return Ok(Cluster {
@@ -92,12 +101,6 @@ pub fn cluster(pieces: &[&Section], kind: impl Fn(u16) -> u16) -> Result<Cluster
             wide: WideSection::none(),
         });
     };
-    let parts: usize = pieces.iter().map(|s| s.parts.len()).sum();
-    if parts > GUEST_PARTS {
-        return Err(format!(
-            "{parts} parts, past the {GUEST_PARTS} a guest layer item names by a byte; a wide section is never split"
-        ));
-    }
     if let Some(other) = pieces.iter().find(|s| s.page != first.page) {
         return Err(format!(
             "its sections name lightmap pages {:?} and {:?}",
@@ -106,10 +109,7 @@ pub fn cluster(pieces: &[&Section], kind: impl Fn(u16) -> u16) -> Result<Cluster
     }
     let mut wide: Option<WideSection> = None;
     let mut opaque = 0u32;
-    let mut proxy = Section {
-        page: first.page,
-        ..Section::default()
-    };
+    let mut drawn = Vec::new();
     for s in pieces {
         let (block, table) = h1s::raw_block(s, &kind);
         let loaded = loaded(block, &table).map_err(|e| format!("a retail section does not read ({e})"))?;
@@ -124,26 +124,42 @@ pub fn cluster(pieces: &[&Section], kind: impl Fn(u16) -> u16) -> Result<Cluster
             }
         });
         opaque += opaque_vertices(s, &kind);
-        for p in &s.parts {
-            let b = h1s::part_sphere(s, p).2;
-            let base = proxy.vertices.len() as u16;
-            let first = proxy.indices.len() as u16;
-            proxy.vertices.extend((0..8).map(|k| Vertex {
-                position: [b[k & 1], b[2 + (k >> 1 & 1)], b[4 + (k >> 2 & 1)]],
-                frame: [0; 3],
-                texcoord: [0.0; 2],
-                lightmap: [0.0; 2],
-                incident: 0,
-            }));
-            proxy.indices.extend(BOX_TRIANGLES.iter().map(|&i| base + i));
-            proxy.parts.push(Part {
-                material: p.material,
-                first,
-                count: BOX_TRIANGLES.len() as u16,
-            });
-        }
+        drawn.extend(s.parts.iter().map(|p| parts::Drawn {
+            material: p.material,
+            kind: kind(p.material),
+            bounds: h1s::part_sphere(s, p).2,
+        }));
     }
     let mut wide = wide.expect("at least one piece");
+    if drawn.len() > GUEST_PARTS {
+        let groups = parts::groups(&drawn, GUEST_PARTS).map_err(|left| {
+            format!("it draws {left} different materials, and the game can draw at most {GUEST_PARTS} in one part of a level")
+        })?;
+        let points: Vec<[f32; 3]> = pieces.iter().flat_map(|s| s.vertices.iter().map(|v| v.position)).collect();
+        drawn = join_parts(&mut wide, &drawn, &groups, &points);
+    }
+    let mut proxy = Section {
+        page: first.page,
+        ..Section::default()
+    };
+    for d in &drawn {
+        let b = d.bounds;
+        let base = proxy.vertices.len() as u16;
+        let first = proxy.indices.len() as u16;
+        proxy.vertices.extend((0..8).map(|k| Vertex {
+            position: [b[k & 1], b[2 + (k >> 1 & 1)], b[4 + (k >> 2 & 1)]],
+            frame: [0; 3],
+            texcoord: [0.0; 2],
+            lightmap: [0.0; 2],
+            incident: 0,
+        }));
+        proxy.indices.extend(BOX_TRIANGLES.iter().map(|&i| base + i));
+        proxy.parts.push(Part {
+            material: d.material,
+            first,
+            count: BOX_TRIANGLES.len() as u16,
+        });
+    }
     // The `u32` fields carry the ranges; the retail records' `u16` copies
     // would name each piece's own.
     for p in &mut wide.parts {
@@ -191,6 +207,58 @@ fn join(out: &mut WideSection, w: WideSection) -> Result<(), String> {
     }));
     out.vertex_count += w.vertex_count;
     Ok(())
+}
+
+/// Writes `wide`'s parts again, one for each of `groups`: its members'
+/// triangles end to end in their order, one subpart, and in its record the
+/// sphere and box of them all. `drawn` is what the parts were and `points`
+/// the section's vertices; returns what the parts are now. A part joined
+/// with none keeps its record.
+fn join_parts(wide: &mut WideSection, drawn: &[parts::Drawn], groups: &[Vec<usize>], points: &[[f32; 3]]) -> Vec<parts::Drawn> {
+    let old = std::mem::take(&mut wide.parts);
+    let subparts = std::mem::take(&mut wide.subparts);
+    let indices = std::mem::take(&mut wide.indices);
+    let mut out = Vec::with_capacity(groups.len());
+    for (n, group) in groups.iter().enumerate() {
+        let first_index = wide.indices.len() as u32;
+        for &i in group {
+            let p = &old[i];
+            wide.indices.extend_from_slice(&indices[p.first_index as usize..(p.first_index + p.index_count) as usize]);
+        }
+        let index_count = wide.indices.len() as u32 - first_index;
+        let mut part = old[group[0]].clone();
+        wide.subparts.push(WideSubpart {
+            first_index,
+            index_count,
+            part: n as u32,
+            ..subparts[part.first_subpart as usize]
+        });
+        part.first_index = first_index;
+        part.index_count = index_count;
+        part.first_subpart = n as u32;
+        part.subpart_count = 1;
+        let mut whole = drawn[group[0]];
+        if group.len() > 1 {
+            whole.bounds = group.iter().map(|&i| drawn[i].bounds).reduce(|a, b| parts::around(&a, &b)).expect("a part");
+            put_sphere(&mut part.raw, &whole.bounds, wide.indices[first_index as usize..].iter().map(|&i| points[i as usize]));
+        }
+        wide.parts.push(part);
+        out.push(whole);
+    }
+    out
+}
+
+/// Puts the box `bounds` of `points` in a part record, with the sphere
+/// about its centre that holds them, as [`h1s::part_sphere`] measures it.
+fn put_sphere(record: &mut [u8], bounds: &[f32; 6], points: impl Iterator<Item = [f32; 3]>) {
+    let centre: [f32; 3] = std::array::from_fn(|k| (bounds[2 * k] + bounds[2 * k + 1]) / 2.0);
+    let radius = points
+        .map(|p| (0..3).map(|k| (p[k] - centre[k]).powi(2)).sum::<f32>().sqrt())
+        .fold(0.001f32, f32::max);
+    let bytes = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    record[PART_CENTRE].copy_from_slice(&bytes(&centre));
+    record[PART_RADIUS].copy_from_slice(&bytes(&[radius]));
+    record[PART_BOX].copy_from_slice(&bytes(bounds));
 }
 
 /// A section's opaque vertices, as the writer counts them (section info

@@ -58,6 +58,7 @@ use sha2::{Digest, Sha256};
 use tags::repo::{TagKey, TagRepo};
 
 use crate::h3_store_console::{Console, Timings};
+use crate::h3_store_earlier::Earlier;
 use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
 use crate::h3_store_losses::{self, Loss};
@@ -197,6 +198,9 @@ pub struct MapReport {
     /// Not imported: why the map could not start (the disc lacks it, it
     /// does not open, the import panicked). The other maps go on.
     pub failed: Option<String>,
+    /// Of a failed map, an earlier import of it is still in the store and
+    /// plays as it did (`h3_store_earlier`).
+    pub kept: bool,
     /// The bitmaps put.
     pub bitmaps: Counts,
     /// The bitmaps that are no Halo 2 `bitm` by design, each with why: no
@@ -465,7 +469,8 @@ impl Summary {
         let mut problems = Vec::new();
         for m in self.maps.iter().chain(&self.shared) {
             if let Some(why) = &m.failed {
-                problems.push(format!("{}: not imported: {why}", m.stem));
+                let what = if m.kept { "stays as it was imported before, the new import failed" } else { "not imported" };
+                problems.push(format!("{}: {what}: {why}", m.stem));
             }
             let n = m.rejection_count();
             if n > 0 {
@@ -700,11 +705,13 @@ pub fn import_with_until(
         }
     }
     say_losses(&root, maps.iter().chain(&cast), r.verbose, say);
-    for m in &maps {
+    for m in &mut maps {
+        settle_earlier(&mut store, r.data, run.earlier.remove(&m.stem), m, say);
         if let Some(why) = &m.failed {
             // Listed by `h2 h1 store errors` under the map's scenario key.
             let key = m.level.scenario.clone().unwrap_or_else(|| structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), &m.stem));
-            store.record_error(&m.stem, &key, &format!("not imported: {why}")).map_err(|e| anyhow!("{e}"))?;
+            let what = if m.kept { "stays as it was imported before, the new import failed" } else { "not imported" };
+            store.record_error(&m.stem, &key, &format!("{what}: {why}")).map_err(|e| anyhow!("{e}"))?;
         }
     }
     // A map imported whole drops the BSP folders this run did not write
@@ -1086,6 +1093,9 @@ struct Run {
     /// What each multiplayer map's job read beyond its map set
     /// (`h3_store_parts::JobInputs`).
     job_inputs: crate::h3_store_parts::JobInputs,
+    /// The earlier import of each level converting again, by stem, until
+    /// the run knows whether the new one holds ([`settle_earlier`]).
+    earlier: BTreeMap<String, Earlier>,
 }
 
 /// A map's lightmap bundles and texture packs, built once its level step is
@@ -1226,7 +1236,17 @@ fn finish_deferred(
             };
             if let Err(e) = status {
                 let scenario = report.level.scenario.clone().context("campaign entry has no scenario")?;
-                let why = refuse(store, &job.stem, &scenario, error_text(&e));
+                // Its new entry is in already. The earlier one goes back, or
+                // the level goes when it had none.
+                let undone = match run.earlier.get(&job.stem) {
+                    Some(earlier) => store.put_back_level(earlier.entry.clone()),
+                    None => store.withdraw_level(&job.stem),
+                };
+                let mut cause = error_text(&e);
+                if let Err(e) = undone {
+                    cause.push_str(&format!("; undoing the level's entry failed too: {e}"));
+                }
+                let why = refuse(store, &job.stem, &scenario, cause);
                 report.level.entered = false;
                 report.level.refused.push(why.clone());
                 report.failed = Some(why);
@@ -1276,9 +1296,34 @@ fn finish_deferred(
     Ok(())
 }
 
+/// Ends the hold on a level's earlier import. A new import that held
+/// drops it. One that failed gives it back, entry and files, and `m` says
+/// whether the level still plays as it was imported before.
+fn settle_earlier(store: &mut Store, data: &Path, earlier: Option<Earlier>, m: &mut MapReport, say: &mut dyn FnMut(String)) {
+    if m.failed.is_none() {
+        if let Some(Err(e)) = earlier.map(Earlier::release) {
+            say(format!("{}: the files held of its earlier import were not removed: {e}", m.stem));
+        }
+        return;
+    }
+    if let Some(earlier) = earlier {
+        let entry = earlier.entry.clone();
+        let back = store.put_back_level(entry).map_err(|e| e.to_string())
+            .and_then(|()| earlier.give_back(data).map_err(|e| e.to_string()));
+        if let Err(e) = back {
+            say(format!("{}: its earlier import was not put back whole: {e}", m.stem));
+        }
+    }
+    m.kept = store.level(&m.stem).is_some();
+    if m.kept {
+        say(format!("{}: the new import failed; the level still plays as it was imported before", m.stem));
+    }
+}
+
 /// The store a failed level is refused in: [`Store`], or a test's.
 pub(crate) trait Refusals {
-    /// [`Store::refuse_level`] for the level's scenario `key`.
+    /// [`Store::refuse_conversion`] for the level's scenario `key`: an
+    /// earlier import of the level stays.
     fn refuse(&mut self, level: &str, key: &TagKey) -> h1_store::Result<()>;
     /// [`Store::record_errors`].
     fn record(&mut self, level: &str, errors: &[(TagKey, String)]) -> h1_store::Result<()>;
@@ -1286,7 +1331,7 @@ pub(crate) trait Refusals {
 
 impl Refusals for Store {
     fn refuse(&mut self, level: &str, key: &TagKey) -> h1_store::Result<()> {
-        self.refuse_level(level, std::slice::from_ref(key))
+        self.refuse_conversion(level, std::slice::from_ref(key))
     }
     fn record(&mut self, level: &str, errors: &[(TagKey, String)]) -> h1_store::Result<()> {
         self.record_errors(level, errors.iter().map(|(k, why)| (k, why.as_str())))
@@ -1805,6 +1850,13 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
         (None, crate::h3_store_info::read(open_image, &source.stem))
     };
+    if let Some(entry) = store.level(&source.stem)
+        && !run.earlier.contains_key(&source.stem)
+    {
+        let held = Earlier::hold(r.data, entry)
+            .with_context(|| format!("{}: its earlier import could not be held, so it was not converted again", source.stem))?;
+        run.earlier.insert(source.stem.clone(), held);
+    }
     store.clear_level_errors(&source.stem);
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
     let t = Instant::now();

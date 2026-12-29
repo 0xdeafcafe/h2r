@@ -11,8 +11,10 @@
 //! stderr as `import: ...` lines.
 //!
 //! A child that does not start or fails leaves its level failed with
-//! why; a worker that stops fails the levels it had not reached, so no
-//! load waits on nothing. A conversion under way when the game quits
+//! why, or kept when the store still has the level's earlier import
+//! ([`still_imported`]): that one loads as it did before. A worker that
+//! stops fails the levels it had not reached, so no load waits on nothing.
+//! A conversion under way when the game quits
 //! finishes on its own; the next start converts the rest.
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -70,11 +72,22 @@ fn work(q: &'static Imports, exe: &Path, disc: &Path, data: &Path) {
         let result = convert(q, child_command(exe, disc, data, &level, !wanted), &game, &level);
         match &result {
             Ok(()) => eprintln!("import: {game}: {level} converted"),
+            Err(why) if still_imported(data, &game, &level) => {
+                eprintln!("import: {game}: {level} did not convert, it loads as it was imported before: {why}");
+                q.kept(&game, &level, why.clone());
+                continue;
+            }
             Err(why) => eprintln!("import: {game}: {level} did not convert: {why}"),
         }
         q.finished(&game, &level, result);
     }
     eprintln!("import: {GAME}: the levels left for after boot are done");
+}
+
+/// Whether the store under `data` has an entry for `level`: a conversion that
+/// fails leaves the earlier import's (`h3_import::h3_store_import`).
+fn still_imported(data: &Path, game: &str, level: &str) -> bool {
+    content::store::tags_root(data).join(game).join("levels").join(format!("{level}.toml")).is_file()
 }
 
 /// Run one child to its end, its lines the level's progress.
@@ -172,6 +185,17 @@ mod tests {
             .chain(c.get_args())
             .map(|w| w.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_level_is_still_imported_while_the_store_has_its_entry() {
+        let data = tempfile::tempdir().unwrap();
+        assert!(!still_imported(data.path(), "halo3", "010_jungle"));
+        let levels = content::store::tags_root(data.path()).join("halo3/levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        std::fs::write(levels.join("010_jungle.toml"), "").unwrap();
+        assert!(still_imported(data.path(), "halo3", "010_jungle"));
+        assert!(!still_imported(data.path(), "halo3", "020_base"));
     }
 
     #[test]
