@@ -104,7 +104,9 @@ what the count lists. Tags whose data is in a shared map are not read;
 
 A rename and a merge are one undo step each, all of it or none, with the
 name added in the same step. The step belongs to no single tag when it
-changes several, so it is undone from the map's own undo, not a tag tab's.
+changes several, so it is undone from the map's own undo, not a tag tab's. On the
+Strings page, which opens **String IDs**, Undo takes it in its place among the
+words typed there, while it is the map's next step too (`App::names_next`).
 A rename to a name the map has is refused: that is a merge, and it cannot
 be told apart again except by undo. `preview` answers with the same counts
 and warnings and changes nothing.

@@ -78,11 +78,14 @@ move, the wheel or Page Up and Page Down change Reach.
   stops, so a cut that opens the level says so before it is kept
   (`GeometrySession::opened_edges`).
 - With the whole level open, Undo, Redo and their history lists use the
-  geometry session's steps (`App::geometry_takes_undo`).
+  geometry session's steps while it has one to take
+  (`App::geometry_takes_undo`), then the map's.
 - **Light** the edits left behind is said only for a custom map
   ([light-bake-background.md](light-bake-background.md#which-maps-bake)):
   a disc map keeps the light it shipped with.
 - Another tool puts it away. What was changed stays changed, and saves.
+  Undo has it still, in the order things were done to the level
+  (`App::mesh_away`); what was only selected takes no press.
 
 ### Working on a part
 
@@ -215,7 +218,9 @@ the same geometry changes) writes `maps/<map>/geometry.bps` and
 `maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) and keeps the
 map's one item. The map's other edits stay the
 package's edit lines. File > Save on an edit target also saves the
-geometry this way.
+geometry this way. While **Allow unverified geometry writes** is off, Save
+writes the rest and says the geometry waits for it; the level stays
+unsaved.
 
 A level opens with the geometry a package keeps of it
 (`App::kept_geometry` in `crates/apps/studio/src/app/kept_geometry.rs`). The

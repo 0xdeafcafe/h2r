@@ -114,6 +114,11 @@ impl LevelTab {
         }
     }
 
+    /// It is the tab of one of the World's tools, which comes with it.
+    pub fn is_of_a_tool(self) -> bool {
+        matches!(self, Self::Geometry | Self::Environment | Self::Lighting | Self::Encounters)
+    }
+
     /// A tab by its id or its label, case aside.
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL
@@ -227,8 +232,7 @@ impl App {
 pub(crate) fn leave_target(before: Option<LevelTab>) -> LevelTab {
     // The rest go with a tool of the World's, which would come into the
     // hand again in place of the one that was asked for.
-    let own = |t: &LevelTab| matches!(t, LevelTab::Geometry | LevelTab::Environment | LevelTab::Lighting | LevelTab::Encounters);
-    before.filter(|t| !own(t)).unwrap_or(LevelTab::Outliner)
+    before.filter(|t| !t.is_of_a_tool()).unwrap_or(LevelTab::Outliner)
 }
 
 #[cfg(test)]

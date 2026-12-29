@@ -528,9 +528,15 @@ fn save(app: &mut App, t: ToolKind, replace: bool) -> Reply {
                 SaveTarget::Package(dir) => Ok(json!({
                     "saved": true, "path": dir.display().to_string(), "log": log,
                 })),
-                SaveTarget::EditTarget(id) => Ok(json!({
-                    "saved": true, "edit_target": id, "package": id, "log": log,
-                })),
+                SaveTarget::EditTarget(id) => {
+                    use crate::app::modeling::UNVERIFIED_REFUSAL;
+                    let mut said = json!({"saved": true, "edit_target": id, "package": id, "log": log});
+                    // The rest was saved, and that waits for a person.
+                    if app.bsp_save_refusal().as_deref() == Some(UNVERIFIED_REFUSAL) {
+                        said["not_saved"] = json!([format!("the level geometry ({UNVERIFIED_REFUSAL})")]);
+                    }
+                    Ok(said)
+                }
                 SaveTarget::Nothing => Err(err(code::NO_DOCUMENT, "no map is open")),
             }
         }

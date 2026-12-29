@@ -520,7 +520,36 @@ impl App {
             value = app.shown_tags_mut().add_string(text)?;
             Ok(())
         })?;
+        self.names_changed();
         Ok(value)
+    }
+
+    /// The step just made changed the names of the open level: the Strings
+    /// page has it in its place among the words.
+    fn names_changed(&mut self) {
+        if self.browsing().is_some() {
+            return;
+        }
+        if let Some((_, serial)) = self.tags.undo_steps().last() {
+            self.string_drafts.names_changed(*serial);
+        }
+    }
+
+    /// The change of the level's names that Undo (`undo`), or Redo, takes
+    /// next on the Strings page: it is next there and on the map.
+    pub(super) fn names_next(&self, undo: bool) -> Option<u64> {
+        self.string_drafts.next_names(undo).filter(|serial| self.map_next_serial(undo) == Some(*serial))
+    }
+
+    /// Takes that step. `false` with none to take.
+    pub(super) fn names_step(&mut self, undo: bool) -> bool {
+        let Some(serial) = self.names_next(undo) else { return false };
+        self.map_step(undo);
+        // One that is refused is still there.
+        if self.map_next_serial(undo) != Some(serial) {
+            self.string_drafts.names_stepped(serial, undo);
+        }
+        true
     }
 
     /// Run a rename or a merge as one undo step: all of it, or none.
@@ -554,6 +583,7 @@ impl App {
             sorted = sort_lists(doc, &plan.change)?;
             Ok(())
         })?;
+        self.names_changed();
         Ok(Done { fields: plan.change.len(), tags: tags_of(&plan.change), sorted })
     }
 }

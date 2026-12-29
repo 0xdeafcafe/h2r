@@ -107,6 +107,11 @@ impl<T> Steps<T> {
         self.undone.clear();
     }
 
+    /// Drops the undone steps older than step `before` of another history.
+    pub fn forget_undone(&mut self, before: u64) {
+        self.undone.retain(|step| step.number >= before);
+    }
+
     /// Drops the steps `keep` is false of.
     pub fn retain(&mut self, keep: impl Fn(&T) -> bool) {
         self.done.retain(|step| keep(&step.step));

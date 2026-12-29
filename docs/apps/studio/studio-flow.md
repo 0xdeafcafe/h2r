@@ -180,7 +180,8 @@ mouth curve, a bitmap's pixels and shape, an animation graph's documents
 (`Session::share_steps`). `App::doc_can` and `undo_redo_doc`
 (`app/shell.rs`) compare the numbers: Undo takes the newest step not
 undone, wherever it is, and Redo the oldest undone step that no newer step
-has made wrong. The map's own step is the newest of its placements' and
+has made wrong; it stays gone once that newer step is undone too
+(`App::doc_forget_undone`). The map's own step is the newest of its placements' and
 its tags' edits, by the same rule (`app/map_undo.rs`). The map's scripts are the map document's while the
 Scripts surface shows them, so a compile is its step; a target in edit
 mode takes the map's undo, as [modeling.md](../../tools/mesh-edit/modeling.md) says. The

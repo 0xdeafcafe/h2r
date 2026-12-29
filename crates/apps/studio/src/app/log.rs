@@ -133,7 +133,8 @@ impl Log {
     /// An error line that reports and does not refuse: the action it came
     /// from was done, and the line says what of it is not kept.
     pub fn notice(&mut self, msg: impl Into<String>) {
-        self.push(Status::Error(msg.into()), false).notice = true;
+        let msg = crate::plain::error(&msg.into()).into_owned();
+        self.push(Status::Error(msg), false).notice = true;
     }
 
     /// The newest error the footer keeps until it is seen: opened in the

@@ -29,11 +29,15 @@ impl App {
     /// the package holds every edit: the tag edits counted are those the
     /// package's build receipt applies on the map, not the lines asked for;
     /// a line its guard skips, that is off or misses the map, and a change
-    /// no line can say are named as not saved and stay in the draft.
+    /// no line can say are named as not saved and stay in the draft. Level
+    /// geometry that only waits for a person's switch is named so too, and
+    /// refuses the save only when it is all there was to save.
     pub(super) fn save_to_edit_target(&mut self, id: &str) {
         let mut held = Vec::new();
         let mut missed = Vec::new();
         let mut elsewhere = Vec::new();
+        // The geometry, while the switch that lets it be written is off.
+        let mut waits = None;
         let to = package_label(id);
         let map = self.map_of(edit_target::TagsOf::Open).unwrap_or_else(|| "the map".to_owned());
         if !self.edits.uses_target() {
@@ -67,13 +71,19 @@ impl App {
             if !self.modeling.session.has_changes() && self.modeling.session.collision_boxes().is_empty() {
                 missed.push("the level geometry (it is back as it opened, and the one that was saved stays: take it out on the package's page)".to_owned());
             } else if let Err(e) = self.save_bsp() {
-                missed.push(format!("the level geometry ({e})"));
+                let why = format!("the level geometry ({e})");
+                if e == super::modeling::UNVERIFIED_REFUSAL {
+                    waits = Some(why);
+                } else {
+                    missed.push(why);
+                }
             }
         }
         #[cfg(feature = "native")]
         if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
             match self.save_bsp(Some(id)) {
                 Ok(saved) => held.push(format!("the level geometry ({})", saved.patch.unwrap_or(saved.to))),
+                Err(e) if e == super::modeling::UNVERIFIED_REFUSAL => waits = Some(format!("the level geometry ({e})")),
                 Err(e) => missed.push(format!("the level geometry ({e})")),
             }
             self.push_geometry_changes();
@@ -173,6 +183,12 @@ impl App {
         said.extend(fog);
         said.extend(creatures);
         said.extend(elsewhere);
+        if let Some(waits) = waits {
+            if beyond.is_empty() && missed.is_empty() && !said.is_empty() {
+                return self.notice(format!("{}. Not saved: {waits}", said.join("; ")));
+            }
+            missed.push(waits);
+        }
         if beyond.is_empty() && missed.is_empty() {
             #[cfg(feature = "native")]
             self.session.mark_saved();

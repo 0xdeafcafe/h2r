@@ -32,6 +32,20 @@ pub(super) fn merge_key(tag: &str, id: &str) -> u64 {
     h.finish()
 }
 
+/// Refuses `rect` for `w` when it is of another size and the size of `w` is
+/// its image's or its skin's.
+pub(crate) fn keeps_size(w: &Widget, rect: [i16; 4]) -> Result<(), String> {
+    if !matches!(retail_field(PANE, &w.id), Ok(RetailField::Point(_))) {
+        return Ok(());
+    }
+    let size = |r: [i16; 4]| (i32::from(r[3]) - i32::from(r[1]), i32::from(r[0]) - i32::from(r[2]));
+    let (wide, high) = size(w.rect);
+    if size(rect) == (wide, high) {
+        return Ok(());
+    }
+    Err(format!("refused: {}'s size is its image's or skin's, {wide} by {high}; it moves only", w.id))
+}
+
 /// The rect a field's JSON value gives, `base` sizing a point.
 fn rect_of(field: &RetailField, v: &serde_json::Value, base: [i16; 4]) -> Option<[i16; 4]> {
     let n: Vec<i16> = v
@@ -101,15 +115,7 @@ impl App {
             ));
         };
         let field = retail_field(PANE, &w.id)?;
-        if matches!(field, RetailField::Point(_)) {
-            let size = |r: [i16; 4]| (r[3] - r[1], r[0] - r[2]);
-            if size(rect) != size(w.rect) {
-                return Err(format!(
-                    "refused: {}'s size is its image's or skin's; it moves only",
-                    w.id
-                ));
-            }
-        }
+        keeps_size(w, rect)?;
         let id = self.ui_retail_tag(tag)?;
         let action = tag_api::set_field(&self.tags, id, field.path(), &field.value(rect))?;
         let label = format!("{tag}: {} to {rect:?}", w.id);
@@ -260,6 +266,23 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::screen_kit::ui_kit::view::{Kind, Layer};
+
+    /// A picture has its image's size; a text has any.
+    #[test]
+    fn a_picture_takes_no_other_size() {
+        let widget = |id: &str| Widget {
+            id: id.to_owned(),
+            rect: [43, -251, -21, 261],
+            layer: Layer::Frame,
+            alpha: 255,
+            kind: Kind::Scene3d { name: String::new() },
+        };
+        assert_eq!(keeps_size(&widget("bitmap.0"), [95, -260, 31, 252]), Ok(()), "moved");
+        let why = keeps_size(&widget("bitmap.0"), [95, -260, 75, 70]).unwrap_err();
+        assert!(why.contains("bitmap.0") && why.contains("512 by 64"), "{why}");
+        assert_eq!(keeps_size(&widget("text.0"), [95, -260, 75, 70]), Ok(()));
+    }
 
     #[test]
     fn a_point_field_keeps_the_widgets_size() {

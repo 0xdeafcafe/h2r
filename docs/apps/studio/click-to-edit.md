@@ -218,7 +218,8 @@ Scenario tool's commands, and save as those do.
   edits alone, and a browsed map's draft has a stack of its own
   (`app/map_undo.rs`). A model's page steps the timeline with the steps of
   the meshes in it (`EditOwner::Model`, `App::model_step`): the geometry
-  session numbers its steps on the same counter.
+  session numbers its steps on the same counter. The map's own has them too
+  while no mesh is open.
 - **Live apply.** With a paired game in Edit, each edit goes to the game
   by its effect (live-mirror.md, "How an edit applies"): the same
   chips, the same pending list, the same session rules. **Only here**

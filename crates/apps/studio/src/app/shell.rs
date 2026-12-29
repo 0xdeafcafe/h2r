@@ -870,8 +870,10 @@ impl App {
                     (undo > 0, redo > 0)
                 })
             }
-            Doc::Map if self.geometry_takes_undo() => self.geometry_can(),
-            Doc::Map => self.map_can(),
+            Doc::Map => {
+                let (shape, map) = (self.geometry_can(), self.map_can());
+                (shape.0 || map.0, shape.1 || map.1)
+            }
             // The Presets lens has its own history (one step a form change),
             // and so have the script's options; the text widget keeps what
             // is typed.
@@ -1690,6 +1692,9 @@ impl App {
     pub(super) fn doc_step(&mut self, id: TagId, undo: bool) -> Result<Option<(Stack, String)>, String> {
         let top = self.doc_top(id);
         let floor = top.map_or(0, |(_, serial)| serial);
+        if undo {
+            self.doc_forget_undone(id, floor);
+        }
         let stack = if undo {
             top.map(|(stack, _)| stack)
         } else {

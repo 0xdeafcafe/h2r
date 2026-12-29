@@ -126,3 +126,105 @@ fn a_recolour_is_undone_with_the_geometry_in_hand() {
         assert_eq!(app.recolour_kept(id), Some(night()), "and it is the first to come again");
     });
 }
+
+/// What was done to the level's shape is saved with it once the tool is put
+/// away, so Undo still has it, in its turn with what else the map holds. What
+/// was only selected shows nowhere by then and takes no press.
+#[test]
+fn a_change_of_the_levels_shape_is_undone_once_geometry_is_put_away() {
+    use crate::app::Action;
+    use crate::app::bsp_edit::BspAction;
+    use crate::app::bsp_whole::{WholeAction, WholeSelect};
+    use crate::app::world_tool::WorldTool;
+    use geometry_edit::mesh_edit::MeshOp;
+
+    let t = Temp::with("geometry-away", &fixture::fixture_with_textured_level());
+    let mut app = t.open();
+    app.sync_tags();
+    let id = floor(&app);
+    app.inline(|app| {
+        let whole = |app: &mut App, a| app.dispatch(Action::Bsp(BspAction::Whole(a)));
+        app.open_world().unwrap();
+        app.pictures_change(&[(id, night())]).unwrap();
+        app.take_world_tool(WorldTool::Geometry).unwrap();
+        whole(app, WholeAction::Select(WholeSelect::All));
+        let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+        whole(app, WholeAction::Op { ops: vec![MeshOp::Transform { matrix: up, pivot: None }], merge: None });
+        whole(app, WholeAction::Select(WholeSelect::All));
+        app.take_world_tool(WorldTool::Move).unwrap();
+        assert!(app.bsp.whole.is_none() && app.modeling.session.has_changes());
+
+        let named = |app: &App, undo| app.edit_steps(undo, 9);
+        assert_eq!(named(app, true)[0], "Move part of the mesh");
+        app.dispatch(Action::Undo);
+        assert_eq!((app.modeling.session.has_changes(), app.recolour_kept(id)), (false, Some(night())));
+        assert_eq!(named(app, false)[0], "Move part of the mesh");
+        app.dispatch(Action::Undo);
+        assert_eq!((app.recolour_kept(id), app.can_undo()), (None, false));
+        app.dispatch(Action::Redo);
+        assert_eq!((app.modeling.session.has_changes(), app.recolour_kept(id)), (false, Some(night())), "the first made comes first");
+        app.dispatch(Action::Redo);
+        assert!(app.modeling.session.has_changes());
+        assert!(!app.can_redo(), "a selection made since is nothing to redo");
+    });
+}
+
+/// The switch that lets geometry be written is a person's. While it is off a
+/// save keeps the rest and names the geometry; it refuses with nothing else
+/// to save.
+#[test]
+fn geometry_a_person_has_not_allowed_does_not_refuse_the_save_of_the_rest() {
+    use crate::api::Api;
+    use crate::app::Action;
+    use crate::app::bsp_edit::BspAction;
+    use crate::app::bsp_whole::{WholeAction, WholeSelect};
+    use crate::app::tag_api::set_field;
+    use crate::app::world_tool::WorldTool;
+    use geometry_edit::mesh_edit::MeshOp;
+    use serde_json::json;
+    use studio_proto::{code, method as m};
+
+    let t = Temp::with("geometry-held", &fixture::fixture_with_textured_level());
+    let (mut app, mut api) = (t.open(), Api::new());
+    app.sync_tags();
+    let id = floor(&app);
+    app.inline(|app| {
+        let whole = |app: &mut App, a| app.dispatch(Action::Bsp(BspAction::Whole(a)));
+        app.take_world_tool(WorldTool::Geometry).unwrap();
+        whole(app, WholeAction::Select(WholeSelect::All));
+        let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+        whole(app, WholeAction::Op { ops: vec![MeshOp::Transform { matrix: up, pivot: None }], merge: None });
+    });
+    let e = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"})).unwrap_err();
+    assert!(e.code == code::REFUSED && e.message.contains("Allow unverified geometry writes"), "{}", e.message);
+
+    let bump = set_field(&app.tags, id, "bump_height", &json!(3.0)).unwrap();
+    app.dispatch(Action::Tag(bump));
+    let v = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"})).unwrap();
+    assert_eq!(v["saved"], true);
+    assert!(v["not_saved"][0].as_str().unwrap().contains("level geometry"), "{v}");
+    assert!(v["log"].to_string().contains("Not saved: the level geometry"), "{v}");
+    assert!(app.is_dirty(), "leaving still asks about it");
+}
+
+/// `doc.undo {"doc":"map"}` with the level's shape open and nothing done to it
+/// takes the map's last step: it said there was nothing to undo.
+#[test]
+fn an_open_shape_with_no_step_leaves_undo_to_the_map() {
+    use crate::app::world_tool::WorldTool;
+    use crate::app::{Action, ToolKind};
+
+    let t = Temp::with("geometry-no-step", &fixture::fixture_with_textured_level());
+    let mut app = t.open();
+    app.sync_tags();
+    let id = floor(&app);
+    app.inline(|app| {
+        app.open_world().unwrap();
+        app.take_world_tool(WorldTool::Geometry).unwrap();
+        app.pictures_change(&[(id, night())]).unwrap();
+        app.dispatch(Action::UndoIn(ToolKind::Scenario));
+        assert_eq!(app.recolour_kept(id), None);
+        app.dispatch(Action::RedoIn(ToolKind::Scenario));
+        assert_eq!(app.recolour_kept(id), Some(night()));
+    });
+}

@@ -31,7 +31,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_DUPLICATE,
-        "Copy a retail text, button or bitmap: append a copy of its block element to the end of its block (no other block changes its index), optionally at a rect, one undo step; the copy is selected. A full block grows only with Edit > Allow growing full blocks, which grow: true turns on",
+        "Copy a retail text, button or bitmap: append a copy of its block element to the end of its block (no other block changes its index), optionally at a rect, one undo step; the copy is selected. A bitmap has the size of its image, and a rect of another size is refused before anything is copied. A full block grows only with Edit > Allow growing full blocks, which grow: true turns on",
         r#"{"id":"string","rect?":"[top,left,bottom,right]","grow?":"boolean"}"#,
         r#"{"copy":"string","of":"string","widget":"{id,rect,pixels,kind,...}","findings":"[{text,ids}]","sink":"retail","dirty":"boolean"}"#,
         r#"{"id":"text.10","rect":[95,-260,75,70],"grow":true}"#,
@@ -113,10 +113,14 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Some(_) => Some(super::ui_edit::rect(p, "rect")?),
                 None => None,
             };
+            if let Some(rect) = rect {
+                copy_keeps_size(app, &id, rect)?;
+            }
             if p.get("grow").and_then(Value::as_bool) == Some(true) {
                 app.perform(Action::SetAllowGrowth(true), false)
                     .map_err(refused)?;
             }
+            let mark = app.tags.undo_len();
             edit(app, EditAction::Duplicate { id: id.clone() })?;
             let copy = app.ui_screens.edit.selected.clone().ok_or_else(|| {
                 super::err(code::FAILED, format!("{id} was copied, and no copy is selected"))
@@ -130,6 +134,10 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                         merge: false,
                     },
                 )?;
+                // The copy and its place are one step.
+                if app.tags.undo_len() > mark + 1 {
+                    app.tags.squash(mark, format!("copied {id} to {copy}"));
+                }
             }
             let mut reply = edited(app, &copy)?;
             reply["copy"] = json!(copy);
@@ -172,6 +180,20 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             format!("no method {method}"),
         )),
     }
+}
+
+/// Whether a copy of `id` can be put at `rect`. A widget that is not there is
+/// the copy's own refusal.
+fn copy_keeps_size(app: &mut App, id: &str, rect: [i16; 4]) -> Result<(), RpcError> {
+    use crate::app::ui_screens::edit::retail::keeps_size;
+    use crate::app::ui_screens::edit::retail_tag::retail_only;
+
+    let retail = app.ui_screens.pick.as_ref().is_some_and(|pick| retail_only(pick, "copying a widget").is_ok());
+    if !retail {
+        return Ok(());
+    }
+    let Ok(widget) = app.ui_screens.edit_widget(id) else { return Ok(()) };
+    keeps_size(&widget, rect).map_err(|e| super::err(code::REFUSED, e))
 }
 
 /// `rect` for block `block`, as the editor takes it: a bitmap's file rect

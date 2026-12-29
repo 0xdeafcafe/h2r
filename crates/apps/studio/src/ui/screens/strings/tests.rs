@@ -81,6 +81,29 @@ fn what_is_typed_is_kept_as_one_step_and_undo_takes_it_back() {
     });
 }
 
+/// The names are changed from this page's String IDs, so its Undo takes that
+/// back before the words that were typed earlier.
+#[test]
+fn a_name_made_from_the_page_is_undone_from_it() {
+    page(|_, app| {
+        let of = Of::now(app, Language::English);
+        app.string_drafts.set(of.key("0x01"), "Hi".into());
+        app.string_add("spare").unwrap();
+        assert_eq!(app.edit_owner(true), Some(EditOwner::Names));
+        app.dispatch(Action::Undo);
+        assert_eq!((app.tags.string_id("spare"), app.string_drafts.len()), (None, 1));
+        assert_eq!(app.edit_owner(true), Some(EditOwner::Strings));
+        app.dispatch(Action::Redo);
+        assert!(app.tags.string_id("spare").is_some());
+        app.string_drafts.set(of.key("0x02"), "So long".into());
+        app.dispatch(Action::Undo);
+        assert!(app.tags.string_id("spare").is_some(), "the word is newer");
+        app.dispatch(Action::Undo);
+        assert_eq!(app.tags.string_id("spare"), None);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Strings));
+    });
+}
+
 #[test]
 fn what_is_not_saved_is_listed_and_dropping_it_all_is_one_step() {
     page(|h, app| {

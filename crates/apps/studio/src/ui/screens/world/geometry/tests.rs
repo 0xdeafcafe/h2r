@@ -88,6 +88,21 @@ fn the_tool_opens_the_level_with_operations_in_the_toolbar() {
     assert!(h.scene.find("tools-world>###pull").is_err());
 }
 
+/// Light was in hand when a call opened the level's shape: the next picture
+/// took Light again, and closed it.
+#[test]
+fn a_shape_opened_by_a_call_stays_open_over_another_tools_tab() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("geometry-hand-call");
+    let mut app = level(&t);
+    let mut h = window(&mut app, WorldTool::Light);
+    assert_eq!(app.level_tab(), Some(LevelTab::Lighting));
+    act(&mut app, WholeAction::Open { tag: None, instances: false });
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+    assert!(app.bsp.whole.is_some());
+    assert_eq!((app.world_tool(), app.level_tab()), (WorldTool::Geometry, Some(LevelTab::Geometry)));
+}
+
 #[test]
 fn the_bar_changes_what_a_click_and_a_drag_take() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());

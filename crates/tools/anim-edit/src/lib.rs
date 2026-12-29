@@ -379,6 +379,12 @@ impl AnimDoc {
         self.redo.last().map(|(_, serial, _)| *serial)
     }
 
+    /// Drops the undone steps older than step `before`, which was made in
+    /// another history on the same counter after they were undone.
+    pub fn forget_undone(&mut self, before: u64) {
+        self.redo.retain(|(_, serial, _)| *serial >= before);
+    }
+
     /// Name the newest step when an edit made it after the step `since`
     /// was newest ([`Self::step_serial`] before the edit): what an Edit
     /// menu says ("Undo Rotate l_forearm"). No new step, no name; a

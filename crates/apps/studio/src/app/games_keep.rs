@@ -216,7 +216,10 @@ impl App {
                 self.info(format!("The converted levels are in {} now", to.display()));
                 self.games_kept_elsewhere();
             }
-            Err(why) => self.games.keep.why = Some(why),
+            Err(why) => {
+                self.error(format!("The converted levels were not moved to {}: {why}", to.display()));
+                self.games.keep.why = Some(why);
+            }
         }
     }
 

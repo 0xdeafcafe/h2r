@@ -189,10 +189,13 @@ impl App {
 
     pub(super) fn can_step_strings(&self, undo: bool) -> bool {
         let can = self.string_drafts.can_step();
-        (if undo { can.0 } else { can.1 }) || self.tags.string_name_step(undo).is_some()
+        (if undo { can.0 } else { can.1 }) || self.names_next(undo).is_some() || self.tags.string_name_step(undo).is_some()
     }
 
     pub(super) fn step_strings(&mut self, undo: bool) {
+        if self.names_step(undo) {
+            return;
+        }
         let step = if let Some(step) = self.string_drafts.step(undo) {
             Ok(step)
         } else if let Some(serial) = self.tags.string_name_step(undo) {

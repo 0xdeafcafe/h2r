@@ -23,7 +23,6 @@ use scenario_edit::geometry::Ray;
 #[cfg(feature = "native")]
 use scenario_edit::save::MapSource;
 
-use super::bsp_areas::AreaMode;
 use super::modeling::ModelAction;
 use super::App;
 use super::tag_doc::{TagAction, TagWrite};
@@ -316,7 +315,7 @@ impl App {
         }
         self.modeling.session.keep_collision(t.tag, keep);
         self.areas.sync(&self.session);
-        self.areas.mode = AreaMode::Geometry;
+        self.geometry_in_hand();
         self.areas.selected = Some(t);
         self.areas.hover = None;
         self.run_model(ModelAction::Open(t));

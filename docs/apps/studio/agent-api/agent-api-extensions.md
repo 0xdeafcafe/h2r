@@ -285,7 +285,8 @@ the window and the API stay one path.
   `ui.pick {retail}` shows, in the open `mainmenu` map's tag document:
   `ui.hide` parks a text or bitmap block off screen, `ui.duplicate`
   appends a copy of a text, button or bitmap block to the end of its
-  block and answers its id as `copy`, and `ui.set_string` sets the
+  block and answers its id as `copy` (a `rect` of another size than a
+  bitmap's image is refused, with nothing copied), and `ui.set_string` sets the
   string ID of the title, a text or a button to a string by name, added
   to the map when it has none. `shows` is the stand-in text the picture
   draws for a string the game's code answers at run time; it is the

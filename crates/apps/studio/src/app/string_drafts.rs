@@ -95,6 +95,17 @@ struct Step {
     changes: Vec<Change>,
 }
 
+/// A change of the level's names (`App::string_apply`), in its place among
+/// the steps of the words.
+#[derive(Clone, Copy, Debug)]
+struct NameStep {
+    /// The number the map's step has.
+    serial: u64,
+    /// How many steps of the words were made before it.
+    after: usize,
+    undone: bool,
+}
+
 #[derive(Default)]
 pub struct StringDrafts {
     drafts: BTreeMap<DraftKey, String>,
@@ -134,6 +145,7 @@ pub struct StringDrafts {
     edits: u64,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    names: Vec<NameStep>,
     /// The draft that is being typed: what is typed next is the same step.
     typing: Option<DraftKey>,
 }
@@ -198,8 +210,12 @@ impl StringDrafts {
     fn push(&mut self, name: String, changes: Vec<Change>) {
         self.typing = None;
         self.redo.clear();
+        self.names.retain(|n| !n.undone);
         if self.undo.len() == STEPS {
             self.undo.remove(0);
+            for n in &mut self.names {
+                n.after = n.after.saturating_sub(1);
+            }
         }
         self.undo.push(Step { name, changes });
     }
@@ -210,6 +226,33 @@ impl StringDrafts {
             None => {
                 self.remove(key);
             }
+        }
+    }
+
+    /// The level's names were changed, as step `serial` of the map.
+    pub(super) fn names_changed(&mut self, serial: u64) {
+        self.typing = None;
+        self.redo.clear();
+        self.names.retain(|n| !n.undone);
+        self.names.push(NameStep { serial, after: self.undo.len(), undone: false });
+    }
+
+    /// The change of the level's names that Undo (`undo`), or Redo, comes to
+    /// before the next step of the words.
+    pub(super) fn next_names(&self, undo: bool) -> Option<u64> {
+        let made = self.undo.len();
+        let next = if undo {
+            self.names.iter().rev().find(|n| !n.undone).filter(|n| n.after >= made)
+        } else {
+            self.names.iter().find(|n| n.undone).filter(|n| n.after <= made || self.redo.is_empty())
+        };
+        next.map(|n| n.serial)
+    }
+
+    /// Undo (`undo`), or Redo, took step `serial` of the names.
+    pub(super) fn names_stepped(&mut self, serial: u64, undo: bool) {
+        if let Some(n) = self.names.iter_mut().find(|n| n.serial == serial) {
+            n.undone = undo;
         }
     }
 
@@ -461,6 +504,28 @@ mod tests {
         let before = d.steps(true).count();
         d.saved(&fr);
         assert_eq!(d.steps(true).count(), before - 1, "there is nothing to go back to");
+    }
+
+    #[test]
+    fn a_change_of_the_names_keeps_its_place_among_the_words() {
+        let mut d = StringDrafts::default();
+        let en = key("a", "en", "scratch");
+        d.set(en.clone(), "One".into());
+        d.names_changed(7);
+        assert_eq!(d.next_names(true), Some(7));
+        d.set(en.clone(), "Two".into());
+        assert_eq!(d.next_names(true), None, "the word is newer");
+        d.step(true);
+        assert_eq!(d.next_names(true), Some(7));
+        d.names_stepped(7, true);
+        assert_eq!(d.next_names(true), None);
+        d.step(true);
+        assert_eq!(d.next_names(false), None, "the first word comes back before it");
+        d.step(false);
+        assert_eq!(d.next_names(false), Some(7));
+        d.set(en, "Three".into());
+        d.step(true);
+        assert_eq!(d.next_names(false), None, "a newer word ended it");
     }
 
     #[test]

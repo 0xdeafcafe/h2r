@@ -652,6 +652,13 @@ fn a_graphs_tab_undoes_its_documents_steps_in_the_order_made() {
         (true, false),
         "nothing older than the new step is redone"
     );
+    // Nor once that one is undone itself: it said there was a step to redo,
+    // and Redo took the old one in its place.
+    app.dispatch(Action::UndoDoc(tab));
+    assert_eq!(keys(&app), (false, false));
+    app.dispatch(Action::RedoDoc(tab));
+    assert_eq!(keys(&app), (false, true), "the step that was undone last");
+    assert_eq!(app.doc_can(tab), (true, false));
 }
 
 #[test]
