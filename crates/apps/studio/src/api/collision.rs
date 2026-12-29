@@ -70,6 +70,7 @@ fn class_param(p: &P) -> Result<Option<SurfaceClass>, RpcError> {
 }
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
+    app.show_added_collision();
     match method {
         m::COLLISION_SURFACES => {
             let class = class_param(p)?;

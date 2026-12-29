@@ -8105,6 +8105,36 @@ fn level_collision_map() -> Vec<u8> {
     fixture::metadata_last(b)
 }
 
+/// A solid made here is met by a ray and shown as one no picture covers, and
+/// goes from both with its undo.
+#[test]
+fn an_added_box_is_among_the_levels_collision_until_it_is_undone() {
+    use crate::app::{Action, modeling::ModelAction};
+    let t = Temp::new("added-collision");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let map = t.path("level.map");
+    std::fs::write(&map, level_collision_map()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    let down = json!({"origin": [2.5, 2.5, 3.5], "dir": [0, 0, -1]});
+    let far = |api: &mut Api, app: &mut App| call(api, app, m::COLLISION_AT, down.clone())["distance"].as_f64().unwrap();
+    let floor = far(&mut api, &mut app);
+    assert!((floor - 3.5).abs() < 1e-3, "{floor}");
+    let all = call(&mut api, &mut app, m::COLLISION_SURFACES, json!({}))["matching"].as_u64().unwrap();
+
+    call(&mut api, &mut app, m::GEOMETRY_COLLISION_ADD_BOX, json!({"structure": "e1000004", "lo": [2, 2, 1], "hi": [3, 3, 2]}));
+    let met = far(&mut api, &mut app);
+    assert!((met - 1.5).abs() < 1e-3, "{met}");
+    let hit = call(&mut api, &mut app, m::COLLISION_AT, down.clone());
+    assert_eq!(hit["surface"]["class"], "collision_only", "{hit}");
+    assert_eq!(call(&mut api, &mut app, m::COLLISION_SURFACES, json!({}))["matching"], all + 6);
+
+    app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+    assert!((far(&mut api, &mut app) - floor).abs() < 1e-3);
+    app.perform(Action::Model(ModelAction::Redo), false).unwrap();
+    assert!((far(&mut api, &mut app) - met).abs() < 1e-3);
+}
+
 #[test]
 fn collision_boxes_chain_save_and_clear_as_modeling_actions() {
     let t = Temp::new("geometry-collision");

@@ -683,7 +683,8 @@ impl App {
         let level = self.poll_level();
         let saved = self.poll_saves();
         let play_check = self.poll_play_check();
-        self.poll_reads() || saved || level || source || details || play_check
+        let solid = self.show_added_collision();
+        self.poll_reads() || saved || level || source || details || play_check || solid
     }
 
     fn start_details(&mut self, name: String, mut details: Box<ReadDetails>) {

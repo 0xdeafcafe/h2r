@@ -522,6 +522,9 @@ pub struct LevelCollision {
     pub surfaces: Vec<CollisionSurface>,
     /// BSPs whose collision did not read: (scenario BSP index, why).
     pub errors: Vec<(usize, String)>,
+    /// How many of the last surfaces are not in the file ([`Self::set_added`]).
+    added: usize,
+    changes: u64,
 }
 
 /// A resumable collision read. One turn decodes one BSP or classifies
@@ -638,6 +641,25 @@ impl LevelCollision {
             }
             Err(e) => self.errors.push((i, e.to_string())),
         }
+    }
+
+    /// Puts what an edit adds to the file's collision after its surfaces, in
+    /// the place of what was added before. Says whether that changed anything.
+    pub fn set_added(&mut self, added: Vec<CollisionSurface>) -> bool {
+        let own = self.surfaces.len() - self.added;
+        if self.surfaces[own..] == added {
+            return false;
+        }
+        self.surfaces.truncate(own);
+        self.added = added.len();
+        self.surfaces.extend(added);
+        self.changes += 1;
+        true
+    }
+
+    /// Goes up with every change of what is added.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     pub fn count(&self, class: SurfaceClass) -> usize {
@@ -802,6 +824,31 @@ mod tests {
         assert_eq!(level.at_point([10.0, 20.0, 2.0], 0.05), None);
         assert_eq!(level.count(SurfaceClass::CollisionOnly), 1);
         assert_eq!(level.count(SurfaceClass::Drawn), 2);
+    }
+
+    #[test]
+    fn what_is_added_is_met_and_goes_again() {
+        let mut level = LevelCollision { bsps: vec![TagId(1)], surfaces: surfaces_of(0, &room()), ..Default::default() };
+        let file = level.clone();
+        let mut near = level.surfaces[2].clone();
+        near.plane[3] -= 2.0;
+        for p in &mut near.ring {
+            p[0] -= 2.0;
+        }
+        let ray = Ray { origin: [5.0, 5.0, 1.0], dir: [1.0, 0.0, 0.0] };
+        assert!(level.set_added(vec![near.clone()]));
+        assert!((level.pick(&ray, |_| true).unwrap().0 - 3.0).abs() < 1e-4);
+        assert!(!level.set_added(vec![near.clone()]), "the same again");
+        near.plane[3] -= 1.0;
+        for p in &mut near.ring {
+            p[0] -= 1.0;
+        }
+        let was = level.changes();
+        assert!(level.set_added(vec![near]), "as many, elsewhere");
+        assert!(level.changes() > was);
+        assert!((level.pick(&ray, |_| true).unwrap().0 - 2.0).abs() < 1e-4);
+        assert!(level.set_added(Vec::new()));
+        assert_eq!(level.surfaces, file.surfaces);
     }
 
     /// The structure's collision block reads back through the payload

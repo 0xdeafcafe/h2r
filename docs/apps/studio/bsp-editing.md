@@ -147,6 +147,9 @@ Layers list's own rows, so the two never disagree
 | Over (two squares) | shown | shown, over the render mesh |
 | Alone (brackets) | hidden | shown |
 
+A solid that is added shows in it at once, before it is saved
+(`App::show_added_collision`).
+
 ### Select coplanar
 
 `mesh_edit::coplanar::coplanar_faces` walks from the selected faces over

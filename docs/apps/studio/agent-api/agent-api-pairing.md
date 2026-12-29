@@ -699,6 +699,8 @@ One game session per Studio instance, launched or connected locally or through a
   share `covered`. `{"class": "collision_only"}` lists the invisible
   walls; `offset` and `limit` (200) page the list, `matching` counts it,
   and `errors` names a BSP whose collision did not read.
+  The boxes `geometry.collision.add_box` adds come after the file's
+  surfaces, as `collision_only` (`App::show_added_collision`).
   `collision.at {origin, dir}` returns the first surface a ray meets and
   `{point}` the one a point lies on (within `within`, 0.05 units), each
   whatever layers are shown; `select` selects it. `collision.select
