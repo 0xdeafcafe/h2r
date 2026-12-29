@@ -102,7 +102,7 @@ fn written_map(w: &super::new_map::Written) -> String {
 /// What a replace says before it runs: what goes, and that it can come back.
 pub fn overwrite_warning(package: &str) -> String {
     format!(
-        "Replacing the structure of {package} puts other walls and ground in. The level as it is now is kept: Undo it in History puts it back whole."
+        "Replacing the structure of {package} puts other walls and floors in. Ground made with the Ground tool stays. The level as it is now is kept: Undo it in History puts it back whole."
     )
 }
 

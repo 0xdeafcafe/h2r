@@ -178,6 +178,26 @@ fn switching_documents_restores_the_selected_tags_lens_and_the_level_bench() {
     assert_eq!(app.frame.chain.current(), Some(&weapon));
 }
 
+/// Back past the first link is Here: the level is in front, not a tag's page
+/// with nothing on it, and forward shows the tag again.
+#[test]
+fn back_past_the_first_link_shows_the_level() {
+    let dir = Temp::new("back-to-here");
+    let mut app = app(&dir.0);
+    let doc = Doc::Tag(weap_id());
+    app.dispatch(Action::OpenDoc(doc));
+    app.sync_bench();
+    assert_eq!(app.front_doc(), Some(doc));
+    app.frame.chain.back(Some(None)).unwrap();
+    app.sync_bench();
+    assert_eq!((app.front_doc(), app.frame.chain.cursor), (Some(Doc::Map), None));
+    while app.frame.chain.current().is_none_or(|l| Some(&l.address) != app.tab_bench(doc).map(|l| &l.address)) {
+        app.frame.chain.forward().unwrap();
+    }
+    app.sync_bench();
+    assert_eq!(app.front_doc(), Some(doc));
+}
+
 /// The scenario tag is the map's own document: opening it brings the
 /// map's tab forward in the Scenario tool.
 #[test]

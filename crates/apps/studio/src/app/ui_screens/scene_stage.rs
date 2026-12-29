@@ -268,7 +268,7 @@ fn load(app: &App, ctx: &gfx::GfxContext) -> Result<impl FnOnce() -> Result<Load
     let mut read = app.source_native_map(MENU_MAP)?;
     let host = app.source_native_map(MENU_MAP)?;
     let files = app.source_map_raw_files(MENU_MAP)?;
-    let executable = app.source().ok_or("no disc is open")?.executable().map_err(|e| format!("{e:#}"));
+    let executable = app.game_executable();
     let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(app.session.scene_palette.as_ref());
     let formats = app.session.stream_formats.clone();
     let defaults = app.session.object_defaults;

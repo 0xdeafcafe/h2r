@@ -840,8 +840,7 @@ impl MapLines {
     fn tables(&mut self) -> Option<Arc<wma::Tables>> {
         if self.tables.is_none() {
             let t = self.source.as_ref().and_then(|path| {
-                let source = editor_core::MapSource::open(path).ok()?;
-                let (_, xbe) = source.executable().ok()?;
+                let (_, xbe) = super::halo2_disc::executable(path).ok()?;
                 super::audition::load_tables(&xbe).ok().map(Arc::new)
             });
             self.tables = Some(t);

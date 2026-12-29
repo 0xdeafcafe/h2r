@@ -32,6 +32,23 @@ impl super::App {
         });
         opened.into_iter().chain(self.halo2_fallback.clone()).collect()
     }
+
+    /// The game's executable, where it was read and its bytes: the open
+    /// source's, else the kept disc's. A map opened from a file of its own
+    /// has none beside it.
+    pub(crate) fn game_executable(&self) -> Result<(String, Vec<u8>), String> {
+        let source = self.source.as_ref().ok_or("no disc image or folder of maps is open")?;
+        source.executable().map_err(|why| format!("{why:#}")).or_else(|why| self.halo2_fallback.as_deref().map_or(Err(why), executable))
+    }
+
+    /// Where a worker reads that executable from ([`executable`]).
+    pub(crate) fn executable_source(&self) -> Option<PathBuf> {
+        let source = self.source.as_ref()?;
+        match (source, &self.halo2_fallback) {
+            (MapSource::Loose(file), Some(disc)) if file.parent().and_then(xbe_in).is_none() => Some(disc.clone()),
+            _ => Some(source.path().to_path_buf()),
+        }
+    }
 }
 
 /// A direct source's playable image or extracted disc root. This is separate

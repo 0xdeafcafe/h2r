@@ -163,8 +163,7 @@ fn read_map<R: Read + Seek>(
     let tables = match tables {
         Some(t) => Some(t),
         None if needs_executable(&header) => source.and_then(|path| {
-            let source = editor_core::MapSource::open(&path).ok()?;
-            let (_, xbe) = source.executable().ok()?;
+            let (_, xbe) = super::halo2_disc::executable(&path).ok()?;
             load_tables(&xbe).ok().map(Arc::new)
         }),
         None => None,
@@ -325,7 +324,7 @@ impl App {
             Err(e) => return SoundRead::Failed(SoundError::Failed(e)),
         };
         let map = at.name.clone();
-        let (tables, source) = (self.cached_tables(), self.source.as_ref().map(|s| s.path().to_path_buf()));
+        let (tables, source) = (self.cached_tables(), self.executable_source());
         let k = key.clone();
         let rx = match spawn("studio-sound-read", move || read(at, k, tables, source)) {
             Ok(rx) => rx,
@@ -403,7 +402,7 @@ impl App {
             Ok(l) => l,
             Err(e) => return HeldRead::Failed(SoundError::Refused(e)),
         };
-        let (tables, source) = (self.cached_tables(), self.source.as_ref().map(|s| s.path().to_path_buf()));
+        let (tables, source) = (self.cached_tables(), self.executable_source());
         let k = key.clone();
         let rx = spawn("studio-sound-held", move || {
             let started = Instant::now();

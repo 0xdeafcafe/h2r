@@ -375,6 +375,12 @@ impl App {
         }
         self.frame.synced = current.clone();
         match current {
+            // Back past the first link is Here: the level, which the tag that
+            // was in front lies on.
+            None if matches!(self.front_doc(), Some(Doc::Tag(_))) && self.tabs.has(Doc::Map) => {
+                self.tabs.front = Some(Doc::Map);
+                self.frame.front_seen = self.tabs.front;
+            }
             Some(Address::Tag { key, .. }) => {
                 if !self.show_tag(&key) {
                     // A restored tag link waits for the level in flight or

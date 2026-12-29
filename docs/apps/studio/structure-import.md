@@ -333,7 +333,7 @@ A mesh (`.glb`, `.gltf` or `.obj`, any case) dropped on the window is checked by
 | A disc open, no New map package open | Starts a new map from the mesh, titled from the file's stem, as **New map from mesh...** does |
 | A New map package open | Asks (`ui/mesh_ask.rs`): **New map** or **Replace structure**. **Replace structure** is off with its reason when **Replace structure from mesh...** is (unsaved edits) |
 
-The question, for a drop, reads "<file> can start a new map, or replace the structure of <map>." and, for the File item, "Replace the structure of <map> with <file>?". Both go on with "Replacing the structure of <map> puts other walls and ground in. The level as it is now is kept: Undo it in History puts it back whole." and offer **Cancel** (Escape too) and **Replace structure**; a drop also offers **New map**. One mesh is taken at a time. The agent API asks nothing: `structure.import` replaces when `map` or `replace` says so.
+The question, for a drop, reads "<file> can start a new map, or replace the structure of <map>." and, for the File item, "Replace the structure of <map> with <file>?". Both go on with "Replacing the structure of <map> puts other walls and floors in. Ground made with the Ground tool stays. The level as it is now is kept: Undo it in History puts it back whole." and offer **Cancel** (Escape too) and **Replace structure**; a drop also offers **New map**. One mesh is taken at a time. The agent API asks nothing: `structure.import` replaces when `map` or `replace` says so.
 
 A scale, an up axis, a template, another kind or another BSP need the API.
 

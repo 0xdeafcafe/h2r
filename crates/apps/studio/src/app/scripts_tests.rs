@@ -336,6 +336,22 @@ fn without_the_executable_the_tool_refuses_by_name() {
     assert!(why.contains("default.xbe"), "{why}");
 }
 
+/// A map saved to a file of its own has no executable beside it: the disc
+/// that was open names its functions.
+#[test]
+fn a_map_from_its_own_file_takes_the_kept_discs_executable() {
+    let (t, disc) = (Temp::new("scripts-own-file"), Temp::new("scripts-kept-disc"));
+    let map = scripted_source(&t.0, false);
+    let kept = scripted_source(&disc.0, true);
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_halo2_fallback(Some(kept.parent().unwrap().to_owned()));
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::SetTool(ToolKind::Scripts));
+    assert!(loaded(&app).entries.first().is_some());
+    assert!(!app.status().is_some_and(|s| s.is_error()));
+}
+
 #[test]
 fn builtins_take_a_listings_names_only_where_the_signature_matches() {
     let t = Temp::new("scripts-doc");

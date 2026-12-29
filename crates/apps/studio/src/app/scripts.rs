@@ -663,10 +663,7 @@ impl super::App {
         let source = self.session.source().ok_or("no level is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         #[cfg(feature = "native")]
-        let executable = match self.source() {
-            Some(s) => s.executable().map_err(|e| format!("{e:#}")),
-            None => Err("no disc image or folder of maps is open".to_owned()),
-        };
+        let executable = self.game_executable();
         #[cfg(not(feature = "native"))]
         let executable = self.game_file();
         let mut read = Loaded::read(

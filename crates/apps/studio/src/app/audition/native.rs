@@ -44,18 +44,18 @@ impl App {
     /// The codec tables, from the source's executable (read once per
     /// source).
     pub(super) fn sound_tables(&mut self) -> Result<Arc<wma::Tables>, SoundError> {
-        let source = self
-            .source
-            .as_ref()
-            .ok_or_else(|| SoundError::Refused(NEEDS_EXECUTABLE.into()))?;
-        let key = source.path().display().to_string();
+        let key = self
+            .executable_source()
+            .ok_or_else(|| SoundError::Refused(NEEDS_EXECUTABLE.into()))?
+            .display()
+            .to_string();
         if let Some((k, t)) = &self.audition.tables
             && *k == key
         {
             return Ok(t.clone());
         }
-        let bytes = source
-            .executable()
+        let bytes = self
+            .game_executable()
             .map(|(_, bytes)| bytes)
             .map_err(|_| SoundError::Refused(NEEDS_EXECUTABLE.into()))?;
         let tables = Arc::new(load_tables(&bytes)?);
