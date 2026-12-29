@@ -57,7 +57,7 @@ impl Own {
 /// Follows what is pointed at. `eye` is where the fog is looked at from, as
 /// the level's own sky has it. Answers whether the map wears another sky.
 pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>, skies: Option<Arc<Skies>>) -> bool {
-    let Some(Asked { look, sky }) = app.look_asked() else {
+    let Some(Asked { look, sky }) = app.look_read() else {
         let Some(tried) = app.pairing.environment.own.tried.take() else { return false };
         crate::perf::keep_drawing("a ready-made look goes");
         return tried.on.is_some();

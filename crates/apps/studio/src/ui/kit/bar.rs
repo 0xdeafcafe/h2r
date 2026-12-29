@@ -661,7 +661,9 @@ fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32;
         parts(ui, 0, Room::To(end), || ui.with_clip_rect([x, y - space::icon()], clip, true, || draw(End::Left, room)))
     });
     ENDED.with_borrow_mut(|all| all.insert(key, drawn.ends.into_iter().map(|at| at - x).collect()));
-    if let Some(cut) = cut.filter(|_| room >= size::TOOL) {
+    // Where nothing stands whole the arrow may take the space before the right
+    // end: without it no tool of a narrow window is to be reached.
+    if let Some(cut) = cut.filter(|_| from - x >= size::TOOL) {
         ui.set_cursor_screen_pos([if cut > 0.0 { x + cut + gap } else { x }, y]);
         let open = Tool::new(id, Icon::Down, "The other tools", "Shows what has no room in this bar").on(drawn.lit).show(ui);
         fly_out(ui, id, open, || draw(End::Left, ui.io().display_size()[0]));

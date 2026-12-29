@@ -560,7 +560,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("new-effect", M::File, "New", Some(Icon::Effect), "New effect...", "A tag for sparks, smoke or a blast, with its usual values", R::Act(new_effect)),
     def("new-tag", M::File, "New", Some(Icon::Label), "New tag...", "A tag of any class, with its usual values", R::Act(new_tag)),
     def("maps", M::File, "Open", Some(Icon::Level), "Open a level...", "Pick a level from your games", R::Row(Row::Maps)).key(K::Row("maps")),
-    def("open-source", M::File, "Open", Some(Icon::Disc), "Open...", "Open a level, tag, package or recent level, or a disc image or .map file", R::Window(W::OpenSource)).key(K::OpenSource),
+    def("open-source", M::File, "Open", Some(Icon::Disc), "Open...", "Open a level, tag or package, or a disc image or .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", Some(Icon::FolderOpen), "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", Some(Icon::Package), "Open package...", "A local package, or one made for the open level", R::Window(W::OpenPackage)),
     def("games", M::File, "Sources", Some(Icon::Disc), "Games", "Your discs and folders of maps, and what opens from them", R::Row(Row::Games)),
