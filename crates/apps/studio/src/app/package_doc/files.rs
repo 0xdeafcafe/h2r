@@ -418,6 +418,13 @@ impl<'a> Wrote<'a> {
     }
 }
 
+/// Where package `id` is, asked after alone: `None` when it is not there, and
+/// no folder for one that is built in.
+#[track_caller]
+pub(in crate::app) fn place(data: &Path, id: &str) -> Option<Option<PathBuf>> {
+    one(data, id).get(id).map(|(_, dir)| dir.clone())
+}
+
 /// The folder of local package `id`.
 #[track_caller]
 pub fn local_dir(data: &Path, id: &str) -> Res<PathBuf> {
@@ -520,8 +527,9 @@ pub(super) fn new_with_item(data: &Path, id: &str, name: &str, first: Option<(It
 /// The text of file `rel` of the local package `id`, when one of its items
 /// of `kind` has it as its source; `None` when there is no such item or the
 /// file is not there.
+#[track_caller]
 pub fn item_file(data: &Path, id: &str, kind: Kind, rel: &str) -> Res<Option<String>> {
-    let k = known(data);
+    let k = one(data, id);
     let (loaded, dir) = k.local(id)?;
     let has = loaded
         .package
