@@ -2359,8 +2359,13 @@ impl Scenario {
 
     /// The base name (after the last backslash) of a tag, if the map has names.
     pub fn tag_name(&self, id: TagId) -> Option<&str> {
-        let name = self.tags.get(&id)?.name.as_deref()?;
+        let name = self.tag_path(id)?;
         Some(name.rsplit('\\').next().unwrap_or(name))
+    }
+
+    /// The whole path of a tag, if the map has names.
+    pub fn tag_path(&self, id: TagId) -> Option<&str> {
+        self.tags.get(&id)?.name.as_deref()
     }
 }
 

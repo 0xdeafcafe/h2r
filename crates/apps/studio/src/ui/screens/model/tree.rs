@@ -236,7 +236,9 @@ impl Tree {
             let does = "What part of it is drawn with. A double click opens it";
             let hit = Row::new(&format!("model-material-{n}"), words).icon(Icon::Material).tree(1, None).does(does).show(ui);
             if !shader.is_empty() {
-                peek::offer(ui, &TagKey::new(FourCC(*b"shad"), shader.as_str()), does);
+                // The list says `shad:` before each path.
+                let path = shader.split_once(':').map_or(shader.as_str(), |(_, path)| path);
+                peek::offer(ui, &TagKey::new(FourCC(*b"shad"), path), does);
             }
             opens(cx, &hit, shader);
         }

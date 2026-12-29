@@ -513,7 +513,7 @@ impl Sheet<'_> {
 
     fn item(&mut self, f: &'static FieldDef, look: &Look<'_>, r: TagRef) {
         let ui = self.ui;
-        let path = self.scenario.tag_name(r.id);
+        let path = self.scenario.tag_path(r.id);
         let class = crate::app::kinds::group_id(r.group);
         let takes: Vec<_> = ITEM_GROUPS.iter().filter_map(|g| std::str::from_utf8(g).ok()).collect();
         let field = TagField {
@@ -532,7 +532,7 @@ impl Sheet<'_> {
             }
             Some(TagHit::Drop(path)) => {
                 let mut matches = self.tags().into_iter().filter(|(tag, _)| {
-                    self.scenario.tag_name(tag.id).is_some_and(|p| p.eq_ignore_ascii_case(&path))
+                    self.scenario.tag_path(tag.id).is_some_and(|p| p.eq_ignore_ascii_case(&path))
                 });
                 match (matches.next(), matches.next()) {
                     (Some((tag, _)), None) => self.set(f, Value::Tag(tag)),
@@ -549,7 +549,7 @@ impl Sheet<'_> {
         crate::ui::kit::field::search(ui, "placed-item-find", Tip::new("Find", "Finds a collection or item by name"), "Find", &mut self.item_find, width);
         let query = self.item_find.trim().to_lowercase();
         let tags: Vec<_> = self.tags().into_iter().filter(|(tag, name)| {
-            name.to_lowercase().contains(&query) || self.scenario.tag_name(tag.id).is_some_and(|p| p.to_lowercase().contains(&query))
+            name.to_lowercase().contains(&query) || self.scenario.tag_path(tag.id).is_some_and(|p| p.to_lowercase().contains(&query))
         }).collect();
         let height = size::dialog_row() * tags.len().clamp(1, 14) as f32;
         let mut picked = None;
@@ -558,7 +558,7 @@ impl Sheet<'_> {
                 menu::group(ui, "None by that name");
             }
             for (tag, name) in tags {
-                let path = self.scenario.tag_name(tag.id).unwrap_or_default();
+                let path = self.scenario.tag_path(tag.id).unwrap_or_default();
                 let mark = weapon_mark::of(&crate::app::kinds::group_id(tag.group), path).unwrap_or(weapon_mark::Mark::Icon);
                 if MenuRow::new(&format!("placed-item-{:x}", tag.id.0), &name).icon(class::icon(tag.group)).weapon(mark)
                     .does(path).check(tag == r && !look.differ).show(ui)
@@ -579,7 +579,7 @@ impl Sheet<'_> {
         crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
             let field_w = (look.w - size::field()).max(1.0);
             let mark = tag.filter(|_| !look.differ).and_then(|r| {
-                weapon_mark::of(&crate::app::kinds::group_id(r.group), self.scenario.tag_name(r.id)?)
+                weapon_mark::of(&crate::app::kinds::group_id(r.group), self.scenario.tag_path(r.id)?)
             });
             let mut combo = Combo::new(look.id, look.tip, look.words, field_w).icon(icon).mark(mark).change(look.change);
             // The level names one it does not have.

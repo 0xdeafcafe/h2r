@@ -103,6 +103,8 @@ pub(crate) fn upload(gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut crate::u
             marks.rev = rev;
             marks.shown.retain(|_, shown| shown.is_some());
         }
+        // A window made anew has none of the pictures of the one before it.
+        marks.shown.retain(|key, shown| shown.is_none_or(|(texture, _)| pictures.held(&format!("{KEYS}{key}")) == Some(texture)));
         std::mem::take(&mut marks.wanted)
     });
     for key in wanted {

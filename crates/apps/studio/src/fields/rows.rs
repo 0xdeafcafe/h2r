@@ -616,7 +616,9 @@ impl Cx<'_, '_> {
     /// from is the definition's own note, for `tag.layout` and not a person.
     pub(super) fn facts(&self, r: &Row) -> String {
         let f = r.field;
-        let mut out = if f.named { r.type_words.to_owned() } else { format!("{} at +{:#x}. Nothing names it yet", r.type_words, f.offset) };
+        // A field with no words of its own says its type first already.
+        let said = f.named && does(r) == r.type_words;
+        let mut out = if said { String::new() } else if f.named { r.type_words.to_owned() } else { format!("{} at +{:#x}. Nothing names it yet", r.type_words, f.offset) };
         match crate::app::field_range::words(f) {
             Some(range) => out.push_str(&format!(", {range}")),
             None => {
@@ -628,7 +630,7 @@ impl Cx<'_, '_> {
         if self.st.link.connected() {
             out.push_str(&format!("\n{} {}", r.effect.sentence(), r.why));
         }
-        out
+        if said { out.trim_start_matches([',', ' ', '\n']).to_owned() } else { out }
     }
 
     /// Keep help in one place even for rows taller than the viewport.
