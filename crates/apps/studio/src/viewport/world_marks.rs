@@ -66,7 +66,6 @@ pub(crate) struct Marks {
 
 impl Marks {
     /// Whether nothing is marked.
-    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.batches.fills.is_empty() && self.batches.wires.is_empty() && self.batches.glyphs.is_empty()
     }
@@ -233,7 +232,19 @@ fn vertex(position: Vec3, center: Vec3, normal: Vec3, color: [f32; 4]) -> Vertex
 pub(crate) struct State {
     live: Option<PlacementGeometry>,
     /// The Navigation layers' ground, and what it was made of.
-    nav: Option<(nav::Shown, PlacementGeometry)>,
+    nav: Option<(nav::Shown, Marks, PlacementGeometry)>,
+}
+
+impl State {
+    /// The marks of the overlays that draw none themselves, for Studio's own
+    /// picture while no game draws them: what `tools` adds, and the ground
+    /// of the Navigation layers as [`collect`] last made it.
+    pub(crate) fn unshown(&self, tools: impl FnOnce(&mut Marks)) -> Vec<Marks> {
+        let mut own = Marks::default();
+        tools(&mut own);
+        let ground = self.nav.as_ref().map(|(_, ground, _)| ground.clone());
+        ground.into_iter().chain([own]).filter(|m| !m.is_empty()).collect()
+    }
 }
 
 /// The physics inspector's trail (docs/apps/studio/physics-lab.md, "Trail"):
@@ -279,12 +290,13 @@ pub(crate) fn collect(state: &mut State, desk: &Desk<'_>, live: &Scene, live_cha
         state.nav = None;
         return own;
     };
-    if state.nav.as_ref().is_none_or(|(of, _)| *of != shown) {
-        let ground = nav::world(desk.session, &shown).geometry();
-        state.nav = Some((shown, ground));
+    if state.nav.as_ref().is_none_or(|(of, ..)| *of != shown) {
+        let ground = nav::world(desk.session, &shown);
+        let packed = ground.geometry();
+        state.nav = Some((shown, ground, packed));
     }
     match &state.nav {
-        Some((_, ground)) => placed::merge(&own, ground),
+        Some((_, _, ground)) => placed::merge(&own, ground),
         None => own,
     }
 }

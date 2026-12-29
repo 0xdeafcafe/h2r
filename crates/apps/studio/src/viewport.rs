@@ -872,6 +872,15 @@ impl ViewportView {
             let desk = stage.desk();
             let extras = world_marks::collect(&mut self.world_marks, &desk, &live, live_changed, |marks| self.tools.world(&desk, ui.frame_count(), marks));
             self.picture_marks.set_extras(extras);
+            let unshown = if by_game {
+                Vec::new()
+            } else {
+                self.world_marks.unshown(|marks| {
+                    structures::unshown(&desk, marks);
+                    self.tools.unshown(&desk, marks);
+                })
+            };
+            self.picture_marks.set_unshown(unshown);
             live.overlay(ui, &drawn_by, rect, by_game);
             level_tools::under(ui, &desk, &over, self.tools.camera.on);
             self.tools.event.names(ui, &desk, &over);

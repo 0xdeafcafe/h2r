@@ -24,8 +24,10 @@ use sim_collision::patches::{CELL, SAMPLES, Section};
 pub mod blend;
 mod host;
 pub mod picture;
+mod stood;
 
 pub use host::{Block, GroundStage, HostGround, ROCK_CORNER, Rock, Sheet};
+pub use stood::{HostStood, Stands, StoodShape};
 pub use sim_collision::patches::{CELLS, Grid};
 pub use surface_materials::ground::{PREFIX, TILE, draws_built};
 use surface_materials::lay::MARK;

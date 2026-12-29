@@ -15,7 +15,7 @@
 //! ([`App::structures_wanted`]), and the browser lets go of what the page
 //! built ([`super::made_maps`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 #[cfg(feature = "native")]
 use std::sync::mpsc;
@@ -249,6 +249,9 @@ pub(crate) struct Standing {
     ground: Option<Ground>,
     /// The ground is opening or being changed, so that it cannot follow yet.
     ground_waits: bool,
+    /// Those the level's renderer draws solid while the map is not built with
+    /// them.
+    pub(crate) solid: BTreeSet<u32>,
 }
 
 impl Standing {

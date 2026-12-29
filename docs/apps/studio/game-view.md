@@ -1498,6 +1498,13 @@ marks (`Published::drawn_by_game`) each overlay's `overlay` takes `by_game` and
 skips only its lines, rings, dots and fills; the Game panel's spots layer
 (`picture_spots`) is a picture of its own and stays 2D.
 
+The placement ring, creatures, the Event tool's areas, structures that are not
+built yet, the Slice cut, the open edges and the Navigation ground have a
+`world` and no drawing of their own. While no game draws the marks
+`ToolView::unshown` and `world_marks::State::unshown` give them to
+`PictureMarks::set_unshown`, which projects them behind the level's depth, and
+behind what stands there unbuilt.
+
 Water, fog, Place, Ground, Building, Block-out and Readiness use the kit's
 glass chip for measurements, refusals and finding details
 (`viewport/picture_marks.rs`). The chip stays inside the picture. Hover to

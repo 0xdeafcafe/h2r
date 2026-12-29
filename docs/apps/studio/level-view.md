@@ -281,6 +281,18 @@ objects.
 - A map built with the open package has its plants of its own as well. They are
   drawn once ([plants-document.md](../../tools/scenario-edit/plants-document.md#a-built-map-in-studio)).
 
+### What is not built yet
+
+A structure placed on the level is in no map until a build puts it there, and
+one that does not fit is never built. Studio sends the triangles of each
+(`level.stand`), and `level_objects::ground::HostStood` draws them solid in
+one pale colour, lit from the sun, in the opaque slot with the ground.
+
+- A shape crosses once, in a file. A move sends its place alone.
+- `Standing::solid` names those it draws, and Studio leaves out their ghosts
+  (`viewport/structures.rs`). Where a game draws the World they are ghosts.
+- They have none of their own materials.
+
 ### The ground
 
 A new map's ground is a height sheet ([ground.md](ground.md)), which no map
@@ -721,6 +733,7 @@ level. The status can arrive before the picture it describes.
 | `level.water` | the styles and the shores of the level's own water, for the open its `serial` names: `styles`, `original`, `halo1`, `halo2`, `halo3` or `freshwater` by the water's ID, and `shores` by the same IDs. A water with no style is drawn as it was made, under every lighting |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. `rock` names a file of 32 bytes a corner (`wire::ROCK_BYTES`), three to a triangle, and its `material`: the caves the map was not built with. A call without it has none. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
+| `level.stand` | the structures that stand on the level and are not in its map, all of them, for the open its `serial` names: `pieces`, each a `shape`'s name, `at`, `yaw` in radians and, the first time, a `file` of 12 bytes a corner (`wire::STAND_BYTES`), three to a triangle, about the structure's middle. A shape is held while a piece has it. Answers how many `pieces` stand |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `level.spare` | lets go of the decoded levels it keeps for a quick open: nothing of the picture |
 | `level.life` | the creatures of the flocks as they are at this moment, all of them, drawn beside the placements, for the open its `serial` names ([creatures.md](creatures.md)) |

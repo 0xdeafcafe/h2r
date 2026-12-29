@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
-use level_objects::ground::{ROCK_CORNER, Rock, Sheet};
+use level_objects::ground::{ROCK_CORNER, Rock, Sheet, Stands, StoodShape};
 use level_objects::plants::{Built, Given};
 use level_packs::water_authored::Doc;
 use level_picture::dress::{Dome, Dressing};
@@ -23,7 +23,7 @@ use tags::decorators::Plant;
 use crate::bodies::Moment;
 use crate::wire::{
     AirParams, BODIES_OVER, BodiesParams, BspPicture, DressParams, Eye, EyesParams, GROUND_AT_ONCE,
-    GroundParams, GroundRock, ImageParams, LevelLook, OpenParams, PLANT_BYTES, Pixels, PlaceParams,
+    GroundParams, GroundRock, ImageParams, LevelLook, OpenParams, PLANT_BYTES, Pixels, PlaceParams, STAND_BYTES, StandParams,
     PlantsParams, ROCK_BYTES, State, Status, WaterParams,
 };
 
@@ -122,6 +122,25 @@ fn rock(given: &GroundRock) -> Result<Rock, String> {
     Ok(Rock { material: given.material.clone(), corners })
 }
 
+/// The corners in the file of a structure that stands.
+fn corners(file: &Path) -> Result<Vec<[f32; 3]>, String> {
+    let said = |e: std::io::Error| format!("reading {}: {e}", file.display());
+    let size = std::fs::metadata(file).map_err(said)?.len();
+    let whole = 3 * STAND_BYTES as u64;
+    if size % whole != 0 || size / STAND_BYTES as u64 > MOST_ROCK {
+        return Err(format!("{} has {size} bytes, and a triangle is {whole}", file.display()));
+    }
+    let bytes = std::fs::read(file).map_err(said)?;
+    let corners: Vec<[f32; 3]> = bytes
+        .chunks_exact(STAND_BYTES)
+        .map(|b| std::array::from_fn(|k| f32::from_le_bytes([b[k * 4], b[k * 4 + 1], b[k * 4 + 2], b[k * 4 + 3]])))
+        .collect();
+    if !corners.iter().flatten().all(|v| v.is_finite()) {
+        return Err(format!("{} has a corner that is not finite", file.display()));
+    }
+    Ok(corners)
+}
+
 /// The most plants of one set in a call: over what a level's cells hold.
 const MOST_PLANTS: u64 = 1 << 20;
 
@@ -210,6 +229,9 @@ pub struct Wanted {
     pub ground: Option<Arc<Sheet>>,
     /// The rock beside it.
     pub rock: Option<Arc<Rock>>,
+    /// The structures that stand on it and are not in its map, by the names
+    /// of their shapes.
+    pub stood: Arc<Vec<(String, Stands)>>,
     /// The plants laid on the level.
     pub plants: Arc<Given>,
     /// Those the level may have been built with, which it does not draw of
@@ -306,6 +328,7 @@ impl Default for Shared {
                     ground: None,
                     water: Arc::default(),
                     rock: None,
+                    stood: Arc::default(),
                     plants: Arc::default(),
                     built: Arc::default(),
                     pose: None,
@@ -432,6 +455,7 @@ impl Shared {
             (w.dressing, w.air, w.mist) = (None, None, None);
             (w.ground, w.rock) = (None, None);
             w.water = Arc::default();
+            w.stood = Arc::default();
             w.plants = Arc::default();
             w.built = Arc::default();
             w.pose = None;
@@ -573,6 +597,42 @@ impl Shared {
         let count = sheet.len();
         inner.wanted.ground = (count > 0).then(|| Arc::new(sheet));
         inner.wanted.rock = beside.map(Arc::new);
+        inner.wanted.rev += 1;
+        drop(inner);
+        self.changed.notify_all();
+        Ok(count)
+    }
+
+    /// `level.stand`: refused, as the placements are, for another open.
+    /// Returns how many stand here.
+    pub fn stand(&self, params: &StandParams) -> Result<usize, RpcError> {
+        if !params.pieces.iter().all(|p| p.at.iter().chain([&p.yaw]).all(|v| v.is_finite())) {
+            return Err(invalid("a structure's place is not finite"));
+        }
+        let mut shapes: BTreeMap<&str, Arc<StoodShape>> = BTreeMap::new();
+        for piece in &params.pieces {
+            if let Some(file) = &piece.file {
+                shapes.insert(&piece.shape, Arc::new(StoodShape::new(&corners(file).map_err(invalid)?)));
+            }
+        }
+        let mut inner = self.lock();
+        if params.serial != inner.wanted.serial {
+            return Err(invalid(format!(
+                "the structures are of open {}, and open {} is the level",
+                params.serial, inner.wanted.serial
+            )));
+        }
+        let had = Arc::clone(&inner.wanted.stood);
+        for (name, s) in had.iter() {
+            shapes.entry(name).or_insert_with(|| Arc::clone(&s.shape));
+        }
+        let stood = params.pieces.iter().map(|p| {
+            let shape = shapes.get(&*p.shape).ok_or_else(|| format!("no call gave the shape {}", p.shape))?;
+            Ok((p.shape.clone(), Stands { shape: Arc::clone(shape), at: p.at, yaw: p.yaw }))
+        });
+        let stood = stood.collect::<Result<Vec<_>, String>>().map_err(invalid)?;
+        let count = stood.len();
+        inner.wanted.stood = Arc::new(stood);
         inner.wanted.rev += 1;
         drop(inner);
         self.changed.notify_all();
@@ -1315,6 +1375,7 @@ mod tests {
             blocks: blocks.to_vec(),
             cells: cells.iter().map(|x| [*x, 0]).collect(),
             rock: None,
+            stood: Arc::default(),
         };
         assert!(s.ground(&params(2, &[], &[])).is_err(), "another open");
         let many: Vec<_> = (0..17).map(|x| block(x, 0)).collect();

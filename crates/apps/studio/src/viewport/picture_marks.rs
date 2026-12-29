@@ -39,10 +39,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
-use scenario_edit::BlockKind;
+use scenario_edit::{BlockKind, Stood};
 use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Shape, Target, pack_selection_dressed};
 use scenario_edit::gameplay_view::Batches;
-use scenario_edit::geometry::{self, Camera, transform};
+use scenario_edit::geometry::{self, Camera, Tri, transform};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::Palette;
 
@@ -53,6 +53,7 @@ use super::{gameplay, mirror};
 use agent_proto::editor::PlacementGeometry;
 
 use super::placed::{self, Placed};
+use super::world_marks::Marks;
 use crate::ui::kit::{layout::Area, marks::Over, overlay, tokens::{size, space}, words};
 
 /// Paint a tool's readout with the same glass chip as other picture marks.
@@ -150,6 +151,14 @@ pub(crate) struct PictureMarks {
     extras: PlacementGeometry,
     extras_dirty: bool,
     next_rev: u64,
+    /// The marks of the overlays that draw none themselves, while no game
+    /// draws them, and their shapes seen from the camera.
+    unshown: Vec<Marks>,
+    unshown_prims: Vec<Prim>,
+    /// The faces of the structures the map is not built with yet, which hide
+    /// what is behind them as the level does.
+    standing: Vec<Tri>,
+    standing_for: Vec<(u32, [u32; 4], usize)>,
 }
 
 /// One screen-space shape of the markers and volumes, in points from the
@@ -286,6 +295,8 @@ impl PictureMarks {
         let size = [rect[2].max(1.0) as u32, rect[3].max(1.0) as u32];
         self.refresh(desk, camera, size);
         // The game draws them while it holds them: `prims` is then empty.
+        self.project_unshown(desk, camera, [rect[2].max(1.0), rect[3].max(1.0)]);
+        draw_prims(ui, rect, &self.unshown_prims);
         draw_prims(ui, rect, &self.prims);
         self.outlines.draw(ui, rect);
     }
@@ -331,6 +342,41 @@ impl PictureMarks {
             self.extras = extras;
             self.extras_dirty = true;
         }
+    }
+
+    /// The marks Studio draws because no game does and their overlays do not:
+    /// none while a game draws them.
+    pub(crate) fn set_unshown(&mut self, marks: Vec<Marks>) {
+        self.unshown = marks;
+    }
+
+    fn project_unshown(&mut self, desk: &Desk<'_>, camera: &Camera, size: [f32; 2]) {
+        self.unshown_prims.clear();
+        let hidden = if desk.layers.xray { XRAY } else { 0.0 };
+        let mut some = Vec::new();
+        for marks in &self.unshown {
+            project_batches(&mut some, marks.batches(), camera, size, Some(&self.depth), hidden);
+            self.unshown_prims.append(&mut some);
+        }
+    }
+
+    /// Takes in the structures the map is not built with. True when they are
+    /// others, or stand elsewhere.
+    fn follow_standing(&mut self, desk: &Desk<'_>) -> bool {
+        let shown = || desk.session.stood().iter().filter(|s| !desk.forge_mode && !desk.standing.is_built(s));
+        let key = |s: &Stood| {
+            let [x, y, z] = s.position;
+            (s.id, [x, y, z, s.yaw].map(f32::to_bits), Arc::as_ptr(&s.faces) as usize)
+        };
+        if shown().map(key).eq(self.standing_for.iter().copied()) {
+            return false;
+        }
+        self.standing_for = shown().map(key).collect();
+        self.standing = shown()
+            .flat_map(|s| s.faces.iter().map(|face| face.map(|p| s.point(p))))
+            .map(|p| Tri { p, n: geometry::normalize(geometry::cross(geometry::sub(p[1], p[0]), geometry::sub(p[2], p[0]))) })
+            .collect();
+        true
     }
 
     /// The placements' markers in world space, as of the last refresh, for
@@ -448,14 +494,20 @@ impl PictureMarks {
             || desk.session.selected_stood().is_some()
             || desk.level_tab == Some(crate::app::level_tab::LevelTab::Lighting)
             || self.focus.surface_outline;
-        let depth_stale = needs_depth && self.depth_for != Some(depth_for);
+        let stands = self.follow_standing(desk);
+        let depth_stale = needs_depth && (stands || self.depth_for != Some(depth_for));
         if !needs_depth {
             if self.depth_for.take().is_some() {
                 self.depth = Depth::default();
             }
         } else if moved || depth_stale {
             let wall = if structure { session.world().0 } else { &[] };
-            self.depth.redraw(wall, camera, size[0] as f32 / size[1].max(1) as f32);
+            let aspect = size[0] as f32 / size[1].max(1) as f32;
+            if self.standing.is_empty() {
+                self.depth.redraw(wall, camera, aspect);
+            } else {
+                self.depth.redraw(&[wall, &self.standing].concat(), camera, aspect);
+            }
             self.depth_for = Some(depth_for);
         }
         let depth_changed = depth_stale || self.made_for_game != self.game_draws;

@@ -18,7 +18,7 @@ use agent_proto::hot::decode_base64;
 use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_objects::ground::{
-    Block, CELLS, Grid, HostGround, PREFIX, Rock, Sheet, TILE, picture, units_per_repeat,
+    Block, CELLS, Grid, HostGround, HostStood, Stands, PREFIX, Rock, Sheet, TILE, picture, units_per_repeat,
 };
 use native_render::gpu::Image;
 use native_render::model_gpu::Lighting;
@@ -211,6 +211,11 @@ pub struct Ground {
     names: Vec<Key>,
     /// `drawn` is of an older sheet, or of fewer pictures.
     stale: bool,
+    /// The structures that stand on it and are not in the map, and as they are
+    /// drawn, with the light from there.
+    stood: Arc<Vec<(String, Stands)>>,
+    standing: HostStood,
+    stood_light: Option<[f32; 3]>,
 }
 
 impl Ground {
@@ -223,6 +228,9 @@ impl Ground {
             rock: None,
             names: Vec::new(),
             stale: false,
+            stood: Arc::default(),
+            standing: HostStood::default(),
+            stood_light: None,
         }
     }
 
@@ -230,6 +238,7 @@ impl Ground {
     pub fn another_level(&mut self) {
         self.pictures.another_level();
         (self.sheet, self.rock, self.names) = Default::default();
+        (self.stood, self.stood_light) = Default::default();
         self.stale = true;
     }
 
@@ -265,8 +274,15 @@ impl Ground {
         }
     }
 
+    /// The structures that stand on it from the next frame on.
+    pub fn stand(&mut self, stood: &Arc<Vec<(String, Stands)>>) {
+        if !Arc::ptr_eq(stood, &self.stood) {
+            (self.stood, self.stood_light) = (Arc::clone(stood), None);
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.sheet.is_empty()
+        self.sheet.is_empty() && self.stood.is_empty()
     }
 
     /// Whether a picture of it is on its way.
@@ -312,10 +328,16 @@ impl SceneLayer for Ground {
         } else {
             self.drawn.light(to_light);
         }
-        let stage = self.drawn.stage(*camera);
-        stage
-            .map(|stage| (Slot::Opaque, Box::new(stage) as Box<dyn Stage>))
+        if self.stood_light != Some(to_light) {
+            let all: Vec<Stands> = self.stood.iter().map(|(_, s)| s.clone()).collect();
+            self.standing.stand(&all, to_light);
+            self.stood_light = Some(to_light);
+        }
+        let stages = [self.drawn.stage(*camera), self.standing.stage(*camera)];
+        stages
             .into_iter()
+            .flatten()
+            .map(|stage| (Slot::Opaque, Box::new(stage) as Box<dyn Stage>))
             .collect()
     }
 }

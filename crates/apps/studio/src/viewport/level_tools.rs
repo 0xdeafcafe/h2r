@@ -116,11 +116,8 @@ impl ToolView {
         apart_marks::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
-        self.creature.world(desk, marks);
-        self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
-        self.ghost.world(marks);
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
         self.building.world(desk, marks);
@@ -129,9 +126,18 @@ impl ToolView {
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
         structures::world(desk, marks);
+        self.unshown(desk, marks);
+        physics_trail(desk.physics_lab, desk.session.map_name(), frame, marks);
+    }
+
+    /// The marks of the tools whose `overlay` draws none itself: with no game
+    /// to draw them, `picture_marks` does.
+    pub(super) fn unshown(&self, desk: &Desk<'_>, marks: &mut Marks) {
+        self.creature.world(desk, marks);
+        self.event.world(desk, marks);
+        self.ghost.world(marks);
         self.slice.world(desk, marks);
         self.edges.world(desk, marks);
-        physics_trail(desk.physics_lab, desk.session.map_name(), frame, marks);
     }
 }
 

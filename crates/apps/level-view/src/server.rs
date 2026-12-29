@@ -175,6 +175,7 @@ impl Server {
             }
             method::GROUND => plain(json!({"blocks": self.shared.ground(&read(params)?)?})),
             method::PLANTS => plain(json!({"plants": self.shared.plants(&read(params)?)?})),
+            method::STAND => plain(json!({"pieces": self.shared.stand(&read(params)?)?})),
             method::SPARE => {
                 self.shared.spare();
                 plain(json!({}))

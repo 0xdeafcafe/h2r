@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ::level_view::state::Shared;
 use ::level_view::wire::{
     self, AirParams, BodiesParams, DressParams, Eye, EyesParams, GroundParams, ImageParams, LevelLook, OpenParams,
-    PlaceParams, PlantsParams, Status, WaterParams,
+    PlaceParams, PlantsParams, StandParams, Status, WaterParams,
 };
 use agent_proto::{CallError, Client, RpcError};
 use level_packs::water_authored::Doc;
@@ -30,6 +30,7 @@ pub(super) trait Calls {
     fn water(&mut self, serial: u64, own: Doc) -> Answer<()>;
     fn ground(&mut self, params: GroundParams) -> Answer<()>;
     fn plants(&mut self, params: PlantsParams) -> Answer<()>;
+    fn stand(&mut self, params: StandParams) -> Answer<()>;
     fn image(&mut self, params: ImageParams) -> Answer<()>;
     fn eyes(&mut self, eyes: Vec<Eye>) -> Answer<()>;
     /// The camera, as `render.view` has it.
@@ -90,6 +91,10 @@ impl Calls for Here {
 
     fn plants(&mut self, params: PlantsParams) -> Answer<()> {
         Ok(said(wire::method::PLANTS, self.0.plants(&params).map(drop)))
+    }
+
+    fn stand(&mut self, params: StandParams) -> Answer<()> {
+        Ok(said(wire::method::STAND, self.0.stand(&params).map(drop)))
     }
 
     fn image(&mut self, params: ImageParams) -> Answer<()> {
@@ -179,6 +184,10 @@ impl Calls for Socket {
 
     fn plants(&mut self, params: PlantsParams) -> Answer<()> {
         self.tell(wire::method::PLANTS, json!(params))
+    }
+
+    fn stand(&mut self, params: StandParams) -> Answer<()> {
+        self.tell(wire::method::STAND, json!(params))
     }
 
     fn image(&mut self, params: ImageParams) -> Answer<()> {

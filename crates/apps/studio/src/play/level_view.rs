@@ -13,6 +13,7 @@ mod ground;
 mod own;
 mod pace;
 mod plants;
+mod stood;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -172,6 +173,8 @@ struct Wanted {
     ground: Option<(u64, Laid)>,
     /// The plants laid on the level that opened at this `world_rev`.
     plants: Option<(u64, plants::Laid)>,
+    /// The structures that stand on that level and are not in its map.
+    stood: Option<(u64, stood::Stood)>,
     pose: Option<Value>,
     /// The lenses it is drawn through, or none for the camera.
     eyes: Option<Vec<Eye>>,
@@ -201,6 +204,7 @@ impl Wanted {
             || self.water.is_some()
             || self.ground.is_some()
             || self.plants.is_some()
+            || self.stood.is_some()
             || self.eyes.is_some()
             || !self.images.is_empty()
             || self.spare
@@ -214,6 +218,7 @@ impl Wanted {
                 (self.place, self.life, self.dress, self.air) = (None, None, None, None);
                 (self.ground, self.plants, self.pose, self.bodies) = (None, None, None, None);
                 self.water = None;
+                self.stood = None;
                 self.eyes = None;
                 self.images.clear();
             }
@@ -242,6 +247,7 @@ impl Wanted {
             }
             (waits, laid) => laid.or(waits),
         };
+        self.stood = newer.stood.or(self.stood.take());
         self.pose = newer.pose.or(self.pose.take());
         self.eyes = newer.eyes.or(self.eyes.take());
         self.spare |= newer.spare;
@@ -390,6 +396,8 @@ fn serve(calls: &mut impl Calls, control: &Control, files: &Path, asks: bool) ->
     // The level the renderer is on: Studio's revision and the open's serial.
     let mut on: Option<(u64, u64)> = None;
     let mut asked: Option<Instant> = None;
+    // The shapes of `level.stand` it holds.
+    let mut shapes = BTreeSet::new();
     loop {
         let rest = {
             let said = control.said();
@@ -423,6 +431,7 @@ fn serve(calls: &mut impl Calls, control: &Control, files: &Path, asks: bool) ->
                 }
             } else {
                 on = serial.as_ref().ok().map(|serial| (world, *serial));
+                shapes.clear();
                 said.opened = Some((world, serial.map(|serial| Opens { first: serial, last: serial })));
                 (said.copies, said.copy) = (0, None);
                 said.numbers = numbers;
@@ -461,6 +470,18 @@ fn serve(calls: &mut impl Calls, control: &Control, files: &Path, asks: bool) ->
                 Ok(params) => control.note(calls.plants(params)?),
                 Err(why) => control.said().refused = Some(why),
             }
+        }
+        if let Some((world, stood)) = wanted.stood
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            let said = match stood.call(serial, files, &mut shapes) {
+                Ok(params) => calls.stand(params)?,
+                Err(why) => Err(why),
+            };
+            if said.is_err() {
+                shapes.clear();
+            }
+            control.note(said);
         }
         if let Some((_, serial)) = on {
             for (tag, painting) in wanted.images {
@@ -831,6 +852,7 @@ struct Sent {
     /// It has a height sheet.
     ground: bool,
     plants: plants::Sets,
+    stood: Vec<stood::One>,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
     eyes: Vec<Eye>,
@@ -1270,6 +1292,12 @@ impl LevelView {
         if self.shows(world) { plants::drawn(&self.said.status.plants).collect() } else { BTreeSet::new() }
     }
 
+    /// The structures it draws solid in the picture of the level at `world`,
+    /// whose map is not built with them.
+    fn stood_drawn(&self, world: u64) -> BTreeSet<u32> {
+        if self.shows(world) { self.sent.stood.iter().map(|s| s.id).collect() } else { BTreeSet::new() }
+    }
+
     fn opens(&self, world: u64) -> Option<Opens> {
         self.said.opened.as_ref().filter(|(on, _)| *on == world)?.1.as_ref().ok().copied()
     }
@@ -1560,6 +1588,7 @@ impl LevelView {
             self.sent.held = None;
             self.sent.spare = false;
             self.sent.plants.clear();
+            self.sent.stood.clear();
             self.edits = Edits::default();
             self.sent.world = Some(world);
             wanted.open = Some((world, job));
@@ -1587,6 +1616,7 @@ impl LevelView {
         }
         wanted.ground = Laid::of(&mut app.terrain, &mut self.sent.ground).map(|laid| (world, laid));
         wanted.plants = plants::Laid::of(app, &mut self.sent.plants).map(|laid| (world, laid));
+        wanted.stood = stood::Stood::of(app, &mut self.sent.stood).map(|stood| (world, stood));
         let revision = app.session.placement_rev();
         if self.sent.placements != Some(revision) {
             self.sent.placements = Some(revision);
@@ -1663,6 +1693,7 @@ impl Play {
         // Where the game draws the World, the plants are as its last build
         // had them.
         app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
+        app.standing.solid = if by_game { BTreeSet::new() } else { view.stood_drawn(app.session.world_rev()) };
         let trouble = view.trouble();
         app.pairing.level_view = view;
         if app.problems.drawing != trouble {

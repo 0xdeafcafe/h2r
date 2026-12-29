@@ -32,11 +32,19 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut Marks) {
     if desk.forge_mode {
         return;
     }
-    draw(desk.standing, shown, marks);
+    draw(desk.standing, shown, marks, false);
 }
 
-fn draw(standing: &Standing, shown: &[Stood], marks: &mut Marks) {
-    for s in shown.iter().filter(|s| !standing.is_built(s)) {
+/// The same for Studio's own picture, but for what the level's renderer draws
+/// solid (`play::level_view::stood`).
+pub(super) fn unshown(desk: &Desk<'_>, marks: &mut Marks) {
+    if !desk.forge_mode {
+        draw(desk.standing, desk.session.stood(), marks, true);
+    }
+}
+
+fn draw(standing: &Standing, shown: &[Stood], marks: &mut Marks, own: bool) {
+    for s in shown.iter().filter(|s| !standing.is_built(s) && !(own && standing.solid.contains(&s.id))) {
         if let Some(shape) = standing.get(s.id).and_then(|p| standing.shape_of(p)) {
             ghost(s, shape, marks);
         }

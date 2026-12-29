@@ -46,6 +46,8 @@ pub mod method {
     pub const GROUND: &str = "level.ground";
     /// Plants laid on the level that its own structures do not have.
     pub const PLANTS: &str = "level.plants";
+    /// Structures that stand on the level and are not in its map yet.
+    pub const STAND: &str = "level.stand";
     /// Lets go now of what is kept only so that a level opens again quickly:
     /// nothing of the picture.
     pub const SPARE: &str = "level.spare";
@@ -66,6 +68,7 @@ pub mod method {
         WATER,
         GROUND,
         PLANTS,
+        STAND,
         SPARE,
         agent_proto::method::STATUS,
         agent_proto::method::METHODS,
@@ -485,6 +488,35 @@ pub struct PlantSet {
     /// Without it the set has none any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<PathBuf>,
+}
+
+/// The bytes of one corner in a [`StandPiece`]'s file: three little-endian
+/// `f32`s, about the structure's own middle, in world units.
+pub const STAND_BYTES: usize = 12;
+
+/// `level.stand`'s params: every structure that stands, each call.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StandParams {
+    /// The open they stand on; refused for another.
+    pub serial: u64,
+    #[serde(default)]
+    pub pieces: Vec<StandPiece>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StandPiece {
+    /// What its triangles are known by: held from the call that gives their
+    /// `file` until one that lists no piece of the name.
+    pub shape: String,
+    /// The triangles, three corners of [`STAND_BYTES`] each, read before the
+    /// call is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    pub at: [f32; 3],
+    /// Radians from +x towards +y.
+    pub yaw: f32,
 }
 
 /// Blocks in one `level.ground`: a request line holds

@@ -82,17 +82,17 @@ pub struct Rock {
 /// The numbers of one corner of a [`Rock`].
 pub const ROCK_CORNER: usize = 8;
 /// The corners one section can number.
-const ROCK_SECTION: usize = 65_535;
+pub(super) const ROCK_SECTION: usize = 65_535;
 
 /// One section of the rock.
-struct Lining {
-    model: Arc<BodyModel>,
+pub(super) struct Lining {
+    pub(super) model: Arc<BodyModel>,
     bounds: Aabb,
     visible: SectionVisibility,
 }
 
 impl Lining {
-    fn of(corners: &[[f32; ROCK_CORNER]], layer: u16, image: Option<Image>, repeat: f32) -> Self {
+    pub(super) fn of(corners: &[[f32; ROCK_CORNER]], layer: u16, image: Option<Image>, repeat: f32) -> Self {
         let mut bounds = Aabb::EMPTY;
         let mut section = ModelSectionInput::default();
         for &[x, y, z, i, j, k, u, v] in corners {
@@ -123,7 +123,7 @@ impl Lining {
 
 /// The change counts of every group made here: a device tells two groups
 /// apart by them alone.
-static CHANGES: AtomicU64 = AtomicU64::new(1);
+pub(super) static CHANGES: AtomicU64 = AtomicU64::new(1);
 
 /// The sheet's sections and the group that draws them.
 #[derive(Default)]
@@ -310,6 +310,12 @@ impl HostGround {
 pub struct GroundStage {
     groups: [Arc<InstanceGroup>; 1],
     camera: RenderCamera,
+}
+
+impl GroundStage {
+    pub(super) fn of(group: Arc<InstanceGroup>, camera: RenderCamera) -> Self {
+        Self { groups: [group], camera }
+    }
 }
 
 impl Stage for GroundStage {

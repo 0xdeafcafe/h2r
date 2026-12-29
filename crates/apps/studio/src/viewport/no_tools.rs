@@ -104,13 +104,18 @@ impl ToolView {
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
         structures::world(desk, marks);
-        self.slice.world(desk, marks);
-        self.edges.world(desk, marks);
+        self.unshown(desk, marks);
         encounters::world(desk, marks);
-        self.creature.world(desk, marks);
-        self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
+    }
+
+    /// The marks of the tools whose `overlay` draws none itself.
+    pub(super) fn unshown(&self, desk: &Desk<'_>, marks: &mut Marks) {
+        self.creature.world(desk, marks);
+        self.event.world(desk, marks);
+        self.slice.world(desk, marks);
+        self.edges.world(desk, marks);
     }
 }
 
