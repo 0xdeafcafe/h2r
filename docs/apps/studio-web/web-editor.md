@@ -632,7 +632,7 @@ The document's own rules:
 |---|---|---|
 | the module | `cargo rustc -p studio-web --lib --release --target wasm32-unknown-unknown -- -C link-arg=--import-memory -C link-arg=--export-memory -C link-arg=--initial-memory=67108864 -C link-arg=--max-memory=536870912 -C link-arg=--import-table -C link-arg=--growable-table -C link-arg=--table-base=4096` | `studio_web.wasm` |
 | the glue | `wasm-bindgen --target web --no-typescript --out-name studio-web` (wasm-bindgen-cli 0.2.130, the lock's) | `studio-web.js`, `studio-web_bg.wasm` |
-| the provider | in a dear-imgui-rs v0.23.0 checkout with submodules and `SHARED_MEMORY_SIZE` set to the module's memory: `cargo run -p xtask -- build-cimgui-provider --out-dir web/public/halo2/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
+| the provider | in a dear-imgui-rs v0.23.0 checkout with submodules and `SHARED_MEMORY_SIZE` and `SHARED_TABLE_SIZE` set to the script's `memory_mib` and `table_slots`: `cargo run -p xtask -- build-cimgui-provider --out-dir web/public/halo2/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
 
 The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site, but the step after it writes an error annotation on the run; the page then says Studio could not start. The page's host and the worker are the site's own, built by `bun run build`, and `h2-web.wasm` (`bun run wasm`) carries `h2w_doc_open`, `h2w_scenario_open`, `h2w_files_read` and `h2w_doc_save`.
 
