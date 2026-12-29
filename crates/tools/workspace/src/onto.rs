@@ -3,8 +3,8 @@
 //! both write the same bytes for the same inputs.
 //!
 //! [`build_map_settled`] is the same build for the game
-//! (docs/tools/workspace/asset-store.md, "Conflicts"): a package refused for this map
-//! is off for it, whole, and the rest still apply. [`build_map_streamed`]
+//! (docs/tools/workspace/asset-store.md, "Conflicts"): a package refused for this map,
+//! or with an item that fails, is off for it, whole, and the rest still apply. [`build_map_streamed`]
 //! is that build on a map read by offset, whose raw data and BSP regions
 //! stay in the source.
 use std::collections::BTreeSet;
@@ -93,13 +93,12 @@ pub(crate) fn build_map_with(
 /// (docs/tools/workspace/asset-store.md, "Conflicts"). An item that is refused (a
 /// `from`, `was` or `replaces` that does not match what the base holds, a
 /// key the map lacks, a second override of one asset, a patch of an asset
-/// an earlier package overrides whole without naming its hash) turns its
-/// package off for this map, whole, with the reason in
-/// [`Report::refused`], and so is every package that requires one off; the
-/// other packages still apply. A package in `strict` is ours: its refusal
+/// an earlier package overrides whole without naming its hash), or that
+/// fails in any other way, turns its package off for this map, whole, with
+/// the reason in [`Report::refused`], and so is every package that requires
+/// one off; the other packages still apply. A package in `strict` is ours: it
 /// stops the build instead, with the item's line. Nothing is applied in
-/// part: a package refused after one of its items ran is taken out by
-/// building the map again without it.
+/// part: a package is taken out by building the map again without it.
 ///
 /// `assets` gives the asset hashes of the base, what a `was` or `replaces`
 /// names ([`crate::assets`]); with `None` a tag's own hash stands for its
@@ -115,6 +114,32 @@ pub fn build_map_settled<'a>(
     let base = base.into();
     let (set, report, _) = settle(base, packages, target, Some(strict), assets, false)?;
     finish(set, report, base)
+}
+
+/// `build` over `packages`, for a map that must be served: where no item of one
+/// is at fault but the map does not build with them all (it is over its size
+/// or its tag memory), the last in load order that is not in `strict` is off,
+/// and what requires it, until it builds. With none of them left the map's
+/// own error stands. What was built, and what is off with why.
+pub(crate) fn build_with_fewer<T>(
+    packages: &[Loaded],
+    strict: &BTreeSet<String>,
+    mut build: impl FnMut(&[Loaded]) -> Result<T, String>,
+) -> Result<(T, Vec<Refusal>), String> {
+    let mut left = packages.to_vec();
+    let mut off: Vec<Refusal> = Vec::new();
+    loop {
+        let why = match build(&left) {
+            Ok(built) => return Ok((built, off)),
+            Err(why) => why,
+        };
+        let theirs = left.iter().rev().map(|p| p.package.name()).find(|n| !strict.contains(*n));
+        let Some(last) = theirs.map(str::to_owned) else {
+            return Err(why);
+        };
+        crate::build::turn_off(&mut off, &left, &last, format!("the level does not build with it: {why}"));
+        left.retain(|p| !off.iter().any(|r| r.package == p.package.name()));
+    }
 }
 
 /// Resolve package conflicts against a freshly compiled scenario image.
@@ -284,9 +309,9 @@ fn placements(set: &TagSet, layout: &BuildLayout) -> Vec<(u64, u64)> {
         .collect()
 }
 
-/// Decompose `base` and apply `packages`. With `strict`, refusals leave
-/// packages off ([`build_map_settled`]), building again without one
-/// refused after its items ran; without, they stop the build.
+/// Decompose `base` and apply `packages`. With `strict`, an item that is
+/// refused or fails leaves its package off ([`build_map_settled`]) and the map
+/// is built again without it; without, it stops the build.
 fn settle(
     base: Base<'_>,
     packages: &[Loaded],
@@ -299,8 +324,8 @@ fn settle(
         return match attempt(base, packages, target, None, assets, streamed) {
             Ok(built) => Ok(built),
             Err(Broke::Failed(why)) => Err(why),
-            // Nothing is refused here: every refusal is a failure.
-            Err(Broke::Again { package, why }) => unreachable!("{package}: {why}"),
+            // No package is left off here.
+            Err(Broke::Off { package, why }) => unreachable!("{package}: {why}"),
         };
     };
     let mut left: Vec<Loaded> = packages.to_vec();
@@ -310,7 +335,7 @@ fn settle(
             base,
             &left,
             target,
-            Some((strict, &mut refused)),
+            Some(strict),
             crate::assets::lend(&mut assets),
             streamed,
         ) {
@@ -319,7 +344,7 @@ fn settle(
                 return Ok((set, report, snapshot));
             }
             Err(Broke::Failed(why)) => return Err(why),
-            Err(Broke::Again { package, why }) => {
+            Err(Broke::Off { package, why }) => {
                 crate::build::turn_off(&mut refused, &left, &package, why);
                 left.retain(|p| !refused.iter().any(|r| r.package == p.package.name()));
             }
@@ -327,20 +352,20 @@ fn settle(
     }
 }
 
-/// Why an attempt to build the map stopped: an item failed, or a package
-/// was refused after one of its items ran.
+/// Why an attempt to build the map stopped: it does not build, or not with
+/// this package.
 enum Broke {
     Failed(String),
-    Again { package: String, why: String },
+    Off { package: String, why: String },
 }
 
-/// Decompose `base` once and apply `packages`. With `off`, refusals leave
-/// packages off ([`build_map_settled`]); without, they stop the build.
+/// Decompose `base` once and apply `packages`. With `strict`, a package that
+/// is not in it can be left off ([`build_map_settled`]).
 fn attempt(
     base: Base<'_>,
     packages: &[Loaded],
     target: &Target<'_>,
-    off: Option<(&BTreeSet<String>, &mut Vec<Refusal>)>,
+    strict: Option<&BTreeSet<String>>,
     mut assets: Option<&mut dyn Assets>,
     streamed: bool,
 ) -> Result<(TagSet, Report, Option<Overlay>), Broke> {
@@ -368,27 +393,30 @@ fn attempt(
     // What a `model` item draws with is read from the base map, once.
     let shading: Option<Result<Shading, String>> = wants_shading(packages, target)
         .then(|| Shading::read(&mut map).map_err(|e| format!("{e:#}")));
-    let stopped = |e: crate::build::BuildError| match &unpin {
-        Ok(_) => Broke::Failed(e.to_string()),
-        Err(why) => Broke::Failed(format!("{e} (the map's reader: {why})")),
+    let read = |said: String| match &unpin {
+        Ok(_) => said,
+        Err(why) => format!("{said} (the map's reader: {why})"),
     };
+    let stopped = |e: crate::build::BuildError| Broke::Failed(read(e.to_string()));
     // A streamed set's items lay the map out over the base it reads.
     let streamed = streamed.then_some(base);
-    let (report, snapshot) = match off {
-        Some((strict, off)) => build_refusing(
+    let (report, snapshot) = match strict {
+        Some(strict) => build_refusing(
             &mut set,
             packages,
             target,
             reader,
             shading.as_ref(),
             strict,
-            off,
             crate::assets::lend(&mut assets),
             streamed,
         )
         .map_err(|s| match s {
             crate::build::Stopped::Failed(e) => stopped(e),
-            crate::build::Stopped::Again { package, why } => Broke::Again { package, why },
+            crate::build::Stopped::Off { error, refused } => Broke::Off {
+                why: if refused { error.why.clone() } else { read(error.item()) },
+                package: error.package,
+            },
         })?,
         None => build_over(&mut set, packages, target, reader, shading.as_ref(), assets, streamed)
             .map_err(stopped)?,
@@ -411,6 +439,33 @@ pub(crate) fn served_file_limit(cache_type: CacheType, name: &str) -> Option<u64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_too_big_with_every_package_is_built_with_fewer() {
+        use crate::tests::pkg;
+        let set = [
+            pkg("ours", &[], &[], &[]),
+            pkg("a", &[], &[], &[]),
+            pkg("b", &[], &[], &[]),
+            pkg("c", &["b"], &[], &[]),
+            pkg("ours-too", &[], &[], &[]),
+        ];
+        let strict: BTreeSet<String> = ["ours".to_owned(), "ours-too".to_owned()].into();
+        let holding = |most: usize| {
+            build_with_fewer(&set, &strict, |left| {
+                let names: Vec<String> = left.iter().map(|p| p.package.name().to_owned()).collect();
+                if names.len() > most { Err(format!("{} is too many", names.len())) } else { Ok(names) }
+            })
+        };
+        assert!(holding(5).unwrap().1.is_empty());
+        // The last of theirs goes first, then what it leaves too big.
+        let (built, off) = holding(3).unwrap();
+        assert_eq!(built, ["ours", "a", "ours-too"]);
+        assert_eq!(off.iter().map(|r| r.package.as_str()).collect::<Vec<_>>(), ["c", "b"]);
+        assert!(off[1].why.contains("does not build with it: 4 is too many"), "{off:?}");
+        assert_eq!(holding(2).unwrap().0, ["ours", "ours-too"]);
+        assert_eq!(holding(1).unwrap_err(), "2 is too many");
+    }
 
     #[test]
     fn a_halo_1_campaign_image_is_rebuilt_under_the_native_campaign_limit() {

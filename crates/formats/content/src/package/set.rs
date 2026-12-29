@@ -106,12 +106,14 @@ impl Problem {
 /// A package left out of one level, whole, and why
 /// (docs/tools/workspace/asset-store.md, "Conflicts"): a `from`, `was` or `replaces`
 /// that does not match what the level holds, a clash with an earlier
-/// package, a key the level lacks, or a `requires` that is off for it.
+/// package, a key the level lacks, a `requires` that is off for it, or an item
+/// that fails in any other way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     /// The package's id.
     pub package: String,
-    /// Why it is off, naming what it matched or clashed with.
+    /// Why it is off, naming what it matched or clashed with, or the item
+    /// that failed.
     pub why: String,
 }
 
