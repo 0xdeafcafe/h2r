@@ -42,6 +42,12 @@ fi
 # follow it (crates/apps/studio/src/web/shell.rs, `max_level_bytes`).
 memory_mib=512
 
+# How many functions the one table both modules share holds. The provider
+# makes it this long before the module starts, and a browser refuses to start
+# a module that needs more. The provider's own number is 16384, which Studio
+# has outgrown. A slot is a few bytes.
+table_slots=65536
+
 # The memory is the provider's and does not grow; Rust's static data and
 # stack sit in the first 64 MiB, below the provider's GLOBAL_BASE, and
 # Rust's function table entries start at 4096, above the provider's
@@ -59,6 +65,9 @@ echo "studio-web: cargo rustc -p studio-web (release, wasm32)"
 wasm-bindgen --target web --no-typescript --out-name studio-web --out-dir "$out" \
   "$target/wasm32-unknown-unknown/release/studio_web.wasm"
 
+echo "studio-web: functions in the table, of $table_slots"
+node "$root/scripts/wasm-table.mjs" "$out/studio-web_bg.wasm" "$table_slots"
+
 if [ "${STUDIO_WEB_SKIP_PROVIDER:-}" = "1" ]; then
   echo "studio-web: skipped the provider; $out has the module only"
   exit 0
@@ -69,18 +78,23 @@ if [ ! -d "$src/.git" ] && [ -z "${STUDIO_WEB_PROVIDER_DIR:-}" ]; then
   git clone --depth 1 --branch "v$imgui_version" --recurse-submodules --shallow-submodules \
     https://github.com/Latias94/dear-imgui-rs "$src"
 fi
-# The provider's build has its memory as a constant: set it in the clone made
-# here. A checkout given to this script is not edited, only checked.
+# The provider's build has its memory and its table as constants: set them in
+# the clone made here. A checkout given to this script is not edited, only
+# checked.
 xtask="$src/xtask/src/main.rs"
-want="const SHARED_MEMORY_SIZE: u32 = $memory_mib * 1024 * 1024;"
+memory="const SHARED_MEMORY_SIZE: u32 = $memory_mib * 1024 * 1024;"
+table="const SHARED_TABLE_SIZE: u32 = $table_slots;"
 if [ -z "${STUDIO_WEB_PROVIDER_DIR:-}" ]; then
-  sed "s/^const SHARED_MEMORY_SIZE: u32 = .*;\$/$want/" "$xtask" >"$xtask.new"
+  sed -e "s/^const SHARED_MEMORY_SIZE: u32 = .*;\$/$memory/" \
+    -e "s/^const SHARED_TABLE_SIZE: u32 = .*;\$/$table/" "$xtask" >"$xtask.new"
   mv "$xtask.new" "$xtask"
 fi
-if ! grep -qxF "$want" "$xtask"; then
-  echo "studio-web: $xtask must have the line '$want', the module's own memory" >&2
-  exit 1
-fi
+for want in "$memory" "$table"; do
+  if ! grep -qxF "$want" "$xtask"; then
+    echo "studio-web: $xtask must have the line '$want', the module's own" >&2
+    exit 1
+  fi
+done
 # The checkout pins its own toolchain (rust-toolchain.toml) and lock.
 echo "studio-web: the imgui-sys-v1 provider from $src"
 (cd "$src" && cargo run --locked -p xtask -- build-cimgui-provider --out-dir "$out")

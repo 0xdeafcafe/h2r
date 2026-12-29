@@ -313,6 +313,8 @@ Studio's module has a fixed 512 MiB memory, shared with Dear ImGui's provider, a
 
 `memory_mib` in `scripts/studio-web.sh` is the one number: the module's `--max-memory`, and the constant the provider's build reads (`SHARED_MEMORY_SIZE`, set in the script's own clone and checked in a checkout it is given). Studio reads the memory it runs in (`shell::memory`) and works out a level's limit from it, so a 256 MiB build opens tags and multiplayer levels and refuses the campaign's with a message.
 
+`table_slots` beside it is how many functions the one table both modules share holds. The provider makes the table that long (`SHARED_TABLE_SIZE`) before Studio starts, and a browser refuses to start a module that needs more. The script reads what the module needs (`scripts/wasm-table.mjs`) and fails the build when it is too many.
+
 A level's decoded textures pass through it on the way to the GPU. `NativeLoad::read` has to decode and upload one image at a time, dropping each, or the provider's memory has to grow (`scripts/studio-web.sh`, `--max-memory`).
 
 ## Next crates
