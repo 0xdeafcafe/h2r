@@ -498,7 +498,9 @@ impl Shell {
         cx.app.frame.assistant.keys = false;
         let empty = empty::shows(cx.app, cx.page);
         let items = self.items(n, cx.app, cx.page, empty);
-        if self.page.is_some_and(|was| was != (id, cx.page)) {
+        // The page drawn last is the App's to know: a picture of the window
+        // is drawn by another shell than the window's own.
+        if cx.app.frame.panes.screen != id {
             self.carry_assistant(cx.app, id, &items);
         }
         if cx.app.frame.assistant.front {

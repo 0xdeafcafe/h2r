@@ -89,6 +89,45 @@ pub fn stand(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Option<Rect>, w
     }))
 }
 
+/// The places of [`rest`] are counted from here.
+const RESTS: usize = 2000;
+/// How much less he must hide to go to another place, in square points: he
+/// does not hop about for a little.
+const WORTH: f32 = 2400.0;
+/// The same for a button in the corner he rests in: a strip of one.
+const STRIP: f32 = 100.0;
+/// A control wider than this is a row or a field, which is pressed beside him.
+const BUTTON: f32 = 200.0;
+
+/// Where he rests in `room` while he says nothing: its corner at the foot, or
+/// up the same edge where a button of `others` is in that corner. None where
+/// the room does not hold him.
+pub fn rest(room: Rect, tall: f32, others: &[Rect], was: Option<&Stand>) -> Option<Stand> {
+    let corner = stand(room, tall, None, None, None)?;
+    let [rx, ry] = reach(tall);
+    let rows = ((corner.at[1] - ry - room[1] - CORNER) / UP).floor().max(0.0) as usize + 1;
+    let one = |up: usize| {
+        let at = [corner.at[0], corner.at[1] - up as f32 * UP];
+        let buttons = others.iter().filter(|o| o[2] - o[0] <= BUTTON);
+        (hides([at[0] - rx, at[1] - ry, at[0] + rx, at[1] + ry], buttons, room), Stand { at, pick: RESTS + up, ..corner })
+    };
+    let best = (0..rows).map(one).min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let kept = was.and_then(|w| w.pick.checked_sub(RESTS)).filter(|up| *up < rows).unwrap_or(0);
+    let kept = one(kept);
+    Some(if kept.0 <= best.0 + STRIP { kept.1 } else { best.1 })
+}
+
+fn area(a: Rect) -> f32 {
+    (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0)
+}
+
+/// How much of `others` lies under `a`. What fills the page is not hidden by
+/// him: it is a picture.
+fn hides<'a>(a: Rect, others: impl Iterator<Item = &'a Rect>, room: Rect) -> f32 {
+    others.filter(|o| area(**o) < PICTURE * area(room))
+        .map(|o| area([a[0].max(o[0]), a[1].max(o[1]), a[2].min(o[2]), a[3].min(o[3])])).sum()
+}
+
 /// Between him and the control he hovers beside.
 const BY: f32 = 12.0;
 /// How far his box keeps from that control: the line round it is seen.
@@ -113,10 +152,7 @@ pub fn beside(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Rect, others: 
     let near = [((on[0] + on[2]) * 0.5).clamp(l + rx, r - rx), ((on[1] + on[3]) * 0.5).clamp(t + ry, b - ry)];
     let keep = [on[0] - CLEAR, on[1] - CLEAR, on[2] + CLEAR, on[3] + CLEAR];
     let within = |a: Rect| a[0] >= l - HAIR && a[1] >= t - HAIR && a[2] <= r + HAIR && a[3] <= b + HAIR;
-    let area = |a: Rect| (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0);
-    let picture = PICTURE * area(room);
-    let hides = |a: Rect| others.iter().filter(|o| area(**o) < picture && !holds(**o, on))
-        .map(|o| area([a[0].max(o[0]), a[1].max(o[1]), a[2].min(o[2]), a[3].min(o[3])])).sum::<f32>();
+    let hides = |a: Rect| hides(a, others.iter().filter(|o| !holds(**o, on)), room);
     let one = |pick: usize| {
         let at = match pick / 10 {
             0 => [on[0] - BY - rx, near[1]],
@@ -143,7 +179,7 @@ pub fn beside(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Rect, others: 
     let best = (0..40).filter_map(one).min_by(|a, b| a.0.total_cmp(&b.0))?;
     // He does not hop about for a little less hidden.
     let kept = was.and_then(|w| w.pick.checked_sub(BESIDES)).filter(|pick| *pick < 40).and_then(one);
-    Some(kept.filter(|k| k.0 <= best.0 + 2400.0).unwrap_or(best).1)
+    Some(kept.filter(|k| k.0 <= best.0 + WORTH).unwrap_or(best).1)
 }
 
 fn holds(a: Rect, b: Rect) -> bool {
@@ -286,6 +322,24 @@ mod tests {
         let scrolled = on.map(|v| v + 3.0);
         let next = stand(room, TALL, Some([WORDS[0], 131.0]), Some(scrolled), Some(&first)).unwrap();
         assert_eq!(first.at, next.at);
+    }
+
+    #[test]
+    fn he_rests_clear_of_a_button_in_the_corner() {
+        let room = [240.0, 160.0, 1000.0, 820.0];
+        let corner = stand(room, 60.0, None, None, None).unwrap().at;
+        assert_eq!(rest(room, 60.0, &[], None).unwrap().at, corner);
+        // The bar at the foot of a preview, with its button at the right.
+        let button = [900.0, 794.0, 990.0, 814.0];
+        let up = rest(room, 60.0, &[button, room], None).unwrap();
+        let [x, y] = reach(60.0);
+        assert!(!meet([up.at[0] - x, up.at[1] - y, up.at[0] + x, up.at[1] + y], button), "{up:?}");
+        assert!(up.at[0] == corner[0] && up.at[1] > corner[1] - 120.0, "no further than he must: {up:?}");
+        // The button went: he does not hop back for nothing.
+        assert_eq!(rest(room, 60.0, &[], Some(&up)).unwrap().at, up.at);
+        // Rows the whole way up: his corner is as good as any.
+        let rows: Vec<Rect> = (0..40).map(|n| [240.0, n as f32 * 22.0, 1000.0, n as f32 * 22.0 + 22.0]).collect();
+        assert_eq!(rest(room, 60.0, &rows, None).unwrap().at, corner);
     }
 
     #[test]

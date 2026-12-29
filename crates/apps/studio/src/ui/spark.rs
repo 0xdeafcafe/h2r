@@ -266,7 +266,14 @@ impl Studio {
             place::beside(window, tall, words, on, &others, w.stand.as_ref())
         });
         let by = beside.is_some();
-        let Some(stand) = beside.or_else(|| place::stand(room, tall, words, on, w.stand.as_ref())) else {
+        let there = beside.or_else(|| match talks {
+            true => place::stand(room, tall, words, on, w.stand.as_ref()),
+            false => {
+                let others: Vec<Rect> = app.spark.screen.iter().filter(|c| !c.hidden).map(|c| c.rect).collect();
+                place::rest(room, tall, &others, w.stand.as_ref())
+            }
+        });
+        let Some(stand) = there else {
             w.here = false;
             return;
         };

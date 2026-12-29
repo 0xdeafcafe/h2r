@@ -116,7 +116,9 @@ His box is on his far side.
 
 ## Where he is otherwise
 
-`spark_motion::place::stand` puts him, his box and his light together.
+`spark_motion::place::stand` puts him, his box and his light together. While
+he says nothing he rests in the corner at the page's foot, or higher up that
+edge where a button is in the corner (`place::rest`).
 
 - He is whole, inside the page, and clear of the status bar, on his way there
   too.
