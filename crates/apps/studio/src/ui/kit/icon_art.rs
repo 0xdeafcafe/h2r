@@ -414,6 +414,8 @@ icons! {
         r##"<path fill='none' stroke='#a0a0a0' stroke-width='1.400' d='M4 6l4 4 4-4'/>"##
     Bound "Kept to one thing."
         r##"<path fill='#e8c15a' d='M3 7h10v7H3z'/><path fill='none' stroke='#e8c15a' stroke-width='1.600' d='M5 7V5a3 3 0 0 1 6 0v2'/>"##
+    Halt "Stop what works."
+        r##"<path fill='#e8685c' d='M4 4h8v8H4z'/>"##
     SendUp "Send what is written."
         r##"<path fill='none' stroke='#ffffff' stroke-width='1.800' d='M8 13V3.500M3.800 7.500L8 3.300l4.200 4.200'/>"##
     Onward "Goes there."

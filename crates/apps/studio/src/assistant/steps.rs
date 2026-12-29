@@ -98,6 +98,12 @@ pub(crate) fn parts(entries: &[Entry], going: bool) -> Vec<Part> {
     out
 }
 
+/// What the panel calls the group that begins with the use `id`, for whether
+/// it is folded open.
+pub(crate) fn fold(id: &str) -> String {
+    format!("{id}/steps")
+}
+
 /// One step of a group, in plain words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Step {

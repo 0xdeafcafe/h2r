@@ -8,10 +8,11 @@ use std::cell::Cell;
 
 use dear_imgui_rs::{InputTextCallback, InputTextMultilineFlags, Key, MouseButton, MouseCursor, Ui};
 
+use super::button::Button;
 use super::card::{Shown, cover, cover_uv};
 use super::field::{CaretEnd, bare, item_focused};
 use super::icon::{self, Icon};
-use super::layout::{Area, Pad, Stick};
+use super::layout::{Area, Len, Pad, Stick, across, flow};
 use super::markdown;
 use super::motion::{self, Bar, Swap, ease};
 use super::tips::{self, Bound, Tip};
@@ -43,7 +44,7 @@ const SIDE: f32 = 10.0;
 pub(crate) const WORK: f32 = 28.0;
 pub(crate) const FOLDED: f32 = 24.0;
 /// Where the words of either begin, after the mark.
-const AFTER_MARK: f32 = size::ICON + space::WORD;
+pub(crate) const AFTER_MARK: f32 = size::ICON + space::WORD;
 /// The dot of a step.
 const DOT: f32 = 5.0;
 /// How tall before and after are, for how wide.
@@ -256,7 +257,7 @@ pub(crate) const GO_SIZE: [f32; 2] = GO;
 pub(crate) fn go(ui: &Ui, what: Go, id: &str, does: &str, key: Bound, off: Option<&str>) -> bool {
     let (name, icon, face, over) = match what {
         Go::Send => ("Send", Icon::SendUp, t::ACCENT, t::ACCENT_HOVER),
-        Go::Stop => ("Stop", Icon::Stop, t::BUTTON, t::BUTTON_HOVER),
+        Go::Stop => ("Stop", Icon::Halt, t::BUTTON, t::BUTTON_HOVER),
     };
     let on = {
         let _off = super::touch::disabled::off(ui, off);
@@ -431,25 +432,23 @@ fn cut(said: &str, most: usize) -> Vec<String> {
     out
 }
 
-/// A request or an answer as it went over the wire, under its [`step`].
+/// A request or an answer as it went over the wire, on a ground of
+/// its own under its [`step`] or in a card.
 /// Pressed, it is to be copied.
 pub(crate) fn raw(ui: &Ui, id: &str, name: &str, said: &str, width: f32) -> bool {
     const PAD: [f32; 2] = [8.0, 6.0];
     const UNDER: f32 = 6.0;
     let [x, y] = ui.cursor_screen_pos();
-    let left = x + AFTER_MARK;
-    let wide = (width - AFTER_MARK).max(1.0);
     let _code = words::push_code(ui);
     let _small = ui.push_font_with_size(None, theme::CAPTION_SIZE);
     let letter = ui.calc_text_size("0")[0].max(1.0);
-    let all = cut(said, ((wide - 2.0 * PAD[0]) / letter) as usize);
+    let all = cut(said, ((width - 2.0 * PAD[0]) / letter) as usize);
     let tall = all.len() as f32 * LINE + 2.0 * PAD[1];
-    ui.set_cursor_screen_pos([left, y]);
-    let on = touch(ui, &label(name, id), [wide, tall], &Tip::new(name, "Press to copy it"));
+    let on = touch(ui, &label(name, id), [width, tall], &Tip::new(name, "Press to copy it"));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, on.ease(t::DOCUMENT, t::FIELD, t::FIELD_HOVER));
     for (n, line) in all.iter().enumerate() {
-        text(ui, &dl, left + PAD[0], y + PAD[1] + n as f32 * LINE, LINE, wide, t::STEP_ASKED, line);
+        text(ui, &dl, x + PAD[0], y + PAD[1] + n as f32 * LINE, LINE, width, t::STEP_ASKED, line);
     }
     on.ring(ui, &dl, false);
     place("raw", on.min, on.max);
@@ -667,6 +666,61 @@ pub(crate) fn pair(ui: &Ui, id: &str, [before, after]: [Shown; 2], wipe: &mut Wi
         return None;
     }
     Some(usize::from(!by_pointer || pointer < split))
+}
+
+/// The room of a [`pair`] whose pictures are still being read.
+pub(crate) fn pair_room(ui: &Ui, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    let tall = (width * PAIR).round();
+    fill(&theme::paint(), [x, y], [x + width, y + tall], t::WELL);
+    end_at(ui, [x, y + tall]);
+}
+
+/// A row of buttons: what may be done at the left, after a mark and its
+/// words where something is `said`, and the quiet ones at the right. They
+/// go on under each other where there is no room. The number of the one
+/// pressed, `left` before `right`.
+pub(crate) fn actions(ui: &Ui, width: f32, said: Option<(Icon, &str)>, left: &[Button<'_>], right: &[Button<'_>]) -> Option<usize> {
+    let gap = space::WORD;
+    let all = || left.iter().chain(right).enumerate();
+    let sizes: Vec<[f32; 2]> = all().map(|(_, b)| [b.natural(ui).min(width), size::BUTTON]).collect();
+    let words = said.map_or(0.0, |(_, words)| AFTER_MARK + ui.calc_text_size(words)[0].ceil() + gap);
+    let wants = words + sizes.iter().map(|s| s[0]).sum::<f32>() + gap * sizes.len().saturating_sub(1) as f32;
+    let mut hit = None;
+    if wants > width {
+        if let Some((mark, words)) = said {
+            says_marked(ui, mark, words, width);
+        }
+        flow(ui, width, [gap, space::ICON], &sizes, |n, cell| {
+            if all().nth(n).is_some_and(|(_, b)| b.width(cell.width()).show(ui)) {
+                hit = Some(n);
+            }
+        });
+        return hit;
+    }
+    let mut cells: Vec<Len> = sizes.iter().map(|s| Len::Is(s[0])).collect();
+    cells.insert(left.len(), Len::REST);
+    across(ui, [width, size::BUTTON], &cells, gap, |n, cell| {
+        if n == left.len() {
+            if let Some((mark, words)) = said {
+                says_marked(ui, mark, words, cell.width());
+            }
+            return;
+        }
+        let of = n - usize::from(n > left.len());
+        if all().nth(of).is_some_and(|(_, b)| b.width(cell.width()).show(ui)) {
+            hit = Some(of);
+        }
+    });
+    hit
+}
+
+/// A mark and one line of words, as tall as a button.
+fn says_marked(ui: &Ui, mark: Icon, said: &str, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    icon::draw(ui, mark, [x, mid(y, size::BUTTON, size::ICON)]);
+    text(ui, &theme::paint(), x + AFTER_MARK, y, size::BUTTON, width - AFTER_MARK, t::TEXT, said);
+    end_at(ui, [x, y + size::BUTTON]);
 }
 
 /// The name of one side over its picture.
