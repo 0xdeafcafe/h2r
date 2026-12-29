@@ -50,7 +50,7 @@ use crate::web::shell::{SPARE, room_for};
 
 /// The most the structures' vertices and indices take. There are three of
 /// them for a moment while a picture is uploaded.
-const SHAPES: usize = 48 << 20;
+const SHAPES: usize = 96 << 20;
 /// The most the lightmap pages take, and the base maps.
 const PAGES: usize = 48 << 20;
 const PICTURES: usize = 64 << 20;
@@ -573,7 +573,9 @@ impl App {
             }
         };
         reading.takes_blocks = ctx.is_some_and(|ctx| ctx.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
-        let came = if room_for(SPARE) { reading.step(self) } else { reading.no_room() };
+        // A picture is made of the structures once more.
+        let needs = SPARE + 2 * reading.shapes.iter().map(Shape::bytes).sum::<usize>();
+        let came = if room_for(needs) { reading.step(self) } else { reading.no_room() };
         let (work, art) = match came {
             Ok(Came::More) => (Work::Reading(reading), None),
             Ok(Came::Picture) => {

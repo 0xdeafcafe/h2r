@@ -6,7 +6,8 @@
 // On live.forbes.red studio-web_bg.wasm is a blob (siteBlobs.ts).
 
 import { publicPath, siteUrl } from "../siteBlobs";
-import { install } from "./host";
+import { install, workspaceCrashed } from "./host";
+import { stopped } from "./stopped";
 
 const status = document.getElementById("studio-status")!;
 const canvas = document.getElementById("studio-canvas") as HTMLCanvasElement;
@@ -22,6 +23,17 @@ function fail(message: string, detail?: string, retry = true) {
   document.getElementById("studio-details")!.hidden = !detail;
   document.getElementById("studio-detail")!.textContent = detail ?? "";
 }
+
+// The module can end without its own words, in a frame or in a promise.
+function ended(error: unknown) {
+  const words = stopped(error);
+  // A panic has said more already.
+  if (!words || document.getElementById("studio-detail")!.textContent) return;
+  workspaceCrashed();
+  fail(words.message, words.detail);
+}
+window.addEventListener("error", (e) => ended(e.error));
+window.addEventListener("unhandledrejection", (e) => ended(e.reason));
 
 // The canvas's drawing buffer follows its CSS size and the pixel ratio.
 function fit() {

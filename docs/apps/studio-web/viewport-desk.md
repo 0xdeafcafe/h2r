@@ -369,11 +369,11 @@ Then the [materials](#the-levels-materials) take its place, some at a time. Each
 
 | What | Most | Past it |
 |---|---|---|
-| structures (vertices and indices) | 48 MiB | the level stays its grey shape, and the log and the light button say why |
+| structures (vertices and indices) | 96 MiB | the level stays its grey shape, and the log and the light button say why |
 | lightmap pages, decoded | 48 MiB | all of them no wider than 512, 256 or 128 texels |
 | base maps, decoded | 64 MiB | the same |
 
-The module's memory does not grow, hence the limits. Before each step, and before each model, the page asks whether 128 MiB are still free (`shell::room_for`). When they are not, it reads no more: what is drawn stays, and the log and the light button say why. The decoded copies go once they are uploaded.
+The module's memory does not grow, hence the limits. Before each step, and before each model, the page asks whether 128 MiB, and twice what the structures take, are still free (`shell::room_for`). When they are not, it reads no more: what is drawn stays, and the log and the light button say why. The decoded copies go once they are uploaded.
 
 - **The hour.** The lightmap holds the light the level came with. With a sky of its own or another time of day, the art is drawn in its plain colours, and `Viewport::set_based_surface` lays the light of the hour over it.
 - **Edits.** An area with edits is left out of the art (`Viewport::leave_native_sections`) and drawn in grey as it is. Edits of tags made after the art was read do not show in it.
