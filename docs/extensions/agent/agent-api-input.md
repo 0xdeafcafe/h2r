@@ -293,7 +293,7 @@ h2 agent world.object.animate '{"id": "scenery.12340000", "animation": "idle"}'
 
 | Params | Result |
 |---|---|
-| `{id, animation}`: an object id as `world.object` spells it (not a player); the animation's name in the graph the object's manager holds | `{object, graph, animation, index, frames, frame, session}` |
+| `{id, animation}`: an object id as `world.object` spells it, or the bare `0x` handle `sim.objects` gives (not a player); the animation's name in the graph the object's manager holds | `{object, graph, animation, index, frames, frame, session}` |
 
 - **The call.** The name becomes a string ID of the loaded map; the
   graph's animation block (`jmad` `+0x2c`) is searched for it, and the
@@ -305,8 +305,9 @@ h2 agent world.object.animate '{"id": "scenery.12340000", "animation": "idle"}'
   the graph's own: an inherited one is not found.
 - **Host only.** An object's pose is simulation state, so a co-op
   (synchronous) session refuses it as `sim.spawn` is refused.
-- **Errors.** A bad or player id, or a name the map has no string ID for,
-  is `INVALID_PARAMS`; an id that no longer names the object is `GONE`; a
+- **Errors.** A bad or player id, the handle of a player's own body or of a
+  held item, or a name the map has no string ID for, is `INVALID_PARAMS`;
+  an id that no longer names the object is `GONE`; a
   graph with no such animation is `INVALID_PARAMS`; an object with no
   animation manager or no loaded graph is `UNAVAILABLE`.
 - **Not yet confirmed in a running game.** The channel's fields are the

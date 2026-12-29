@@ -47,7 +47,7 @@ fn parts(p: &RawParams) -> Result<Vec<Part>, RpcError> {
 /// A bare object handle (`0xe54d02cd`, as `sim.objects` and the log name
 /// one): it reaches objects `world.query` does not list, such as a
 /// cinematic's actors. The slot's salt is checked when the parts are read.
-fn handle(id: &str) -> Option<u32> {
+pub(crate) fn handle(id: &str) -> Option<u32> {
     let hex = id.strip_prefix("0x")?;
     (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
 }

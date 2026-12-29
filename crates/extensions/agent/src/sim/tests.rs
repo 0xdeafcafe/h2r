@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_proto::sim::{REFUSED, SessionKind, SessionView, method};
-use agent_proto::{Kind, Object, code};
+use agent_proto::{Kind, Object, ObjectId, code};
 use guest_layout::GuestMemory;
+use guest_layout::handle::DatumHandle;
 use guest_layout::testing::FakeGuest;
 use guest_layout::view::fake;
 use guest_layout::view::objects::{Body, Header};
@@ -2307,6 +2308,33 @@ fn object_animate_queues_the_named_animation_on_the_object_and_refuses_what_it_c
         json!({"id": "scenery.12340000", "animation": "idle"}),
     );
     assert_eq!(e["code"], code::INVALID_REQUEST, "{e}");
+}
+
+#[test]
+fn object_animate_takes_the_bare_handle_sim_objects_gives() {
+    let (h, q) = with_calls();
+    let mut game = game();
+    let weapon = game.g.u32(UNIT_BODY + l::UNIT_WEAPONS).unwrap();
+    let unit = super::state::unit_handle(&game.g, 0).unwrap();
+    let ask = |handle: u32| json!({"id": format!("{handle:#010x}"), "animation": "idle"});
+    // Held by somebody, and a slot whose salt is another's.
+    Body::at(WEAPON_BODY).set_parent(&mut game.g, DatumHandle::from_raw(unit)).unwrap();
+    let e = h.err(&mut game, method::OBJECT_ANIMATE, ask(weapon));
+    assert_eq!(e["code"], code::INVALID_PARAMS, "{e}");
+    let e = h.err(&mut game, method::OBJECT_ANIMATE, ask(weapon ^ 0x4000_0000));
+    assert_eq!(e["code"], code::GONE, "{e}");
+    // Lying in the world, it goes by the kind the reader lists it as.
+    Body::at(WEAPON_BODY).set_parent(&mut game.g, None).unwrap();
+    h.deferred(&mut game, method::OBJECT_ANIMATE, ask(weapon));
+    let calls = the_game_makes(&q, |c| {
+        let id = ObjectId { kind: Kind::Weapon, key: weapon };
+        assert_eq!(*c, super::calls::Call::Animate { id, name: 0x4d01 });
+        Ok(json!({"index": 3, "frames": 31, "frame": 0.0}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    let r = h.reply();
+    assert_eq!(r["result"]["object"], format!("weapon.{weapon:08x}"), "{r}");
 }
 
 #[test]
