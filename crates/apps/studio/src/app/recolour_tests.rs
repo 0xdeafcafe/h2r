@@ -169,6 +169,44 @@ fn a_change_of_the_levels_shape_is_undone_once_geometry_is_put_away() {
     });
 }
 
+/// The switch that lets geometry be written is a person's. While it is off a
+/// save keeps the rest and names the geometry; it refuses with nothing else
+/// to save.
+#[test]
+fn geometry_a_person_has_not_allowed_does_not_refuse_the_save_of_the_rest() {
+    use crate::api::Api;
+    use crate::app::Action;
+    use crate::app::bsp_edit::BspAction;
+    use crate::app::bsp_whole::{WholeAction, WholeSelect};
+    use crate::app::tag_api::set_field;
+    use crate::app::world_tool::WorldTool;
+    use geometry_edit::mesh_edit::MeshOp;
+    use serde_json::json;
+    use studio_proto::{code, method as m};
+
+    let t = Temp::with("geometry-held", &fixture::fixture_with_textured_level());
+    let (mut app, mut api) = (t.open(), Api::new());
+    app.sync_tags();
+    let id = floor(&app);
+    app.inline(|app| {
+        let whole = |app: &mut App, a| app.dispatch(Action::Bsp(BspAction::Whole(a)));
+        app.take_world_tool(WorldTool::Geometry).unwrap();
+        whole(app, WholeAction::Select(WholeSelect::All));
+        let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+        whole(app, WholeAction::Op { ops: vec![MeshOp::Transform { matrix: up, pivot: None }], merge: None });
+    });
+    let e = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"})).unwrap_err();
+    assert!(e.code == code::REFUSED && e.message.contains("Allow unverified geometry writes"), "{}", e.message);
+
+    let bump = set_field(&app.tags, id, "bump_height", &json!(3.0)).unwrap();
+    app.dispatch(Action::Tag(bump));
+    let v = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"})).unwrap();
+    assert_eq!(v["saved"], true);
+    assert!(v["not_saved"][0].as_str().unwrap().contains("level geometry"), "{v}");
+    assert!(v["log"].to_string().contains("Not saved: the level geometry"), "{v}");
+    assert!(app.is_dirty(), "leaving still asks about it");
+}
+
 /// `doc.undo {"doc":"map"}` with the level's shape open and nothing done to it
 /// takes the map's last step: it said there was nothing to undo.
 #[test]

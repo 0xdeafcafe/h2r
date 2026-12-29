@@ -218,7 +218,9 @@ the same geometry changes) writes `maps/<map>/geometry.bps` and
 `maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) and keeps the
 map's one item. The map's other edits stay the
 package's edit lines. File > Save on an edit target also saves the
-geometry this way.
+geometry this way. While **Allow unverified geometry writes** is off, Save
+writes the rest and says the geometry waits for it; the level stays
+unsaved.
 
 A level opens with the geometry a package keeps of it
 (`App::kept_geometry` in `crates/apps/studio/src/app/kept_geometry.rs`). The
