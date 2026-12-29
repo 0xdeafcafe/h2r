@@ -352,6 +352,32 @@ mod tests {
         assert_eq!(look, read_look(&set(), &mut tree).unwrap());
     }
 
+    /// `block` as a tag laid from the tag tree has it: a reference is a
+    /// fixup of its datum, over bytes that hold its number in the stored
+    /// tag.
+    fn stored(mut block: Block) -> Block {
+        for f in std::mem::take(&mut block.fixups) {
+            match f.kind {
+                FixupKind::TagRef(id) => {
+                    block.put_u32(f.offset as usize + 4, 1).tag_id(f.offset + 4, id);
+                }
+                FixupKind::Block { count, child } => {
+                    block.block(f.offset, count, stored(child));
+                }
+                _ => panic!("no other in these"),
+            }
+        }
+        block
+    }
+
+    #[test]
+    fn a_set_brought_from_another_map_shows_its_sprites() {
+        let mut brought = |id| Ok(tree(id)?.map(stored));
+        let look = read_look(&stored(set()), &mut brought).unwrap();
+        assert_eq!(look, read_look(&set(), &mut tree).unwrap());
+        assert_eq!(look.classes[0].variants[0].sprites.len(), 2);
+    }
+
     /// `block` and its arrays in `out`, as a map has them.
     fn lay(block: &Block, out: &mut Vec<u8>) -> u32 {
         const BASE: u32 = 0x8000_0000;

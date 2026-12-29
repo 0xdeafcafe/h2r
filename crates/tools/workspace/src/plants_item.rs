@@ -184,14 +184,14 @@ fn sets(cx: &Cx<'_>, scenario: &mut Block, stands: &[Stand]) -> Result<Sets, Str
 
 /// What the set `id` lays.
 fn look(cx: &Cx<'_>, id: TagId) -> Result<SetLook, String> {
-    let set = cx.read_block(id)?;
+    let set = cx.read_owned_block(id)?;
     let mut unread = None;
     let look = read_look(&set, &mut |id| {
         let group = cx.set.tag(id).map(|t| t.group.0);
         if !matches!(group.as_ref(), Some(b"shad" | b"bitm")) {
             return Ok(None);
         }
-        cx.read_block(id).map(Some).map_err(|e| {
+        cx.read_owned_block(id).map(Some).map_err(|e| {
             unread = Some(e);
             tags::Error::Invalid("a picture of the set does not read")
         })

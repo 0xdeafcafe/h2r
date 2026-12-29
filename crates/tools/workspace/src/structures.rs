@@ -49,12 +49,7 @@ pub fn structures(cx: &Cx<'_>, scenario: &Block) -> Result<Vec<Structure>, Strin
     (0..*count as usize)
         .map(|i| {
             let from = i * DESCRIPTOR;
-            let named = child.tag_at((from + STRUCTURE) as u32).or_else(|| {
-                child.fixups.iter().find_map(|f| match f.kind {
-                    FixupKind::TagId(id) if f.offset as usize == from + STRUCTURE + 4 => Some(id),
-                    _ => None,
-                })
-            });
+            let named = child.tag_at((from + STRUCTURE) as u32);
             let is_bsp = |id: &TagId| cx.set.tag(*id).is_some_and(|t| t.group.0 == *b"sbsp");
             let id = named.filter(is_bsp).ok_or("a structure of the map has no tag")?;
             let words = child.bytes.get(from..from + 12).ok_or("the map's list of structures is cut short")?;

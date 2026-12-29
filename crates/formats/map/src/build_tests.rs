@@ -1222,3 +1222,14 @@ fn a_reference_is_read_from_its_fixup_or_its_bytes() {
     let named: Vec<_> = [0, 8, 0x10, 0x18, 0x20].map(|at| block.tag_at(at)).into();
     assert_eq!(named, [Some(id), None, Some(id), None, None]);
 }
+
+/// A tag laid from the tag tree has its references' datums as fixups, over
+/// bytes that hold the reference's number in the stored tag.
+#[test]
+fn a_reference_is_read_from_its_datums_fixup() {
+    let id = TagId(0xe174_0001);
+    let mut block = Block::zeroed(0x10);
+    block.put_u32(4, 1).tag_id(4, id);
+    block.put_u32(0xc, 2).tag_id(0xc, TagId::NULL);
+    assert_eq!([0, 8].map(|at| block.tag_at(at)), [Some(id), None]);
+}

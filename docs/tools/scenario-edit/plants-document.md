@@ -54,6 +54,7 @@ stands, and is the same every time.
 | Step | How |
 |---|---|
 | The sets | each is looked for in the scenario's list at `+0x378` and added when it is not there, 128 at most |
+| Its pictures | the sprites of the variant's sequence in the first bitmap of its shader that has any (`read_look`), the same for a set the map has and one taken from another map. A set whose decals or grass have none is refused by name |
 | The place | a plant is laid in every BSP whose collision has it in a cluster, looked for a little way off its surface |
 | One that is there | a plant is not laid where the level has one of its set, within the 1/128 of a unit a cache keeps a place to (`PlantGrid::places`). A package built again over a map it built lays only what is new |
 | The cache | the plants join the ones the level has. The map's own plants are kept, unless the document is `whole` |
