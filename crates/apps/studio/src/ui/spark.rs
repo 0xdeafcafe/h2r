@@ -224,9 +224,10 @@ impl Studio {
         let choices = app.spark.choices();
         app.spark.greets = self.spark.own && !self.spark.greeted && !choices.introduced && app.spark.is_here();
         app.spark_saw(screen, page, busy);
+        app.spark.shown_out &= app.frame.assistant.out;
         // He leaves his corner for a page with a place for him while nothing
         // else wants him.
-        self.spark.visit = app.spark.visits.take().filter(|_| app.spark.free() && self.spark.carried.is_none() && app.spark.choices().place.is_none());
+        self.spark.visit = app.spark.visits.take().filter(|_| app.spark.free() && self.spark.carried.is_none() && !app.spark.shown_out);
         if let Some(id) = app.spark.runs.take() {
             match app.spark_command_off(&id) {
                 Some(why) => app.info(why),
@@ -283,7 +284,7 @@ impl Studio {
                 told(app, went);
             }
         }
-        app.spark.may_visit = app.spark.is_here() && app.spark.free() && app.spark.choices().place.is_none() && !gone && self.shell.document_area().is_some();
+        app.spark.may_visit = app.spark.is_here() && app.spark.free() && !app.spark.shown_out && !gone && self.shell.document_area().is_some();
         app.spark.out = !self.spark.nest.is_in();
         if app.spark.out == was_in {
             // The bar was drawn before him, and shows it in the next frame.
@@ -648,6 +649,7 @@ impl Studio {
         });
         self.spark.menu = menu_open;
         self.spark.grip = grip;
+        app.spark.shown_out |= carried.is_some() && self.spark.visit.is_some();
         if let Some(at) = std::mem::replace(&mut self.spark.carried, carried) {
             // Let go: he stays there, and the press was not a question.
             if carried.is_none() {
@@ -731,6 +733,7 @@ fn asks_or_sets(ui: &Ui, app: &mut App) {
     if app.spark.choices().place.is_some()
         && menu::MenuRow::new("spark-corner", "Back to his corner").does("He hovers in the corner of the page again").show(ui)
     {
+        app.spark.shown_out = false;
         kept(app, |spark| spark.choose(|c| c.place = None));
     }
     if menu::MenuRow::new("spark-settings", "Settings for Guilty Spark").does("When he speaks, how often, and the hints he has given").show(ui)
@@ -1129,6 +1132,21 @@ mod tests {
         app.assistant.draft.text.clear();
         h.frames(&mut app, 30).unwrap();
         assert!(near(drawn(&h).0, middle, 8.0), "and comes back to an empty box");
+        // From a place of his own too, but not once he was dragged out.
+        app.spark.choose(|c| c.place = Some([0.3, 0.3])).unwrap();
+        h.frames(&mut app, 30).unwrap();
+        assert!(near(drawn(&h).0, middle, 8.0), "he stays where he was put while the panel is open");
+        use crate::script::Step;
+        for step in [Step::Move(format!("{},{}", middle[0], middle[1])), Step::Down, Step::Move("420,460".into()), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 30).unwrap();
+        assert!(near(drawn(&h).0, [420.0, 460.0], 8.0), "he went back in: {:?}", drawn(&h).0);
+        app.frame.assistant.out = false;
+        h.frames(&mut app, 30).unwrap();
+        app.frame.assistant.out = true;
+        h.frames(&mut app, 30).unwrap();
+        assert!(near(drawn(&h).0, middle, 8.0), "the panel was opened again");
         app.spark.says(WORDS);
         h.frames(&mut app, 30).unwrap();
         assert!(!near(drawn(&h).0, middle, 100.0), "he is there though he has something to say");

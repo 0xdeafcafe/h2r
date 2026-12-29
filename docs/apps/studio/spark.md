@@ -287,7 +287,8 @@ it at the next start and in a window of another size, whole in it
 - His box opens on a side of him that has room.
 - He still flies to a control he guides somebody to, and then back to that
   place. Dragged away from a control, he shines on it from where he was put.
-- He does not visit the assistant's panel while he has a place of his own.
+- He still [visits](#a-visit) the assistant's panel. Dragged out of it, he
+  stays out until that is closed (`Spark::shown_out`).
 - **Back to his corner**, in his menu and in the one of his cell in the status
   bar, gives it up.
 

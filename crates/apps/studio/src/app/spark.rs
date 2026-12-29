@@ -201,6 +201,9 @@ pub(crate) struct Spark {
     pub(crate) out: bool,
     /// Nothing keeps him from a visit, as the last frame had it ([`Self::free`]).
     pub(crate) may_visit: bool,
+    /// Somebody dragged him out of the panel he visited: he stays out of it
+    /// for as long as that is open.
+    pub(crate) shown_out: bool,
     /// The place a page has for him in this frame, on the screen.
     pub(crate) visits: Option<[f32; 4]>,
     /// His model, from the person's own disc.
@@ -242,6 +245,7 @@ impl Spark {
             greets: false,
             out: false,
             may_visit: false,
+            shown_out: false,
             visits: None,
             model: Default::default(),
             hums: 0,
