@@ -6,11 +6,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use structure_import::{Options, Scene};
-use structure_pack::{Packed, Stand};
+use structure_pack::{Packed, Placements, Stand};
 
 use crate::build::{Own, own_structure, own_template};
 use crate::made::{self, Made};
-use crate::{Error, Placements, Result, build, placed};
+use crate::{Error, Result, build, placed};
 
 pub use structure_import::{Limit, Takes};
 
