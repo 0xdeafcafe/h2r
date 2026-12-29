@@ -119,7 +119,7 @@ always gets the game from its start: its recipe takes only the whole app.
 | A device that is | Does |
 |---|---|
 | Asleep or locked | Plays: the run asks for it to be woken or unlocked |
-| Not set up | Has **Set up** in place of Play |
+| Not set up | Has **Set up** in place of Play, and under it what to press on the device: Trust This Computer on a phone or a tablet, the code's page on an Apple TV, Allow USB debugging in a headset (`told::untrusted_how`) |
 | Away | Is listed under **Not here**, with Play off |
 | Never to be played on from this computer | Says why, and Play is off |
 

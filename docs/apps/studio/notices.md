@@ -67,7 +67,8 @@ motion preference. Choose Dark, Light or As the computer is set in
 covers storage and the other ways to choose.
 
 **Notifications** has a switch per kind, all on to begin with, and says
-whether notifications can be seen here. Where the browser or system has not
+whether notifications can be seen here. What stands in their way is said whole at
+the top of the section. Where the browser or system has not
 been asked, **Allow notifications** asks. Nothing else does in a browser.
 
 The kinds that are off are kept in `studio/notices.json` under the active

@@ -42,6 +42,15 @@ fn the_tab_comes_with_the_reading_and_goes_with_it() {
 }
 
 #[test]
+fn a_held_reading_never_has_its_library_ready() {
+    let t = Temp::new("ready-row");
+    let mut app = app(&t);
+    app.hold_reading(&ORDER, 1);
+    let row = app.ready_work.rows().into_iter().find(|row| row.key == "tags").expect("the tag library's row");
+    assert!(row.is_left() && (row.done, row.of) == (1, 4), "it is at the level the page is at");
+}
+
+#[test]
 fn a_tab_that_is_closed_stays_closed_and_the_reading_goes_on() {
     let t = Temp::new("ready-closed");
     let mut app = app(&t);

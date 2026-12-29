@@ -792,6 +792,12 @@ impl<'ui> Table<'ui> {
         self.ui.table_setup_scroll_freeze(0, 1);
     }
 
+    /// The first of `names` a column `room` wide shows whole, the longest
+    /// first: a heading is never cut while there is a shorter way to say it.
+    pub(crate) fn heading_for<'a>(ui: &Ui, room: f32, names: &[&'a str]) -> &'a str {
+        names.iter().find(|name| ui.calc_text_size(name)[0] <= room).or(names.last()).copied().unwrap_or_default()
+    }
+
     /// A heading made of the columns' names.
     pub(crate) fn head(&self, right: &[usize]) {
         names_head(self.ui, right);
@@ -812,6 +818,20 @@ impl<'ui> Table<'ui> {
 
     pub(crate) fn cell(&self, column: usize) {
         self.ui.table_set_column_index(column);
+    }
+
+    /// Words that head the rows under them, from this column across the empty
+    /// cells after it, as far as `right`: a name longer than its column is
+    /// read whole.
+    pub(crate) fn across(&self, column: usize, right: f32, height: f32, words: &str) {
+        self.cell(column);
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        // SAFETY: the table's own window, inside its frame (`ui` borrows it).
+        let clip = unsafe { (*dear_imgui_rs::sys::igGetCurrentWindow()).ClipRect };
+        ui.with_clip_rect([x, clip.Min.y], [right, clip.Max.y], false, || {
+            text(ui, &theme::paint(), x, y, height, right - x, t::DIM, words);
+        });
     }
 
     /// Passive text in this cell, on the same baseline as a field in the row.
@@ -1535,6 +1555,20 @@ pub(crate) fn level_with_cell(ui: &Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_heading_takes_the_longest_words_its_column_shows_whole() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
+        h.draw(|ui| {
+            let names = ["What is wrong, and what changed", "What is wrong"];
+            let whole = ui.calc_text_size(names[0])[0];
+            assert_eq!(Table::heading_for(ui, whole, &names), names[0]);
+            assert_eq!(Table::heading_for(ui, whole - 1.0, &names), names[1]);
+        }).unwrap();
+    }
 
     #[test]
     fn a_value_of_one_level_is_gold_until_its_row_is_selected() {

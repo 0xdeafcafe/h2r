@@ -526,17 +526,26 @@ impl Cx<'_, '_> {
         }
         // Keep the measured height of the field. Its old value and status
         // sit alongside the first line even for a tall grid of switches.
+        let mut said = true;
         row.area.draw(ui, |_| {
             let value = row.area.stick(Stick::Bottom, [row.area.width(), size::form_row()]);
             let side = value.pad(Pad { left: row.place.x + row.place.w + space::WORD, ..Pad::sides(0.0, size::form_field()) });
-            self.trail(r, side);
+            said = self.trail(r, side);
         });
         // Notes and the byte editor inset once from the same left edge.
-        column(ui, |below| below.space(bottom - base));
+        column(ui, |below| {
+            below.space(bottom - base);
+            if said { return }
+            below.inset(Pad { left: row.place.x, ..Pad::default() }, |under| {
+                under.band(size::form_row(), |area| self.was(r, area, false));
+            });
+        });
     }
 
-    fn trail(&mut self, r: &Row, side: Area) {
-        if side.is_empty() { return }
+    /// What stands after the field. False when what a changed value was is
+    /// not read whole there, and so has to stand under it.
+    fn trail(&mut self, r: &Row, side: Area) -> bool {
+        if side.is_empty() { return true }
         let ui = self.ui;
         let mut tail = Dock::new(ui, side);
         if let Some(chip) = r.chip {
@@ -552,6 +561,16 @@ impl Cx<'_, '_> {
                 });
             }
         }
+        let mut said = true;
+        tail.fill(|area| said = self.was(r, area, true));
+        said
+    }
+
+    /// What the value was, which a press puts back, or what its numbers
+    /// are. `beside` the field a changed one says nothing, and answers
+    /// false, when the words do not fit.
+    fn was(&mut self, r: &Row, area: Area, beside: bool) -> bool {
+        let ui = self.ui;
         let change = self.change(r);
         let disc = self.beside_disc(r);
         let own = self.st.level.own(&r.path).cloned();
@@ -566,12 +585,16 @@ impl Cx<'_, '_> {
             .or(own.as_ref().and_then(|o| o.why.as_deref()))
             .or((!plain(r)).then_some("Its entries are put back one at a time"));
         let words = Property { id: &r.path, tip: Tip::new(&r.label, ""), change, was: &was, note: &numbers_note(r.field), value: "", selected: false, off: fixed, fixed: false };
-        tail.fill(|area| words.trail(ui, area.width(), &mut hit));
+        if beside && change != Change::None && !words.trail_fits(ui, area.width()) {
+            return false;
+        }
+        words.trail(ui, area.width(), &mut hit);
         if hit.reset && own.is_some() {
             self.st.level.ask(self.tag, &r.path, level::Ask::Clear);
         } else if hit.reset {
             self.reset_row(r, disc);
         }
+        true
     }
 
     /// Put the row's value back to the disc's, else to the saved one.

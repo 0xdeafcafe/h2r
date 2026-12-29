@@ -93,7 +93,7 @@ use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::layout::{Area, Pad};
 #[cfg(feature = "native")]
-use crate::ui::kit::card;
+use crate::ui::kit::{card, report};
 use crate::ui::kit::{bar, feedback, keys};
 use crate::ui::shell::{Bars, Cell, Cx, NOT_BESIDE, Pane, Place, Screen, Status, level_drag};
 use crate::ui::{Studio, interact};
@@ -509,6 +509,18 @@ impl World {
     }
 }
 
+/// The mark on the place a saved check was gone to
+/// (docs/apps/studio/level-checks.md, "Pages").
+#[cfg(feature = "native")]
+fn checked_place(cx: &mut Cx<'_, '_>, area: Area) {
+    if playing(cx.app).is_some() {
+        return;
+    }
+    let Some((at, words)) = cx.app.play_check_place() else { return };
+    let Some(at) = cx.app.session.camera().project(at, area.width() / area.height().max(1.0)) else { return };
+    report::points(cx.ui, area, &[report::Point { id: None, at, label: "!", caption: &words, status: feedback::Level::Error, selected: true }], false);
+}
+
 /// What the picture was armed with, over a change of tools.
 #[derive(Default)]
 struct Armed {
@@ -561,8 +573,12 @@ impl Screen for World {
     #[cfg(feature = "native")]
     fn rest(&mut self, cx: &mut Cx<'_, '_>) {
         let area = Area::here(cx.ui, cx.room);
-        let Some(picture) = cx.studio.play.last_picture(cx.app) else {
-            feedback::empty(cx.ui, "world-rests", Icon::Level, "The level has not been drawn yet", "Press here to go to it", None, cx.room);
+        let Some(picture) = cx.studio.play.resting_picture(cx.ui, cx.app, cx.gpu, area.size()) else {
+            if let Some(why) = cx.app.pairing.level_view.failure() {
+                feedback::empty(cx.ui, "world-rests", Icon::Level, "Nothing draws this level", why, None, cx.room);
+            } else {
+                feedback::empty(cx.ui, "world-rests", Icon::Level, "Drawing the level\u{2026}", "Press here to go to it", None, cx.room);
+            }
             return;
         };
         area.draw(cx.ui, |frame| {
@@ -690,6 +706,8 @@ impl Screen for World {
         let foot = false;
         let (min, max) = area.corners();
         self.landing(cx, min, max);
+        #[cfg(feature = "native")]
+        checked_place(cx, area);
         joining::follow(cx, area, self.structure.take());
         let facts = if foot || self.player_view(cx.app) { None } else { self.hand(cx.app).facts(cx.app) };
         if let Some((name, facts)) = &facts {

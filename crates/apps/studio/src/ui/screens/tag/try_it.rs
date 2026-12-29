@@ -31,7 +31,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{mid, text};
 use crate::ui::shell::Cx;
 
-use super::trial_tools::{drive_buttons, launch_words, refusal, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
+use super::trial_tools::{drive_buttons, launch_words, notice, refusal, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
 
 mod readings;
 use readings::{Trace, kmh};
@@ -44,6 +44,8 @@ pub(super) struct TrialUi {
     waiting: bool,
     gun: Option<TagId>,
     next: Option<Kind>,
+    /// How tall the words at the foot of the Damage tab were.
+    foot: f32,
     trace: Trace,
 }
 
@@ -160,7 +162,7 @@ fn trial(
     let head = tools_area.unwrap_or_else(|| {
         if pending || damage_tab { dock.cut(Edge::Top, Len::Is(size::PANE_TOOLS)) } else { stage }
     });
-    let foot = damage_tab.then(|| dock.cut(Edge::Bottom, Len::Is(size::MESSAGE_ROW)));
+    let foot = damage_tab.then(|| dock.cut(Edge::Bottom, Len::Is(state.foot.max(size::MESSAGE_ROW))));
     let body = dock.rest();
     let docked = cx.app.game_window.feeds(Surface::Panel);
     let cancel = pending && !leaving && escape(cx, docked);
@@ -265,29 +267,22 @@ fn trial(
     } else {
         (Level::Info, damage.as_deref().unwrap_or(""))
     };
+    let mut lines = 0.0;
     if level == Level::Error {
         let over = frame.map_or(if damage_tab { body } else { stage }, |(_, shape)| body.stick(Stick::Centre, shape));
         let clear = if damage_tab { space::word() } else { space::word() + size::CHIP + space::GROUP };
         refusal(ui, over, clear, words);
+    } else if !words.is_empty() && let Some(foot) = foot {
+        let row = foot.pad(Pad::sides(space::icon(), 0.0));
+        lines = feedback::explained_height(ui, level, words, row.width());
+        row.draw(ui, |row| feedback::explain(ui, level, words, row.width()));
     } else if !words.is_empty() {
-        let notice = |row: Area| {
-            feedback::message(ui, level, words, row.width());
-            crate::ui::kit::tips::on_last(ui, words);
-        };
-        if let Some(foot) = foot {
-            foot.pad(Pad::sides(space::icon(), 0.0)).draw(ui, notice);
-        } else {
-            let image = frame.map_or(stage, |(_, shape)| body.stick(Stick::Centre, shape));
-            let pad = Pad { bottom: space::word() + size::CHIP + space::GROUP, ..Pad::all(space::word()) };
-            let width = feedback::state_width(ui, words) + size::ICON + space::WORD;
-            let notice_area = image.inset(Stick::BottomLeft, [width, size::MESSAGE_ROW], pad);
-            if notice_area.height() == size::MESSAGE_ROW {
-                notice_area.overlay(ui, |area| {
-                    bar::plate(ui, area.size());
-                    area.pad(Pad::sides(space::word(), 0.0)).draw(ui, notice);
-                });
-            }
-        }
+        let image = frame.map_or(stage, |(_, shape)| body.stick(Stick::Centre, shape));
+        notice(ui, image, space::word() + size::CHIP + space::GROUP, level, words);
+    }
+    if damage_tab && lines != state.foot {
+        state.foot = lines;
+        crate::perf::keep_drawing("the damage words change height");
     }
     if let Some(readings) = readings {
         let fresh = view.speed.is_some();

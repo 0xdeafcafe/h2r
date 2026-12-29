@@ -14,7 +14,7 @@ names. Saved reports stay available when their source is away.
 | Page | Evidence and actions |
 |---|---|
 | Levels | Rows show the last result, the check groups and what broke or mended. Pick a game and level group, then run one level, the selection, what failed or the whole group. While a run is active, Stop keeps the results it has written. |
-| Fault | Select a check to frame its recorded place in the level picture. Read its expectation, observation and any saved pictures. Open in the level keeps the editor in charge. Try it here starts the game at the recorded place. |
+| Fault | Select a check to frame its recorded place in the level picture. Read its expectation, observation and any saved pictures. Open in the level stands the World's camera a few metres off the place, looking down at it. It picks the placed thing the check was about, or the one that stands there, and marks the place with the check's words until something else is picked. The game is not started. Try it here starts the game at the recorded place. |
 | Physics | Pick a player or vehicle trial. Compare recorded Halo 1 physics with the same trial under Halo 2 or Halo 3 physics. The mover field identifies which physics produced a measurement. The speed and height plots use recorded ticks and show single samples as dots. |
 | Campaign | Inspect reached triggers, stopping places, script waits, crashes and cutscenes that the report contains. Show the route frames the reported places from above. Pick a cutscene to view the pictures saved with its result. |
 
@@ -32,7 +32,7 @@ checks apply to that mark.
 run. The level files retain the last reported observation for each check.
 A run of one group leaves the other groups in place.
 
-A missing check reads **Not checked yet**. A physics measurement in the
+A missing check reads **Not checked** in the table and **Not checked yet** on its page. A physics measurement in the
 Halo 1 column comes from the requested Halo 1 movement path. The page
 shows missing mover evidence separately.
 

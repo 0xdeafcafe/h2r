@@ -263,6 +263,11 @@ impl Presets {
                 let tip = Tip::new("Cannot use these values", "Check the preset in Script").note(&why);
                 return feedback::state(ui, "preset-refused", Some(Level::Error), &tip);
             }
+            if preset.is_some() {
+                for why in lines::issues(cx.app) {
+                    says(ui, Level::Warning, &format!("{why}."));
+                }
+            }
             if let Some(rest) = count.rest().filter(|_| changed) {
                 says(ui, Level::Info, &format!("{rest}."));
             }

@@ -621,7 +621,7 @@ above keep their own jobs and keys until they move onto it.
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
-| Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50). Over the cap a job fails with `ai.over_budget` unless `confirm:true`. Concept sets from `source: "openai"` also hold each call in `reservations.jsonl` against the cap before sending ([concepts.md](../concepts.md#spend)) |
+| Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50), OpenAI's set in Settings > Assistant. Over the cap a job fails with `ai.over_budget` unless `confirm:true`. Concept sets from `source: "openai"` also hold each call in `reservations.jsonl` against the cap before sending ([concepts.md](../concepts.md#spend)) |
 | Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures. All tests use it |
 
 | Method | Params | Result |

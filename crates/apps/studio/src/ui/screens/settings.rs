@@ -5,7 +5,7 @@
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
-use crate::app::notices::{KINDS, Kind};
+use crate::app::notices::{KINDS, Kind, NOTICES_ALLOWED};
 use crate::app::shell::{LinkPage, Page};
 use crate::theme::{self, Theme};
 use crate::ui::kit::button::{Button, check};
@@ -235,10 +235,13 @@ impl Screen for Settings {
             self.notices |= self.sections.mark(ui, Part::Notices);
             let (standing, ask) = cx.app.notices_stand();
             let button = Button::new("settings-ask", ASK.0, ASK.1);
+            // A head has room for a word or two. What stands in the way is a
+            // sentence, and goes in the section where it is read whole.
+            let allowed = standing == NOTICES_ALLOWED;
             form::Head {
                 id: "settings-notices",
                 words: "Notifications",
-                note: standing,
+                note: if allowed { standing } else { "" },
                 tools_w: if ask { button.natural(ui) + space::icon() } else { 0.0 },
                 ..Default::default()
             }.show(ui, &mut self.notices, |_| (), || {
@@ -246,6 +249,9 @@ impl Screen for Settings {
                     host_shell::notice::ask();
                 }
             }, || {
+                if !allowed {
+                    feedback::explain(ui, Level::Info, standing, ui.content_region_avail()[0]);
+                }
                 for kind in KINDS {
                     if let Some(on) = notice(ui, cx.app, *kind) {
                         turned = Some((*kind, on));

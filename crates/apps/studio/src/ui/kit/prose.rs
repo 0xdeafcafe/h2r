@@ -315,13 +315,19 @@ pub(crate) fn callouts(ui: &Ui, body: &mut Column<'_>, all: &[(&str, &str)]) {
     }
 }
 
+/// How far a [`marker`] centred on an edge reaches past it, its ring and the
+/// wider one of a picked one with it.
+pub(crate) const MARKER_REACH: f32 = start::MARK * 0.5 + MARKER_PICKED;
+const MARKER_RING: f32 = 2.0;
+const MARKER_PICKED: f32 = 4.0;
+
 /// A numbered marker placed over the part it explains.
 pub(crate) fn marker(ui: &Ui, area: Area, anchor: Stick, n: usize, selected: bool) {
     let at = area.stick(anchor, [start::MARK; 2]).corners().0;
     let radius = start::MARK * 0.5;
     let dl = theme::paint();
     let outline = if selected { t::LINK } else { t::ON_SELECTED };
-    dl.add_circle([at[0] + radius, at[1] + radius], radius + if selected { 4.0 } else { 2.0 }, theme::ink(outline))
+    dl.add_circle([at[0] + radius, at[1] + radius], radius + if selected { MARKER_PICKED } else { MARKER_RING }, theme::ink(outline))
         .filled(true).build();
     start::mark(ui, &dl, at, n, Stage::Next);
 }

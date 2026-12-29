@@ -1107,6 +1107,10 @@ impl Session {
             && let Some(m) = self.markers.iter().find(|m| (m.block, m.index) == sel)
         {
             self.camera.target = m.position;
+            // The exact pose a level opens at would hold the eye where it was.
+            if self.camera.exact.take().is_some() {
+                self.camera.distance = self.camera.distance.max(4.0);
+            }
         }
     }
 

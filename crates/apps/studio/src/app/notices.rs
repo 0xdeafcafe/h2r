@@ -23,6 +23,8 @@ mod work;
 mod work;
 pub(crate) use work::KINDS;
 
+/// What Settings says when nothing stands in the way of a notice.
+pub const NOTICES_ALLOWED: &str = "ick can show notifications here";
 const FILE: &str = "notices.json";
 /// A job shorter than this is not worth a notice.
 const LONG: Duration = Duration::from_secs(10);
@@ -324,7 +326,7 @@ impl App {
     /// asked to allow them. In a browser the asking is a press of theirs.
     pub fn notices_stand(&self) -> (&'static str, bool) {
         match notice::standing() {
-            Standing::Allowed => ("ick can show notifications here", false),
+            Standing::Allowed => (NOTICES_ALLOWED, false),
             Standing::Unasked => ("You have not been asked yet whether ick may show notifications", true),
             Standing::Refused => ("Notifications are turned off for ick. The settings of the browser or the system turn them on", false),
             Standing::Lacking(why) => (why, false),
