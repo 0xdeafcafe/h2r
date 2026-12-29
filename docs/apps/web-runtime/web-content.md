@@ -279,7 +279,7 @@ list. A refusal in one step leaves the other one's successful levels
 available.
 
 `h3_import::h3_store_import::playable_maps` reads the map headers and
-selects multiplayer maps and campaign missions with player insertions.
+selects multiplayer maps and the campaign's levels.
 A direct start such as `halo3/guardian` selects that map from the list.
 
 The shared [native converter](../../games/h3/import.md) reads the disc

@@ -87,7 +87,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Halo 1 sounds](games/h1/assets/global-sounds.md) | water, grenades, falling, announcer, alarms | flashlight, melee material and co-op teleport sounds | M | owner |
 | [Halo 1 shaders](engine/native-render/h1-shaders.md) | the base, layouts and `spla`; the other groups convert to Halo 2 shaders | the other groups drawn natively | L | game |
 | [Halo 1 live reflections](engine/native-render/h1-live-reflections.md) | slices 1 to 4 | first person, the world and glass, the Halo 1 family, mirrors, budgets (slices 5 to 10) | L | game |
-| [Halo 3 maps](games/h3/import.md) | 11 multiplayer maps and nine missions import | many materials are placeholders, ambience is unheard | L | game |
+| [Halo 3 maps](games/h3/import.md) | 11 multiplayer maps, nine missions and the two film levels import | many materials are placeholders, ambience is unheard, the films of Arrival and Epilogue do not play | L | game |
 | [Halo 3 campaign](games/h3/campaign.md) | encounters and automatic changes | dialogue, music, cinematics, objective text, tactical orders, many vehicle flights, later insertion points | L | game |
 | [Halo 3 players](games/h3/bipeds.md) | slices 1 to 11: movement, jumping, shields, damage, stun, the lunge | the Guardian runs (slice 12), the rules' movement override (only tests call it), Halo 3's lunge steering | M | game |
 | [Halo 3 weapons](games/h3/weapons.md) | weapons, grenades, powerups, their effects' sounds, damage, decals, particles and lights | the other effect parts, pickup and swap glyph rows | M | game |

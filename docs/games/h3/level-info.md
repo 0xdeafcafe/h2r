@@ -59,7 +59,7 @@ For example, Tsavo Highway's Alpha selects slot 1, preloads zone 3,
 switches to zone 4 and sets `s_insertion_index` to 7.
 
 The disc test `disc_campaign_rally_points_keep_their_initial_zones_and_descriptions`
-covers all nine playable missions, the intro, the epilogue and Guardian.
+covers all nine missions, the two film levels and Guardian.
 
 ## What the entry keeps
 

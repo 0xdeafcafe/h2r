@@ -107,6 +107,15 @@ Sierra 117 through Halo. Only installed campaign scenarios appear, so
 Floodgate can appear without the preceding levels. The experimental
 imports cover mission openings.
 
+Arrival stands before them and Epilogue after them, each marked
+`film = true`: the level holds only a [film](../h3/campaign.md#the-two-film-levels),
+which does not play. `NEXT_LEVEL` is asked about the last film after the
+map (`State::next_from`), so Arrival leads to Sierra 117 and Halo ends the
+campaign. A new game starts at the first mission, Resume after a film goes
+to the mission after it (`CampaignProgress::resumed`), and the progress
+line counts missions alone. Level Select opens Arrival at once, and
+Epilogue when Halo is finished.
+
 Multiplayer maps and shared character assets alone do not add a campaign.
 The level list, review and picker use the stored level preview if there is
 no authored card.
