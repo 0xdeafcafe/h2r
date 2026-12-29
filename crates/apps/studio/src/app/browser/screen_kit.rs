@@ -54,7 +54,8 @@ fn install() -> Result<(), String> {
 }
 
 /// Why the screens cannot be shown, if they cannot. The first call sets them
-/// up.
+/// up: that is the page's start (`web::start`), since the window keeps the
+/// Menus page's list of icons from the moment it is made.
 pub(crate) fn off() -> Option<&'static str> {
     static DONE: OnceLock<Result<(), String>> = OnceLock::new();
     DONE.get_or_init(install).as_ref().err().map(String::as_str)
