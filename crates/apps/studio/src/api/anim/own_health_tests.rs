@@ -172,6 +172,12 @@ fn a_play_copy_gets_the_whole_of_it_in_lines() {
     assert!(skipped.is_empty(), "{skipped:?}");
     let text = ::workspace::edits_text(&[edit]).unwrap();
     assert!(text.contains("maximum_vitality") && text.contains("variants"), "{text}");
+    // A blank bare datum of the object (`h1_movement`) names no tag: a line
+    // that said it would stop the whole build.
+    let id = tag_api::lookup(&app.tags, &json!(OWN)).unwrap();
+    let (edit, _) = edit_lines::whole(&app.tags, id).unwrap();
+    let text = ::workspace::edits_text(&[edit]).unwrap();
+    assert!(!text.contains("0x00000000"), "{text}");
 }
 
 #[test]

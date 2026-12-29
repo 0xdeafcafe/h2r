@@ -339,6 +339,10 @@ impl<'a> Walk<'a> {
         if then.is_none() && f.reserved && is_blank(f, &now) {
             return;
         }
+        // A bare datum of zero names no tag (`defs::ZERO_DATUM`): no line can.
+        if then.is_none() && matches!(f.kind, Kind::Datum { .. }) && now.iter().all(|&b| b == 0) {
+            return;
+        }
         let disc = if guarded && tw == Some(a) { self.doc.read_disc(self.tag, a, w) } else { None };
         let (doc, tag) = (self.doc, self.tag);
         let shown = |b: &[u8]| -> Value {

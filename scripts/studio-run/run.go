@@ -477,7 +477,12 @@ func (r *Run) call(kind, method, params string, limit time.Duration) (any, error
 	p := r.ick
 	if kind == "g" {
 		p = r.game
-		if p.cmd == nil {
+		if r.o.ickGame {
+			// ick runs the game, so the line is asked of that one.
+			if err := p.join(filepath.Join(r.dir, "c", "editor-*")); err != nil {
+				return nil, err
+			}
+		} else if p.cmd == nil {
 			if err := p.start(300 * time.Second); err != nil {
 				return nil, err
 			}

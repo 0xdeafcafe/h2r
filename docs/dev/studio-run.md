@@ -113,7 +113,7 @@ make a game font from a font file. Its licence is beside it in `made-up/`.
 | `--imports DIR` | a data folder Halo 3 levels were imported to: its `lightmaps` and `materials` are copied beside the tags, which their light, pictures and water are not in |
 | `--game-args WORDS` | more words for `h2 serve` |
 | `--repo DIR` | the source `--dry` reads the methods from |
-| `--ick-game`, `--outside` | allow the calls held back below |
+| `--ick-game`, `--outside` | allow the calls held back below; with `--ick-game` a `g` line is asked of the newest game ick started, and no other is started |
 
 With `--tags` and no `--data`, the run's copy of the tags is kept in
 `TAGS.copies` when it ends, up to 6 of them. The next run takes one, compares

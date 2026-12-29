@@ -71,6 +71,36 @@ func (p *Program) start(limit time.Duration) error {
 	return fmt.Errorf("%s did not answer in %v\n%s", p.name, limit, tail(p.log, 8))
 }
 
+// join talks to the newest game that ick started itself. Its socket is one
+// of those pattern names; a game started since is another.
+func (p *Program) join(pattern string) error {
+	found, _ := filepath.Glob(pattern)
+	newest, when := "", time.Time{}
+	for _, path := range found {
+		st, err := os.Stat(path)
+		if err == nil && st.Mode()&os.ModeSocket != 0 && st.ModTime().After(when) {
+			newest, when = path, st.ModTime()
+		}
+	}
+	if newest == "" {
+		return errors.New("ick has no game of its own running")
+	}
+	if p.conn != nil && p.socket == newest {
+		return nil
+	}
+	if p.conn != nil {
+		p.conn.c.Close()
+	}
+	conn, err := dial(newest)
+	if err != nil {
+		p.conn = nil
+		return err
+	}
+	p.conn, p.socket = conn, newest
+	p.dials++
+	return nil
+}
+
 // gone says whether the program has ended by itself, and how.
 func (p *Program) gone() (string, bool) {
 	select {

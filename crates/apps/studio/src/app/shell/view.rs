@@ -787,6 +787,18 @@ impl App {
             return;
         }
         self.leave_home();
+        // A face, a pixel or an object of the running game is the
+        // inspector's and has no page: the level is what it is seen in, not
+        // a tag's tab, which cannot show it.
+        let of_the_game = matches!(&address, Address::Other { kind, .. } if kind == "game");
+        if of_the_game
+            && LinkPage::of(&address).is_none()
+            && self.tabs.has(Doc::Map)
+            && matches!(self.front_page(), Page::Doc(doc) if doc != Doc::Map)
+            && let Err(why) = self.open_level_page(Page::World)
+        {
+            self.error(why);
+        }
         let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
         self.frame.chain.hop(Link { address, lens: lens.into(), selection: None, scope });
         self.sync_pages();

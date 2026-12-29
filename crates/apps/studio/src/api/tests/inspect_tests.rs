@@ -55,6 +55,17 @@ fn a_pick_on_the_fake_game_hops_to_the_hits_address_and_leaves_the_rest_as_rows(
 }
 
 #[test]
+fn a_pick_beside_an_open_tag_shows_the_level_it_was_made_in() {
+    let t = Temp::new("inspect-pick-tag");
+    let (_api, mut app, _) = textured(&t);
+    app.dispatch(Action::OpenAsset { asset: r"tag:bitm:levels\test\bitmaps\floor".into(), map: None });
+    assert!(matches!(app.front_page(), crate::app::shell::Page::Doc(crate::app::Doc::Tag(_))));
+    app.land_pick(&canned_pick(), [0.5, 0.25], true);
+    assert_eq!(here(&app), "game:pixel/game:0:0/640,240@9");
+    assert_eq!(app.front_page(), crate::app::shell::Page::World, "a tag's tab cannot show a pixel");
+}
+
+#[test]
 fn the_pixel_detail_opens_its_face_in_the_same_pane() {
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};

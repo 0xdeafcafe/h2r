@@ -71,7 +71,7 @@ placement 3 of the instanced geometry, explained in its definition's own space.
 | `game:body/<entity>` | the Sim lens, an object's Contacts | Contacts | Live |
 | `game:script/<slot>` | the Sim lens | Thread | the script's source (`script:`) |
 
-`render.pick` names the structure hit and objects under the point, nearest first. Outside the World tool, the address chain opens the nearest hit or the pixel for a Shift-click.
+`render.pick` names the structure hit and objects under the point, nearest first. Outside the World tool, the address chain opens the nearest hit or the pixel for a Shift-click, and the level comes to the front when a tag's tab was there.
 
 ### The one shape, for an inspection
 
