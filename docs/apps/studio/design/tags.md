@@ -244,8 +244,13 @@ are off and the pane explains why.
 
 The still keeps its framing during setup. **Cancel** stops setup. The pane
 switches to the player's view on a fresh game frame after the player takes
-the seat or weapon. A failed start leaves the still and the reason in the
-pane. Click the game picture for keyboard, mouse and controller input.
+the seat or weapon. A failed start leaves the still, with the whole reason
+over its foot (`trial_tools::refusal`), and the button to try again.
+An error with no words of its own says that nothing said why and where to
+look (`plain::NO_REASON`): the kit never draws a blank one.
+A tag of a level that is only looked at is tried too: the button opens that
+level, then the tag, and starts there (`Action::TryTag`). A shared cache is
+no level, and the pane says to open one that has the tag. Click the game picture for keyboard, mouse and controller input.
 **Start over** makes a new subject. Escape or **Get out** ends the trial.
 Leaving the pane for 30 frames also ends it.
 
@@ -272,7 +277,9 @@ Return on the game picture captures input.
 
 `play/try_it/range.rs` takes a play snapshot with the open level's edits.
 A worker builds a private map with the starter template, the subject and
-its dependencies, and the weapons available to the picker. Studio starts
+its dependencies, and the weapons available to the picker. A weapon that
+cannot be taken whole from the level is left out of the picker's room and
+does not stop the subject. Studio starts
 that map in place of its own game. The level stays open in the editor.
 Ending the trial closes the range game, releases the temporary map and
 restores the editor camera. A previous game session ends when the range

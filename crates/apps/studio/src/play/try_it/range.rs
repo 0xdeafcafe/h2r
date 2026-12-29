@@ -57,7 +57,9 @@ pub(super) fn start(app: &mut App, subject: TagId, driven: bool, mode: Effects) 
     std::thread::Builder::new()
         .name("ick preview range".into())
         .spawn(move || {
-            let result = build(source, snapshot, additions, root, driven, mode).map_err(|why| format!("Making the range: {why:#}"));
+            let result = build(source, snapshot, additions, root, driven, mode).map_err(|why| {
+                format!("The range could not be made: {why:#}. To try it without one, set Test location to Open level")
+            });
             let _ = send.send(result);
         })
         .map_err(|why| format!("Starting the range build: {why}"))?;
@@ -138,7 +140,7 @@ impl super::Play {
         let built = match building.done.try_recv() {
             Ok(built) => built?,
             Err(mpsc::TryRecvError::Empty) => return Ok(super::Went::Waits),
-            Err(mpsc::TryRecvError::Disconnected) => return Err("The range build stopped".into()),
+            Err(mpsc::TryRecvError::Disconnected) => return Err("The range build stopped before it was done. Try it again, or set Test location to Open level".into()),
         };
         if self.is_paired() && !self.own_game() {
             return Err("Disconnect from the other game before trying the range".into());

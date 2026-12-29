@@ -10,7 +10,7 @@ use map::TagId;
 use super::preview::model;
 use crate::app::game_window::Surface;
 use crate::app::model_damage::hit::Blow;
-use crate::app::{App, tag_tree};
+use crate::app::{Action, App, tag_tree};
 use crate::play::need::{self, Need};
 use crate::play::pane_size;
 use crate::play::picture::State;
@@ -31,7 +31,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{mid, text};
 use crate::ui::shell::Cx;
 
-use super::trial_tools::{drive_buttons, launch_words, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
+use super::trial_tools::{drive_buttons, launch_words, refusal, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
 
 mod readings;
 use readings::{Trace, kmh};
@@ -54,14 +54,14 @@ impl TrialUi {
     }
 
     fn subject(&self, app: &App, kind: Kind, tag: TagId) -> Option<TagId> {
-        if kind == Kind::Fire && app.tags.tag(tag).is_some_and(|t| &t.group.0 == b"vehi") { self.gun } else { Some(tag) }
+        if kind == Kind::Fire && app.shown_tags().tag(tag).is_some_and(|t| &t.group.0 == b"vehi") { self.gun } else { Some(tag) }
     }
 
     /// A trial owns the player until its Stop has put the level back.
     pub(super) fn switch(&mut self, app: &mut App, tag: TagId, from: Option<Kind>, to: Option<Kind>) {
         self.error = None;
         self.trace = Trace::default();
-        let vehicle = app.tags.tag(tag).is_some_and(|t| &t.group.0 == b"vehi");
+        let vehicle = app.shown_tags().tag(tag).is_some_and(|t| &t.group.0 == b"vehi");
         let owns = from.and_then(|kind| self.subject(app, kind, tag).map(|id| (kind, id)))
             .is_some_and(|(kind, id)| app.pairing.trying.on == Some((kind, id)) || try_it::waits(app, kind, id));
         if owns {
@@ -107,7 +107,7 @@ fn trial(
 ) {
     let ui = cx.ui;
     let mut dock = Dock::new(ui, area);
-    let vehicle = cx.app.tags.tag(id).is_some_and(|t| &t.group.0 == b"vehi");
+    let vehicle = cx.app.shown_tags().tag(id).is_some_and(|t| &t.group.0 == b"vehi");
     let id = if vehicle && kind == Kind::Fire {
         let gun = if state.live(cx.app, kind, id) {
             state.gun
@@ -210,13 +210,19 @@ fn trial(
     if let Some(op) = if cancel { Some(Op::Stop) } else { op } {
         if matches!(&op, Op::Again | Op::Stop | Op::Try { .. }) { state.trace = Trace::default(); }
         let starts = matches!(&op, Op::Try { .. });
-        state.error = try_it::request(cx.app, op).err();
-        state.waiting = starts && state.error.is_none();
+        if starts && let Some(open) = opens_first(cx.app, kind, id) {
+            state.error = None;
+            cx.actions.push(open);
+        } else {
+            state.error = try_it::request(cx.app, op).err();
+            state.waiting = starts && state.error.is_none();
+        }
         if state.waiting {
             crate::perf::keep_drawing("tag trial starts");
         }
     }
 
+    let opens = try_it::level_to_open(cx.app).map(|map| format!("This opens {map} and tries it there"));
     let view = &cx.app.pairing.trying;
     let why = if active {
         view.why.as_deref()
@@ -254,15 +260,19 @@ fn trial(
             "Click or press Return for game controls or a controller"
         };
         (Level::Info, words)
+    } else if let Some(words) = opens.as_deref() {
+        (Level::Info, words)
     } else {
         (Level::Info, damage.as_deref().unwrap_or(""))
     };
-    let detail = words;
-    let words = if matches!(level, Level::Error) { "Trial unavailable. Hover for details." } else { words };
-    if !words.is_empty() {
+    if level == Level::Error {
+        let over = frame.map_or(if damage_tab { body } else { stage }, |(_, shape)| body.stick(Stick::Centre, shape));
+        let clear = if damage_tab { space::word() } else { space::word() + size::CHIP + space::GROUP };
+        refusal(ui, over, clear, words);
+    } else if !words.is_empty() {
         let notice = |row: Area| {
             feedback::message(ui, level, words, row.width());
-            crate::ui::kit::tips::on_last(ui, detail);
+            crate::ui::kit::tips::on_last(ui, words);
         };
         if let Some(foot) = foot {
             foot.pad(Pad::sides(space::icon(), 0.0)).draw(ui, notice);
@@ -285,6 +295,14 @@ fn trial(
             column.put(|width| state.trace.draw(ui, Area::here(ui, [width, readings.height()]), fresh, view.drive));
         });
     }
+}
+
+/// What opens the level first, for a tag of one that is only looked at.
+fn opens_first(app: &App, kind: Kind, id: TagId) -> Option<Action> {
+    let map = try_it::level_to_open(app)?.to_owned();
+    let tag = app.shown_tags().tag(id)?;
+    let asset = format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name);
+    Some(Action::TryTag { kind, asset, map })
 }
 
 fn escape(cx: &Cx<'_, '_>, docked: bool) -> bool {
@@ -347,7 +365,7 @@ fn launch(
             });
         });
     }
-    let off = try_it::off(app, kind, id);
+    let off = try_it::launch_off(app, kind, id);
     let op = start.stick(Stick::Centre, [launch_width, size::button()]).draw(ui, |start| {
         button.width(start.width()).off(off.as_deref()).show(ui)
     }).unwrap_or(false).then_some(Op::Try { kind, tag: id, seat: None });

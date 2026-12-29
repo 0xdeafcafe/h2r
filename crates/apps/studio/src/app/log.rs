@@ -114,7 +114,11 @@ impl Log {
     /// repeat still counts as logged, so `App::perform` sees the refusal of
     /// an action that meets the same one twice.
     pub fn error(&mut self, msg: impl Into<String>) {
-        let status = Status::Error(msg.into());
+        let mut msg = msg.into();
+        if msg.trim().is_empty() {
+            msg = crate::plain::NO_REASON.to_owned();
+        }
+        let status = Status::Error(msg);
         if self.lines.last().is_some_and(|l| l.status == status && !l.quiet) {
             self.logged += 1;
             // Met again: it shows again, even when it was dismissed.

@@ -94,6 +94,30 @@ fn the_newest_map_asked_for_is_the_one_shown() {
     assert_eq!((app.loaded_map(), app.browsing()), (Some("gamma"), None));
 }
 
+/// Fire of a rifle whose level is only looked at opens that level first.
+#[test]
+fn a_tag_that_is_only_looked_at_is_tried_once_its_level_is_open() {
+    use crate::play::try_it::{self, Kind};
+    let t = Temp::new("try-looked-at");
+    let mut app = app(&t);
+    browse(&mut app, "beta");
+    app.wait_loads();
+    assert_eq!(try_it::level_to_open(&app), Some("beta"));
+    let tag = map::TagId(0);
+    assert_eq!(try_it::off(&app, Kind::Fire, tag).as_deref(), Some("Open beta first: its tags are only looked at"));
+    app.dispatch(Action::TryTag { kind: Kind::Fire, asset: r"tag:weap:objects\none".into(), map: "beta".into() });
+    app.wait_loads();
+    assert_eq!((app.loaded_map(), app.browsing()), (Some("beta"), None));
+    assert_eq!(try_it::level_to_open(&app), None);
+    assert!(app.pairing.requests.is_empty(), "the level has no such tag, so nothing starts");
+
+    // A shared cache is no level: there is nothing to open.
+    browse(&mut app, "shared");
+    app.wait_loads();
+    assert_eq!(try_it::level_to_open(&app), None);
+    assert!(try_it::launch_off(&app, Kind::Fire, tag).unwrap().contains("no level to play"));
+}
+
 #[test]
 fn a_shared_cache_picked_as_a_level_turns_to_the_tags_tool_once_read() {
     let t = Temp::new("shared");
