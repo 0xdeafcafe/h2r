@@ -33,6 +33,20 @@ pub struct Stand {
     pick: usize,
 }
 
+impl Stand {
+    /// Whether he, at `at` on the way to his place, is over his box: it
+    /// comes once he is past it. In his place he never is, unless the room
+    /// is too small to have them side by side.
+    pub fn crosses(&self, at: [f32; 2], tall: f32) -> bool {
+        let Some(words) = self.words else { return false };
+        if (at[0] - self.at[0]).hypot(at[1] - self.at[1]) <= GAP {
+            return false;
+        }
+        let r = tall * 0.5 * ROUND;
+        meet([at[0] - r, at[1] - r, at[0] + r, at[1] + r], words)
+    }
+}
+
 /// The part of `page` that is in a window of `window` points with a status
 /// bar `status` points tall at its foot.
 pub fn room(page: Rect, window: [f32; 2], status: f32) -> Rect {
@@ -414,6 +428,20 @@ mod tests {
         // Beside the button, and over what is pressed elsewhere, it is his.
         assert!(!gives_way(him, [925.0, 655.0], [picture, button].into_iter()));
         assert!(!gives_way(him, [925.0, 634.0], [picture, row].into_iter()));
+    }
+
+    #[test]
+    fn his_box_waits_while_he_flies_over_it() {
+        // Settings' How often: he comes from the corner, and his box lies
+        // between.
+        let on = [408.0, 189.0, 457.0, 207.0];
+        let stand = beside([0.0, 0.0, 1440.0, 876.0], TALL, Some([320.0, 62.0]), on, &[], None).unwrap();
+        let [l, t, r, b] = stand.words.unwrap();
+        assert!(stand.crosses([(l + r) * 0.5, (t + b) * 0.5], TALL));
+        assert!(!stand.crosses(stand.at, TALL));
+        assert!(!stand.crosses([stand.at[0] + FLOAT[0], stand.at[1] - FLOAT[1]], TALL), "the float hides it");
+        assert!(!stand.crosses([1300.0, 800.0], TALL), "he is far off yet");
+        assert!(!Stand { words: None, ..stand }.crosses([l, t], TALL));
     }
 
     #[test]

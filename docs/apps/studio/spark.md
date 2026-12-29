@@ -265,6 +265,8 @@ edge where a button is in the corner (`place::rest`).
   does not cross it. Where the corner does not do, both go up the page or to
   its other side.
 - He stays where he is while that place still does.
+- His box opens once he is past it on his way (`Stand::crosses`), so that he
+  never hides its words.
 - A button whose middle is behind him takes its own press
   (`spark_motion::place::gives_way`). Over a long row or a picture, which can
   be pressed beside him, the press is his.
