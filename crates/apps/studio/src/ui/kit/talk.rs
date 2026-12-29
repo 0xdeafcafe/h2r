@@ -150,6 +150,7 @@ impl Say<'_> {
             ui.input_text_multiline(format!("##{}", self.id), value, [self.width, tall]).flags(flags).callback(InputTextCallback::ALWAYS, CaretEnd(end)).build()
         });
         theme::pop_vars(1);
+        super::focus::edged_by_its_box(ui);
         let (focused, typing) = (item_focused(ui), ui.is_item_active());
         // Escape leaves the box. Dear ImGui would put back what was there
         // before it was typed in, and the message is lost.

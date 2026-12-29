@@ -153,7 +153,7 @@ fn disc_campaign_source_scenarios() {
             "100_citadel" => covenant::check(&c.root, map, &mission, &opening),
             _ if film => {
                 let scenario = fade::tests::decode(&c.root);
-                assert!(scenario.script("film_level_start").is_some(), "{stem}");
+                assert!(scenario.script("film_level_start").is_ok(), "{stem}");
             }
             _ => check_handoff(&c.root, stem, opening.script_pitch),
         }

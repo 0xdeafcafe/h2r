@@ -338,6 +338,20 @@ pub(crate) fn keyboard_focus(ui: &Ui) -> bool {
     }
 }
 
+thread_local! {
+    /// The text field typed in whose edge its surround draws.
+    static EDGED: std::cell::Cell<sys::ImGuiID> = const { std::cell::Cell::new(0) };
+}
+
+/// The last item is a text field in a box that shows the focus itself, as the
+/// assistant's composer: [`active_field_ring`] draws no second edge in it.
+pub(crate) fn edged_by_its_box(ui: &Ui) {
+    if ui.is_item_active() {
+        // SAFETY: reads the active widget in this UI thread's current frame.
+        EDGED.set(unsafe { sys::igGetActiveID() });
+    }
+}
+
 /// The focus stroke of the text field being typed in, in whichever window
 /// holds it: every `input_text` gets the search box's outline
 /// ([`focus_ring`]) for as long as it has the keys, steady between the
@@ -360,7 +374,7 @@ pub(crate) fn active_field_ring() {
         // A text field has the keys: the active item is the one the text
         // state edits, and activating it made it the nav item, whose rect
         // (kept each frame) is its frame.
-        if g.ActiveId == 0 || g.InputTextState.ID != g.ActiveId || g.NavId != g.ActiveId {
+        if g.ActiveId == 0 || g.InputTextState.ID != g.ActiveId || g.NavId != g.ActiveId || EDGED.get() == g.ActiveId {
             return;
         }
         if w.is_null() || !(*w).Active || (*w).Hidden || (*w).DrawList.is_null() {

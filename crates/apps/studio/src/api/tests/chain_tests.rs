@@ -440,7 +440,7 @@ fn an_open_waits_for_the_index_and_the_open_levels_tags_do_not() {
         })
     };
     let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    let mut until = |api: &mut Api, app: &mut App, done: &dyn Fn(&Api) -> bool, what: &str| {
+    let until = |api: &mut Api, app: &mut App, done: &dyn Fn(&Api) -> bool, what: &str| {
         while !done(api) {
             api.pump(app, &rx);
             assert!(std::time::Instant::now() < end, "{what}");
