@@ -190,6 +190,41 @@ fn indexed_buffers(
     Ok(buffers)
 }
 
+/// The buffers of render model `id` (`tag`, at `path`): the map's own, or the
+/// same model's on another map where this one's page is stripped, which
+/// `losses` then names.
+pub(crate) fn buffers_of<R: Read + Seek>(
+    set: &mut MapSet<R>, id: H3Id, tag: &h3_map::tag::Tag, path: &str, losses: &mut Vec<String>,
+) -> Result<geometry::Buffers> {
+    let zone = set.main.zone()?;
+    let datum = int(&tag.root, "zone_asset_datum")? as u32;
+    let index = (datum & 0xffff) as usize;
+    if datum != u32::MAX && zone.resources.get(index).is_some_and(h3_map::resource::ResourceEntry::is_vacant)
+        && let Some(resources) = &set.resources
+    {
+        // A vacant slot has no definition to corroborate a zero checksum.
+        // Stripped segments below retain that independent check.
+        if int(&tag.root, "import_info_checksum")? == 0 {
+            return Err(invalid(format!("{path}: vacant geometry resource {index} without an import checksum")));
+        }
+        let rows = resources.model_geometry(path, tag)?;
+        indexed_buffers(path, index, &rows, None, losses)
+    } else {
+        let geo = resource_of(&zone, id, datum, "render model geometry")?;
+        let play = set.main.play()?;
+        let data = set.read_resource(&zone, &play, geo)?;
+        let entry = &zone.resources[geo];
+        if entry.salt == (datum >> 16) as u16 && entry.stripped_geometry(&zone, &play)
+            && let Some(resources) = &set.resources
+        {
+            let rows = resources.model_geometry(path, tag)?;
+            indexed_buffers(path, geo, &rows, Some(&data), losses)
+        } else {
+            geometry::read_buffers(&data)
+        }
+    }
+}
+
 /// Reads the render model `id` of `set`, its material keys under `prefix`.
 pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<RenderModel> {
     read_with_attachments(set, id, prefix, None)
@@ -311,33 +346,7 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
             defs.len()
         )));
     }
-    let zone = set.main.zone()?;
-    let datum = int(r, "zone_asset_datum")? as u32;
-    let index = (datum & 0xffff) as usize;
-    let buffers = if datum != u32::MAX && zone.resources.get(index).is_some_and(h3_map::resource::ResourceEntry::is_vacant)
-        && let Some(resources) = &set.resources
-    {
-        // A vacant slot has no definition to corroborate a zero checksum.
-        // Stripped segments below retain that independent check.
-        if int(r, "import_info_checksum")? == 0 {
-            return Err(invalid(format!("{path}: vacant geometry resource {index} without an import checksum")));
-        }
-        let rows = resources.model_geometry(&path, &tag)?;
-        indexed_buffers(&path, index, &rows, None, &mut out.losses)?
-    } else {
-        let geo = resource_of(&zone, id, datum, "render model geometry")?;
-        let play = set.main.play()?;
-        let data = set.read_resource(&zone, &play, geo)?;
-        let entry = &zone.resources[geo];
-        if entry.salt == (datum >> 16) as u16 && entry.stripped_geometry(&zone, &play)
-            && let Some(resources) = &set.resources
-        {
-            let rows = resources.model_geometry(&path, &tag)?;
-            indexed_buffers(&path, geo, &rows, Some(&data), &mut out.losses)?
-        } else {
-            geometry::read_buffers(&data)?
-        }
-    };
+    let buffers = buffers_of(set, id, &tag, &path, &mut out.losses)?;
     for (i, (s, d)) in block(r, "meshes")?.iter().zip(&defs).enumerate() {
         let ty = int(s, "vertex_type")?;
         if ty != VERTEX_RIGID && ty != VERTEX_WORLD && ty != VERTEX_SKINNED {

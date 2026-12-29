@@ -59,6 +59,11 @@ pub const DECL_PRT_QUADRATIC: u16 = 11;
 /// Declaration of a per-vertex colour stream: `f32` red, green, blue, each
 /// in `[0, 1]`; 12 bytes; a mesh's slot 2 (`mesh_has_vertex_color`).
 pub const DECL_VERTEX_COLOR: u16 = 14;
+/// Declaration of a decorator vertex: `u16` position x4 (the fourth unused)
+/// and `u16` texture coordinate x2, both unsigned normalised over the mesh's
+/// [`Compression`] bounds, then the packed normal; 16 bytes
+/// (docs/games/h3/plants.md, "The model").
+pub const DECL_DECORATOR: u16 = 24;
 /// Declaration of a water triangle stream: one 12-byte element per
 /// triangle of the mesh's water parts (`part_flags` `is_water_surface`), in
 /// their index order; three `USHORT2` corners (`COLOR0..2` on stream 2,
