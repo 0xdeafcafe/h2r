@@ -1496,15 +1496,16 @@ fn the_elephant_steers_by_its_halo_3_differentials() {
 }
 
 
-/// The five density classes read the material's drag past `k`, `q`, `e`:
-/// super floater, floater, neutral (also `default`), sinker, super sinker;
-/// `none` and an unknown class give none.
+/// The five density classes read the water's drag past `k`, `q`, `e`:
+/// super floater, floater, neutral, sinker, super sinker; `default` is what
+/// the object is, `none` and an unknown class give none.
 #[test]
-fn a_water_density_class_picks_its_value_of_the_materials_drag() {
+fn a_water_density_class_picks_its_value_of_the_waters_drag() {
     let drag = [0.1, 0.2, 2.0, 0.25, 0.5, 1.0, 2.0, 4.0];
-    let pick = |c| water_class_value(&drag, c);
+    let pick = |c| water_class_value(&drag, c, Unset::Sinks);
     assert_eq!([pick(1), pick(2), pick(3), pick(4), pick(5)], [Some(0.25), Some(0.5), Some(1.0), Some(2.0), Some(4.0)]);
-    assert_eq!(pick(0), Some(1.0), "default is read as neutral");
+    assert_eq!(pick(0), Some(4.0), "a vehicle's default sinks");
+    assert_eq!(water_class_value(&drag, 0, Unset::Floats), Some(0.5), "anything else's floats");
     assert_eq!(pick(6), None, "none");
     assert_eq!(pick(9), None);
 }
@@ -1515,23 +1516,22 @@ fn body() -> WaterBody {
         max: [2.0, 1.0, 0.5],
         center_of_mass: [0.0, 0.0, 0.1],
         mass: 3293.4,
-        material: "metal".into(),
     }
 }
 
-/// The water values are the body's box, centre and mass, the material's
+/// The water values are the body's box, centre and mass, the water's
 /// drag and the class's density; a box with no height or a class of
 /// `none` writes none.
 #[test]
 fn the_water_values_come_from_the_body_the_material_and_the_class() {
     let drag = [0.1, 0.2, 2.0, 0.25, 0.5, 1.0, 2.0, 4.0];
-    let w = water_of(2, &body(), &drag).unwrap();
+    let w = water_of(2, Unset::Sinks, &body(), &drag).unwrap();
     assert_eq!(w.density, 0.5);
     assert_eq!(w.drag, [0.1, 0.2, 2.0]);
     assert_eq!((w.min, w.max, w.center_of_mass, w.mass), ([-2.0, -1.0, -0.5], [2.0, 1.0, 0.5], [0.0, 0.0, 0.1], 3293.4));
-    assert!(water_of(6, &body(), &drag).is_none());
-    assert!(water_of(2, &WaterBody { max: body().min, ..body() }, &drag).is_none());
-    assert!(water_of(2, &WaterBody { mass: 0.0, ..body() }, &drag).is_none());
+    assert!(water_of(6, Unset::Sinks, &body(), &drag).is_none());
+    assert!(water_of(2, Unset::Sinks, &WaterBody { max: body().min, ..body() }, &drag).is_none());
+    assert!(water_of(2, Unset::Sinks, &WaterBody { mass: 0.0, ..body() }, &drag).is_none());
 }
 
 /// A vehicle with water values carries them in the extension with the
@@ -1541,7 +1541,7 @@ fn a_floating_vehicle_carries_its_water_values_in_the_extension() {
     let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
     let mut src = source();
     let drag = [0.1, 0.2, 2.0, 0.25, 0.5, 1.0, 2.0, 4.0];
-    src.water = water_of(2, &body(), &drag);
+    src.water = water_of(2, Unset::Sinks, &body(), &drag);
     let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
     let r = defs::decode(vehi_def(), &tag).unwrap();
     assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_BUOYANT)));

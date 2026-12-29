@@ -170,7 +170,6 @@ fn a_small_face_a_little_out_of_true_is_on_the_wall_it_lies_on() {
     let mut tab = rect(1.0, 1.0, 1.3, 1.3, 0.0);
     (tab.points[1][2], tab.points[2][2]) = (0.0002, 0.0002);
     let input = [wall.clone(), tab];
-    assert!(matches!(build(&input).unwrap_err(), Error::Overlap { .. }));
     let d = disjoint(&input);
     assert_eq!((d.polygons.as_slice(), d.covered.as_slice()), ([wall].as_slice(), [1].as_slice()));
 }

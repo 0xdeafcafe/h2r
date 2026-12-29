@@ -119,8 +119,8 @@ fn run(endpoint: Endpoint, shared: Arc<Mutex<Snapshot>>, stop: Arc<AtomicBool>) 
                 })
             };
             let ai = call("world.ai", json!({}))?;
-            let actors = call("world.query", json!({"kind": "actor", "fields": ["pos"], "limit": 500}))?;
-            let players = call("world.query", json!({"kind": "player", "fields": ["pos", "unit"], "limit": 16}))?;
+            let actors = call("world.query", json!({"kind": ["actor"], "fields": ["pos"], "limit": 500}))?;
+            let players = call("world.query", json!({"kind": ["player"], "fields": ["pos", "unit"], "limit": 16}))?;
             Ok(join(&ai, &[&actors, &players]))
         })();
         match read {

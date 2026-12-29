@@ -941,7 +941,7 @@ pub fn convert_character<R: Read + Seek>(
     // What it floats on: the class of its header, the model's physics body
     // or the cube of its bounding sphere ([`crate::object_water`]).
     let class = crate::object_water::class_of(&set.main.read_tag(bipd)?);
-    let (water, why) = crate::object_water::water(set, class, refs3.physics, hlmt, h.bounding_radius, h.bounding_offset);
+    let (water, why) = crate::object_water::water(set, class, true, refs3.physics, h.bounding_radius, h.bounding_offset);
     losses.extend(why.into_iter().map(|w| (bipd_key.clone(), format!("no buoyancy or a fallback: {w}"))));
     let source = BipedSource {
         water,

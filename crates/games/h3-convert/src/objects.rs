@@ -1573,7 +1573,7 @@ fn convert_object_for<R: Read + Seek>(
     // area (a creature) cannot carry it; a floating class is a named loss.
     let class = crate::object_water::class_of(&bytes);
     let water = if matches!(group, b"bloc" | b"scen" | b"mach") {
-        let (w, why) = crate::object_water::water(set, class, refs3.physics, hlmt_id, h.bounding_radius, h.bounding_offset);
+        let (w, why) = crate::object_water::water(set, class, false, refs3.physics, h.bounding_radius, h.bounding_offset);
         losses.extend(why.into_iter().map(|w| (source.clone(), format!("{what}: no buoyancy or a fallback: {w}"))));
         if let Some(w) = &w {
             losses.push((source.clone(), format!("{what}: {}", crate::object_water::written(w))));

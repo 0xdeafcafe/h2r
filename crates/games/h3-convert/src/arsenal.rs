@@ -2483,7 +2483,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let class = crate::object_water::class_of(&self.set.main.read_tag(id)?);
         let offset = floats(s, "bounding_offset")?;
         let offset = [0, 1, 2].map(|i| offset.get(i).copied().unwrap_or(0.0));
-        let (water, why) = crate::object_water::water(self.set, class, physics, hlmt, float(s, "bounding_radius")?, offset);
+        let (water, why) = crate::object_water::water(self.set, class, false, physics, float(s, "bounding_radius")?, offset);
         for w in why {
             self.loss(key, format!("{what}: no buoyancy or a fallback: {w}"));
         }

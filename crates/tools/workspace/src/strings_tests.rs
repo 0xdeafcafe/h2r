@@ -202,3 +202,19 @@ fn a_strings_item_with_a_tag_or_bad_text_fails_its_check() {
     assert!(!crate::check_package(&broken).is_empty());
     assert!(crate::check_package(&package("strings: []")).is_empty());
 }
+
+/// The game makes the main menu's list of levels longer elsewhere and leaves
+/// the old one's bytes in the globals. Its words can still be changed.
+#[test]
+fn globals_with_a_list_left_behind_are_laid_out_anew() {
+    use crate::build::Unpin;
+    let mut set = map_with_locales();
+    let id = set.globals;
+    let Some(TagPayload::Built(globals)) = set.tag_mut(id).map(|t| &mut t.payload) else {
+        panic!("the globals are built");
+    };
+    globals.bytes.extend([0x5a; 0x100]);
+    let (bytes, _) = set.build().unwrap();
+    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    crate::MapUnpin::new(&mut map).unwrap().tree(id).unwrap();
+}

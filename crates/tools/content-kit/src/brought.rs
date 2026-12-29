@@ -37,6 +37,9 @@ use crate::kit::{Shading, groups};
 use crate::texture::{self, Rgba};
 
 mod damage;
+mod graph;
+
+pub use graph::Motion;
 
 /// The parts a model takes: an object keeps which version of each it shows
 /// in sixteen bytes.
@@ -560,14 +563,14 @@ pub struct Added {
 /// be free.
 pub fn paths(model: &Brought, path: &str) -> Vec<(FourCC, String)> {
     let shaders = model.paints.iter().flat_map(|p| [b"bitm", b"shad"].map(|g| (FourCC(*g), format!("{path}\\{}", p.name))));
-    shaders.chain([b"mode", b"coll", b"phmo", b"hlmt"].map(|g| (FourCC(*g), path.to_owned()))).collect()
+    shaders.chain([b"mode", b"coll", b"phmo", b"jmad", b"hlmt"].map(|g| (FourCC(*g), path.to_owned()))).collect()
 }
 
 /// Adds `model`'s tags to `set` at `path`, drawn with `shading`. `animation`
 /// is the graph of the skeleton its bones are of, when they are a game
-/// model's.
+/// model's; a model with none gets a graph of its own.
 pub fn install(set: &mut TagSet, shading: &Shading, path: &str, model: &Brought, animation: Option<TagId>) -> Result<(Added, Vec<String>)> {
-    install_rigged(set, shading, path, model, animation, &[], &[])
+    install_rigged(set, shading, path, model, animation.map(|id| Motion { id, graph: None }), &[], &[])
 }
 
 /// A marker in the space of one of the model's bones. Markers with the
@@ -588,7 +591,7 @@ pub fn install_rigged(
     shading: &Shading,
     path: &str,
     model: &Brought,
-    animation: Option<TagId>,
+    animation: Option<Motion<'_>>,
     markers: &[RigMarker],
     excluded_hull_parts: &[&str],
 ) -> Result<(Added, Vec<String>)> {
@@ -603,7 +606,7 @@ pub fn install_rigged_variants(
     shading: &Shading,
     path: &str,
     model: &Brought,
-    animation: Option<TagId>,
+    animation: Option<Motion<'_>>,
     markers: &[RigMarker],
     excluded_hull_parts: &[&str],
     variants: &[(String, Brought)],
@@ -667,6 +670,21 @@ pub fn install_rigged_variants(
     let body = Body { node: -1, pieces: shapes.bumps, mass: shapes.mass };
     let physics = rebuild::physics_model(&[body], &[], words, &[]).map_err(|e| anyhow!("phmo: {e}"))?;
     let physics = set.add_tag(FourCC(*b"phmo"), path, TagPayload::Built(physics))?;
+    let nodes = &shapes.render.nodes;
+    let own = match animation {
+        Some(m) if m.fits(nodes.len()) => None,
+        Some(m) => Some(graph::graph(nodes, m.graph.map(|g| (m.id, g)))?),
+        None => Some(graph::graph(nodes, None)?),
+    };
+    let animation = match own {
+        Some(own) => {
+            set.add_group(FourCC(*b"jmad"), None, None);
+            let id = set.add_tag(FourCC(*b"jmad"), path, TagPayload::Built(own))?;
+            tags.push((FourCC(*b"jmad"), path.to_owned(), id));
+            Some(id)
+        }
+        None => animation.map(|m| m.id),
+    };
     let regions = shapes.render.regions.iter().zip(&shapes.of).map(|(r, of)| {
         // The first of a part's pieces has the whole part's shape to hit.
         let first = shapes.of.iter().position(|o| o == of).is_some_and(|i| shapes.render.regions[i].name == r.name);

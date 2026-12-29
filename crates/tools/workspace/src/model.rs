@@ -4,7 +4,7 @@
 //! The source is a `.glb`, a mesh file brought in with how it is taken inside
 //! it (`structure_import::model`,
 //! docs/apps/studio/structure-import.md, "A model of its own"), or a look of
-//! the Pogo Stick. A `.glb` becomes `mode`, `coll`, `phmo` and `hlmt` at the
+//! the Pogo Stick. A `.glb` becomes `mode`, `coll`, `phmo`, `jmad` and `hlmt` at the
 //! item's `tag`, and a `bitm` and `shad` for each material under it
 //! (`content_kit::brought`).
 //!

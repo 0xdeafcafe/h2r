@@ -56,6 +56,9 @@ fn at_rest(h: &mut Headless, app: &mut App) {
 fn still(h: &mut Headless, app: &mut App, name: &str, found: &mut Vec<String>) {
     h.frames(app, 30).unwrap();
     at_rest(h, app);
+    // The status bar shows an error for some seconds.
+    app.error_seen();
+    h.frames(app, 1).unwrap();
     let (first, [w, _]) = h.capture(app, 1).unwrap();
     for n in 1..=STILL {
         let (next, _) = h.capture(app, 1).unwrap();

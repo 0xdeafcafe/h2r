@@ -235,6 +235,13 @@ fn float(s: &Struct, name: &str) -> Result<f32> {
     s.float(name).ok_or_else(|| invalid(format!("globals material: no float {name}")))
 }
 
+/// How things move and float in water: the drag of the first global material
+/// that has one. Only the waters have (`liquid_thin_water` and its four
+/// kinds, all with the same numbers), never what a body is made of.
+pub fn water_drag(materials: &[Material]) -> Option<[f32; 8]> {
+    materials.iter().find_map(|m| m.water_drag)
+}
+
 /// Every global material of `m`'s globals (`matg`, `h3_map` `defs/matg.txt`),
 /// in Halo 3's order.
 pub fn read_globals<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<Material>> {

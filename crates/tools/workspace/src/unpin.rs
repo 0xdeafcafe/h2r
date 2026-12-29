@@ -20,12 +20,13 @@ impl MapUnpin {
     /// decomposed. It may be one the scenario editor saved or wrote to
     /// play: the lists that outgrew the scenario are read from past the
     /// tags (`MapEditor::append_metadata`), and what they left behind in it
-    /// does not stop it being laid out.
+    /// does not stop it being laid out. So it is with the globals of a main
+    /// menu whose list of levels the game made longer.
     pub fn new<R: Read + Seek>(map: &mut Map<R>) -> Result<Self, String> {
         let read = |e: &dyn std::fmt::Display| format!("reading the map's tags: {e}");
         let mut relocator = Relocator::new(Schema::builtin(), map).map_err(|e| read(&e))?;
         relocator.memory_mut().add_regions(map.unowned_metadata().map_err(|e| read(&e))?);
-        relocator.allow_left_behind(map.tags().iter().filter(|t| t.group.0 == *b"scnr").map(|t| t.id));
+        relocator.allow_left_behind(map.tags().iter().filter(|t| matches!(&t.group.0, b"scnr" | b"matg")).map(|t| t.id));
         Ok(Self {
             relocator,
             preserve: BTreeSet::new(),

@@ -154,9 +154,9 @@ A biped, crate, scenery, machine, weapon or equipment floats on Halo 3's waves a
 
 `h3_sim::water::floater` reads them for the biped, crate, scenery, machine and item kinds, beside the vehicle's, in the one `Halo3Floats` source, which lists item, scenery and machine in `FloaterSource::kinds`. An item's area depends on its group, so the reader takes it from the object type at `+0x0` (`weap` 2, `eqip` 3; garbage 4 has none). A machine is header type 7 (`ObjectKind::Machine`, opt-in as item and scenery are); like any other candidate it floats only with a physics body and no parent, so a door or lift moved by its device position alone is not stepped.
 
-| Class | Name | Density against water's, from the first water drag element of the body's material |
+| Class | Name | Density against water's, from the water's drag (`materials::water_drag`) |
 |---|---|---|
-| 0 | `default` | the `neutral` value (interpretation, not traced) |
+| 0 | `default` | `floater`; `super sinker` for a vehicle, a creature and a living biped (`0x820ef198`, by way of `0x821ba488`) |
 | 1 | `super_floater` | `super floater` |
 | 2 | `floater` | `floater` |
 | 3 | `neutral` | `neutral` |
@@ -164,7 +164,9 @@ A biped, crate, scenery, machine, weapon or equipment floats on Halo 3's waves a
 | 5 | `super_sinker` | `super sinker` |
 | 6 | `none` | no values, no bit: the engine gives no lift (`Source::Unlifted`) |
 
-The box, centre of mass and mass are the heaviest rigid body's of the object's `phmo` (`vehicles::physics_water`); the material is that body's first physics material. An object whose `hlmt` names no physics model, or one with no body with a mass (a kinematic lift or pad), takes the cube inscribed in its bounding sphere about the sphere's offset, a mass of 1 (a mass cancels out of the step) and the model's first global material (`object_water::cube`); the cube is not a loss. A body whose material has no water drag element (an energy field, a hologram, a model with no material: the global materials list none for it) has no water properties: it is written with no drag and a density of 1000, so it has no lift and takes no drag (`object_water::no_drag`; read as interpretation, not traced in Halo 3's code), and that is not a loss.
+Only the waters among the global materials have a drag element (`liquid_thin_water` and its four kinds, all with the same numbers: super floater 0.3, floater 0.7, neutral 1, sinker 1.3, super sinker 1.7), so the values never come from what a body is made of. `cargo run -p h3-convert --example h3_floats -- disc/halo3.iso zanzibar` prints them, each object's class and each body's box.
+
+The box, centre of mass and mass are the heaviest rigid body's of the object's `phmo` (`vehicles::physics_water`). The box is the body's shape's, each side moved by the body's `water_physics_x0..z1` (most hold zeros), as Halo 3 adds them (`0x820ef198`). An object whose `hlmt` names no physics model, or one with no body with a mass (a kinematic lift or pad), takes the cube inscribed in its bounding sphere about the sphere's offset and a mass of 1 (a mass cancels out of the step; `object_water::cube`); the cube is not a loss. A biped of class `default` is written with no drag and a density of 1000 (`object_water::no_drag`): alive it sinks in Halo 3 and dead it floats, one definition holds one density, and a player wades as in Halo 2.
 
 A class `none` (6) gives no values and the engine gives it no lift, as Halo 3 does: it is written as a by-design line (`water density class none: no lift (by design: ...)`), not an error; any other class that gives no density is a loss on the tag. Which objects carry it: a converted `bipd` (the Spartan and Elite player bipeds), `bloc`, `scen`, `mach`, `weap` and `eqip` (a weapon or equipment with no model has none). A `crea` has no extension area, so a floating class on one is a named loss (`water density class n is not carried`) and it does not float. The engine's water phase steps the kinds a claiming source lists (`sim_objects::object_floats::ObjectKind`): biped, vehicle and crate always, item, scenery and machine when `FloaterSource::kinds` names them (Halo 1's lists item and scenery, Halo 3's all three).
 

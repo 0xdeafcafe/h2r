@@ -162,6 +162,7 @@ pub fn vehicle(drive: Drive) -> (TagSet, Shading, Asset, Brought) {
     }
     set_rows(&mut graph, 0x34, 0x14, 4, modes);
     set_rows(&mut graph, 0x2c, 0x6c, 4, vec![Block::zeroed(0x6c)]);
+    set_rows(&mut graph, 0xc, 0x20, 4, vec![Block::zeroed(0x20); model.bones.len()]);
     let jmad = add(&mut tags, *b"jmad", "fixtures\\animation", graph);
     let donor_marks: Vec<_> = asset
         .physics
@@ -179,7 +180,7 @@ pub fn vehicle(drive: Drive) -> (TagSet, Shading, Asset, Brought) {
         &shading,
         "fixtures\\donor",
         &model,
-        Some(jmad),
+        Some(brought::Motion { id: jmad, graph: None }),
         &donor_marks,
         &[],
     )

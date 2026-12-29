@@ -285,7 +285,7 @@ fn install_vehicle(
         shading,
         path,
         &model,
-        Some(donor.animation),
+        Some(brought::Motion { id: donor.animation, graph: Some(&donor.graph) }),
         &rig_markers,
         &wheel_parts,
         &variants,
@@ -314,6 +314,8 @@ fn install_vehicle(
             })
     };
     let (mode, phmo, coll, hlmt) = (id(b"mode")?, id(b"phmo")?, id(b"coll")?, id(b"hlmt")?);
+    // The donor's graph, or one of the vehicle's own that inherits it.
+    let animation = id(b"jmad").unwrap_or(donor.animation);
     let balance = apply_balance(built_mut(set, phmo)?, asset)?;
     drive::write(asset, donor, &mut vehicle, balance, &mut report)?;
     let mut render = built(set, mode)?.clone();
@@ -350,7 +352,7 @@ fn install_vehicle(
         set,
         "hlmt",
         actual_model,
-        &[mode, coll, phmo, donor.animation],
+        &[mode, coll, phmo, animation],
     )?;
     if actual.tag_at(0x34) != Some(hlmt)
         || actual_model.tag_at(0) != Some(mode)
@@ -359,7 +361,7 @@ fn install_vehicle(
         || actual_model
             .tag_at(0x10)
             .or_else(|| datum(actual_model, 0x14))
-            != Some(donor.animation)
+            != Some(animation)
     {
         return Err(Refusal::new(
             "model links",

@@ -59,7 +59,7 @@ fn a_mesh_file_is_a_model_and_all_it_is_made_of() {
     assert_eq!(report.added.len(), 6, "{:?}", report.added);
     let mut map = Map::from_reader(Cursor::new(built.as_slice())).unwrap();
     let set = TagSet::from_map(&mut map).unwrap();
-    for group in [b"mode", b"coll", b"phmo", b"hlmt"] {
+    for group in [b"mode", b"coll", b"phmo", b"jmad", b"hlmt"] {
         assert!(set.find(FourCC(*group), r"mine\crate").is_some(), "{}", FourCC(*group));
     }
 }
@@ -69,7 +69,8 @@ fn it_takes_the_bones_of_a_model_the_map_has() {
     let (first, second) = (kept(&plain()), kept(&Take { bones: Some(r"hlmt:mine\crate".into()), ..plain() }));
     let p = package(&[("models/crate.glb", r"mine\crate", &first), ("models/lid.glb", r"mine\lid", &second)]);
     let (_, report) = build_map(&fixture(0), &[p], &court()).unwrap();
-    assert_eq!(report.added.len(), 12);
+    // The second moves by the first's graph and has none of its own.
+    assert_eq!(report.added.len(), 13);
 }
 
 #[test]

@@ -64,8 +64,8 @@ fn the_biped_carries_its_water_values_in_the_extension() {
     let mut src = source();
     let (tag, _) = spartan_biped(&template, &src).unwrap();
     assert_eq!(defs::decode(d, &tag).unwrap().at("h3_water_flags"), Some(&Val::Flags(0)));
-    let body = crate::object_water::cube(0.75, [0.0, 0.0, 0.4], "flesh".into());
-    src.water = crate::vehicles::water_of(2, &body, &[0.1, 0.2, 2.0, 0.25, 0.5, 1.0, 2.0, 4.0]);
+    let body = crate::object_water::cube(0.75, [0.0, 0.0, 0.4]);
+    src.water = crate::vehicles::water_of(2, crate::vehicles::Unset::Floats, &body, &[0.1, 0.2, 2.0, 0.25, 0.5, 1.0, 2.0, 4.0]);
     let (tag, losses) = spartan_biped(&template, &src).unwrap();
     let out = defs::decode(d, &tag).unwrap();
     assert_eq!(out.at("h3_water_flags"), Some(&Val::Flags(1)));

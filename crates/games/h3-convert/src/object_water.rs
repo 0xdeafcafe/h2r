@@ -2,20 +2,24 @@
 //! "Buoyancy"): the object header's `water_density` class (`+0x1b`, the same
 //! byte on every object group, V: `h3_map` `defs/*.txt`), the heaviest rigid
 //! body of its physics model (or, with none, the cube inscribed in its
-//! bounding sphere) and the water drag of the body's material, written into
-//! the engine extension area of the converted `bipd`, `bloc`, `scen`,
+//! bounding sphere) and the water's drag, written into the engine extension
+//! area of the converted `bipd`, `bloc`, `scen`, `mach`, `weap` or `eqip`.
 //!
-//! The class is read as a vehicle's is ([`crate::vehicles::water_class_value`]):
+//! The class is read as Halo 3 reads it ([`crate::vehicles::water_class_value`]):
 //!
 //! | Class | Name | Density against water's |
 //! |---|---|---|
-//! | 0 | `default` | the material's `neutral` value (interpretation, not traced) |
-//! | 1 | `super_floater` | the material's `super floater` value |
+//! | 0 | `default` | the water's `floater` value |
+//! | 1 | `super_floater` | `super floater` |
 //! | 2 | `floater` | `floater` |
 //! | 3 | `neutral` | `neutral` |
 //! | 4 | `sinker` | `sinker` |
 //! | 5 | `super_sinker` | `super sinker` |
 //! | 6 | `none` | no values: the engine gives the object no lift |
+//!
+//! A living biped whose class is `default` is a super sinker in Halo 3 and
+//! its body a floater once dead. One definition holds one density, so here it
+//! has no lift and no drag alive or dead ([`no_drag`]).
 //!
 //! Halo 3's physics model gives a mass; an object with none takes a mass of
 //! 1 (a mass cancels out of the buoyancy step).
@@ -26,8 +30,7 @@ use h3_map::TagId as H3Id;
 use h3_map::resource::MapSet;
 use tags::defs::{Record, Val};
 
-use crate::characters::hlmt_materials;
-use crate::vehicles::{Water, WaterBody, physics_water, water_of};
+use crate::vehicles::{Unset, Water, WaterBody, physics_water, water_of};
 use crate::{Result, invalid};
 
 /// The object header's `water_density` byte.
@@ -45,22 +48,22 @@ pub fn class_of(bytes: &[u8]) -> i64 {
 /// The cube inscribed in a bounding sphere of `radius` at `offset`, mass 1,
 /// as the engine's neutral default boxes an object
 /// (`sim_objects::object_floats::neutral`).
-pub fn cube(radius: f32, offset: [f32; 3], material: String) -> WaterBody {
+pub fn cube(radius: f32, offset: [f32; 3]) -> WaterBody {
     let radius = if radius.is_finite() && radius > 0.0 { radius } else { 0.5 };
     let half = radius / 3.0f32.sqrt();
-    WaterBody { min: offset.map(|c| c - half), max: offset.map(|c| c + half), center_of_mass: offset, mass: 1.0, material }
+    WaterBody { min: offset.map(|c| c - half), max: offset.map(|c| c + half), center_of_mass: offset, mass: 1.0 }
 }
 
-/// What the object `hlmt` floats on, with what it leaves out: `class` (the
+/// What an object floats on, with what it leaves out: `class` (the
 /// header's), the Halo 3 physics model `physics` (its heaviest body's box,
-/// centre of mass, mass and material), else the cube of the bounding sphere
-/// (`radius`, `offset`) with the model's first global material. The reasons
-/// a class gives no values (or a fallback was taken) are the second value.
+/// centre of mass and mass), else the cube of the bounding sphere
+/// (`radius`, `offset`). The reasons a class gives no values (or a fallback
+/// was taken) are the second value.
 pub fn water<R: Read + Seek>(
     set: &mut MapSet<R>,
     class: i64,
+    is_biped: bool,
     physics: Option<H3Id>,
-    hlmt: H3Id,
     radius: f32,
     offset: [f32; 3],
 ) -> (Option<Water>, Vec<String>) {
@@ -71,27 +74,18 @@ pub fn water<R: Read + Seek>(
     }
     let body = match physics.map(|p| physics_water(&mut set.main, p)) {
         Some(Ok(Some(b))) => b,
-        other => {
-            match other {
-                // A model with no body with a mass (a kinematic lift, a pad)
-                // has no mass for the step to read; the cube is the box and a
-                // mass cancels out, so nothing is lost and nothing is said.
-                Some(Ok(None)) => {}
-                Some(Err(e)) => {
-                    why.push(format!("the physics model's water fields: {e}: the water box is the cube of the bounding sphere"))
-                }
-                _ => {}
-            }
-            let material = match hlmt_materials(set, hlmt) {
-                Ok(t) => t.into_iter().map(|(_, g)| g).find(|g| !g.is_empty()).unwrap_or_default(),
-                Err(e) => {
-                    why.push(format!("the model's materials: {e}"));
-                    String::new()
-                }
-            };
-            cube(radius, offset, material)
+        Some(Err(e)) => {
+            why.push(format!("the physics model's water fields: {e}: the water box is the cube of the bounding sphere"));
+            cube(radius, offset)
         }
+        // A model with no body with a mass (a kinematic lift, a pad) has no
+        // mass for the step to read; the cube is the box and a mass cancels
+        // out, so nothing is lost and nothing is said.
+        Some(Ok(None)) | None => cube(radius, offset),
     };
+    if is_biped && class == 0 {
+        return (no_drag(&body), why);
+    }
     let materials = match crate::materials::read_globals(&mut set.main) {
         Ok(m) => m,
         Err(e) => {
@@ -99,26 +93,24 @@ pub fn water<R: Read + Seek>(
             return (None, why);
         }
     };
-    let Some(drag) = materials.iter().find(|m| m.name == body.material).and_then(|m| m.water_drag) else {
-        // A material with no water drag element (an energy field, a hologram,
-        // a model with no material) has no water properties: the body takes
-        // no drag and has no lift, so it stands on the bottom.
-        return (no_drag(&body), why);
+    let Some(drag) = crate::materials::water_drag(&materials) else {
+        why.push("no global material is a water with a drag".to_owned());
+        return (None, why);
     };
-    let water = water_of(class, &body, &drag);
+    let water = water_of(class, Unset::Floats, &body, &drag);
     if water.is_none() {
         why.push(format!("water density class {class} gives no floating density, or the water box has no height"));
     }
     (water, why)
 }
 
-/// The water density of a body with no water properties: so far over
+/// The water density of a body that never floats: so far over
 /// water's that it has no lift (`sim_objects::object_floats::NO_LIFT_DENSITY`).
 pub const NO_LIFT_DENSITY: f32 = 1000.0;
 
-/// What a body whose material has no water drag element floats on: no lift
-/// (the density of [`NO_LIFT_DENSITY`]) and no drag. `None` when the box has
-/// no height or the body no mass.
+/// No lift (the density of [`NO_LIFT_DENSITY`]) and no drag: what a biped of
+/// class `default` gets. `None` when the box has no height or the body no
+/// mass.
 pub fn no_drag(body: &WaterBody) -> Option<Water> {
     (body.max[2] > body.min[2] && body.mass > 0.0).then_some(Water {
         density: NO_LIFT_DENSITY,

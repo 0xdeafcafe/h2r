@@ -1685,18 +1685,18 @@ pub fn physics_mass<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<f32> {
 
 /// What a vehicle floats on, from Halo 3's tags: the object's water
 /// density class (`vehi +0x1b`), the heaviest rigid body of its physics
-/// model (the water physics box `+0x38..+0x4c`, centre of mass `+0x60`,
-/// mass `+0x5c`) and the water drag of the body's first physics material
-/// (`matg` materials `+0x24`: `k`, `q`, `e`, then the five classes'
-/// values).
+/// model (its shape's box, moved by `+0x38..+0x4c`, centre of mass
+/// `+0x60`, mass `+0x5c`) and the water's own drag
+/// ([`crate::materials::water_drag`]: `k`, `q`, `e`, then the five
+/// classes' values).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Water {
-    /// The class's value from the material's drag: the object's density
-    /// against water's.
+    /// The class's value of the water: the object's density against
+    /// water's.
     pub density: f32,
-    /// The material's drag `k`, `q`, `e`.
+    /// The water's drag `k`, `q`, `e`.
     pub drag: [f32; 3],
-    /// The water physics box, `x0 y0 z0` and `x1 y1 z1`.
+    /// The body's box, its least and its greatest corner.
     pub min: [f32; 3],
     pub max: [f32; 3],
     pub center_of_mass: [f32; 3],
@@ -1710,58 +1710,82 @@ pub struct WaterBody {
     pub max: [f32; 3],
     pub center_of_mass: [f32; 3],
     pub mass: f32,
-    /// The global material name of the model's first material.
-    pub material: String,
+}
+
+/// What an object whose class is `default` does in water. Halo 3 asks what
+/// the object is (its floating objects' set-up, `0x820ef198`, by way of
+/// `0x821ba488`): a vehicle, a creature and a living biped are super
+/// sinkers, everything else is a floater.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unset {
+    Floats,
+    Sinks,
 }
 
 /// The heaviest rigid body of the Halo 3 physics model `id`, `None` when
 /// it has no body with a mass.
+///
+/// Its box is its shape's, each side moved by the body's water physics value
+/// (`+0x38..+0x4c`: x0 x1 y0 y1 z0 z1), as Halo 3 adds them
+/// (`0x820ef198`). Most bodies hold zeros there.
 pub fn physics_water<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<Option<WaterBody>> {
     let t = m.read_typed(id)?;
     let bodies = t.root.block("rigid_bodies").ok_or_else(|| invalid("phmo has no rigid_bodies"))?;
     let mass = |b: &Struct| b.float("mass").filter(|x| x.is_finite() && *x > 0.0);
-    let Some(b) = bodies.iter().filter(|b| mass(b).is_some()).max_by(|a, b| mass(a).unwrap_or(0.0).total_cmp(&mass(b).unwrap_or(0.0)))
-    else {
-        return Ok(None);
-    };
+    let heaviest = bodies
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| Some((i, b, mass(b)?)))
+        .max_by(|a, b| a.2.total_cmp(&b.2));
+    let Some((index, b, mass)) = heaviest else { return Ok(None) };
     let f = |n: &str| b.float(n).filter(|x| x.is_finite()).ok_or_else(|| invalid(format!("phmo rigid body: no float {n}")));
     let com = match b.floats("center_of_mass") {
         Some([x, y, z]) => [*x, *y, *z],
         _ => return Err(invalid("phmo rigid body: no center_of_mass")),
     };
-    let material = match t.root.block("materials").and_then(|e| e.first()).and_then(|e| e.int("global_material_name")) {
-        Some(sid) if sid != 0 => m.string_id(sid as u32).unwrap_or("").to_owned(),
-        _ => String::new(),
+    let shapes = crate::physics_shapes::read_shapes(&t.root, &|_| String::new())?;
+    let points = shapes.bodies.get(index).into_iter().flat_map(|(_, pieces)| pieces).flat_map(|p| &p.points);
+    let Some((min, max)) = extent(points) else {
+        return Err(invalid("phmo rigid body: its shape has no solid piece"));
     };
+    let least = [f("water_physics_x0")?, f("water_physics_y0")?, f("water_physics_z0")?];
+    let most = [f("water_physics_x1")?, f("water_physics_y1")?, f("water_physics_z1")?];
     Ok(Some(WaterBody {
-        min: [f("water_physics_x0")?, f("water_physics_y0")?, f("water_physics_z0")?],
-        max: [f("water_physics_x1")?, f("water_physics_y1")?, f("water_physics_z1")?],
+        min: std::array::from_fn(|k| min[k] + least[k]),
+        max: std::array::from_fn(|k| max[k] + most[k]),
         center_of_mass: com,
-        mass: mass(b).unwrap_or(0.0),
-        material,
+        mass,
     }))
 }
 
-/// A water density class's value in a material's water drag (`k`, `q`, `e`,
-/// super floater, floater, neutral, sinker, super sinker). `default` (0) is
-/// read as neutral (not established against Halo 3's code); `none` (6) and
-/// an unknown class give none.
-pub fn water_class_value(drag: &[f32; 8], class: i64) -> Option<f32> {
-    match class {
-        0 | 3 => Some(drag[5]),
-        1 => Some(drag[3]),
-        2 => Some(drag[4]),
-        4 => Some(drag[6]),
-        5 => Some(drag[7]),
+/// The least and the greatest corner of `points`, `None` when there are none.
+fn extent<'a>(points: impl Iterator<Item = &'a [f32; 3]>) -> Option<([f32; 3], [f32; 3])> {
+    points.fold(None, |box_, p| {
+        let (min, max) = box_.unwrap_or((*p, *p));
+        Some((std::array::from_fn(|k| min[k].min(p[k])), std::array::from_fn(|k| max[k].max(p[k]))))
+    })
+}
+
+/// A water density class's value of the water's drag (`k`, `q`, `e`,
+/// super floater, floater, neutral, sinker, super sinker), as Halo 3 picks
+/// it: `default` (0) is what the object is (`unset`); `none` (6) and an
+/// unknown class give none.
+pub fn water_class_value(drag: &[f32; 8], class: i64, unset: Unset) -> Option<f32> {
+    match (class, unset) {
+        (1, _) => Some(drag[3]),
+        (0, Unset::Floats) | (2, _) => Some(drag[4]),
+        (3, _) => Some(drag[5]),
+        (4, _) => Some(drag[6]),
+        (0, Unset::Sinks) | (5, _) => Some(drag[7]),
         _ => None,
     }
 }
 
-/// The values a vehicle floats on, from its class, its body and its
-/// material's drag. `None` when the class is `none`, the density is not
-/// positive or the box has no height.
-pub fn water_of(class: i64, body: &WaterBody, drag: &[f32; 8]) -> Option<Water> {
-    let density = water_class_value(drag, class).filter(|d| d.is_finite() && *d > 0.0)?;
+/// The values an object floats on, from its class, its body and the water's
+/// drag. `None` when the class is `none`, the density is not positive or
+/// the box has no height.
+pub fn water_of(class: i64, unset: Unset, body: &WaterBody, drag: &[f32; 8]) -> Option<Water> {
+    let density = water_class_value(drag, class, unset).filter(|d| d.is_finite() && *d > 0.0)?;
     (body.max[2] > body.min[2] && body.mass > 0.0).then(|| Water {
         density,
         drag: [drag[0], drag[1], drag[2]],
@@ -1817,11 +1841,11 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                 return None;
             }
         };
-        let Some(drag) = materials.iter().find(|m| m.name == body.material).and_then(|m| m.water_drag) else {
-            lose(format!("global material {:?} has no water drag", body.material));
+        let Some(drag) = crate::materials::water_drag(&materials) else {
+            lose("no global material is a water with a drag".into());
             return None;
         };
-        let water = water_of(class, &body, &drag);
+        let water = water_of(class, Unset::Sinks, &body, &drag);
         if water.is_none() && class == crate::object_water::CLASS_NONE {
             lose("water density class none: no lift (by design: Halo 3 gives a vehicle of class none no buoyancy either, so it takes none here)".into());
         } else if water.is_none() {

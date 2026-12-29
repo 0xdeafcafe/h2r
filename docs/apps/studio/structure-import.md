@@ -403,7 +403,7 @@ plans it, `content_kit::brought` writes its tags, and a package holds it as a
     Plan             the model, its size, and every change made to it in words
       |  brought::install
       v
- mode  coll  phmo  hlmt   at the tag's path
+ mode  coll  phmo  jmad  hlmt   at the tag's path
  bitm  shad               one of each a material, under it
 ```
 
