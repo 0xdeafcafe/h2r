@@ -108,7 +108,7 @@ pub(super) fn lay<'a>(places: &'a [Works], labels: &[Labelled<'_>], [w, h]: [f32
 impl Card<'_> {
     /// Over every window.
     pub(super) fn draw(&self, ui: &Ui) {
-        let dl = ui.get_foreground_draw_list();
+        let dl = theme::paint_over_all();
         let ([x, y], b) = (self.min, self.max);
         dl.add_rect([x + 1.0, y + 1.0], [b[0] + 2.0, b[1] + 2.0], crate::theme::ink(t::LABEL_SHADE)).filled(true).build();
         dl.add_rect([x, y], b, crate::theme::ink(t::POPUP)).filled(true).build();

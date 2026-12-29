@@ -53,6 +53,10 @@ type Line struct {
 
 const usualLimit = 15 * time.Second
 
+// A script of presses waits up to 20 s for a part to be drawn, and then says
+// what is on screen instead: longer than that, or the answer is lost.
+const pressLimit = 45 * time.Second
+
 var (
 	methodName = regexp.MustCompile(`^[a-z_0-9]+(\.[a-z_0-9]+)+$`)
 	varName    = regexp.MustCompile(`\$([A-Z][A-Z0-9_]*)`)
@@ -120,6 +124,9 @@ func parseFile(path string) (*File, []error) {
 	var last *Step
 	add := func(s *Step) {
 		s.Line, s.Limit, s.Until = n, limit, until
+		if s.Method == "shell.press" {
+			s.Limit = max(limit, pressLimit)
+		}
 		limit, until = usualLimit, false
 		last = s
 		if len(f.Features) == 0 {

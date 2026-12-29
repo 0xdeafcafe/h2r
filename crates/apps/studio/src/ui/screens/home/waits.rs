@@ -45,6 +45,8 @@ enum Weight {
     Wrong,
     /// Something cannot be played or opened until it is done.
     Stops,
+    /// Somebody waits for a yes or no.
+    Asks,
     Rest,
 }
 
@@ -182,7 +184,7 @@ impl Waits {
         if review > 0 {
             let act = ("Review", "Opens History on what waits for you");
             rows.push(
-                Row::new("start-review", Weight::Rest, Icon::Show, format!("{} to look over", plural(review, "thing", "things")), act, Do::Review)
+                Row::new("start-review", Weight::Asks, Icon::Show, format!("{} to look over", plural(review, "thing", "things")), act, Do::Review)
                     .note("From the agent")
                     .why("They wait for your yes or no before they are used"),
             );
@@ -378,7 +380,7 @@ fn repairs(app: &mut App, dialogs: bool, rows: &mut Vec<Row>) {
             Repair::Retry(_) | Repair::Update(_) if installing => Some("Wait for the one that is running"),
             _ => None,
         };
-        let (weight, icon) = if row.action.is_stale() { (Weight::Stops, Icon::Refresh) } else { (Weight::Wrong, Level::Error.icon()) };
+        let (weight, icon) = if row.action.is_stale() { (Weight::Rest, Icon::Refresh) } else { (Weight::Wrong, Level::Error.icon()) };
         let (does, why) = match &row.action {
             Repair::Imports { .. } => ("Opens Games on that level", "A part of the level is not as the game had it"),
             Repair::Retry(_) => ("Converts it again", "Its levels do not open until it is converted"),

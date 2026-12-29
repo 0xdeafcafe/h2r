@@ -55,6 +55,17 @@ left "a person at the window"
 	}
 }
 
+func TestPressesHaveTimeToSayWhatIsOnScreen(t *testing.T) {
+	f, bad := file(t, "area A\nfeature 1 x\nc shell.press {\"do\":\"until ###a\"}\nlimit 90\nc shell.press {\"do\":\"until ###a\"}\nc doc.list\n")
+	if len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	s := f.Features[0].Steps
+	if s[0].Limit != pressLimit || s[1].Limit != 90*time.Second || s[2].Limit != usualLimit {
+		t.Fatalf("%v %v %v", s[0].Limit, s[1].Limit, s[2].Limit)
+	}
+}
+
 func TestUntilIsForTheNextStepAlone(t *testing.T) {
 	f, bad := file(t, "area A\nfeature 1 x\nuntil 60\nc make.code.result\nwant .state == done\nc doc.list\n")
 	if len(bad) > 0 {

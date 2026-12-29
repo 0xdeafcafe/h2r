@@ -1345,6 +1345,14 @@ pub(crate) fn paint() -> Paint {
     Paint(unsafe { dear_imgui_rs::sys::igGetWindowDrawList() })
 }
 
+/// The [`Paint`] over every window.
+pub(crate) fn paint_over_all() -> Paint {
+    use dear_imgui_rs::sys;
+    // SAFETY: the main viewport's list of the frame being built, on the UI
+    // thread.
+    Paint(unsafe { sys::igGetForegroundDrawList_ViewportPtr(sys::igGetMainViewport()) })
+}
+
 fn v2(p: [f32; 2]) -> dear_imgui_rs::sys::ImVec2_c {
     dear_imgui_rs::sys::ImVec2_c { x: p[0], y: p[1] }
 }

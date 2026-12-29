@@ -322,7 +322,7 @@ pub(super) fn draw(ui: &Ui) {
     const PAD: f32 = 4.0;
     let _bold = crate::ui::kit::words::push_bold(ui);
     let _size = ui.push_font_with_size(None, theme::CAPTION_SIZE);
-    let dl = ui.get_foreground_draw_list();
+    let dl = theme::paint_over_all();
     let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
     let covered = |n: usize| card.as_ref().is_some_and(|c| c.covered[n]);
     for l in labels.iter().enumerate().filter(|(n, _)| !covered(*n)).map(|(_, l)| l) {

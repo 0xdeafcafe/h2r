@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{TextureId, Ui, sys};
+use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use spark_motion::beam::{self, Rect};
 use spark_motion::{Pose, monitor};
@@ -14,20 +14,13 @@ use spark_portrait::{Drawn, Him, Size};
 use super::tokens as t;
 use super::tips::Tip;
 use super::touch::{Touch, touch};
-use crate::theme::{self, Paint};
+use crate::theme;
 use crate::viewport::Gpu;
 
 /// What the names of his own windows begin with.
 pub(crate) const WINDOW: &str = "##spark";
 /// How tall he is while he talks, and at rest.
 pub(crate) const TALL: [f32; 2] = [84.0, 62.0];
-
-/// Over every window.
-fn over_all() -> Paint {
-    // SAFETY: the main viewport's list of the frame being built, on the UI
-    // thread.
-    Paint(unsafe { sys::igGetForegroundDrawList_ViewportPtr(sys::igGetMainViewport()) })
-}
 
 struct Stands {
     /// None is the ball.
@@ -97,13 +90,13 @@ impl Portrait {
         let picture: TextureId = id.texture_id();
         let [l, top, r, b] = drawn.rect;
         let [red, green, blue, solid] = theme::IMAGE;
-        over_all().image(picture, [l, top], [r, b], [0.0; 2], [1.0; 2], theme::value_ink([red, green, blue, solid * seen]));
+        theme::paint_over_all().image(picture, [l, top], [r, b], [0.0; 2], [1.0; 2], theme::value_ink([red, green, blue, solid * seen]));
     }
 }
 
 /// His beam on control `on`, `out` of the way there.
 pub(crate) fn shine(pose: &Pose, tall: f32, on: Rect, time: f32, out: f32, still: bool) {
-    let dl = over_all();
+    let dl = theme::paint_over_all();
     let light = beam::shine(monitor::eye(pose, tall), on, time, out, still);
     for shape in &light.shapes {
         dl.shaded(&shape.points, &shape.inks);
@@ -116,7 +109,7 @@ pub(crate) fn shine(pose: &Pose, tall: f32, on: Rect, time: f32, out: f32, still
 /// The light round control `on` while he hovers beside it, `beat` 0 to 1 of
 /// the way up, with the line.
 pub(crate) fn halo(on: Rect, beat: f32) {
-    let dl = over_all();
+    let dl = theme::paint_over_all();
     for shape in beam::halo(on, beat) {
         dl.shaded(&shape.points, &shape.inks);
     }
@@ -125,7 +118,7 @@ pub(crate) fn halo(on: Rect, beat: f32) {
 
 /// The line round control `on`, which he means.
 pub(crate) fn outline([l, top, r, b]: Rect) {
-    over_all().add_rect([l - 1.0, top - 1.0], [r + 1.0, b + 1.0], theme::ink(t::LINK)).thickness(2.0).build();
+    theme::paint_over_all().add_rect([l - 1.0, top - 1.0], [r + 1.0, b + 1.0], theme::ink(t::LINK)).thickness(2.0).build();
 }
 
 /// The part of him that is pressed, where the cursor is.

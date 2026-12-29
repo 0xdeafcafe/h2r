@@ -189,7 +189,7 @@ impl Screen for Settings {
                     "settings-restart-when-built",
                     Tip::new(
                         "Restart when built",
-                        "Open a completed Studio build automatically. Waits while you drag, type or have a dialog open",
+                        "Opens a finished build of ick by itself. Waits while you drag, type or have a dialog open",
                     ),
                     "Open the new build",
                     cx.app.update.restart_when_built(),

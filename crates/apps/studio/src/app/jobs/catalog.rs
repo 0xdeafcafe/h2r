@@ -93,8 +93,8 @@ pub const CATALOG: &[JobSpec] = &[
         "Build level",
         Child(&["tags", "build"]),
         &[
-            arg("repo", "Tags tree directory"),
-            arg("scenario", "Scenario tag path"),
+            arg("repo", "The folder of the tags"),
+            arg("scenario", "The level's tag"),
             OUT_MAP,
             flag("--map", optional("map", "Map name")),
         ],
@@ -130,7 +130,7 @@ pub const CATALOG: &[JobSpec] = &[
         "open-geometry",
         "Open level geometry",
         Studio(m::GEOMETRY_OPEN),
-        &[arg("target", "Geometry target in the open scenario")],
+        &[arg("target", "Geometry target in the open level")],
     ),
     job(
         "split-lighting",

@@ -86,6 +86,9 @@ impl Say<'_> {
         if ui.is_item_deactivated() && ui.is_key_pressed(Key::Escape) {
             *value = was;
         }
+        if ui.is_item_visible() {
+            crate::paint_probe::text_run(&dl, [x + PAD, y + PAD, max[0] - PAD, max[1] - PAD], value, theme::u32_colour(theme::ink(t::TEXT)));
+        }
         tips::offer(ui, &self.tip, [x, y], max);
         if value.is_empty() {
             text(ui, &dl, x + PAD, y + PAD, ui.text_line_height(), self.width - 2.0 * PAD, t::DIM, self.hint);

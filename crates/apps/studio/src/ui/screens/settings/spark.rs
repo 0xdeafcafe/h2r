@@ -17,6 +17,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
+use crate::ui::kit::touch::disabled;
 use crate::ui::kit::{bar, prose, tabs, tokens as t};
 
 const SPEAKS: [(Speaks, &str, &str); 3] = [
@@ -63,6 +64,7 @@ impl SparkForm {
         let off = (now.speaks != Speaks::On).then_some("He gives no hints now");
         Property { id: "spark-often", tip, note: now.often.note(), off, ..Property::default() }.form(ui, |width, _| {
             let at = OFTEN.iter().position(|(o, _)| *o == now.often).unwrap_or(0);
+            let _off = disabled::off(ui, off);
             if let Some(n) = tabs::choice(ui, "How often", &OFTEN.map(|o| o.1), &OFTEN.map(|o| o.0.note()), "spark-often", at, width) {
                 choose(app, |c| c.often = OFTEN[n].0);
             }
@@ -90,7 +92,12 @@ impl SparkForm {
         });
         let tip = Tip::new("Hints", "Each comes once");
         let seen = now.seen.len();
-        Property { id: "spark-seen", tip, ..Property::default() }.form(ui, |_, _| {
+        let words = match seen {
+            0 => "None had yet.".to_owned(),
+            n if n >= HINTS.len() => String::new(),
+            n => format!("{n} of {} had.", HINTS.len()),
+        };
+        Property { id: "spark-seen", tip, note: &words, ..Property::default() }.form(ui, |width, _| {
             bar::action_group(ui, |row| {
                 let words = if self.all { "Hide the hints".to_owned() } else { format!("All {} hints", HINTS.len()) };
                 if row.show(Button::new("spark-all", &words, "Every hint, what page it is about and whether you have had it")) {
@@ -101,13 +108,10 @@ impl SparkForm {
                     choose(app, |c| c.seen.clear());
                 }
             });
+            if seen >= HINTS.len() {
+                prose::say(ui, t::DIM, lines::SEEN_ALL, width);
+            }
         });
-        let words = match seen {
-            0 => "None had yet.".to_owned(),
-            n if n >= HINTS.len() => lines::SEEN_ALL.to_owned(),
-            n => format!("{n} of {} had.", HINTS.len()),
-        };
-        prose::say(ui, t::DIM, &words, ui.content_region_avail()[0]);
         if self.all {
             self.hints(ui, app, &now);
         }

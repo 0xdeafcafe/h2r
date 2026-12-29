@@ -103,6 +103,17 @@ fn what_is_taken_off_can_be_put_back_and_its_level_with_it() {
 }
 
 #[test]
+fn a_level_opened_by_name_and_from_its_disc_is_one_row() {
+    let t = Temp::new("work-once");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.remember_level(Opened::Select("lockout".into()));
+    app.remember_level(Opened::Content { slug: "halo2".into(), path: "/disc".into(), map: "lockout".into() });
+    let ids: Vec<_> = app.work_list().iter().map(Item::id).collect();
+    assert_eq!(ids, ["world||lockout"]);
+}
+
+#[test]
 fn the_first_steps_stay_done_and_news_is_new_once() {
     let t = Temp::new("work-begun");
     let mut app = App::new();

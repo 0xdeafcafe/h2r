@@ -24,7 +24,7 @@ use agent_proto::{Client, Endpoint};
 use ::level_view::desk::Seen;
 use ::level_view::state::{Pose as SeenFrom, Shared};
 use ::level_view::wire::{
-    self, AirParams, Bakes, BodiesParams, DressParams, Eye, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+    self, AirParams, Bakes, BodiesParams, DressParams, Eye, ImageAt, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
 use level_packs::water_authored::Doc as WaterDoc;
 use scenario_edit::MapSource;
@@ -97,6 +97,7 @@ impl Job {
             root: content::store::tags_root(&app.data_root()),
             map: map.to_owned(),
             hash: hash.to_owned(),
+            image: source.store_image().map(|i| ImageAt { skeleton: i.skeleton.clone(), extents: i.extents.clone() }),
         });
         let bytes = source.bytes.clone();
         // The shared maps are looked for beside the map. The file written

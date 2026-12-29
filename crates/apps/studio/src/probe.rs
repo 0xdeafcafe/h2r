@@ -273,9 +273,25 @@ pub fn cut_last_item(shown: &str, whole: &str) {
     });
 }
 
-/// Tells the probe what the last item's tooltip says, line by line.
-pub fn tip_last_item(said: [&str; 3]) {
-    last_item(|item| item.tip = said.join("\n"));
+/// Tells the probe what the last item's tooltip says, line by line, and
+/// under it why the item is off.
+pub fn tip_last_item(said: [&str; 3], off: Option<&str>) {
+    let mut tip = said.join("\n");
+    if let Some(why) = off {
+        tip = format!("{}\n{why}", tip.trim_end_matches('\n'));
+    }
+    let mut its = None;
+    last_item(|item| {
+        item.tip.clone_from(&tip);
+        its = Some((item.label.clone(), item.rect, item.window.clone()));
+    });
+    let Some((label, rect, window)) = its else { return };
+    // One that was asked for by name ([`want`]) was recorded under that name too.
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        let named = f.items.iter_mut().filter(|i| i.rect == rect && i.window == window && label.ends_with(&i.label));
+        named.for_each(|i| i.tip.clone_from(&tip));
+    });
 }
 
 /// Tells the probe that what decides where the last item is and how wide is

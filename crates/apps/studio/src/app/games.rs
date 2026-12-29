@@ -892,7 +892,12 @@ impl App {
     fn games_read(&mut self, look: Option<&Found>) -> Vec<Row> {
         let stores: Vec<(StoreGame, Vec<MapRow>)> = StoreGame::all().into_iter().map(|g| (g, self.imports_rows(g, false))).collect();
         let mut rows: Vec<Row> = Vec::new();
+        // One taken off is gone at once, not when the next look lands.
+        let away = &self.games.list.now().away;
         for s in look.map_or(&[][..], |l| l.scan.sources.as_slice()) {
+            if away.contains(&s.path) {
+                continue;
+            }
             let row = self.source_row(s, look, &stores);
             rows.push(row);
         }

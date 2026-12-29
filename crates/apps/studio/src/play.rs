@@ -1817,7 +1817,7 @@ impl Play {
         let _ = c.wait();
         drop(c);
         let mut exited = exit::Exited::new(None, None, &text, Some(&log));
-        exited.why = format!("The game stopped inside its window ({reason}); Studio ended its process");
+        exited.why = format!("The game stopped inside its window ({reason}); ick ended its process");
         exited.pid = Some(pid);
         app.log_only(format!("the live view's game stopped inside its window: {reason}"));
         // `child_exited` reads the child as gone.

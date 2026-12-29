@@ -190,7 +190,8 @@ A card in **Getting started** with no level's picture has
 ### Needs attention
 
 **Needs you** lists these, the worst first: what is wrong, then what stops
-something from being opened or played, then the rest. Five show, and
+something from being opened or played, then what waits for your yes or no,
+then the rest. Five show, and
 **N more** shows the others.
 
 | Row | Its button |

@@ -32,6 +32,8 @@ use scenario_edit::native_view::{
 };
 use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, lock};
 use scenario_edit::session::{BakeRoots, FRAME_ASPECT, OpeningPoses};
+use tags::repo::StoreFile;
+use tags::repo::skeleton::ImageFiles;
 
 use crate::decals::Decals;
 use crate::fog::{Fog, Haze};
@@ -39,7 +41,7 @@ use crate::plants::Plants;
 use crate::scene::{Light, Lit, Part, Sky, Tables};
 use crate::state::Shared;
 use crate::water::Water;
-use crate::wire::OpenParams;
+use crate::wire::{ImageAt, OpenParams};
 
 /// What the scenario says of a level: nothing of the structure is read for it.
 pub struct Facts {
@@ -729,7 +731,13 @@ pub fn source(open: &OpenParams) -> Result<MapSource, String> {
     let Some(store) = &open.store else {
         return Ok(source);
     };
-    let file = tags::repo::StoreFile::open(&store.root, &store.map).map_err(|e| e.to_string())?;
+    let file = match store.image.clone() {
+        Some(ImageAt { skeleton, extents }) => {
+            StoreFile::open_image(&store.map, ImageFiles { skeleton, extents }, store.root.join("raw"))
+        }
+        None => StoreFile::open(&store.root, &store.map),
+    }
+    .map_err(|e| e.to_string())?;
     if file.file_hash() != store.hash {
         return Err(format!(
             "the store's {} is not the image that is open in Studio",
@@ -790,6 +798,44 @@ fn executable_of(disc: &Path) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::StoreAt;
+    use tags::repo::skeleton::{Extents, Skeleton};
+
+    /// A level built from the store (an imported Halo 1 or Halo 3 level) has
+    /// no files of its own among the store's maps: it is read from the two
+    /// files of its image, and another image there is refused.
+    #[test]
+    fn a_level_built_from_the_store_is_read_from_its_image() {
+        let dir = std::env::temp_dir().join(format!("level-view-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bytes = scenario_edit::fixture::fixture();
+        let len = bytes.len() as u64;
+        let table = Extents { file: "a".repeat(64), len, extents: Vec::new() };
+        let skeleton = Skeleton { len, ranges: vec![(0, len)], bytes: bytes.clone() };
+        let image = ImageAt { skeleton: dir.join("level.img"), extents: dir.join("level.extents") };
+        std::fs::write(&image.skeleton, skeleton.encode().unwrap()).unwrap();
+        std::fs::write(&image.extents, table.to_text()).unwrap();
+        let mut open = OpenParams {
+            name: "halo1_fixture".into(),
+            map: dir.join("disc.iso"),
+            region: None,
+            store: Some(StoreAt { root: dir.join("tags"), map: "halo1_fixture".into(), hash: table.file, image: Some(image) }),
+            shared: None,
+            discs: Vec::new(),
+            bakes: None,
+            custom: false,
+            objects: Vec::new(),
+            keep: false,
+        };
+        let read = source(&open).unwrap();
+        assert_eq!(read.store_name(), Some("halo1_fixture"));
+        assert_eq!(read.read_base().unwrap()[..], bytes[..]);
+        assert!(read.store_image().is_some(), "a second process is told the same files");
+
+        open.store.as_mut().unwrap().hash = "b".repeat(64);
+        assert!(source(&open).unwrap_err().contains("not the image that is open"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A read's steps in order, by name.
     fn steps(

@@ -30,7 +30,7 @@ use std::{
 };
 
 pub use tags::repo::StoreFile;
-use tags::repo::skeleton::{Extents, Skeleton};
+use tags::repo::skeleton::ImageFiles;
 pub use tags::repo::skeleton::{MapStatus, StoreStatus, status};
 
 /// A level's image (docs/tools/workspace/asset-store.md, "Runtime assembly"): a
@@ -69,13 +69,8 @@ pub fn open_image(
     img: &LevelImage,
     raw_root: PathBuf,
 ) -> std::result::Result<StoreFile, String> {
-    let skel = hostfs::read(&img.skeleton)
-        .map_err(|e| format!("{}: {e}", img.skeleton.display()))
-        .and_then(|b| Skeleton::decode(&b).map_err(|e| e.to_string()))?;
-    let ext = hostfs::read_to_string(&img.extents)
-        .map_err(|e| format!("{}: {e}", img.extents.display()))
-        .and_then(|t| Extents::parse(&t).map_err(|e| e.to_string()))?;
-    StoreFile::from_parts(stem, skel, ext, raw_root).map_err(|e| e.to_string())
+    let files = ImageFiles { skeleton: img.skeleton.clone(), extents: img.extents.clone() };
+    StoreFile::open_image(stem, files, raw_root).map_err(|e| e.to_string())
 }
 
 use crate::{

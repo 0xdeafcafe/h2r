@@ -311,6 +311,24 @@ fn five_things_that_need_you_show_and_the_rest_when_asked() {
     assert_eq!(app.frame.drawer, Some(Drawer::Jobs));
 }
 
+/// What the agent asks is not lost behind what can wait.
+#[test]
+fn what_waits_for_a_yes_or_no_is_over_what_can_wait() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new(WIDE, 1.0) else { return };
+    let t = Temp::new("home-asks");
+    let mut app = scanned(&t);
+    for n in 0..6 {
+        let key = DraftKey { id: format!("line-{n}"), map: "ascension".into(), language: "english".into(), package: "scratch".into() };
+        app.string_drafts.recovered.push(Recovered { key, text: format!("Line {n}"), at: 0, file: t.0.join("drafts.json") });
+    }
+    let ask = json!({"kind": "tag", "title": "Look at the Warthog", "note": "Its top speed was changed", "target": {"tag": "vehi:objects\\vehicles\\warthog\\warthog"}});
+    crate::api::Api::isolated().call(&mut app, "review.add", ask).unwrap();
+    h.capture(&mut app, 4).unwrap();
+    h.scene.find("###start-review").expect("it is one of the five that show");
+    h.scene.find("###home-needs-more").expect("the others wait");
+}
+
 /// Where there is no room for three columns the right one goes under the
 /// middle one, and every name stays whole.
 #[test]
