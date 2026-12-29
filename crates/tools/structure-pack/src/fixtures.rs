@@ -190,6 +190,11 @@ fn thing(kind: ThingKind, at: Vec3) -> Thing {
 
 /// All of `level` as the pack holds it.
 pub fn packed_whole(level: &Level) -> Packed {
+    packed_as(level, |recipe| recipe)
+}
+
+/// The same by what `change` makes of its recipe.
+pub fn packed_as(level: &Level, change: impl Fn(crate::Recipe) -> crate::Recipe) -> Packed {
     let row = LevelRow {
         name: "invented".into(),
         title: "Invented".into(),
@@ -198,7 +203,7 @@ pub fn packed_whole(level: &Level) -> Packed {
         built: Vec::new(),
         rock: Vec::new(),
     };
-    let mut p = Proposal::new(crate::whole::recipe(&row, 0, None), Taken::default());
+    let mut p = Proposal::new(change(crate::whole::recipe(&row, 0, None)), Taken::default());
     let library = building_kit::Library::of_modules(
         &building_kit::Style::new("invented", "Invented", &["invented"], &[]),
         Vec::new(),

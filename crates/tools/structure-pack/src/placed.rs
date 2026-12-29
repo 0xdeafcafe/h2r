@@ -175,6 +175,9 @@ pub struct Move {
     /// As [`Placed::played`].
     #[serde(default)]
     pub played: Option<Played>,
+    /// Whether a whole level stands there with its ground.
+    #[serde(default)]
+    pub ground: Option<bool>,
 }
 
 /// What to change of the structures in a level, all at once: each change
@@ -327,6 +330,22 @@ impl Placements {
         Ok(id)
     }
 
+    /// Makes number `id` the whole level `recipe`, with its ground or
+    /// without. Where it stands and what was cut off it stay.
+    pub fn becomes(&mut self, id: u32, recipe: &Recipe) -> Result<(), String> {
+        let gone = || format!("no structure {id} stands in the map");
+        let p = self.get_mut(id).ok_or_else(gone)?;
+        if !p.key.starts_with(crate::whole::KEY) {
+            return Err(format!("{} is no whole level: only those have ground of their own", p.key));
+        }
+        p.key.clone_from(&recipe.key);
+        if self.recipe(&recipe.key).is_none() {
+            self.recipes.push(recipe.clone());
+        }
+        self.tidy();
+        Ok(())
+    }
+
     fn stand(&mut self, key: &str, stand: Stand) -> u32 {
         let id = self
             .placed
@@ -362,6 +381,15 @@ impl Placements {
             p.at = m.at.unwrap_or(p.at);
             p.turn = m.turn.unwrap_or(p.turn);
             p.played = m.played.unwrap_or(p.played);
+        }
+        let grounds = change.moves.iter().filter_map(|m| Some((m.id, m.ground?)));
+        for (id, ground) in grounds {
+            let had = to.get(id).map(|p| p.key.clone()).unwrap_or_default();
+            let key = crate::whole::key_with(&had, ground);
+            let recipe = change.wholes.iter().find(|r| r.key == key);
+            let recipe = recipe.or(to.recipe(&key)).cloned();
+            let recipe = recipe.ok_or_else(|| format!("move: {had} is no whole level: only those have ground of their own"))?;
+            to.becomes(id, &recipe)?;
         }
         let of_pack = |key: &str| {
             let whole = change.wholes.iter().find(|r| r.key == key);
@@ -731,6 +759,7 @@ mod tests {
             at: Some([4.0, 0.0, 0.0]),
             turn: None,
             played: None,
+            ground: None,
         };
         let bad = Change {
             remove: vec![ids[0]],

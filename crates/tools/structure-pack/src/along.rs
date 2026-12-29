@@ -167,6 +167,14 @@ impl Along {
     }
 }
 
+/// Whether a thing put down in a level is a rock or a plant.
+fn is_nature(thing: &Thing, words: &Words) -> bool {
+    matches!(thing.kind, ThingKind::Scenery | ThingKind::Crate) && {
+        let is = matter(&Material::new(&thing.tag, false), words);
+        matches!(is, Matter::Ground | Matter::Plant)
+    }
+}
+
 /// The things of `level` that belong to a structure taken out of it.
 pub fn along(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Along {
     let mut out = Along::default();
@@ -175,6 +183,9 @@ pub fn along(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Al
     }
     if recipe.is_whole() {
         out.things = all_there(level, recipe);
+        if !recipe.keep_ground {
+            out.things.retain(|i| !is_nature(&level.things[*i as usize], words));
+        }
     } else {
         on_it(level, recipe, taken, words, &mut out);
     }
@@ -241,11 +252,7 @@ fn on_it(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words, out: &mut
         if !faces.to(thing.at).is_some_and(|far| far <= near) {
             continue;
         }
-        let grows = matches!(thing.kind, ThingKind::Scenery | ThingKind::Crate) && {
-            let is = matter(&Material::new(&thing.tag, false), words);
-            matches!(is, Matter::Ground | Matter::Plant)
-        };
-        if grows && !recipe.keep_ground {
+        if is_nature(thing, words) && !recipe.keep_ground {
             out.nature.push(i as u32);
         } else {
             out.things.push(i as u32);

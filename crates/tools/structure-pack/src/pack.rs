@@ -326,7 +326,9 @@ impl Packed {
         let mut bounds = EMPTY;
         let corners = faces.iter().flat_map(|f| f.corners);
         corners.for_each(|c| grow(&mut bounds, c.position));
-        let mut stand = Stand::of(&p.recipe, &bounds);
+        // Without its ground a level stands where all of it would.
+        let is_bare = p.recipe.is_whole() && !p.recipe.keep_ground;
+        let mut stand = Stand::of(&p.recipe, if is_bare { &p.taken.around } else { &bounds });
         if p.recipe.is_whole() {
             stand.at[2] = crate::whole::floor(level);
         }

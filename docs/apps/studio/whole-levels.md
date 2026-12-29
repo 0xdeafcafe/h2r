@@ -69,8 +69,15 @@ Library, so that a level is there once. A map that uses one builds as before.
   held up. Reading begins when the list is first open or searched.
 - A search opens every heading it finds something under.
 - **Convert** is the Games page's own ([other-games.md](other-games.md)).
-- In Properties, **Comes along** has a tick each for weapons and vehicles,
-  player starts, and flags and goals, with how many there are.
+- In Properties, **Comes along** has a tick each for the ground and cliffs,
+  for weapons and vehicles, player starts, and flags and goals, with how many
+  there are of the last three.
+- Without **Ground and cliffs** only what was built stands there, in the same
+  place: the land, plants, water and rocks go, solid faces and all, and so does
+  an unseen wall with nothing of the building beside it
+  (`structure_pack::whole::bare`, a recipe of its own; `structure.place`'s
+  `ground`). What is ground is told by the materials' names
+  (`structure_pack::matter`). Each part of a slice has its own tick.
 
 ### Levels of other games
 

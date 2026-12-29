@@ -71,6 +71,8 @@ pub enum StandAction {
     DuplicatePicked,
     /// Whether these of the things a game is played with come along.
     Played { id: u32, share: Share, on: bool },
+    /// Whether a whole level stands with its ground and cliffs.
+    Ground { id: u32, on: bool },
     /// Take the pack's cut of every structure that stands in the map.
     Renew,
     /// Build the map again after a build that failed.
@@ -801,6 +803,7 @@ impl App {
             StandAction::RemovePicked => self.remove_structures(&self.picked_structures()),
             StandAction::DuplicatePicked => self.duplicate_structures(&self.picked_structures()),
             StandAction::Played { id, share, on } => self.choose_played(id, share, on),
+            StandAction::Ground { id, on } => self.choose_ground(id, on),
             StandAction::Renew => self.renew_structures(),
             StandAction::Retry => {
                 (self.standing.failed, self.standing.changed) = (None, None);
@@ -875,6 +878,16 @@ impl App {
             p.played = p.played.with(share, on);
             Ok(())
         })
+    }
+
+    /// Whether the ground, cliffs, plants and water of whole level `id` come
+    /// along.
+    fn choose_ground(&mut self, id: u32, on: bool) -> Result<(), String> {
+        let name = self.structure_name(id)?;
+        let key = self.standing.get(id).map(|p| structure_pack::whole::key_with(&p.key, on)).ok_or_else(|| gone(id))?;
+        let recipe = self.whole_level(&key, false)?.ok_or_else(|| format!("{name} is no whole level"))?;
+        let verb = if on { "take along" } else { "leave out" };
+        self.change_structures(format!("{verb} the ground of {name}"), |all| all.becomes(id, &recipe))
     }
 
     /// Stands `faces`, which are in the map, as one thing called `name`, and

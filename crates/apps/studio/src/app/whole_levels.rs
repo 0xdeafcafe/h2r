@@ -21,7 +21,7 @@ use level_read::pack::{self, Watch};
 use level_read::wholes;
 use level_sources::Mode;
 use structure_pack::recipe::{LevelRow, Recipe};
-use structure_pack::{Packed, Style};
+use structure_pack::{Packed, Style, whole};
 use timeline::host_clock::Instant;
 
 use super::App;
@@ -382,16 +382,18 @@ impl App {
     /// The recipe of whole level `key`, when it is one. A call that `waits`
     /// lets the list come in first.
     pub(crate) fn whole_level(&mut self, key: &str, waits: bool) -> Result<Option<Recipe>, String> {
-        if !key.starts_with(structure_pack::whole::KEY) {
+        if !key.starts_with(whole::KEY) {
             return Ok(None);
         }
+        // Only those with their ground are listed.
+        let full = &whole::key_with(key, true);
         self.whole_levels();
-        if waits && self.whole_levels.get(key).is_none() {
+        if waits && self.whole_levels.get(full).is_none() {
             self.whole_levels.follow(true);
         }
         let levels = &self.whole_levels;
-        if let Some(recipe) = levels.get(key) {
-            return Ok(Some(recipe.clone()));
+        if let Some(recipe) = levels.get(full) {
+            return Ok(Some(if whole::is_bare(key) { whole::bare(recipe) } else { recipe.clone() }));
         }
         if levels.is_reading() {
             return Err("the levels are still being listed: ask again in a moment".into());

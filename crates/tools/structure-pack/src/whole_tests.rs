@@ -1,7 +1,8 @@
 use super::*;
+use mesh_edit::math::Vec3;
 use crate::ThingKind;
 use crate::collide::{INVISIBLE, Solid};
-use crate::fixtures::{GLASS, GROUND, STONE, everything, packed_whole, ring_area};
+use crate::fixtures::{GLASS, GROUND, STONE, everything, packed_as, packed_whole, ring_area};
 use crate::recipe::{Recipes, Style};
 
 fn row() -> LevelRow {
@@ -34,6 +35,33 @@ fn the_ground_and_all_that_stops_things_come_along() {
     assert_eq!(p.things.len(), level.things.len());
     assert!(p.things.iter().any(|t| t.kind == ThingKind::Start));
     assert_eq!((p.summary.holes_closed, p.summary.holes_left), (0, 0));
+}
+
+#[test]
+fn without_its_ground_what_was_built_stays_where_it_was() {
+    let level = everything();
+    let [all, built] = [packed_whole(&level), packed_as(&level, |r| bare(&r))];
+    assert!(!built.faces.is_empty() && built.faces.len() < all.faces.len());
+    let ground = &level.structure.materials[usize::from(GROUND)].name;
+    assert!(built.materials.iter().all(|m| m.shader != *ground));
+    assert!(!built.collision.solids.is_empty());
+    assert!(!built.collision.materials.contains(ground));
+    // Every corner it has is one the whole has, in the same place.
+    let corners = |p: &crate::Packed| -> Vec<Vec3> { p.faces.iter().flat_map(points).collect() };
+    let there = corners(&all);
+    let same = |a: &Vec3, b: &Vec3| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4);
+    assert!(corners(&built).iter().all(|p| there.iter().any(|q| same(p, q))));
+}
+
+#[test]
+fn its_key_says_whether_its_ground_is_there() {
+    let all = recipe(&row(), 0, None);
+    let built = bare(&all);
+    assert_eq!(built.key, "whole-halo3-lockout-0-bare");
+    assert!(built.is_whole() && built.problems().is_empty(), "{:?}", built.problems());
+    assert!(is_bare(&built.key) && !is_bare(&all.key) && !is_bare("tower-bare"));
+    assert_eq!(key_with(&built.key, true), all.key);
+    assert_eq!(key_with(&built.key, false), built.key);
 }
 
 #[test]

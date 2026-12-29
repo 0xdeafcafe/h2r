@@ -4,6 +4,7 @@
 
 use scenario_edit::geometry::{Vec3, sub};
 use structure_pack::played::Share;
+use structure_pack::whole;
 
 use super::placed::halves;
 use super::shown;
@@ -82,7 +83,8 @@ fn along(cx: &mut Cx<'_, '_>, id: u32, open: &mut bool) {
     let Some(p) = cx.app.standing.get(id) else { return };
     let Some(shape) = cx.app.standing.shape_of(p) else { return };
     let has = SHARES.map(|(share, ..)| (shape.has(share), p.played.has(share)));
-    if has.iter().all(|(n, _)| *n == 0) {
+    let level = cx.app.standing.is_level(id).then(|| !whole::is_bare(&p.key));
+    if level.is_none() && has.iter().all(|(n, _)| *n == 0) {
         return;
     }
     let ui = cx.ui;
@@ -91,6 +93,12 @@ fn along(cx: &mut Cx<'_, '_>, id: u32, open: &mut bool) {
         return;
     }
     form::names_whole(ui, SHARES.map(|(_, _, name, _)| name), || {
+        if let Some(mut on) = level {
+            let tip = Tip::new("Ground and cliffs", "The land the level stands in, with its plants and its water. Off, only what was built stands there");
+            if (Property { id: "along-ground", tip, ..Property::default() }).tick(ui, &mut on) {
+                cx.actions.push(Action::Stand(StandAction::Ground { id, on }));
+            }
+        }
         for ((share, row, name, does), (n, mut on)) in SHARES.into_iter().zip(has) {
             let off = (n == 0).then_some("There are none in it");
             if (Property { id: row, tip: Tip::new(name, does), off, ..Property::default() }).tick_says(ui, &mut on, &thousands(n)) {

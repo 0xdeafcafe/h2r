@@ -396,6 +396,11 @@ impl App {
                 change.wholes.extend(self.whole_level(&add.key, true).map_err(Invalid)?);
             }
         }
+        for m in &change.moves.clone() {
+            let Some((ground, p)) = m.ground.zip(placed.get(m.id)) else { continue };
+            let key = structure_pack::whole::key_with(&p.key, ground);
+            change.wholes.extend(self.whole_level(&key, true).map_err(Invalid)?);
+        }
         let ids = placed.change(&index, &change).map_err(Invalid)?;
         starter_map::placed::in_the_pack(&self.data_root(), &placed)
             .map_err(|e| Refused(e.to_string()))?;

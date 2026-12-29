@@ -129,7 +129,7 @@ pub fn collide(
     if level.collision.solids.is_empty() {
         return out;
     }
-    if recipe.is_whole() {
+    if recipe.is_whole() && recipe.keep_ground {
         return all_there(level, recipe);
     }
     let ground: Vec<bool> = level

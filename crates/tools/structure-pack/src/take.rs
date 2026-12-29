@@ -54,6 +54,8 @@ pub struct Taken {
     pub ground: usize,
     /// The box round it.
     pub bounds: [Vec3; 2],
+    /// The box round it and the ground that was left behind.
+    pub around: [Vec3; 2],
     pub area: f32,
 }
 
@@ -193,6 +195,7 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
 
     let mut out = Taken {
         bounds: EMPTY,
+        around: EMPTY,
         ..Taken::default()
     };
     let everything = recipe.is_whole();
@@ -233,6 +236,12 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
         };
         let pieces: Vec<Vec<Node>> = pieces.into_iter().flat_map(|p| leave.split(p).1).collect();
         if pieces.is_empty() {
+            continue;
+        }
+        let is_nature = matches!(is, Matter::Ground | Matter::Plant | Matter::Water);
+        if everything && is_nature && !recipe.keep_ground {
+            points(face).into_iter().for_each(|p| grow(&mut out.around, p));
+            out.ground += 1;
             continue;
         }
         if everything && let Part::Object(number) = face.part {
@@ -276,7 +285,10 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
 impl Taken {
     fn keep(&mut self, face: TakenFace) {
         let p = points(&face.face);
-        p.into_iter().for_each(|p| grow(&mut self.bounds, p));
+        p.into_iter().for_each(|p| {
+            grow(&mut self.bounds, p);
+            grow(&mut self.around, p);
+        });
         self.area += 0.5 * length(cross(sub(p[1], p[0]), sub(p[2], p[0])));
         self.faces.push(face);
     }

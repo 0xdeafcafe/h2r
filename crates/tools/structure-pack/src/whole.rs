@@ -12,6 +12,30 @@ use crate::recipe::{Kind, LevelRow, Recipe, State, Volume, fine};
 /// What the key of a whole level begins with, and of nothing else.
 pub const KEY: &str = "whole-";
 
+/// What the key of one without its ground ends with.
+const BARE: &str = "-bare";
+
+/// Whether `key` is a whole level's, without its ground.
+pub fn is_bare(key: &str) -> bool {
+    key.starts_with(KEY) && key.ends_with(BARE)
+}
+
+/// The key of whole level `key` with its ground, or without.
+pub fn key_with(key: &str, ground: bool) -> String {
+    let full = if is_bare(key) { &key[..key.len() - BARE.len()] } else { key };
+    if ground { full.to_owned() } else { format!("{full}{BARE}") }
+}
+
+/// The whole level `of` without the ground, cliffs, plants and water round
+/// what was built. It stands where all of it would.
+pub fn bare(of: &Recipe) -> Recipe {
+    Recipe {
+        key: key_with(&of.key, false),
+        keep_ground: false,
+        ..of.clone()
+    }
+}
+
 /// The recipe of structure BSP `bsp` of `of`. `part` is what a person calls
 /// it, where the level has several.
 pub fn recipe(of: &LevelRow, bsp: u32, part: Option<&str>) -> Recipe {
