@@ -475,7 +475,8 @@ mod tests {
     fn a_television_is_picked_by_the_person_when_there_are_several() {
         let temp = Temp::new("setup-several");
         let (places, memory) = (places(&temp), Memory::open(&temp.0));
-        let (tools, stop, sends) = (Acted::default(), Stop::default(), Sends::default());
+        // Xcode is there, whatever computer this runs on.
+        let (tools, stop, sends) = (Acted::default().says("xcode-select", "/Xcode"), Stop::default(), Sends::default());
         let mut found = tv(false, None);
         let ask = |found: &Found, picked: Option<&str>| {
             let with = With {
