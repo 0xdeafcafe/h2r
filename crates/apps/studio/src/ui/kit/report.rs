@@ -48,6 +48,11 @@ const CHECK_LEAST: f32 = 68.0;
 const TITLE_LEAST: f32 = 96.0;
 
 impl Ledger {
+    /// What its columns take before the last, with `checks` of marks.
+    pub(crate) fn fixed(&self, checks: usize) -> f32 {
+        self.picture_col + self.title_col + self.status_col + self.check_col * checks as f32
+    }
+
     /// The same in a list `short` too narrow for what its last column holds:
     /// the room beside the pictures goes first, then what `checks` columns
     /// have to spare, then the names.

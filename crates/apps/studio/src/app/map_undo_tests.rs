@@ -88,6 +88,24 @@ fn a_step_made_after_an_undo_leaves_older_undone_steps_behind() {
     assert_eq!(app.doc_can(Doc::Tag(weap_id())), (false, true));
 }
 
+/// The newer step is undone as well, so none that is still done is newer than
+/// the one it left behind.
+#[test]
+fn redo_does_what_was_just_undone_and_not_a_step_left_behind() {
+    let t = Temp::new("map-undo-left-behind");
+    let (mut app, ..) = tag_app(&t.0);
+    let was = flag_x(&app);
+    set_speed(&mut app, 4.0);
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    app.session.apply(flag(10.0)).unwrap();
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    assert_eq!((flag_x(&app), speed(&app)), (was, json!(2.5)));
+
+    app.dispatch(Action::RedoIn(ToolKind::Tags));
+    assert_eq!((flag_x(&app), speed(&app)), (10.0, json!(2.5)));
+    assert_eq!(app.doc_can(Doc::Map), (true, false));
+}
+
 #[test]
 fn a_browsed_maps_draft_keeps_its_own_stack() {
     let t = Temp::new("map-undo-browse");

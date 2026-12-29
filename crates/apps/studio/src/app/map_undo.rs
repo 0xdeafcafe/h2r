@@ -267,12 +267,9 @@ impl App {
     }
 
     /// The number of the newest step of the level and of the documents of the
-    /// tool in hand, undone or not; 0 with a tool that has none. What was
-    /// undone before that step was made is gone.
+    /// tool in hand, undone or not. What was undone before that step was made
+    /// is gone: Redo after Undo does the step that was just undone.
     pub(super) fn map_made(&self) -> u64 {
-        if self.environment_turn().is_none() && !self.ground_in_turn() {
-            return 0;
-        }
         // What stands on the ground goes with that, and is no change of its own.
         let placed = self.session.steps(true, 0).chain(self.session.steps(false, 0)).filter(|step| step.1 != CARRIED).map(number).max();
         let tags = self.tags.steps_in_turn(true, 0).chain(self.tags.steps_in_turn(false, 0)).map(number).max();

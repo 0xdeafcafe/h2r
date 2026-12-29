@@ -224,12 +224,18 @@ impl LevelChecks {
             let columns = if kind == Kind::Campaign { CAMPAIGN.as_slice() } else { MULTIPLAYER.as_slice() };
             // A level that is picked has its two buttons in the last column.
             let style = ui.clone_style();
-            let fixed = shape.picture_col + shape.title_col + shape.status_col + shape.check_col * columns.len() as f32;
-            let pads = 2.0 * style.cell_padding()[0] * (columns.len() + 4) as f32;
             let last = show_button("checks-show").natural(ui) + space::ICON + size::TOOL;
-            let shape = &shape.narrowed(last + pads + fixed + style.scrollbar_size() - area.width(), columns.len());
-            let fixed = shape.picture_col + shape.title_col + shape.status_col + shape.check_col * columns.len() as f32;
-            let room = (area.width() - fixed - pads - style.scrollbar_size()).floor().max(1.0);
+            // What the last column has left, with `checks` columns of marks.
+            let left = |shape: &report::Ledger, checks: usize| {
+                let pads = 2.0 * style.cell_padding()[0] * (checks + 4) as f32;
+                area.width() - shape.fixed(checks) - pads - style.scrollbar_size()
+            };
+            let fitted = shape.narrowed(last - left(shape, columns.len()), columns.len());
+            // The marks go where they leave the last column no room: its words
+            // say what failed, and the saved checks show the rest.
+            let columns: &[&str] = if left(&fitted, columns.len()) < last { &[] } else { columns };
+            let shape = &if columns.is_empty() { shape.narrowed(last - left(shape, 0), 0) } else { fitted };
+            let room = left(shape, columns.len()).floor().max(1.0);
             let Some(table) = row::Table::data(ui, "##check-level-rows", columns.len() + 4, area.size()) else { return };
             let fixed = |w| Some(TableColumnWidth::Fixed(w));
             table.column("##Picture", fixed(shape.picture_col));
@@ -250,7 +256,7 @@ impl LevelChecks {
                     table.cell(1);
                     words::muted(ui, source);
                 }
-                if let Some(press) = self.level_row(ui, app, cx.gpu, &table, (shape, room), row, kind) {
+                if let Some(press) = self.level_row(ui, app, cx.gpu, &table, (shape, room, columns.len()), row, kind) {
                     ask = Some(press);
                 }
             }
@@ -266,7 +272,7 @@ impl LevelChecks {
         });
         foot.paint(t::WINDOW).pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |area| {
             let mut bar = Dock::new(ui, area);
-            let counts = format!("{assessed} checked     {fault_count} faults");
+            let counts = format!("{assessed} checked     {}", faults(fault_count));
             let right = bar.cut(Edge::Right, Len::Is(ui.calc_text_size(&counts)[0]));
             report::line(ui, bar.rest(), t::LABEL, note);
             report::line(ui, right, t::LABEL, &counts);
@@ -280,11 +286,12 @@ impl LevelChecks {
     }
 
     /// One level. `room` is how wide its last column is: what is wrong goes on
-    /// to more lines in it, and the row grows with them.
+    /// to more lines in it, and the row grows with them. `checks` is how many
+    /// columns of marks there are, all of them or none.
     #[allow(clippy::too_many_arguments)]
     fn level_row(
         &mut self, ui: &Ui, app: &App, gpu: &mut crate::viewport::Gpu<'_>,
-        table: &row::Table<'_>, (shape, room): (&report::Ledger, f32), row: &Row<'_>, kind: Kind,
+        table: &row::Table<'_>, (shape, room, checks): (&report::Ledger, f32, usize), row: &Row<'_>, kind: Kind,
     ) -> Option<Ask> {
         let key = &row.entry.level.load_name;
         let title = &row.entry.title;
@@ -335,6 +342,7 @@ impl LevelChecks {
         };
         centre(ui, height, tone, verdict);
         match kind {
+            _ if checks == 0 => {}
             Kind::Multiplayer => MP_GROUPS.into_iter().enumerate().for_each(|(n, group)| {
                 table.cell(n + 3);
                 let checks = checks_in(row.result, group);
@@ -354,7 +362,7 @@ impl LevelChecks {
             }),
         }
 
-        table.cell(if kind == Kind::Campaign { 8 } else { 9 });
+        table.cell(checks + 3);
         if self.picked.contains(key) {
             let open_id = format!("checks-show-{key}");
             let run_id = format!("checks-run-{key}");
@@ -385,6 +393,11 @@ impl LevelChecks {
         }
         open
     }
+}
+
+/// How many faults, in words.
+pub(super) fn faults(n: usize) -> String {
+    if n == 1 { "1 fault".to_owned() } else { format!("{n} faults") }
 }
 
 fn centre(ui: &Ui, height: f32, ink: [f32; 4], text: &str) {

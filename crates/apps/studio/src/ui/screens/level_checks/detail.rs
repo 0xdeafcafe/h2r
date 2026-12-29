@@ -53,7 +53,7 @@ impl LevelChecks {
                 {
                     continue;
                 }
-                let note = if failed != 0 { format!("{failed} faults") } else if passed != 0 {
+                let note = if failed != 0 { levels::faults(failed) } else if passed != 0 {
                     format!("{passed} of {}", passed + unmeasured)
                 } else { "Not checked yet".to_owned() };
                 col.put(|_| {
@@ -69,21 +69,21 @@ impl LevelChecks {
                 }
             }
             col.put(|_| row::group_height(ui, "This fault", report::GROUP));
-            col.inset(Pad::sides(space::EDGE, space::ICON), |col| col.put(|w| {
-                if let Some(check) = chosen {
-                    let expected = check.expected.as_deref().unwrap_or("Not recorded");
-                    words::paragraph(ui, &format!("Expected   {expected}"), t::LABEL, w);
-                    words::paragraph(ui, &format!("Found   {}", check.message), t::TEXT, w);
-                    if let Some(previous) = check.previous {
-                        words::muted(ui, format!("Before that   {}", status(previous).1));
-                    }
-                    if known {
-                        words::muted(ui, "Known fault");
-                    }
-                } else {
-                    words::note(ui, "No fault is selected.", None);
+            col.inset(Pad::sides(space::EDGE, space::ICON), |col| {
+                let Some(check) = chosen else {
+                    col.put(|_| words::note(ui, "No fault is selected.", None));
+                    return;
+                };
+                let expected = check.expected.as_deref().unwrap_or("Not recorded");
+                col.put(|w| words::paragraph(ui, &format!("Expected   {expected}"), t::LABEL, w));
+                col.put(|w| words::paragraph(ui, &format!("Found   {}", check.message), t::TEXT, w));
+                if let Some(previous) = check.previous {
+                    col.put(|_| words::muted(ui, format!("Before that   {}", status(previous).1)));
                 }
-            }));
+                if known {
+                    col.put(|_| words::muted(ui, "Known fault"));
+                }
+            });
             col.inset(Pad::sides(space::EDGE, space::ICON), |col| col.put(|_| {
                 if Button::new("checks-physics-here", "Physics", "Compares the movement results for this level")
                     .off((level.game != Game::Halo1).then_some("Choose a Halo level to compare its movement")).show(ui)
