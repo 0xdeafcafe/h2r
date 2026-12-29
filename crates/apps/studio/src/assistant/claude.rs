@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use super::conversation::Cost;
 use super::pipe::Start;
 use super::wire::{Answer, End, Event, Halt, Message, Wire};
 use super::{MCP, Setup, ToolServer};
@@ -239,6 +240,13 @@ impl Claude {
     }
 }
 
+/// What the conversation has cost so far, all of it: an estimate of Claude
+/// Code's own, at the prices of the API.
+fn cost(line: &Value) -> Option<Event> {
+    let usd = line["total_cost_usd"].as_f64().filter(|usd| *usd > 0.0)?;
+    Some(Event::Cost(Cost { usd, tokens: 0 }))
+}
+
 /// The texts of a message's content, a string or blocks.
 fn texts(content: &Value) -> String {
     match content {
@@ -291,7 +299,8 @@ impl Wire for Claude {
             Some("stream_event") if own => self.stream(&line["event"]).into_iter().collect(),
             Some("assistant") if own => self.assistant(&line),
             Some("user") if own => self.results(&line),
-            Some("result") => vec![self.result(&line)],
+            Some("result") => cost(&line).into_iter().chain([self.result(&line)]).collect(),
+            Some("rate_limit_event") => vec![Event::Used],
             _ => Vec::new(),
         };
         (events, Vec::new())
@@ -368,6 +377,15 @@ mod tests {
         assert_eq!(said, [Event::Said { id: "whole:1".into(), text: "Done".into() }]);
         assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done"})), [Event::Ended(End::Done)]);
         assert!(w.read("not json").0.is_empty());
+    }
+
+    #[test]
+    fn a_turn_says_what_the_conversation_cost_and_that_the_plan_was_used() {
+        let mut w = Claude::default();
+        let end = json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done", "total_cost_usd": 0.42});
+        assert_eq!(read(&mut w, end), [Event::Cost(Cost { usd: 0.42, tokens: 0 }), Event::Ended(End::Done)]);
+        let used = json!({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning", "resetsAt": 1_798_768_800, "utilization": 0.84}});
+        assert_eq!(read(&mut w, used), [Event::Used]);
     }
 
     #[test]

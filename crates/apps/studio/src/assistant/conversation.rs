@@ -246,6 +246,42 @@ pub enum Entry {
     },
 }
 
+/// What answers cost, as the program that gave them counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cost {
+    /// US dollars at the prices of the API. An estimate, and not a bill: a
+    /// plan pays for it already (Claude).
+    pub usd: f64,
+    /// Codex says tokens alone.
+    pub tokens: u64,
+}
+
+impl Cost {
+    fn and(self, other: Cost) -> Cost {
+        Cost { usd: self.usd + other.usd, tokens: self.tokens + other.tokens }
+    }
+
+    /// "about US$0.42", "12k tokens". None when nothing was said of it.
+    pub fn words(&self) -> Option<String> {
+        let usd = match self.usd {
+            0.005.. => Some(format!("about US${:.2}", self.usd)),
+            usd if usd > 0.0 => Some("less than US$0.01".to_owned()),
+            _ => None,
+        };
+        let tokens = match self.tokens {
+            0 => None,
+            n @ ..1_000 => Some(format!("{n} tokens")),
+            n @ ..1_000_000 => Some(format!("{}k tokens", n / 1_000)),
+            n => Some(format!("{:.1}M tokens", n as f64 / 1e6)),
+        };
+        match (usd, tokens) {
+            (Some(usd), Some(tokens)) => Some(format!("{usd}, {tokens}")),
+            (usd, tokens) => usd.or(tokens),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Conversation {
@@ -271,6 +307,10 @@ pub struct Conversation {
     /// Seconds since the epoch.
     pub made: u64,
     pub used: u64,
+    /// What it has cost with the program that holds it, and what it had cost
+    /// before that one began.
+    pub cost: Cost,
+    pub cost_before: Cost,
     pub entries: Vec<Entry>,
 }
 
@@ -425,6 +465,21 @@ impl Conversation {
     pub fn begin_again(&mut self) {
         (self.session, self.known, self.back_to) = (None, false, None);
         self.tell = !self.said_nothing();
+        self.cost_before = self.cost_before.and(std::mem::take(&mut self.cost));
+    }
+
+    /// The program says that the conversation has cost `all` with it.
+    pub fn costs(&mut self, all: Cost) {
+        // It counts from nothing again: what it said before is on top.
+        if all.usd < self.cost.usd || all.tokens < self.cost.tokens {
+            self.cost_before = self.cost_before.and(self.cost);
+        }
+        self.cost = all;
+    }
+
+    /// What all of it has cost.
+    pub fn whole_cost(&self) -> Cost {
+        self.cost_before.and(self.cost)
     }
 
     /// What was said, for a program that has not heard it.
@@ -583,6 +638,29 @@ mod tests {
         assert_eq!(claude.told(), "Owner: one\n\nAssistant: 1");
         assert_eq!(claude.back_before(0).unwrap().text, "one");
         assert!(!claude.tell && claude.told().is_empty(), "nothing was said before the first");
+    }
+
+    #[test]
+    fn a_conversation_costs_what_each_program_it_had_said() {
+        let of = |usd, tokens| Cost { usd, tokens };
+        let mut c = Conversation { id: ID.into(), choice: Choice::ALL[0], ..Conversation::default() };
+        assert_eq!(c.whole_cost().words(), None);
+        c.costs(of(0.25, 0));
+        c.costs(of(0.5, 0));
+        assert_eq!(c.whole_cost().words().unwrap(), "about US$0.50", "each says all of it so far");
+        // A process that counts from nothing again.
+        c.costs(of(0.25, 0));
+        assert_eq!(c.whole_cost(), of(0.75, 0));
+        c.begin_again();
+        c.costs(of(0.0, 12_345));
+        assert_eq!(c.whole_cost().words().unwrap(), "about US$0.75, 12k tokens");
+        assert_eq!(of(0.001, 0).words().unwrap(), "less than US$0.01");
+        assert_eq!(of(0.0, 2_500_000).words().unwrap(), "2.5M tokens");
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store(dir.path().join("assistant"));
+        store.save(&c).unwrap();
+        assert_eq!(store.all()[0].whole_cost(), c.whole_cost());
     }
 
     #[test]

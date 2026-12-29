@@ -24,7 +24,7 @@ const ANSWER: &str = "assistant.answer";
 /// What only the owner does.
 pub const OWNERS: [&str; 3] = [SEND, STOP, ANSWER];
 
-const ONE: &str = r#"{"id":"string","name":"string","package":"string|null","map":"string|null","tag":"string|null","with":"claude|codex|rush-claude|rush-codex|ollama","used":"integer","working":"boolean","shown":"boolean"}"#;
+const ONE: &str = r#"{"id":"string","name":"string","package":"string|null","map":"string|null","tag":"string|null","with":"claude|codex|rush-claude|rush-codex|ollama","used":"integer","working":"boolean","shown":"boolean","cost":"{usd,tokens}"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -38,12 +38,12 @@ const METHODS: &[MethodDef] = &[
         LIST,
         "The assistant's conversations: those about the open package or map, or `all` of them, the latest used first. `others` counts the rest. `spark` is one Guilty Spark asked for somebody. `loading` while they are read from disk",
         r#"{"all?":"boolean"}"#,
-        r#"{"conversations":"[{id,name,package,map,tag,spark,with,used,working,shown}]","others":"integer","loading":"boolean"}"#,
+        r#"{"conversations":"[{id,name,package,map,tag,spark,with,used,working,shown,cost}]","others":"integer","loading":"boolean"}"#,
         "{}",
     ),
     def(
         READ,
-        "A conversation (`conversation`, else the one shown): what was said, each use of a tool as its one line, what waits to be sent, and the questions that wait for the owner. `last` entries (default 40)",
+        "A conversation (`conversation`, else the one shown): what was said, each use of a tool as its one line, what waits to be sent, and the questions that wait for the owner. `cost` is what its answers came to: `usd` at the prices of the API as Claude Code estimates it, `tokens` as Codex counts them. `last` entries (default 40)",
         r#"{"conversation?":"string","last?":"integer"}"#,
         r#"{"conversation":"object","entries":"[{is: you|said|used|note, ...}]","queue":"[string]","asks":"[{id, what?, detail?, questions?}]","signed_out":"string|null"}"#,
         "{}",
@@ -122,7 +122,7 @@ fn one(app: &App, c: &Conversation) -> Value {
     json!({
         "id": c.id, "name": c.name(), "package": c.about.package, "map": c.about.map, "tag": c.about.tag,
         "spark": c.spark, "with": c.choice.id(), "used": c.used, "working": app.assistant.working(&c.id),
-        "shown": app.assistant.shown.as_ref() == Some(&c.id),
+        "shown": app.assistant.shown.as_ref() == Some(&c.id), "cost": c.whole_cost(),
     })
 }
 

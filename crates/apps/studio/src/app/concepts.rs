@@ -1,7 +1,7 @@
 //! Block-out to concepts, the App's side of the board
 //! (docs/apps/studio/concepts.md, "Flow 2", "The board", "Ownership and
 //! Accept"): the estimates and sets the socket's `concept.*` start and read
-//! (`api::concepts`), and the owner's Key, Pick, Keep, Accept and Settle,
+//! (`api::concepts`), and the owner's Key, Pick, Keep and Accept,
 //! which only the window runs ([`ConceptAction`], History's board
 //! and its Accept on a `concept_set` item).
 //!
@@ -12,22 +12,18 @@
 //! | Cancel | Stops the cells not yet sent; one already sent finishes and is kept | nothing |
 //! | Key, Pick, Keep | The owner's choice: one key for the set (mood and default materials), at most one pick for each other view (its overrides, only with a key), and which paintings to keep | nothing |
 //! | Accept | Rechecks every cached input's digest and the destination, then writes the kept paintings, the passes of each view they are of, the set's record with the key and picks, and `chosen.yaml` into the package as one step of the block-out's undo (`Blockout::commit_files`) | `sources/<map>/concepts/...`, `.gitattributes` |
-//! | Settle | The owner ends a paid hold whose outcome nobody saw as charged or released (`budget::resolve`) | the AI ledger and reservations |
 //!
 //! The default source is Codex (the user's ChatGPT allowance) whatever the
 //! Keychain holds: an OpenAI key changes nothing here, and no USD is
-//! estimated or entered in the ledger. `H2_IMAGEGEN=fake` swaps in the fake
+//! estimated. `H2_IMAGEGEN=fake` swaps in the fake
 //! source to try the flow.
 //!
 //! `source: "openai"` is the one paid source, only when asked for by name
 //! (nothing falls back to it). Its estimate prices the calls it would make
-//! (`ai::budget::PRICES` for the pinned model and quality, plus the clay
-//! input) and refuses an unpriced model. Generate refuses an estimate whose
-//! quote moved, holds each call's quote against the month's cap
-//! (`budget::reserve_many`), charges the ledger once per finished image, and
-//! releases a hold when nothing was billed (a cancel, a quota, a cache hit).
-//! A call that may have been billed but gave no picture keeps its hold
-//! (unknown) until the owner settles it, and its dispatch ID is refused.
+//! (`ai::prices::PRICES` for the pinned model and quality, plus the clay
+//! input) and refuses an unpriced model. Each call is marked before it goes
+//! out ([`sent::Sent`]); one marked before is refused, so a request that a
+//! restart broke off is not paid for twice.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -41,12 +37,16 @@ use studio_proto::code;
 
 use super::App;
 use super::blockout::{FileChange, put_file};
-use crate::ai::budget;
+use crate::ai::prices;
 use crate::api::err;
 use crate::concepts::adherence::{self, Score};
 use crate::concepts::passes::{self, Eye};
 use crate::concepts::{self as c, Briefing, CountError, Steering};
 use crate::imagegen::{EditFiles, GenError, GenRequest, ImageSource};
+
+mod sent;
+
+use sent::Sent;
 
 /// Estimates and sets kept in memory.
 pub const KEEP: usize = 16;
@@ -158,14 +158,13 @@ impl Paid {
         self.per_call() * calls as f64
     }
 
-    /// The prices now, for the same configuration; `None` when it has
-    /// become unpriced.
+    /// The configuration with its prices; `None` when it has none.
     fn priced(model: &str, quality: &str) -> Option<Paid> {
         Some(Paid {
             model: model.to_owned(),
             quality: quality.to_owned(),
-            per_image: budget::price(c::OPENAI, model, quality)?,
-            input: budget::input_price(c::OPENAI, model)?,
+            per_image: prices::price(c::OPENAI, model, quality)?,
+            input: prices::input_price(c::OPENAI, model)?,
         })
     }
 }
@@ -218,7 +217,6 @@ pub struct Estimate {
     pub views: Vec<ViewPlan>,
     /// Paintings of each view.
     pub candidates: usize,
-    pub confirm: bool,
     pub briefing: Briefing,
     pub steering: Steering,
     /// The source selected (`codex`) and the generator that runs it.
@@ -226,8 +224,6 @@ pub struct Estimate {
     pub generator: &'static str,
     /// Set for `openai`: the pinned configuration and its prices.
     pub paid: Option<Paid>,
-    /// Cache hits when the estimate was made (its quote counts the rest).
-    pub hits_at: usize,
 }
 
 impl Estimate {
@@ -331,14 +327,9 @@ pub struct Cell {
     pub made: Option<Made>,
     /// Reused from the cache: no call was made for it.
     pub hit: bool,
-    /// Sent to the source (accounted for even when cancelled after).
+    /// Sent to the source.
     pub sent: bool,
     pub kept: bool,
-    /// A paid cell's money: `charged`, `released` or `unknown`.
-    pub billing: Option<&'static str>,
-    /// USD charged (the quote; the provider does not bill per call on
-    /// the response).
-    pub usd: Option<f64>,
 }
 
 impl Cell {
@@ -354,7 +345,6 @@ enum Event {
     Done(usize, Result<Made, GenError>, bool),
     NotSent(usize, String, &'static str),
     Cancelled(usize),
-    Billing(usize, &'static str, Option<f64>),
 }
 
 /// One `concept.generate`.
@@ -375,8 +365,9 @@ pub struct Set {
 }
 
 impl Set {
-    fn poll(&mut self) {
-        let Some(rx) = &self.rx else { return };
+    /// Whether it ended meanwhile.
+    fn poll(&mut self) -> bool {
+        let Some(rx) = &self.rx else { return false };
         let mut closed = false;
         loop {
             match rx.try_recv() {
@@ -397,6 +388,7 @@ impl Set {
                 }
             }
         }
+        closed
     }
 
     pub fn running(&self) -> bool {
@@ -424,17 +416,6 @@ impl Set {
         }
     }
 
-    /// USD charged so far (a paid set's ledger lines).
-    pub fn charged(&self) -> f64 {
-        self.cells.iter().filter(|c| c.billing == Some("charged")).filter_map(|c| c.usd).sum()
-    }
-
-    /// The reservation and ledger ID of one cell's call:
-    /// `<set>/<view>/<sample>`.
-    pub fn dispatch_id(&self, address: &str) -> String {
-        format!("{}/{address}", self.id)
-    }
-
     pub fn cell(&self, address: &str) -> Option<&Cell> {
         self.cells.iter().find(|c| c.address() == address)
     }
@@ -451,7 +432,6 @@ impl Set {
             "source": e.source,
             "generator": e.generator,
             "accounting": e.accounting(),
-            "usd_charged": self.charged(),
             "brief": e.briefing.json(),
             "unbriefed": e.briefing.unbriefed(),
             "views": e.views.iter().map(|v| json!({
@@ -483,11 +463,6 @@ impl Set {
                 }
                 if let Some(k) = cell.error {
                     v["error"] = json!(k);
-                }
-                if let Some(b) = cell.billing {
-                    v["billing"] = json!(b);
-                    v["usd"] = json!(cell.usd);
-                    v["dispatch"] = json!(self.dispatch_id(&address));
                 }
                 if let Some(m) = &cell.made {
                     v["painting"] = json!(m.painting.display().to_string());
@@ -535,12 +510,6 @@ fn apply(cells: &mut [Cell], ev: Event) {
                 cell.reason = Some(why);
             }
         }
-        Event::Billing(i, how, usd) => {
-            if let Some(cell) = cells.get_mut(i) {
-                cell.billing = Some(how);
-                cell.usd = usd;
-            }
-        }
         Event::Cancelled(i) => {
             if let Some(cell) = cells.get_mut(i).filter(|c| c.state == CellState::Queued) {
                 cell.state = CellState::Cancelled;
@@ -563,6 +532,8 @@ pub struct Concepts {
     paid: Option<(Arc<dyn ImageSource>, String)>,
     estimates: Vec<Estimate>,
     pub sets: Vec<Set>,
+    /// Who made sets since it was last asked.
+    used: Vec<&'static str>,
 }
 
 impl Concepts {
@@ -627,8 +598,15 @@ impl Concepts {
     /// Collects what the sets' threads finished.
     pub fn poll(&mut self) {
         for s in &mut self.sets {
-            s.poll();
+            if s.poll() {
+                self.used.push(s.estimate.source);
+            }
         }
+    }
+
+    /// Whose sets ended since this was last asked.
+    pub(crate) fn take_used(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.used)
     }
 
     fn sample_dir(&self, key: &str) -> PathBuf {
@@ -677,41 +655,24 @@ struct Job {
     view: usize,
     dir: PathBuf,
     req: GenRequest,
-    /// The call's reservation and ledger ID (paid sets).
+    /// The call's ID, `<set>/<view>/<sample>`.
     id: String,
 }
 
-/// What a paid set's thread settles against.
-struct Spend {
-    root: PathBuf,
-    day: String,
-    /// USD one call is quoted at.
-    per_call: f64,
+/// Makes a call's folder and marks a paid one as sent, or says why it does
+/// not go out.
+fn ready(job: &Job, marks: Option<&Sent>) -> Result<(), String> {
+    let work = &job.req.work_dir;
+    std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let Some(marks) = marks else { return Ok(()) };
+    marks.mark(&job.id).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => sent_before(&job.id),
+        _ => format!("not sent: what is sent could not be noted down: {e}"),
+    })
 }
 
-/// A paid cell's money after its call: a picture or an error. A picture is
-/// charged (once, whatever happens to its file after). A quota, sign-in or
-/// missing generator was never billed, so the hold ends. Anything else may
-/// have been billed: the hold stays, unknown.
-fn settle(spend: &Spend, id: &str, r: &Result<crate::imagegen::Generated, GenError>) -> (&'static str, Option<f64>) {
-    match r {
-        Ok(_) => {
-            // A ledger that cannot be written still leaves the hold.
-            if budget::charge(&spend.root, id, c::OPENAI, spend.per_call, &spend.day).is_ok() {
-                ("charged", Some(spend.per_call))
-            } else {
-                ("unknown", None)
-            }
-        }
-        Err(GenError::Quota(_) | GenError::Unauthenticated(_) | GenError::Missing(_)) => {
-            let _ = budget::release(&spend.root, id);
-            ("released", None)
-        }
-        Err(_) => {
-            let _ = budget::mark_unknown(&spend.root, id);
-            ("unknown", None)
-        }
-    }
+fn sent_before(id: &str) -> String {
+    format!("{id} was sent before and may have been paid for: give a new request_id")
 }
 
 /// The set's thread: each cell in order, from the cache or the source.
@@ -719,52 +680,35 @@ fn dispatch(
     source: Arc<dyn ImageSource>,
     jobs: Vec<Job>,
     clays: Vec<Clay>,
-    spend: Option<Spend>,
+    marks: Option<Sent>,
     cancel: Arc<AtomicBool>,
     tx: mpsc::Sender<Event>,
 ) {
     let mut stopped: Option<(String, &'static str)> = None;
-    let release = |job: &Job| {
-        if let Some(sp) = &spend {
-            let _ = budget::release(&sp.root, &job.id);
-        }
-    };
     for job in jobs {
         let i = job.index;
         let clay = &clays[job.view];
         if cancel.load(Ordering::SeqCst) {
-            release(&job);
             let _ = tx.send(Event::Cancelled(i));
             continue;
         }
         if let Some((why, kind)) = &stopped {
-            release(&job);
             let _ = tx.send(Event::NotSent(i, why.clone(), kind));
             continue;
         }
         if let Some((bytes, meta)) = cached(&job.dir) {
-            // Another set made it since this one reserved: no call, no charge.
-            release(&job);
             let _ = tx.send(Event::Done(i, made_of(&job.dir, &bytes, &meta, clay), true));
             continue;
         }
+        if let Err(why) = ready(&job, marks.as_ref()) {
+            let _ = tx.send(Event::NotSent(i, why, "failed"));
+            continue;
+        }
         let _ = tx.send(Event::Running(i));
-        let sent = match std::fs::create_dir_all(&job.req.work_dir) {
-            Ok(()) => source.generate(&job.req),
-            Err(e) => {
-                // Nothing was sent.
-                release(&job);
-                let err = GenError::Failed(format!("{}: {e}", job.req.work_dir.display()));
-                let _ = tx.send(Event::Done(i, Err(err), false));
-                continue;
-            }
-        };
-        if let Some(sp) = &spend {
-            let (how, usd) = settle(sp, &job.id, &sent);
-            let _ = tx.send(Event::Billing(i, how, usd));
-            if how == "unknown" {
-                stopped = Some(("not sent: an earlier cell's billing is unknown".into(), "billing_unknown"));
-            }
+        let sent = source.generate(&job.req);
+        let refused = matches!(&sent, Err(GenError::Quota(_) | GenError::Unauthenticated(_) | GenError::Missing(_)));
+        if let Some(marks) = marks.as_ref().filter(|_| refused) {
+            marks.unmark(&job.id);
         }
         let r = sent.and_then(|g| {
             let bytes = std::fs::read(&g.png).map_err(|e| GenError::NoImage(format!("{}: {e}", g.png.display())))?;
@@ -788,32 +732,6 @@ fn dispatch(
     }
 }
 
-/// How the owner settles a paid hold nobody saw the outcome of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    /// The call was billed: one ledger line at the hold's quote.
-    Charged,
-    /// Nothing was billed: the hold ends.
-    Released,
-}
-
-impl Outcome {
-    pub fn name(self) -> &'static str {
-        match self {
-            Outcome::Charged => "charged",
-            Outcome::Released => "released",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Outcome> {
-        match s {
-            "charged" => Some(Outcome::Charged),
-            "released" => Some(Outcome::Released),
-            _ => None,
-        }
-    }
-}
-
 /// One owner command of the concept bench: only the window gives these.
 /// A cell is named by its address, `<view>/<sample>`.
 #[derive(Clone, Debug, PartialEq)]
@@ -827,8 +745,6 @@ pub enum ConceptAction {
     Keep { set: String, cell: String, keep: bool },
     /// Publish the set into the package.
     Accept { set: String },
-    /// End a paid hold whose outcome nobody saw.
-    Settle { dispatch: String, outcome: Outcome },
 }
 
 fn refused(e: impl Into<String>) -> RpcError {
@@ -875,7 +791,7 @@ impl App {
                 Some(Paid::priced(&model, quality).ok_or_else(|| {
                     let mut e = refused(format!(
                         "openai {model} at {quality} has no price in the table (dated {}): it is not run unpriced",
-                        budget::PRICES_DATED
+                        prices::PRICES_DATED
                     ));
                     e.data = Some(json!({"error": "concept.unpriced", "model": model, "quality": quality}));
                     e
@@ -1004,56 +920,31 @@ impl App {
             "unbriefed": ask.briefing.unbriefed(),
             "steering": ask.steering.json(),
             "price": paid.as_ref().map(|p| json!([p.per_image, p.input])),
-            "confirm": paid.is_some().then_some(ask.confirm),
         });
-        let mut estimate = Estimate {
+        let estimate = Estimate {
             digest: c::sha256_hex(frozen.to_string().as_bytes()),
             map,
             revision,
             views: plans,
             candidates: ask.candidates,
-            confirm: ask.confirm,
             briefing: ask.briefing.clone(),
             steering: ask.steering.clone(),
             source: if paid.is_some() { c::OPENAI } else { "codex" },
             generator: source_name,
             paid,
-            hits_at: 0,
         };
         let hits = self.concepts.hits(&estimate.keys());
-        estimate.hits_at = hits;
         let mut out = estimate.json(hits);
         if let Some(p) = &estimate.paid {
-            let root = self.ai.root();
-            let day = budget::today();
-            let quote = p.quote(estimate.images() - hits);
-            let exceeded = budget::exceeded(&root, c::OPENAI, quote, &day);
-            if !exceeded.is_empty() && !estimate.confirm {
-                let mut e = refused(format!(
-                    "this set's estimate ${quote:.2} needs confirm true: {}",
-                    exceeded.join("; ")
-                ));
-                e.data = Some(json!({"error": "concept.spend_confirm", "usd": quote, "exceeded": exceeded}));
-                return Err(e);
-            }
-            let month = &day[..7];
-            out["spend"] = json!({
+            out["price"] = json!({
                 "estimate": true,
                 "note": "an estimate from the dated price table, not a bill",
-                "prices_dated": budget::PRICES_DATED,
+                "prices_dated": prices::PRICES_DATED,
                 "model": p.model,
                 "quality": p.quality,
                 "per_image_usd": p.per_image,
                 "input_usd_per_call": p.input,
-                "quote_usd": quote,
-                "month": {
-                    "cap_usd": budget::cap(&root, c::OPENAI),
-                    "spent_usd": budget::spent(&root, Some(c::OPENAI), month),
-                    "held_usd": budget::held(&root, c::OPENAI, month),
-                },
-                "exceeded": exceeded,
-                "confirmed": estimate.confirm,
-                "pending_reconciliation": budget::pending(&root).len(),
+                "quote_usd": p.quote(estimate.images() - hits),
             });
         }
         self.concepts.estimates.retain(|e| e.digest != estimate.digest);
@@ -1110,39 +1001,19 @@ impl App {
             }
         }
         let dispatch_of = |vi: usize, s: &str| format!("{id}/{}", c::address(&estimate.views[vi].name, s));
-        // A paid set: the quote must still be the estimate's, then each call
-        // is held against the month's cap before anything is sent.
-        let spend = match &estimate.paid {
-            None => None,
-            Some(quoted) => {
-                let now = Paid::priced(&quoted.model, &quoted.quality).ok_or_else(|| {
-                    refused(format!("openai {} at {} is no longer priced: run concept.estimate again", quoted.model, quoted.quality))
-                })?;
-                let calls = estimate.images() - self.concepts.hits(&estimate.keys());
-                let was = quoted.quote(estimate.images() - estimate.hits_at);
-                let quote = now.quote(calls);
-                if (quote - was).abs() > 1e-9 {
-                    let mut e = refused(format!(
-                        "the quote changed since the estimate (${was:.4} then, ${quote:.4} now): run concept.estimate again"
-                    ));
-                    e.data = Some(json!({"error": "concept.quote_changed", "was": was, "now": quote}));
-                    return Err(e);
-                }
-                let root = self.ai.root();
-                let day = budget::today();
-                let items: Vec<(String, f64)> = order
-                    .iter()
-                    .filter(|(_, _, key)| self.concepts.hits(std::slice::from_ref(key)) == 0)
-                    .map(|(vi, sample, _)| (dispatch_of(*vi, sample), now.per_call()))
-                    .collect();
-                budget::reserve_many(&root, c::OPENAI, &items, estimate.confirm, &day).map_err(|e| {
-                    let mut r = refused(e.message());
-                    r.data = Some(json!({"error": format!("concept.{}", e.code().trim_start_matches("ai."))}));
-                    r
-                })?;
-                Some(Spend { root, day, per_call: now.per_call() })
+        let marks = estimate.paid.as_ref().map(|_| Sent::new(&self.ai.root()));
+        if let Some(marks) = &marks {
+            let before = order
+                .iter()
+                .filter(|(_, _, key)| self.concepts.hits(std::slice::from_ref(key)) == 0)
+                .map(|(vi, sample, _)| dispatch_of(*vi, sample))
+                .find(|id| marks.was(id));
+            if let Some(before) = before {
+                let mut e = refused(sent_before(&before));
+                e.data = Some(json!({"error": "concept.sent_before", "cell": before}));
+                return Err(e);
             }
-        };
+        }
         let jobs: Vec<Job> = order
             .iter()
             .enumerate()
@@ -1172,8 +1043,6 @@ impl App {
                 hit: false,
                 sent: false,
                 kept: false,
-                billing: None,
-                usd: None,
             })
             .collect();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1183,19 +1052,10 @@ impl App {
             None => self.concepts.source(),
         };
         let flag = Arc::clone(&cancel);
-        let held: Vec<(PathBuf, String)> = spend
-            .as_ref()
-            .map(|sp| jobs.iter().map(|j| (sp.root.clone(), j.id.clone())).collect())
-            .unwrap_or_default();
         std::thread::Builder::new()
             .name(format!("concepts-{id}"))
-            .spawn(move || dispatch(source, jobs, clays, spend, flag, tx))
-            .map_err(|e| {
-                for (root, hold) in &held {
-                    let _ = budget::release(root, hold);
-                }
-                err(code::FAILED, format!("could not start the set: {e}"))
-            })?;
+            .spawn(move || dispatch(source, jobs, clays, marks, flag, tx))
+            .map_err(|e| err(code::FAILED, format!("could not start the set: {e}")))?;
         let n = estimate.images();
         self.concepts.sets.push(Set {
             id: id.clone(),
@@ -1337,20 +1197,11 @@ impl App {
             .ok_or_else(|| err(code::INVALID_PARAMS, format!("no set {id} in this session")))?;
         set.cancel.store(true, Ordering::SeqCst);
         let mut cancelled = Vec::new();
-        let paid = set.estimate.paid.is_some();
-        let ids: Vec<String> = set.cells.iter().map(|c| set.dispatch_id(&c.address())).collect();
-        let root = self.ai.root();
-        for (cell, id) in set.cells.iter_mut().zip(ids) {
+        for cell in &mut set.cells {
             if cell.state == CellState::Queued {
                 cell.state = CellState::Cancelled;
                 cell.reason = Some("cancelled before it was sent".into());
                 cancelled.push(cell.address());
-                if paid {
-                    // Not sent: its hold ends now, not when the thread
-                    // comes back from the call in flight.
-                    let _ = budget::release(&root, &id);
-                    cell.billing = Some("released");
-                }
             }
         }
         let sent: Vec<String> = set.cells.iter().filter(|c| c.sent).map(Cell::address).collect();
@@ -1556,7 +1407,7 @@ impl App {
                     None => json!({"basis": c::CODEX_ACCOUNTING, "usd": Value::Null}),
                     Some(p) => json!({
                         "basis": c::OPENAI_ACCOUNTING,
-                        "usd": if cell.hit { json!(0.0) } else { json!(cell.usd) },
+                        "usd": if cell.hit { 0.0 } else { p.per_call() },
                         "estimate": true,
                         "model": p.model,
                         "quality": p.quality,
@@ -1644,56 +1495,12 @@ impl App {
         Ok(receipt)
     }
 
-    /// `concept.settle` and the board's Settle: ends a paid hold whose
-    /// outcome nobody saw (unknown, or reserved by another run) as charged
-    /// at its quote or released (`budget::resolve`). The owner's alone: an
-    /// agent's call (`owner` false) is refused. A hold in flight in this
-    /// run settles itself and is refused here.
-    pub fn concept_settle(&mut self, dispatch: &str, outcome: Outcome, owner: bool) -> Result<Value, RpcError> {
-        if !owner {
-            let mut e = refused("only the owner settles a paid hold: Settle it on the set's board in History");
-            e.data = Some(json!({"error": "concept.owner_only", "dispatch": dispatch}));
-            return Err(e);
-        }
-        let root = self.ai.root();
-        let hold = budget::hold(&root, dispatch)
-            .filter(budget::Reservation::held)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("no held reservation {dispatch}")))?;
-        if !hold.ambiguous() {
-            return Err(refused(format!(
-                "dispatch {dispatch} is a call in flight in this run: it settles itself when the source answers"
-            )));
-        }
-        let usd = match outcome {
-            Outcome::Charged => Some(hold.usd),
-            Outcome::Released => None,
-        };
-        budget::resolve(&root, dispatch, &hold.provider, usd, &budget::today())
-            .map_err(|e| err(code::FAILED, e.message()))?;
-        // A cell of this session shows the outcome.
-        self.concepts.poll();
-        for set in &mut self.concepts.sets {
-            let ids: Vec<String> = set.cells.iter().map(|c| set.dispatch_id(&c.address())).collect();
-            for (cell, d) in set.cells.iter_mut().zip(ids) {
-                if d == dispatch {
-                    cell.billing = Some(outcome.name());
-                    cell.usd = usd;
-                }
-            }
-        }
-        self.info(format!("paid hold {dispatch} settled: {}", outcome.name()));
-        Ok(json!({"dispatch": dispatch, "outcome": outcome.name(), "provider": hold.provider, "usd": usd}))
-    }
-
     pub(super) fn run_concept(&mut self, action: ConceptAction) {
         let r = match action {
             ConceptAction::Key { set, cell } => self.concept_key(&set, cell.as_deref()),
             ConceptAction::Pick { set, view, cell } => self.concept_pick(&set, &view, cell.as_deref()),
             ConceptAction::Keep { set, cell, keep } => self.concept_keep(&set, &cell, keep),
             ConceptAction::Accept { set } => self.concept_accept(&set).map(drop),
-            ConceptAction::Settle { dispatch, outcome } => {
-                self.concept_settle(&dispatch, outcome, true).map(drop).map_err(|e| e.message)
-            }
         };
         if let Err(e) = r {
             self.error(format!("concepts: {e}"));

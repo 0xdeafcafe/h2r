@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::budget;
 use super::cache;
 use super::keys::{self, KeyStore, Keychain};
 use super::policy;
@@ -110,14 +109,12 @@ struct Inner {
     keys: Mutex<Arc<dyn KeyStore>>,
     jobs: Mutex<Vec<Arc<Job>>>,
     next: AtomicU64,
-    ledger: Mutex<()>,
     slots: Mutex<HashMap<String, usize>>,
     slot_free: Condvar,
     cache_cap: AtomicU64,
 }
 
-/// The AI layer's state: providers, keys, jobs and the budget. Cloning
-/// shares it.
+/// The AI layer's state: providers, keys and jobs. Cloning shares it.
 #[derive(Clone)]
 pub struct Hub {
     inner: Arc<Inner>,
@@ -150,7 +147,6 @@ impl Hub {
                 keys: Mutex::new(Arc::new(Keychain)),
                 jobs: Mutex::new(Vec::new()),
                 next: AtomicU64::new(0),
-                ledger: Mutex::new(()),
                 slots: Mutex::new(HashMap::new()),
                 slot_free: Condvar::new(),
                 cache_cap: AtomicU64::new(CACHE_CAP_BYTES),
@@ -172,7 +168,7 @@ impl Hub {
         Arc::clone(&lock(&self.inner.keys))
     }
 
-    /// Where the cache, ledger and caps live.
+    /// Where the cache lives.
     pub fn set_root(&self, root: PathBuf) {
         *lock(&self.inner.root) = Some(root);
     }
@@ -242,18 +238,14 @@ impl Hub {
     }
 
     /// Queues a request and answers with the job's id. A cache hit is done
-    /// at once and costs nothing. Over the month's cap it is refused unless
-    /// `confirm`.
-    pub fn submit(&self, req: Request, confirm: bool) -> Result<u64, AiError> {
+    /// at once and costs nothing.
+    pub fn submit(&self, req: Request) -> Result<u64, AiError> {
         let (provider, model) = self.vet(&req)?;
         let digests = digests(&req.inputs)?;
         let key = cache::key(&req, &model, &digests);
         let root = self.root();
         let estimate = provider.estimate(&req);
         let hit = cache::lookup(&root, req.kind, &key);
-        if hit.is_none() {
-            budget::gate(&root, &req.provider, estimate.usd, confirm, &budget::today())?;
-        }
         let id = self.inner.next.fetch_add(1, Ordering::SeqCst) + 1;
         let mut info = JobInfo {
             id,
@@ -419,7 +411,7 @@ impl Hub {
                     seconds,
                     licence: out.licence.clone(),
                     parent: req.parent,
-                    created: budget::now(),
+                    created: provenance::now(),
                     cache_key: key.clone(),
                     brief: req.brief.clone(),
                 };
@@ -437,20 +429,6 @@ impl Hub {
                 });
                 match stored {
                     Ok(()) => {
-                        {
-                            let _guard = lock(&self.inner.ledger);
-                            let _ = budget::record(
-                                &root,
-                                &budget::Entry {
-                                    t: budget::now(),
-                                    day: budget::today(),
-                                    provider: req.provider.clone(),
-                                    kind: req.kind.name().to_owned(),
-                                    usd,
-                                    job: lock(&job.info).id,
-                                },
-                            );
-                        }
                         let mut i = lock(&job.info);
                         i.state = JobState::Done;
                         i.progress = 1.0;

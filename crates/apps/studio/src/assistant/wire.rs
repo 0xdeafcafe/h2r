@@ -11,6 +11,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::conversation::Cost;
+use super::usage::Meter;
+
 /// What the owner sends.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -143,6 +146,12 @@ pub enum Event {
     Ended(End),
     /// Something the owner should know, that is no answer.
     Note(String),
+    /// What all of the conversation with the program has cost.
+    Cost(Cost),
+    /// Some of the plan's limits, as they are now.
+    Meters(Vec<Meter>),
+    /// How much of the plan is used has changed, by an amount it does not say.
+    Used,
 }
 
 /// How a turn is stopped.

@@ -30,6 +30,7 @@ use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
+use crate::ui::screens::usage;
 use crate::ui::shell::Cx;
 
 const KEY: &str = "picture-make";
@@ -59,6 +60,9 @@ pub(super) struct Make {
     /// The briefs there are, and when they were read.
     briefs: Option<(Instant, Vec<(String, String)>)>,
 }
+
+/// How many pictures a press of Make asks for.
+const FOUR: usize = 4;
 
 /// How often the briefs are read again.
 const BRIEFS_EVERY: Duration = Duration::from_secs(5);
@@ -155,6 +159,12 @@ impl Make {
         if let Some(n) = gone {
             self.from.remove(n);
         }
+        let maker = self.by.unwrap_or(cx.app.imagegen.source_name());
+        let each = match cx.app.image_source(maker) {
+            Ok(Some(source)) => source.picture_cost(),
+            _ => cx.app.imagegen.picture_cost(),
+        };
+        column.put(|w| usage::of_make(cx, maker, FOUR, each, w));
         let why_not = self.why_not(cx.app, off);
         column.put(|_| bar::action_group(ui, |row| {
             if row.show(Button::new("make-four", "Make", "Makes four pictures of the size of this one, to choose from").tone(Tone::Primary).off(why_not.as_deref())) {
@@ -249,7 +259,7 @@ impl Make {
             _ => words.to_owned(),
         };
         let input = GenInput { prompt, references, slot: None, size, alpha: Alpha::Auto, out: None, from: None };
-        let jobs = app.image_generate_set_by(input, 4, brief.map(|(_, stamp)| stamp), by)?;
+        let jobs = app.image_generate_set_by(input, FOUR, brief.map(|(_, stamp)| stamp), by)?;
         self.came.clear();
         self.batch = Some(Batch { of, jobs });
         Ok(())

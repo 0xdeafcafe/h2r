@@ -16,8 +16,8 @@
 //! unbriefed), then the framing that keeps the clay's composition. Codex is
 //! the default source (the user's ChatGPT allowance): no USD is estimated or
 //! recorded for it. An explicit `openai` request is the paid one: a USD
-//! quote from `ai::budget`'s price table, held against the month's cap and
-//! charged per finished image (`app::concepts`, "Spend").
+//! quote from `ai::prices`, and no painting is asked for twice
+//! (`app::concepts`).
 
 pub mod adherence;
 pub mod passes;
@@ -57,9 +57,9 @@ pub const LFS_RULE: &str = "sources/*/concepts/**/*.png filter=lfs diff=lfs merg
 /// How Codex runs are accounted: the user's ChatGPT allowance, no USD.
 pub const CODEX_ACCOUNTING: &str = "chatgpt_allowance";
 /// How OpenAI runs are accounted: the owner's API key, USD estimated from
-/// the price table and charged to the ledger.
+/// the price table.
 pub const OPENAI_ACCOUNTING: &str = "openai_api";
-/// The ledger and cap provider of a paid concept run.
+/// The provider of a paid concept run, as the price table names it.
 pub const OPENAI: &str = "openai";
 /// The qualities a paid run may ask for (each has a price).
 pub const QUALITIES: [&str; 3] = ["low", "medium", "high"];

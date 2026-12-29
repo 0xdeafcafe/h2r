@@ -225,6 +225,8 @@ pub(crate) const STEP_DOT: [f32; 4] = rgb(138, 138, 144);
 pub(crate) const STEP_ASKED: [f32; 4] = rgb(184, 184, 189);
 /// The ring that turns while it works, and the shine over the words.
 pub(crate) const RING_TRACK: [f32; 4] = rgb(63, 74, 85);
+/// What is left of a limit, beside what is used.
+pub(crate) const METER_TRACK: [f32; 4] = rgb(70, 70, 75);
 pub(crate) const RING_INNER: [f32; 4] = rgb(159, 208, 255);
 pub(crate) const SHINE: [f32; 4] = rgb(141, 141, 147);
 pub(crate) const SHINE_PEAK: [f32; 4] = rgb(255, 255, 254);

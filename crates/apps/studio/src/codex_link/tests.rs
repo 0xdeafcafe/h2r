@@ -193,7 +193,7 @@ fn the_ai_provider_makes_a_picture_through_the_link() {
     hub.set_root(t.0.join("ai"));
     hub.set_keys(Arc::new(MemKeys::default()));
     hub.add_provider(Arc::new(CodexProvider { link }));
-    let id = hub.submit(Request::new(Kind::Image, "codex", "a round blue badge"), false).unwrap();
+    let id = hub.submit(Request::new(Kind::Image, "codex", "a round blue badge")).unwrap();
     assert!(hub.wait(id, Duration::from_secs(30)));
     let job = hub.job(id).unwrap();
     assert_eq!(job.state.name(), "done", "{:?}", job.error);
@@ -210,7 +210,7 @@ fn a_signed_out_codex_fails_a_job_with_the_fix() {
     hub.set_root(t.0.join("ai"));
     hub.set_keys(Arc::new(MemKeys::default()));
     hub.add_provider(Arc::new(CodexProvider { link }));
-    let id = hub.submit(Request::new(Kind::Image, "codex", "x"), false).unwrap();
+    let id = hub.submit(Request::new(Kind::Image, "codex", "x")).unwrap();
     assert!(hub.wait(id, Duration::from_secs(30)));
     let job = hub.job(id).unwrap();
     assert_eq!(job.state.name(), "failed");

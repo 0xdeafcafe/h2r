@@ -59,8 +59,8 @@ impl Provider for Joins {
             ),
             def(
                 m::JOIN_MAKE,
-                "Asks the person's own Claude, Codex or Ollama for four that do as `words` say, each its own way, two at a time, and answers at once: join.result has them as they come. `send` says what goes beside the sizes: all but the picture by default, and with it only what it names. One that does not pass its check is asked for once more with the reason. Refused `ai.disc_upload` when a side is of a disc or `send.picture` is asked for: those go with Make in the Join window alone. `ai.over_budget` past the month's limit without `confirm`. INVALID_PARAMS as join.look, and while four are being made",
-                concat!(r#"{"from":""#, side!(), r#"","to":""#, side!(), r#"","words":"string","send?":"{edges: boolean, around: number|null (world units, at most 4), materials: boolean, picture: false}","with?":"claude|codex|rush-claude|rush-codex|ollama (default: the assistant's)","confirm?":"boolean"}"#),
+                "Asks the person's own Claude, Codex or Ollama for four that do as `words` say, each its own way, two at a time, and answers at once: join.result has them as they come. `send` says what goes beside the sizes: all but the picture by default, and with it only what it names. One that does not pass its check is asked for once more with the reason. Refused `ai.disc_upload` when a side is of a disc or `send.picture` is asked for: those go with Make in the Join window alone. INVALID_PARAMS as join.look, and while four are being made",
+                concat!(r#"{"from":""#, side!(), r#"","to":""#, side!(), r#"","words":"string","send?":"{edges: boolean, around: number|null (world units, at most 4), materials: boolean, picture: false}","with?":"claude|codex|rush-claude|rush-codex|ollama (default: the assistant's)"}"#),
                 r#"{"run":"integer"}"#,
                 r#"{"from":{"id":1},"to":{"id":2},"words":"A covered bridge with windows"}"#,
             ),
@@ -229,7 +229,6 @@ fn make(app: &mut App, p: &P) -> Reply {
         ticked,
         picture: None,
         choice,
-        confirm: flag(p, "confirm")?,
     };
     Ok(json!({"run": app.join_make_api(asked).map_err(fail)?}))
 }

@@ -20,12 +20,11 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{line, Touch};
 use crate::ui::kit::{menu, talk, words};
+use crate::ui::screens::usage;
 use crate::ui::shell::Cx;
 
 #[path = "pictures.rs"]
 mod pictures;
-#[path = "spending.rs"]
-mod spending;
 
 const ADD_SKILL: &str = "Add a skill###settings-add-skill";
 const ADD_SERVER: &str = "Add a server of tools###settings-add-server";
@@ -35,7 +34,6 @@ const NAMED: usize = 12;
 
 pub(super) struct Assistant {
     sample: pictures::Sample,
-    spending: spending::Spending,
     show_builtin: bool,
     open: [bool; 4],
     /// The link typed for a skill, while its dialog is up.
@@ -48,7 +46,7 @@ pub(super) struct Assistant {
 
 impl Default for Assistant {
     fn default() -> Self {
-        Self { sample: Default::default(), spending: Default::default(), show_builtin: false, open: [true; 4], link: None, added: Vec::new(), server: None, wrong: String::new() }
+        Self { sample: Default::default(), show_builtin: false, open: [true; 4], link: None, added: Vec::new(), server: None, wrong: String::new() }
     }
 }
 
@@ -246,7 +244,9 @@ impl Assistant {
         form::section(ui, "settings-assistant", "Assistant", "", &mut who, || {
             sections.mark(ui, Part::Connections);
             Self::who(cx);
-            self.spending.draw(cx);
+            layout::column(ui, |column| {
+                column.inset(super::field_inset(column.width()), |body| usage::cards(cx, body));
+            });
         });
         skills |= sections.mark(ui, Part::Skills);
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);

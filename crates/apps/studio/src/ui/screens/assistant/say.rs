@@ -21,6 +21,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::talk::{self, Go, Label, Say};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::screens::usage;
 use crate::ui::shell::Cx;
 
 use super::Assistant;
@@ -29,9 +30,10 @@ const HINT: &str = "Ask, or say what to change";
 /// While it works, what is typed waits for the answer.
 const MORE: &str = "Add something while it works";
 const LIVE: &str = "This draft only";
-/// Round the box, with the point the pane's own edge has where it is drawn,
-/// and the room round the labels and the row inside it.
-const ROUND: Pad = Pad { left: 9.0, top: 8.0, right: 9.0, bottom: 9.0 };
+/// Round the box and the line of usage under it, with the point the pane's
+/// own edge has where it is drawn, and the room round the labels and the row
+/// inside it.
+const ROUND: Pad = Pad { left: 9.0, top: 8.0, right: 9.0, bottom: 0.0 };
 const EDGE: f32 = 1.0;
 const LABELS: Pad = Pad { left: 6.0, top: 6.0, right: 6.0, bottom: 0.0 };
 const ROW: Pad = Pad { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 };
@@ -82,7 +84,7 @@ impl Foot {
 
     /// How tall it is within the pane's area.
     pub(super) fn height(&self, cx: &Cx<'_, '_>, room: Area) -> f32 {
-        let alone = ROUND.top + ROUND.bottom + 2.0 * EDGE + LABELS.top + size::BUTTON + ROW.top + size::QUIET_CHOICE + ROW.bottom;
+        let alone = ROUND.top + ROUND.bottom + 2.0 * EDGE + LABELS.top + size::BUTTON + ROW.top + size::QUIET_CHOICE + ROW.bottom + usage::TALL;
         let rest = if self.rest > 0.0 { self.rest } else { alone };
         let width = room.pad(ROUND).pad(Pad::all(EDGE)).width();
         rest + Self::say(width, false, false).height(cx.ui, &cx.app.assistant.draft.text)
@@ -153,6 +155,15 @@ fn line(what: &Cargo, name: &str) -> Option<String> {
     }
 }
 
+/// Who answers in conversation `id`, or in a new one, and with which model.
+fn who(cx: &Cx<'_, '_>, id: Option<&str>) -> (Choice, Option<String>) {
+    if let Some(c) = id.and_then(|id| cx.app.assistant.get(id)) {
+        return (c.choice, c.model.clone());
+    }
+    let settings = cx.app.assistant.settings();
+    (settings.choice, settings.models.get(settings.choice.id()).cloned())
+}
+
 impl Assistant {
     /// Composer under the conversation, with the pane as the drop target.
     pub(super) fn foot(&mut self, cx: &mut Cx<'_, '_>, id: Option<&str>, area: Area, pane: Area) {
@@ -208,6 +219,13 @@ impl Assistant {
             });
             (inside.inset(ROW, |row| row.put(|width| self.acts(cx, id, width))), sent, height)
         })));
+        body.gap(0.0);
+        let (choice, _) = who(cx, id);
+        let cost = id.and_then(|id| cx.app.assistant.get(id)).and_then(|c| c.whole_cost().words());
+        let cost = cost.map(|cost| format!("This chat: {cost}")).unwrap_or_default();
+        if let Some(to) = body.put(|width| usage::under_box(cx, choice, &cost, works, width)) {
+            self.choose(cx, id, to);
+        }
         if send || (sent && !cx.app.assistant.draft.is_empty()) {
             self.wrong = cx.app.assistant_send_draft().err().unwrap_or_default();
             self.said.to_end();
@@ -379,11 +397,7 @@ impl Assistant {
     /// with all of its words.
     fn provider(&mut self, cx: &mut Cx<'_, '_>, id: Option<&str>, working: bool, width: Option<f32>) -> f32 {
         let ui = cx.ui;
-        let settings = cx.app.assistant.settings();
-        let (choice, model) = match id.and_then(|id| cx.app.assistant.get(id)) {
-            Some(c) => (c.choice, c.model.clone()),
-            None => (settings.choice, settings.models.get(settings.choice.id()).cloned()),
-        };
+        let (choice, model) = who(cx, id);
         let standing = cx.app.assistant_standing(choice);
         let ready = standing.ready() || standing == crate::assistant::connect::Standing::Looking;
         let words = Choice::ALL.map(Choice::label);
@@ -398,13 +412,16 @@ impl Assistant {
             return whole;
         }
         if let Some(to) = combo.choose(ui, &words, on).map(|n| Choice::ALL[n]) {
-            let model = settings.models.get(to.id()).cloned();
-            match id {
-                Some(id) => self.wrong = cx.app.assistant_choose(id, to, model).err().unwrap_or_default(),
-                None => cx.app.assistant_prefers(to),
-            }
+            self.choose(cx, id, to);
         }
         whole
+    }
+
+    /// Has `to` answer from now on.
+    fn choose(&mut self, cx: &mut Cx<'_, '_>, id: Option<&str>, to: Choice) {
+        let Some(id) = id else { return cx.app.assistant_prefers(to) };
+        let model = cx.app.assistant.settings().models.get(to.id()).cloned();
+        self.wrong = cx.app.assistant_choose(id, to, model).err().unwrap_or_default();
     }
 
     fn scope(&mut self, cx: &mut Cx<'_, '_>, width: f32) {

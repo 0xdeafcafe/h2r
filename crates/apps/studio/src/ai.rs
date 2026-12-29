@@ -4,17 +4,17 @@
 //! privacy class, keys read from the Keychain at send time ([`keys`]), a
 //! policy gate ([`policy`]), jobs with progress and cancel ([`jobs::Hub`]),
 //! a cache ([`cache`]), a provenance record on each output
-//! ([`provenance`]) and a monthly budget ([`budget`]). It has no text
+//! ([`provenance`]) and dated list prices ([`prices`]). It has no text
 //! model: every text goes through the assistant, on the user's own
 //! account (docs/apps/studio/assistant.md).
 //!
 //! The `ai.*` agent API over it is `api/ai.rs`.
 
-pub mod budget;
 pub mod cache;
 pub mod jobs;
 pub mod keys;
 pub mod policy;
+pub mod prices;
 pub mod provenance;
 pub mod provider;
 pub mod providers;
@@ -35,8 +35,6 @@ pub enum AiError {
     BadRequest(String),
     /// An input that must stay on this machine was aimed at a cloud provider.
     DiscUpload(String),
-    /// The month's cap for the provider would be passed.
-    OverBudget(String),
     /// No key, or the service refused it.
     Unauthenticated(String),
     /// The service's quota or rate limit.
@@ -57,7 +55,6 @@ impl AiError {
             AiError::Unsupported(_) => "ai.unsupported",
             AiError::BadRequest(_) => "ai.bad_request",
             AiError::DiscUpload(_) => "ai.disc_upload",
-            AiError::OverBudget(_) => "ai.over_budget",
             AiError::Unauthenticated(_) => "ai.no_key",
             AiError::Quota(_) => "ai.quota",
             AiError::Cancelled => "ai.cancelled",
@@ -72,7 +69,6 @@ impl AiError {
             | AiError::Unsupported(m)
             | AiError::BadRequest(m)
             | AiError::DiscUpload(m)
-            | AiError::OverBudget(m)
             | AiError::Unauthenticated(m)
             | AiError::Quota(m)
             | AiError::Failed(m)

@@ -8,6 +8,8 @@ use super::*;
 use crate::ai::keys::{self, MemKeys};
 use crate::ai::provider::{Kind, Privacy, Request};
 use crate::ai::providers::fake::FakeProvider;
+use crate::assistant::connect::{self, Links, Standing};
+use crate::assistant::conversation::Choice;
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -24,7 +26,7 @@ pub(super) fn setup(app: &mut App, t: &Temp) {
         .add_provider(Arc::new(FakeProvider::new("fake", Privacy::Cloud)));
     let id = app
         .ai
-        .submit(Request::new(Kind::Image, "fake", "a round blue badge"), false)
+        .submit(Request::new(Kind::Image, "fake", "a round blue badge"))
         .unwrap();
     assert!(app.ai.wait(id, WAIT));
 }
@@ -112,40 +114,9 @@ fn automation_refuses_disc_files_and_cloud_voice_clones() {
         assert_eq!(error_name(r), (code::REFUSED, "ai.disc_upload".to_owned()));
     }
     let voice = json!({"kind": "speech", "provider": "cloud", "prompt": "x", "voice_clone": true});
-    let mut confirmed = voice.clone();
-    confirmed["confirm"] = json!(true);
-    assert_eq!(error_name(api.call(&mut app, "ai.generate", confirmed)).1, "ai.disc_upload");
+    assert_eq!(error_name(api.call(&mut app, "ai.generate", voice.clone())).1, "ai.disc_upload");
     assert_eq!(error_name(api.call(&mut app, "ai.estimate", voice)).1, "ai.disc_upload");
     assert!(app.ai.wait_idle(WAIT));
-}
-
-#[test]
-fn the_monthly_cap_stops_a_job_unless_confirmed() {
-    let t = Temp::new("ai-budget");
-    let mut app = app(&t);
-    let mut api = Api::new();
-    prepare(&mut app, &t);
-    app.ai
-        .add_provider(Arc::new(FakeProvider::new("fake", Privacy::Cloud).costing(4.0)));
-    call(&mut api, &mut app, "ai.budget.set", json!({"provider": "fake", "cap_usd": 5.0}));
-    let first = call(&mut api, &mut app, "ai.generate", gen_params("a"));
-    assert!(app.ai.wait(first["id"].as_u64().unwrap(), WAIT));
-    let r = api.call(&mut app, "ai.generate", gen_params("b"));
-    assert_eq!(error_name(r), (code::REFUSED, "ai.over_budget".to_owned()));
-    let mut confirmed = gen_params("b");
-    confirmed["confirm"] = json!(true);
-    let second = call(&mut api, &mut app, "ai.generate", confirmed);
-    assert!(app.ai.wait(second["id"].as_u64().unwrap(), WAIT));
-    let b = call(&mut api, &mut app, "ai.budget", Value::Null);
-    let row = &b["providers"][0];
-    assert_eq!(row["id"], "fake");
-    assert_eq!(row["cap_usd"], 5.0);
-    assert!((row["spent_month_usd"].as_f64().unwrap() - 8.0).abs() < 1e-9);
-    assert!((b["total_month_usd"].as_f64().unwrap() - 8.0).abs() < 1e-9);
-    let e = api
-        .call(&mut app, "ai.budget.set", json!({"provider": "fake", "cap_usd": -1}))
-        .unwrap_err();
-    assert_eq!(e.code, code::INVALID_PARAMS);
 }
 
 #[test]
@@ -202,6 +173,30 @@ fn providers_say_whether_a_key_is_there_and_never_what_it_is() {
     let after = call(&mut api, &mut app, "ai.providers", Value::Null);
     assert_eq!(after["providers"][0]["key_present"], true);
     assert!(!after.to_string().contains("sk-never-shown"));
+}
+
+#[test]
+fn usage_has_the_plan_of_each_connected_agent() {
+    let t = Temp::new("ai-usage");
+    let (mut api, mut app) = (Api::new(), App::default());
+    prepare(&mut app, &t);
+    app.assistant.links = Links::posed(&[
+        (Choice::ALL[0], Standing::Ready(connect::SIGNED_IN)),
+        (Choice::ALL[1], Standing::Ready(connect::KEYED)),
+        (Choice::OLLAMA, Standing::SignedOut),
+    ]);
+    let said = call(&mut api, &mut app, "ai.usage", Value::Null);
+    let agents = said["agents"].as_array().unwrap();
+    assert_eq!(agents.iter().map(|a| a["id"].as_str().unwrap()).collect::<Vec<_>>(), ["claude", "codex"]);
+    let (claude, openai) = (&agents[0], &agents[1]);
+    assert_eq!((claude["account"].as_str(), claude["standing"].as_str(), claude["state"].as_str()), (Some("Claude"), Some("Signed in"), Some("read")));
+    assert!(claude["why"].is_null() && claude["read"].is_u64());
+    let week = &claude["meters"][1];
+    assert_eq!((week["name"].as_str(), week["percent"].as_f64(), week["level"].as_str()), (Some("This week"), Some(62.0), Some("fine")));
+    assert!(week["resets"].is_u64());
+    assert_eq!((openai["account"].as_str(), openai["state"].as_str()), (Some("OpenAI"), Some("none")));
+    assert!(openai["meters"].as_array().unwrap().is_empty());
+    assert!(openai["why"].as_str().unwrap().starts_with("A key has no plan"));
 }
 
 #[test]

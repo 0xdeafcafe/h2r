@@ -29,6 +29,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
+use crate::ui::screens::usage;
 use crate::ui::shell::{Cx, Status};
 
 pub(super) const PASTE_KEY: &str = "Paste a reference picture";
@@ -467,12 +468,11 @@ impl References {
                 _ => "The program could not finish this picture.",
             });
         }
-        if let Some(cost) = report.as_ref().ok().and_then(|v| v["cost"].as_f64()).filter(|v| *v > 0.0) {
-            layout::column_wide(ui, w, |column| {
-                column.put(|width| words::paragraph(ui, &format!("Estimated cost US${cost:.2}"), t::LABEL, width));
-                column.space(space::word());
-            });
-        }
+        let maker = app.make_picture_source();
+        let each = report.as_ref().ok().and_then(|v| v["cost"].as_f64());
+        usage::of_make(cx, maker, 1, each, w);
+        let app = &mut *cx.app;
+        let Some(d) = &app.maker.ui.picture else { return };
         let again = self.done();
         let label = if failed { "Try again" } else if again { "Make again" } else { "Make" };
         let id = if failed { "maker-picture-retry" } else { "maker-picture-go" };

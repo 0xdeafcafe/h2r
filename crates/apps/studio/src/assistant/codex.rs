@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::conversation::Cost;
 use super::pipe::Start;
+use super::usage;
 use super::wire::{Answer, Ask, End, Event, Halt, Message, Question, Wants, Wire};
 use super::{MCP, Setup};
 
@@ -311,6 +313,11 @@ impl Codex {
             "mcpServer/startupStatus/updated" if params["status"] == "failed" => {
                 vec![Event::Note(format!("The tools of {} could not start. Test the connection in Settings.", word(&params["name"])))]
             }
+            "thread/tokenUsage/updated" => {
+                let tokens = params["tokenUsage"]["total"]["totalTokens"].as_u64().unwrap_or(0);
+                vec![Event::Cost(Cost { usd: 0.0, tokens })]
+            }
+            "account/rateLimits/updated" => vec![Event::Meters(usage::codex_limit(&params["rateLimits"]))],
             "thread/compacted" => vec![Event::Note("The start of this conversation was summed up to make room".to_owned())],
             _ => Vec::new(),
         }
@@ -503,6 +510,18 @@ mod tests {
         assert_eq!(options["config"]["shell_environment_policy.exclude"][0], KEY_ENV);
         assert!(!options.to_string().contains("sk-invented"));
         assert!(start(&setup).env.contains(&(KEY_ENV.into(), "sk-invented".into())));
+    }
+
+    #[test]
+    fn it_says_what_the_thread_used_and_how_much_of_the_plan_is_gone() {
+        let mut w = ready(&setup());
+        let used = json!({"method": "thread/tokenUsage/updated", "params": {"threadId": "th1", "turnId": "t1", "tokenUsage": {"total": {"totalTokens": 12_345}, "last": {"totalTokens": 345}}}});
+        assert_eq!(w.read(&used.to_string()).0, [Event::Cost(Cost { usd: 0.0, tokens: 12_345 })]);
+        let limits = json!({"primary": {"usedPercent": 16, "windowDurationMins": 10_080}, "secondary": null});
+        let moved = json!({"method": "account/rateLimits/updated", "params": {"rateLimits": limits}});
+        let events = w.read(&moved.to_string()).0;
+        let [Event::Meters(meters)] = &events[..] else { panic!("{events:?}") };
+        assert_eq!(meters[0].words(), "16% of this week");
     }
 
     #[test]

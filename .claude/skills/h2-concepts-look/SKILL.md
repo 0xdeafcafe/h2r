@@ -1,6 +1,6 @@
 ---
 name: h2-concepts-look
-description: Use when a block-out should get concept paintings (a board of views and candidates) or a material look from a chosen concept. Covers concept.estimate, concept.generate, concept.result, concept.cancel, the concept_set review, look.measure, look.suggest, look.draft, look.generate, look.result and the look_proposal review. Codex is the default image source. Stops at review.add; Key, picks, Keep, Settle and Accept are the owner's.
+description: Use when a block-out should get concept paintings (a board of views and candidates) or a material look from a chosen concept. Covers concept.estimate, concept.generate, concept.result, concept.cancel, the concept_set review, look.measure, look.suggest, look.draft, look.generate, look.result and the look_proposal review. Codex is the default image source. Stops at review.add; Key, picks, Keep and Accept are the owner's.
 ---
 
 # Concepts and look from a block-out
@@ -24,7 +24,7 @@ sections of the media API. The block-out must exist
 | Steer with original art direction from Bungie-era Halo 1 to 3 only | the visual bible's cards and `reference.sources` |
 | Agents never send disc pictures by themselves | A person who picks one in Studio can send it by pressing Make. Concept generation takes the clay pass alone and a text brief |
 | Source is `codex` unless the owner asked for `openai` by name | Codex uses the owner's ChatGPT allowance; no per-image money |
-| Never set `confirm: true`, raise a cap or call `concept.settle` | spend and settling are the owner's |
+| Never set `confirm: true` | how many paintings are made is the owner's |
 | Pick no key, pick, Keep or Accept | they are the owner's, on the board |
 | Mood guidance is not a look field | only `defaults` and `swatches` are editable look fields today |
 
@@ -129,4 +129,4 @@ your own proposal. Written nothing until the owner's Accept.
 - the owner's key and picks as read back, never as set by you;
 - `look.measure` coverage and skips, the draft digest, the proposal's
   `patch`, `conflicts` and render paths, each opened;
-- spend: none for Codex; anything else is the owner's decision.
+- the source: Codex, or `openai` when the owner asked for it by name.

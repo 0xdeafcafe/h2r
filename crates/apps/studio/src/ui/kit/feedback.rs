@@ -69,6 +69,20 @@ pub(crate) fn progress_at(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f3
     progress_in(ui, min, max, done, t::ACCENT);
 }
 
+/// How much of a limit is used, 0 to 1, across the middle of `cell`.
+#[cfg(feature = "native")]
+pub(crate) fn meter(cell: Area, used: f32, colour: [f32; 4]) {
+    if cell.is_empty() {
+        return;
+    }
+    let ([x, y], [end, _]) = cell.corners();
+    let top = mid(y, cell.height(), PROGRESS_HEIGHT);
+    let foot = top + PROGRESS_HEIGHT;
+    let dl = theme::paint();
+    fill(&dl, [x, top], [end, foot], t::METER_TRACK);
+    fill(&dl, [x, top], [x + cell.width() * used.clamp(0.0, 1.0), foot], colour);
+}
+
 /// Work a pane waits for, over what the pane has already: its name, how
 /// much of it is done and a bar, with a line under it. Whether it was
 /// pressed.

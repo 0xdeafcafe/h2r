@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::budget;
 use super::cache;
 use super::keys::{self, KeyStore, MemKeys, Secret};
+use super::prices;
 use super::provenance;
 use super::providers::fake::FakeProvider;
 use super::*;
@@ -62,7 +62,7 @@ fn a_job_runs_with_progress_and_leaves_output_and_provenance() {
     let mut req = Request::new(Kind::Image, "fake", "a round blue badge");
     req.params = json!({"n": 2});
     req.seed = Some(7);
-    let id = h.submit(req, false).unwrap();
+    let id = h.submit(req).unwrap();
     until("running at half", || {
         let i = h.job(id).unwrap();
         i.state == JobState::Running && i.progress >= 0.5
@@ -95,12 +95,12 @@ fn a_repeat_is_a_cache_hit_that_costs_nothing() {
     let runs = Arc::clone(&p.runs);
     h.add_provider(Arc::new(p));
     let req = Request::new(Kind::Sfx, "fake", "a door slam");
-    let a = h.submit(req.clone(), false).unwrap();
+    let a = h.submit(req.clone()).unwrap();
     assert!(h.wait(a, WAIT));
     let (cost, hit) = h.estimate(&req).unwrap();
     assert!(hit);
     assert_eq!(cost, Cost::default());
-    let b = h.submit(req.clone(), false).unwrap();
+    let b = h.submit(req.clone()).unwrap();
     let job = h.job(b).unwrap();
     assert_eq!(job.state, JobState::Done);
     assert!(job.cached);
@@ -110,13 +110,10 @@ fn a_repeat_is_a_cache_hit_that_costs_nothing() {
     // A different prompt is a different entry.
     let mut other = req;
     other.prompt = "a door slam, louder".into();
-    let c = h.submit(other, false).unwrap();
+    let c = h.submit(other).unwrap();
     assert!(h.wait(c, WAIT));
     assert!(!h.job(c).unwrap().cached);
     assert_eq!(runs.load(Ordering::SeqCst), 2);
-    // Only the real runs were spent.
-    let spent = budget::spent(&h.root(), Some("fake"), &budget::today());
-    assert!((spent - 0.08).abs() < 1e-9, "{spent}");
 }
 
 #[test]
@@ -139,7 +136,7 @@ fn cancel_stops_a_running_job_and_leaves_no_files() {
     let h = hub(&t);
     let (p, _gate) = FakeProvider::new("fake", Privacy::Cloud).gated();
     h.add_provider(Arc::new(p));
-    let id = h.submit(Request::new(Kind::Image, "fake", "never done"), false).unwrap();
+    let id = h.submit(Request::new(Kind::Image, "fake", "never done")).unwrap();
     until("running", || h.job(id).unwrap().state == JobState::Running);
     assert!(h.cancel(id).unwrap());
     assert!(h.wait(id, WAIT));
@@ -148,8 +145,7 @@ fn cancel_stops_a_running_job_and_leaves_no_files() {
         .map(|d| d.count())
         .unwrap_or(0);
     assert_eq!(left, 0, "partial files remain");
-    // Nothing was spent, and a finished job cannot be cancelled again.
-    assert_eq!(budget::spent(&h.root(), None, "20"), 0.0);
+    // A finished job cannot be cancelled again.
     assert!(!h.cancel(id).unwrap());
 }
 
@@ -159,8 +155,8 @@ fn a_local_provider_runs_one_job_at_a_time() {
     let h = hub(&t);
     let (p, gate) = FakeProvider::new("local", Privacy::Local).gated();
     h.add_provider(Arc::new(p));
-    let a = h.submit(Request::new(Kind::Speech, "local", "one"), false).unwrap();
-    let b = h.submit(Request::new(Kind::Speech, "local", "two"), false).unwrap();
+    let a = h.submit(Request::new(Kind::Speech, "local", "one")).unwrap();
+    let b = h.submit(Request::new(Kind::Speech, "local", "two")).unwrap();
     // The jobs' threads race for the one slot: whichever wins runs, the other waits.
     until("one running", || [a, b].iter().any(|id| h.job(*id).unwrap().state == JobState::Running));
     let (a, b) = if h.job(a).unwrap().state == JobState::Running { (a, b) } else { (b, a) };
@@ -179,12 +175,11 @@ fn a_failure_is_named_and_leaves_no_entry() {
     let h = hub(&t);
     let p = FakeProvider::new("fake", Privacy::Cloud).failing(AiError::Quota("slow down".into()));
     h.add_provider(Arc::new(p));
-    let id = h.submit(Request::new(Kind::Image, "fake", "x"), false).unwrap();
+    let id = h.submit(Request::new(Kind::Image, "fake", "x")).unwrap();
     assert!(h.wait(id, WAIT));
     let job = h.job(id).unwrap();
     assert_eq!(job.state, JobState::Failed);
     assert_eq!(job.error.unwrap().0, "ai.quota");
-    assert_eq!(budget::spent(&h.root(), None, "20"), 0.0);
 }
 
 #[test]
@@ -205,22 +200,22 @@ fn automation_never_sends_disc_inputs() {
 
     let mut pixels = Request::new(Kind::Image, "cloud", "restyle");
     pixels.inputs.push(input(&png, Media::Pixels));
-    assert_eq!(h.submit(pixels, false).unwrap_err().code(), "ai.disc_upload");
+    assert_eq!(h.submit(pixels).unwrap_err().code(), "ai.disc_upload");
 
     let mut audio = Request::new(Kind::Sfx, "cloud", "match");
     audio.inputs.push(input(&wav, Media::Audio));
-    let e = h.submit(audio.clone(), false).unwrap_err();
+    let e = h.submit(audio.clone()).unwrap_err();
     assert_eq!(e.code(), "ai.disc_upload");
     audio.provider = "local".into();
-    assert_eq!(h.submit(audio, false).unwrap_err().code(), "ai.disc_upload");
+    assert_eq!(h.submit(audio).unwrap_err().code(), "ai.disc_upload");
 
     // A cloned voice never leaves the machine, whatever its inputs.
     let mut voice = Request::new(Kind::Speech, "cloud", "line");
     voice.voice_clone = true;
-    assert_eq!(h.submit(voice.clone(), true).unwrap_err().code(), "ai.disc_upload");
+    assert_eq!(h.submit(voice.clone()).unwrap_err().code(), "ai.disc_upload");
     assert_eq!(h.estimate(&voice).unwrap_err().code(), "ai.disc_upload");
     voice.provider = "local".into();
-    assert!(h.submit(voice, false).is_ok());
+    assert!(h.submit(voice).is_ok());
 }
 
 #[test]
@@ -230,13 +225,13 @@ fn a_cloud_provider_without_its_key_is_refused_without_naming_a_key() {
     h.add_provider(Arc::new(
         FakeProvider::new("fake", Privacy::Cloud).with_key(keys::FISH),
     ));
-    let e = h.submit(Request::new(Kind::Speech, "fake", "x"), false).unwrap_err();
+    let e = h.submit(Request::new(Kind::Speech, "fake", "x")).unwrap_err();
     assert_eq!(e.code(), "ai.no_key");
     assert!(e.message().contains(keys::FISH));
     let store = MemKeys::with(keys::FISH, "sk-secret-value");
     assert!(store.present(keys::FISH));
     h.set_keys(Arc::new(store));
-    let id = h.submit(Request::new(Kind::Speech, "fake", "x"), false).unwrap();
+    let id = h.submit(Request::new(Kind::Speech, "fake", "x")).unwrap();
     assert!(h.wait(id, WAIT));
     // The key prints as nothing, and scrubs out of text.
     let key = Secret::new("sk-secret-value");
@@ -249,7 +244,7 @@ fn an_unknown_provider_or_kind_is_refused() {
     let t = Temp::new("unknown");
     let h = hub(&t);
     assert_eq!(
-        h.submit(Request::new(Kind::Image, "nope", "x"), false).unwrap_err().code(),
+        h.submit(Request::new(Kind::Image, "nope", "x")).unwrap_err().code(),
         "ai.no_provider"
     );
     assert_eq!(Kind::parse("sfx"), Some(Kind::Sfx));
@@ -257,55 +252,20 @@ fn an_unknown_provider_or_kind_is_refused() {
 }
 
 #[test]
-fn the_budget_stops_a_job_over_the_cap_unless_confirmed() {
-    let t = Temp::new("budget");
+fn a_dear_job_runs_and_says_what_it_cost() {
+    let t = Temp::new("dear");
     let h = hub(&t);
-    h.add_provider(Arc::new(FakeProvider::new("fake", Privacy::Cloud).costing(4.0)));
-    budget::set_cap(&h.root(), "fake", 10.0).unwrap();
-    let ask = |prompt: &str| Request::new(Kind::Image, "fake", prompt);
-    for prompt in ["a", "b"] {
-        let id = h.submit(ask(prompt), false).unwrap();
-        assert!(h.wait(id, WAIT));
-    }
-    // $8 of $10 spent: a third at $4 passes the cap.
-    let e = h.submit(ask("c"), false).unwrap_err();
-    assert_eq!(e.code(), "ai.over_budget");
-    let id = h.submit(ask("c"), true).unwrap();
+    h.add_provider(Arc::new(FakeProvider::new("fake", Privacy::Cloud).costing(400.0)));
+    let id = h.submit(Request::new(Kind::Image, "fake", "a")).unwrap();
     assert!(h.wait(id, WAIT));
-    let month = &budget::today()[..7];
-    assert!((budget::spent(&h.root(), Some("fake"), month) - 12.0).abs() < 1e-9);
-    assert_eq!(budget::spent(&h.root(), Some("other"), month), 0.0);
-    assert_eq!(budget::cap(&h.root(), "other"), budget::DEFAULT_CAP_USD);
+    assert_eq!(h.job(id).unwrap().cost_usd, 400.0);
 }
 
 #[test]
-fn the_cap_counts_the_month_and_the_ledger_sorts_days() {
-    assert_eq!(budget::day_of(0), "1970-01-01");
-    assert_eq!(budget::day_of(1_700_000_000), "2023-11-14");
-    assert_eq!(budget::day_of(1_709_164_800), "2024-02-29");
-    let t = Temp::new("months");
-    let root = t.path("ai");
-    for (day, usd) in [("2026-10-31", 40.0), ("2026-11-01", 5.0), ("2026-11-29", 6.0)] {
-        budget::record(
-            &root,
-            &budget::Entry {
-                t: 0,
-                day: day.into(),
-                provider: "p".into(),
-                kind: "image".into(),
-                usd,
-                job: 1,
-            },
-        )
-        .unwrap();
-    }
-    assert_eq!(budget::spent(&root, Some("p"), "2026-11"), 11.0);
-    assert_eq!(budget::spent(&root, Some("p"), "2026-11-29"), 6.0);
-    // October's spend is not November's.
-    assert!(budget::gate(&root, "p", 30.0, false, "2026-11-29").is_ok());
-    assert!(budget::gate(&root, "p", 40.0, false, "2026-11-29").is_err());
-    assert!(budget::gate(&root, "p", 40.0, true, "2026-11-29").is_ok());
-    assert_eq!(budget::price("openai", "gpt-image-1", "medium"), Some(0.04));
+fn a_picture_has_a_price_and_an_unknown_model_has_none() {
+    assert_eq!(prices::price("openai", "gpt-image-1", "medium"), Some(0.04));
+    assert_eq!(prices::input_price("openai", "gpt-image-1"), Some(0.011));
+    assert_eq!(prices::price("openai", "gpt-image-9", "medium"), None);
 }
 
 #[test]
@@ -313,7 +273,7 @@ fn accept_copies_the_output_with_provenance_beside_it() {
     let t = Temp::new("accept");
     let h = hub(&t);
     h.add_provider(Arc::new(FakeProvider::new("fake", Privacy::Cloud)));
-    let id = h.submit(Request::new(Kind::Image, "fake", "badge"), false).unwrap();
+    let id = h.submit(Request::new(Kind::Image, "fake", "badge")).unwrap();
     assert!(h.wait(id, WAIT));
     let dest = t.path("assets/badge.png");
     let (asset, prov) = h.accept(id, 0, &dest).unwrap();
@@ -337,7 +297,7 @@ fn eviction_removes_the_oldest_entries_first() {
     let mut dirs = Vec::new();
     for prompt in ["one", "two"] {
         let req = Request::new(Kind::Image, "fake", prompt);
-        let id = h.submit(req, false).unwrap();
+        let id = h.submit(req).unwrap();
         assert!(h.wait(id, WAIT));
         dirs.push(h.job(id).unwrap().outputs[0].parent().unwrap().to_path_buf());
         // Entries differ by modification time.

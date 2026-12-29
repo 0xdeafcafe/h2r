@@ -1,7 +1,7 @@
 //! `ai.*`: the shared AI layer over the agent API (`crate::ai`;
 //! docs/apps/studio/agent-api/agent-api-media.md, "AI jobs"). The jobs live on the app
 //! (`App::ai`), shared with the window. Failures carry the layer's error
-//! name (`ai.disc_upload`, `ai.over_budget`, `ai.no_key`...) in the message
+//! name (`ai.disc_upload`, `ai.no_key`...) in the message
 //! and in `data.error`.
 
 use std::path::PathBuf;
@@ -12,10 +12,12 @@ use studio_proto::code;
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::ai::budget;
 use crate::ai::provider::{Input, Kind, Media, Origin, Request};
 use crate::ai::AiError;
 use crate::asset_maker::references::{self, Send};
+use crate::assistant::connect::Standing;
+use crate::assistant::conversation::Choice;
+use crate::assistant::usage::account;
 
 /// The `ai.*` provider.
 pub struct AiApi;
@@ -31,9 +33,16 @@ const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
+        "ai.usage",
+        "How much of its plan each connected agent has used, as the agent itself says: `meters` with their percentage and when they start again (`resets`, seconds since the epoch), when they were read, and `why` there are none (a key, this computer) or nothing newer. An agent is asked at most every five minutes, or a minute after it did something, and asking uses none of the plan. `state` is looking until it has said: ask again. No account is named",
+        "{}",
+        r#"{"agents":"[{id: claude|codex|rush-claude|rush-codex|ollama, account, standing, state: looking|read|none, why, read, meters: [{name,percent,resets,level: fine|high|full}]}]"}"#,
+        "null",
+    ),
+    def(
         "ai.generate",
-        "Start a job on a provider and answer with its id at once. `inputs` are files with their origin (generated, user, disc) and media (pixels, audio, other); the API refuses protected files (ai.disc_upload). Press Make in Studio to send a selected protected picture. A cloned voice (voice_clone) stays local. A repeat of an earlier request is a cache hit that costs nothing. Over the provider's monthly cap it fails with ai.over_budget unless `confirm`. `brief` is the sha256 of a reference.brief: its text opens the prompt, the provenance records its digest and index revision, and any input of origin disc, or under <data>/reference, is refused with ai.disc_upload whatever the provider",
-        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","parent?":"integer","voice_clone?":"boolean","brief?":"string (a reference.brief sha256)","confirm?":"boolean"}"#,
+        "Start a job on a provider and answer with its id at once. `inputs` are files with their origin (generated, user, disc) and media (pixels, audio, other); the API refuses protected files (ai.disc_upload). Press Make in Studio to send a selected protected picture. A cloned voice (voice_clone) stays local. A repeat of an earlier request is a cache hit that costs nothing. `brief` is the sha256 of a reference.brief: its text opens the prompt, the provenance records its digest and index revision, and any input of origin disc, or under <data>/reference, is refused with ai.disc_upload whatever the provider",
+        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","parent?":"integer","voice_clone?":"boolean","brief?":"string (a reference.brief sha256)"}"#,
         r#"{"id":"integer","state":"string","cached":"boolean"}"#,
         r#"{"kind":"image","provider":"fake","prompt":"a round blue badge"}"#,
     ),
@@ -73,20 +82,6 @@ const METHODS: &[MethodDef] = &[
         r#"{"id":1,"dest":"$OUT/badge.png"}"#,
     ),
     def(
-        "ai.budget",
-        "Spent today and this month, and the monthly cap, per provider",
-        "{}",
-        r#"{"month":"string","today":"string","default_cap_usd":"number","providers":"[{id,spent_today_usd,spent_month_usd,cap_usd}]","total_month_usd":"number"}"#,
-        "null",
-    ),
-    def(
-        "ai.budget.set",
-        "Set a provider's monthly cap in dollars",
-        r#"{"provider":"string","cap_usd":"number"}"#,
-        r#"{"provider":"string","cap_usd":"number"}"#,
-        r#"{"provider":"fake","cap_usd":10}"#,
-    ),
-    def(
         "ai.provenance",
         "The record of how an output was made: of a job (`id`), or of an accepted asset (`asset`, read from <asset>.prov.json)",
         r#"{"id?":"integer","asset?":"string"}"#,
@@ -110,6 +105,7 @@ impl Provider for AiApi {
         let p = P(params);
         Some(match method {
             "ai.providers" => Ok(providers(app)),
+            "ai.usage" => Ok(usage(app)),
             "ai.generate" => {
                 register_codex(app, &p);
                 generate(app, &p)
@@ -122,12 +118,27 @@ impl Provider for AiApi {
             "ai.job" => id(&p).and_then(|id| app.ai.job(id).map(|j| j.to_json()).map_err(fail)),
             "ai.cancel" => cancel(app, &p),
             "ai.accept" => accept(app, &p),
-            "ai.budget" => Ok(budget_json(app)),
-            "ai.budget.set" => budget_set(app, &p),
             "ai.provenance" => provenance(app, &p),
             _ => return None,
         })
     }
+}
+
+/// The plans of the agents that are connected, and of those not yet known.
+fn usage(app: &mut App) -> Value {
+    let mut agents = Vec::new();
+    for choice in Choice::ALL {
+        let standing = app.assistant_standing(choice);
+        if !standing.ready() && standing != Standing::Looking {
+            continue;
+        }
+        let mut agent = app.assistant_usage(choice).json();
+        agent["id"] = json!(choice.id());
+        agent["account"] = json!(account(choice));
+        agent["standing"] = json!(standing.words());
+        agents.push(agent);
+    }
+    json!({"agents": agents})
 }
 
 fn bad(e: impl Into<String>) -> RpcError {
@@ -144,7 +155,6 @@ pub(super) fn fail(e: AiError) -> RpcError {
         | AiError::NotFound(_) => code::INVALID_PARAMS,
         AiError::Failed(_) | AiError::Quota(_) => code::FAILED,
         AiError::DiscUpload(_)
-        | AiError::OverBudget(_)
         | AiError::Unauthenticated(_)
         | AiError::Cancelled => code::REFUSED,
     };
@@ -162,7 +172,7 @@ fn flag(p: &P, k: &str) -> bool {
 }
 
 /// The Codex provider joins the hub the first time a request names it, so
-/// a Studio that never uses Codex has no `codex` in its budget rows.
+/// a Studio that never uses Codex keeps no generator for it.
 fn register_codex(app: &mut App, p: &P) {
     if p.opt_str("provider").ok().flatten() == Some("codex") && app.ai.provider("codex").is_err() {
         app.codex_settings();
@@ -289,7 +299,7 @@ fn request(app: &App, p: &P) -> Result<Request, RpcError> {
 
 fn generate(app: &mut App, p: &P) -> Reply {
     let req = request(app, p)?;
-    let id = app.ai.submit(req, flag(p, "confirm")).map_err(fail)?;
+    let id = app.ai.submit(req).map_err(fail)?;
     let job = app.ai.job(id).map_err(fail)?;
     Ok(json!({"id": id, "state": job.state.name(), "cached": job.cached}))
 }
@@ -316,53 +326,6 @@ fn accept(app: &mut App, p: &P) -> Reply {
         "asset": asset.display().to_string(),
         "provenance": prov.display().to_string(),
     }))
-}
-
-fn budget_json(app: &App) -> Value {
-    let root = app.ai.root();
-    let today = budget::today();
-    let month = &today[..7];
-    let mut ids: Vec<String> = app.ai.providers().iter().map(|p| p.id().to_owned()).collect();
-    for j in app.ai.jobs() {
-        if !ids.contains(&j.provider) {
-            ids.push(j.provider);
-        }
-    }
-    for k in budget::caps(&root).into_keys() {
-        if !ids.contains(&k) {
-            ids.push(k);
-        }
-    }
-    ids.sort();
-    let rows: Vec<Value> = ids
-        .iter()
-        .map(|id| {
-            json!({
-                "id": id,
-                "spent_today_usd": budget::spent(&root, Some(id), &today),
-                "spent_month_usd": budget::spent(&root, Some(id), month),
-                "cap_usd": budget::cap(&root, id),
-            })
-        })
-        .collect();
-    json!({
-        "month": month,
-        "today": today,
-        "default_cap_usd": budget::DEFAULT_CAP_USD,
-        "providers": rows,
-        "total_month_usd": budget::spent(&root, None, month),
-    })
-}
-
-fn budget_set(app: &mut App, p: &P) -> Reply {
-    let provider = p.str("provider")?;
-    let cap = p
-        .get("cap_usd")
-        .and_then(Value::as_f64)
-        .filter(|c| c.is_finite() && *c >= 0.0)
-        .ok_or_else(|| bad("cap_usd: expected a number of dollars, 0 or more"))?;
-    budget::set_cap(&app.ai.root(), provider, cap).map_err(fail)?;
-    Ok(json!({"provider": provider, "cap_usd": cap}))
 }
 
 fn provenance(app: &App, p: &P) -> Reply {

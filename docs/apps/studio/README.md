@@ -204,7 +204,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Sketch under the level | Lays a drawing on the ground to build over | Block-out > Plan |  | Yes | No | `plan.underlay`, `plan.sketch` |
 | Plan | Marks bases, paths and places on the sketch, and has a level proposed from it | Block-out > Plan |  | Yes | No | `plan.set`, `plan.place`, `plan.generate`, `plan.result` |
 | Accept or drop a proposal | What was proposed is in your level only when you say so | Block-out > Plan |  | Yes | No | `plan.accept`, `plan.discard` |
-| Concept paintings | Paintings of how the block-out could look, side by side on a board | Block-out > Concepts |  | Yes | No | `concept.estimate`, `concept.generate`, `concept.result`, `concept.settle` |
+| Concept paintings | Paintings of how the block-out could look, side by side on a board | Block-out > Concepts |  | Yes | No | `concept.estimate`, `concept.generate`, `concept.result`, `concept.cancel` |
 | Look from a concept | Takes colours, light and materials from the painting you picked | **Tools > Materials > Material look from a concept** |  | Yes | No | `look.measure`, `look.suggest`, `look.set`, `look.accept` |
 | Block-out materials | A plain material for each part a face plays: floor, wall, cover, way up | **Tools > Materials > Block-out materials** |  | Yes | No | `plan.set` |
 | **Buildings** ([guide](guide/building.md)) | | | | | | |
@@ -434,7 +434,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | **Make** ([guide](guide/picture.md)) | | | | | | |
 | New picture like another | Three to pick from, in the style of one of the game's | **File > New > New picture like another...** | `1`, `Cmd+Enter` | Yes | No | `make.like`, `make.like.result`, `make.like.keep` |
 | New picture from references | Say it in words, with pictures to follow for style, shape or colour | **File > New > New picture from references...** | `Cmd+V` | Yes | No | `make.picture.start`, `make.picture.reference.add`, `make.picture.result` |
-| The price first | What it costs and how long it takes, before you ask, with a most for the month | Make |  | Yes | No | `make.picture.quote`, `ai.estimate`, `ai.budget`, `ai.budget.set` |
+| The price first | What it costs and how long it takes, before you ask | Make |  | Yes | No | `make.picture.quote`, `ai.estimate` |
 | Pick and keep | Compares what came on the model it is for, and keeps one | Make | `Left`, `Right`, `F`, `M`, `K`, `O`, `X` | Yes | No | `make.picture.pick`, `make.picture.keep`, `make.picture.more` |
 | Based on a picture | Uses the picture in front as the reference for a new one, or changes it in place | **Edit > Make a new one based on this...**, **Edit > Update this one...** |  | Yes | No | `make.picture.open` |
 | New picture or sound from code | A small script makes it, with a slider for each of its values | **File > New > New picture or sound from code...** | `2`, `R` | Yes | No | `make.code.run`, `make.code.params`, `make.code.result`, `make.code.keep` |

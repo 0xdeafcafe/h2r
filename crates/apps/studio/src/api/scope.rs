@@ -154,13 +154,12 @@ pub fn director_refusal(method: &str) -> Option<RpcError> {
 }
 
 /// The owner's verdicts (the Studio agent skill's owner-only steps):
-/// Accept, Key, Settle, resolving a review, approving, enabling or
+/// Accept, Key, resolving a review, approving, enabling or
 /// exporting a package. The assistant stages the work, puts it up
 /// with `review.add` and stops; the owner decides in the window.
 pub const OWNER_ONLY: &[&str] = &[
     m::PLAN_ACCEPT,
     m::LOOK_ACCEPT,
-    m::CONCEPT_SETTLE,
     m::REVIEW_RESOLVE,
     m::IMAGE_ACCEPT,
     m::IMAGE_APPLY,

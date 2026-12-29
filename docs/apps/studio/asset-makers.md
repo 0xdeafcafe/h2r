@@ -86,7 +86,7 @@ the exact values shown.
 
 **Image source.** Codex is the default (`imagegen::source_with`).
 `H2_IMAGEGEN` picks another source (`fake`, `openai`, `claude`). Make
-shows the source, the request count and the estimated cost if available.
+shows the source, the plan or key it comes out of, the request count and the estimated cost if available.
 The browser explains when a source requires the desktop app.
 
 ## Traits

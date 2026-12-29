@@ -246,7 +246,7 @@ features = [
   { name = "Sketch under the level", is = "Lays a drawing on the ground to build over", at = "Block-out > Plan", browser = "no", api = "plan.underlay, plan.sketch" },
   { name = "Plan", is = "Marks bases, paths and places on the sketch, and has a level proposed from it", at = "Block-out > Plan", browser = "no", api = "plan.set, plan.place, plan.generate, plan.result" },
   { name = "Accept or drop a proposal", is = "What was proposed is in your level only when you say so", at = "Block-out > Plan", browser = "no", api = "plan.accept, plan.discard" },
-  { name = "Concept paintings", is = "Paintings of how the block-out could look, side by side on a board", at = "Block-out > Concepts", browser = "no", api = "concept.estimate, concept.generate, concept.result, concept.settle" },
+  { name = "Concept paintings", is = "Paintings of how the block-out could look, side by side on a board", at = "Block-out > Concepts", browser = "no", api = "concept.estimate, concept.generate, concept.result, concept.cancel" },
   { name = "Look from a concept", is = "Takes colours, light and materials from the painting you picked", at = "*Tools > Materials > Material look from a concept*", browser = "no", api = "look.measure, look.suggest, look.set, look.accept" },
   { name = "Block-out materials", is = "A plain material for each part a face plays: floor, wall, cover, way up", at = "*Tools > Materials > Block-out materials*", browser = "no", api = "plan.set" },
 ]
@@ -590,7 +590,7 @@ places = ["make"]
 features = [
   { name = "New picture like another", is = "Three to pick from, in the style of one of the game's", at = "*File > New > New picture like another...*", keys = "1, Cmd+Enter", browser = "no", api = "make.like, make.like.result, make.like.keep", page = "make" },
   { name = "New picture from references", is = "Say it in words, with pictures to follow for style, shape or colour", at = "*File > New > New picture from references...*", keys = "Cmd+V", browser = "no", api = "make.picture.start, make.picture.reference.add, make.picture.result" },
-  { name = "The price first", is = "What it costs and how long it takes, before you ask, with a most for the month", at = "Make", browser = "no", api = "make.picture.quote, ai.estimate, ai.budget, ai.budget.set" },
+  { name = "The price first", is = "What it costs and how long it takes, before you ask", at = "Make", browser = "no", api = "make.picture.quote, ai.estimate" },
   { name = "Pick and keep", is = "Compares what came on the model it is for, and keeps one", at = "Make", keys = "Left, Right, F, M, K, O, X", browser = "no", api = "make.picture.pick, make.picture.keep, make.picture.more" },
   { name = "Based on a picture", is = "Uses the picture in front as the reference for a new one, or changes it in place", at = "*Edit > Make a new one based on this...*, *Edit > Update this one...*", browser = "no", api = "make.picture.open" },
   { name = "New picture or sound from code", is = "A small script makes it, with a slider for each of its values", at = "*File > New > New picture or sound from code...*", keys = "2, R", browser = "no", api = "make.code.run, make.code.params, make.code.result, make.code.keep" },

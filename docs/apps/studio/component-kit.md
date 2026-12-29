@@ -668,6 +668,7 @@ the right inside a wide field, and once for a name and its field. An empty state
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
+| Limit (`feedback::meter`) | How much of a limit is used: a bar 4 high across the middle of its cell, blue, gold from 80%, red when it is used up. Its words are beside it | | |
 | Fault (`feedback::fault`) | What is wrong in bold beside its icon, why it matters dim under it, and its buttons side by side | | Each button's own |
 | List of what the running game has (`live::list`), and the place of what it says (`live::note`, `live::above`) | As a list row. The note takes no press; its tooltip has all of it. [Neither moves what is under it](#what-follows-the-running-game) | | |
 | State (`feedback::state`) | How the thing before it stands, in a thin box: **Sent**, **Waiting**. It takes no press and no key; its tooltip says why | | |

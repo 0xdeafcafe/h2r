@@ -409,7 +409,7 @@ the picture is accepted: it is added back, empty, for the item to open in.
 | `tag` | `{tag}`, `<group>:<path>` | the tag in its editor |
 | `reference` | `{card}`, a card id of the art bible; the card must be `proposed` | the card page (`reference:<id>`) in the frame: evidence, measured values, rules |
 | `plan_read` | `{draft, digest?}`: a `plan.draft` draft; Studio pins its `map` and `digest` now (a `digest` given must be that one) | block-out mode on the draft's package, with the sketch and the marks in the World's Plan layer |
-| `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep, Drop and Settle |
+| `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep and Drop |
 | `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
 | `device_key` | `{device_key, path, fingerprint}`: an export or an import of the Android debug key that [`device.signing`](agent-api-workspace.md#devicesigning) checked and put up | what Accept does with the file ([Device builds](agent-api-workspace.md#device-builds)) |
 | `change_set` | `{change_set}`, the set of an assistant's copy | clashes first with the original value above **Keep mine** and **Take the change** side by side, then reasons for skipped edits and a table of what Accept does |
@@ -503,17 +503,15 @@ view's clay pass goes to Codex (or, when asked for by name, the paid
 OpenAI API) as the edit input, and the paintings come back beside it
 (`crates/apps/studio/src/api/concepts.rs`, `src/app/concepts.rs`;
 [concepts.md](../concepts.md#the-board)). The socket estimates, starts,
-reads and cancels. The key, the picks, Keep, Accept and settling money
-are the owner's, on the board in History on a `concept_set`
-item.
+reads and cancels. The key, the picks, Keep and Accept are the owner's, on
+the board in History on a `concept_set` item.
 
 | Method | Params | Answers |
 |---|---|---|
-| `concept.estimate` | `map?`; `views?` (1 to 6, each `{name}` and one of `top: true`, `overview: true`, `world: true` or `{eye, look \| forward, fov?}`, with `width?`, `height?`) or `view?` (one eye view named `eye`); `candidates?` (per view, 3); `source?` (`codex`, or `openai`), `quality?` (`low`, `medium`, `high`: required for `openai`), `brief?` or `unbriefed: true`, `steering?` `{biome?, mood?, time?}`, `confirm?` | `{estimate, revision, views: [{name, camera, renderer, passes: {clay, id, legend, mask}, prompt, size, cells}], source, accounting, usd, images, candidates, hits, calls, brief, unbriefed, samples, spend?}`. `codex`: `usd` null, `accounting` `chatgpt_allowance`. `openai`: `usd` is the quote, `accounting` `openai_api`, `spend` `{estimate, model, quality, per_image_usd, input_usd_per_call, quote_usd, month: {cap_usd, spent_usd, held_usd}, exceeded, confirmed, pending_reconciliation}` |
+| `concept.estimate` | `map?`; `views?` (1 to 6, each `{name}` and one of `top: true`, `overview: true`, `world: true` or `{eye, look \| forward, fov?}`, with `width?`, `height?`) or `view?` (one eye view named `eye`); `candidates?` (per view, 3); `source?` (`codex`, or `openai`), `quality?` (`low`, `medium`, `high`: required for `openai`), `brief?` or `unbriefed: true`, `steering?` `{biome?, mood?, time?}`, `confirm?` | `{estimate, revision, views: [{name, camera, renderer, passes: {clay, id, legend, mask}, prompt, size, cells}], source, accounting, usd, images, candidates, hits, calls, brief, unbriefed, samples, price?}`. `codex`: `usd` null, `accounting` `chatgpt_allowance`. `openai`: `usd` is the quote, `accounting` `openai_api`, `price` `{estimate, note, prices_dated, model, quality, per_image_usd, input_usd_per_call, quote_usd}` |
 | `concept.generate` | `estimate`, `request_id` | `{set, state, cells, resumed}` |
 | `concept.result` | `set`, `map?` | `{set, state, from, source, brief, unbriefed, views, candidates, key, picks, chosen?, cells, receipt}` |
 | `concept.cancel` | `set` | `{set, cancelled, sent, state}` |
-| `concept.settle` | `dispatch`, `outcome` (`charged`, `released`) | always `REFUSED` from the socket; the owner's Settle answers `{dispatch, outcome, provider, usd}` |
 
 With neither `views` nor `view` the board is `top` (straight down,
 orthographic, fitted to the block-out's bounds), `overview` (a fitted
@@ -525,21 +523,14 @@ by its address, `<view>/<sample>`: `top/s1`.
 | `REFUSED`, `data.error` `concept.unbriefed` | no `brief` and no `unbriefed: true` |
 | `REFUSED` | a brief with a proposed card, or cut from another cards index; a view that sees no structure; a changed block-out or a missing staged pass at generate |
 | `REFUSED`, `data.error` `concept.unpriced` | `openai` at a model or quality the price table lacks |
-| `REFUSED`, `data.error` `concept.spend_confirm` | an `openai` quote over the 2 USD set threshold or the month's cap (counting what is held), without `confirm`; `data.exceeded` names each limit |
-| `REFUSED`, `data.error` `concept.quote_changed` | at generate, an `openai` quote that is no longer the estimate's (a price, or paintings cached since); estimate again |
-| `REFUSED`, `data.error` `concept.over_budget` | at generate, the calls' holds with spent and other holds pass the cap and the estimate was not confirmed |
-| `REFUSED` | at generate, a request ID whose earlier `openai` call may have been billed (unknown), or was already charged |
+| `REFUSED`, `data.error` `concept.sent_before` | at generate, a request ID one of whose `openai` calls went out before a restart and left no painting: it may have been paid for, so go on under a new `request_id` |
 | `REFUSED`, `data.error` `concept.confirm` | more than 9 images (views x candidates) without `confirm`; `data` has `images`, `views`, `candidates` |
-| `REFUSED`, `data.error` `concept.owner_only` | `concept.settle` from the socket |
-| `INVALID_PARAMS` | more than 24 images, more than 6 views, a view name twice or not 1 to 40 of `A-Z a-z 0-9 _ -`, a view with no camera or two, both `views` and `view`, both `brief` and `unbriefed`, an unknown estimate or set, an `outcome` other than `charged` or `released` |
+| `INVALID_PARAMS` | more than 24 images, more than 6 views, a view name twice or not 1 to 40 of `A-Z a-z 0-9 _ -`, a view with no camera or two, both `views` and `view`, both `brief` and `unbriefed`, an unknown estimate or set |
 
 A cell has `view`, `sample` and `cell` (its address), and is `queued`,
 `running`, `ready`, `failed` (with `reason` and `error`: `quota`,
 `unauthenticated`, ...) or `cancelled`, with `hit`, `sent`, `kept`, `key`,
-`pick`, and when ready its `painting`, `sha256` and `adherence`. An
-`openai` cell also has `billing` (`charged` with its `usd`, `released`, or
-`unknown`) and its `dispatch` ID, `<set>/<view>/<sample>`; the set has
-`usd_charged`. `key` is the set's key cell and `picks` each other view's
+`pick`, and when ready its `painting`, `sha256` and `adherence`. `key` is the set's key cell and `picks` each other view's
 pick, `{view: cell}`. A set is `running`, `ready`, `partial`, `failed`,
 `cancelled` or `accepted`. A set accepted in an earlier session reads back
 with `map`: `from` is `package`, each file says `verified`, and `chosen`
@@ -621,18 +612,18 @@ above keep their own jobs and keys until they move onto it.
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
-| Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50), OpenAI's set in Settings > Assistant. Over the cap a job fails with `ai.over_budget` unless `confirm:true`. Concept sets from `source: "openai"` also hold each call in `reservations.jsonl` against the cap before sending ([concepts.md](../concepts.md#spend)) |
+| Prices | `ai/prices.rs` | The dated price table an estimate is made from |
 | Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures. All tests use it |
 
 | Method | Params | Result |
 |---|---|---|
 | `ai.providers` | none | Generators: kinds, privacy, `key_service`, `key_present` (boolean only) |
-| `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, brief?, confirm?` | `{id, state, cached}` |
-| `ai.estimate` | as `ai.generate`, without `confirm` | `{usd, seconds, cached}` |
+| `ai.usage` | none | Each connected agent: `id`, `account`, `standing`, `meters [{name, percent, resets, level}]`, when they were `read`, `state` and `why` ([assistant.md](../assistant.md#usage)) |
+| `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, brief?` | `{id, state, cached}` |
+| `ai.estimate` | as `ai.generate` | `{usd, seconds, cached}` |
 | `ai.jobs`, `ai.job {id}` | | State, progress, cost, outputs, provenance, error |
 | `ai.cancel {id}` | | `{id, cancelling, state}` |
 | `ai.accept {id, dest, output?}` | | `{id, asset, provenance}` |
-| `ai.budget`, `ai.budget.set {provider, cap_usd}` | | Spent today and this month per provider, caps |
 | `ai.provenance {id?, asset?}` | | The record of a job or of an accepted asset |
 
 An input's `origin` is `generated`, `user` (the default) or `disc`; its
@@ -643,7 +634,7 @@ also checks the file's origin, including disc marks and the
 Only the Make page's **Make** button can send protected picture pixels.
 A failure carries
 its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
-`ai.bad_request`, `ai.disc_upload`, `ai.over_budget`, `ai.no_key`,
+`ai.bad_request`, `ai.disc_upload`, `ai.no_key`,
 `ai.quota`, `ai.failed`, `ai.not_found`.
 
 ### Text
