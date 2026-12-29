@@ -185,6 +185,8 @@ fn lay(
     };
     let mut fresh = BTreeMap::new();
     let mut wanted = Vec::new();
+    // Halo 3's water where somebody chose it: its place in the pack.
+    let mut chosen = Vec::new();
     let shore_of = |id: &str| doc.shores.get(id).copied().unwrap_or_default();
     for (i, s) in pack.surfaces.iter_mut().enumerate() {
         let id = format!("bsp:{:08x}:{i}", pack.structure_checksum);
@@ -211,6 +213,10 @@ fn lay(
             row.style = style.to_owned();
         }
         if row.style == "halo3" {
+            // A Halo 3 level's own water has the level's volumes.
+            if !made_by_halo3(&row.look) {
+                chosen.push(i);
+            }
             wanted.push(Wanted { surface: i, shore: shore_of(&row.id), waves: LAST_RESORT.height() });
         } else if row.style == authored::ORIGINAL && made_by_halo3(&row.look) {
             // Its own map is Bungie's, and nothing measured is as good.
@@ -231,6 +237,7 @@ fn lay(
             let mut surface = authored::surface_of(s, look);
             paint(&mut surface, look, wave);
             if style == "halo3" {
+                chosen.push(pack.surfaces.len());
                 wanted.push(Wanted { surface: pack.surfaces.len(), shore: shore_of(&id), waves: LAST_RESORT.height() });
             }
             pack.surfaces.push(surface);
@@ -240,13 +247,16 @@ fn lay(
                 surfaces: vec![s.clone()],
                 ..Default::default()
             };
+            chosen.push(pack.surfaces.len());
             let result = authored::append(pack, &one, plain);
             done.added += result.added;
             done.skipped.extend(result.skipped);
         }
     }
-    wanted.extend(crate::sheets::lay(pack, doc, &mut done, &mut extra, pictures));
+    let (shores, sheets) = crate::sheets::lay(pack, doc, &mut done, &mut extra, pictures);
+    wanted.extend(shores);
     crate::shore::lay(pack, &wanted, ground, &mut extra, &mut done);
+    crate::volumes::lay(pack, &chosen, sheets.into_iter().map(|(at, of)| (at, &doc.sheets[of])), ground);
     ripples(pack, &mut extra, pictures);
     (done, built, extra)
 }
@@ -269,14 +279,30 @@ fn ripples(pack: &mut Pack, extra: &mut Vec<Texture>, pictures: &mut Pictures) {
 /// The surfaces of `pack` drawn as Halo 3's water, with every look. No other
 /// game's has an array of waves.
 pub fn of_halo3(pack: &Pack) -> Pack {
-    use level_packs::water_pack::map::DISPLACEMENT;
-    let waves = |s: &&Surface| pack.looks.get(usize::from(s.look)).is_some_and(|l| l.maps[DISPLACEMENT].layout == Layout::Array);
-    let surfaces: Vec<Surface> = pack.surfaces.iter().filter(waves).cloned().collect();
+    let surfaces: Vec<Surface> = pack.surfaces.iter().filter(|s| has_waves(pack, s)).cloned().collect();
     Pack { structure_checksum: pack.structure_checksum, looks: pack.looks.clone(), surfaces, ..Pack::default() }
 }
 
+/// Whether `surface` of `pack` is drawn as Halo 3's water.
+pub fn has_waves(pack: &Pack, surface: &Surface) -> bool {
+    use level_packs::water_pack::map::DISPLACEMENT;
+    pack.looks.get(usize::from(surface.look)).is_some_and(|l| l.maps[DISPLACEMENT].layout == Layout::Array)
+}
+
+/// `doc` with Halo 3's water alone, which is all of it a simulation has a use
+/// for: no other game's water has anything float.
+pub fn waves_of(doc: &authored::Doc) -> authored::Doc {
+    let is_halo3 = |style: &String| style == "halo3";
+    let mut out = doc.clone();
+    // One with no style wears a look of the level's own, which may be Halo 3's.
+    out.surfaces.retain(|s| doc.styles.get(&format!("placed:{}", s.id)).is_none_or(is_halo3));
+    out.styles.retain(|_, style| is_halo3(style));
+    out.sheets.retain(|s| s.look.style.as_ref().is_none_or(is_halo3));
+    out
+}
+
 /// Whether the look `name` is one a Halo 3 level came with.
-fn made_by_halo3(name: &str) -> bool {
+pub(crate) fn made_by_halo3(name: &str) -> bool {
     const FROM: &str = "halo3\\";
     name.get(..FROM.len()).is_some_and(|start| start.eq_ignore_ascii_case(FROM))
 }
@@ -328,7 +354,7 @@ pub fn water_maps(pack: &Pack, base: Option<&Textures>, mut extra: Vec<Texture>)
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
     use crate::styles;

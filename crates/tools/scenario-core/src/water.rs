@@ -14,7 +14,7 @@ use std::io::{Read, Seek};
 
 use map::{Map, TagId};
 use tags::bytes::{f32_at, u32_at};
-use tags::geometry::TagView;
+use tags::geometry::{RawSource, TagView};
 use tags::structure::StructureRender;
 
 use crate::geometry::{self, Bounds, LitWorld, Ray, Tri, Vec3, WorldPart};
@@ -57,6 +57,8 @@ pub struct Body {
     /// The middle of its bounds.
     pub centre: Vec3,
     pub tris: Vec<Tri>,
+    /// The part it is, in the [`LitWorld::parts`] it was read from.
+    pub part: usize,
 }
 
 /// A level's own water.
@@ -85,15 +87,17 @@ impl LevelWater {
     }
 
     /// Adds the bodies of the BSP whose checksum is `checksum` and whose
-    /// parts are `parts`. `look` names a shader that draws water.
+    /// parts are `parts`, `first` of the world's before them. `look` names a
+    /// shader that draws water.
     fn add_bodies<'a>(
         &mut self,
         checksum: u32,
+        first: usize,
         parts: &[WorldPart],
         look: impl Fn(TagId) -> Option<&'a str>,
     ) {
         let mut index = 0;
-        for part in parts {
+        for (at, part) in (first..).zip(parts) {
             if !part.transparent || part.tris.is_empty() {
                 continue;
             }
@@ -113,10 +117,26 @@ impl LevelWater {
                 look: look.to_owned(),
                 centre: std::array::from_fn(|n| (bounds.min[n] + bounds.max[n]) / 2.0),
                 tris,
+                part: at,
             });
             index += 1;
         }
     }
+}
+
+/// What the BSP whose checksum is `checksum` draws, and its water: what a game
+/// playing in that BSP reads. `None` when the map has no such BSP.
+pub fn read_bsp<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    checksum: u32,
+) -> crate::Result<Option<(LitWorld, LevelWater)>> {
+    let world = geometry::world_parts_of(map, raw, checksum)?;
+    if world.bsps.is_empty() {
+        return Ok(None);
+    }
+    let water = read(map, &world)?;
+    Ok(Some((world, water)))
 }
 
 /// The water of the BSPs `world` was read from.
@@ -135,6 +155,7 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>, world: &LitWorld) -> crate::Result
         let Some(location) = map.tag(*bsp)?.location else {
             continue;
         };
+        let first = parts.start;
         let parts = &world.parts[parts.clone()];
         let bytes = map.read_tag_bytes(*bsp)?;
         if let Some(height) = open_height(&TagView::new(&bytes, location.address))? {
@@ -142,7 +163,7 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>, world: &LitWorld) -> crate::Result
                 .extend(covered(parts).map(|rect| Open { rect, height }));
         }
         let checksum = StructureRender::read_checksum(map, *bsp)?;
-        out.add_bodies(checksum, parts, |shader| names.get(&shader)?.as_deref());
+        out.add_bodies(checksum, first, parts, |shader| names.get(&shader)?.as_deref());
     }
     Ok(out)
 }
@@ -298,8 +319,8 @@ mod tests {
             sheet(1, 1.0),
         ];
         let mut water = LevelWater::default();
-        water.add_bodies(0xaf, &parts, look);
-        water.add_bodies(0xb0, &parts[4..5], look);
+        water.add_bodies(0xaf, 0, &parts, look);
+        water.add_bodies(0xb0, 4, &parts[4..5], look);
         let ids: Vec<&str> = water.bodies.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, ["bsp:000000af:0", "bsp:000000af:1", "bsp:000000b0:0"]);
         assert_eq!(water.bodies[0].look, "scenarios\\shaders\\lake");
@@ -310,7 +331,7 @@ mod tests {
     #[test]
     fn a_ray_meets_the_nearest_water_that_nothing_hides() {
         let mut water = LevelWater::default();
-        water.add_bodies(1, &[sheet(1, 1.0), sheet(1, 3.0)], |_| Some("lake"));
+        water.add_bodies(1, 0, &[sheet(1, 1.0), sheet(1, 3.0)], |_| Some("lake"));
         let down = Ray {
             origin: [1.0, 0.5, 5.0],
             dir: [0.0, 0.0, -1.0],

@@ -166,6 +166,43 @@ impl Ground {
         let along = n[0] * facing[0] + n[1] * facing[1] + n[2] * facing[2];
         self.faces.push(Face { p, up: if along < 0.0 { n[2] < 0.0 } else { n[2] > 0.0 } });
     }
+
+    /// The height of the first floor under each of `points`; none where there
+    /// is no floor under it.
+    pub fn beds(&self, points: &[Point]) -> Vec<Option<f32>> {
+        let mut out = vec![None; points.len()];
+        let Some((lo, hi)) = bounds(points.iter().copied()) else { return out };
+        for face in self.faces.iter().filter(|face| face.up) {
+            let Some((a, b)) = bounds(face.p.into_iter()) else { continue };
+            if (0..2).any(|k| b[k] < lo[k] || a[k] > hi[k]) || a[2] > hi[2] {
+                continue;
+            }
+            for (point, bed) in points.iter().zip(&mut out) {
+                if (0..2).any(|k| point[k] < a[k] || point[k] > b[k]) {
+                    continue;
+                }
+                let Some(z) = height(&face.p, [point[0], point[1]]) else { continue };
+                if z <= point[2] && bed.is_none_or(|bed| z > bed) {
+                    *bed = Some(z);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The height of a face over `at`; none where it is not over it, and where the
+/// face stands on its edge.
+pub fn height(p: &Triangle, at: [f32; 2]) -> Option<f32> {
+    let [a, b, c] = *p;
+    let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if area == 0.0 {
+        return None;
+    }
+    let side = |p: Point, q: Point| ((q[0] - p[0]) * (at[1] - p[1]) - (q[1] - p[1]) * (at[0] - p[0])) / area;
+    let (of_c, of_a, of_b) = (side(a, b), side(b, c), side(c, a));
+    let over = of_a >= 0.0 && of_b >= 0.0 && of_c >= 0.0;
+    over.then(|| of_a * a[2] + of_b * b[2] + of_c * c[2])
 }
 
 /// A map over a body of water: red and green how much of its waves it has,

@@ -37,17 +37,25 @@ const SHORE: f32 = 0.12;
 
 /// Lays the document's sheets into `pack`, with the textures their looks
 /// name. Nothing changes without one. Those of Halo 3's water that say how they
-/// meet their bank are returned.
-pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>, pictures: &mut Pictures) -> Vec<Wanted> {
+/// meet their bank are returned, and of every surface laid its place in the
+/// pack and its sheet's in the document.
+pub(crate) fn lay(
+    pack: &mut Pack,
+    doc: &authored::Doc,
+    done: &mut Appended,
+    extra: &mut Vec<Texture>,
+    pictures: &mut Pictures,
+) -> (Vec<Wanted>, Vec<(usize, usize)>) {
     let mut wanted = Vec::new();
+    let mut laid = Vec::new();
     if doc.sheets.is_empty() {
-        return wanted;
+        return (wanted, laid);
     }
     let mut used: HashSet<u64> = crate::surfaces::map_keys(pack);
     used.extend(extra.iter().map(|t| t.key));
     let first = free_keys(&used);
     used.extend((0..KEYS).map(|n| first + n));
-    let Some((mut base, mut textures, _)) = styles::make_from("halo3", first, pictures) else { return wanted };
+    let Some((mut base, mut textures, _)) = styles::make_from("halo3", first, pictures) else { return (wanted, laid) };
     if let Some(sky) = &doc.sky {
         match cube(sky) {
             Ok(levels) => {
@@ -92,7 +100,7 @@ pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
         }
         flat.insert(style, Flat { look, textures, wave, used: false });
     }
-    for sheet in &doc.sheets {
+    for (of, sheet) in doc.sheets.iter().enumerate() {
         let named = sheet.look.material.as_ref().and_then(|m| pack.looks.iter().position(|l| l.name == *m));
         let (at, amplitude) = match named {
             // A material of the level's own has a shape map of its own, so
@@ -134,6 +142,7 @@ pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
                 (v.water[6], v.water[7]) = (0.5, 0.5);
             }
         }
+        laid.push((pack.surfaces.len(), of));
         pack.surfaces.push(surface);
         done.added += 1;
     }
@@ -141,7 +150,7 @@ pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
         extra.extend(textures);
     }
     extra.extend(flat.into_values().filter(|preset| preset.used).flat_map(|preset| preset.textures));
-    wanted
+    (wanted, laid)
 }
 
 /// Another game's water, for every sheet that has it.
@@ -300,7 +309,7 @@ fn look_of(base: &Look, sheet: &Sheet) -> (Look, f32) {
     (look, amplitude)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
     use level_packs::water_sheets::SheetLook;
@@ -321,6 +330,8 @@ mod tests {
             },
             drift: [0.0; 2],
             shore: None,
+            floats: true,
+            under: None,
             corners: vec![
                 corner(0.0, 0.0, 0.0, 1.0),
                 corner(8.0, 0.0, 1.0, 0.0),

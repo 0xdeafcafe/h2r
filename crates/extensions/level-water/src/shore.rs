@@ -210,7 +210,7 @@ fn bodies(pack: &Pack, wanted: &[&Wanted]) -> Vec<Vec<usize>> {
     out.into_values().collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
     use crate::surfaces;

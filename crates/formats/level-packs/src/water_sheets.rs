@@ -55,6 +55,24 @@ pub struct SheetLook {
     pub shine: f32,
 }
 
+/// What it is like with the eye under a sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetUnder {
+    /// How far one sees, world units.
+    pub fog: f32,
+    /// The colour it fades to, in linear light, each 0 to 1.
+    pub colour: [f32; 3],
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(v: &bool) -> bool {
+    *v
+}
+
 /// One body of water.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +88,12 @@ pub struct Sheet {
     /// and of the foam it has, and there is no more to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shore: Option<Shore>,
+    /// Whether things float in it, where its game's water has anything float.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub floats: bool,
+    /// Not given, it is as under Halo 3's Last Resort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<SheetUnder>,
     /// Each corner: x, y, z, the depth under it, how much of the waves and
     /// how much foam it has (0 to 1), and its texture's u and v
     /// ([`crate::water_authored::UV_PER_UNIT`] a world unit).
@@ -125,6 +149,12 @@ impl Sheet {
         }
         self.look.check().map_err(|e| format!("{id}: {e}"))?;
         self.shore.map_or(Ok(()), |shore| shore.check()).map_err(|e| format!("{id}: {e}"))?;
+        if let Some(under) = &self.under {
+            let fits = (0.01..=1_000.0).contains(&under.fog) && under.colour.iter().all(|v| (0.0..=1.0).contains(v));
+            if !fits {
+                return Err(format!("{id}: under water one sees 0.01 to 1000 units, to a colour of 0 to 1 each"));
+            }
+        }
         if self.triangles.is_empty() || self.triangles.len() > MAX_TRIANGLES {
             return Err(format!("{id}: {} triangles, not 1 to {MAX_TRIANGLES}", self.triangles.len()));
         }
@@ -256,6 +286,8 @@ mod tests {
             look: look(),
             drift: [0.0, 1.5],
             shore: Some(Shore { foam: 0.5, ..Shore::default() }),
+            floats: true,
+            under: None,
             corners: vec![corner(0.0, 0.0), corner(4.0, 0.0), corner(4.0, 2.0), corner(0.0, 2.0)],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
         }

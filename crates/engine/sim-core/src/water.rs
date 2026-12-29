@@ -266,11 +266,17 @@ pub struct Volume {
 const LID: f32 = 0.5;
 
 impl Volume {
-    /// Whether `p` is inside its sides and above its bottom. Its lid is not
-    /// read: the waves are the surface, and their crests stand over it.
+    /// Whether `p` is inside its sides and above its bottom ([`within`]).
     pub fn holds(&self, p: [f32; 3]) -> bool {
-        self.planes.iter().filter(|n| n[2] <= LID).all(|n| n[0] * p[0] + n[1] * p[1] + n[2] * p[2] <= n[3])
+        within(&self.planes, p)
     }
+}
+
+/// Whether `p` is inside the sides and above the bottom of a volume of
+/// `planes`. Its lid is not read: the waves are the surface, and their crests
+/// stand over it.
+pub fn within(planes: &[[f32; 4]], p: [f32; 3]) -> bool {
+    planes.iter().filter(|n| n[2] <= LID).all(|n| n[0] * p[0] + n[1] * p[1] + n[2] * p[2] <= n[3])
 }
 
 /// How far, in world units, the normal's finite differences reach.

@@ -357,6 +357,7 @@ fn styled(source: &Source, asked: &Asked, data: Option<&Path>) -> Styled {
     let mut pictures = data.map_or_else(Pictures::none, Pictures::imported);
     let ground = Some(dug.as_ref().unwrap_or(ground));
     let (mut done, _, extra) = surfaces::apply_from(&mut pack, &asked.doc, &h2::plain_look, ground, &mut pictures);
+    level_water::split(&mut pack);
     done.skipped.extend(pictures.why());
     let mut textures = source.built.textures.clone();
     textures.textures.extend(extra);

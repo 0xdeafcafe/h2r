@@ -6737,8 +6737,12 @@ version = "0.1.0"
 dependencies = [
  "game-registry",
  "level-packs",
+ "level-water",
  "logging",
+ "map",
+ "scenario-core",
  "sim-core",
+ "sim-objects",
 ]
 
 [[package]]
@@ -8257,6 +8261,7 @@ dependencies = [
  "native-render",
  "serde_json",
  "shaders",
+ "sim-core",
  "tags-material",
  "water-shore",
  "wgpu 30.0.2",

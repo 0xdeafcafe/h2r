@@ -41,8 +41,11 @@ workspace_library(
     deps = [
         "//crates/engine/game-registry:game-registry",
         "//crates/engine/sim-core:sim-core",
+        "//crates/extensions/level-water:level-water",
         "//crates/formats/level-packs:level-packs",
+        "//crates/formats/map:map",
         "//crates/runtime/logging:logging",
+        "//crates/tools/scenario-core:scenario-core",
     ],
 )
 
@@ -59,7 +62,11 @@ workspace_test(
     deps = [
         "//crates/engine/game-registry:game-registry",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-objects:sim-objects",
+        "//crates/extensions/level-water:level-water",
         "//crates/formats/level-packs:level-packs",
+        "//crates/formats/map:map",
         "//crates/runtime/logging:logging",
+        "//crates/tools/scenario-core:scenario-core",
     ],
 )

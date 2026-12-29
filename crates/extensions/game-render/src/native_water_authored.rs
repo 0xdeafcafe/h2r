@@ -112,6 +112,7 @@ fn lay_with_mesh(
     let looks: Vec<String> = pack.looks.iter().map(|l| l.name.clone()).collect();
     let mut pictures = crate::native_map::data_root().map_or_else(Pictures::none, |root| Pictures::imported(&root));
     let (done, built_in, extra) = surfaces::apply_from(pack, &found.doc, plain, Some(ground), &mut pictures);
+    level_water::split(pack);
     let stood_in = pictures.why();
     if let Some(why) = &stood_in {
         logging::warn!(target: "native_world", "the water of {map}: {why}");

@@ -872,7 +872,7 @@ mod enabled {
             &mut features,
             game::plan::Host {
                 games: GAMES,
-                level_water: Some(browser_water(served)),
+                level_water: Some(browser_water(served, k.vfs())),
                 rt,
                 vfs: k.vfs(),
                 settings: Some(settings.clone()),
@@ -1476,11 +1476,14 @@ mod enabled {
     }
 
 
-    fn browser_water(root: &std::path::Path) -> game::registration::LevelWater {
+    fn browser_water(root: &std::path::Path, vfs: Option<Arc<Mutex<vfs::Vfs>>>) -> game::registration::LevelWater {
         let root = (!root.as_os_str().is_empty()).then(|| root.to_owned());
-        game::registration::LevelWater::new(move |bsp| {
+        game::registration::LevelWater::with_file(game::map_slots::active_file_of, move |bsp, file| {
+            let playing = h3_game::level_water::Playing { map: bsp.map_name(), bsp: bsp.index, checksum: bsp.checksum };
             root.as_deref().map_or_else(Default::default, |root| {
-                h3_game::level_water::load(root, bsp.index, bsp.checksum)
+                h3_game::level_water::load(root, playing, || {
+                    game::map_override::level_files(vfs.as_deref()?, playing.map, file.as_deref())
+                })
             })
         })
     }
@@ -1554,7 +1557,7 @@ mod enabled {
                 &mut features,
                 Host {
                     games: GAMES,
-                    level_water: Some(browser_water(nowhere)),
+                    level_water: Some(browser_water(nowhere, None)),
                     rt: &rt,
                     vfs: None,
                     settings: Some(memory_settings()),
@@ -1586,7 +1589,7 @@ mod enabled {
                 &mut features,
                 Host {
                     games: GAMES,
-                    level_water: Some(browser_water(nowhere)),
+                    level_water: Some(browser_water(nowhere, None)),
                     rt: &rt,
                     vfs: None,
                     settings: Some(memory_settings()),

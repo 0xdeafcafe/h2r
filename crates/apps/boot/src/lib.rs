@@ -2000,9 +2000,12 @@ fn run_configured(
     {
         plan_inputs.drawing = output_size.is_some();
     }
-    let water_root = opts.data_root.clone();
-    let level_water = registration::LevelWater::new(move |bsp| {
-        h3_game::level_water::load(&water_root, bsp.index, bsp.checksum)
+    let (water_root, water_vfs) = (opts.data_root.clone(), k.vfs());
+    let level_water = registration::LevelWater::with_file(game::map_slots::active_file_of, move |bsp, file| {
+        let playing = h3_game::level_water::Playing { map: bsp.map_name(), bsp: bsp.index, checksum: bsp.checksum };
+        h3_game::level_water::load(&water_root, playing, || {
+            map_override::level_files(water_vfs.as_deref()?, playing.map, file.as_deref())
+        })
     });
     let late = registration::register_late_for_profile(
         &mut features,

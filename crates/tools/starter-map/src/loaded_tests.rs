@@ -245,7 +245,7 @@ fn a_lake_lies_in_the_hollow_that_was_dug_for_it() {
         crests: wears.foam.crests,
         shine: wears.shine,
     };
-    let doc = Doc { sheets: vec![Sheet { id: "lake-1".into(), look: numbers, drift: [0.0; 2], shore: None, corners, triangles: mesh.triangles }], ..Doc::default() };
+    let doc = Doc { sheets: vec![Sheet { id: "lake-1".into(), look: numbers, drift: [0.0; 2], shore: None, floats: true, under: None, corners, triangles: mesh.triangles }], ..Doc::default() };
     let file = "water/front.water.yaml";
     // The package its work is saved to, beside the map's own.
     let pond = data.path().join("packages").join("pond");

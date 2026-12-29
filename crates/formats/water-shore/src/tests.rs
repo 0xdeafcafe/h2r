@@ -237,3 +237,15 @@ fn foam_lies_as_far_out_as_it_is_asked_to_and_no_further() {
     assert!(row[0] < 0.3, "no hard edge on the sand: {row:?}");
     assert!(row[1] > 0.45 && row[2] < 0.4 && row[3] < 0.15 && row[4] < 1e-6, "{row:?}");
 }
+
+#[test]
+fn a_bed_is_the_first_floor_under_a_place() {
+    let mut ground = Ground::default();
+    put(&mut ground, level([0.0, 0.0], [10.0, 10.0], -4.0), UP);
+    put(&mut ground, level([0.0, 0.0], [5.0, 10.0], -1.0), UP);
+    put(&mut ground, level([0.0, 0.0], [10.0, 10.0], 3.0), UP);
+    // The underside of a pier is no floor.
+    put(&mut ground, level([0.0, 0.0], [10.0, 10.0], -0.5), [0.0, 0.0, -1.0]);
+    let beds = ground.beds(&[[2.0, 3.0, LEVEL], [7.0, 3.0, LEVEL], [12.0, 3.0, LEVEL]]);
+    assert_eq!(beds, [Some(-1.0), Some(-4.0), None]);
+}
