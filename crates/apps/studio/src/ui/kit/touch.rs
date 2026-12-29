@@ -85,7 +85,7 @@ thread_local! {
     static PARTS: RefCell<Option<Parts>> = const { RefCell::new(None) };
     /// The part last pressed and the frame of it: what a press opens lies
     /// beside it.
-    static PRESSED: Cell<Option<(i32, Rect)>> = const { Cell::new(None) };
+    static PRESSED: Cell<Option<(usize, Rect)>> = const { Cell::new(None) };
 }
 
 /// Where the part pressed in this frame lies, by the pointer or the keyboard.
