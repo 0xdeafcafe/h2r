@@ -156,9 +156,14 @@ pub fn start(
     answer
 }
 
-/// How many threads read the level.
+/// How many threads read the level: a person waits for it, so all but two of
+/// the cores, unless [`background::ENV`] holds the process to fewer.
 fn readers() -> usize {
-    background::load_workers(std::thread::available_parallelism().map_or(4, usize::from))
+    let cpus = std::thread::available_parallelism().map_or(4, usize::from);
+    match std::env::var(background::ENV) {
+        Ok(set) => background::workers_from(Some(&set), cpus),
+        Err(_) => background::load_workers(cpus),
+    }
 }
 
 fn joined<T>(thread: ScopedJoinHandle<'_, T>) -> T {

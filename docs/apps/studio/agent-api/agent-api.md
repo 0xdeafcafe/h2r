@@ -411,6 +411,19 @@ Each tab has its own undo stack:
 | `shell.split {page?, side?, end?}` | two documents at once ([frame.md](../frame.md#two-documents-at-once)): stands the page `page` (a key of `frame.strip`) at `side` (`left`, `right`, `top`, `foot`) with the page in front beside it, and `end` gives the page in front all the room. The front stays; the page in front named itself stands the document used last at the other side. Answers `front` and `split`: `page` (the one that rests), its `side` and `share`, and `why` the page in front has all the room, null while both are shown. The windows of the half that rested first end on `-2` |
 | `shell.close {doc?, tab?, page?, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits. Closing the front tab brings forward the most recently used tab left open, then World, then Home; a tab behind the front, or any tab while Home is in front, closes without moving the front. `home` and `world` return `REFUSED` because both are pinned. `scripts` and `cinematics` close those tabs of the open level. The scenario closes as `map`. `tab` names the same as `doc`. An unpinned link page's key (`session`, `devices`, `films`, ...) as `doc`, `tab` or `page` takes the page out of the strip, as its **Close page** does, and the page under it shows again; the answer is `closed`, `page` (the key in front) and `frame` |
 
+`shell.press {do, in?, size?, scale?, out?}` presses and types in the shell as a person does, for what no call reaches (`api/shell_press.rs`). It is there in `h2studio --serve --isolated` alone; a window a person has open, and a serve that is not private, answer `REFUSED` and say so. `do` is steps with `;` between them, those of `--do` ([headless-screenshots.md](../editor/headless-screenshots.md)):
+
+| Step | Does |
+|---|---|
+| `click`, `rclick`, `dclick`, `hover`, `move` `<target>` | the mouse on a part |
+| `down`, `up`, `drag <target> => <target>`, `wheel <dy>` | a drag, the wheel |
+| `reveal <target>` | turns the wheel until the part shows whole |
+| `type <words>`, `key [<modifier>+]<name>[*n]`, `hold <key>`, `release <key>` | the keyboard; the modifiers are `cmd`, `ctrl`, `shift` and `alt` |
+| `until <target>`, `gone <target>` | waits, at most 20 seconds, until the part is drawn or is not |
+| `wait <frames>`, `sleep <ms>` | waits |
+
+An open menu and the words in a search box are the shell's own and last for the call, so what belongs together is one script. What the presses did to documents and settings stays, a question they raised too. The answer has `did`, the `words` and `items` (`{label, window, tip?}`) of the last frame, those of one window with `in`, the `windows`, what the `log` said meanwhile, and `findings`, `settled` and `pending` as `shell.capture` has them. `out` keeps the last frame, that of a refused script as well. A step that cannot be done is `REFUSED` with its number and the words on screen, and `data` has `did` and `words`; the steps before it stand.
+
 A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-content`), `voice:<id>`, `material:<number>` (`shader.graph.list`), `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game content`).
 
 On a private serve session, `shell.capture {"components":"compact","size":[900,640]}`

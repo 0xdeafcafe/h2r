@@ -70,6 +70,9 @@ struct Raw {
     new: Vec<String>,
 }
 
+/// What is said where something failed and its own words are empty.
+pub const NO_REASON: &str = "It failed and nothing said why. Try it again: if it fails again, the Console's log has what came before it";
+
 thread_local! {
     static RAW: RefCell<Raw> = RefCell::new(Raw::default());
 }
@@ -171,7 +174,9 @@ pub fn said(raw: &str) -> String {
     if !raw.lines().any(marked) {
         return raw.to_owned();
     }
-    raw.lines().map(|line| if marked(line) { cleaned(line, false) } else { line.to_owned() }).collect::<Vec<_>>().join("\n")
+    let words = raw.lines().map(|line| if marked(line) { cleaned(line, false) } else { line.to_owned() }).collect::<Vec<_>>().join("\n");
+    // Only the name of the call was there.
+    if words.trim().is_empty() { NO_REASON.to_owned() } else { words }
 }
 
 /// A reason the game or its connection gave, as one line: no call, no code
@@ -213,6 +218,12 @@ pub fn shown(words: &str) -> Cow<'_, str> {
     }
     keep(words);
     Cow::Owned(host_shell::words::say(&said(words)).into_owned())
+}
+
+/// [`shown`] for what went wrong, which never draws nothing: a program that
+/// ended without a word still has [`NO_REASON`].
+pub fn error(words: &str) -> Cow<'_, str> {
+    if words.trim().is_empty() { Cow::Borrowed(NO_REASON) } else { shown(words) }
 }
 
 /// Keeps `raw` for the Log, once however often it is drawn.
@@ -276,6 +287,15 @@ mod tests {
             assert_eq!(said(words), words);
         }
         assert!(taken().is_empty(), "nothing to log");
+    }
+
+    #[test]
+    fn an_error_is_never_drawn_without_words() {
+        for blank in ["", "  ", "\n", "\t\n ", "sim.give: ", "session.status: \n"] {
+            assert_eq!(error(blank), NO_REASON, "{blank:?}");
+        }
+        assert_eq!(shown("sim.give: "), NO_REASON, "the call alone says nothing");
+        assert_eq!(error("The player is dead"), "The player is dead");
     }
 
     #[test]

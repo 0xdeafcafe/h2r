@@ -88,7 +88,6 @@ impl Capture {
 
 impl Frame {
     /// Each run of words as it was drawn, where, and in which window.
-    #[cfg(test)]
     pub(crate) fn texts(&self) -> Vec<(String, Rect, String)> {
         self.text.iter().filter(|t| t.role != "icon").map(|t| (t.text.clone(), t.rect, t.group.clone())).collect()
     }

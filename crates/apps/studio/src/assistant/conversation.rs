@@ -239,6 +239,9 @@ pub struct Conversation {
     /// The owner's name for it, else its first words ([`Self::name`]).
     pub title: String,
     pub about: About,
+    /// Guilty Spark asked it for somebody. The list leaves these out unless
+    /// they are asked for.
+    pub spark: bool,
     pub choice: Choice,
     pub model: Option<String>,
     /// The folder the program worked in.
@@ -267,6 +270,21 @@ impl Conversation {
             _ => None,
         });
         first.map_or_else(|| "New conversation".to_owned(), |l| clip(l.trim(), 60))
+    }
+
+    /// One of Guilty Spark's from before his manner was kept apart from the
+    /// person's words has them parted.
+    fn part_brief(&mut self) {
+        use spark_guide::lines::{BRIEF, QUESTION};
+        for e in &mut self.entries {
+            let Entry::You { message, .. } = e else { continue };
+            if message.text.starts_with(BRIEF)
+                && let Some((brief, question)) = message.text.split_once(QUESTION)
+            {
+                (message.behind, message.text) = (format!("{brief}{QUESTION}"), question.to_owned());
+                self.spark = true;
+            }
+        }
     }
 
     pub fn said_nothing(&self) -> bool {
@@ -472,6 +490,7 @@ fn one(file: &Path) -> Option<Conversation> {
     // Its id names its files, so it has to be one.
     (is_uuid(&c.id) && file.file_stem().is_some_and(|s| s == c.id.as_str())).then(|| {
         c.settle();
+        c.part_brief();
         c
     })
 }
@@ -505,6 +524,20 @@ mod tests {
         store.forget(ID).unwrap();
         assert!(store.all().is_empty());
         assert!(store.forget("../else").is_err());
+    }
+
+    #[test]
+    fn a_brief_kept_with_the_question_is_parted_from_it() {
+        use spark_guide::lines;
+        let mut c = Conversation { entries: vec![you(&format!("{}Where is the ground?", lines::brief("strip/ground")), None)], ..Conversation::default() };
+        assert!(c.name().starts_with(lines::BRIEF));
+        c.part_brief();
+        assert_eq!((c.name().as_str(), c.spark), ("Where is the ground?", true));
+        let Entry::You { message, .. } = &c.entries[0] else { unreachable!() };
+        assert_eq!(message.words(), format!("{}Where is the ground?", lines::brief("strip/ground")), "the assistant is told the same");
+        let mut plain = Conversation { entries: vec![you("You answer me", None)], ..Conversation::default() };
+        plain.part_brief();
+        assert!(!plain.spark);
     }
 
     #[test]

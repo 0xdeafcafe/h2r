@@ -157,7 +157,8 @@ fn tool_question(action: &Action) -> Option<&'static str> {
         | Action::SelectHalo1Map(_)
         | Action::SelectEvolvedMap { .. }
         | Action::OpenAsset { .. }
-        | Action::OpenFields { .. } => Some("opening another level"),
+        | Action::OpenFields { .. }
+        | Action::TryTag { .. } => Some("opening another level"),
         Action::OpenPackageEntry(_) => Some("opening another package"),
         Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. } => Some("opening another source"),
         Action::OpenHopper(_) => Some("opening another playlist file"),

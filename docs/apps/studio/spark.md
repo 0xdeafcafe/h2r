@@ -2,7 +2,7 @@
 
 343 Guilty Spark hovers in the corner of the page. He gives a hint when its
 moment comes, says what went wrong, answers what he is asked and guides
-somebody through it one step at a time, with his beam on the real control.
+somebody through it one step at a time, hovering beside the real control.
 
 | Part | Where |
 |---|---|
@@ -100,7 +100,21 @@ has none. `spark_motion::sound` says when a swell of it is heard, and
   open, behind another window, or in an ick with no window.
 - It has an audio output of its own for as long as it lasts.
 
-## Where he is
+## Beside what he means
+
+For a step, and for what an agent has him show, he flies to the control and
+hovers right beside it, anywhere in the window (`spark_motion::place::beside`).
+His box is on his far side.
+
+- The control is never covered. Of the places that fit he takes the one that
+  hides the least of the others, and does not hop for a small gain.
+- His light beats, once in 1.6 s, and a blue light round the control beats
+  with it (`Body::beat`, `beam::halo`). Reduce Motion holds both up.
+- A thing with no room beside it, such as the level's picture, he shines on
+  from the corner. So does a hint, which nobody asked for: he goes there once
+  **Show me** is pressed.
+
+## Where he is otherwise
 
 `spark_motion::place::stand` puts him, his box and his light together.
 
@@ -147,9 +161,21 @@ Press him, or **Help > Guilty Spark** (Shift+F1).
   No picture or sound goes. A question asked before ick knows whether one is
   connected waits until it does. An answer that ends in a `steps` block is followed
   as a walk.
+- The steps are for what is on screen. When they are done he waits until the
+  page they led to holds still and its level is open, then asks the same
+  conversation for the next with the controls that are there now, at most 12
+  times. A block opened with `steps last`, or an answer in words, ends it.
+- What the assistant points at itself with `spark.show` does not end its turn:
+  its answer is still followed.
 - Without one, a ready-made walk is found by the question's words
   (`spark_guide::ask`), 12 in all. Else he gives the guide's page and how to
   connect an assistant.
+
+**Go to chat** in his box opens the whole conversation in the Assistant. It
+shows the person's own words and the steps as a plain list, never what ick
+told the assistant with them (`Message::behind`). His conversations are left
+out of the Assistant's list until **Show Guilty Spark's chats** at its foot,
+or the same choice in Settings, is on.
 
 A step waits until the person has really done it: the control was pressed or
 typed in, something changed, a page opened or a control showed. **Back**,
@@ -167,7 +193,7 @@ such as `strip/ground`. The level's picture is `level/the-level`.
 | Method | Does |
 |---|---|
 | `spark.look` | The controls on screen: id, name, what each does, why one is off |
-| `spark.show` | Shines on `control` and says `words`; `step`, `of` and `done_when` are optional |
+| `spark.show` | Goes to `control` and says `words`; `step`, `of` and `done_when` are optional |
 | `spark.say` | Says `words`, with nothing to point at |
 | `spark.state` | What he says and points at, and whether the last `spark.show` was done |
 | `spark.stop` | Puts his box and his beam away |
@@ -186,5 +212,5 @@ be lost he is plain. A test holds each line to 170 letters.
 
 Settings > Assistant > Guilty Spark: when he speaks, how often, whether he
 points, whether he makes his sound, whether questions go to the person's
-assistant, and all 24 hints.
+assistant, whether those conversations are listed, and all 24 hints.
 They are kept in `<data>/studio/spark.json`.

@@ -13,6 +13,14 @@ const MOTES: usize = 9;
 /// How far the pool of light reaches round what it lands on.
 pub const POOL: f32 = 16.0;
 
+/// The light round a control he hovers beside. It comes and goes with his
+/// `beat`, and is never quite out.
+pub fn halo(on: Rect, beat: f32) -> Vec<Shape> {
+    let mut out = Vec::new();
+    pool(on, 0.5 + 2.0 * beat.clamp(0.0, 1.0), &mut out);
+    out
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mote {
     pub at: [f32; 2],

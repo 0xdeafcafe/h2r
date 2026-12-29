@@ -204,10 +204,29 @@ pub fn wire(app: &App) -> Value {
     })
 }
 
+/// The level that has to open before the tag in front can be tried: its tags
+/// are only looked at, and no game runs on them.
+pub fn level_to_open(app: &App) -> Option<&str> {
+    app.browsing().filter(|map| !crate::app::tag_browse::opens_as_tags(map))
+}
+
+/// Why the button that tries `tag` is off. A tag of a level that is only
+/// looked at is tried once that level is open (`Action::TryTag`).
+pub fn launch_off(app: &App, kind: Kind, tag: TagId) -> Option<String> {
+    if level_to_open(app).is_none() {
+        return off(app, kind, tag);
+    }
+    (app.pairing.game_start() == super::pair::GameStart::Never).then(|| super::pair::GAME_NEVER.into())
+}
+
 /// Why `tag` cannot be tried as `kind` now.
 pub fn off(app: &App, kind: Kind, tag: TagId) -> Option<String> {
-    if app.browsing().is_some() {
-        return Some("Open the level first: this one is only looked at".into());
+    if let Some(map) = app.browsing() {
+        return Some(if crate::app::tag_browse::opens_as_tags(map) {
+            format!("{map} is no level to play: open a level that has this tag, and try it there")
+        } else {
+            format!("Open {map} first: its tags are only looked at")
+        });
     }
     let Some(t) = app.tags.tag(tag) else { return Some("The open level does not have it".into()) };
     if !Kind::of(t.group).contains(&kind) {
@@ -940,6 +959,7 @@ impl Play {
     /// of ends it.
     fn try_failed(&mut self, app: &mut App, step: &Step, why: String) {
         let Some(on) = self.trying.on.as_mut() else { return };
+        let why = if why.trim().is_empty() { format!("{}: the game refused and gave no reason. Try it again", step.words()) } else { why };
         match step {
             Step::Patch => on.restart = Some(format!("Restart the range to use this change. {why}")),
             // With no Spartan yet there is no place to go back to.

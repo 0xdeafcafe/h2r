@@ -924,6 +924,23 @@ impl App {
         }
     }
 
+    /// [`super::Action::TryTag`]: the level that holds the tag opens, then
+    /// the tag's tab, and it is tried there. It runs again once the level is
+    /// in; an open that fails says so itself.
+    pub(super) fn try_tag(&mut self, kind: crate::play::try_it::Kind, asset: &str, map: &str) {
+        use crate::play::try_it::{self, Op};
+        self.open_fields(asset, Some(map));
+        let here = self.loaded.as_deref().is_some_and(|on| on.eq_ignore_ascii_case(map));
+        if self.loads.busy() || self.browsing().is_some() || !here {
+            return;
+        }
+        let Some(tag) = asset.strip_prefix("tag:").and_then(|text| tag_api::find_tag(&self.tags, text)) else { return };
+        self.tag_views.preview = Some((self.art_map(), tag, super::tag_view::PreviewRequest::Trial(kind)));
+        if let Err(why) = try_it::request(self, Op::Try { kind, tag, seat: None }) {
+            self.error(why);
+        }
+    }
+
     /// The tag half of [`Self::open_asset`]: open the map that holds the
     /// tag (a Halo 1 map shows read-only, with no document), then the tag
     /// in the editor its group gets. A scenario tag is the map's own tab.

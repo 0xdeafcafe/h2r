@@ -154,7 +154,7 @@ fn out_of_time(frame: usize, elapsed: Duration, timeout: Duration) -> bool {
 
 /// Draw the very frame that certifies readiness, including the requested
 /// theme and layout. If blocked past the deadline keep the blocked picture.
-fn draw_until_ready(
+pub(super) fn draw_until_ready(
     h: &mut Headless,
     app: &mut App,
     started: Instant,
@@ -192,7 +192,7 @@ fn draw_until_ready(
 /// of the quality gate (docs/apps/studio/ui-quality-gate.md).
 pub const NORMAL: [f32; 2] = [1440.0, 900.0];
 
-fn size(p: &P) -> Result<[f32; 2], RpcError> {
+pub(super) fn size(p: &P) -> Result<[f32; 2], RpcError> {
     let Some(v) = p.get("size") else {
         return Ok(NORMAL);
     };
@@ -222,6 +222,21 @@ pub(super) fn theme(p: &P) -> Reply {
     }
     let choice = crate::theme::choice();
     Ok(json!({"theme":choice.key(), "effective":if choice.light() { "light" } else { "dark" }}))
+}
+
+/// A shell with no window, on the device the level is drawn on already: its
+/// picture is a texture of that one, and another would have it read and
+/// drawn afresh.
+pub(super) fn offscreen(app: &App, gpu: &mut Option<Result<Gpu, String>>, size: [f32; 2], scale: f32) -> Result<Headless, RpcError> {
+    let none = |why: String| err(code::NO_GPU, format!("no renderer here: {why}"));
+    let ctx = match app.pairing.level_view.device() {
+        Some(ctx) => ctx.clone(),
+        None => {
+            let made = gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
+            made.as_ref().map(|gpu| gpu.ctx.clone()).map_err(|why| none(why.clone()))?
+        }
+    };
+    Headless::on(ctx, size, scale).map_err(|e| none(format!("{e:#}")))
 }
 
 pub(super) fn call(
@@ -311,17 +326,7 @@ pub(super) fn call(
     }
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let started = Instant::now();
-    let none = |why: String| err(code::NO_GPU, format!("no renderer here: {why}"));
-    // On the device the level is drawn on already: its picture is a texture
-    // of that one, and another would have it read and drawn afresh.
-    let ctx = match app.pairing.level_view.device() {
-        Some(ctx) => ctx.clone(),
-        None => {
-            let made = gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
-            made.as_ref().map(|gpu| gpu.ctx.clone()).map_err(|why| none(why.clone()))?
-        }
-    };
-    let mut h = Headless::on(ctx, size, scale).map_err(|e| none(format!("{e:#}")))?;
+    let mut h = offscreen(app, gpu, size, scale)?;
     if let Some(pose) = &pose {
         h.studio.prepare_dialog_capture(app, pose).map_err(|why| err(code::REFUSED, why))?;
     }

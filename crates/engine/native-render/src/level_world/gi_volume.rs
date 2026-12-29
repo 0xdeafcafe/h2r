@@ -562,6 +562,8 @@ pub fn for_level<R: Read + Seek>(
     Some(volume)
 }
 
+/// `f` of each of `0..n`, in order, on up to `threads` threads (at most 8)
+/// below the game's own: no frame waits for a probe.
 fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, threads: usize, f: F) -> Vec<T> {
     let threads = threads.clamp(1, 8);
     let chunk = n.div_ceil(threads).max(1);
@@ -572,10 +574,11 @@ fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, threads: usize, f: F) ->
     }
     std::thread::scope(|s| {
         let f = &f;
-        let handles: Vec<_> = (0..n)
-            .step_by(chunk)
-            .map(|from| s.spawn(move || (from..(from + chunk).min(n)).map(f).collect::<Vec<T>>()))
-            .collect();
+        let part = |from: usize| move || (from..(from + chunk).min(n)).map(f).collect::<Vec<T>>();
+        let handles: std::io::Result<Vec<_>> = (0..n).step_by(chunk).map(|from| background::spawn_scoped(s, "gi-bake part", part(from))).collect();
+        let Ok(handles) = handles else {
+            return (0..n).map(f).collect();
+        };
         handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     })
 }
@@ -834,7 +837,8 @@ impl GiVolume {
     }
 
     /// [`Self::build`] without waiting: the volume comes back at once with
-    /// no light in it, and the bake runs on its own thread; [`Self::poll`]
+    /// no light in it, and the bake runs on its own thread, below the
+    /// game's and on [`background::workers`]; [`Self::poll`]
     /// takes it when it lands and [`Self::ready`] turns true. The level
     /// loads no slower for it.
     pub fn start(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
@@ -848,8 +852,9 @@ impl GiVolume {
         let (tx, rx) = mpsc::channel();
         let (job_scene, job_layout) = (Arc::clone(&scene), layout.clone());
         let spawned = std::thread::Builder::new().name("gi-bake".into()).spawn(move || {
+            background::lower_current();
             let started = std::time::Instant::now();
-            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let threads = background::workers();
             let probes = bake(&job_scene, &job_layout, sun, Want { statics: true, sun: true }, threads);
             logging::debug!(
                 target: "native_world",
@@ -945,6 +950,7 @@ impl GiVolume {
             // The old sun stands until the new one arrives; a failed spawn
             // leaves it standing.
             let spawned = std::thread::Builder::new().name("gi-sun-bounce".into()).spawn(move || {
+                background::lower_current();
                 let probes = bake(&scene, &layout, to_sun, Want { statics: false, sun: true }, 2);
                 let _ = tx.send((probes, to_sun));
             });

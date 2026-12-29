@@ -204,6 +204,36 @@ fn chat_at_the_foot_brings_the_assistant_to_its_own_place() {
     assert!(rig.rect(PANE).expect("the assistant again")[0] < 100.0, "where it was docked");
 }
 
+/// The assistant is not put behind the next page's own pane, and that pane is
+/// back in front once it was picked over the assistant.
+#[test]
+fn the_assistant_stays_in_front_when_another_page_comes() {
+    let Some(mut rig) = Rig::new() else { return };
+    let mut open = |rig: &mut Rig, page: &str| {
+        rig.app.dispatch(Action::OpenPage(page.into()));
+        rig.wait();
+        let panes = &rig.app.frame.panes;
+        [panes.rect("assistant").is_some(), panes.rect("setup").is_some()]
+    };
+    assert_eq!(open(&mut rig, "training"), [false, true], "Setup is its own");
+    open(&mut rig, "shortcuts");
+    rig.app.frame.assistant.front = true;
+    rig.wait();
+    assert_eq!(open(&mut rig, "training"), [true, false], "Setup covers the assistant");
+    // What a click in the page shows does not cover it either.
+    rig.h.studio.shell.reveal(&mut rig.app, "setup");
+    rig.wait();
+    assert!(rig.app.frame.panes.rect("assistant").is_some());
+
+    open(&mut rig, "shortcuts");
+    rig.click("##assistant-Close");
+    assert_eq!(open(&mut rig, "training"), [false, true]);
+    rig.app.frame.assistant.front = true;
+    rig.wait();
+    rig.pick("setup");
+    assert_eq!(rig.app.frame.panes.rect("assistant"), None, "a pane that is picked comes in front");
+}
+
 /// A word at the window's edge slides its pane out over the page with the
 /// keyboard in it; Escape and a click on the page put it away.
 #[test]

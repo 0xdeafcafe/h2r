@@ -272,7 +272,9 @@ impl Assistant {
 
     /// Whether some conversation has something for the owner.
     pub fn wants_owner(&self) -> bool {
-        self.talks.values().any(|t| t.news || !t.asks.is_empty())
+        let his = |id: &str| self.get(id).is_some_and(|c| c.spark);
+        // His own answers are read in his box.
+        self.talks.iter().any(|(id, t)| !t.asks.is_empty() || (t.news && !his(id)))
     }
 
     pub fn settings(&self) -> Settings {
@@ -405,7 +407,7 @@ impl App {
         let about = self.assistant_about();
         let settings = self.assistant.settings();
         // One nothing was said in yet does.
-        if let Some(c) = self.assistant.list.iter_mut().find(|c| c.said_nothing()) {
+        if let Some(c) = self.assistant.list.iter_mut().find(|c| c.said_nothing() && !c.spark) {
             c.about = about;
             c.choice = settings.choice;
             c.model = settings.models.get(settings.choice.id()).cloned();
@@ -413,10 +415,25 @@ impl App {
             self.assistant.shown = Some(id.clone());
             return id;
         }
+        let id = self.assistant_begin(false);
+        self.assistant.shown = Some(id.clone());
+        id
+    }
+
+    /// A new conversation for a question Guilty Spark was asked. The panel
+    /// goes on showing what it shows.
+    pub(crate) fn assistant_new_for_spark(&mut self) -> String {
+        self.assistant_open();
+        self.assistant_begin(true)
+    }
+
+    fn assistant_begin(&mut self, spark: bool) -> String {
+        let settings = self.assistant.settings();
         let now = dates::now();
         let c = Conversation {
             id: new_session_id(),
-            about,
+            about: self.assistant_about(),
+            spark,
             choice: settings.choice,
             model: settings.models.get(settings.choice.id()).cloned(),
             made: now,
@@ -425,7 +442,6 @@ impl App {
         };
         let id = c.id.clone();
         self.assistant.list.insert(0, c);
-        self.assistant.shown = Some(id.clone());
         id
     }
 
@@ -449,7 +465,8 @@ impl App {
         if was.is_none() && (self.assistant.loading() || self.assistant.get(&shown).is_none()) {
             return self.assistant.about = None;
         }
-        let its_own = self.assistant.about(&now).0.iter().any(|c| c.id == shown);
+        // The one he guides from goes along to what he guides to.
+        let its_own = self.spark.led_by(&shown) || self.assistant.about(&now).0.iter().any(|c| c.id == shown);
         if !its_own && !self.assistant.working(&shown) && self.assistant.draft.is_empty() {
             self.assistant.shown = None;
         }
@@ -537,7 +554,7 @@ impl App {
     /// or why nobody answers there.
     pub fn ask_assistant(&mut self, words: impl Into<String>) -> Result<String, String> {
         self.assistant_open();
-        let id = match self.assistant.shown.clone().filter(|id| self.assistant.get(id).is_some()) {
+        let id = match self.assistant.shown.clone().filter(|id| self.assistant.get(id).is_some_and(|c| !c.spark)) {
             Some(id) => id,
             None => self.assistant_new(),
         };
@@ -932,7 +949,7 @@ impl App {
         // One that is done and out of sight needs no program: it goes on
         // from the program's own record.
         let shown = self.assistant.shown.clone();
-        for (_, talk) in self.assistant.talks.iter_mut().filter(|(id, t)| !t.working() && Some(*id) != shown.as_ref()) {
+        for (_, talk) in self.assistant.talks.iter_mut().filter(|(id, t)| !t.working() && Some(*id) != shown.as_ref() && !self.spark.led_by(id)) {
             talk.run = None;
         }
     }

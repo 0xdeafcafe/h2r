@@ -381,6 +381,11 @@ tag tab closed last. They are the catalogue's **Window** commands (Next
 tab, Previous tab, Close page, Close others, Reopen closed tab;
 `catalogue::keyed`), so the key and the menu row are one command.
 
+**The Assistant stays out from page to page.** Opening a tag or going to
+another page keeps its pane in front of the others in its place, the Preview
+included (`Shell::carry_assistant`). It goes behind when the person picks
+another tab there, or puts it away.
+
 **Save and Undo follow the page in front.** File > Save and Cmd+S save
 the visible page's document (`App::visible_doc`, `App::save_action`):
 the tab in front, the map for World, Scripts, Cinematics and Sky. Strings

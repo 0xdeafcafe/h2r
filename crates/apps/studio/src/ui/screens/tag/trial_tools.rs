@@ -11,9 +11,9 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Stick};
+use crate::ui::kit::layout::{Area, Dock, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
 const WAIT: &str = "Wait until it is ready";
@@ -28,7 +28,7 @@ pub(super) fn launch_words(kind: Kind) -> (&'static str, &'static str) {
 }
 
 pub(super) fn weapon_to_fire(ui: &Ui, app: &App, gun: &mut Option<TagId>, width: f32) -> Option<TagId> {
-    let weapons: Vec<_> = app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
+    let weapons: Vec<_> = app.shown_tags().tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
     let names: Vec<_> = weapons.iter().map(|(_, name)| *name).collect();
     let selected = gun.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id));
     let tip = Tip::new("Weapon to fire", "Choose a weapon from this level. You leave the vehicle before firing");
@@ -46,6 +46,25 @@ pub(super) fn trial_wait(cx: &mut Cx<'_, '_>, mut dock: Dock<'_>, words: &str, s
         crate::ui::kit::tips::on_last(cx.ui, words);
     });
     dock.fill(|body| still(cx, body.size()));
+}
+
+/// Why it did not go, whole and at the foot of `over`: nobody has to find a
+/// tooltip to read it. `clear` is left free under it, and what has no room
+/// scrolls.
+pub(super) fn refusal(ui: &Ui, over: Area, clear: f32, why: &str) {
+    let side = space::word();
+    let mut room = over.pad(Pad { bottom: clear, ..Pad::all(side) });
+    if room.height() < size::MESSAGE_ROW {
+        room = over;
+    }
+    let width = (feedback::state_width(ui, &crate::plain::error(why)) + size::ICON + space::WORD + 1.0).min(room.width());
+    let tall = feedback::explained_height(ui, Level::Error, why, width - 2.0 * side);
+    room.stick(Stick::BottomLeft, [width, tall]).overlay_controls(ui, "##tag-trial-why", |area| {
+        bar::plate(ui, area.size());
+        area.pad(Pad::sides(side, 0.0)).scroll(ui, "##tag-trial-why-words", |column| {
+            column.put(|width| feedback::explain(ui, Level::Error, why, width));
+        });
+    });
 }
 
 pub(super) fn stop_trial(ui: &Ui, kind: Kind, area: Area, live: bool, leaving: bool) -> Option<Op> {

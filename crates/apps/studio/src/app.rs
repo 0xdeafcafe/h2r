@@ -958,6 +958,9 @@ pub enum Action {
     /// **Open as Tag data**: open a tag's tab in the field panel, whatever
     /// editor its group gets (`app::assets`). Open puts it back.
     OpenFields { asset: String, map: Option<String> },
+    /// Drive, Fire or Damage of a tag whose level is only looked at: `map`
+    /// opens, then the tag, and it is tried there (`app::assets`).
+    TryTag { kind: crate::play::try_it::Kind, asset: String, map: String },
     /// Make and open a package item in the edit target.
     CreateAsset(assets::CreateAsset),
     /// A file dropped on the window: a source file (a WAV, a PNG, a model
@@ -1227,7 +1230,7 @@ impl Action {
             Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
             Action::OpenWork { id, landed: false } => app.work_opens(id)?.discards(app),
             Action::TryIt { id, landed: false } => app.try_opens(id)?.discards(app),
-            Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
+            Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) } | Action::TryTag { asset, map: name, .. }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
                         || app.opened_package.is_some()
@@ -2516,7 +2519,7 @@ impl App {
         // An action that needs the level it opens runs again once that
         // level lands, when it loads in the background ([`loading`]).
         let again = match &action {
-            Action::OpenAsset { .. } | Action::OpenFields { .. } => Some(action.clone()),
+            Action::OpenAsset { .. } | Action::OpenFields { .. } | Action::TryTag { .. } => Some(action.clone()),
             Action::OpenWork { id, landed: false } => Some(Action::OpenWork { id: id.clone(), landed: true }),
             Action::TryIt { id, landed: false } => Some(Action::TryIt { id: id.clone(), landed: true }),
             _ => None,
@@ -2569,7 +2572,7 @@ impl App {
         if matches!(&action, Action::OpenSource(_) | Action::OpenContent { .. } | Action::SelectEvolvedMap { .. } | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenStoreLevel { .. } | Action::OpenMapPack(_)) { if let Some(scan) = self.campaign_evolved_scan.take() { scan.cancel(); } }
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
-            | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
+            | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. } | Action::TryTag { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
         ) && !matches!(&action, Action::OpenPage(key) if key == "tags") {
@@ -2797,6 +2800,7 @@ impl App {
                 }
             }
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
+            Action::TryTag { kind, asset, map } => self.try_tag(kind, &asset, &map),
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),
             Action::Clipboard(action) => self.run_clip(action),

@@ -212,7 +212,7 @@ pub(crate) fn fault(ui: &Ui, level: Level, name: &str, why: &str, buttons: &[But
             let _bold = super::words::push_bold(ui);
             super::words::paragraph(ui, name, t::TEXT, w);
         });
-        column.put(|w| super::words::paragraph(ui, why, t::DIM, w));
+        column.put(|w| super::words::paragraph(ui, &said(level, why), t::DIM, w));
         if buttons.is_empty() {
             return;
         }
@@ -232,8 +232,35 @@ pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {
     message_lines(ui, level, words, width, true);
 }
 
+/// How tall [`explain`] makes `words` at `width`.
+pub(crate) fn explained_height(ui: &Ui, level: Level, words: &str, width: f32) -> f32 {
+    let room = (width - size::ICON - MESSAGE_GAP).max(1.0);
+    let words = ui.calc_text_size_with_opts(&*said(level, words), false, room)[1];
+    size::MESSAGE_ROW.max((words + size::MESSAGE_ROW - ui.text_line_height()).ceil() + 1.0)
+}
+
+/// The words of a message. One that says something is wrong always has some:
+/// this is the one place they are drawn from.
+fn said(level: Level, words: &str) -> std::borrow::Cow<'_, str> {
+    match level {
+        Level::Warning | Level::Error => plain::error(words),
+        Level::Info | Level::Done => plain::shown(words),
+    }
+}
+
+#[test]
+fn what_is_wrong_is_always_said() {
+    for level in Level::ALL {
+        let wrong = matches!(level, Level::Warning | Level::Error);
+        for blank in ["", " ", "\n"] {
+            assert_eq!(!said(level, blank).trim().is_empty(), wrong, "{level:?} {blank:?}");
+        }
+        assert_eq!(said(level, "The disc is gone"), "The disc is gone");
+    }
+}
+
 fn message_lines(ui: &Ui, level: Level, words: &str, width: f32, wrap: bool) {
-    let words = plain::shown(words);
+    let words = said(level, words);
     let flat;
     let words = if !wrap && words.contains(['\n', '\r']) {
         flat = words.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -380,7 +407,7 @@ pub(crate) enum ToastHit {
 /// is to do about it ("" for none).
 pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> Option<ToastHit> {
     let height = size::field().max(size::button()).max(size::ICON) + 10.0;
-    let shown = plain::shown(words);
+    let shown = said(level, words);
     let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     let act_id = format!("{id}-act");
@@ -439,6 +466,8 @@ pub(crate) fn empty_keyed(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str
 /// Which was pressed.
 pub(crate) fn empty_choices(ui: &Ui, icon: Icon, words: &str, hint: &str, buttons: &[Button<'_>], area: [f32; 2]) -> Option<usize> {
     let draw_icon = |_: &theme::Paint, at, side| icon::draw_at(ui, icon, at, side, 0.8);
+    let wrong = matches!(icon, Icon::Warning | Icon::Error) && hint.trim().is_empty();
+    let hint = if wrong { plain::NO_REASON } else { hint };
     empty_contents(ui, area, words, hint, buttons, None, Some(draw_icon), false)
 }
 

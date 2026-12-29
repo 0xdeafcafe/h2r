@@ -89,6 +89,67 @@ pub fn stand(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Option<Rect>, w
     }))
 }
 
+/// Between him and the control he hovers beside.
+const BY: f32 = 12.0;
+/// How far his box keeps from that control: the line round it is seen.
+const CLEAR: f32 = 10.0;
+/// The places of [`beside`] are counted from here, those of [`stand`]
+/// from 0.
+const BESIDES: usize = 1000;
+/// What covers this much of the room is a picture, not a control he would
+/// hide.
+const PICTURE: f32 = 0.2;
+
+/// Where he hovers beside `on`, the control he means, with his box on the
+/// far side of him. Of the places that fit he takes the one that hides the
+/// least of `others`, and keeps the one he has while that is as good. None
+/// where nothing fits, such as beside a picture that fills the page.
+pub fn beside(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Rect, others: &[Rect], was: Option<&Stand>) -> Option<Stand> {
+    let [rx, ry] = reach(tall);
+    let [l, t, r, b] = [room[0] + CORNER, room[1] + CORNER, room[2] - CORNER, room[3] - CORNER];
+    if r - l < 2.0 * rx || b - t < 2.0 * ry {
+        return None;
+    }
+    let near = [((on[0] + on[2]) * 0.5).clamp(l + rx, r - rx), ((on[1] + on[3]) * 0.5).clamp(t + ry, b - ry)];
+    let keep = [on[0] - CLEAR, on[1] - CLEAR, on[2] + CLEAR, on[3] + CLEAR];
+    let within = |a: Rect| a[0] >= l - HAIR && a[1] >= t - HAIR && a[2] <= r + HAIR && a[3] <= b + HAIR;
+    let area = |a: Rect| (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0);
+    let picture = PICTURE * area(room);
+    let hides = |a: Rect| others.iter().filter(|o| area(**o) < picture && !holds(**o, on))
+        .map(|o| area([a[0].max(o[0]), a[1].max(o[1]), a[2].min(o[2]), a[3].min(o[3])])).sum::<f32>();
+    let one = |pick: usize| {
+        let at = match pick / 10 {
+            0 => [on[0] - BY - rx, near[1]],
+            1 => [on[2] + BY + rx, near[1]],
+            2 => [near[0], on[1] - BY - ry],
+            _ => [near[0], on[3] + BY + ry],
+        };
+        let him = [at[0] - rx, at[1] - ry, at[0] + rx, at[1] + ry];
+        let his = words.map(|[w, h]| {
+            // Left and right of him: level with him, its top, or its foot.
+            // Under and over him: from his left, or to his right.
+            let [x, y] = match pick % 10 {
+                n @ 0..6 => [
+                    if n < 3 { him[0] - GAP - w } else { him[2] + GAP },
+                    [at[1] - h * 0.5, him[1], him[3] - h][n % 3],
+                ],
+                n => [if n % 2 == 0 { him[0] } else { him[2] - w }, if n < 8 { him[3] + GAP } else { him[1] - GAP - h }],
+            };
+            [x, y, x + w, y + h]
+        });
+        let fits = within(him) && !meet(him, on) && his.is_none_or(|his| within(his) && !meet(his, keep));
+        fits.then(|| (hides(him) + his.map_or(0.0, hides), Stand { at, words: his, clear: true, pick: BESIDES + pick }))
+    };
+    let best = (0..40).filter_map(one).min_by(|a, b| a.0.total_cmp(&b.0))?;
+    // He does not hop about for a little less hidden.
+    let kept = was.and_then(|w| w.pick.checked_sub(BESIDES)).filter(|pick| *pick < 40).and_then(one);
+    Some(kept.filter(|k| k.0 <= best.0 + 2400.0).unwrap_or(best).1)
+}
+
+fn holds(a: Rect, b: Rect) -> bool {
+    a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]
+}
+
 /// Whether the light from him at `at` onto `on` keeps off `words`, wherever
 /// on him his eye is.
 pub fn lights(at: [f32; 2], tall: f32, on: Rect, words: Rect) -> bool {
@@ -173,7 +234,7 @@ mod tests {
                 assert!(inside([cx - x, cy - y, cx + x, cy + y], window) || words.is_some_and(|w| room[2] - room[0] < w[0] + 200.0), "{window:?} {stand:?}");
                 // As he flies in, and for a while after.
                 let mut body = Body::default();
-                let want = Want { at: stand.at, look: None, mood: Mood::Calm, still: false, away: false };
+                let want = Want { at: stand.at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false };
                 body.enter([cx + 300.0, cy + 300.0], want);
                 for _ in 0..90 {
                     let mut pose = body.step(want, FRAME);
@@ -225,6 +286,41 @@ mod tests {
         let scrolled = on.map(|v| v + 3.0);
         let next = stand(room, TALL, Some([WORDS[0], 131.0]), Some(scrolled), Some(&first)).unwrap();
         assert_eq!(first.at, next.at);
+    }
+
+    #[test]
+    fn he_hovers_right_beside_any_control_and_covers_none_of_it() {
+        for (window, _) in rooms().filter(|(w, _)| w[0] > 900.0 && w[1] > 600.0) {
+            let room = room([0.0, 0.0, window[0], window[1]], window, STATUS);
+            for i in 0..12 {
+                for j in 0..9 {
+                    let at = [(window[0] - 90.0) * i as f32 / 11.0, (window[1] - STATUS - 24.0) * j as f32 / 8.0];
+                    let on = [at[0], at[1], at[0] + 90.0, at[1] + 24.0];
+                    let stand = beside(room, TALL, Some(WORDS), on, &[], None).unwrap_or_else(|| panic!("{window:?} {on:?}: no place"));
+                    let [x, y] = reach(TALL);
+                    let him = [stand.at[0] - x, stand.at[1] - y, stand.at[0] + x, stand.at[1] + y];
+                    let his = stand.words.unwrap();
+                    assert!(inside(him, window) && inside(his, window), "{window:?} {on:?} {stand:?}");
+                    assert!(!meet(him, on) && !meet(his, on) && !meet(him, his), "{window:?} {on:?} {stand:?}");
+                    let off = [(on[0] - him[2]).max(him[0] - on[2]), (on[1] - him[3]).max(him[1] - on[3])];
+                    assert!(off[0].max(off[1]) < BY + 0.1, "{window:?} {on:?} {stand:?}: he is not beside it");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn he_hides_the_least_and_does_not_hop() {
+        let room = [0.0, 0.0, 1440.0, 876.0];
+        let on = [600.0, 400.0, 690.0, 424.0];
+        // A column of rows at its left: he goes to the other side.
+        let rows: Vec<Rect> = (0..30).map(|n| [200.0, 20.0 + 24.0 * n as f32, 590.0, 42.0 + 24.0 * n as f32]).collect();
+        let first = beside(room, TALL, Some(WORDS), on, &rows, None).unwrap();
+        assert!(first.at[0] > on[2], "{first:?}");
+        let next = beside(room, TALL, Some([WORDS[0], 131.0]), on.map(|v| v + 2.0), &rows, Some(&first)).unwrap();
+        assert_eq!(first.pick, next.pick);
+        // A picture that fills the page has no side.
+        assert!(beside(room, TALL, Some(WORDS), [40.0, 90.0, 1400.0, 870.0], &[], None).is_none());
     }
 
     #[test]

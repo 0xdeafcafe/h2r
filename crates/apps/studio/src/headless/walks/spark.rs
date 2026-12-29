@@ -82,7 +82,15 @@ fn spark_answers_and_guides() -> Result<()> {
         });
         w.step("done", |w| {
             w.click("###spark-all")?;
-            w.until("the end of the walk", |w| w.app.spark.tour.is_none())
+            w.until("the end of the walk", |w| w.app.spark.tour.is_none())?;
+            w.until("him to ask for what comes next", |w| w.app.spark.talk == Some(Talk::Next) && fake.sent().last().is_some_and(|s| s.contains("did those steps")))?;
+            fake.say(&[
+                json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m2", "content": [{"type": "text", "text": "That is all of it."}]}}),
+                json!({"type": "result", "subtype": "success", "is_error": false, "result": ""}),
+            ]);
+            w.until("his last word", |w| w.app.spark.words().0 == "That is all of it.")?;
+            w.click("###spark-chat")?;
+            w.until("the conversation", |w| w.app.assistant.shown == w.app.spark.chat && w.app.frame.assistant.out)
         });
         w.step("stopped", |w| {
             w.app.spark_ask("make a hill");

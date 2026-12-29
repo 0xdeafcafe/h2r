@@ -26,21 +26,21 @@ enum Preview {
 /// Keep the uploaded bitmap across edits to the decal's tint or size.
 struct Bitmap {
     tag: TagId,
-    image: Result<(ExternalTextureId, wgpu::TextureView), &'static str>,
+    image: Result<(ExternalTextureId, wgpu::TextureView), String>,
 }
 
 fn bitmap(app: &mut App, gpu: &mut Gpu<'_>, tag: TagId) -> Option<Bitmap> {
     let path = app.shown_tags().tag(tag).filter(|t| t.group.0 == *b"bitm").map(|t| t.name.clone());
     let image = match path {
-        None => Err("Choose a bitmap in Form to see this decal"),
+        None => Err("Choose a bitmap in Form to see this decal".to_owned()),
         Some(path) => match app.art_image(&path)? {
             Err(why) if is_reading(&why) => return None,
-            Err(_) => Err("The decal bitmap could not be read"),
+            Err(why) => Err(format!("The decal bitmap could not be read: {why}")),
             Ok(image) => {
                 let view = native_render::gpu::texture(gpu.device, gpu.queue, &image, "Tag decal");
                 gpu.renderer.register_external_texture(&view)
                     .map(|id| (id, view))
-                    .map_err(|_| "The decal bitmap could not be shown")
+                    .map_err(|why| format!("The decal bitmap could not be shown: {why}"))
             }
         },
     };

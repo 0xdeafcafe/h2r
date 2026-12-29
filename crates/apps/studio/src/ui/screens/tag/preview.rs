@@ -613,7 +613,7 @@ fn model_picture(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2], show_facts: b
     let look = model_view::look(ui, cx.app, (id, &setup), cx.gpu, &mut studio.map_list, &mut studio.tags.model, room);
     let (picture, words) = match &look {
         Ok(look) => (Some(look.picture), String::new()),
-        Err(why) => (None, why.clone()),
+        Err(why) => (None, crate::plain::error(why).into_owned()),
     };
     let group = setup.target.group.0;
     let selectable = matches!(&group, b"vehi" | b"weap");

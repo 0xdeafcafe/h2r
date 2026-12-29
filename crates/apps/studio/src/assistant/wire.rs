@@ -16,6 +16,10 @@ use serde_json::Value;
 #[serde(default)]
 pub struct Message {
     pub text: String,
+    /// What ick puts before the text for the assistant alone, such as how
+    /// Guilty Spark answers. The conversation does not show it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub behind: String,
     /// What was in front of the owner, one line each ([`super::labels`]).
     pub about: Vec<String>,
     /// Pictures that go along, on disk.
@@ -44,9 +48,10 @@ impl Message {
     /// The words the program is given: the text, and under it what the
     /// owner had in front of them and the files, marked as facts.
     pub fn words(&self) -> String {
+        let text = format!("{}{}", self.behind, self.text.trim());
         let mut out = match self.before.as_str() {
-            "" => self.text.trim().to_owned(),
-            before => format!("[Said earlier in this conversation]\n{before}\n\n[The owner's message now]\n{}", self.text.trim()),
+            "" => text,
+            before => format!("[Said earlier in this conversation]\n{before}\n\n[The owner's message now]\n{text}"),
         };
         let mut add = |head: &str, lines: &mut dyn Iterator<Item = String>| {
             let lines: Vec<String> = lines.map(|l| format!("- {}", l.replace('\n', " "))).collect();

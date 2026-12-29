@@ -34,7 +34,7 @@ const METHODS: &[MethodDef] = &[
         r#"{"control":"spark-example/example","words":"Press this one."}"#,
     ),
     def(SAY, "Guilty Spark says `words`, at most 170 letters, with nothing to point at. `**` round a word makes it bold", r#"{"words":"string"}"#, NOW, r#"{"words":"The level is saved."}"#),
-    def(STATE, "What Guilty Spark says and points at now, and whether the last `spark.show` was done. `hums` counts the times he made his sound", "{}", NOW, "{}"),
+    def(STATE, "What Guilty Spark says and points at now, and whether the last `spark.show` was done. `hums` counts the times he made his sound, and `chat` is the conversation an assistant answers his last question in", "{}", NOW, "{}"),
     def(STOP, "Guilty Spark puts his box and his light away, and any walk ends", "{}", NOW, "{}"),
 ];
 
@@ -97,7 +97,7 @@ fn show(app: &mut App, p: &P) -> Reply {
 
 fn say(app: &mut App, p: &P) -> Reply {
     let words = words(p)?.to_owned();
-    app.spark.hush();
+    app.spark.drops();
     app.spark.says(words);
     Ok(app.spark_state())
 }
