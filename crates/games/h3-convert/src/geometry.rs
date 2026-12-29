@@ -62,7 +62,7 @@ pub const DECL_VERTEX_COLOR: u16 = 14;
 /// Declaration of a decorator vertex: `u16` position x4 (the fourth unused)
 /// and `u16` texture coordinate x2, both unsigned normalised over the mesh's
 /// [`Compression`] bounds, then the packed normal; 16 bytes
-/// (docs/games/h3/plants.md, "The model").
+/// (docs/games/h3/plants.md, "What Halo 3 stores").
 pub const DECL_DECORATOR: u16 = 24;
 /// Declaration of a water triangle stream: one 12-byte element per
 /// triangle of the mesh's water parts (`part_flags` `is_water_surface`), in
