@@ -55,9 +55,7 @@ group wigl 0x1c4 align 4
     0x8 block primary_keyframes 0x14 align 4 -- E; ui.rs:524,547
       0x0 pad 0x4 -- V zero on Xbox
       0x4 f32 alpha -- E 0x0022e3cd: widget alpha multiplier, interpolated linearly; ui.rs:497
-      0x8 f32 offset_x -- E 0x0022e3cd: x added to the widget position (y at +0xc is a schema raw here); ui.rs:499
-      0xc raw offset_y -- E 0x0022e3cd reads the Y offset, retain schema raw fixup
-      0x10 f32 offset_z -- E 0x0022e3cd: z added to the widget position; ui.rs:499
+      0x8 f32[3] offset -- E 0x0022e3cd: x, y, z added to the widget position, interpolated linearly; ui.rs:499
     0x10 u32 secondary_period_ms -- E 0x0022e65e: transition kind 3 forwards, 1 backwards; ui.rs:548
     0x14 block secondary_keyframes 0x14 align 4 -- E; ui.rs:548
       0x0 pad 0x4 -- V zero on Xbox

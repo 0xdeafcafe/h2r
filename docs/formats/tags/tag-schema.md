@@ -163,7 +163,12 @@ Then, on offsets still free:
    converted Blood Gulch's Halo 1 "Reload" widget, written `00 0b 01 00`,
    came out of the from-scratch build as `00 da 22 01`, a copied
    "resource"'s offset, and showed on a full magazine
-   (`schema::tests::hud_thresholds_survive_an_unpinned_build`).
+   (`schema::tests::hud_thresholds_survive_an_unpinned_build`). The list
+   also holds a cutscene title's rectangle (`scnr +0x1f0`, `+0x8`), a menu
+   keyframe's Y offset (`wigl`), a weather particle system's lengths
+   (`weat`) and a sound effect's platform numbers (`<fx>`).
+   `infer::ENGINE_RAW_SIZES` names the length of the weather geometry
+   block (`+0x44`), which inference paired with the particle count.
 10. **Engine references** (`infer::ENGINE_REFS`): tag references no
    retail tag fills. Step 4 takes a field for a reference only when some
    element holds a live datum there; these hold a group word and a null

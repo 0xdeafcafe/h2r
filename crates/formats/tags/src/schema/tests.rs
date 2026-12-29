@@ -910,6 +910,44 @@ fn hud_thresholds_are_bytes_not_raw_pointers() {
     assert_eq!(&inferred, Schema::builtin());
 }
 
+/// A cutscene title's rectangle, a menu keyframe's Y offset, a weather
+/// particle system's lengths and a sound effect's platform numbers are data in the checked-in schema, as inference
+/// makes them: read as raw pointers, a rebuilt level's titles came out one
+/// letter wide and its snow had no geometry.
+#[test]
+fn title_keyframe_and_weather_words_are_not_raw_pointers() {
+    fn element<'a>(schema: &'a mut Schema, group: &[u8; 4], path: &[u32]) -> &'a mut Struct {
+        let mut at = schema.groups.get_mut(&FourCC(*group)).unwrap();
+        for o in path {
+            let Some(Field::Block(child)) = at.fields.get_mut(o) else { panic!("no block at {o:#x}") };
+            at = child;
+        }
+        at
+    }
+    let mut inferred = Schema::builtin().clone();
+    for (group, path, raw, size) in [
+        (b"scnr", &[0x1f0][..], 0x8, Some(0x4)),
+        (b"wigl", &[0x120, 0x8], 0xc, None),
+        (b"weat", &[0x0], 0x44, Some(0x48)),
+        (b"weat", &[0x0], 0x4c, None),
+        (b"weat", &[0x0, 0x50], 0x4, None),
+        (b"<fx>", &[0x14, 0x0], 0xc, Some(0x4)),
+    ] {
+        let s = element(&mut inferred, group, path);
+        assert!(!matches!(s.fields.get(&raw), Some(Field::Raw)), "{raw:#x}: {s:?}");
+        s.fields.insert(raw, Field::Raw);
+        if let Some(size) = size {
+            assert_eq!(s.fields.get(&size), None);
+            s.fields.insert(size, Field::RawSize(raw));
+        }
+    }
+    let system = element(&mut inferred, b"weat", &[0x0]);
+    assert_eq!(system.fields.get(&0x40), Some(&Field::Raw));
+    system.fields.insert(0x2c, Field::RawSize(0x40));
+    super::infer::apply_engine_data(&mut inferred);
+    assert_eq!(&inferred, Schema::builtin());
+}
+
 #[test]
 fn static_pose_rotations_survive_address_shaped_quaternion_pairs() {
     let mut schema = Schema::builtin().clone();

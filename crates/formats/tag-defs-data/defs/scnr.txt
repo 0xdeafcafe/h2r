@@ -503,8 +503,7 @@ group scnr 0x3e0 align 4
     0x34 f32[3] orientation
   0x1f0 block cutscene_titles 0x24 align 4
     0x0 string name
-    0x4 rawsize text_bounds_top_left of=0x8 -- V packed shorts, hs::cinematic. Preserve the Xbox schema fixup.
-    0x8 raw text_bounds_bottom_right -- V packed shorts, hs::cinematic. Preserve the Xbox schema fixup.
+    0x4 i16[4] text_bounds axes=top|left|bottom|right doc="Where the title is drawn, on the 640 by 480 screen. With no size it uses the HUD's own caption area."
     0xc enum16 justification values=left|right|center
     0xe enum16 font values=terminal_font|body_text_font|title_font|super_large_font|large_body_text_font|split_screen_hud_message_font|full_screen_hud_message_font|english_body_text_font|hud_number_font|subtitle_font|main_menu_font
     0x10 u32 text_color view=xrgb8 -- retail reference packed RGB with unused high byte

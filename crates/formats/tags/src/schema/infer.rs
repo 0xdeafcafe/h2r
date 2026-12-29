@@ -378,9 +378,38 @@ pub(super) fn apply_device_change_colors(schema: &mut Schema) {
 ///   offset: rounds loaded below 218, so "Reload" showed on a full
 ///   magazine. The text widget's `+0x2c`, which inference paired with it as
 ///   the resource's size, is the justification (E `0x0022ac0b`).
+/// - `scnr` cutscene titles (`+0x1f0`), `+0x8`: the bottom and right of the
+///   title's rectangle, four shorts from `+0x4` (V: 05a's chapter titles
+///   are 422, 0, 480, 590). A rebuilt level drew them one letter wide.
+/// - `wigl` animations (`+0x120`), primary keyframes (`+0x8`), `+0xc`: the
+///   Y offset, a float (E `0x0022e3cd`).
+/// - `weat` particle systems (`+0x0`), `+0x44`, `+0x4c` and the resources'
+///   (`+0x50`) `+0x4`: the geometry block's length, its resource data's
+///   length, and a field offset with a stride (E `0x00223cda`). A rebuilt
+///   Lockout's snow named 12716032 bytes and carried 1024 of them.
+/// - `<fx>` platform templates (`+0x14`, `+0x0`), `+0xc`: two small numbers
+///   (V: 0 and 52 for `mono_distortion`, 32 and 8 for
+///   `global_speaker_chorus`).
 pub const ENGINE_DATA: &[(FourCC, &[u32], u32)] = &[
     (FourCC(*b"nhdt"), &[0x8], 0x18),
     (FourCC(*b"nhdt"), &[0x10], 0x18),
+    (FourCC(*b"scnr"), &[0x1f0], 0x8),
+    (FourCC(*b"wigl"), &[0x120, 0x8], 0xc),
+    (FourCC(*b"weat"), &[0x0], 0x44),
+    (FourCC(*b"weat"), &[0x0], 0x4c),
+    (FourCC(*b"weat"), &[0x0, 0x50], 0x4),
+    (FourCC(*b"<fx>"), &[0x14, 0x0], 0xc),
+];
+
+/// Raw resources whose stored length inference pairs with the wrong word:
+/// `(group, block path, raw offset, length offset)`. Applied after
+/// [`ENGINE_DATA`].
+///
+/// - `weat` particle systems' geometry block (`+0x40`): its length is at
+///   `+0x44`, as in every geometry block. Inference took the particle count
+///   at `+0x2c`, so an extract kept that many bytes of it.
+pub const ENGINE_RAW_SIZES: &[(FourCC, &[u32], u32, u32)] = &[
+    (FourCC(*b"weat"), &[0x0], 0x40, 0x44),
 ];
 
 /// Packed numeric fields whose aligned values can land inside the metadata
@@ -466,6 +495,20 @@ pub fn apply_engine_data(schema: &mut Schema) {
         }
         s.fields
             .retain(|_, f| !matches!(f, Field::RawSize(of) if *of == offset));
+    }
+    for &(group, path, raw, size) in ENGINE_RAW_SIZES {
+        let Some(s) = schema
+            .groups
+            .get_mut(&group)
+            .and_then(|root| at(root, path))
+        else {
+            continue;
+        };
+        if matches!(s.fields.get(&raw), Some(Field::Raw)) {
+            s.fields
+                .retain(|_, f| !matches!(f, Field::RawSize(of) if *of == raw));
+            s.fields.insert(size, Field::RawSize(raw));
+        }
     }
 }
 
