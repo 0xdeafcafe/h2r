@@ -447,7 +447,8 @@ level by its area count. A running area contributes its own progress or
 the fraction of finished sheets. **Stop queue** stops the current job
 and clears waiting levels. Closing the page leaves the queue running.
 **Show in Output** opens the selected job and **New bake** returns to
-the form when the queue ends.
+the form when the queue ends. So does the next bake started anywhere else
+(`App::light_bake_start`), except a background one.
 
 One queue and one bake run at a time. Each map that bakes sends the
 paired game `lighting.reload` as **Bake** does. The background bake

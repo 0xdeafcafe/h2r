@@ -255,6 +255,18 @@ fn cancelling_the_queue_stops_the_job_and_drops_the_rest() {
     assert_eq!(q.items.iter().filter(|i| i.job.is_some()).count(), 1, "only the first ever started");
     assert_eq!(q.state_name(), "cancelled");
     assert!(!app.light_bake.queue.active());
+    // The next bake of its own is not the stopped queue's.
+    for _ in 0..200 {
+        app.poll_jobs();
+        if !app.light_bake_running() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let ask = BakeAsk { map: "a".into(), bsps: crate::app::light_bake::Bsps::All, tier: "draft".into(), pages: Vec::new(), background: false, memory: None, resume: false };
+    let job = app.light_bake_start(ask).unwrap();
+    assert!(app.light_bake.queue.items.is_empty());
+    app.light_bake_cancel(job).unwrap();
 }
 
 /// The lens's Cancel names the running item's job: it cancels the whole
