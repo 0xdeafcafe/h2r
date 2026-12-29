@@ -151,6 +151,9 @@ struct Told {
 pub(crate) struct Spark {
     choices: Kept<Choices>,
     pub(crate) talk: Option<Talk>,
+    /// The hint he says came at its own moment, and goes once that is over. One
+    /// that somebody asked to see stays.
+    by_itself: bool,
     pub(crate) tour: Option<Tour>,
     pub(crate) asked: Asked,
     /// The conversation of the last question an assistant was asked.
@@ -195,6 +198,7 @@ impl Spark {
         Self {
             choices,
             talk: None,
+            by_itself: false,
             tour: None,
             asked: Asked::default(),
             chat: None,
@@ -406,6 +410,14 @@ impl App {
         {
             self.spark.talk = None;
         }
+        // One that came by itself goes with its reason, wherever it is said.
+        if self.spark.by_itself
+            && !busy.any()
+            && let Some(Talk::Hint(hint)) = self.spark.talk
+            && !self.spark_holds(hint, tool)
+        {
+            self.spark.talk = None;
+        }
         let s = &mut self.spark;
         let name = |c: &Option<Control>| c.as_ref().map(|c| [c.id.clone(), c.name.clone()]);
         let (pressed, typed) = (name(&screen.pressed), name(&screen.typed));
@@ -449,12 +461,14 @@ impl App {
         // Somebody who presses what a hint is about knows it already.
         if let Some([_, name]) = &pressed
             && let Some(hint) = HINTS.iter().find(|h| h.act == Act::Show(control_named(name)) && h.id == self.spark_moment(tool))
-            && !self.spark.choices().seen.iter().any(|s| s.id == hint.id)
         {
-            if self.spark.talk == Some(Talk::Hint(hint)) {
+            let said = self.spark.talk == Some(Talk::Hint(hint));
+            if said {
                 self.spark.talk = None;
             }
-            self.spark_had(hint, hint.button);
+            if said || !self.spark.choices().seen.iter().any(|s| s.id == hint.id) {
+                self.spark_had(hint, hint.button);
+            }
         }
 
         self.spark_settles();
@@ -469,6 +483,7 @@ impl App {
             let c = self.spark.choices();
             if let Some(hint) = pace::next(c.speaks, c.often, &c.seen, busy, now(), &due) {
                 self.spark_hint(hint);
+                self.spark.by_itself = true;
             }
         }
     }
@@ -477,6 +492,7 @@ impl App {
     pub(crate) fn spark_hint(&mut self, hint: &'static Hint) {
         self.spark.hush();
         self.spark.talk = Some(Talk::Hint(hint));
+        self.spark.by_itself = false;
         self.spark_had(hint, "");
     }
 
@@ -509,32 +525,59 @@ impl App {
         }
     }
 
+    /// Whether what `hint` is about is so: a page's while that page, or that
+    /// tool, is in front, and what the hint says of it is true.
+    fn spark_reason(&self, hint: &Hint, tool: WorldTool) -> bool {
+        // Not a page's.
+        if hint.id == "packages" {
+            return self.edit_target().is_none();
+        }
+        if hint.id != self.spark_moment(tool) {
+            return false;
+        }
+        let running = || crate::play::possession::off(self).is_none();
+        let picked = |vehicle: bool| crate::play::possession::picked(self).is_some_and(|b| b.vehicle == vehicle);
+        match hint.id {
+            "geometry" => self.modeling.session.has_changes() && !self.modeling.allow_unverified,
+            "world" => running() && picked(true),
+            "squads" => running() && picked(false),
+            "sound" => running() && self.visible_doc().is_some_and(|doc| !self.doc_dirty(doc)),
+            _ => true,
+        }
+    }
+
+    /// Whether `hint`, which is being said, still has its reason and something
+    /// to offer. A control that is out of sight for a moment is no end of it.
+    fn spark_holds(&self, hint: &Hint, tool: WorldTool) -> bool {
+        self.spark_reason(hint, tool)
+            && match hint.act {
+                Act::Show(name) => look::first(&self.spark.screen, name).is_none_or(|c| c.off.is_empty()),
+                Act::Command(id) => self.spark_command_off(id).is_none(),
+            }
+    }
+
     /// The hints whose moment it is. One that shines on a control is due
     /// only while that control is there and on.
     fn spark_due(&self, tool: WorldTool, changes: u64) -> Vec<&'static str> {
         let moment = self.spark_moment(tool);
         let done = changes.saturating_sub(self.spark.since.0);
-        let running = crate::play::possession::off(self).is_none();
         let mut due = Vec::new();
         let is = match moment {
             "" => false,
             "place" => done >= 5,
             "ground" => done >= 3,
             "scripts" | "picture" | "tags" | "pose" | "game-types" => done >= 1,
-            "sound" => done >= 1 && running && self.visible_doc().is_some_and(|doc| !self.doc_dirty(doc)),
-            "geometry" => self.modeling.session.has_changes() && !self.modeling.allow_unverified,
-            "world" => running && crate::play::possession::picked(self).is_some_and(|b| b.vehicle),
-            "squads" => running && crate::play::possession::picked(self).is_some_and(|b| !b.vehicle),
+            "sound" => done >= 1,
             _ => true,
         };
         if is {
             due.push(moment);
         }
         // Not a page's: the first change with nowhere of its own to go.
-        if done >= 1 && self.edit_target().is_none() {
+        if done >= 1 {
             due.push("packages");
         }
-        due.retain(|id| HINTS.iter().find(|h| h.id == *id).is_some_and(|h| self.spark_can(h).is_ok()));
+        due.retain(|id| HINTS.iter().find(|h| h.id == *id).is_some_and(|h| self.spark_reason(h, tool) && self.spark_can(h).is_ok()));
         due
     }
 
@@ -1024,6 +1067,57 @@ mod tests {
         // VR has a Both of its own.
         on(&mut app, "vr");
         assert!(app.spark.talk.is_none() && app.spark.meant().is_none());
+    }
+
+    #[test]
+    fn a_hint_goes_by_itself_once_its_reason_is_gone() {
+        let (mut app, _dir) = app();
+        let on = |app: &mut App, busy| {
+            let mut controls = vec![control("Saves to", "bar")];
+            look::name_all(&mut controls);
+            app.spark_saw(crate::ui::kit::pointed::Screen { controls, pressed: None, typed: None }, "settings", busy);
+        };
+        let hint = HINTS.iter().find(|h| h.id == "packages").unwrap();
+        let said = Some(Talk::Hint(hint));
+        on(&mut app, Busy::default());
+        app.spark_hint(hint);
+        app.spark.by_itself = true;
+        on(&mut app, Busy::default());
+        assert_eq!(app.spark.talk, said, "there is still no package");
+
+        app.dispatch(crate::app::Action::ChooseEditTarget(crate::app::EditChoice::New("Review".into())));
+        assert!(app.edit_target().is_some());
+        on(&mut app, Busy { dialog: true, ..Busy::default() });
+        assert_eq!(app.spark.talk, said, "the list of packages is still open");
+        on(&mut app, Busy::default());
+        assert!(app.spark.talk.is_none(), "a package was chosen: {:?}", app.spark.talk);
+
+        // One that is asked for in Settings stays to be read.
+        app.spark_hint(hint);
+        on(&mut app, Busy::default());
+        assert_eq!(app.spark.talk, said);
+    }
+
+    #[test]
+    fn a_hint_that_came_by_itself_goes_with_its_page_its_button_and_its_control() {
+        let (mut app, _dir) = app();
+        let on = |app: &mut App, page, off: &str, press: bool| {
+            let mut controls = vec![Control { off: off.into(), ..control("Add", "strip") }];
+            look::name_all(&mut controls);
+            let pressed = press.then(|| controls[0].clone());
+            app.spark_saw(crate::ui::kit::pointed::Screen { controls, pressed, typed: None }, page, Busy::default());
+        };
+        let hint = HINTS.iter().find(|h| h.id == "cinematic").unwrap();
+        for (page, off, press) in [("vr", "", false), ("cinematic", "There is no level", false), ("cinematic", "", true)] {
+            on(&mut app, "cinematic", "", false);
+            app.spark_hint(hint);
+            app.spark.by_itself = true;
+            on(&mut app, "cinematic", "", false);
+            assert_eq!(app.spark.talk, Some(Talk::Hint(hint)));
+            on(&mut app, page, off, press);
+            assert_ne!(app.spark.talk, Some(Talk::Hint(hint)), "{page} {off} {press}");
+        }
+        assert_eq!(app.spark.choices().seen.iter().find(|s| s.id == hint.id).unwrap().pressed, hint.button);
     }
 
     #[test]
