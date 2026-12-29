@@ -12,7 +12,7 @@ use std::path::Path;
 use content_hash::Sha256;
 use map::TagId;
 use map::build::{Block, FixupKind, PAGE, RawId, RawRef, TagPayload, TagSet};
-use tags::repo::TagKey;
+use tags::repo::{TagKey, WGEO};
 
 use super::{LevelRef, Prepared, file_size_limit, prepare};
 use crate::sandbox::Resolved;
@@ -39,6 +39,8 @@ pub struct Piece {
     pub owners: Vec<usize>,
     /// It is the region of low-detail pictures.
     pub low_detail: bool,
+    /// Its bytes, kept for a structure's wide geometry only.
+    pub held: Vec<u8>,
 }
 
 /// A tag of the map.
@@ -81,6 +83,24 @@ pub struct Size {
 }
 
 impl Size {
+    /// By how much the file is over its limit.
+    pub fn over(&self) -> Option<u64> {
+        self.limit.and_then(|limit| self.laid.total.checked_sub(limit)).filter(|over| *over > 0)
+    }
+
+    /// The raw resources' bytes by the group of the tag each is for, the
+    /// most first.
+    pub fn by_group(&self) -> Vec<(String, u64)> {
+        let mut sums: HashMap<String, u64> = HashMap::new();
+        for piece in &self.pieces {
+            let group = piece.owners.first().map_or_else(|| "none".to_owned(), |&at| self.tags[at].key.group.to_string());
+            *sums.entry(group).or_default() += piece.bytes;
+        }
+        let mut sums: Vec<_> = sums.into_iter().collect();
+        sums.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        sums
+    }
+
     /// Bytes of the raw resources, without the gaps between them.
     pub fn local(&self) -> u64 {
         self.pieces.iter().map(|p| p.bytes).sum()
@@ -158,7 +178,12 @@ fn of(mut set: TagSet, samples: &[(TagKey, std::ops::Range<usize>)], limit: Opti
         }
     }
     let roots = [set.scenario, set.globals].iter().filter_map(|id| slots.get(&id.index()).copied()).collect();
-    let (laid, metadata) = lay(&mut set)?;
+    let (laid, metadata, raws) = lay(&mut set)?;
+    for (piece, bytes) in pieces.iter_mut().zip(raws) {
+        if piece.owners.first().is_some_and(|&owner| tags[owner].key.group == WGEO) {
+            piece.held = bytes;
+        }
+    }
     for (slot, at) in slots {
         tags[at].metadata = metadata[slot];
     }
@@ -190,6 +215,7 @@ fn pieces_of(set: &TagSet) -> Vec<Piece> {
             repeated: repeated(&raw.bytes, &mut seen),
             owners: Vec::new(),
             low_detail: false,
+            held: Vec::new(),
         })
         .collect();
     if let Some(RawId(at)) = set.low_detail {
@@ -244,15 +270,13 @@ impl Named {
 }
 
 /// Lays `set` out with its raw resources emptied: the whole file's numbers,
-/// and each slot's bytes of metadata.
-fn lay(set: &mut TagSet) -> map::Result<(Laid, Vec<u64>)> {
+/// each slot's bytes of metadata, and the bytes taken out.
+fn lay(set: &mut TagSet) -> map::Result<(Laid, Vec<u64>, Vec<Vec<u8>>)> {
     set.check_file_size = false;
     set.check_tag_memory = false;
     let raw_end = end_of(set.raw.iter().map(|r| (r.bytes.len() as u64, r.align)));
     let empty_end = end_of(set.raw.iter().map(|r| (0, r.align)));
-    for raw in &mut set.raw {
-        raw.bytes = Vec::new();
-    }
+    let raws = set.raw.iter_mut().map(|raw| std::mem::take(&mut raw.bytes)).collect();
     // The structures start on a page and all after them on a sector, so the
     // rest of the file is as long wherever the raws end.
     let boundary = if set.bsps.is_empty() { SECTOR } else { u64::from(PAGE) };
@@ -274,7 +298,7 @@ fn lay(set: &mut TagSet) -> map::Result<(Laid, Vec<u64>)> {
         .enumerate()
         .map(|(slot, &(_, size))| if structures.contains(&slot) { 0 } else { u64::from(size) })
         .collect();
-    Ok((laid, metadata))
+    Ok((laid, metadata, raws))
 }
 
 /// Where raw resources of these lengths and alignments end in the file.

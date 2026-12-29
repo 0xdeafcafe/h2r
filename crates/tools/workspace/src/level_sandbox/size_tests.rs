@@ -59,7 +59,10 @@ fn a_map_over_its_limit_is_measured() {
     set.file_size_limit = Some(1);
     assert!(set.build().is_err());
     let size = of(set, &samples(), Some(1)).unwrap();
-    assert!(size.limit.is_some_and(|limit| size.laid.total > limit));
+    assert_eq!(size.over(), Some(size.laid.total - 1));
+    assert_eq!(size.by_group()[0], ("thng".to_owned(), 0x1800 * 2));
+    let fits = of(invented(true), &samples(), Some(size.laid.total)).unwrap();
+    assert_eq!(fits.over(), None, "a map of its limit's length fits");
 }
 
 #[test]

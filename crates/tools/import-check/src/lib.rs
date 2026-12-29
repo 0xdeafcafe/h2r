@@ -11,6 +11,7 @@
 
 mod known;
 mod report;
+pub mod size;
 pub mod source;
 pub mod store;
 

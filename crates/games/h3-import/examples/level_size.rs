@@ -14,15 +14,19 @@
 //!   by what the scenario or the globals name on the way to it;
 //! - `tag`: the largest tags, with how many name each and the nearest one;
 //! - `twice`: whole resources held again, and 2 KiB runs held again;
+//! - `wide`: each structure's wide geometry (`wgeo`), what of it another
+//!   structure of the level holds too, and the level's by array;
 //! - `picture`: the bitmaps by the groups of the tags that name them, and
 //!   whether the level's texture packs hold them too.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use content_hash::Sha256;
 use h1_store::key::Game;
 use h1_store::{LevelEntry, LevelKind};
 use h3_tags::shader::map_key;
+use level_geo::{GeoLimits, WideSection, wgeo};
 use level_packs::texture_pack;
 use map::FourCC;
 use workspace::level_sandbox::size::{Piece, Size, measure};
@@ -90,6 +94,7 @@ fn one(data: &Path, store: &Path, set: &Resolved, stem: &str, sandbox: &str) -> 
     owned(&size, "first", |at| ways[at].map(|way| size.tags[way.first].key.to_string()));
     tags(&size, &namers, |at| ways[at].map(|way| size.tags[way.by].key.to_string()));
     twice(&size);
+    wide(&size)?;
     pictures(&size, &namers, &packed(data, &level.name)?);
     beside(data, &level.name);
     Ok(line)
@@ -256,6 +261,76 @@ fn twice(size: &Size) {
 
 fn owner(size: &Size, piece: &Piece) -> String {
     piece.owners.first().map_or_else(|| "nothing's".to_owned(), |&at| size.tags[at].key.to_string())
+}
+
+/// One array of a render section: what it is, its bytes and their hash.
+struct Array {
+    name: &'static str,
+    bytes: u64,
+    hash: Sha256,
+}
+
+/// The arrays of `section`, each with bytes.
+fn arrays(section: &WideSection) -> Vec<Array> {
+    let indices: Vec<u8> = section.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+    let streams = section.streams.iter().map(|s| (stream(s.type_id), s.data.as_slice()));
+    std::iter::once(("indices", indices.as_slice()))
+        .chain(streams)
+        .filter(|(_, bytes)| !bytes.is_empty())
+        .map(|(name, bytes)| Array { name, bytes: bytes.len() as u64, hash: Sha256::of(bytes) })
+        .collect()
+}
+
+fn stream(type_id: u8) -> &'static str {
+    match type_id {
+        0x01 => "positions",
+        0x18 => "texture coordinates",
+        0x1b => "normals and tangents",
+        0x1f => "lightmap coordinates",
+        0x30 => "light at the vertices",
+        _ => "another stream",
+    }
+}
+
+/// Each structure's render sections, and which of their arrays the level
+/// holds for more than one structure.
+fn wide(size: &Size) -> Result<(), String> {
+    let limits = GeoLimits { section_vertices: u32::MAX, section_indices: u32::MAX, section_parts: u32::MAX, ..GeoLimits::RETAIL };
+    let mut structures = Vec::new();
+    let mut holders: HashMap<Sha256, usize> = HashMap::new();
+    for piece in size.pieces.iter().filter(|p| !p.held.is_empty()) {
+        let name = owner(size, piece);
+        let sections = wgeo::decode_render(&piece.held, &limits).map_err(|e| format!("{name}: {e}"))?;
+        let arrays: Vec<Array> = sections.iter().flat_map(arrays).collect();
+        for hash in arrays.iter().map(|a| a.hash).collect::<HashSet<_>>() {
+            *holders.entry(hash).or_default() += 1;
+        }
+        let triangles: usize = sections.iter().map(|s| s.indices.len() / 3).sum();
+        let vertices: u64 = sections.iter().map(|s| u64::from(s.vertex_count)).sum();
+        let drawn = sections.iter().filter(|s| !s.indices.is_empty()).count();
+        let counts = format!(
+            "{drawn} of {} sections drawn, {triangles} triangles, {vertices} vertices, {:.1} bytes a triangle",
+            sections.len(),
+            piece.bytes as f64 / triangles.max(1) as f64
+        );
+        structures.push((name, piece.bytes, counts, arrays));
+    }
+    let mut all = Sums::default();
+    let mut once = Sums::default();
+    let mut seen = HashSet::new();
+    for (name, bytes, counts, arrays) in &structures {
+        let elsewhere: u64 = arrays.iter().filter(|a| holders[&a.hash] > 1).map(|a| a.bytes).sum();
+        println!("wide: {:>10}  {name}: {counts}, {} in another structure too", mib(*bytes), mib(elsewhere));
+        for array in arrays {
+            all.add(array.name.to_owned(), array.bytes);
+            if seen.insert(array.hash) {
+                once.add(array.name.to_owned(), array.bytes);
+            }
+        }
+    }
+    all.print("wide, as written");
+    once.print("wide, each array once");
+    Ok(())
 }
 
 /// The keys of every picture in the texture packs of level `name`, its

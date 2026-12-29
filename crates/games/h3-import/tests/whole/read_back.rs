@@ -150,9 +150,12 @@ fn files(held: &Held, stem: &str, structures: usize, faults: &mut Faults) {
     }
 }
 
-/// Builds the level as the game loads it, under each sandbox.
+/// Lays the level's map out as the build the game loads does, under each
+/// sandbox. One past the engine's limit is a fault that says what takes the
+/// room.
 pub fn sandboxes(data: &Data, stem: &str, faults: &mut Faults) {
-    use workspace::level_sandbox::{build_file, level_ref};
+    use workspace::level_sandbox::level_ref;
+    use workspace::level_sandbox::size::measure;
     use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
 
     let root = content::store::tags_root(data.path());
@@ -160,14 +163,20 @@ pub fn sandboxes(data: &Data, stem: &str, faults: &mut Faults) {
     let Some(dirs) = faults.ok("the sandboxes", checkout_dirs(checkout).ok_or("the checkout has no sandbox files")) else { return };
     let Some(read) = faults.ok("the sandboxes", read_dirs(&dirs)) else { return };
     let Some(set) = faults.ok("the sandboxes", resolve_in(read, &root)) else { return };
-    let Some(level) = faults.ok("the level to build", level_ref(&root, stem)) else { return };
+    // Halo 2 has a zanzibar of its own.
+    let Some(level) = faults.ok("the level to build", level_ref(&root, &format!("halo3/{stem}"))) else { return };
     for sandbox in SANDBOXES {
         if set.get(sandbox).is_none() {
             faults.note(format!("{sandbox} not offered"));
             continue;
         }
-        if let Some(built) = faults.attempt(format!("built under {sandbox}"), || build_file(&root, &set, &level, sandbox)) {
-            faults.note(format!("{sandbox} {} MiB", built.bytes.len() >> 20));
+        let Some(size) = faults.attempt(format!("built under {sandbox}"), || measure(&root, &set, &level, sandbox)) else { continue };
+        faults.note(format!("{sandbox} {} MiB", size.laid.total >> 20));
+        if let Some(fault) = import_check::size::fault(size.laid.total, size.limit, &size.by_group()) {
+            faults.add(format!("built under {sandbox}: {fault}"));
+        }
+        if size.laid.memory > size.laid.memory_limit {
+            faults.add(format!("built under {sandbox}: tag memory {:#x}, and the most is {:#x}", size.laid.memory, size.laid.memory_limit));
         }
     }
 }
