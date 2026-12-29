@@ -1145,6 +1145,7 @@ fn opening_a_map_pack_adds_it_and_keeps_the_halo_2_source() {
     assert_eq!(app.mappack().unwrap().path(), pack.as_path());
     assert_eq!(app.mappack_maps(), ["backwash".to_string()]);
     assert!(app.is_mappack_map("BACKWASH"));
+    assert_eq!(app.name_of_map("backwash"), "Backwash", "it is called by its name, not its file's");
     assert!(!app.is_mappack_map("alpha"));
 
     // Opening the Halo 2 side again keeps the pack.

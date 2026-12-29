@@ -194,7 +194,8 @@ impl App {
                                 ..m.clone()
                             },
                             None => PackMap {
-                                name: name.clone(),
+                                // Its record is not there to say what it is called.
+                                name: content::map_pack::title(&name).map_or_else(|| name.clone(), str::to_owned),
                                 map: name,
                                 offer: String::new(),
                                 path: None,
