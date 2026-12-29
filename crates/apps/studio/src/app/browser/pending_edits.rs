@@ -23,10 +23,13 @@ const COMPILE: &str = "Save to the level, on the Scripts page, compiles it into 
 /// Why a shot of the level's own is not in it.
 const SHOTS: &str = "The script it is in does not compile. Review opens it, with why";
 
-/// Which edits are asked for: here always all of them.
+/// Which edits are asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
+    /// Every one.
     Exit,
+    /// The open level's own.
+    Map,
 }
 
 /// Edits that are not saved.
@@ -56,6 +59,11 @@ pub enum PendingEdit {
 }
 
 impl PendingEdit {
+    /// It goes when the level is closed.
+    fn is_the_levels(&self) -> bool {
+        matches!(self, Self::Tags | Self::Scripts | Self::Cinematics | Self::Shots | Self::MapMode(_) | Self::Strings | Self::Doc(Doc::Map))
+    }
+
     /// What saving it does.
     pub fn saves(&self) -> &'static str {
         match self {
@@ -118,7 +126,7 @@ impl App {
         if self.forge_mode_on() { self.forge_base_dirty() } else { self.session.is_placed_dirty() }
     }
 
-    pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
+    pub fn pending_edits(&self, scope: Scope) -> Vec<PendingEdit> {
         let tags = self.tags_unsaved().then_some(PendingEdit::Tags);
         let scripts = (!self.unsaved_script_drafts().is_empty()).then_some(PendingEdit::Scripts);
         let films = (!self.cinematic_authored_unsaved().is_empty()).then_some(PendingEdit::Cinematics);
@@ -131,7 +139,7 @@ impl App {
         let film = self.film.unsaved().then_some(PendingEdit::Film);
         let controls = self.controls.dirty().then_some(PendingEdit::Controls);
         let strings = (!self.string_drafts.is_empty()).then_some(PendingEdit::Strings);
-        tags.into_iter().chain(strings).chain(scripts).chain(films).chain(shots).chain(modes).chain(font).chain(film).chain(controls).chain(docs).collect()
+        tags.into_iter().chain(strings).chain(scripts).chain(films).chain(shots).chain(modes).chain(font).chain(film).chain(controls).chain(docs).filter(|edit| scope == Scope::Exit || edit.is_the_levels()).collect()
     }
 
     /// Each with its name.
