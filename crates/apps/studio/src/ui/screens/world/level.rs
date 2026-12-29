@@ -10,7 +10,7 @@ use forge_doc::VolumeRow;
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
-use scenario_edit::{BlockKind, LabelKind, NameKind, Scenario, Stood};
+use scenario_edit::{BlockKind, LabelKind, NameKind, Scenario, Stood, TagRef};
 use water_edit::{Halo, LEVEL};
 
 use super::{items, links, parts};
@@ -40,7 +40,7 @@ use crate::ui::kit::rename::Draft;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::words;
+use crate::ui::kit::{weapon_mark, words};
 use crate::ui::kit::{bar, feedback, field};
 use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::outliner;
@@ -184,6 +184,16 @@ pub(super) fn teleporter_kind(scenario: &Scenario, (kind, i): Entry) -> Option<i
     }
     scenario.get(kind, i, "type").ok().and_then(scenario_edit::Value::as_int)
         .filter(|ty| matches!(ty, 7 | 8))
+}
+
+/// The picture of the weapon a row of `kind` names. Every row of a list
+/// with weapons in it keeps the place, so their names start together.
+fn placement_mark(scenario: &Scenario, (kind, i): Entry) -> Option<weapon_mark::Mark> {
+    if !matches!(kind, BlockKind::NetgameEquipment | BlockKind::Weapons) {
+        return None;
+    }
+    let of = |tag: TagRef| weapon_mark::of(&crate::app::kinds::group_id(tag.group), scenario.tag_path(tag.id)?);
+    Some(scenario.object_tag(kind, i).and_then(of).unwrap_or(weapon_mark::Mark::Icon))
 }
 
 fn placement_icon(scenario: &Scenario, (kind, i): Entry, default: Icon) -> Icon {
@@ -507,7 +517,7 @@ impl Tree<'_> {
                 Fold::Series(name) => (name, name),
                 Fold::Teleporters => ("Entrances and exits linked by channel", "Teleporters"),
                 Fold::Tag(tag) => {
-                    let path = scenario.tag_name(tag).unwrap_or("?");
+                    let path = scenario.tag_path(tag).unwrap_or("?");
                     (path, tag_api::path_leaf(path).unwrap_or(path))
                 }
             };
@@ -515,7 +525,7 @@ impl Tree<'_> {
             let open = self.finding() || self.level.open.contains(&fold);
             let note = crate::ui::kit::words::thousands(rows.len());
             let does = format!("{path}. A click selects them all");
-            let hit = Row::new(&fold, name).icon(icon_of(rows[0])).note(&note).tree(2, Some(open)).selected(selected, self.focused).does(&does).show(ui);
+            let hit = Row::new(&fold, name).icon(icon_of(rows[0])).mark_in(placement_mark(scenario, (kind, rows[0])), weapon_mark::NARROW).note(&note).tree(2, Some(open)).selected(selected, self.focused).does(&does).show(ui);
             self.box_row(&hit, &all, app);
             if !self.swept {
                 if let Some(to) = hit.fold {
@@ -569,10 +579,12 @@ impl Tree<'_> {
         };
         let note = if let Some(channel) = channel { format!("Channel {channel}") }
             else if depth > 2 { String::new() } else { what };
-        let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
+        let path = app.session.scenario().and_then(|s| s.tag_path(s.object_tag(kind, i)?.id)).unwrap_or_default();
+        // Under the row of many of one thing its picture stands once, there.
+        let mark = app.session.scenario().filter(|_| depth < 3).and_then(|s| placement_mark(s, entry));
         let selected = app.session.is_selected(entry);
         let at = links::End::Placement(entry);
-        let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused)
+        let hit = Row::new(&id, &words).icon(icon).mark_in(mark, weapon_mark::NARROW).note(&note).tree(depth, None).selected(selected, self.focused)
             .link_handle(self.links.source(at)).does(path).dim(!app.layers.placement(kind)).show(ui);
         self.links.row(ui, at, &id, &name, &hit);
         self.land(&id);

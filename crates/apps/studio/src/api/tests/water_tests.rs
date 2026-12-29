@@ -618,7 +618,7 @@ fn a_shore_is_set_read_undone_and_refused_where_the_water_has_none() {
     app.session.set_water_for_tests(Ok(own_water()));
     call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[0,0,4,4],"height":1,"look":"plain","id":"pond","style":"halo3"}));
     let set = call(&mut api, &mut app, m::WATER_TOOL, json!({"select":"pond","shore":{"foam":0.25,"clear":3.0}}));
-    assert_eq!(set["shore"], json!({"kind":"measured","foam":0.25,"reach":1.5,"clear":3.0,"off":null}));
+    assert_eq!(set["shore"], json!({"kind":"measured","foam":0.25,"reach":4.0,"clear":3.0,"off":null}));
     assert_eq!(set["surfaces"][0]["shore"], set["shore"]);
     let set = call(&mut api, &mut app, m::WATER_TOOL, json!({"shore":{"kind":"none","clear":null}}));
     assert_eq!((set["shore"]["kind"].clone(), set["shore"]["foam"].clone(), set["shore"]["clear"].clone()), (json!("none"), json!(0.25), Value::Null));

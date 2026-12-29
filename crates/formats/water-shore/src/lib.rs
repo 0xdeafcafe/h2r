@@ -66,8 +66,15 @@ pub const TEXELS: usize = 1 << 21;
 /// Both sides are whole numbers of these, so that a map's levels are exact
 /// halves.
 const BLOCK: usize = 8;
-/// The depth over which water fades in from its bank.
-pub const FADE: f32 = 0.35;
+/// Water shallower than this beside dry ground lies on a beach.
+const BEACH: f32 = 0.35;
+/// Water comes in from nothing at its bank over the first of these depths, to
+/// the share [`THIN`], and to all of it at the second. Bungie's painted map of
+/// Last Resort's sea, against the depth its corners say: 0.73 of it shows 0.35
+/// deep, 0.83 at 0.45 and 0.94 at 0.55.
+const BANK: f32 = 0.15;
+pub const FADE: f32 = 0.7;
+const THIN: f64 = 0.55;
 /// How deep water is that has nothing under it.
 pub const DEEP: f32 = 4.0;
 /// The depth foam lies in as wide as it is asked to. Where the bank is steeper
@@ -88,9 +95,15 @@ pub fn smooth(t: f64) -> f64 {
 }
 
 /// How much of its waves water has, 0 at the bank and in shallows and 1 in the
-/// open. `height` is theirs from trough to crest.
+/// open. `height` is theirs from trough to crest. Last Resort's are 0.263 high
+/// and whole at 0.6 deep, in step with the depth until then.
 pub fn calm(depth: f64, shore: f64, height: f64) -> f64 {
-    smooth(depth / (2.0 * height + 0.4)) * smooth(shore / (4.0 * height + 0.6))
+    (depth / whole_at(height)).clamp(0.0, 1.0) * smooth(shore / (4.0 * height + 0.6))
+}
+
+/// The depth from which waves `height` high are whole.
+fn whole_at(height: f64) -> f64 {
+    2.0 * height + 0.075
 }
 
 /// How much foam lies `shore` world units from the bank in water `depth` deep,
@@ -107,7 +120,7 @@ pub fn foam(depth: f64, shore: f64, reach: f64) -> f64 {
 
 /// How much of the water shows in `depth` of it: none at its bank.
 pub fn clear(depth: f64) -> f64 {
-    smooth(depth / f64::from(FADE))
+    THIN * smooth(depth / f64::from(BANK)) + (1.0 - THIN) * smooth(depth / f64::from(FADE))
 }
 
 /// How much foam is drawn there: [`foam`], thin where it runs out on sand, so
@@ -231,7 +244,7 @@ fn past(shore: &Shore) -> f32 {
 /// surface or is near it. None where nothing does, as in open sea.
 pub fn reaches(ground: &Ground, water: &[Triangle], shore: &Shore) -> Option<[[f32; 2]; 2]> {
     let (lo, hi) = bounds(water.iter().flatten().copied())?;
-    let near = (2.0 * shore.waves + 0.4).max(SHALLOW);
+    let near = (whole_at(f64::from(shore.waves)) as f32).max(SHALLOW);
     let past = past(shore) + 0.5;
     let faces = ground.faces.iter().filter_map(|face| {
         let (a, b) = bounds(face.p.into_iter())?;

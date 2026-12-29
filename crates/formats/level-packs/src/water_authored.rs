@@ -127,7 +127,7 @@ pub struct Shore {
 
 impl Default for Shore {
     fn default() -> Self {
-        Self { kind: ShoreKind::Measured, foam: 0.8, reach: 1.5, clear: None }
+        Self { kind: ShoreKind::Measured, foam: 0.8, reach: 4.0, clear: None }
     }
 }
 

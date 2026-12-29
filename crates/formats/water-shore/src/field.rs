@@ -5,7 +5,7 @@
 //! means the place is inside the ground. The shore is the line the faces
 //! cross the surface in, to less than a texel, and not the edge of a texel.
 
-use crate::{BLOCK, DEEP, FADE, Face, Ground, Point, SAME, SIDE, Triangle};
+use crate::{BEACH, BLOCK, DEEP, Face, Ground, Point, SAME, SIDE, Triangle};
 
 const NONE: u32 = u32::MAX;
 /// Further than any shore.
@@ -136,7 +136,7 @@ impl Field {
             let rise = over[i].0 - top.at(i);
             // A beach goes on up from its line. A wall does not come from it,
             // nor does what hangs over the water, and neither fades.
-            let beach = beside < FADE && shore[i] <= far[i] + 2.0 * frame.texel && rise <= STEEP * shore[i] + frame.texel;
+            let beach = beside < BEACH && shore[i] <= far[i] + 2.0 * frame.texel && rise <= STEEP * shore[i] + frame.texel;
             depth[i] = if beach { beside.min(0.0) - rise } else { beside };
         }
         Field { frame, depth, shore }

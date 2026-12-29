@@ -20,8 +20,8 @@ use crate::app::art_reads::MapKey;
 
 /// The place of a mark in a row or a wide field.
 pub(crate) const SLOT: [f32; 2] = [48.0, 16.0];
-/// In a field too narrow to spare that and still say the name.
-const NARROW: [f32; 2] = [32.0, 16.0];
+/// In a tree, or a field too narrow to spare that and still say the name.
+pub(crate) const NARROW: [f32; 2] = [32.0, 16.0];
 /// A field at least this wide has the whole of [`SLOT`].
 const WIDE_FIELD: f32 = 240.0;
 /// What a mark is drawn at: the slot at double density.

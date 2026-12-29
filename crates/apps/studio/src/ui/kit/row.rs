@@ -106,7 +106,8 @@ pub(crate) struct Row<'a> {
     picture: Option<TextureId>,
     picture_pixels: Option<[u32; 2]>,
     cutout: Option<(TextureId, [f32; 2])>,
-    mark: Option<super::weapon_mark::Mark>,
+    /// The picture of a weapon, and its place.
+    mark: Option<(super::weapon_mark::Mark, [f32; 2])>,
     art_side: Option<f32>,
     enlarge: bool,
     picture_slot: bool,
@@ -229,8 +230,13 @@ impl<'a> Row<'a> {
     }
 
     /// The picture of the weapon it names, in a wider place than its icon's.
-    pub(crate) fn mark(mut self, mark: Option<super::weapon_mark::Mark>) -> Self {
-        self.mark = mark;
+    pub(crate) fn mark(self, mark: Option<super::weapon_mark::Mark>) -> Self {
+        self.mark_in(mark, super::weapon_mark::SLOT)
+    }
+
+    /// As [`Row::mark`], in a place `slot` wide and high.
+    pub(crate) fn mark_in(mut self, mark: Option<super::weapon_mark::Mark>, slot: [f32; 2]) -> Self {
+        self.mark = mark.map(|mark| (mark, slot));
         self
     }
 
@@ -434,7 +440,7 @@ impl<'a> Row<'a> {
         } else if self.landscape {
             let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
             grid.name = grid.icon + slot + space::WORD;
-        } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size).or(self.mark.map(|_| super::weapon_mark::SLOT)) {
+        } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size).or(self.mark.map(|(_, slot)| slot)) {
             grid.name += wide - size::ICON;
         } else if plain {
             grid.name = x + space::edge();
@@ -557,8 +563,7 @@ impl<'a> Row<'a> {
                 });
                 super::card::picture::part(ui, picture, [a, b_icon], uv, theme::value_ink(theme::white(faint)));
                 line(&dl, a, b_icon, t::FIELD_LINE);
-            } else if let (Some(icon), Some(mark)) = (self.icon, self.mark) {
-                let slot = super::weapon_mark::SLOT;
+            } else if let (Some(icon), Some((mark, slot))) = (self.icon, self.mark) {
                 super::weapon_mark::draw(ui, mark, icon, [grid.icon, mid(y, height, slot[1])], slot, icon_alpha, lit);
             } else if let Some(icon) = self.icon {
                 icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);

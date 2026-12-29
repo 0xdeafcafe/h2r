@@ -223,7 +223,7 @@ Halo 3's levels carry a map painted over their water that says where its waves a
 |---|---|
 | Depth | the nearest face under the surface, and `DEEP` (4 units) where there is none |
 | Shore | the line the faces cross the surface in, not the edge of a texel |
-| On a beach | waves calm in the shallows (`calm`), foam lies along it (`foam`), and the water fades in over the first 0.35 of depth (`clear`) |
+| On a beach | waves calm in the shallows and are whole from 0.6 deep, as Last Resort's (`calm`), foam lies along it as far out as its band there (`foam`), and the bed shows through until 0.7 deep, by the measure of that level's painted map (`clear`) |
 | Against a wall | a line of foam 0.35 wide, and no fade |
 | Under a pier or in a cave | water: a face overhead that is seen from below is no ground |
 | A sloping stream | measured from its own slope |
