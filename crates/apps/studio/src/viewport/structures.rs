@@ -54,14 +54,16 @@ fn draw(standing: &Standing, shown: &[Stood], marks: &mut Marks, own: bool) {
     }
 }
 
-pub(super) fn outlines(outlines: &mut Outlines, ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, hover: Option<u32>, depth: Option<&Depth>) {
+/// The lines round the picked structure and the one under the pointer.
+/// What the Slice tool cuts wears its two sides' colours instead.
+pub(super) fn outlines(outlines: &mut Outlines, ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, hover: Option<u32>, is_cut: bool, depth: Option<&Depth>) {
     if desk.forge_mode {
         return;
     }
     let picked = desk.session.selected_stood();
     let hovered = hover.filter(|id| picked.is_none_or(|s| s.id != *id))
         .and_then(|id| desk.session.stood().iter().find(|s| s.id == id));
-    for (outline, structure, style) in [(&mut outlines.selected, picked, Style::Selected), (&mut outlines.hovered, hovered, Style::Hovered)] {
+    for (outline, structure, style) in [(&mut outlines.selected, picked.filter(|_| !is_cut), Style::Selected), (&mut outlines.hovered, hovered, Style::Hovered)] {
         let Some(s) = structure else { continue };
         let key = (desk.session.world_rev(), s.id, s.position.map(f32::to_bits), s.yaw.to_bits(), Arc::as_ptr(&s.faces));
         draw_triangles(outline, ui, over.camera, over.rect(), key, style, depth, || s.faces.iter().map(|face| face.map(|p| s.point(p))));

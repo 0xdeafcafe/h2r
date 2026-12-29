@@ -241,7 +241,7 @@ impl ViewportView {
     pub(super) fn hover_marks(&mut self, ui: &Ui, stage: &mut dyn Stage, over: &Over<'_>, _uv: [f32; 2], live: bool) {
         let depth = Some(self.picture_marks.depth());
         let structure = self.tools.structure_hover.filter(|_| live);
-        structures::outlines(&mut self.tools.structure_outlines, ui, &stage.desk(), over, structure, depth);
+        structures::outlines(&mut self.tools.structure_outlines, ui, &stage.desk(), over, structure, self.tools.slice.on, depth);
     }
 
     pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {

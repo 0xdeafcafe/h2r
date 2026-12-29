@@ -15,10 +15,10 @@ use crate::ui::kit::key_strip::{self, StripKey};
 
 /// An open edge, and the one that is tried or under the pointer in the pane.
 pub(crate) const EDGE: [f32; 4] = [0.94, 0.78, 0.38, 1.0];
-const HOT: [f32; 4] = [1.0, 0.94, 0.72, 1.0];
+const HOT: [f32; 4] = [0.96, 0.64, 0.25, 1.0];
 /// A new face, by how much light is on it.
-const FACE: [f32; 3] = [0.74, 0.79, 0.86];
-const FACE_ALPHA: f32 = 0.92;
+const FACE: [f32; 3] = [0.34, 0.6, 0.88];
+const FACE_ALPHA: f32 = 0.8;
 const LIGHT: Vec3 = [0.36, 0.48, 0.8];
 /// How far a line is before the faces it runs along.
 const LIFT: f32 = 0.03;

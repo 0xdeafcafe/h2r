@@ -35,6 +35,9 @@ const JOINT_HIT: f32 = 10.0;
 const BONE_HIT: f32 = 6.0;
 /// A handle, and how near the pointer takes it.
 const HANDLE: f32 = 5.0;
+/// A handle that turns, and the square before a side's words.
+const TURNER: f32 = 11.0;
+const SWATCH: f32 = 10.0;
 const HANDLE_HIT: f32 = 10.0;
 /// A square that sizes, to each side, and a dash.
 const SQUARE: f32 = 3.5;
@@ -327,6 +330,44 @@ impl Over {
         let (at, r) = (self.at(at), if hot { HANDLE + 1.5 } else { HANDLE });
         dl.add_circle(at, r, theme::ink(if hot { t::MARK } else { ink })).filled(true).build();
         dl.add_circle(at, r, theme::ink(t::MARK_EDGE)).thickness(EDGE).build();
+    }
+
+    /// A round handle that turns what it stands on, dark with a ring of
+    /// `ink`. `name` stands beside it.
+    pub(crate) fn turner(&self, ui: &Ui, at: [f32; 2], name: Option<&str>, ink: [f32; 4], hot: bool) {
+        let (at, r) = (self.at(at), if hot { TURNER + 1.0 } else { TURNER });
+        {
+            let dl = theme::paint();
+            let _clip = dl.clip(self.min, self.max);
+            dl.add_circle(at, r, theme::ink(t::WINDOW)).filled(true).build();
+            dl.add_circle(at, r, theme::ink(if hot { t::MARK } else { ink })).thickness(LINE).build();
+        }
+        let seen = (0..2).all(|k| at[k] - r >= self.min[k] && at[k] + r <= self.max[k]);
+        if !seen {
+            return;
+        }
+        icon::draw(ui, Icon::Rotate, at.map(|v| (v - 0.5 * icon::VIEW).round()));
+        if let Some(name) = name {
+            self.chip(ui, [at[0] + r + space::ICON, at[1] - 0.5 * size::TOOL], name, t::TEXT);
+        }
+    }
+
+    /// [`Self::chip`] with a square of `ink` before the words, whose middle
+    /// is at `at`.
+    pub(crate) fn keyed(&self, ui: &Ui, at: [f32; 2], words: &str, ink: [f32; 4]) {
+        let lead = SWATCH + space::ICON;
+        let w = lead + ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD;
+        let within = |k: usize, side: f32| {
+            let most = self.max[k] - side - space::ICON;
+            (at[k] - 0.5 * side).min(most).max(self.min[k] + space::ICON).round()
+        };
+        let [x, y] = [within(0, w), within(1, size::TOOL)];
+        ui.set_cursor_screen_pos([x, y]);
+        plate(ui, [w, size::TOOL]);
+        let dl = theme::paint();
+        let (left, top) = (x + space::WORD, mid(y, size::TOOL, SWATCH));
+        fill(&dl, [left, top], [left + SWATCH, top + SWATCH], ink);
+        text(ui, &dl, left + lead, y, size::TOOL, w - lead - 2.0 * space::WORD + 1.0, t::TEXT, words);
     }
 
     /// An arrow whose tip at `at` is dragged.

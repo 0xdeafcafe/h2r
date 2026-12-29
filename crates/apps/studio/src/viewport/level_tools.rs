@@ -351,7 +351,8 @@ impl ViewportView {
             self.tools.structure_hover = structure;
             crate::perf::keep_drawing("structure hover");
         }
-        let selects = selects && structure.is_none();
+        // With the Slice tool a click is the cut's.
+        let selects = selects && structure.is_none() && !self.tools.slice.on;
         let sky = (selects && open_sky(&stage.desk(), stage.live(), ray, linked, Some(self.picture_marks.projected())))
             .then(|| sky_pick::open_sky_pick(ray.dir, stage.sky().is_some_and(|sky| sky.has_clouds())));
         if self.tools.sky_hover != sky {
@@ -382,7 +383,7 @@ impl ViewportView {
         }
         let depth = Some(self.picture_marks.depth());
         let structure = self.tools.structure_hover.filter(|_| live);
-        structures::outlines(&mut self.tools.structure_outlines, ui, &stage.desk(), over, structure, depth);
+        structures::outlines(&mut self.tools.structure_outlines, ui, &stage.desk(), over, structure, self.tools.slice.on, depth);
         world_pick::overlay(&mut self.tools.world_pick_outlines, ui, stage, over, uv, live && structure.is_none(), depth);
     }
 

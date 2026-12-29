@@ -491,10 +491,12 @@ impl SliceInput {
         }
         marks.knob(share(handles.middle), t::MARK, hot == Some(Part::Middle));
         if let Some(end) = handles.end {
-            marks.knob(share(end), CUT, matches!(hot, Some(Part::End(_))));
+            marks.turner(ui, share(end), None, CUT, matches!(hot, Some(Part::End(_))));
         }
         if let Some(top) = handles.top {
-            marks.knob(share(top), CUT, hot == Some(Part::Top));
+            // What is said of it while it is pointed at stands there instead.
+            let name = (hot != Some(Part::Top)).then(|| Part::Top.does());
+            marks.turner(ui, share(top), name, CUT, hot == Some(Part::Top));
         }
 
         for (half, ink) in self.halves.sides.iter().zip(SIDES) {
@@ -503,9 +505,8 @@ impl SliceInput {
             }
             let Some(at) = picture.at(half.at) else { continue };
             // Clear of the handles, which are at the middle.
-            let words = format!("{} solid faces", thousands(half.solids));
-            let wide = ui.calc_text_size(&words)[0];
-            marks.chip(ui, [at[0] - 0.5 * wide, at[1] - 40.0], &words, ink);
+            let words = format!("{} faces", thousands(half.solids));
+            marks.keyed(ui, [at[0], at[1] - 30.0], &words, ink);
         }
         self.say(ui, &marks, handles, hot, snap);
 
