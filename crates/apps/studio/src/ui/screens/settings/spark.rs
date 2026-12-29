@@ -2,7 +2,7 @@
 //! what he is asked, and the hints there are (docs/apps/studio/spark.md).
 
 use dear_imgui_rs::Ui;
-use spark_guide::lines::{self, HINTS};
+use spark_guide::lines::{self, HINTS, SPEAKS};
 use spark_guide::pace::{Often, Speaks};
 
 use super::sections::{Part, Sections};
@@ -19,12 +19,8 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::disabled;
 use crate::ui::kit::{bar, prose, tabs, tokens as t};
+use crate::ui::spark::kept;
 
-const SPEAKS: [(Speaks, &str, &str); 3] = [
-    (Speaks::On, "On", "He gives hints, says what went wrong, and answers"),
-    (Speaks::Faults, "Only when something is wrong", "No hints: he speaks up when something failed"),
-    (Speaks::Off, "Off", "He is not on the page. Help > Guilty Spark still brings him"),
-];
 const OFTEN: [(Often, &str); 3] = [(Often::Rarely, "Rarely"), (Often::Sometimes, "Sometimes"), (Often::Often, "Often")];
 
 #[derive(Default)]
@@ -34,9 +30,7 @@ pub(super) struct SparkForm {
 }
 
 fn choose(app: &mut App, change: impl FnOnce(&mut Choices)) {
-    if let Err(why) = app.spark.choose(change) {
-        app.error(format!("The setting was not kept: {why}"));
-    }
+    kept(app, |spark| spark.choose(change));
 }
 
 impl SparkForm {
@@ -57,7 +51,7 @@ impl SparkForm {
         Property { id: "spark-speaks", tip, ..Property::default() }.form(ui, |width, _| {
             let at = SPEAKS.iter().position(|(s, ..)| *s == now.speaks).unwrap_or(0);
             if let Some(n) = tabs::choice(ui, "He speaks", &SPEAKS.map(|s| s.1), &SPEAKS.map(|s| s.2), "spark-speaks", at, width) {
-                choose(app, |c| c.speaks = SPEAKS[n].0);
+                kept(app, |spark| spark.speaks(SPEAKS[n].0));
             }
         });
         let tip = Tip::new("How often", "The least time between two hints");

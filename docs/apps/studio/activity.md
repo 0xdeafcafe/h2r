@@ -53,7 +53,8 @@ sweeping the track (`feedback::progress_at`).
 What Play waits for is left out: the status bar's line has it, and the box
 beside Play ([frame.md](frame.md#the-play-button)).
 
-`work_cells` and `error_cells` (`ui/shell/foot.rs`) make them, left to right:
+`status_bar` (`ui/shell/foot.rs`) puts them in this order, left to right. The
+first three are `work_cells` and `error_cells`:
 
 1. The work: the lead task (the opening first, then the list's order),
    `name · step`, its share or count and `and n more`, over a bar. A press
@@ -69,6 +70,11 @@ beside Play ([frame.md](frame.md#the-play-button)).
 3. An error nobody has seen (`App::unseen_error`). It stays until a press
    opens the Console, the cross beside it puts it away, or the Console is in
    front (`App::error_seen`). The same error logged again shows again.
+
+4. The screen's own cells, then the game's ([frame.md](frame.md#the-status-bar)).
+5. Last, against the window's edge, Guilty Spark's place
+   ([spark.md](spark.md#his-place-in-the-corner)). The others are fitted
+   before it.
 
 A quiet line, a recent message (`App::status_bar`) or the pointer's hint, is
 the bar's hint at the left and never takes the work's or the error's place.

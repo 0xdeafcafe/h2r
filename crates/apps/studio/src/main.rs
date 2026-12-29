@@ -1060,6 +1060,7 @@ impl Win {
         let mut studio = Studio::new(fonts);
         studio.can_read_picture();
         studio.floats_spark();
+        studio.spark_comes_out();
         Ok(Self {
             #[cfg(all(target_os = "macos", feature = "rules-web"))]
             rules: Default::default(),
@@ -1648,6 +1649,8 @@ impl Runner {
         let size = win.window.inner_size();
         win.resize(size.width, size.height);
         win.window.focus_window();
+        // What he did behind the splash nobody saw.
+        win.studio.spark_comes_out();
         win.covered = false;
         // Last, so there is always a window of ick's on the screen.
         splash.close(win);

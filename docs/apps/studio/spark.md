@@ -6,16 +6,72 @@ somebody through it one step at a time, hovering beside the real control.
 
 | Part | Where |
 |---|---|
-| How he moves, where he and his box go, the beam, when he makes a sound | `crates/tools/spark-motion` |
+| How he moves, where he and his box go, the way in and out of his place, the beam, when he makes a sound | `crates/tools/spark-motion` |
 | How he looks, the stand-in ball, the layer he floats on | `crates/tools/spark-portrait` |
 | All his words, the hints, the ready-made walks, when a hint may come | `crates/tools/spark-guide` |
 | What he says now, the walk under way, the person's choices | `crates/apps/studio/src/app/spark.rs` |
 | His model, read from the person's Halo 1, else from Halo 2 | `crates/apps/studio/src/app/spark_model.rs`, `spark_model/halo2.rs` |
 | His sound, from there too | `crates/apps/studio/src/app/spark_sound.rs` |
-| His box and its buttons, when he is drawn | `crates/apps/studio/src/ui/spark.rs` |
+| His box and its buttons, his place in the status bar and its menu, when he is drawn | `crates/apps/studio/src/ui/spark.rs` |
 | His picture and the beam on the window | `crates/apps/studio/src/ui/kit/spark.rs` |
 | The frames in which only he is drawn | `Win::float` in `crates/apps/studio/src/main.rs` |
 | What is on screen | `crates/apps/studio/src/ui/kit/pointed.rs` |
+
+## His place in the corner
+
+The last cell of the status bar, against the window's edge, is his
+(`status-spark`, `Studio::spark_cell`, `kit::bar::seat`): 32 wide, on every
+page, in every colour of the bar and however narrow the window is. The other
+cells are fitted before it, so none takes its room.
+
+| Picture | When |
+|---|---|
+| `Icon::SparkIn`, filled, with his eye | He is in: put away, or not out yet |
+| `Icon::SparkOut`, the outline alone | He is out |
+
+| What is done | What it does |
+|---|---|
+| One press, or Return on it | Puts him away: he keeps quiet, now and at the next start. Another brings him back to the choice there was before (`Choices::before`) |
+| A right click, or the menu key | The three choices of **He speaks** in Settings (`lines::SPEAKS`, one list for both), **Ask him…** and **Settings for Guilty Spark** |
+
+- Put away he gives no hint and opens no box for an error. Errors keep their
+  own cell in the status bar and their line in the Console.
+- Asked from Help or with Shift+F1 while he is away, he comes out for that
+  question and goes home when his box closes.
+- The menu on Spark himself has **Put him away**, which is the same press.
+
+### In and out of it
+
+He starts in the middle of the cell, a quarter of his size and faint, rises
+out of the bar and grows as he goes across to where he hovers
+(`spark_motion::nest`). It takes half a second, quick at first and slower as he
+arrives. Put away, he goes the same way back from wherever he is, beside a
+control too.
+
+- He comes out when a person's own window comes up
+  (`Studio::spark_comes_out`), and each time he is brought back.
+- The cell is where the bar drew it in that frame. It is empty from the first
+  step out to the last one home.
+- He is drawn over the bar and the page's edge, his portrait and its light at
+  the size he has on the way.
+- With Reduce Motion he is there, or gone, at once. So he is where he is only
+  out of sight for a moment: in a game being played, while a video is made,
+  under a menu or a dialog, or in a window behind another.
+- A picture of a page (`shell.capture`, `shell.press`) begins with him out.
+
+### The first time
+
+Once he has arrived the first time ever, his box says who he is
+(`lines::INTRODUCTION`), over **Let him stay** and **Skip him**. **Skip him** is
+the press of his place. It counts as said as soon as it is shown
+(`Choices::introduced`), whatever is pressed, and goes with the page it came
+on. No hint comes before it.
+
+- It does not come to somebody who has chosen how he is, or who has a
+  `spark.json` from before he said it.
+- It waits while somebody types, drags or plays, and never opens over a dialog.
+- An ick with no window, `--isolated` among them, does not say it by itself.
+  `spark.introduce` opens it there.
 
 ## His model
 
@@ -95,9 +151,10 @@ nothing else moves only he is drawn over it.
 One of him alone copies the kept picture to the window and draws his small
 picture. No interface is built. The kept picture takes four bytes a pixel of
 the window, and is let go when he is not there. The whole window is drawn at
-full rate while he comes in sight and while his light goes out, each under
-half a second. `ui.spark` in the profiler is what he costs a whole frame, and
-`ui.spark.float` what one of him alone costs.
+full rate while he comes in sight, while he flies out of his place or home, and
+while his light goes out, each about half a second. `ui.spark` in the profiler
+is what he costs a whole frame, and `ui.spark.float` what one of him alone
+costs.
 
 ## His sound
 
@@ -143,7 +200,7 @@ he says nothing he rests in the corner at the page's foot, or higher up that
 edge where a button is in the corner (`place::rest`).
 
 - He is whole, inside the page, and clear of the status bar, on his way there
-  too.
+  too, but for the way out of [his place](#his-place-in-the-corner) and home.
 - His box is on the side of him away from what he means, so that his light
   does not cross it. Where the corner does not do, both go up the page or to
   its other side.
@@ -219,7 +276,9 @@ such as `strip/ground`. The level's picture is `level/the-level`.
 | `spark.look` | The controls on screen: id, name, what each does, why one is off |
 | `spark.show` | Goes to `control` and says `words`; `step`, `of` and `done_when` are optional |
 | `spark.say` | Says `words`, with nothing to point at |
-| `spark.state` | What he says and points at, and whether the last `spark.show` was done |
+| `spark.state` | What he says and points at, how much he speaks (`speaks`), whether he is out of his place (`out`), and whether the last `spark.show` was done |
+| `spark.set` | How much he speaks: `speaks` is `on`, `faults` or `off`. It is kept |
+| `spark.introduce` | Opens his introduction, wherever it did not come by itself |
 | `spark.stop` | Puts his box and his beam away |
 
 An id that is not on screen is refused with the nearest ones. It is never

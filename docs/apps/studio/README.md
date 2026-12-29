@@ -98,7 +98,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Picture settings | Which program makes larger pictures, how they are sharpened, and what is left out | Settings > Pictures |  | Yes | No | `upscale.enable`, `upscale.exclude`, `upscale.estimate` |
 | The guide | A page for each editor: what is where, what people do first, what the game can't do. It copies as text | **Help > The guide** | `F1`, `C` | Yes | Yes | `guide.read` |
 | Keyboard shortcuts | Every key by place, with a search. Give a command another key, and hear when two share one | **Help > Keyboard shortcuts** | `Cmd+/` | Yes | Yes | `shortcut.list`, `shortcut.show` |
-| Guilty Spark | Say what you want to do, and he shows you the button with his beam. He gives a hint when its moment comes, and he can be sent away | **Help > Guilty Spark** | `Shift+F1` | Yes | No | `spark.state`, `spark.show`, `spark.say`, `spark.stop` |
+| Guilty Spark | Say what you want to do, and he shows you the button with his beam. He gives a hint when its moment comes, and a press of his picture in the bottom right corner puts him away | **Help > Guilty Spark** | `Shift+F1` | Yes | No | `spark.state`, `spark.show`, `spark.say`, `spark.stop` |
 | What is not in the browser | The parts the page leaves out, why, and what to use there | The page's Help menu |  | No | Yes |  |
 | **Level: looking** ([guide](guide/level.md)) | | | | | | |
 | The level's picture | The level drawn as the game draws it, with no game running | World |  | Yes | In part: in its baked light, without the live light | `view.snapshot` |

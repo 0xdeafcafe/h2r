@@ -110,7 +110,7 @@ features = [
   { name = "Picture settings", is = "Which program makes larger pictures, how they are sharpened, and what is left out", at = "Settings > Pictures", browser = "no", api = "upscale.enable, upscale.exclude, upscale.estimate" },
   { name = "The guide", is = "A page for each editor: what is where, what people do first, what the game can't do. It copies as text", at = "*Help > The guide*", keys = "F1, C", browser = "yes", api = "guide.read", page = "guide" },
   { name = "Keyboard shortcuts", is = "Every key by place, with a search. Give a command another key, and hear when two share one", at = "*Help > Keyboard shortcuts*", keys = "Cmd+/", browser = "yes", api = "shortcut.list, shortcut.show", page = "shortcuts" },
-  { name = "Guilty Spark", is = "Say what you want to do, and he shows you the button with his beam. He gives a hint when its moment comes, and he can be sent away", at = "*Help > Guilty Spark*", keys = "Shift+F1", browser = "no", api = "spark.state, spark.show, spark.say, spark.stop" },
+  { name = "Guilty Spark", is = "Say what you want to do, and he shows you the button with his beam. He gives a hint when its moment comes, and a press of his picture in the bottom right corner puts him away", at = "*Help > Guilty Spark*", keys = "Shift+F1", browser = "no", api = "spark.state, spark.show, spark.say, spark.stop" },
   { name = "What is not in the browser", is = "The parts the page leaves out, why, and what to use there", at = "The page's Help menu", desktop = "no", browser = "yes" },
 ]
 

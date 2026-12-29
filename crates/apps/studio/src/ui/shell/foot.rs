@@ -1,6 +1,6 @@
 //! The status bar (docs/apps/studio/activity.md): what the pointer would do
 //! at the left; at the right the work under way, an error nobody has seen,
-//! the screen's own cells and the game.
+//! the screen's own cells, the game, and last Guilty Spark's place.
 
 use dear_imgui_rs::Ui;
 
@@ -13,7 +13,7 @@ use crate::plain;
 use crate::play::LinkTone;
 use crate::ui::kit::bar::{self, Mode, Status};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Pad};
+use crate::ui::kit::layout::{Area, Len, Pad};
 use crate::ui::kit::lines;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::Studio;
@@ -237,7 +237,7 @@ impl Studio {
             .map(|c| Status { id: c.id, words: &c.words, does: &c.tip, acts: c.acts, icon: c.icon, work: c.work })
             .collect();
         let does = area
-            .draw(ui, |area| bar::status(ui, mode, area.width(), &hint, &shown))
+            .draw(ui, |area| bar::status_with_seat(ui, mode, area.width(), &hint, &shown))
             .flatten()
             .map(|n| cells[n].does);
         match does {
@@ -270,6 +270,10 @@ impl Studio {
         let corner = [right, top - bar::NEXT];
         crate::ui::tags::receipt::recovered(ui, app, &mut self.tags.bands, does == Some(Does::RecoverDraft), corner);
         self.play.session_menu(ui, app, &view, does == Some(Does::Game), corner);
+        // Always there, on every page and however narrow the window is.
+        if let [_, seat] = area.columns(&[Len::REST, Len::Is(bar::SEAT)], 0.0)[..] {
+            seat.draw(ui, |_| self.spark_cell(ui, app, mode));
+        }
     }
 }
 
@@ -357,6 +361,9 @@ mod tests {
                 h.frame(&mut app, 1.0 / 60.0).unwrap();
             }
             assert!(h.scene.find("##status-row>###link-pill").is_ok(), "at {width}");
+            // Guilty Spark's place is the last cell, against the edge.
+            let (seat, _) = h.scene.find("##status-row>###status-spark").unwrap();
+            assert_eq!([seat[0], seat[2], seat[3] - seat[1]], [width - bar::SEAT, width, size::STATUS], "at {width}");
             for name in ["##edge-row", "##status-row"] {
                 // Dear ImGui names the window itself as an item of it.
                 let parts = h.scene.items.iter().filter(|i| i.window == name && i.label != name && i.rect[2] > i.rect[0]);

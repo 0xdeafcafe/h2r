@@ -819,6 +819,19 @@ A Halo 2 cutscene is timed from the map: a camera or actor animation lasts
 its frame count, and a sleep on `(camera_time)` or a global no script sets
 is counted ([cinematics.md](../cinematics.md#halo-2s-own-cutscenes)).
 
+### Guilty Spark
+
+`spark.look`, `.show`, `.say`, `.state` and `.stop` point somebody at a control
+([spark.md](../spark.md#the-api)). Two change how he is:
+
+| Method | Params | Answers |
+|---|---|---|
+| `spark.set` | `speaks`: `on` (hints and errors), `faults` (only when something is wrong) or `off` (put away, and quiet). Kept in `spark.json`, as the person's own choice | what `spark.state` does |
+| `spark.introduce` | none. Opens the box in which he says who he is, for a test or a picture: an ick with no window never opens it by itself | what `spark.state` does |
+
+`spark.state` has `speaks`, and `out`: whether the last frame had him out of
+his place in the status bar. `here` is whether he is to be there at all.
+
 ### Reviews
 
 `review.add`, `review.list`, `review.get`, `review.resolve` and `review.wait`, History's list: [agent-api-media.md](agent-api-media.md#reviews).

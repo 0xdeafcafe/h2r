@@ -1012,7 +1012,12 @@ fn panes(ui: &Ui, s: &mut Sample) {
     end_at(ui, [gx, gy + 120.0 + space::edge()]);
     heading(ui, "Status bar");
     for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {
-        bar::status(ui, mode, 900.0, hint, &[Status { id: "kit-game", words: "60 fps", ..Status::default() }]);
+        let [left, top] = ui.cursor_screen_pos();
+        bar::status_with_seat(ui, mode, 900.0, hint, &[Status { id: "kit-game", words: "60 fps", ..Status::default() }]);
+        let (id, icon) = if mode == bar::Mode::Playing { ("kit-seat-out", Icon::SparkOut) } else { ("kit-seat-in", Icon::SparkIn) };
+        ui.set_cursor_screen_pos([left + 900.0 - bar::SEAT, top]);
+        bar::seat(ui, mode, id, icon, &Tip::new("Guilty Spark", "His place in the bar, which he comes out of and goes back to"));
+        end_at(ui, [left, top + size::STATUS]);
         ui.dummy([1.0, space::icon()]);
     }
     bar::status(

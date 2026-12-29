@@ -393,6 +393,16 @@ pub(crate) const FACTS: &str = "   ";
 /// The status bar, `width` wide: what the pointer would do at the left,
 /// then `right` from the window's edge in. The one pressed.
 pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Status<'_>]) -> Option<usize> {
+    status_cells(ui, mode, width, hint, right, space::edge())
+}
+
+/// [`status`] with a [`seat`] after it: the cells end where that begins.
+pub(crate) fn status_with_seat(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Status<'_>]) -> Option<usize> {
+    status_cells(ui, mode, width - SEAT, hint, right, CELL)
+}
+
+/// The cells, with `edge` after the last one's words.
+fn status_cells(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Status<'_>], edge: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + size::STATUS], mode.face());
@@ -400,7 +410,7 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
     let mut end = x + width;
     let mut hit = None;
     for (n, part) in right.iter().enumerate().rev() {
-        let after = if n + 1 == right.len() { space::edge() } else { CELL };
+        let after = if n + 1 == right.len() { edge } else { CELL };
         let icon_w = if part.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
         let work_w = if part.work.is_some() { WORK_W + space::WORD } else { 0.0 };
         // Facts of one cell stand as far apart as cells do.
@@ -452,6 +462,23 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
     text(ui, &dl, x + space::edge(), y, size::STATUS, end - x - space::edge(), t::ON_SELECTED, hint);
     end_at(ui, [x, y + size::STATUS]);
     hit
+}
+
+/// How wide a [`seat`] is.
+pub(crate) const SEAT: f32 = 32.0;
+
+/// The status bar's last cell, against the window's edge: a picture with no
+/// words, [`SEAT`] wide at the cursor. [`status_with_seat`] leaves it that room
+/// however narrow the window is.
+pub(crate) fn seat(ui: &Ui, mode: Mode, id: &str, icon: Icon, tip: &Tip<'_>) -> Touch {
+    let [x, y] = ui.cursor_screen_pos();
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + SEAT, y + size::STATUS], mode.face());
+    let on = tight(ui, || touch(ui, &label(tip.name, id), [SEAT, size::STATUS], tip));
+    fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::OVER_ANY, t::HELD_ANY));
+    on.ring(ui, &dl, true);
+    icon::on_face(ui, icon, [x + mid(0.0, SEAT, size::ICON), mid(y, size::STATUS, size::ICON)], size::ICON, 1.0, true);
+    on
 }
 
 /// The box that opens the command pane: `hint`, its key and the glass.
