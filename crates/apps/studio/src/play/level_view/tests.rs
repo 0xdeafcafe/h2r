@@ -16,6 +16,7 @@ fn job(name: &str) -> Job {
             shared: None,
             discs: Vec::new(),
             bakes: None,
+            data: None,
             custom: false,
             objects: Vec::new(),
             keep: false,

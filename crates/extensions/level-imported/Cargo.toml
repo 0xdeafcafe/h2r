@@ -1,0 +1,32 @@
+[package]
+name = "level-imported"
+description = "The world of a level imported from another game as the renderer draws it: the materials its game's crate draws, the light, pictures and water its import wrote beside the map, for the game, Studio and the level-view process (docs/engine/native-render/world/imported-level.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No `game-core`, `game-render`, `render-bridge`, `agent` or `boot`: what the
+# running game knows of the level comes in as values, so a process with no
+# game draws the same world.
+[dependencies]
+# The scene's shadow casters and its camera, which the stages take.
+frame-scene = { path = "../../engine/frame-scene" }
+gfx = { path = "../../platform/gfx" }
+# The other games' looks and their binding to the world pass; the same known
+# gap as game-render's (docs/dev/multi-game.md).
+h1-render = { path = "../../games/h1-render" }
+h3-render = { path = "../../games/h3-render" }
+# The atmosphere its materials store.
+h3-tags.workspace = true
+# The light, the pictures and the water an import wrote.
+level-packs.workspace = true
+logging.workspace = true
+map.workspace = true
+native-render = { path = "../../engine/native-render" }
+tags.workspace = true
+tags-material.workspace = true
+wgpu = "30"
+
+[lints]
+workspace = true

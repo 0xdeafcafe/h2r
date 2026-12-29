@@ -40,6 +40,7 @@ impl App {
                 shared: None,
                 discs: self.halo2_sources(),
                 bakes: bakes.clone(),
+                data: Some(self.data_root()),
                 custom: false,
                 objects: Vec::new(),
                 keep: false,

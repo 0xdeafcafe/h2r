@@ -29,6 +29,7 @@ pub fn sky_states() -> EntryStates {
     states
 }
 
+#[derive(Default)]
 pub struct Section {
     pub index: u16,
     /// The section's node map as read from its raw block: a palette

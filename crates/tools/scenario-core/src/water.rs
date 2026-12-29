@@ -89,9 +89,19 @@ pub struct LevelWater {
     /// The pools and lakes of each BSP, and after them its open sea.
     pub bodies: Vec<Body>,
     pub seas: Vec<Sea>,
-    /// How many parts are a Halo 3 level's water. Only its pack has their
-    /// IDs, so they are not in `bodies`.
-    pub in_pack: usize,
+    /// The BSPs with a Halo 3 level's water. Only their packs have its IDs,
+    /// so it is not in `bodies`.
+    pub in_packs: Vec<InPack>,
+}
+
+/// A BSP whose water a Halo 3 import wrote to a pack
+/// (`level_packs::imported_structure::water`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InPack {
+    /// Which of the level's BSPs it is, counted from 0.
+    pub index: u16,
+    /// Its structure checksum.
+    pub checksum: u32,
 }
 
 impl LevelWater {
@@ -114,14 +124,15 @@ impl LevelWater {
 
     /// Adds the bodies of the BSP whose checksum is `checksum` and whose
     /// parts are `parts`, `first` of the world's before them. `look` names a
-    /// shader that draws water.
+    /// shader that draws water. Answers whether a pack has water of it too.
     fn add_bodies<'a>(
         &mut self,
         checksum: u32,
         first: usize,
         parts: &[WorldPart],
         look: impl Fn(TagId) -> Option<&'a str>,
-    ) {
+    ) -> bool {
+        let mut in_pack = false;
         let mut index = 0;
         for (at, part) in (first..).zip(parts) {
             if !part.transparent || part.tris.is_empty() {
@@ -132,7 +143,7 @@ impl LevelWater {
             };
             let start = look.get(..HALO3.len());
             if start.is_some_and(|s| s.eq_ignore_ascii_case(HALO3)) {
-                self.in_pack += 1;
+                in_pack = true;
                 continue;
             }
             let tris: Vec<Tri> = triangles(part).collect();
@@ -147,6 +158,7 @@ impl LevelWater {
             });
             index += 1;
         }
+        in_pack
     }
 
     /// Adds the open sea of a BSP that draws `parts`.
@@ -196,7 +208,11 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>, world: &LitWorld) -> crate::Result
         let first = parts.start;
         let parts = &world.parts[parts.clone()];
         let checksum = StructureRender::read_checksum(map, *bsp)?;
-        out.add_bodies(checksum, first, parts, |shader| names.get(&shader)?.as_deref());
+        let in_pack = out.add_bodies(checksum, first, parts, |shader| names.get(&shader)?.as_deref());
+        let index = world.bsps.iter().position(|b| b.bsp == *bsp).and_then(|at| u16::try_from(at).ok());
+        if let Some(index) = index.filter(|_| in_pack) {
+            out.in_packs.push(InPack { index, checksum });
+        }
         if let Some(sea) = sea_of(map, *bsp, checksum)? {
             out.open
                 .extend(covered(parts).map(|rect| Open { rect, height: sea.height }));
@@ -333,13 +349,12 @@ mod tests {
             sheet(1, 1.0),
         ];
         let mut water = LevelWater::default();
-        water.add_bodies(0xaf, 0, &parts, look);
-        water.add_bodies(0xb0, 4, &parts[4..5], look);
+        assert!(water.add_bodies(0xaf, 0, &parts, look), "one is in a pack");
+        assert!(!water.add_bodies(0xb0, 4, &parts[4..5], look));
         let ids: Vec<&str> = water.bodies.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, ["bsp:000000af:0", "bsp:000000af:1", "bsp:000000b0:0"]);
         assert_eq!(water.bodies[0].look, "scenarios\\shaders\\lake");
         assert_eq!(water.bodies[0].centre, [2.0, 1.0, 3.0]);
-        assert_eq!(water.in_pack, 1);
     }
 
     /// A shelf at `z` over the box `lo` to `hi`, seen from above.

@@ -165,9 +165,9 @@ stays, with the reason, **gone** = deleted.
 | 15 | Borrowed resource maps, text donors | `h1store::sources::resource_dir`, `h1_store_import::{open_pc_file,text_donors}` | import | kept in phase 0: the resolved bytes are what the shallow hash covers |
 | 16 | Halo 3 items placed as Halo 2's through three sandbox files | `h3_store_level::Rows` | import | gone: the scenario names `halo3\` keys; the build swaps by role |
 | 17 | Halo 3 level content (fog, sky, clouds), base level's first start and flag | `h3_store_level::{content_of,read_bases}` | import | kept as declared inputs of the scenario unique |
-| 18 | Halo 3 lightmap bundle `<data>/lightmaps/<map>-bsp<N>/` | `h3_store_import::lightmaps`; `native_world_glue::halo3_bundle` | import; BSP load | tag: attachment `lightmap.<N>`, payload in `<store>/raw`. The tag carries the BSP structure checksum the reader checks today, so the reader stops comparing against the structure. Its unique is its BSP's unique plus the lightmap source |
-| 19 | Halo 3 texture pack `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3_store_import::texture_packs`; `native_world_glue::halo3_textures` | import; BSP load | tag: attachment `textures.<N>`; unique as row 18 |
-| 20 | Halo 3 water pack `water.h2wp` | `h3_store_import::water_pack`; `native_world_glue::halo3_water` | import; BSP load | tag: attachment `water.<N>`; unique as row 18 |
+| 18 | Halo 3 lightmap bundle `<data>/lightmaps/<map>-bsp<N>/` | `h3_store_import::lightmaps`; `level_imported::Structure::light` | import; BSP load | tag: attachment `lightmap.<N>`, payload in `<store>/raw`. The tag carries the BSP structure checksum the reader checks today, so the reader stops comparing against the structure. Its unique is its BSP's unique plus the lightmap source |
+| 19 | Halo 3 texture pack `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3_store_import::texture_packs`; `level_imported::Structure::textures` | import; BSP load | tag: attachment `textures.<N>`; unique as row 18 |
+| 20 | Halo 3 water pack `water.h2wp` | `h3_store_import::water_pack`; `level_imported::Structure::water` | import; BSP load | tag: attachment `water.<N>`; unique as row 18 |
 | 21 | Clouds `levels/<stem>/clouds.yaml` | `Store::put_level_clouds`; `game_core::sandbox::level_clouds` | import; first BSP load | tag: attachment `clouds` |
 | 22 | Halo 1 weapon glyphs patched into every font file | `h1_store_import::WeaponGlyphs`; `workspace::kits::glyphs` | import; font serve | tag, one per weapon unique, and a glyph seam in `font` |
 | 23 | Menu pictures, `campaign.toml` | `h2 h1 cards`, `h1campaign::manifest` | after import | kept: menu content, not the level. A picture is keyed by export id |
@@ -230,7 +230,7 @@ folds into it when a slice rewrites it ([multi-game.md](multi-game.md)
 | `tags` (`repo::build`) | `Placer`: packs a stored payload into per-image tables | `workspace/src/level_sandbox.rs` (`settle`) |
 | `workspace` | `SandboxPart`: a game's named sheet fields | `sandbox_globals.rs` (`halo1_lines`), `sandbox_health.rs`, `sandbox_source.rs` (`resolve_elite`) |
 | `game-core` | `LevelPolicy`: health model, HUD style, converted-level marker | `health.rs`, `hud.rs`, `campaign_cache.rs` (`game_registry::of_campaign_level`) |
-| `game-render` | `Attachment`: a reader per attachment group | `native_world_glue.rs` (`halo3_bundle`, `halo3_textures`, `halo3_water`), `sky_clouds_package.rs` |
+| `game-render` | `Attachment`: a reader per attachment group | `level_imported::Structure` (`light`, `textures`, `water`), `sky_clouds_package.rs` |
 | `sim-objects` | `MovementStep`: a game's movement step (`crates/games/h3-sim` registers it; boot calls `register`) | `sim_bridge::tag_store::start_movement` |
 | `font` | glyph sets from stored tags | `formats/font/src/h1_weapons`, `workspace/src/kits.rs` (`glyphs`) |
 
@@ -305,7 +305,7 @@ Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 | An image is 2.3 MB and its raw resources are shared by hash | Run, Code | the note; `level_sandbox::assemble_sandbox` (`put_raw`) |
 | 32 of 69 images were one (level, sandbox) pair under different revisions | Run | the note |
 | The HUD and precision swap tables have no writer outside tests | S | grep for writers of `hud`, `hud_sensor`, `precision` in manifests; verify on a store-built level |
-| Halo 3 side files are matched by `-bsp<N>` suffix and structure checksum, not by map | Code | `native_world_glue::{halo3_bundle,halo3_textures,halo3_water}` |
+| Halo 3 side files are matched by `-bsp<N>` suffix and structure checksum, not by map | Code | `level_imported::Structure` |
 
 ## Not verified
 

@@ -397,12 +397,27 @@ impl Level {
 static LEVEL: RwLock<Option<Arc<Level>>> = RwLock::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// Installs the loaded BSP's level (its pack, its own bundle and probes,
-/// ours when baked, and its fog).
-pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) {
+/// The loaded BSP's level: its pack, its own bundle and probes, ours when
+/// baked, and its fog. It draws once it is shown ([`show_level`]).
+pub fn make_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) -> Arc<Level> {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let reflections = reflections::install(bundle.as_deref(), pack.as_deref());
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default(), lights: Default::default(), reflections }));
+    Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default(), lights: Default::default(), reflections })
+}
+
+/// Makes `level` the one every object part draws in. A host that keeps
+/// several levels shows the one a frame is of.
+pub fn show_level(level: &Arc<Level>) {
+    let shown = |now: &Option<Arc<Level>>| now.as_ref().is_some_and(|l| Arc::ptr_eq(l, level));
+    if shown(&LEVEL.read().unwrap_or_else(|e| e.into_inner())) {
+        return;
+    }
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(level));
+}
+
+/// Makes the loaded BSP's level ([`make_level`]) and shows it.
+pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) {
+    show_level(&make_level(pack, bundle, own_probes, ours, fog));
 }
 
 /// Removes the installed level.

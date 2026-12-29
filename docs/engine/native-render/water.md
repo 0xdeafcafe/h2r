@@ -12,7 +12,7 @@ A game-neutral water renderer: a BSP's water surfaces and their looks come from 
 flowchart LR
   I["h3-convert: cluster mesh water parts + decl 26/27"] --> P["water.h2wp: looks + surfaces"]
   T["h3_convert::water::texture: arrays, cube stacked"] --> X["textures.h2tp"]
-  P --> L["native_world_glue::halo3_water"]
+  P --> L["level_imported::Structure::water"]
   X --> L
   L --> W["water::gpu::Water: tessellate, maps, light"]
   W --> S["H3WaterStage: first stage of the sorted list"]
@@ -449,7 +449,7 @@ The stage reports its flat stretches as mirror planes (`water::planes`: triangle
 
 | Caller | Calls |
 |---|---|
-| `game-render::native_world_glue` (BSP load) | `halo3_water` reads the pack by structure checksum; `h3_render::water::install` → `ProgramSet::install_level_water` (`h3_render::water::new` → `water::gpu::Water::new`) |
+| `game-render::native_world_glue` (BSP load) | `level_imported::Structure::water` reads the pack by structure checksum; `h3_render::water::install` → `ProgramSet::install_level_water` (`h3_render::water::new` → `water::gpu::Water::new`) |
 | `native_layers_glue::sorted_plan` | `H3WaterStage` first in the transparents slot when `Ready::h3_water` is set |
 | `H3WaterStage::record` | `h3_render::water::draw`: the look blocks (`look_block`) and `Water::encode` (copies, uniforms, draws) |
 | `Water::encode` | `frame_graph::reflections::group_for` for group 2 |

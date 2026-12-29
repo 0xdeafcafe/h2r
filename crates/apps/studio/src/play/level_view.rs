@@ -115,6 +115,7 @@ impl Job {
                 shared,
                 discs: app.halo2_sources(),
                 bakes: app.bake_roots().map(|r| Bakes { checkout: r.checkout, data: r.data }),
+                data: Some(app.data_root()),
                 custom: app.session.is_custom(),
                 objects: Vec::new(),
                 keep: false,

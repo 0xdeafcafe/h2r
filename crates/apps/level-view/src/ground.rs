@@ -373,6 +373,7 @@ mod tests {
             shared: None,
             discs: Vec::new(),
             bakes: None,
+            data: None,
             custom: true,
             objects: Vec::new(),
             keep: false,

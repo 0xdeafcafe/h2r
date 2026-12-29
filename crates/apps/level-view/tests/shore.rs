@@ -136,6 +136,7 @@ fn zanzibar_s_beach_as_it_was_made_and_with_its_shore() {
         shared: source.shared,
         discs: vec![disc],
         bakes: None,
+        data: None,
         custom: false,
         objects: Vec::new(),
         keep: false,

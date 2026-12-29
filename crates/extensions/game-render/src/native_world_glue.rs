@@ -1898,21 +1898,7 @@ fn load_ready(
     let retire = crate::native_map::retire_queue()?;
     let (mut map, files, origin) = crate::native_map::open_with_origin(&key.map)?;
     let bsps = load::scenario_bsps(&mut map)?;
-    // A Halo 3 level's fog: Halo 2's where its content authored one (the
-    // scenario's atmosphere block), else Halo 3's own (docs/games/h3/scenario.md,
-    // "Fog and the structure").
-    let fades = load::scenario_atmosphere_fades(&mut map);
-    let h3_fog = match &fades {
-        Ok(fades) => h3_render::world::LevelFog::of_scenario(fades),
-        Err(e) => {
-            logging::warn!(target: "native_world", "{}: the scenario's atmosphere block does not read ({e}): halo 3 materials take halo 2's fog", key.map);
-            h3_render::world::LevelFog::Halo2
-        }
-    };
-    // A level whose block holds camera atmosphere slots, not fog: its
-    // clusters' `+0x6f` are the slots a camera-following material's setting
-    // is picked by (`h3_render::camera_atmosphere`).
-    let h3_camera_slots = matches!(&fades, Ok(f) if !f.is_empty() && h3_render::world::LevelFog::camera_slots(f));
+    let h3_fog = level_imported::SourceFog::read(&mut map, &key.map);
     let addresses: Vec<Option<u32>> = bsps
         .iter()
         .map(|(id, _)| map.tag(*id).ok().and_then(|t| t.location).map(|l| l.address))
@@ -2080,20 +2066,11 @@ fn load_ready(
     // Both conversions use the same lightmap writer and carry its h1lm
     // word. The installed family knows which surfaces actually read a cube.
     let material_probes_only = !h3_looks.is_empty();
-    if material_probes_only {
-        let pages = h3_looks.values().filter(|l| l.shader.page.is_some()).count();
-        let vertex = h3_looks.values().filter(|l| l.shader.per_vertex).count();
-        let phong = h3_looks.values().filter(|l| l.shader.phong.is_some()).count();
-        logging::info!(target: "native_world", "{} BSP {}: {} Halo 3 materials ({pages} page, {vertex} vertex, {phong} two-lobe Phong)", key.map, key.index, h3_looks.len());
-    }
-    let h3_bundle = if h3_looks.is_empty() { None } else { halo3_import(key, checksum).map(Arc::new) };
-    if h3_bundle.is_none() && !h3_looks.is_empty() {
-        logging::info!(target: "native_world", "{} BSP {}: no halo 3 lightmap bundle for structure {checksum:#010x}; halo 3 materials draw in white light", key.map, key.index);
-    }
-    let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum).map(Arc::new) };
-    if let Some(pack) = h3_pack.as_deref() {
-        sun_cutouts.extend(h3_render::world::sun_cutouts(&h3_looks, pack));
-    }
+    let structure = level_imported::Structure { map: &key.map, bsp: key.index, checksum };
+    let data = crate::native_map::data_root();
+    let mut halo3 = level_imported::Halo3::read(h3_looks, h3_fog, &structure, data.as_deref());
+    let (h3_bundle, h3_pack) = (halo3.light.clone(), halo3.textures.clone());
+    sun_cutouts.extend(halo3.sun_cutouts());
     if !h1_looks.is_empty() && hooks::native_verbose() {
         let mut by_group = BTreeMap::<&str, usize>::new();
         for look in h1_looks.values() {
@@ -2145,9 +2122,7 @@ fn load_ready(
     }
     let mut world = keep_draws(world, &accepts);
     native_render::program::split_lighting_clusters(&mut world, |m| programs.contains_key(&m));
-    let reflections = h3_render::world::split_reflections(
-        &mut world, &h3_looks, h3_bundle.as_deref(), h3_pack.as_deref(),
-    );
+    let reflections = halo3.split_reflections(&mut world);
     // Each native material's later shader levels: a batch of their own
     // over its draws, which a game view draws the parts the guest puts at
     // that level through (`GpuWorld::select_unculled_at`).
@@ -2177,12 +2152,7 @@ fn load_ready(
         _ => None,
     };
     let page_set: HashSet<LightmapKey> = lightmaps.keys().copied().collect();
-    let h3_transparents: Vec<(Owner, u32)> = world
-        .transparents
-        .iter()
-        .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
-        .map(|t| (t.owner, t.part))
-        .collect();
+    let h3_transparents = halo3.transparents(&world);
     let published: Option<native_render::cluster_light::SharedClusters>;
     let mut glows = crate::native_glow_lights::structure::Patches::default();
     let uses_h3_water_pack;
@@ -2195,37 +2165,21 @@ fn load_ready(
         // The level the Halo 3 object parts draw in: the pack's maps and
         // the probes under them (docs/games/h3/materials.md, "Object
         // materials"); a BSP with no Halo 3 material removes it.
-        if key.current() {
-            if h3_looks.is_empty() {
-                h3_render::objects::remove_level();
-                h3_render::camera_atmosphere::remove();
-            } else {
-                h3_render::camera_atmosphere::install_level(
-                    if h3_camera_slots { cluster_atmospheres.clone() } else { Vec::new() },
-                    h3_fog,
-                    &h3_looks,
-                );
-                // Objects and surfaces use the same imported pages.
-                let probes = h3_render::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
-                logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());
-                h3_render::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes, None, h3_fog);
-                logging::info!(target: "native_world", "{} BSP {}: halo 3 surfaces under {}", key.map, key.index, match h3_fog {
-                    h3_render::world::LevelFog::Halo2 => "halo 2's authored fog",
-                    h3_render::world::LevelFog::Halo3 => "their materials' halo 3 atmosphere",
-                });
-            }
+        let in_level = (key.current() && !halo3.is_empty()).then(|| halo3.level(&world, &cluster_atmospheres, &structure));
+        match &in_level {
+            Some(level) => level.show(),
+            None if key.current() => level_imported::hide(),
+            None => {}
         }
-        let water_atmosphere = h3_render::water::level_atmosphere(&h3_looks, h3_fog);
-        let bc = h3_render::world::takes_bc(&device);
-        h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), None, h3_fog, &reflections);
+        let water_atmosphere = halo3.install(&mut set, (&device, &queue), &world, &reflections, in_level.as_ref());
         // The packages' placed water joins the level's own water in either
         // game's pack (`native_water_authored`, docs/engine/native-render/water.md,
         // "Placed water").
-        let imported_water = halo3_water(key, checksum);
+        let imported_water = data.as_deref().and_then(|data| structure.water(data));
         let ground = level_water::shore::ground_of(&world);
         uses_h3_water_pack = imported_water.is_some();
         if let Some(mut water) = imported_water {
-            let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
+            let maps = h3_pack.clone().or_else(|| structure.textures(data.as_deref()?).map(Arc::new));
             let (_, extra) = crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look, &ground);
             let combined = crate::native_water_authored::water_maps(&water, maps.as_deref(), extra);
             h3_render::water::install(&mut set, &device, &queue, &water, combined.as_ref().or(maps.as_deref()), h3_bundle.as_deref(), &water_atmosphere);
@@ -2707,72 +2661,6 @@ struct Programs {
     level_refused: Refused,
 }
 
-/// Only the converted level's original lightmaps, written by the importer.
-fn halo3_import(key: &BspKey, checksum: u32) -> Option<level_packs::lightmap_bundle::Bundle> {
-    use level_packs::lightmap_bundle::{self as lm, Basis};
-    let root = crate::native_map::data_root()?;
-    let found = lm::of_structure(&root, key.index, checksum, Basis::Halo3);
-    if found.is_empty() {
-        return None;
-    }
-    let read = |path: &std::path::Path| match lm::Bundle::read(path) {
-        Ok(b) => Some(b),
-        Err(e) => {
-            logging::info!(target: "native_world", "{}: {e}", path.display());
-            None
-        }
-    };
-    let own = found.iter().filter(|(_, m)| m.is_import()).find_map(|(path, _)| read(path.as_path()));
-    match &own {
-        Some(b) => {
-            logging::info!(target: "native_world", "{} BSP {}: halo 3 lighting from the import (tier {})", key.map, key.index, b.manifest.tier);
-            match &b.manifest.exposure {
-                Some(e) => logging::info!(target: "native_world", "{} BSP {}: camera exposure {e:?}, {:?}", key.map, key.index, h3_render::world::Camera::of(Some(b))),
-                None => logging::info!(target: "native_world", "{} BSP {}: the bundle carries no camera exposure (the scenario's passes on, or an import before it was read); halo 3 materials draw at exposure {}", key.map, key.index, h3_render::world::EXPOSURE),
-            }
-        }
-        None => logging::info!(target: "native_world", "{} BSP {}: no halo 3 import bundle for structure {checksum:#010x}; Retail draws halo 3 materials in white light", key.map, key.index),
-    }
-    own
-}
-
-/// The texture pack of the BSP whose structure checksum is `checksum`:
-/// the first `<data>/materials/*-bsp<index>/textures.h2tp` that names it,
-/// as the import writes them, its pixels read from the store's raw files
-/// (docs/games/h3/materials.md, "The texture pack"). Only the index of a
-/// pack for another structure is read. `None`, logged, when there is none:
-/// the materials draw their family's default maps.
-fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pack::Pack> {
-    use level_packs::{imported_structure, texture_pack::DIRECTORY};
-    let root = crate::native_map::data_root()?;
-    match imported_structure::textures(&root, key.index, checksum, None, |path, error| {
-        logging::info!(target: "native_world", "{}: {error}", path.display());
-    }) {
-        Some((path, pack)) => {
-            logging::info!(target: "native_world", "{} BSP {}: halo 3 maps from {} ({} maps)", key.map, key.index, path.display(), pack.textures.len());
-            Some(pack)
-        }
-        None => {
-            logging::info!(target: "native_world", "{} BSP {}: no halo 3 texture pack for structure {checksum:#010x} under {}; halo 3 materials draw their default maps", key.map, key.index, root.join(DIRECTORY).display());
-            None
-        }
-    }
-}
-
-/// The water pack of the BSP whose structure checksum is `checksum`: the
-/// first `<data>/materials/*-bsp<index>/water.h2wp` that names it, as the
-/// import writes them (docs/engine/native-render/water.md, "The water
-/// pack"). `None` when there is none (a BSP with no water); one that
-/// does not read is logged.
-fn halo3_water(key: &BspKey, checksum: u32) -> Option<level_packs::water_pack::Pack> {
-    let root = crate::native_map::data_root()?;
-    let (path, pack) = level_packs::imported_structure::water(&root, key.index, checksum, |path, error| {
-        logging::info!(target: "native_world", "{}: {error}", path.display());
-    })?;
-    logging::info!(target: "native_world", "{} BSP {}: water from {} ({} looks, {} surfaces)", key.map, key.index, path.display(), pack.looks.len(), pack.surfaces.len());
-    Some(pack)
-}
-
 /// The world's layer-3 programs, the parts that supply their inputs
 /// (`program::part_fit`), the images their stages sample, and the
 /// others by the reason they stay on the guest. Stage images go
@@ -2835,6 +2723,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     // (`0x0001bf50`, docs/engine/native-render/world/native-world-materials.md,
     // "Shader levels").
     let mut work: std::collections::VecDeque<(u16, u8)> = materials.into_iter().map(|m| (m, 0)).collect();
+    let mut imported = level_imported::Looks::default();
     while let Some((m, level)) = work.pop_front() {
         if !key.current() { break; }
         let mut uses_palette = false;
@@ -2842,84 +2731,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             refused.entry("no layer 3 material slot".into()).or_default().push(m);
             continue;
         };
-        // A Halo 1 shader tag by its group alone (h1-shaders.md): its look
-        // is the family's, never a translated program. A cluster part
-        // draws through the look in the world pass (`h1_render::world::install`);
-        // a placement of it and a part the look cannot read stay on the
-        // guest, said by name.
-        if let Ok(tags_material::Drawn::Halo1 { group, tag }) = compiler.lib.drawn(shader) {
-            let look = h1_render::look::placeholder(group, tag, h1_render::look::Origin::World, false);
-            let mut any = false;
-            let mut reasons = BTreeMap::<String, usize>::new();
-            for d in world.draws.iter().filter(|d| d.material == m) {
-                let fit = match d.owner {
-                    Owner::Instance(_) => Err("a placement of a halo 1 material stays on the guest".to_owned()),
-                    Owner::Cluster(_) if d.inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
-                    Owner::Cluster(_) => d.lightmap.map_or(Ok(()), page_ready),
-                };
-                match fit {
-                    Ok(()) => { parts.insert((d.owner, d.part)); any = true; }
-                    Err(why) => *reasons.entry(why).or_default() += 1,
-                }
-            }
-            if any {
-                h1_looks.insert(m, look);
-                if hooks::native_verbose() {
-                    for (why, count) in reasons {
-                        logging::info!(target: "native_world", "halo 1 {} material {m} leaves {count} parts to the guest: {why}", group.name());
-                    }
-                }
-            } else {
-                for why in reasons.into_keys() {
-                    refused.entry(format!("halo 1 {}: {why}", group.name())).or_default().push(m);
-                }
-            }
-            continue;
-        }
-        // A stored Halo 3 shader by its group alone (docs/games/h3/materials.md,
-        // "In the world pass"): its family draws a cluster part with
-        // positions and texture coordinates; its maps are the BSP's texture
-        // pack's and its lighting the BSP's Halo 3 bundle, both beside the
-        // map.
-        if let Some(look) = h3_render::world::H3Look::read(&compiler.lib, shader) {
-            let Ok(look) = look else {
-                refused.entry("halo 3 shader: its root does not read".into()).or_default().push(m);
-                continue;
-            };
-            let mut any = false;
-            let mut reasons = BTreeMap::<String, usize>::new();
-            // Its opaque parts draw in the world pass, its transparent
-            // ones in the sorted pass.
-            let opaque = world.draws.iter().filter(|d| d.material == m).map(|d| (d.owner, d.part, d.inputs, false));
-            let transparent = world.transparents.iter().filter(|t| t.material == m).map(|t| (t.owner, t.part, t.inputs, true));
-            for (owner, part, inputs, sorted) in opaque.chain(transparent) {
-                let fit = match owner {
-                    Owner::Instance(_) => Err("a placement of a halo 3 material stays undrawn".to_owned()),
-                    Owner::Cluster(_) if inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
-                    Owner::Cluster(_) => Ok(()),
-                };
-                match fit {
-                    Ok(()) => {
-                        if !sorted {
-                            parts.insert((owner, part));
-                        }
-                        any = true;
-                    }
-                    Err(why) => *reasons.entry(why).or_default() += 1,
-                }
-            }
-            if any {
-                h3_looks.insert(m, look);
-                if hooks::native_verbose() {
-                    for (why, count) in reasons {
-                        logging::info!(target: "native_world", "halo 3 material {m} leaves {count} parts undrawn: {why}");
-                    }
-                }
-            } else {
-                for why in reasons.into_keys() {
-                    refused.entry(format!("halo 3: {why}")).or_default().push(m);
-                }
-            }
+        // Another game's material by the group of its shader tag alone: a part
+        // its look cannot read stays undrawn, said by name.
+        if imported.take(&compiler.lib, shader, m, world, page_ready) {
             continue;
         }
         // Any other material only transparent parts draw is the layers'.
@@ -3010,6 +2824,16 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 }
             }
             Err(why) => refused.entry(why).or_default().push(m),
+        }
+    }
+    let level_imported::Looks { h1, h3, parts: theirs, refused: undrawn, left } = imported;
+    *h1_looks = h1;
+    *h3_looks = h3;
+    parts.extend(theirs);
+    refused.extend(undrawn);
+    if hooks::native_verbose() {
+        for left in left {
+            logging::info!(target: "native_world", "{left}");
         }
     }
     palettized.sort_unstable();

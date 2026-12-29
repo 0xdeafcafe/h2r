@@ -110,6 +110,7 @@ make a game font from a font file. Its licence is beside it in `made-up/`.
 | `--go-on` | no reset and no skipping after a failure, for writing steps |
 | `--answers` | every whole answer to `answers.jsonl` |
 | `--data DIR`, `--tags DIR` | a data folder to use, a tags tree to copy into it (see below) |
+| `--imports DIR` | a data folder Halo 3 levels were imported to: its `lightmaps` and `materials` are copied beside the tags, which their light, pictures and water are not in |
 | `--game-args WORDS` | more words for `h2 serve` |
 | `--repo DIR` | the source `--dry` reads the methods from |
 | `--ick-game`, `--outside` | allow the calls held back below |

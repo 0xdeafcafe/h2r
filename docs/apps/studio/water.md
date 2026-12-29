@@ -1,7 +1,7 @@
 # Water: a placement tool for any level
 
 Status: Built (the tool, the package item, the loader and the agent methods); the live check in a running game is not run.
-Code: `crates/apps/studio/src/app/water.rs` (state, edits, Undo), `crates/apps/studio/src/app/water/own.rs` (the level's own water, read from its tags), `crates/apps/studio/src/viewport/water_tool.rs` (the pointer, outlines, handles), `crates/apps/studio/src/ui/screens/world/water.rs` (the options and the pane), `crates/apps/studio/src/api/water.rs` (`water.*`), `crates/apps/studio/src/play/water.rs` (the game calls), `crates/formats/level-packs/src/water_authored.rs` (the document and its loader half), `crates/tools/workspace/src/water.rs` (the builder), `crates/extensions/game-render/src/native_water_authored.rs` (the game's side). `crates/apps/studio/src/viewport/water_picture.rs` makes it pools for the browser's picture. Tests: `api/tests/water_tests.rs`, `app::water::tests`, `water_authored::tests`, `game_render::native_water_authored::tests`.
+Code: `crates/apps/studio/src/app/water.rs` (state, edits, Undo), `crates/apps/studio/src/app/water/own.rs` (the level's own water, read from its tags or an imported level's packs), `crates/apps/studio/src/viewport/water_tool.rs` (the pointer, outlines, handles), `crates/apps/studio/src/ui/screens/world/water.rs` (the options and the pane), `crates/apps/studio/src/api/water.rs` (`water.*`), `crates/apps/studio/src/play/water.rs` (the game calls), `crates/formats/level-packs/src/water_authored.rs` (the document and its loader half), `crates/tools/workspace/src/water.rs` (the builder), `crates/extensions/game-render/src/native_water_authored.rs` (the game's side). `crates/apps/studio/src/viewport/water_picture.rs` makes it pools for the browser's picture. Tests: `api/tests/water_tests.rs`, `app::water::tests`, `water_authored::tests`, `game_render::native_water_authored::tests`.
 Switch: none.
 
 **Water**, in the World's strip, is in hand on any open level: a converted Halo 1 map, a retail Halo 2 map, a Halo 3 map or a block-out map. `water.add` places a rectangle, the author drags its height by a handle and picks a look, and the water is in the game's picture at once. What the pointer draws with the same tool is the level's own water ([water-and-sky.md](water-and-sky.md#the-water-tool)), which a map made here carries in its build. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
@@ -87,7 +87,7 @@ Water the level came with can be picked and styled, not moved, resized or remove
 
 | | No game | A running game |
 |---|---|---|
-| Listed from | the level's tags, every structure (`scenario_core::water::Body`) | `water.state`: the structure the game is in. Answers for other maps are dropped |
+| Listed from | the level's tags, every structure (`scenario_core::water::Body`). A Halo 3 level's is in the packs its import wrote to the data folder (`level_packs::imported_structure`) | `water.state`: the structure the game is in. Answers for other maps are dropped |
 | A click that hits no placed surface | meets the nearest body that the level does not hide (`LevelWater::hit`) | goes to the game as a ray (`Water::pick_ray`) |
 | Its style shows | in the World, drawn by the level view ([level-view.md](level-view.md#the-levels-own-water)) | in the game too, once it has loaded the world again |
 
@@ -95,7 +95,7 @@ Both name a water `bsp:<structure checksum>:<index>`, eight hexadecimal digits a
 
 **Open sea** in the list is the water round the level, out to the horizon, with the foam along its beach. A click on it picks it wherever nothing solid is over it, and it takes a style and a shore as a pool does ([The open sea](../../engine/native-render/water.md#the-open-sea)). A level of many structures has one for each that has open water.
 
-`water.list` answers `loaded_style` as null for what no game has listed. The row **Water** and the pane say why a list is short: the tags do not read, or the level is a Halo 3 one, whose water is numbered in its pack.
+`water.list` answers `loaded_style` as null for what no game has listed. The row **Water** and the pane say why a list is short: the tags do not read, or the packs of a Halo 3 level are not in the data folder. A style chosen for a Halo 3 level's own water shows in the game; the level view draws that water as it was made and says so.
 
 ## Looks
 

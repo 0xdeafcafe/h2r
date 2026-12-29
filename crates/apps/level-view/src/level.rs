@@ -5,7 +5,8 @@
 //! ```text
 //!  Sketch ─────────────────────> backstage: one frame ─────────> on show
 //!  World, its programs compiled ─> backstage: until none waits ─> on show
-//!  Objects, Facts, Camera, Collision, Sky, Lit, Decals, Plants, Water
+//!  Objects, Facts, Camera, Collision, Sky, Lit, Decals, Plants, Water,
+//!  Imported
 //!                              ─> in the picture they come to, and the next
 //!
 //!  look, placements, pose, size ─> LevelPicture ─> Frame (own texture, alpha 1)
@@ -40,6 +41,7 @@ use crate::decals::Decals;
 use crate::desk::{Drawing, Progress};
 use crate::fog::Fog;
 use crate::ground::Ground;
+use crate::imported::{Imported, Over};
 use crate::picture::Frame;
 use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
@@ -79,6 +81,9 @@ struct Loaded {
     decals: Option<Part<Decals>>,
     plants: Option<Part<Plants>>,
     water: Option<Part<Water>>,
+    /// The structure of a level made from another game's, which the worlds
+    /// leave out.
+    imported: Option<Part<Imported>>,
     /// The worlds leave to `water` what it draws.
     parted: bool,
     /// The sets of `level.plants` in the last frame that waited for nothing.
@@ -133,6 +138,7 @@ impl Loaded {
             decals: part(&self.decals, &shown.decals),
             plants: part(&self.plants, &shown.plants),
             water: part(&self.water, &shown.water),
+            imported: part(&self.imported, &shown.imported),
             fog: part(&self.fog, &shown.fog),
             weather: Arc::default(),
             ..self.clone()
@@ -184,6 +190,7 @@ impl Loaded {
                 self.water = Some(water);
                 self.parted = false;
             }
+            Step::Imported(imported) => self.imported = Some(imported),
             step => return Err(step),
         }
         Ok(())
@@ -222,6 +229,9 @@ impl Loaded {
             Some(water) => gaps.extend(scene::gaps(water, "water", Water::gaps)),
             None => gaps.push(NO_WATER_GAP.to_owned()),
         }
+        if let Some(imported) = &self.imported {
+            gaps.extend(scene::gaps(imported, "imported world", Imported::gaps));
+        }
         if let Some(fog) = &self.fog {
             gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
         }
@@ -246,6 +256,14 @@ impl Loaded {
         (look.sky && !worn).then_some(sky)
     }
 
+    /// The structure of an imported level, when `look` draws the world: the
+    /// debug views of it too. A sketch shows it by its shapes.
+    fn imported_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Imported>>> {
+        let imported = self.imported.as_ref()?.as_ref().ok()?;
+        let drawn = self.whole && look.world && look.view.draws_world();
+        (drawn && !lock(imported).is_empty()).then_some(imported)
+    }
+
     /// The world's own decals, when `look` draws them: a debug view has none.
     fn decals_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Decals>>> {
         let decals = self.decals.as_ref()?.as_ref().ok()?;
@@ -267,6 +285,9 @@ impl Loaded {
     /// Lays the water in the styles and with the shores `wanted` has, and has the worlds leave it
     /// to its layer.
     fn lay_water(&mut self, wanted: &Wanted) {
+        if let Some(Ok(imported)) = &self.imported {
+            self.told &= !lock(imported).choose(&wanted.water);
+        }
         let (Some(Ok(water)), Some(worlds)) = (&self.water, &self.worlds) else {
             return;
         };
@@ -310,6 +331,9 @@ impl Loaded {
         if look.world && look.view.draws_world() && !lock(ground).is_empty() {
             layers.push(Arc::clone(ground) as SharedScene);
         }
+        if let Some(imported) = self.imported_in(look) {
+            layers.push(Arc::clone(imported) as SharedScene);
+        }
         // On the world, and under what stands in it.
         if let Some(decals) = self.decals_in(look) {
             layers.push(Arc::clone(decals) as SharedScene);
@@ -328,6 +352,9 @@ impl Loaded {
             layers.push(Arc::clone(sky) as SharedScene);
         }
         // Seen through to all of that, and under the fog.
+        if let Some(imported) = self.imported_in(look).filter(|_| look.view == Lighting::Game) {
+            layers.push(Arc::new(Mutex::new(Over(Arc::clone(imported)))));
+        }
         if let Some(water) = self.water_in(look) {
             layers.push(Arc::clone(water) as SharedScene);
         }
@@ -511,6 +538,9 @@ impl Loaded {
         // The model pass stands in for the lit objects until all of them
         // are drawn.
         let (scene, whole) = self.layers(&look, ground, bodies);
+        if self.imported_in(&look).is_none() {
+            level_imported::hide();
+        }
         let level = level_picture::Level {
             worlds: self.worlds.as_ref()?,
             objects: self
@@ -539,6 +569,9 @@ impl Loaded {
             }
             if let Some(water) = self.water_in(&look) {
                 lock(water).show_bsps(indices);
+            }
+            if let Some(imported) = self.imported_in(&look) {
+                lock(imported).show_bsps(indices);
             }
         }).frame;
         self.note_laid(&look);
@@ -838,6 +871,7 @@ impl Level {
             | Step::Lit(_)
             | Step::Decals(_)
             | Step::Water(_)
+            | Step::Imported(_)
             | Step::Plants(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
@@ -1265,6 +1299,7 @@ mod tests {
                 shared: None,
                 discs: Vec::new(),
                 bakes: None,
+                data: None,
                 custom: false,
                 objects: Vec::new(),
                 keep: false,

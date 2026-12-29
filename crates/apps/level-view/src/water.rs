@@ -51,9 +51,6 @@ use crate::scene::files;
 
 /// How the tags of a Halo 3 level's converted materials begin.
 const HALO3: &str = "halo3\\";
-/// What of a Halo 3 level's water is not drawn, and why.
-const HALO3_GAP: &str =
-    "water: a Halo 3 level's own is in its imported pack, which the game's data folder has";
 
 /// How far from a water the ground still counts for its shore, world units.
 const NEAR: f32 = 8.0;
@@ -125,7 +122,6 @@ pub struct Water {
     coming: Option<mpsc::Receiver<Vec<Styled>>>,
     /// The scenario BSPs the next draws show; all of them when empty.
     shown: Vec<usize>,
-    gaps: Vec<String>,
     /// Why the last styles were not all laid.
     skipped: Vec<String>,
     started: Instant,
@@ -150,7 +146,6 @@ impl Water {
     ) -> Result<Self, String> {
         let (mut map, mut raw) = files(source)?;
         let mut decoder = ScenePalette::decoder(palette);
-        let mut imported = false;
         let mut bsps = Vec::new();
         let mut lights = Vec::new();
         for part in parts {
@@ -162,12 +157,12 @@ impl Water {
                 let name = tag.and_then(|t| t.name.as_deref()).unwrap_or_default();
                 name.get(..HALO3.len()).is_some_and(|start| start.eq_ignore_ascii_case(HALO3))
             };
+            // Theirs is in the import's pack, which `crate::imported` draws.
             let foreign: HashSet<u16> = (0u16..)
                 .zip(&part.shaders)
                 .filter(|(_, shader)| halo3(shader))
                 .map(|(material, _)| material)
                 .collect();
-            imported |= !foreign.is_empty();
             let shaders = h2::discover(&mut map, &mut raw, &mut decoder, &part.shaders, &part.world, &foreign);
             let mut built = h2::build(&part.world, &shaders, part.checksum);
             built.sea = open_sea(&mut map, part.bsp, part.checksum)?;
@@ -202,7 +197,6 @@ impl Water {
             laid: None,
             coming: None,
             shown: Vec::new(),
-            gaps: imported.then(|| HALO3_GAP.to_owned()).into_iter().collect(),
             skipped: Vec::new(),
             started: Instant::now(),
             clock: None,
@@ -333,8 +327,7 @@ impl Water {
 
     /// What of it is not drawn, each named.
     pub fn gaps(&self) -> Vec<String> {
-        let skipped = self.skipped.iter().map(|why| format!("water: {why}"));
-        self.gaps.iter().cloned().chain(skipped).collect()
+        self.skipped.iter().map(|why| format!("water: {why}")).collect()
     }
 }
 

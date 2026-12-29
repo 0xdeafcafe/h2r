@@ -5425,6 +5425,7 @@ dependencies = [
  "input",
  "kernel",
  "level-air",
+ "level-imported",
  "level-light",
  "level-mist",
  "level-objects",
@@ -8041,6 +8042,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-imported"
+version = "0.1.0"
+dependencies = [
+ "frame-scene",
+ "gfx",
+ "h1-render",
+ "h3-render",
+ "h3-tags",
+ "level-packs",
+ "logging",
+ "map",
+ "native-render",
+ "tags",
+ "tags-material",
+ "wgpu 30.0.2",
+]
+
+[[package]]
 name = "level-light"
 version = "0.1.0"
 dependencies = [
@@ -8225,6 +8244,7 @@ dependencies = [
  "gfx",
  "level-air",
  "level-frame",
+ "level-imported",
  "level-mist",
  "level-objects",
  "level-packs",

@@ -36,6 +36,7 @@ impl Discs for Iso {
             shared: None,
             discs: vec![self.path.clone()],
             bakes: None,
+            data: None,
             custom: false,
             objects: Vec::new(),
             keep: false,

@@ -54,6 +54,8 @@ pub struct Place {
     plants: Option<SharedScene>,
     #[cfg(feature = "levels")]
     water: Option<Arc<Mutex<level_view::water::Water>>>,
+    #[cfg(feature = "levels")]
+    imported: Option<Arc<Mutex<level_view::imported::Imported>>>,
     fog: Option<SharedScene>,
     /// The view the level opens on.
     opening: Option<Camera>,
@@ -86,6 +88,7 @@ impl Place {
             decals: None,
             plants: None,
             water: None,
+            imported: None,
             fog: None,
             opening: None,
             placed: false,
@@ -182,6 +185,11 @@ impl Place {
                 Step::Decals(decals) => self.decals = self.part("decals", decals).map(|d| d as SharedScene),
                 Step::Plants(plants) => self.plants = self.part("plants", plants),
                 Step::Water(water) => self.water = self.part("water", water),
+                Step::Imported(imported) => {
+                    self.imported = self.part("imported world", imported);
+                    let gaps = self.imported.as_ref().map(|i| lock(i).gaps()).unwrap_or_default();
+                    self.gaps.extend(gaps.into_iter().map(|g| format!("{}: {g}", self.map)));
+                }
             }
         }
         if let (false, Some(lit), Some(markers)) = (self.placed, &self.lit, &self.markers) {
@@ -272,7 +280,8 @@ impl Place {
     /// The level with `cast` in it from `camera`; none before there is any
     /// of its world.
     pub fn draw(&mut self, ctx: &gfx::GfxContext, camera: frame_types::RenderCamera, cast: SharedScene, seconds: f64, size: [u32; 2]) -> Option<HostedFrame> {
-        let (worlds, _) = self.worlds.as_ref()?;
+        #[cfg_attr(not(feature = "levels"), allow(unused_variables))]
+        let (worlds, whole) = self.worlds.as_ref()?;
         if let Some(lit) = &self.lit {
             lock(lit).at(Some(seconds));
         }
@@ -285,12 +294,20 @@ impl Place {
             water.at(Some(seconds));
             water.take_from(&mut lock(worlds));
         }
+        #[cfg(feature = "levels")]
+        if let Some(imported) = &self.imported {
+            lock(imported).at(Some(seconds));
+        }
         let own = [
+            #[cfg(feature = "levels")]
+            self.imported.clone().filter(|_| *whole).map(|i| i as SharedScene),
             self.decals.clone(),
             self.plants.clone().map(|p| p as SharedScene),
             self.lit.clone().map(|l| l as SharedScene),
             Some(cast),
             self.sky.clone().map(|s| s as SharedScene),
+            #[cfg(feature = "levels")]
+            self.imported.clone().filter(|_| *whole).map(|i| Arc::new(Mutex::new(level_view::imported::Over(i))) as SharedScene),
             #[cfg(feature = "levels")]
             self.water.clone().map(|w| w as SharedScene),
             self.fog.clone(),

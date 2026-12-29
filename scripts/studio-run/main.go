@@ -4,7 +4,7 @@
 // OUT/result.html shows it all (docs/dev/studio-run.md).
 //
 //	go -C scripts/studio-run run . --studio H2STUDIO --disc ISO --steps DIR --out DIR
-//	        [--tags DIR] [--game H2 --image DIR] [--only AREA] [--from N] [--data DIR]
+//	        [--tags DIR] [--imports DIR] [--game H2 --image DIR] [--only AREA] [--from N] [--data DIR]
 //	go -C scripts/studio-run run . --dry --steps DIR
 package main
 
@@ -20,15 +20,15 @@ import (
 
 // Options are the command line's.
 type Options struct {
-	studio, disc, steps, out, tags, data string
-	game, image, gameArgs                string
-	only                                 string
-	from                                 int
-	dry, answers                         bool
-	repo, book, design                   string
-	crashAt                              int
-	goOn                                 bool
-	all, ickGame, outside                bool
+	studio, disc, steps, out, tags, data, imports string
+	game, image, gameArgs                         string
+	only                                          string
+	from                                          int
+	dry, answers                                  bool
+	repo, book, design                            string
+	crashAt                                       int
+	goOn                                          bool
+	all, ickGame, outside                         bool
 }
 
 func main() {
@@ -38,6 +38,7 @@ func main() {
 	flag.StringVar(&o.steps, "steps", "", "the folder of NN-AREA.steps files, or one file")
 	flag.StringVar(&o.out, "out", "", "the folder for the results")
 	flag.StringVar(&o.tags, "tags", "", "a tags folder: a copy that shares its blocks is ick's own `tags`")
+	flag.StringVar(&o.imports, "imports", "", "a data folder that Halo 3 levels were imported to: ick's own data gets a copy of their light, pictures and water")
 	flag.StringVar(&o.data, "data", "", "keep ick's data in this folder (default: a new one, gone at the end)")
 	flag.StringVar(&o.game, "game", "", "the h2 that serves the game, for g lines")
 	flag.StringVar(&o.image, "image", "", "the built game image, for g lines")
@@ -103,7 +104,7 @@ func (o *Options) settle() error {
 	if o.steps == "" {
 		return fmt.Errorf("--steps DIR is needed")
 	}
-	for _, p := range []*string{&o.studio, &o.disc, &o.steps, &o.out, &o.tags, &o.data, &o.game, &o.image, &o.repo, &o.book, &o.design} {
+	for _, p := range []*string{&o.studio, &o.disc, &o.steps, &o.out, &o.tags, &o.data, &o.imports, &o.game, &o.image, &o.repo, &o.book, &o.design} {
 		if *p != "" {
 			a, err := filepath.Abs(*p)
 			if err != nil {

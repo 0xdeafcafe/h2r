@@ -199,7 +199,7 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `cmd-import`'s `scan` and `Kind` (the installer's own detection of the same discs and folders the finders name; `level_catalog_tests` keeps the two equal) | rule 5: the installer should read `level_sources::Registry::find` and keep only the install states |
 | `content-kit`, `skybox`, `workspace` and `firefight-kit` in `tools`: one `[[exception]]` each per Halo 1 crate they call (`h1-assets`, `h1-convert`, `h1-map`, `h1-objects`, `h1-campaign`) | rule 1: they stage, sandbox and rebuild Halo 1 content through the converters' own functions (`Converted` trees, shader and material tables, `ScenarioAi`); the cut is an importer seam in `content-kit` that `h1-*` implement and the apps register, which has not been built |
 | The modules in the seam table above | rule 2 |
-| `level-objects` and `game-render` (`native_objects_glue`, `native_world_glue`, `first_person_*`, `lights_glue`, `native_layers_glue/h3.rs`): names `h1-render` and `h3-render` types, with `[[exception]]`s; the shape of a fix is a per-family object and layer seam, which moves the glue with it | rule 1 |
+| `level-imported`, `level-objects` and `game-render` (`native_objects_glue`, `native_world_glue`, `first_person_*`, `lights_glue`, `native_layers_glue/h3.rs`): names `h1-render` and `h3-render` types, with `[[exception]]`s; the shape of a fix is a per-family object and layer seam, which moves the glue with it | rule 1 |
 | `native-render/src/family/view.wgsl`: keeps the `h1_position` and `h1_w_depth` identifiers the shared view block grew from; families that do not claim levels by tag content are installed by the host per level, with no claims registry | rule 2 |
 
 ## Not verified
