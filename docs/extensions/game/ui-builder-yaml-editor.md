@@ -559,6 +559,9 @@ Rules:
   `over`, one level deep: the opener's own `over` is not followed. The
   opener is under the game's backdrop: the shared globals' overlay
   colour, then the blur (`Disc::backdrop`).
+- **The main menu has its rows.** `main_menu.yaml` gives its list the five
+  strings the game's code writes there, the first lit. Studio's walk through
+  the menus lights them one by one.
 - **A variant is named.** `content/ui/retail-samples/` holds
   `squad_settings_dialog.switch-to.yaml`, Game Setup with retail's
   Switch To rows and two of ours (Switch To: Forge, Switch To:

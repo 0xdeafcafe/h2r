@@ -9,6 +9,7 @@ use crate::ui_kit::view::{Backing, Kind, View};
 const LOBBY: &str = r"ui\screens\game_shell\pregame_lobby\pregame_lobby";
 const SETUP: &str = r"ui\screens\game_shell\pregame_lobby\squad_settings_dialog";
 const SETTINGS: &str = r"ui\screens\game_shell\settings_screen\settings";
+const MAIN_MENU: &str = r"ui\screens\game_shell\main_menu_screen\main_menu";
 
 fn disc() -> Option<Disc> {
     let iso = std::env::var_os("H2_DISC")
@@ -173,6 +174,36 @@ fn settings_draws_the_disc_rows_and_seven_scaled_captions_without_false_overruns
     typed.texts.insert(told.iter().find(|t| t.piece == "text.1").unwrap().id, "Long text ".repeat(100));
     let longer = d.retail_view_edited(&r, &typed).unwrap();
     assert!(d.faults(&longer, true).iter().any(|f| f.piece == "text.1" && f.past[1] > 0));
+}
+
+/// The main menu's five rows are the game's code's, in the order its button
+/// handler goes by; their words are the screen's own strings.
+#[test]
+fn the_main_menu_sample_has_the_games_five_rows() {
+    let sample = retail_sample::for_screen(MAIN_MENU).unwrap().expect("the main menu has a sample");
+    let rows = &sample.panes[&0].lists[&0].rows;
+    let names: Vec<_> = rows.iter().filter_map(|row| row.string.as_deref()).collect();
+    assert_eq!(names, ["campaign", "xbox_live", "splitscreen", "systemlink", "settings"]);
+}
+
+/// With the disc: the rows are widgets of the picture, inside the frame the
+/// tag draws, and the row that is lit is another picture.
+#[test]
+fn the_main_menu_draws_its_rows() {
+    let Some(d) = disc() else { return };
+    let r = pick(MAIN_MENU, 0);
+    let v = d.retail_view(&r, &RetailPlaces::new()).unwrap();
+    for row in 0..5 {
+        let w = v.widget(&format!("row.0.{row}")).unwrap_or_else(|| panic!("row {row}"));
+        assert!(!w.text().unwrap().is_empty(), "row {row}");
+        let [_, y, _, h] = w.pixels();
+        assert!(y > 240 && y + h <= 480, "row {row}: {y}, {h}");
+    }
+    assert!(v.widget("row.0.5").is_none());
+    let first = d.render_retail(&r).unwrap();
+    write(&first, "retail-main-menu.png");
+    let third = RetailEdits { lit: Some((0, 2)), ..RetailEdits::default() };
+    assert!(first.rgba != d.render_retail_edited(&r, &third).unwrap().rgba, "the lit row shows");
 }
 
 /// Game Setup's rows are the game's code's: the sample's rows are drawn
