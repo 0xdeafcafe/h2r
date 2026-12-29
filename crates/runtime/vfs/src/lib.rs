@@ -18,6 +18,7 @@ mod map_override;
 mod memory;
 mod packages;
 mod path;
+pub mod raw_store;
 mod reads;
 mod rewrite;
 pub mod save_meta;

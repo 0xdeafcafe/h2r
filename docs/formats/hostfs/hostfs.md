@@ -55,8 +55,10 @@ The level build uses the same file system throughout.
    `workspace::level_sandbox` includes the extraction record in the image
    identity and reads the locale keys while assembling the level.
 3. `content::store::write_atomic` creates a temporary sibling, closes it
-   and renames it. The image metadata, skeleton, extents and new raw files
-   use this writer.
+   and renames it. The image metadata, skeleton and extents use this
+   writer. `vfs::raw_store` writes new raw files the same way, without a
+   full flush of the drive for each
+   ([asset-store.md](../../tools/workspace/asset-store.md#runtime-assembly)).
 4. `workspace::level` checks the cached image. `vfs::store_map::open_image`
    opens the skeleton and extents, and `StoreFile` reads the raw files.
    Only native cache hits update the extent table's modification time.

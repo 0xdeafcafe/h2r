@@ -53,7 +53,8 @@ use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC};
 use serde::{Deserialize, Serialize};
 use tag_repo_build::build::from_source;
-use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource};
+use tags::repo::{LooseTag, RawRes, StoreFile, TagKey, TagRepo, TagSource};
+use tags::repo::skeleton::ImageFiles;
 use tag_repo_build::BuildOptions;
 
 use crate::base::Base;
@@ -304,6 +305,9 @@ pub struct Assembled {
     pub id: LevelId,
     /// The image; `None` when the level is the disc's bytes.
     pub image: Option<Image>,
+    /// The image opened, when this call had its parts in hand: a campaign
+    /// level's are 200 MB to inflate again.
+    pub file: Option<Arc<StoreFile>>,
     /// The retail identity, when nothing is laid over a retail level.
     pub map_id: Option<MapId>,
     /// Whether this call built the image.
@@ -1216,6 +1220,7 @@ fn assemble_with(
             sandbox,
             id,
             image: l.image,
+            file: None,
             map_id: l.map_id,
             built: l.report.is_some(),
             applied: Applied::default(),
@@ -1262,7 +1267,7 @@ fn assemble_with(
     let sandbox = sandboxes
         .get(&target)
         .ok_or_else(|| err(&level.stem, format!("sandbox {target} is not in the set")))?;
-    if let (Some((image, _)), Some(entry)) = (
+    if let (Some((image, file)), Some(entry)) = (
         open_image(req.images, &raw_root, &id),
         read_entry(req.images, &id),
     ) {
@@ -1282,6 +1287,7 @@ fn assemble_with(
             sandbox: target,
             id,
             image: Some(image),
+            file: Some(Arc::new(file)),
             map_id: None,
             built: false,
             applied: Applied::default(),
@@ -1318,11 +1324,13 @@ fn assemble_with(
     )
     .map_err(|e| err(&level.stem, e))?;
     let image = write_image(req.images, &id, &skel, &ext).map_err(|e| err(&level.stem, e))?;
+    let file = StoreFile::from_parts(&level.stem, skel, ext, raw_root).map_err(|e| err(&level.stem, e))?;
     Ok(Assembled {
         level: level.stem,
         sandbox: target,
         id,
         image: Some(image),
+        file: Some(Arc::new(file)),
         map_id: None,
         built: true,
         applied: built.applied,
@@ -1645,6 +1653,38 @@ impl SandboxLevels {
         vfs::level_map::SharedBuilds(Arc::new(std::sync::Mutex::new(self)))
     }
 
+    /// `level` under `sandbox`, assembled, for the level's open: `None` when
+    /// the inner backend's file is served.
+    fn assembled(&mut self, level: &str, sandbox: &str) -> Result<Option<Assembled>, String> {
+        let Some(stem) = self.built_stem(level, sandbox)? else {
+            self.told(level, None);
+            return Ok(None);
+        };
+        let req = Request {
+            store: &self.store,
+            images: &self.images,
+            level: &stem,
+            sandbox,
+            sandboxes: &self.sandboxes,
+            packages: &self.packages,
+        };
+        let a = assemble_strict(&req, &self.strict, &mut self.hashes)?;
+        self.report(level, &a);
+        Ok(Some(a))
+    }
+
+    /// The level's image, opened without reading back the files this call
+    /// wrote or checked ([`vfs::level_map::LevelBuilds::image`] gives those).
+    pub fn store_file(&mut self, level: &str, sandbox: &str) -> Result<Option<StoreFile>, String> {
+        let Some(a) = self.assembled(level, sandbox)? else { return Ok(None) };
+        let file = a.file.clone();
+        let Some(image) = Self::image_of(a) else { return Ok(None) };
+        let Some(file) = file else {
+            return vfs::store_map::open_image(level, &image, self.store.join("raw")).map(Some);
+        };
+        Ok(Some(file.of_image(level, ImageFiles { skeleton: image.skeleton, extents: image.extents })))
+    }
+
     fn report(&self, level: &str, a: &Assembled) {
         report_to(&self.served, self.on_served.as_ref(), level, a);
     }
@@ -1674,21 +1714,7 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
         level: &str,
         sandbox: &str,
     ) -> Result<Option<vfs::store_map::LevelImage>, String> {
-        let Some(stem) = self.built_stem(level, sandbox)? else {
-            self.told(level, None);
-            return Ok(None);
-        };
-        let req = Request {
-            store: &self.store,
-            images: &self.images,
-            level: &stem,
-            sandbox,
-            sandboxes: &self.sandboxes,
-            packages: &self.packages,
-        };
-        let a = assemble_strict(&req, &self.strict, &mut self.hashes)?;
-        self.report(level, &a);
-        Ok(Self::image_of(a))
+        Ok(self.assembled(level, sandbox)?.and_then(Self::image_of))
     }
 
     /// [`assemble_sandbox`] for the pair over owned copies of the set, so

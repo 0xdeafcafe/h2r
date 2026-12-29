@@ -710,7 +710,8 @@ impl TagRepo {
             return Ok(h);
         }
         let p = self.raw_path(&h);
-        if !p.fs_exists() {
+        // A file of another length is not these bytes: one a power cut left.
+        if fs::metadata(&p).map_or(true, |m| m.len() != bytes.len() as u64) {
             write_atomic(&p, bytes)?;
         }
         Ok(h)

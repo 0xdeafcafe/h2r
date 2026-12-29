@@ -548,6 +548,12 @@ impl StoreFile {
         Ok(StoreFile { image: Some(image), ..file })
     }
 
+    /// This file as the map `map`, of the image whose files are `image`: what
+    /// [`Self::open_image`] gives, for one who made or read the parts already.
+    pub fn of_image(&self, map: &str, image: ImageFiles) -> Self {
+        StoreFile { map: map.to_owned(), image: Some(image), ..self.reader() }
+    }
+
     /// A store file from a skeleton and an extent table, reading raw files
     /// under `raw_root` (`<repo>/raw`). Refuses parts that do not tile the
     /// file exactly.

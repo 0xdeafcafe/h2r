@@ -1202,6 +1202,31 @@ fn level_sandbox_direct_resources_match_export_and_split_with_and_without_packag
     }
 }
 
+/// A level opened by the call that builds its image, by one that finds the
+/// image, and from the image's files is one file.
+#[test]
+fn store_file_is_the_image_without_reading_it_back() {
+    use std::io::Read;
+    let fx = fixture("store-file");
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(), fx.images.clone(), fx.set.clone(), Vec::<crate::Loaded>::new(),
+    );
+    let mut built = levels.store_file("halo1_a10", "bb").unwrap().unwrap();
+    let mut hit = levels.store_file("halo1_a10", "bb").unwrap().unwrap();
+    let image = vfs::level_map::LevelBuilds::image(&mut levels, "halo1_a10", "bb").unwrap().unwrap();
+    let mut read = vfs::store_map::open_image("halo1_a10", &image, fx.root.join("raw")).unwrap();
+    let all = [&mut built, &mut hit, &mut read].map(|file| {
+        assert_eq!(file.map(), "halo1_a10");
+        assert_eq!(file.image().unwrap().skeleton, image.skeleton);
+        assert_eq!(file.image().unwrap().extents, image.extents);
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(content_hash::Sha256::of(&bytes).to_string(), file.file_hash());
+        bytes
+    });
+    assert!(all[0] == all[1] && all[1] == all[2]);
+}
+
 #[test]
 fn multiplayer_image_applies_package_items_once_and_rebuilds_for_edits() {
     use crate::tests::{ADD_C, ADD_C_FILE, C, pkg};

@@ -117,6 +117,7 @@ starts lowers itself.
 | `native-decorators load` | `crates/extensions/game-render/src/native_decorators_glue.rs` | translating and uploading resident decorator materials |
 | `gi-bake`, `gi-sun-bounce` and their parts | `crates/engine/native-render/src/level_world/gi_volume.rs` | a level's bounced light, once when Dynamic first draws it and again as the sun moves ([dynamic-cluster-light.md](../../engine/native-render/lighting/dynamic-cluster-light.md)) |
 | `native pipeline N`, `native pipeline archive` | `crates/engine/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests. The browser has neither: its pipelines build inline, and it keeps no archive |
+| `raw-store-N` | `crates/runtime/vfs/src/raw_store.rs` (`keep_all`) | writing the raw files of a level's image, beside the thread that builds it |
 | `pad-speaker-index` | `crates/extensions/game-core/src/pad_speaker.rs` | the controller speaker's sound index |
 | `film-map-hash` | `crates/extensions/game-theater/src/theater/metadata.rs` | the film's map digest |
 | `film-upload` | `crates/extensions/game-theater/src/theater.rs` | a host film's upload |

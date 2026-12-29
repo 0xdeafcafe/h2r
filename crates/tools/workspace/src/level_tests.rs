@@ -149,9 +149,9 @@ fn an_image_whose_raw_file_is_gone_or_short_is_not_a_hit() {
     assert!(open_image(&s.images, &raw_root, &level.id).is_none());
     std::fs::remove_file(&file).unwrap();
     assert!(open_image(&s.images, &raw_root, &level.id).is_none());
-    // `put_raw` writes a file of another length again, and keeps a whole one.
+    // A build writes a file of another length again, and keeps a whole one.
     std::fs::write(&file, b"short").unwrap();
-    assert_eq!(put_raw(&raw_root, &whole).unwrap(), s.raw_hash);
+    assert_eq!(vfs::raw_store::keep(&raw_root, &whole).unwrap(), s.raw_hash);
     assert_eq!(std::fs::read(&file).unwrap(), whole);
     assert!(open_image(&s.images, &raw_root, &level.id).is_some());
 }

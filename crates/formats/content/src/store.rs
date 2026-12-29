@@ -207,8 +207,19 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     f.sync_all()
 }
 
-/// Write `path` by a temporary sibling and a rename.
+/// Write `path` by a temporary sibling and a rename, on the drive for good
+/// when it returns.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic_with(path, bytes, hostfs::File::sync_all)
+}
+
+/// [`write_atomic`], with `sync` for how the bytes get to the drive before the
+/// file takes its name.
+pub fn write_atomic_with(
+    path: &Path,
+    bytes: &[u8],
+    sync: impl FnOnce(&hostfs::File) -> io::Result<()>,
+) -> io::Result<()> {
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::other("no file name"))?
@@ -221,7 +232,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let n = NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", timeline::process_id()));
     let mut file = hostfs::File::create_new(&tmp)?;
-    let result = file.write_all(bytes).and_then(|()| file.sync_all());
+    let result = file.write_all(bytes).and_then(|()| sync(&file));
     drop(file);
     let result = result.and_then(|()| hostfs::rename(&tmp, path));
     if result.is_err() {

@@ -302,7 +302,7 @@ Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 | All 178 live `bipd` files and 6,613 of 7,044 `effe` files are variants | Run | the same |
 | An object's fingerprint holds the SHA-256 of its level's Halo 2 base map, and the base differs by level | Code | `h1_store_import::Cx::{base_name,objects}`, [asset-store.md](../games/h1/asset-store.md) "Conversion memo" |
 | A converter bump forgets every source and drops the memo | Code | `h1_store_import::import` (`stale`), `h1store::Store::start_import` |
-| An image is 2.3 MB and its raw resources are shared by hash | Run, Code | the note; `level_sandbox::assemble_sandbox` (`put_raw`) |
+| An image is 2.3 MB and its raw resources are shared by hash | Run, Code | the note; `level_sandbox::assemble_sandbox` (`vfs::raw_store::keep_all`) |
 | 32 of 69 images were one (level, sandbox) pair under different revisions | Run | the note |
 | The HUD and precision swap tables have no writer outside tests | S | grep for writers of `hud`, `hud_sensor`, `precision` in manifests; verify on a store-built level |
 | Halo 3 side files are matched by `-bsp<N>` suffix and structure checksum, not by map | Code | `level_imported::Structure` |

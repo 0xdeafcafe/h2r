@@ -316,9 +316,10 @@ pub fn assemble_strict(
     }
     check_tag_memory(&built, cache_type, base_memory).map_err(|e| err(&name, e))?;
     let base_extents = StoreFile::extents(store, &stem).map_err(|e| err(&name, e))?;
-    let mut put = |bytes: &[u8]| put_raw(&raw_root, bytes);
-    let (skel, ext) =
-        split(&built.bytes, &base_extents, &built.raw, &mut put).map_err(|e| err(&name, e))?;
+    let (skel, ext) = vfs::raw_store::keep_all(&raw_root, |put| {
+        split(&built.bytes, &base_extents, &built.raw, &mut |bytes| put(bytes.into()))
+    })
+    .map_err(|e| err(&name, e))?;
     let image = write_image(images, &level.id, &skel, &ext).map_err(|e| err(&name, e))?;
     level.image = Some(image);
     level.report = Some(built.report);
@@ -387,18 +388,6 @@ pub(crate) fn find_stem(store: &Path, key: &str) -> Option<String> {
         })
 }
 
-/// Store `bytes` in `raw_root` by hash unless it is there; the hash (hex).
-pub(crate) fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
-    let hash = Sha256::of(bytes).to_string();
-    let path = raw_root.join(&hash[..2]).join(&hash);
-    // A file of another length is not these bytes: written again.
-    if hostfs::metadata(&path).map_or(true, |m| !m.is_file() || m.len() != bytes.len() as u64) {
-        content::store::write_atomic(&path, bytes)
-            .map_err(|e| format!("storing raw {hash}: {e}"))?;
-    }
-    Ok(hash)
-}
-
 /// Mark an image used now, for [`trim`].
 pub(crate) fn touch(path: &Path) {
     // The browser pack stores no timestamps. Avoid opening an extent table
@@ -451,11 +440,11 @@ pub fn check_tag_memory<T>(
 /// stored through `put` and named by the hash it returns; where two
 /// overlap, the one starting first (the longer at one offset) wins. Every
 /// other byte is the skeleton's.
-pub fn split(
-    bytes: &[u8],
+pub fn split<'a>(
+    bytes: &'a [u8],
     base: &Extents,
     placed: &[(u64, u64)],
-    put: &mut dyn FnMut(&[u8]) -> Result<String, String>,
+    put: &mut dyn FnMut(&'a [u8]) -> Result<String, String>,
 ) -> Result<(Skeleton, Extents), String> {
     let len = bytes.len() as u64;
     let slice = |o: u64, l: u64| &bytes[o as usize..(o + l) as usize];
@@ -510,7 +499,8 @@ pub fn split(
 }
 
 /// Write the image of `id`: the skeleton, then the extent table that
-/// vouches for it.
+/// vouches for it. Each is written with a full flush of the drive, which
+/// takes the raw files kept before it ([`vfs::raw_store`]).
 pub fn write_image(
     images: &Path,
     id: &LevelId,

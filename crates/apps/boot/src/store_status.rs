@@ -256,7 +256,6 @@ pub fn level_store_file(
     packages: &[workspace::Loaded],
     level: &str,
 ) -> Result<tags::repo::StoreFile, String> {
-    use vfs::level_map::LevelBuilds as _;
     let store = root(data_root);
     if !store.is_dir() {
         return Err(format!("there is no tag store at {}; import the game first", store.display()));
@@ -268,11 +267,10 @@ pub fn level_store_file(
     };
     let images = workspace::level::images_dir(data_root);
     let (mut levels, _) =
-        workspace::level_sandbox::SandboxLevels::for_set_keys(store.clone(), images, packages.to_vec(), &keys)?;
-    let image = levels
-        .image(level, vfs::level_map::NATIVE)?
-        .ok_or_else(|| format!("{level} is the disc's own map, not an imported level"))?;
-    vfs::store_map::open_image(level, &image, store.join("raw"))
+        workspace::level_sandbox::SandboxLevels::for_set_keys(store, images, packages.to_vec(), &keys)?;
+    levels
+        .store_file(level, vfs::level_map::NATIVE)?
+        .ok_or_else(|| format!("{level} is the disc's own map, not an imported level"))
 }
 
 /// The levels step of `h2 import`'s "Finishing": scans the store once and

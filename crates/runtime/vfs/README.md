@@ -21,6 +21,7 @@ sit on it, and `boot`, `game`, `studio`, `h2host`, `uwp-host`,
 - `src/packages.rs`, `src/content_maps.rs`, `src/map_override.rs`,
   `src/package_files.rs`, `src/level_map.rs`, `src/store_map.rs`, `src/film_map.rs`: layered
   maps, packages and the tag store's levels.
+- `src/raw_store.rs`: writing the tag store's raw files.
 - `src/rewrite.rs`, `src/sim_store.rs`: path rewrites and the sim store.
 
 ## Tests

@@ -270,6 +270,24 @@ package overlay into the skeleton and extents, hashing each range in file order.
 The image ID includes the ordered package IDs. Its entry keeps the package report
 for cache hits.
 
+`vfs::raw_store::keep_all` writes the raw files of an image, side by side on
+as many threads as a background job may have
+([background-work.md](../../runtime/background/background-work.md)).
+
+| File | How it is written | After a power cut |
+|---|---|---|
+| `raw/<hh>/<sha256>` | a temporary sibling, handed to the drive, renamed | whole, or a file that no image names |
+| the skeleton | the same, with a full flush of the drive, which takes the raw files before it | whole, or not there |
+| the extent table | the same, last | whole and vouching for all of them, or not there |
+
+`StoreFile::check_raws` compares only lengths when an image is opened, so the
+extent table must never reach the drive before the raw files it names.
+A build that finds a raw file under its name compares the bytes, and writes
+one that is short or zeroed again.
+
+Studio opens an image with `SandboxLevels::store_file`. It takes the parts
+that the call built or checked, and does not inflate the files again.
+
 `LevelMapBackend` serves the image's own size and bytes. The outer DVD
 rewrite observes these images without applying the packages twice.
 The rest of this section covers files served by `StoreMapBackend` below it.

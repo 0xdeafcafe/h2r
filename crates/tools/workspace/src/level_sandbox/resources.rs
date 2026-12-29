@@ -1,5 +1,6 @@
 //! Serve the fresh tag layout to package builders by offset, then publish
 //! its structural bytes and individual resources. No contiguous map is needed.
+use std::borrow::Cow;
 use std::io;
 use std::path::Path;
 
@@ -7,9 +8,9 @@ use content::patch::Overlay;
 use content_hash::Hasher;
 use map::build::{ResourceBuild, ResourcePart};
 use tags::repo::skeleton::{Extent, Extents, Skeleton};
+use vfs::raw_store::keep_all;
 
 use crate::base::{Base, ReadShared};
-use crate::level::put_raw;
 
 /// Package readers seek independently across the same borrowed buffers.
 pub(super) struct Source<'a> {
@@ -64,107 +65,113 @@ pub(super) struct Patch {
 }
 
 /// Hash the logical file in order, with the same extent boundaries as an
-/// offline export. The common path transfers the structural allocation.
+/// offline export. The common path transfers the structural allocation. The
+/// resources are written beside it ([`keep_all`]).
 pub(super) fn image(
     build: ResourceBuild,
     patch: Option<Patch>,
     raw_root: &Path,
 ) -> Result<(Skeleton, Extents), String> {
-    let len = patch
-        .as_ref()
-        .map_or(u64::from(build.layout.file_size), |p| p.overlay.len());
-    let mut skel = Skeleton {
-        len,
-        ..Default::default()
-    };
-    let mut ext = Extents {
-        len,
-        ..Default::default()
-    };
-    let mut hash = Hasher::default();
-    let mut resource = |offset, bytes: &[u8]| -> Result<(), String> {
-        ext.extents.push(Extent {
-            offset,
-            len: bytes.len() as u64,
-            hash: put_raw(raw_root, bytes)?,
-        });
-        Ok(())
-    };
     if let Some(patch) = patch {
-        // Package builders pin the original prefix, then append their
-        // resources and rebuild the index. Read only the structural gaps
-        // through the overlay. A resource normally has a single owner.
-        let source = Source::new(&build);
-        let mut base = Base::Shared(&source);
-        let mut at = 0;
-        let original = source
-            .parts
-            .iter()
-            .filter(|p| p.raw)
-            .map(|p| (p.offset, p.bytes.len() as u64, Some(p.bytes)));
-        let added = patch
-            .raw
-            .into_iter()
-            .filter(|&(_, n)| n != 0)
-            .map(|(o, n)| (o, n, None));
-        let runs = patch.overlay.runs();
-        let mut scratch = Vec::new();
-        for (offset, n, original) in original.chain(added).chain([(len, 0, None)]) {
-            let end = offset
-                .checked_add(n)
-                .filter(|&e| offset >= at && e <= len)
-                .ok_or("package resource outside the level or overlapping its predecessor")?;
-            if offset > at {
-                let start = skel.bytes.len();
-                skel.ranges.push((at, offset - at));
-                skel.bytes.resize(start + (offset - at) as usize, 0);
-                let gap = &mut skel.bytes[start..];
-                let got = patch
-                    .overlay
-                    .read_at(&mut base, at, gap)
-                    .map_err(|e| e.to_string())?;
-                if got != gap.len() {
-                    return Err("short read of a level's structural bytes".into());
-                }
-                hash.update(gap);
-            }
-            if n != 0 {
-                let next = runs.get(runs.partition_point(|r| r.end() <= offset));
-                let bytes: &[u8] = match next {
-                    Some(r) if r.offset <= offset && r.end() >= end => {
-                        &r.bytes[(offset - r.offset) as usize..(end - r.offset) as usize]
-                    }
-                    _ if end <= patch.overlay.base_visible() && next.is_none_or(|r| r.offset >= end) => {
-                        original.ok_or("package resource missing from the overlay")?
-                    }
-                    _ => {
-                        // A partial rewrite needs at most this one resource.
-                        scratch.resize(n as usize, 0);
-                        let got = patch
-                            .overlay
-                            .read_at(&mut base, offset, &mut scratch)
-                            .map_err(|e| e.to_string())?;
-                        if got != scratch.len() {
-                            return Err("short read of a package resource".into());
-                        }
-                        &scratch
-                    }
-                };
-                resource(offset, bytes)?;
-                hash.update(bytes);
-            }
-            at = end;
-        }
-    } else {
+        return keep_all(raw_root, |put| patched(&build, &patch, put));
+    }
+    let (mut skel, ext) = keep_all(raw_root, |put| {
+        let (mut skel, mut ext) = empty(build.layout.file_size.into());
+        let mut hash = Hasher::default();
         for part in build.parts() {
+            hash.update(part.bytes);
             if part.raw {
-                resource(part.offset, part.bytes)?;
+                ext.extents.push(extent(part.offset, part.bytes.into(), put)?);
             } else {
                 skel.ranges.push((part.offset, part.bytes.len() as u64));
             }
-            hash.update(part.bytes);
         }
-        skel.bytes = build.into_structural();
+        ext.file = hash.finish().to_string();
+        Ok((skel, ext))
+    })?;
+    skel.bytes = build.into_structural();
+    Ok((skel, ext))
+}
+
+/// Takes a resource to be kept, and gives its hash.
+type Put<'p, 'a> = &'p mut dyn FnMut(Cow<'a, [u8]>) -> Result<String, String>;
+
+fn extent<'a>(offset: u64, bytes: Cow<'a, [u8]>, put: Put<'_, 'a>) -> Result<Extent, String> {
+    let len = bytes.len() as u64;
+    Ok(Extent { offset, len, hash: put(bytes)? })
+}
+
+fn empty(len: u64) -> (Skeleton, Extents) {
+    (Skeleton { len, ..Default::default() }, Extents { len, ..Default::default() })
+}
+
+/// Package builders pin the original prefix, then append their resources and
+/// rebuild the index. Read only the structural gaps through the overlay. A
+/// resource normally has a single owner.
+fn patched<'a>(build: &'a ResourceBuild, patch: &'a Patch, put: Put<'_, 'a>) -> Result<(Skeleton, Extents), String> {
+    let len = patch.overlay.len();
+    let (mut skel, mut ext) = empty(len);
+    let mut hash = Hasher::default();
+    let source = Source::new(build);
+    let mut base = Base::Shared(&source);
+    let mut at = 0;
+    let original = source
+        .parts
+        .iter()
+        .filter(|p| p.raw)
+        .map(|p| (p.offset, p.bytes.len() as u64, Some(p.bytes)));
+    let added = patch
+        .raw
+        .iter()
+        .filter(|&&(_, n)| n != 0)
+        .map(|&(o, n)| (o, n, None));
+    let runs = patch.overlay.runs();
+    for (offset, n, original) in original.chain(added).chain([(len, 0, None)]) {
+        let end = offset
+            .checked_add(n)
+            .filter(|&e| offset >= at && e <= len)
+            .ok_or("package resource outside the level or overlapping its predecessor")?;
+        if offset > at {
+            let start = skel.bytes.len();
+            skel.ranges.push((at, offset - at));
+            skel.bytes.resize(start + (offset - at) as usize, 0);
+            let gap = &mut skel.bytes[start..];
+            let got = patch
+                .overlay
+                .read_at(&mut base, at, gap)
+                .map_err(|e| e.to_string())?;
+            if got != gap.len() {
+                return Err("short read of a level's structural bytes".into());
+            }
+            hash.update(gap);
+        }
+        at = end;
+        if n == 0 {
+            continue;
+        }
+        let next = runs.get(runs.partition_point(|r| r.end() <= offset));
+        let bytes: Cow<'a, [u8]> = match next {
+            Some(r) if r.offset <= offset && r.end() >= end => {
+                Cow::Borrowed(&r.bytes[(offset - r.offset) as usize..(end - r.offset) as usize])
+            }
+            _ if end <= patch.overlay.base_visible() && next.is_none_or(|r| r.offset >= end) => {
+                Cow::Borrowed(original.ok_or("package resource missing from the overlay")?)
+            }
+            _ => {
+                // A partial rewrite: this one resource, put together.
+                let mut whole = vec![0; n as usize];
+                let got = patch
+                    .overlay
+                    .read_at(&mut base, offset, &mut whole)
+                    .map_err(|e| e.to_string())?;
+                if got != whole.len() {
+                    return Err("short read of a package resource".into());
+                }
+                Cow::Owned(whole)
+            }
+        };
+        hash.update(&bytes);
+        ext.extents.push(extent(offset, bytes, put)?);
     }
     ext.file = hash.finish().to_string();
     Ok((skel, ext))

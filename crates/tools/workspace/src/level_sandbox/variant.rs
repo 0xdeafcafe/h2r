@@ -146,8 +146,8 @@ impl Bound<'_> {
         let name = &mut bytes[0x198..0x198 + 32];
         name.fill(0);
         name[..self.recipe.alias.len()].copy_from_slice(self.recipe.alias.as_bytes());
-        crate::level::split(&bytes, &Extents::default(), &raw, &mut |b| {
-            crate::level::put_raw(raw_root, b)
+        vfs::raw_store::keep_all(raw_root, |put| {
+            crate::level::split(&bytes, &Extents::default(), &raw, &mut |b| put(b.into()))
         })
     }
 }
