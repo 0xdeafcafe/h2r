@@ -15,7 +15,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Column, Dock, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Column, Dock, Pad, flow, flow_height};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::moment::{HEAD, MOMENT, Moment, POINT, SITTING, day_head, point, sitting};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -78,12 +78,30 @@ fn about(entry: &Entry) -> String {
     words
 }
 
+const FILTER_GAP: [f32; 2] = [0.0, bar::PANE_INSET];
+
+fn filter_sizes() -> [[f32; 2]; 3] {
+    size::HISTORY_FILTERS.map(|wide| [wide, size::field()])
+}
+
+/// What the filters' bar has over and under them, together.
+fn spare() -> f32 {
+    (size::PANE_TOOLS - size::field()).max(0.0)
+}
+
+/// The filters keep room for their words: in a pane made narrow they go on
+/// to another line.
+fn filters_tall(width: f32) -> f32 {
+    flow_height(width - 2.0 * bar::PANE_INSET, FILTER_GAP, &filter_sizes()) + spare()
+}
+
 impl History {
     pub(super) fn listed(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         dock.search(|area| self.search(cx, area.width()));
-        dock.top(size::PANE_TOOLS, |area| self.filters(cx, area));
+        let tall = filters_tall(dock.rest().width());
+        dock.top(tall, |area| self.filters(cx, area));
         dock.fill(|area| {
             if self.rows.visible().len() == 0 {
                 let find = cx.app.past.page.filter.find.clone();
@@ -110,11 +128,8 @@ impl History {
     fn filters(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
         let filter = &mut cx.app.past.page.filter;
-        let total: f32 = size::HISTORY_FILTERS.iter().sum();
-        let choices = size::HISTORY_FILTERS.map(|width| Len::Part { share: width / total, least: 0.0, most: width });
-        let filters = area.inset(Stick::Left, [total, area.height()], Pad::sides(bar::PANE_INSET, 0.0));
-        for (n, cell) in filters.columns(&choices, 0.0).into_iter().enumerate() {
-            cell.stick(Stick::Left, [cell.width(), size::field()]).draw(ui, |cell| match n {
+        area.pad(Pad::sides(bar::PANE_INSET, spare() * 0.5)).draw(ui, |area| {
+            flow(ui, area.width(), FILTER_GAP, &filter_sizes(), |n, cell| match n {
                 0 => filter_kind(ui, filter, cell.width()),
                 1 => {
                     let who: Vec<&str> = std::iter::once("Anyone").chain(Who::ALL.iter().map(|w| w.words())).collect();
@@ -133,7 +148,7 @@ impl History {
                     }
                 }
             });
-        }
+        });
     }
 
     fn draw_rows(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>) {

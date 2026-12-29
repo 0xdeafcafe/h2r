@@ -364,7 +364,7 @@ impl Screen for History {
         if app.past.book.as_ref().is_none_or(|b| b.entries().is_empty()) {
             return Vec::new();
         }
-        vec![Pane::new(LIST, "History", Icon::Clock, Place::Left).size(size::HISTORY_PANE)]
+        vec![Pane::new(LIST, "History", Icon::Clock, Place::Left).size_when_front(size::HISTORY_PANE)]
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {

@@ -377,7 +377,7 @@ pub(crate) mod size {
     pub(crate) const SETTINGS_COMPARISON: f32 = 188.0;
     pub(crate) const SETTINGS_FORM: f32 = 612.0;
     pub(crate) const HISTORY_PANE: f32 = 332.0;
-    pub(crate) const HISTORY_FILTERS: [f32; 3] = [100.0, 88.0, 138.0];
+    pub(crate) const HISTORY_FILTERS: [f32; 3] = [98.0, 86.0, 136.0];
     pub(crate) const HISTORY_VALUE_NAME: f32 = 136.0;
     pub(crate) const PACKAGE_SHELF: f32 = 192.0;
     pub(crate) const SHELF_SEARCH: f32 = 180.0;
