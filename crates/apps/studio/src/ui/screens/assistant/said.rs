@@ -377,7 +377,7 @@ impl Page<'_, '_> {
                     self.todo.push(Do::Copy(code));
                 }
             }
-            Entry::Used { id, tool, with, went, text, pictures, changed, yours } => {
+            Entry::Used { id, tool, with, went, text, pictures, changed, yours, .. } => {
                 layout::column_wide(ui, width, |entry| {
                     if let Some(changed) = changed {
                         entry.put(|width| self.changed(id, changed, with, *went, text, width));
@@ -696,6 +696,8 @@ mod tests {
             pictures: Vec::new(),
             changed: None,
             yours: None,
+            began: 0,
+            ended: 0,
         };
         let of = |e: &Entry, w: f32, open: &HashSet<String>| look(e, w, open, usize::MAX, false);
         let base = of(&used(Went::Working, ""), 300.0, &none);

@@ -49,6 +49,8 @@ pub(super) fn conversation(
         pictures: Vec::new(),
         changed,
         yours: None,
+        began: 0,
+        ended: 0,
     };
     let chat = Conversation {
         id: "tour-stand-in-chat".into(),

@@ -27,6 +27,7 @@ pub(crate) mod pictures;
 pub mod pipe;
 pub mod requests;
 pub(crate) mod says;
+pub(crate) mod steps;
 pub mod serve;
 pub mod wire;
 
