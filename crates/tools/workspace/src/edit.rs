@@ -321,13 +321,9 @@ fn edit_one(cx: &mut Cx<'_>, e: &TagEdit) -> Result<(), String> {
         return crate::structure_edit::apply(cx, id, &key, e);
     }
     let def = def_of(group)?;
-    // Retail shaders share compiled parameter arrays across tag payloads.
-    // Give the edited shader its own copy so its fields can be set by path.
-    let block = if group.0 == *b"shad" {
-        cx.read_owned_block(id)?
-    } else {
-        cx.read_block(id)?
-    };
+    // The cache keeps equal lists of several tags once, in one of them. The
+    // edited tag gets copies of its own, so every path in it can be set.
+    let block = cx.read_owned_block(id)?;
     // Nothing has changed the tag since the build found it, as a rule:
     // these are the bytes a later package's `from` lines check.
     if !over_override {

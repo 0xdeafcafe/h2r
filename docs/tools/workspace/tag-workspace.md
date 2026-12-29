@@ -205,6 +205,11 @@ A flag field's value is a list of its bits by name; a bit the definition
 leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
 `[bit2]` guards a field holding 4 (`edit::to_val`).
 
+The cache keeps equal lists of several tags once, in the bytes of one of
+them. In a package's build a tag that is edited, or copied with `like`, gets
+a copy of each list another tag keeps for it (`Cx::read_owned_block`), so a
+line can name any element, and the other tags stay as they are.
+
 #### A structure's references
 
 A level's structure (`sbsp`) stays where it is in the map's file, so a

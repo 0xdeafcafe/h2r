@@ -226,7 +226,7 @@ fn borrow(
             continue;
         };
         match cx
-            .read_block(t.id)
+            .read_owned_block(t.id)
             .and_then(|blk| from_built(def, &blk).map_err(|e| e.to_string()))
         {
             Ok(r) => candidates.push(r),
@@ -302,7 +302,9 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             let id = cx
                 .find(&from)
                 .ok_or_else(|| format!("`like` names {from}, which the map does not have"))?;
-            let block = cx.read_block(id)?;
+            // With its own copies of the lists other tags hold for it: a
+            // later line may name what is in them.
+            let block = cx.read_owned_block(id)?;
             from_built(def, &block).map_err(|e| format!("reading {from}: {e}"))?
         }
         None => default_record(def),

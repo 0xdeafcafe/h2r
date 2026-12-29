@@ -66,7 +66,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let from = cx
         .find(&Cx::key(SKIN, &file.from))
         .ok_or_else(|| format!("the map has no skin tag {}", file.from))?;
-    let mut copy = cx.read_block(from)?;
+    let mut copy = cx.read_owned_block(from)?;
     skin::set_arrows(&mut copy, file.arrows)?;
 
     let globals = cx

@@ -246,6 +246,90 @@ fn shader_edit_copies_a_colour_stored_in_another_shaders_payload() {
     }
 }
 
+/// Two effects of a map keep one list of locations, in the first one's
+/// bytes. A copy of the second, and the second itself, have it as their own:
+/// lines name what is in it, and the first stays as it was.
+#[test]
+fn a_list_kept_in_another_tag_is_changed_by_path_in_a_copy_and_in_place() {
+    use std::io::Cursor;
+
+    use map::Map;
+    use map::build::Block;
+    use tags::defs::Str;
+
+    const LOCATIONS: u32 = 0xc;
+    const OWNER: &str = "invented\\fx\\owner";
+    const SHARER: &str = "invented\\fx\\sharer";
+    const COPY: &str = "invented\\fx\\copy";
+    let effe = cc(b"effe");
+    let mut set = base();
+    set.add_group(effe, None, None);
+    let mut add = |name, owns: bool| {
+        let mut root = Block::zeroed(0x30);
+        root.tag_ref(0x1c, TagId::NULL);
+        if owns {
+            let mut location = Block::zeroed(4);
+            location.string_id(0, "tip");
+            root.block(LOCATIONS, 1, location);
+        }
+        set.add_tag(effe, name, TagPayload::Built(root)).unwrap()
+    };
+    let (owner, sharer) = (add(OWNER, true), add(SHARER, false));
+    let mut bytes = set.build().unwrap().0;
+    let map = Map::from_reader(Cursor::new(&bytes)).unwrap();
+    let pair = |id| {
+        let root = map.tag(id).unwrap().index_address;
+        map.file_offset(root + LOCATIONS, 8).unwrap() as usize
+    };
+    let (from, to) = (pair(owner), pair(sharer));
+    bytes.copy_within(from..from + 8, to);
+
+    let set_marker = |tag: &str, name: &str| {
+        format!("- tag: 'effe:{tag}'\n  set:\n    - {{path: 'locations[0].marker', value: '{name}'}}\n")
+    };
+    let like = format!("like: 'effe:{SHARER}'\n");
+    let grown = format!("- tag: 'effe:{SHARER}'\n  block:\n    - {{path: locations, op: add}}\n");
+    let package = pkg(
+        "mine",
+        &[],
+        &[
+            ("tag", "copy.effe.yaml", Some(COPY), "all"),
+            ("edits", "copy.yaml", None, "all"),
+            ("edits", "grown.yaml", None, "all"),
+            ("edits", "sharer.yaml", None, "all"),
+        ],
+        &[
+            ("copy.effe.yaml", like.as_bytes()),
+            ("copy.yaml", set_marker(COPY, "muzzle").as_bytes()),
+            ("grown.yaml", grown.as_bytes()),
+            ("sharer.yaml", set_marker(SHARER, "grip").as_bytes()),
+        ],
+    );
+    let built = build_map(&bytes, &[package], &target()).unwrap().0;
+
+    let mut map = Map::from_reader(Cursor::new(&built[..])).unwrap();
+    let unpin = MapUnpin::new(&mut map).unwrap();
+    let set = TagSet::from_map(&mut map).unwrap();
+    let markers = |name: &str| -> Vec<Option<String>> {
+        let tree = Unpin::owned_tree(&unpin, set.find(effe, name).unwrap()).unwrap();
+        let effect = from_built(Defs::builtin().group(effe).unwrap(), &tree).unwrap();
+        let Some(Val::Block(locations)) = effect.at("locations") else {
+            panic!("{name}: {effect:?}")
+        };
+        let marker = |l: &Record| match l.at("marker") {
+            Some(Val::String(Str::Index(w))) => {
+                tags::StringId(*w).resolve(&set.strings).unwrap().map(str::to_owned)
+            }
+            _ => None,
+        };
+        locations.iter().map(marker).collect()
+    };
+    let some = |s: &str| Some(s.to_owned());
+    assert_eq!(markers(OWNER), [some("tip")]);
+    assert_eq!(markers(SHARER), [some("grip"), None]);
+    assert_eq!(markers(COPY), [some("muzzle")]);
+}
+
 #[test]
 fn plain_tag_metadata_keeps_the_edit_files_own_targets() {
     // Older manifests could put a bare path in tag; the YAML still names

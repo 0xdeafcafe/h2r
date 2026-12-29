@@ -439,12 +439,15 @@ impl Cx<'_> {
     }
 
     /// The tag's block tree: its own, or laid out anew from the base's
-    /// bytes. The map is not changed.
+    /// bytes. The map is not changed. A list the cache keeps in another
+    /// tag's bytes is an address here, with none of its elements: what
+    /// reads or changes fields by path takes [`Self::read_owned_block`].
     pub fn read_block(&self, id: TagId) -> Result<Block, String> {
         self.read_block_with(id, false)
     }
 
-    /// Read a tag for a builder that edits arrays which may be shared.
+    /// [`Self::read_block`] with a copy of each list that is kept in
+    /// another tag's bytes.
     pub(crate) fn read_owned_block(&self, id: TagId) -> Result<Block, String> {
         self.read_block_with(id, true)
     }
@@ -558,7 +561,7 @@ impl Cx<'_> {
     pub fn base_block(&mut self, id: TagId) -> Result<Block, String> {
         match self.state.first.get(&id) {
             Some(kept) => kept.clone(),
-            None => self.read_block(id),
+            None => self.read_owned_block(id),
         }
     }
 
