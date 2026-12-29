@@ -211,6 +211,7 @@ impl App {
                 maps
             }
         };
+        self.read_pack_cards();
     }
 
     /// The group's entry for `key`: its map name, or an installed

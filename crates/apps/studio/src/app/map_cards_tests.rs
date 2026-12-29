@@ -148,6 +148,50 @@ pub(crate) fn menu() -> Vec<u8> {
     set.build().unwrap().0
 }
 
+/// An invented level that came after the disc: only its own scenario names,
+/// describes and pictures it.
+fn later_level() -> Vec<u8> {
+    let mut set = TagSet::new(CacheType::Multiplayer, "quay", "invented\\quay");
+    for g in [b"matg", b"scnr", b"bitm"] {
+        set.add_group(FourCC(*g), None, None);
+    }
+    let quay = add_picture(&mut set, "invented\\quay", 3, 3, &yard_picture());
+    let mut mp = Block::zeroed(MP_LEVEL_SIZE);
+    mp.put_u32(0, 1201);
+    wide(&mut mp, MP_NAME, "Quay");
+    wide(&mut mp, MP_DESC, "Low tide, invented for a test.");
+    mp.tag_ref((MP_PICTURE - 4) as u32, quay);
+    let mut data = Block::zeroed(LEVEL_DATA_SIZE);
+    data.block(LEVEL_DATA_MP as u32, 1, mp);
+    let mut scnr = Block::zeroed(0x3e0);
+    scnr.block(tags::ui_levels::SCNR_LEVELS as u32, 1, data);
+    set.globals = set.add_tag(FourCC(*b"matg"), "globals", TagPayload::Built(Block::zeroed(0x284))).unwrap();
+    set.scenario = set.add_tag(FourCC(*b"scnr"), "invented\\quay", TagPayload::Built(scnr)).unwrap();
+    set.build().unwrap().0
+}
+
+/// The main menu of the disc lists no Map Pack level: what players are told
+/// of one is in the level itself.
+#[test]
+fn a_map_pack_level_says_what_it_is_though_no_menu_lists_it() {
+    let t = Temp::new("pack");
+    let dlc = t.0.join("pack/demos/dlc/00000003");
+    std::fs::create_dir_all(&dlc).unwrap();
+    std::fs::write(dlc.join("ContentMeta.xbx"), b"meta").unwrap();
+    std::fs::write(dlc.join("backwash.map"), later_level()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(maps_folder(&t.0)));
+    app.dispatch(Action::OpenSource(t.0.join("pack")));
+    app.wait_cards();
+    app.set_loaded_map("backwash");
+    assert!(app.halo2_card("backwash").is_none(), "the menu has no line for it");
+    let card = app.level_card().expect("its own");
+    assert_eq!((card.name.as_str(), card.description.as_str()), ("Quay", "Low tide, invented for a test."));
+    assert_eq!(card.kind, Kind::Multiplayer);
+    assert_eq!(card.picture.as_ref().expect("its picture").rgba, yard_picture());
+}
+
 /// A folder of maps like a disc's `maps`: [`menu`] as `mainmenu.map`, the
 /// fixture map as `02_pier.map`, `yard.map` and `shared.map`.
 pub(crate) fn maps_folder(dir: &Path) -> PathBuf {

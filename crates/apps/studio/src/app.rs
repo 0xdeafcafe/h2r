@@ -1404,6 +1404,8 @@ pub struct App {
     /// on its own thread (`map_cards`).
     h2_cards: map_cards::CardSet,
     h1_cards: map_cards::CardSet,
+    /// The Map Pack's, which no main menu lists.
+    pack_cards: map_cards::CardSet,
     /// Where a source with no `default.xbe` or shared maps of its own finds
     /// Halo 2's (`set_halo2_fallback`; a Halo 1 level card's built map).
     halo2_fallback: Option<PathBuf>,
@@ -1935,6 +1937,7 @@ impl App {
             pack_notes: Vec::new(),
             h2_cards: Default::default(),
             h1_cards: Default::default(),
+            pack_cards: Default::default(),
             halo2_fallback: None,
             source_outcome: None,
             pkg_cards: Default::default(),
