@@ -707,7 +707,8 @@ fn a_slice_takes_nothing_from_the_map_and_puts_nothing_there_twice() {
     // One part is deleted: what it brought goes with it.
     let mut left = two.clone();
     left.remove(1).unwrap();
-    bring(&mut s, &back, &mut left, &cut(&left), &mut Report::default()).unwrap();
+    let halved = cut(&left);
+    bring(&mut s, &back, &mut left, &halved, &mut Report::default()).unwrap();
     assert_eq!(places(&s), there[..1]);
 }
 
