@@ -202,6 +202,13 @@ fn page_heading(id: u32, title: &str) -> (u8, &str) {
     }
 }
 
+/// What the game would not take of the picked preset, each by its setting's
+/// name.
+pub(super) fn issues(app: &App) -> Vec<String> {
+    let Some(e) = app.game_setup.presets.editor() else { return Vec::new() };
+    e.issues().iter().map(|issue| e.schema().words(issue)).collect()
+}
+
 /// Every named value of the selected preset or the underlying game type.
 pub(super) fn sections(app: &mut App, p: Option<&Preset>) -> Vec<Section> {
     let own = app.preset_defaults().cloned();

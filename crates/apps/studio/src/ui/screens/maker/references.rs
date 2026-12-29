@@ -258,7 +258,8 @@ impl References {
                 let report = cx.app.make_picture_quote();
                 self.scope(cx, inset, &report);
                 if !self.running() {
-                    inset.put(|width| self.action(cx, width, &report));
+                    // A group, so that a button under the words stands at their edge.
+                    inset.put(|width| ui.group(|| self.action(cx, width, &report)));
                 }
                 inset.put(|width| self.provider(cx, width));
             });

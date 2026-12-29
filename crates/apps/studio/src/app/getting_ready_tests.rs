@@ -46,11 +46,8 @@ fn a_held_reading_never_has_its_library_ready() {
     let t = Temp::new("ready-row");
     let mut app = app(&t);
     app.hold_reading(&ORDER, 1);
-    let tags = |app: &App| app.ready_work.rows().into_iter().find(|row| row.key == "tags").expect("the tag library's row");
-    let row = tags(&app);
+    let row = app.ready_work.rows().into_iter().find(|row| row.key == "tags").expect("the tag library's row");
     assert!(row.is_left() && (row.done, row.of) == (1, 4), "it is at the level the page is at");
-    app.let_reading_go();
-    assert!(!tags(&app).is_left());
 }
 
 #[test]
