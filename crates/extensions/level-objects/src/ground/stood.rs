@@ -26,6 +26,12 @@ pub struct StoodShape {
     reach: f32,
 }
 
+impl std::fmt::Debug for StoodShape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoodShape").field("models", &self.models.len()).field("reach", &self.reach).finish()
+    }
+}
+
 impl StoodShape {
     /// Of three corners to a triangle.
     pub fn new(corners: &[[f32; 3]]) -> Self {
@@ -46,7 +52,7 @@ fn faced(t: &[[f32; 3]]) -> [[f32; ROCK_CORNER]; 3] {
 }
 
 /// A shape where it stands.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Stands {
     pub shape: Arc<StoodShape>,
     pub at: [f32; 3],
