@@ -19,12 +19,19 @@ pub struct Pictures {
     faults: Vec<String>,
     /// What was made, by what it is to a player.
     made: Vec<&'static str>,
+    /// Nothing is drawn: a single texel stands for every map but the waves.
+    waves_alone: bool,
 }
 
 impl Pictures {
     /// No Halo 3: every map is made.
     pub fn none() -> Self {
         Self::default()
+    }
+
+    /// The waves alone, for a simulation that draws nothing.
+    pub fn waves() -> Self {
+        Self { waves_alone: true, ..Self::default() }
     }
 
     /// The maps imported with any level of [`looks::ALL`] under `data_root`.
@@ -62,13 +69,20 @@ impl Pictures {
         Some(format!("Halo 3's water has its real settings, with stand-ins for its {made}: {why}"))
     }
 
-    /// The map `named` under `key`.
+    /// The map `named` under `key`. The waves are never a player's own:
+    /// what floats on them has to be in one place for everyone in the game,
+    /// whether or not they imported Halo 3.
     pub(crate) fn take(&mut self, key: u64, named: &Named) -> Texture {
+        if named.slot == map::DISPLACEMENT {
+            return stand_in::displacement().texture(key);
+        }
+        if self.waves_alone {
+            return stand_in::open_shape().texture(key);
+        }
         if let Some(texture) = self.find(named) {
             return Texture { key, ..texture };
         }
         let (what, made) = match named.slot {
-            map::DISPLACEMENT => ("waves", stand_in::displacement()),
             map::SLOPE => ("ripples on the waves", stand_in::slopes()),
             map::ENVIRONMENT => ("reflected sky", stand_in::sky()),
             _ => ("foam", stand_in::foam()),
@@ -79,6 +93,9 @@ impl Pictures {
 
     /// The array of ripple shapes under `key`, as RGBA8.
     pub(crate) fn ripples(&mut self, key: u64) -> Texture {
+        if self.waves_alone {
+            return stand_in::open_shape().texture(key);
+        }
         let named = Named { slot: map::DISPLACEMENT, path: crate::ripple::PATTERN, layout: Layout::Array, clamp: true };
         let Some(texture) = self.find(&named) else {
             self.stood_in("splash rings");

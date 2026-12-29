@@ -39,6 +39,13 @@ impl Structure {
             map_checksum,
         })
     }
+
+    /// The loaded map's name as its cache header holds it, without its
+    /// padding: what a map's own items are found by.
+    pub fn map_name(&self) -> &str {
+        let end = self.map_name.iter().position(|&b| b == 0).unwrap_or(self.map_name.len());
+        std::str::from_utf8(&self.map_name[..end]).unwrap_or_default()
+    }
 }
 
 /// A snapshot of one BSP's waves. The loader finishes populating it before
@@ -180,6 +187,7 @@ mod tests {
             Some(Sample {
                 height: self.0,
                 normal: [0.0, 0.0, 1.0],
+                ..Default::default()
             })
         }
     }

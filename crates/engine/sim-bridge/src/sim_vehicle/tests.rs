@@ -400,7 +400,7 @@ fn the_water_phase_writes_a_wet_vehicle_impulse_and_preserves_a_dry_vehicle() {
     impl WaveSurfaces for Sheet {
         fn sample(&self, _position: [f32; 3], tick: u32) -> Option<Sample> {
             assert_eq!(tick, 90);
-            Some(Sample { height: self.0, normal: [0.0, 0.0, 1.0] })
+            Some(Sample { height: self.0, normal: [0.0, 0.0, 1.0], ..Default::default() })
         }
     }
 

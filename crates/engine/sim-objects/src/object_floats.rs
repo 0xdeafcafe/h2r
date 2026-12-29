@@ -317,7 +317,7 @@ mod tests {
 
     impl WaveSurfaces for Flat {
         fn sample(&self, _: [f32; 3], _: u32) -> Option<Sample> {
-            Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0] })
+            Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0], ..Default::default() })
         }
     }
 

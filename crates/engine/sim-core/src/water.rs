@@ -243,11 +243,34 @@ pub struct WaveSurface {
     pub triangles: Vec<[u32; 3]>,
 }
 
-/// What a query reads: the surface's height (world z) and its unit normal.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What a query reads: the surface's height (world z), its unit normal and
+/// how fast the water under it runs, world units a second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample {
     pub height: f32,
     pub normal: [f32; 3],
+    pub flow: [f32; 3],
+}
+
+/// A convex volume of water: where a surface has water under it, and how
+/// that water runs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Volume {
+    /// Outward normals and distances: inside where `dot(normal, p) <= distance`.
+    pub planes: Vec<[f32; 4]>,
+    /// World units a second.
+    pub flow: [f32; 3],
+}
+
+/// The least a plane's normal points up for the plane to be a volume's lid.
+const LID: f32 = 0.5;
+
+impl Volume {
+    /// Whether `p` is inside its sides and above its bottom. Its lid is not
+    /// read: the waves are the surface, and their crests stand over it.
+    pub fn holds(&self, p: [f32; 3]) -> bool {
+        self.planes.iter().filter(|n| n[2] <= LID).all(|n| n[0] * p[0] + n[1] * p[1] + n[2] * p[2] <= n[3])
+    }
 }
 
 /// How far, in world units, the normal's finite differences reach.
@@ -297,10 +320,13 @@ impl WaveSurface {
 }
 
 /// A body of water: its surfaces, which answer the height and normal of
-/// the waves at a point and a tick.
+/// the waves at a point and a tick, and the volumes under them. A body with
+/// volumes has water inside them only; one with none has still water under
+/// all of its surfaces, however deep.
 #[derive(Clone, Debug, Default)]
 pub struct WaveBody {
     pub surfaces: Vec<WaveSurface>,
+    pub volumes: Vec<Volume>,
 }
 
 /// Something the simulation asks for the water surface at a point.
@@ -375,6 +401,11 @@ impl WaveBody {
         if under_only && !under(h, position) {
             return None;
         }
+        let flow = match self.volumes.iter().find(|v| v.holds(position)) {
+            Some(volume) => volume.flow,
+            None if self.volumes.is_empty() => [0.0; 3],
+            None => return None,
+        };
         let e = NORMAL_STEP;
         // A slope the edge of the water cannot give is flat on that axis.
         let slope = |lo: Option<f32>, hi: Option<f32>| match (lo, hi) {
@@ -384,7 +415,7 @@ impl WaveBody {
         let sx = slope(height(x - e, y), height(x + e, y));
         let sy = slope(height(x, y - e), height(x, y + e));
         let len = (sx * sx + sy * sy + 1.0).sqrt();
-        Some(Sample { height: h, normal: [-sx / len, -sy / len, 1.0 / len] })
+        Some(Sample { height: h, normal: [-sx / len, -sy / len, 1.0 / len], flow })
     }
 }
 
@@ -503,7 +534,7 @@ mod tests {
         for c in &mut upper.corners {
             c.position[2] += 10.0;
         }
-        let direct = WaveBody { surfaces: vec![s, upper] };
+        let direct = WaveBody { surfaces: vec![s, upper], ..Default::default() };
         let indexed = direct.clone().indexed();
         for x in [-1.0, -0.000005, 0.0, 1.99, 2.0, 2.01, 7.5, 8.0, 12.0, 16.0, 16.000005, 17.0] {
             for y in [0.0, 0.25, 4.0, 7.5, 8.01, 16.0] {
@@ -534,13 +565,13 @@ mod tests {
         for c in &mut upper.corners {
             c.position[2] += 3.0;
         }
-        let direct = WaveBody { surfaces: vec![s.clone()] };
+        let direct = WaveBody { surfaces: vec![s.clone()], ..Default::default() };
         let indexed = direct.clone().indexed();
         let one = Bodies::default();
         one.register(Arc::new(direct.clone().indexed()));
         let two = Bodies::default();
         two.register(Arc::new(direct.clone()));
-        two.register(Arc::new(WaveBody { surfaces: vec![upper] }));
+        two.register(Arc::new(WaveBody { surfaces: vec![upper], ..Default::default() }));
         let kept = |s: Option<Sample>, p: [f32; 3]| s.filter(|s| s.height - p[2] > 0.0);
         let mut wet = 0;
         for x in [-60.0, -1.0, -0.005, 0.5, 2.0, 4.0, 7.9, 8.005, 90.0] {
@@ -566,7 +597,7 @@ mod tests {
         assert!(Grid::new(&s).is_none());
         s.triangles = s.triangles.repeat(64);
         assert!(Grid::new(&s).is_none());
-        let direct = WaveBody { surfaces: vec![s] };
+        let direct = WaveBody { surfaces: vec![s], ..Default::default() };
         let indexed = direct.clone().indexed();
         assert_eq!(indexed.sample([4.0, 4.0, 6.0], 9), direct.sample([4.0, 4.0, 6.0], 9));
     }
@@ -595,7 +626,7 @@ mod tests {
     #[test]
     fn a_wave_height_is_the_surface_plus_the_displaced_rise() {
         // Every texel (0, 0, 255): up reads the range's top, +1.
-        let body = WaveBody { surfaces: vec![surface(flat([0, 0, 255, 255]))] };
+        let body = WaveBody { surfaces: vec![surface(flat([0, 0, 255, 255]))], ..Default::default() };
         let s = body.sample([4.0, 4.0, 10.0], 0).unwrap();
         // Both axes scale by four, so the divisor is sqrt(4 * 4).
         assert!((s.height - (10.0 + 1.5 * 3.0 / 4.0)).abs() < 1e-4, "{}", s.height);
@@ -606,7 +637,7 @@ mod tests {
     #[test]
     fn the_height_is_a_function_of_the_tick_alone() {
         let a = Texels::new(1, 1, 2, vec![0, 0, 0, 255, 0, 0, 255, 255], true).unwrap();
-        let body = WaveBody { surfaces: vec![surface(a)] };
+        let body = WaveBody { surfaces: vec![surface(a)], ..Default::default() };
         let p = [3.0, 2.0, 10.0];
         let h = |t| body.sample(p, t).unwrap().height;
         assert_eq!(h(77).to_bits(), h(77).to_bits());
@@ -619,7 +650,7 @@ mod tests {
     fn bodies_answer_depth_below_the_waved_surface_and_clear() {
         let set = Bodies::default();
         assert_eq!(set.depth([4.0, 4.0, 9.0], 0), None);
-        set.register(Arc::new(WaveBody { surfaces: vec![surface(flat([0, 0, 128, 255]))] }));
+        set.register(Arc::new(WaveBody { surfaces: vec![surface(flat([0, 0, 128, 255]))], ..Default::default() }));
         let d = set.depth([4.0, 4.0, 9.0], 0).unwrap();
         assert!(d > 0.9 && d < 1.2, "{d}");
         assert_eq!(set.len(), 1);
