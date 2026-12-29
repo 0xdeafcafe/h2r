@@ -425,7 +425,7 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 assert_eq!([left, top, x, y], [29.0, 108.0, 269.0, 108.0]);
                 assert_eq!(x - left, 240.0);
                 assert_eq!(rect("win:home-side")[0] - x, 863.0);
-                for (id, offset) in [("###home-new-level", 32.0), ("###get-started-open", 288.0), ("###home-guide", 448.0)] {
+                for (id, offset) in [("###home-new-level", 32.0), ("###get-started-open", 312.0), ("###home-guide", 472.0)] {
                     assert_eq!(rect(id), [left, top + offset, left + 239.0, top + offset + 24.0]);
                 }
                 assert_eq!(rect("###home-games")[1], foot - 30.0);

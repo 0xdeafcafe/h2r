@@ -577,7 +577,7 @@ impl<'a> Combo<'a> {
         let at = self.face(ui);
         if audit_menu && at.id != 0 {
             let default_label = label(self.shown, self.id);
-            super::audit::record_shown(super::audit::Kind::Menu, self.label.unwrap_or(&default_label),
+            super::audit::record_menu_of_told(self.label.unwrap_or(&default_label),
                 &format!("{} {}", self.shown, super::audit::CHEVRON));
         }
         self.begin_list_at(ui, at, audit_menu)

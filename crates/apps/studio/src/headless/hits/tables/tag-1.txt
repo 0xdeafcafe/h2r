@@ -35,9 +35,9 @@ library-tree-here/test-2
 library-tree-here/blaster
     press -> shows in tools-tag
 library-tree-here/kit
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"],["example",3774873602,"weap","objects\\test\\blaster"]]}
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873603,"itmc","objects\\test\\kit"],["example",3774873602,"weap","objects\\test\\blaster"],["ex
 library-tree-here/globals
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873602,"weap","objects\\test\\blaster"]]}
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873602,"weap","objects\\test\\blaster"],["example",3774
 pane-tag-library/library-2
     press -> nothing
 pane-tag-preview/preview

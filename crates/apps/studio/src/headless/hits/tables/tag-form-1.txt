@@ -46,7 +46,7 @@ library-tree-here/floor-lightmap
 library-tree-here/objects
     press -> shows in library-tree-here
 library-tree-here/globals
-    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873606,"shad","levels\\test\\shaders\\floor"]]}
+    press -> writes data/studio/tag-bookmarks.json: {"[\"<room>/example.map\",null,null,\"recent\"]":[["example",3774873600,"matg","globals"],["example",3774873606,"shad","levels\\test\\shaders\\floor"],["example
 pane-tag-library/library-2
     press -> nothing
 pane-tag-preview/preview

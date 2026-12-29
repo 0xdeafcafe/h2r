@@ -26,7 +26,7 @@ shortcut-rows/build-game
 shortcut-rows/reach-copy-list
     press -> shows in screen-shortcuts, shortcut-rows
 shortcut-rows/back-2
-    press -> shows in screen-shortcuts, shortcut-rows
+    press -> shows in screen-shortcuts, shortcut-rows, status-row
 shortcut-rows/play-it
     press -> shows in screen-shortcuts, shortcut-rows
 shortcut-rows/the-entry-above

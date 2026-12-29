@@ -152,6 +152,12 @@ pub(crate) fn record(kind: Kind, label: &str) {
     record_shown(kind, label, visible(label));
 }
 
+/// A menu under a control that is drawn and has said what it does: the menu
+/// owes no tooltip of its own.
+pub(crate) fn record_menu_of_told(label: &str, shown: &str) {
+    record_item(Kind::Menu, label, shown, || None);
+}
+
 pub(crate) fn record_shown(kind: Kind, label: &str, shown: &str) {
     #[cfg(test)]
     if !matches!(kind, Kind::Readout | Kind::Breadcrumb) {
