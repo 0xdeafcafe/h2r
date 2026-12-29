@@ -347,7 +347,7 @@ fn width_of(ui: &Ui, how: &How, face: &Face, words: &str) -> f32 {
         Face::Code => crate::ui::kit::words::push_code(ui),
         Face::Plain | Face::Link(_) => None,
     };
-    ui.calc_text_size(words)[0]
+    crate::ui::kit::words::wide(ui, words)
 }
 
 /// The start of `words` that is at most `room` wide, one letter at least.
@@ -397,7 +397,7 @@ fn put(ui: &Ui, how: &How, dl: Option<&Paint>, id: &str, at: [f32; 2], width: f3
         all.iter_mut().filter(|p| p.face == Face::Plain).for_each(|p| p.face = Face::Bold);
     }
     let all = broken(ui, how, all, width.max(1.0));
-    let between = ui.calc_text_size(" ")[0];
+    let between = crate::ui::kit::words::wide(ui, " ");
     let (mut x, mut row, mut n) = (0.0_f32, 0_usize, 0_usize);
     while n < all.len() {
         // What has no space before it stays with what it follows.
@@ -611,7 +611,7 @@ pub(crate) fn typed(ui: &Ui, id: &str, at: Option<[f32; 2]>, said: &str, width: 
         // Nothing in it is a mark, so none is read as one.
         let plain: Vec<Piece> = line.split_whitespace().map(|w| Piece { face: Face::Plain, words: w.to_owned(), apart: true }).collect();
         let (mut x, mut row) = (0.0_f32, 0_usize);
-        let between = ui.calc_text_size(" ")[0];
+        let between = crate::ui::kit::words::wide(ui, " ");
         for (nth, (piece, w)) in broken(ui, how, plain, width.max(1.0)).iter().enumerate() {
             if x > 0.0 && x + between + w > width {
                 (x, row) = (0.0, row + 1);
@@ -630,9 +630,9 @@ pub(crate) fn typed(ui: &Ui, id: &str, at: Option<[f32; 2]>, said: &str, width: 
 
 /// How wide [`typed`] needs to be to keep each line of `said` on one line.
 pub(crate) fn typed_width(ui: &Ui, said: &str) -> f32 {
-    let between = ui.calc_text_size(" ")[0];
+    let between = crate::ui::kit::words::wide(ui, " ");
     let one = |line: &str| {
-        let words: Vec<f32> = line.split_whitespace().map(|w| ui.calc_text_size(w)[0]).collect();
+        let words: Vec<f32> = line.split_whitespace().map(|w| crate::ui::kit::words::wide(ui, w)).collect();
         words.iter().sum::<f32>() + between * words.len().saturating_sub(1) as f32
     };
     said.trim_end().lines().map(one).fold(0.0, f32::max).ceil() + 1.0

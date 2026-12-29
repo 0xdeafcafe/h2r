@@ -307,7 +307,7 @@ impl Assistant {
         let mut dock = Dock::new(ui, room);
         let newest = (!following).then(|| dock.cut(Edge::Bottom, Len::Is(size::button() + 2.0 * space::WORD)));
         let transcript = dock.rest();
-        let height = transcript.height();
+        let [across, height] = transcript.size();
         let mut todo = Vec::new();
         let mut asks = Ok(());
         transcript.scroll(ui, "##assistant-said", |column| {
@@ -323,9 +323,13 @@ impl Assistant {
             // Pad above short conversations only. Re-measure without that
             // padding, so extra space never becomes part of the scroll range.
             let pad = if self.said.content > 0.0 { (height - self.said.content).max(0.0) } else { 0.0 };
-            column.put(|width| {
+            // As wide with a scrollbar as without: it stands in the room at
+            // the right. Were the parts narrower beside it, a picture would be
+            // less tall too, all of it could fit again, the bar would go, and
+            // the panel would change between the two at every frame.
+            column.put(|_| {
                 ui.group(|| {
-                    layout::column_wide(ui, width, |transcript| {
+                    layout::column_wide(ui, across, |transcript| {
                         transcript.space(pad);
                         transcript.inset(ROUND, |body| {
                             todo = self.entries(cx, id, going, shows.as_ref(), body);
