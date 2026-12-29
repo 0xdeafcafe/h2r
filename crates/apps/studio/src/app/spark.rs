@@ -148,7 +148,7 @@ pub(crate) struct Spark {
     /// A command the person asked him to run.
     pub(crate) runs: Option<String>,
     fault: Option<String>,
-    /// His model from Halo 1.
+    /// His model, from the person's own disc.
     pub(crate) model: super::spark_model::Slot,
     /// How many times he made his sound.
     pub(crate) hums: u32,

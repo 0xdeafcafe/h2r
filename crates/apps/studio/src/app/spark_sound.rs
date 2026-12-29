@@ -1,5 +1,5 @@
 //! The sound Guilty Spark flies with (docs/apps/studio/spark.md, "His
-//! sound"), from the person's Halo 1 beside his model. It is kept in memory
+//! sound"), from the person's own disc beside his model. It is kept in memory
 //! alone, as he is. When he makes it is `spark_motion::sound`'s.
 
 use std::sync::Arc;
@@ -25,6 +25,7 @@ pub(crate) struct Hum {
 }
 
 impl Hum {
+    /// From Halo 1. `spark_model::halo2` reads the one of Halo 2.
     pub(super) fn read(map: &H1Map) -> Option<Self> {
         let tag = map.tags().iter().find(|t| t.name.eq_ignore_ascii_case(TAG) && Sound::read(map, t).is_ok())?;
         let sound = Sound::read(map, tag).ok()?;
@@ -33,8 +34,13 @@ impl Hum {
         Some(Self::new(pcm.rate, samples))
     }
 
-    fn new(rate: u32, samples: Vec<f32>) -> Self {
+    pub(super) fn new(rate: u32, samples: Vec<f32>) -> Self {
         Self { rate, samples, cut: AtomicU32::new(0) }
+    }
+
+    #[cfg(test)]
+    pub(super) fn seconds(&self) -> f32 {
+        self.samples.len() as f32 / self.rate as f32
     }
 
     /// The next `swell` of it, stereo at `rate`.

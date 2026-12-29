@@ -50,7 +50,7 @@ impl SparkForm {
     fn rows(&mut self, ui: &Ui, app: &mut App) {
         let now = app.spark.choices().clone();
         if let Some(why) = app.spark.model.why() {
-            let said = format!("He is a plain ball here: {why}. Add your Halo 1 in Games and he is himself.");
+            let said = format!("He is a plain ball here: {why}. Add your Halo 1 or Halo 2 in Games and he is himself.");
             feedback::explain(ui, Level::Info, &said, ui.content_region_avail()[0]);
         }
         let tip = Tip::new("He speaks", "When he says something without being asked");
@@ -74,8 +74,8 @@ impl SparkForm {
             choose(app, |c| c.points = on);
         }
         let tip = Tip::new("His sound", "The sound he flies with in Halo, softly, when you go to him, press him or he moves. Never while he only hangs there");
-        let off = app.spark.model.why().is_some().then_some("It is read from your Halo 1, and there is none here");
-        if let Some(on) = switch_off(ui, "spark-sounds", tip, "A soft sound when you talk to him", now.sounds, off) {
+        let off = app.spark.model.why_silent().map(str::to_owned);
+        if let Some(on) = switch_off(ui, "spark-sounds", tip, "A soft sound when you talk to him", now.sounds, off.as_deref()) {
             choose(app, |c| c.sounds = on);
         }
         let tip = Tip::new("Questions", "Your own assistant answers what he is asked. It gets the names of what is on the page, never a picture or a sound");
