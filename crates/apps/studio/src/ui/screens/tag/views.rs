@@ -87,6 +87,23 @@ mod tests {
         }
     }
 
+    /// The bar is drawn before the page: the view a press on it asks for is
+    /// another screen's, and this one must not take the tag back to its form.
+    #[test]
+    fn the_bar_opens_the_editor_of_the_kind() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::blind([1440.0, 900.0]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let map = scenario_edit::fixture::fixture_with_textured_bsp();
+        let (mut app, ..) = tag_tests::opened_with_registry(dir.path(), map, tags::registry::Registry::builtin());
+        let shader = app.tags.tags().iter().find(|t| t.group.0 == *b"shad").unwrap().id;
+        app.hop_to(app.tag_address(shader).unwrap(), "data");
+        h.frames(&mut app, 4).unwrap();
+        h.step(&mut app, &Step::Click("###tag-lens-0".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 4).unwrap();
+        assert_eq!(app.drawn_link().unwrap().lens, "primary");
+    }
+
     #[test]
     fn following_live_preserves_the_picked_object_and_the_tag_view() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());

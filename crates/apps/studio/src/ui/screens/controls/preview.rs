@@ -70,6 +70,10 @@ impl Preview {
     fn menu(&mut self, cx: &mut Cx<'_, '_>, canvas: &Canvas) -> Result<TextureId, String> {
         let (rev, rgba) = self.menu.draw(cx.app, canvas.aim, canvas.key)?;
         if self.frame.as_ref().is_none_or(|(last, _)| *last != rev) {
+            if self.frame.is_some() && (canvas.aim.is_some() || canvas.key.is_some()) {
+                // Only the picture itself shows it.
+                crate::ui::kit::touch::acted("quick_options");
+            }
             self.frame = Some((rev, Arc::new(Picture { width: 640, height: 480, rgba: rgba.to_vec() })));
         }
         let picture = &self.frame.as_ref().unwrap().1;

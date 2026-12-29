@@ -354,7 +354,7 @@ impl Card<'_> {
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let tip = if self.selected { self.tip.key(Bound::Focused("Return")) } else { self.tip };
-        let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip.taken(self.selected));
         super::focus::row(ui);
         self.words(ui, &on, on.max[0]);
         on.ring(ui, &theme::paint(), false);
@@ -556,7 +556,7 @@ impl Card<'_> {
         };
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, height], &self.tip.key(Bound::Focused("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), [width, height], &self.tip.key(Bound::Focused("Return")).taken(self.selected));
         let inset = if matches!(caption, CardCaption::Small) { 0.0 } else { CAPTION_PAD };
         cut_to(self.tip.name, &super::words::fit_name(ui, self.tip.name, (width - 2.0 * inset).max(0.0)));
         super::focus::row(ui);
