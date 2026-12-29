@@ -10,42 +10,6 @@
 
 [[known]]
 part = "models"
-maps = ["ghosttown"]
-fault = 'levels\dlc\shared\decorators\broad_fat_leaf\broad_fat_leaf.mode: levels\dlc\shared\decorators\broad_fat_leaf\broad_fat_leaf: empty render geometry resource *, no exact disc index match'
-reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
-
-[[known]]
-part = "models"
-maps = ["ghosttown"]
-fault = 'levels\dlc\shared\decorators\rubble_pile\rubble_pile.mode: levels\dlc\shared\decorators\rubble_pile\rubble_pile: empty render geometry resource *, no exact disc index match'
-reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
-
-[[known]]
-part = "models"
-maps = ["ghosttown"]
-fault = 'levels\dlc\shared\decorators\small_low_fern\small_low_fern.mode: levels\dlc\shared\decorators\small_low_fern\small_low_fern: empty render geometry resource *, no exact disc index match'
-reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
-
-[[known]]
-part = "models"
-maps = ["020_base"]
-fault = 'levels\shared\decorators\cracked_ground\cracked_ground.mode: levels\shared\decorators\cracked_ground\cracked_ground: empty render geometry resource *, no exact disc index match'
-reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
-
-[[known]]
-part = "models"
-maps = ["005_intro", "010_jungle"]
-fault = 'levels\shared\decorators\foliage\rocks_river\rocks_river.mode: levels\shared\decorators\foliage\rocks_river\rocks_river: empty render geometry resource *, no exact disc index match'
-reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
-
-[[known]]
-part = "models"
-maps = ["100_citadel"]
-fault = 'levels\solo\100_citadel\decorators\pine_tree_dead\pine_tree_dead.mode: levels\solo\100_citadel\decorators\pine_tree_dead\pine_tree_dead: empty render geometry resource *, no exact disc index match'
-reason = "The disc holds no shape for this plant in any map, so Halo 3 has nothing to draw for it."
-
-[[known]]
-part = "models"
 maps = ["120_halo"]
 fault = 'levels\solo\120_halo\sky\sky_02\sky_02.mode: levels\solo\120_halo\sky\sky_02\sky_02: empty render geometry resource *, no exact disc index match'
 reason = "The disc holds no shape for this sky in any map, and no part of the level uses it."
