@@ -41,7 +41,7 @@ fn packages(ws: &Workspace, suite: &str, requested: &str) -> Result<Names> {
         "apple" => APPLE,
         "windows" => "studio,studio-proto,level-view",
         "upscale-linux" | "upscale-apple" | "upscale-windows" => UPSCALE,
-        "branch" => requested,
+        "branch" | "branch-studio" => requested,
         _ => bail!("unknown test suite {suite}"),
     };
     let mut names = Names::new();
