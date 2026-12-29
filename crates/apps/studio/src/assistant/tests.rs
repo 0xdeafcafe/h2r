@@ -24,6 +24,7 @@ pub fn setup() -> Setup {
         known: false,
         back_to: None,
         key: None,
+        schema: None,
         pictures: std::env::temp_dir(),
     }
 }
@@ -178,7 +179,7 @@ pub(crate) fn uses(id: &str, tool: &str, input: Value) -> Value {
     json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": format!("m{id}"), "content": [{"type": "tool_use", "id": id, "name": tool, "input": input}]}})
 }
 
-fn sent_text(line: &Value) -> &str {
+pub(crate) fn sent_text(line: &Value) -> &str {
     line["message"]["content"][0]["text"].as_str().unwrap()
 }
 

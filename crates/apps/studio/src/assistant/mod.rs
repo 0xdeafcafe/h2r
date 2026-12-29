@@ -23,6 +23,7 @@ pub mod conversation;
 pub mod extras;
 pub(crate) mod labels;
 pub mod ollama;
+pub(crate) mod once;
 pub(crate) mod pictures;
 pub mod pipe;
 pub mod requests;
@@ -42,7 +43,7 @@ use serde_json::{Value, json};
 use crate::app::kept::Kept;
 use crate::app::rush_session::{Harness, is_uuid, new_session_id};
 use crate::app::{App, dates};
-use connect::{Links, Standing};
+use connect::{Links, Machine, Standing};
 use conversation::{About, Changed, Choice, Conversation, Entry, Row, Store, Way, Went, Yours};
 use labels::Label;
 use pipe::{Came, Pipe, Start};
@@ -95,6 +96,9 @@ pub(crate) struct Setup {
     pub known: bool,
     pub back_to: Option<String>,
     pub key: Option<String>,
+    /// It gives one answer of this shape (a JSON Schema), with no tool to
+    /// use, and keeps no conversation ([`once`]).
+    pub schema: Option<Value>,
     pub pictures: PathBuf,
 }
 
@@ -107,6 +111,39 @@ impl Setup {
             cwd: self.cwd.clone(),
         }
     }
+}
+
+/// The program that `choice` starts.
+fn program_of(machine: &Machine, choice: Choice) -> Result<PathBuf, String> {
+    // Ollama is spoken to by a child of ick's own.
+    if choice.way == Way::Ollama {
+        return std::env::current_exe().map_err(|e| e.to_string());
+    }
+    let name = connect::program(choice);
+    (machine.find)(name).ok_or_else(|| format!("There is no {name} on this machine. See Connection"))
+}
+
+/// The owner's key for `choice`, when the settings say to use one.
+fn key_of(machine: &Machine, settings: &Settings, choice: Choice) -> Result<Option<String>, String> {
+    if !settings.keyed(choice) {
+        return Ok(None);
+    }
+    let gone = || host_shell::words::say("Your API key is not in the Keychain any more. See Connection").into_owned();
+    machine.keys.get(choice.runs).map(Some).ok_or_else(gone)
+}
+
+/// Starts the program of `setup`, and opens what is said with it.
+fn begin(machine: &Machine, choice: Choice, setup: &Setup) -> Result<(Box<dyn Wire>, Box<dyn Pipe>), String> {
+    let (start, mut wire): (Start, Box<dyn Wire>) = match choice.runs {
+        _ if choice.way == Way::Ollama => (ollama::start(setup), Box::new(ollama::Ollama::new(setup))),
+        Harness::Claude => (claude::start(setup), Box::new(claude::Claude::new(setup.pictures.clone()))),
+        Harness::Codex => (codex::start(setup), Box::new(codex::Codex::new(setup))),
+    };
+    let mut pipe = (machine.start)(&start)?;
+    for line in wire.open() {
+        pipe.write(&line)?;
+    }
+    Ok((wire, pipe))
 }
 
 /// The owner's choices, `<data>/studio/assistant.json`. Never a key: it says
@@ -867,16 +904,8 @@ impl App {
         let (choice, about, model) = (c.choice, c.about.clone(), c.model.clone());
         let cwd = self.assistant_folder(&about);
         let machine = self.assistant.links.machine.clone();
-        // Ollama is spoken to by a child of ick's own.
-        let program = match choice.way {
-            Way::Ollama => std::env::current_exe().map_err(|e| e.to_string())?,
-            _ => (machine.find)(connect::program(choice))
-                .ok_or_else(|| format!("There is no {} on this machine. See Connection", connect::program(choice)))?,
-        };
-        let key = match settings.keyed(choice) {
-            true => Some(machine.keys.get(choice.runs).ok_or_else(|| host_shell::words::say("Your API key is not in the Keychain any more. See Connection"))?),
-            false => None,
-        };
+        let program = program_of(&machine, choice)?;
+        let key = key_of(&machine, &settings, choice)?;
         // Studio's own program is its server of tools too.
         let tools = self.chat_socket.as_ref().and_then(|socket| {
             Some(ToolServer {
@@ -931,17 +960,10 @@ impl App {
             known: c.known,
             back_to: c.back_to.clone(),
             key,
+            schema: None,
             pictures: store.pictures(id),
         };
-        let (start, mut wire): (Start, Box<dyn Wire>) = match choice.runs {
-            _ if ollama => (ollama::start(&setup), Box::new(ollama::Ollama::new(&setup))),
-            Harness::Claude => (claude::start(&setup), Box::new(claude::Claude::new(setup.pictures.clone()))),
-            Harness::Codex => (codex::start(&setup), Box::new(codex::Codex::new(&setup))),
-        };
-        let mut pipe = (machine.start)(&start)?;
-        for line in wire.open() {
-            pipe.write(&line)?;
-        }
+        let (wire, pipe) = begin(&machine, choice, &setup)?;
         Ok(Run { wire, pipe, resumed: setup.known, heard: false, fits: Vec::new() })
     }
 

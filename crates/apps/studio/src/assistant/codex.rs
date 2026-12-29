@@ -65,6 +65,8 @@ pub(super) struct Codex {
     waiting: VecDeque<Value>,
     /// Its open questions, by their id as text: the id itself, and the method.
     asks: HashMap<String, (Value, String, Value)>,
+    /// The shape every answer has.
+    schema: Option<Value>,
     pictures: PathBuf,
 }
 
@@ -109,6 +111,11 @@ fn options(setup: &Setup) -> Value {
         "approvalPolicy": "on-request",
         "sandbox": "workspace-write",
     });
+    if setup.schema.is_some() {
+        // One answer: it changes nothing, asks nothing, and is not kept.
+        (options["approvalPolicy"], options["sandbox"]) = (json!("never"), json!("read-only"));
+        options["ephemeral"] = json!(true);
+    }
     if setup.key.is_some() {
         options["modelProvider"] = json!(KEY_PROVIDER);
         config.insert(
@@ -141,6 +148,7 @@ impl Codex {
             halt: false,
             waiting: VecDeque::new(),
             asks: HashMap::new(),
+            schema: setup.schema.clone(),
             pictures: setup.pictures.clone(),
         }
     }
@@ -172,7 +180,11 @@ impl Codex {
 
     fn start_turn(&mut self, input: Value) -> String {
         let thread = self.thread.clone();
-        self.request(Sent::Turn, "turn/start", json!({"threadId": thread, "input": input}))
+        let mut turn = json!({"threadId": thread, "input": input});
+        if let Some(schema) = &self.schema {
+            turn["outputSchema"] = schema.clone();
+        }
+        self.request(Sent::Turn, "turn/start", turn)
     }
 
     /// Everything that waited for the thread.

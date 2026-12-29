@@ -65,6 +65,9 @@ pub(crate) enum Origin {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Media {
     Picture,
+    /// The points of the edges a person joins, and those near them
+    /// (docs/apps/studio/whole-levels.md, "Join").
+    JoinPoints,
     Other,
 }
 
@@ -73,10 +76,13 @@ pub(crate) enum Send {
     Words,
     Api,
     WindowMake,
+    /// Make in the Join window.
+    WindowJoin,
 }
 
 /// The upload rule. A disc mark takes precedence over a file's stated
-/// origin. Only the Make button can send a protected picture.
+/// origin. Only a person's Make can send a protected picture, and only the
+/// one in the Join window the points of what is joined there.
 pub(crate) fn access(
     origin: Origin,
     bytes: &[u8],
@@ -86,9 +92,14 @@ pub(crate) fn access(
     let protected = origin != Origin::Own || content::disc_mark::holds(bytes);
     match (media, protected, send) {
         (Media::Picture, _, Send::Words) => Ok(false),
-        (_, false, _) | (Media::Picture, true, Send::WindowMake) => Ok(true),
+        (_, false, _)
+        | (Media::Picture, true, Send::WindowMake | Send::WindowJoin)
+        | (Media::JoinPoints, true, Send::WindowJoin) => Ok(true),
         (Media::Picture, true, Send::Api) => {
             Err("ai.disc_upload: Press Make in Studio to send this picture")
+        }
+        (Media::JoinPoints, true, _) => {
+            Err("ai.disc_upload: Press Make in the Join window to send these points")
         }
         (Media::Other, true, _) => Err("ai.disc_upload: This file stays on this computer"),
     }
@@ -188,7 +199,7 @@ mod tests {
         let png = bitmap_edit::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
         let copied = content::disc_mark::seal_png(&png).unwrap();
         use Media::{Other, Picture};
-        use super::Send::{Api, WindowMake, Words};
+        use super::Send::{Api, WindowJoin, WindowMake, Words};
         assert_eq!(access(Origin::Disc, &png, Picture, WindowMake), Ok(true));
         assert_eq!(access(Origin::Disc, &png, Picture, Words), Ok(false));
         assert!(
@@ -200,8 +211,26 @@ mod tests {
         assert!(access(Origin::Unknown, &png, Picture, Api).is_err());
         assert_eq!(access(Origin::Unknown, &png, Picture, WindowMake), Ok(true));
         assert_eq!(access(Origin::Own, &png, Picture, Api), Ok(true));
-        for send in [Words, Api, WindowMake] {
+        for send in [Words, Api, WindowMake, WindowJoin] {
             assert!(access(Origin::Disc, &[], Other, send).is_err());
         }
+    }
+
+    #[test]
+    fn the_points_of_a_join_go_only_with_make_in_its_window() {
+        use Media::{JoinPoints, Other, Picture};
+        use super::Send::{Api, WindowJoin, WindowMake, Words};
+        for origin in [Origin::Disc, Origin::Unknown] {
+            assert_eq!(access(origin, &[], JoinPoints, WindowJoin), Ok(true));
+            for send in [Words, Api, WindowMake] {
+                let why = access(origin, &[], JoinPoints, send).unwrap_err();
+                assert!(why.starts_with("ai.disc_upload"), "{send:?}: {why}");
+            }
+            // The picture beside them goes with the same press, and nothing else does.
+            assert_eq!(access(origin, &[], Picture, WindowJoin), Ok(true));
+            assert!(access(origin, &[], Other, WindowJoin).is_err());
+        }
+        // What the person made goes for a tool too.
+        assert_eq!(access(Origin::Own, &[], JoinPoints, Api), Ok(true));
     }
 }
