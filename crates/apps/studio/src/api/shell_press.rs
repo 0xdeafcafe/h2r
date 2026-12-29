@@ -26,6 +26,10 @@ const READING: Duration = Duration::from_secs(20);
 /// How long the last frame may wait for all of it to be drawn.
 const SETTLE: Duration = Duration::from_secs(6);
 
+/// Why there are no presses where a person may be at work.
+pub(super) const PRIVATE_ONLY: &str =
+    "shell.press works the mouse and the keys, so it is only for a private ick with no window (h2studio --serve --isolated), never one a person has open";
+
 pub(super) const METHOD: MethodDef = def(
     "shell.press",
     "In --serve --isolated, press and type in the shell as a person does. `do` is steps with `;` between them: click, rclick, dclick, hover, move or reveal <target>, down, up, drag <target> => <target>, type <words>, key [cmd+|ctrl+|shift+|alt+]<name>[*n], hold or release <key>, until <target> (it is drawn), gone <target>, wait <frames>, sleep <ms>, wheel <dy>. A target is [<window>>]<label or part of it>[#<n>][@<dx>,<dy>], win:<window> or x,y; shell.capture lists the labels. An open menu and the words in a search box last for this call only. Answers the words and parts on screen after the last step (`in` keeps those of one window), and what the log said meanwhile. A step that cannot be done is REFUSED with what is on screen, and the steps before it stand",
@@ -159,9 +163,12 @@ mod tests {
     #[test]
     fn presses_are_for_a_private_serve_alone() {
         let mut app = App::new();
-        let mut api = Api::new();
-        assert!(api.methods().iter().all(|m| m.name != METHOD.name));
-        assert!(api.call(&mut app, METHOD.name, json!({"do": "wait 1"})).is_err());
+        for (mut api, window) in [(Api::new(), true), (Api::new(), false), (Api::isolated(), true)] {
+            api.window = window;
+            assert!(api.methods().iter().all(|m| m.name != METHOD.name));
+            let bad = api.call(&mut app, METHOD.name, json!({"do": "wait 1"})).unwrap_err();
+            assert_eq!((bad.code, bad.message.as_str()), (code::REFUSED, PRIVATE_ONLY));
+        }
     }
 
     #[test]

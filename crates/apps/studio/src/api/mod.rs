@@ -1928,6 +1928,9 @@ impl Api {
         if self.window && method == tour_state::METHOD {
             return Err(err(code::REFUSED, "Tour stand-ins require isolated headless Studio"));
         }
+        if method == shell_press::METHOD.name && !self.isolated_serve() {
+            return Err(err(code::REFUSED, shell_press::PRIVATE_ONLY));
+        }
         let methods = self.method_table();
         let Some(d) = methods.get(method) else {
             return Err(err(
