@@ -540,6 +540,14 @@ pub(crate) fn says(ui: &Ui, said: &str, ink: [f32; 4], width: f32) {
     end_at(ui, [x, y + all.len() as f32 * LINE]);
 }
 
+/// Words on the middle line of `cell`, cut where it ends.
+pub(crate) fn one_line(ui: &Ui, said: &str, ink: [f32; 4], cell: Area) {
+    cell.draw(ui, |at| {
+        let ([x, y], _) = at.corners();
+        text(ui, &theme::paint(), x, y, at.height(), at.width() + 1.0, ink, said);
+    });
+}
+
 /// [`says`] in the bold font: the question itself.
 pub(crate) fn asks(ui: &Ui, said: &str, width: f32) {
     let _bold = words::push_bold(ui);
