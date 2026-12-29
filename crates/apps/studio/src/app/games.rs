@@ -395,7 +395,12 @@ impl Row {
             State::New => "Not converted".to_owned(),
             State::Part => format!("{} of {} converted", self.open(), self.levels.len()),
             State::Converting(Some(share)) => format!("Converting, {share}%"),
-            State::Converting(None) => "Converting".to_owned(),
+            // With one level to convert there is nothing to count, so its
+            // name says where it is.
+            State::Converting(None) => match self.levels.iter().find(|l| l.state == LevelState::Now) {
+                Some(level) => format!("Converting {}", level.title),
+                None => "Converting".to_owned(),
+            },
             State::Next(after) => format!("Next, when {after} is done"),
             State::Older => match self.open() {
                 n if n == self.levels.len() => format!("From an older ick. All {n} open"),
@@ -866,6 +871,23 @@ impl App {
             far.now = named_in(&p.line, source.iter().flat_map(|s| &s.maps)).map(|m| stem(&m));
         }
         Some(far)
+    }
+
+    /// The conversion `p` in words, with the level it is on, and the share
+    /// of it that is done once that is known.
+    pub(super) fn converting_words(&self, p: &Progress) -> (String, Option<f32>) {
+        let source = self.content_source(&p.source).ok();
+        // Its id begins with its kind, which is known before the folder has
+        // been read.
+        let kind = || Kind::from_slug(p.source.split(':').next().unwrap_or_default()).map(kind_words);
+        let mut words = format!("Converting {}", source.as_ref().map(source_words).or_else(kind).unwrap_or("a game"));
+        let far = self.games_far().filter(|far| far.source == p.source);
+        if let Some((source, now)) = source.as_ref().zip(far.as_ref().and_then(|far| far.now.as_deref())) {
+            let stem = stem_of(Some(source));
+            let file = source.maps.iter().find(|map| stem(map) == now).map_or(now, String::as_str);
+            words = format!("{words}: {}", self.level_name(source.kind, &source.path, file).0);
+        }
+        (words, far.and_then(|far| far.share).map(|share| f32::from(share) / 100.0))
     }
 
     /// How long the conversion that runs still takes, in words, once two

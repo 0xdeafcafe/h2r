@@ -127,7 +127,7 @@ impl Studio {
             tasks.retain(|task| task.key != PACKAGE_BUILD && (goes.is_none() || task.key.strip_prefix(ON_DEVICE) != goes));
         }
         let mut cells = work_cells(&tasks);
-        cells.extend(error_cells(app.unseen_error()));
+        cells.extend(error_cells(app.footer_error()));
         for cell in &mut cells {
             let room = if cell.does == Does::Error { bar::error_room(area.width()) } else { WORDS_MAX };
             cell.words = crate::ui::kit::words::fit(ui, &cell.words, room);
@@ -328,6 +328,17 @@ mod tests {
         assert_eq!(app.unseen_error(), None);
         h.frame(&mut app, 1.0 / 60.0).unwrap();
         assert!(h.scene.find("##status-row>###status-error").is_err());
+    }
+
+    /// What is wrong with the level is not said on Home or in Settings, and
+    /// nothing of it is lost.
+    #[test]
+    fn a_level_s_error_is_left_out_of_a_page_without_the_level() {
+        let mut app = App::new();
+        app.level_notice("9 netgame flags are left out of every game");
+        assert!(app.unseen_error().is_some() && app.footer_error().is_none(), "Home is in front");
+        app.error("package did not open");
+        assert_eq!(app.footer_error(), Some("package did not open"));
     }
 
     #[test]

@@ -2374,6 +2374,21 @@ impl App {
     pub fn notice(&mut self, msg: impl Into<String>) {
         self.log_mut().notice(msg);
     }
+    /// A [`Self::notice`] of the open level, which says nothing of the other
+    /// pages: their footer leaves it out.
+    pub(crate) fn level_notice(&mut self, msg: impl Into<String>) {
+        self.log_mut().level_notice(msg);
+    }
+    /// What the footer of the page in front shows of [`Self::unseen_error`]:
+    /// one of the open level only on the level and its own pages.
+    pub(crate) fn footer_error(&self) -> Option<&str> {
+        let away = match self.front_page() {
+            shell::Page::Link(_) => true,
+            shell::Page::Doc(doc) => doc != Doc::Map,
+            _ => false,
+        };
+        self.unseen_error().filter(|_| !(away && self.log.unseen_is_of_level()))
+    }
     /// Logs an error; the caller logs success its own way.
     fn ok_or_log<T>(&mut self, r: scenario_edit::Result<T>) -> Option<T> {
         r.map_err(|e| self.error(e.to_string())).ok()

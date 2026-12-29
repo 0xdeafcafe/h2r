@@ -31,7 +31,7 @@ status bar, after the hint:
 | A map being shared (`App::sharing`, [shared-recipes.md](shared-recipes.md)) | `share`, `Sharing <map>`, step what is being built | none |
 | A running job (`Jobs::running`) | `job:<id>`, its label, step its last output line | none |
 | … a lightmap bake (`App::light_bake_status`) | `<label>: <map>`, step `Baking BSP 2 (1 done) · 12 s`, with `map 2 of 5` in a Generate lightmaps queue | the BSPs done of all, as a share |
-| … a content install, an import (`App::content_progress`) | `<label>: <source>`, step the installer's line | the installer's gauge |
+| … a content install, an import (`App::content_progress`) | `Converting Halo: Blood Gulch`, the game and the level it is on (`App::converting_words`), step the installer's line | the levels done of all, once there is one |
 | … a package build (`build-project`, `check-package`) | its label and last line | none |
 | A Campaign Evolved import | `import:<id>`, `Importing <level>`, step the stage | stages done of 5 |
 
@@ -67,7 +67,8 @@ first three are `work_cells` and `error_cells`:
    listing games, extracting a disc and converting content each supply
    a tooltip for their Cancel button. `App::cancel_work` routes it to
    the task it describes.
-3. An error nobody has seen (`App::unseen_error`), in up to 640 points of a
+3. An error nobody has seen (`App::footer_error`; one of the open level,
+   `App::level_notice`, only on the level and its own pages), in up to 640 points of a
    wide window and 320 of a narrow one (`bar::error_room`). It leaves when a
    press opens the Console, the cross beside it puts it away, the Console is
    in front (`App::error_seen`), a level opens, or after 30 seconds

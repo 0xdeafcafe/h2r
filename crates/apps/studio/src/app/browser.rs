@@ -1452,6 +1452,11 @@ impl App {
         self.log_mut().notice(msg);
     }
 
+    /// A [`Self::notice`] of the open level.
+    pub(crate) fn level_notice(&mut self, msg: impl Into<String>) {
+        self.log_mut().level_notice(msg);
+    }
+
     /// The document a line is logged for: the tag in front, else the level.
     fn log_doc(&self) -> Doc {
         self.front_tag_doc().map_or(Doc::Map, Doc::Tag)

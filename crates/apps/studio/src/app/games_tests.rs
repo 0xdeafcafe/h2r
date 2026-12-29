@@ -109,6 +109,20 @@ fn a_level_that_failed_is_red_until_it_is_left_alone() {
     assert_eq!((alone.needs(), alone.next()), (false, Some(Next::Convert)));
 }
 
+/// The status bar has the game's name and the level it is on, not where
+/// the disc is.
+#[test]
+fn a_conversion_is_said_by_the_name_of_its_game_and_level() {
+    let t = Temp::new("games-words");
+    let (mut app, [_, _, halo3]) = three(&t);
+    app.install_for_test(&halo3, None);
+    let words = |app: &App| app.converting_words(&app.content_progress().unwrap());
+    assert_eq!(words(&app), ("Converting Halo 3".to_owned(), None));
+    app.install_line_for_test("010_jungle: bot nav meshes");
+    assert_eq!(words(&app), ("Converting Halo 3: Sierra 117".to_owned(), None));
+    assert_eq!(row(&mut app, &halo3).says(), "Converting Sierra 117");
+}
+
 #[test]
 fn a_second_conversion_waits_and_says_after_what() {
     let t = Temp::new("games-queue");
