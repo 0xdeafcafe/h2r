@@ -86,6 +86,11 @@ fn hill(steps: &[(&str, Brush, [f32; 2], f32)]) -> Recipe {
     recipe
 }
 
+/// How far the ground that is built may be from the one that was shaped: a
+/// sample is left out while the triangle over it is within 0.03 of it
+/// (`ground_edit::Budget::tolerance`), and between samples it is a little more.
+const NEAR: f32 = 0.05;
+
 #[test]
 fn someone_stands_on_the_ground_that_was_shaped() {
     let was = hill(&[]);
@@ -100,7 +105,7 @@ fn someone_stands_on_the_ground_that_was_shaped() {
         match want {
             Some(z) => {
                 let got = stands.unwrap_or_else(|| panic!("nothing holds anyone up at {at:?}"));
-                assert!((got - z).abs() < 0.02, "at {at:?} the ground is {z} high and is stood on at {got}");
+                assert!((got - z).abs() < NEAR, "at {at:?} the ground is {z} high and is stood on at {got}");
                 assert!(after.open([at[0], at[1], z + 0.7]), "{at:?}: no room for a head");
                 assert!(!after.open([at[0], at[1], z - 0.1]), "{at:?}: the ground is hollow");
             }
@@ -108,7 +113,7 @@ fn someone_stands_on_the_ground_that_was_shaped() {
             // whoever cut it; until then nobody falls out of the world.
             None => {
                 let shut = shaped.sheet_at(at).expect("on the sheet").z;
-                assert!(stands.is_some_and(|z| (z - shut).abs() < 0.02), "{at:?} is a hole at {shut}, stood on at {stands:?}");
+                assert!(stands.is_some_and(|z| (z - shut).abs() < NEAR), "{at:?} is a hole at {shut}, stood on at {stands:?}");
             }
         }
         moved += usize::from(match (before.floor(at), stands) {
@@ -304,7 +309,8 @@ fn light(level: &Session, p: [f32; 3]) -> f32 {
     b.world(&lit.parts, &lit.lightmaps);
     let scene = b.finish();
     let at = scene.light_at(p);
-    let how = || format!("a lit floor at {p:?}: {} parts, {} failed, lit {:?}, {} pages, {:?} under it", lit.parts.len(), lit.failed, lit.bsps.iter().map(|l| &l.lighting).collect::<Vec<_>>(), lit.lightmaps.len(), scene.floor.under(p));
+    let batches: Vec<_> = scene.world.batches.iter().map(|b| (b.blend, b.lightmap, b.indices.len())).collect();
+    let how = || format!("a lit floor at {p:?}: {} parts, {} failed, lit {:?}, {} pages, {:?}, {batches:?}", lit.parts.len(), lit.failed, lit.bsps.iter().map(|l| &l.lighting).collect::<Vec<_>>(), lit.lightmaps.len(), scene.stats);
     at.unwrap_or_else(|| panic!("{}", how())).iter().sum()
 }
 

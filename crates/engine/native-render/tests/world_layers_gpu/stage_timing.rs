@@ -183,8 +183,12 @@ fn encoded_stages_get_ordered_nonzero_times_from_their_passes() {
     // first. Both run inside the frame's span.
     let span_start = t.stages.iter().filter_map(|s| s.start_ns).min().unwrap();
     assert!(first.start_ns.unwrap() >= span_start && second.start_ns.unwrap() >= span_start);
-    let why = stage("unstamped").nanos.as_ref().unwrap_err();
-    assert!(why.contains("pass_stamps"), "{why}");
+    // Its pass asks for no stamps: it is timed where the adapter can write one
+    // between commands, and named where it can not.
+    match &stage("unstamped").nanos {
+        Ok(_) => assert!(support.in_encoders, "timed by nothing"),
+        Err(why) => assert!(why.contains("pass_stamps"), "{why}"),
+    }
     let span = t.span_ns.expect("a span");
     assert!(span >= second.start_ns.unwrap() + second.nanos.clone().unwrap(), "the span holds every stage");
     assert!(t.covered_nanos() <= span);
