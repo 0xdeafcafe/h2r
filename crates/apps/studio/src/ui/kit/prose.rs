@@ -171,6 +171,12 @@ pub(super) fn lead(ui: &Ui, said: &str, width: f32) {
     end_at(ui, [x, y + positions.last().map_or(0, |p| p.1 + 1) as f32 * h]);
 }
 
+/// How tall [`say`] draws `said`.
+#[cfg(feature = "native")]
+pub(super) fn tall(ui: &Ui, said: &str, width: f32) -> f32 {
+    put(ui, None, [0.0; 2], width, t::TEXT, said)
+}
+
 /// A paragraph.
 pub(crate) fn say(ui: &Ui, ink: [f32; 4], said: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();

@@ -608,7 +608,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("light-lens", M::View, "Show", Some(Icon::Sky), "Sky and weather", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
     def("game-text", M::View, "Show", Some(Icon::Warning), "Game text", "What the running game says is wrong, over the picture", R::Window(W::GameText)).key(K::GameText),
     def("review", M::View, "Show", Some(Icon::Done), "Review", "Work that waits for you in History", R::Window(W::Review)),
-    def("assistant", M::View, "Show", Some(Icon::Chat), "Assistant", "Ask Claude or Codex about the open document or edit it", R::Window(W::Assistant)).key(K::Row("assistant")),
+    def("assistant", M::View, "Show", Some(Icon::Chat), "Assistant", "Ask Claude, Codex or Ollama about the open document", R::Window(W::Assistant)).key(K::Row("assistant")),
     def("fold-panes", M::View, "Layout", Some(Icon::Split), "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
     def("lock-layout", M::View, "Layout", Some(Icon::Lock), "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
     def("reset-layout", M::View, "Layout", Some(Icon::Refresh), "Reset layout", "Put every pane back where it starts", R::Window(W::ResetLayout)),

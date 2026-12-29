@@ -1,10 +1,11 @@
-//! Asking Guilty Spark with a made-up assistant: he answers, shines on three
+//! Asking Guilty Spark with a made-up AI: he answers, shines on three
 //! real controls one after another, waits until each is really pressed, and stops.
 //! No disc, no game, no program is started.
 
 use anyhow::{Result, ensure};
 use dear_imgui_rs::Key;
 use serde_json::json;
+use spark_guide::meet::Source;
 use spark_guide::pace::Often;
 
 use super::{Headless, Run, SIZE, Step, Walk, walk_bare};
@@ -29,6 +30,7 @@ fn open(run: &mut Run) -> Result<(Walk<'_>, Fakes)> {
     app.set_data_root(run.data.path().to_owned());
     app.no_window = true;
     let fake = Fakes::install(&mut app);
+    app.spark.choose(|c| c.answers = Source::Ai)?;
     app.open_page("settings").map_err(anyhow::Error::msg)?;
     Ok((Walk::of(run, h, Box::new(app)), fake))
 }

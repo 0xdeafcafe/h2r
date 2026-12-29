@@ -332,7 +332,8 @@ pub(crate) fn loading_line(
     cancel.show(ui)
 }
 
-fn spinner(ui: &Ui) {
+/// Work with no end in sight, as tall as a line.
+pub(in crate::ui::kit) fn spinner(ui: &Ui) {
     let side = ui.text_line_height();
     let [x, y] = ui.cursor_screen_pos();
     let radius = side * 0.36;

@@ -24,7 +24,7 @@ const ANSWER: &str = "assistant.answer";
 /// What only the owner does.
 pub const OWNERS: [&str; 3] = [SEND, STOP, ANSWER];
 
-const ONE: &str = r#"{"id":"string","name":"string","package":"string|null","map":"string|null","tag":"string|null","with":"claude|codex|rush-claude|rush-codex","used":"integer","working":"boolean","shown":"boolean"}"#;
+const ONE: &str = r#"{"id":"string","name":"string","package":"string|null","map":"string|null","tag":"string|null","with":"claude|codex|rush-claude|rush-codex|ollama","used":"integer","working":"boolean","shown":"boolean"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(

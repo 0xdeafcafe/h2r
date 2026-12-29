@@ -41,6 +41,15 @@ In the right pane the Sound and Voice previews show the waveforms of two example
 the project. It lists the Practice package alongside what the
 exercise opens on the computer. The browser and desktop use the same picture sources as Home.
 
+## The list of pages
+
+**Search the guide** over the list leaves the pages that have every word typed,
+in any order, the last one half typed or a letter wrong (`guide::saying`). It is
+the search [Guilty Spark](../spark.md#how-it-finds) answers from: one index
+(`app/guide/index.rs`), of the pages alone in the browser. An address may name a
+heading after its page, `guide:tags/what-a-weapon-fires`, and the page opens
+there.
+
 ## A page
 
 The document bar follows the same history as Back and Forward. It shows

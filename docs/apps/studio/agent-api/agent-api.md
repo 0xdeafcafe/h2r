@@ -822,12 +822,13 @@ is counted ([cinematics.md](../cinematics.md#halo-2s-own-cutscenes)).
 ### Guilty Spark
 
 `spark.look`, `.show`, `.say`, `.state` and `.stop` point somebody at a control
-([spark.md](../spark.md#the-api)). Two change how he is:
+([spark.md](../spark.md#the-api)). One searches the guide, and two change how he is:
 
 | Method | Params | Answers |
 |---|---|---|
-| `spark.set` | `speaks`: `on` (hints and errors), `faults` (only when something is wrong) or `off` (put away, and quiet). Kept in `spark.json`, as the person's own choice | what `spark.state` does |
-| `spark.introduce` | none. Opens the box in which he says who he is, for a test or a picture: an ick with no window never opens it by itself | what `spark.state` does |
+| `spark.set` | `speaks`: `on` (hints and errors), `faults` (only when something is wrong) or `off` (put away, and quiet). `answers`: `guide` or `ai`, which is refused while no AI can answer. Kept in `spark.json`, as the person's own choice | what `spark.state` does |
+| `spark.find` | `question`, in plain words | `found`: at most five, each `title`, `says`, `does` (`walk` or `guide`) and `to`. No AI is asked |
+| `spark.introduce` | none opens the box in which he says who he is: an ick with no window never opens it by itself. `state` and `who` open [one page of it](../spark.md#the-api) for a picture, in an ick with no window alone | what `spark.state` does |
 
 `spark.state` has `speaks`, and `out`: whether the last frame had him out of
 his place in the status bar. `here` is whether he is to be there at all.

@@ -1,8 +1,9 @@
-//! Settings, Guilty Spark: when he speaks, how often, whether he points, who answers
-//! what he is asked, and the hints there are (docs/apps/studio/spark.md).
+//! Settings, Guilty Spark: where his answers come from, when he speaks, how often,
+//! whether he points, and the hints there are (docs/apps/studio/spark.md).
 
 use dear_imgui_rs::Ui;
 use spark_guide::lines::{self, HINTS, SPEAKS};
+use spark_guide::meet::Source;
 use spark_guide::pace::{Often, Speaks};
 
 use super::sections::{Part, Sections};
@@ -47,6 +48,7 @@ impl SparkForm {
             let said = format!("He is a plain ball here: {why}. Add your Halo 1 or Halo 2 in Games and he is himself.");
             feedback::explain(ui, Level::Info, &said, ui.content_region_avail()[0]);
         }
+        self.answers(ui, app, now.answers);
         let tip = Tip::new("He speaks", "When he says something without being asked");
         Property { id: "spark-speaks", tip, ..Property::default() }.form(ui, |width, _| {
             let at = SPEAKS.iter().position(|(s, ..)| *s == now.speaks).unwrap_or(0);
@@ -72,11 +74,7 @@ impl SparkForm {
         if let Some(on) = switch_off(ui, "spark-sounds", tip, "A soft sound when you talk to him", now.sounds, off.as_deref()) {
             choose(app, |c| c.sounds = on);
         }
-        let tip = Tip::new("Questions", "Your own assistant answers what he is asked. It gets the names of what is on the page, never a picture or a sound");
-        if let Some(on) = switch(ui, "spark-asks", tip, "Pass questions to my assistant", now.asks) {
-            choose(app, |c| c.asks = on);
-        }
-        let tip = Tip::new("His conversations", "What he is asked is kept as a conversation. Go to chat in his box opens it, listed or not");
+        let tip = Tip::new("His conversations", "What an AI is asked for him is kept as a conversation. Go to chat in his box opens it, listed or not");
         if let Some(on) = switch(ui, "spark-chats", tip, "List them in the Assistant with the others", now.chats) {
             choose(app, |c| c.chats = on);
         }
@@ -109,6 +107,27 @@ impl SparkForm {
         if self.all {
             self.hints(ui, app, &now);
         }
+    }
+
+    /// Where his answers come from, and who that is.
+    fn answers(&self, ui: &Ui, app: &mut App, now: Source) {
+        let known = app.spark_knows_minds();
+        let who = match (now, app.spark_answers_by()) {
+            (Source::Guide, _) => "No AI is asked anything".to_owned(),
+            (Source::Ai, Some(who)) => format!("{who} answers. It gets the names of what is on the page, never a picture or a sound"),
+            (Source::Ai, None) if !known => "Looking for the one that answers".to_owned(),
+            (Source::Ai, None) => "None can answer now, so the guide does. See Connections".to_owned(),
+        };
+        let tip = Tip::new("Answers from", "Where the answers to your questions come from");
+        Property { id: "spark-answers", tip, note: &who, ..Property::default() }.form(ui, |width, _| {
+            let does = ["He searches the guide and shows you how", "An AI you have connected chats, and can do things for you"];
+            let at = usize::from(now == Source::Ai);
+            match tabs::choice(ui, "Answers from", &[lines::THE_GUIDE[0], lines::AN_AI], &does, "spark-answers", at, width) {
+                Some(0) => app.spark_answers_from(Source::Guide),
+                Some(_) => app.spark_wants_ai(),
+                None => {}
+            }
+        });
     }
 
     fn hints(&mut self, ui: &Ui, app: &mut App, now: &Choices) {

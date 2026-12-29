@@ -386,14 +386,14 @@ impl Assistant {
         let words = Choice::ALL.map(Choice::label);
         let on = Choice::ALL.iter().position(|c| *c == choice).unwrap_or(0);
         let note = format!("{}{}", standing.words(), model.map(|m| format!(", {m}")).unwrap_or_default());
-        let tip = Tip::new("Who answers", "Your own Claude or Codex, or Rush, which picks an account").note(&note);
+        let tip = Tip::new("Who answers", "Your own Claude, Codex or Ollama, or Rush, which picks an account").note(&note);
         let off = working.then_some("It is still working: stop it first");
         let combo = Combo::new("assistant-who", tip, choice.label(), width).ink(if ready { t::TEXT } else { t::WARN }).off(off);
         if let Some(to) = combo.choose(ui, &words, on).map(|n| Choice::ALL[n]) {
             let model = settings.models.get(to.id()).cloned();
             match id {
                 Some(id) => self.wrong = cx.app.assistant_choose(id, to, model).err().unwrap_or_default(),
-                None => cx.app.assistant_settings(|s| s.choice = to),
+                None => cx.app.assistant_prefers(to),
             }
         }
     }

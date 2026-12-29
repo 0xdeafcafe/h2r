@@ -12,13 +12,13 @@ Ask your own Claude or Codex to do a piece of work in ick, then look at what it 
 
 - **Conversations**: The ones about this map or package. **All** has the rest
 - **New conversation**: Begins another beside this one
-- **Connections**: Who answers: Claude, Codex, or either through Rush
+- **Connections**: Who answers: Claude, Codex, either through Rush, or Ollama
 - **The labels over the box**: What goes along with your words. Press one to leave it out
 - **History > Waiting for you**: Work ready for your verdict, with each proposal's details
 
 ## Things people do first
 
-1. **Connect**: Press **Connections**. Claude or Codex has to be on this computer. **Sign in** opens its own sign-in in a terminal, and ick sees no password.
+1. **Connect**: Press **Connections**. Claude or Codex has to be on this computer. **Sign in** opens its own sign-in in a terminal, and ick sees no password. Ollama needs no account: open it, and **Download** gets it a model if it has none.
 2. **Ask**: Type what you want and press `Return`. Or press `Cmd+K` anywhere, type a question and choose **Ask the assistant** at the end of the list. With no matches, `Return` asks it straight away.
 3. **Show it something**: Drop a tag, a thing in the level, a picture or a file on it.
 4. **Look at a change**: Each one is a card with what it was and what it is now. **Accept** keeps it, **Undo** puts it back.
@@ -47,6 +47,7 @@ What the assistant changes in a level or a tag waits to be saved like a change o
 
 ## What ick can't do yet
 
+- Changes made by Ollama. It answers, and says what to press.
 - The assistant in the web browser. It is in ick for your computer.
 - Tools from a site that has its own sign-in page. One that takes a key works.
 

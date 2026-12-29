@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use crate::app::rush_session::Harness;
 use crate::assistant::connect::{Standing, install_url, limits, program};
 use crate::assistant::conversation::{Choice, Way};
+use crate::assistant::ollama;
+use crate::app::App;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -80,9 +82,24 @@ impl Connect {
             let level = match standing {
                 Standing::Ready(_) => Level::Done,
                 Standing::Looking => Level::Info,
-                Standing::Missing | Standing::SignedOut => Level::Warning,
+                Standing::Missing | Standing::SignedOut | Standing::Asleep | Standing::NoModel => Level::Warning,
             };
             feedback::message(ui, level, standing.words(), w);
+            let pull = cx.app.assistant.links.pull.as_ref().filter(|_| choice.way == Way::Ollama);
+            let (offer, bytes) = App::assistant_offer();
+            let mut coming = None;
+            if let Some(pull) = pull {
+                coming = pull.failed.is_none().then(|| pull.share());
+                match &pull.failed {
+                    Some(why) => feedback::explain(ui, Level::Error, why, w),
+                    None => words::paragraph(ui, &format!("{}, {} of {}", pull.model, ollama::size(pull.at[0]), ollama::size(pull.at[1])), t::DIM, w),
+                }
+            } else if standing == Standing::NoModel {
+                words::paragraph(ui, &format!("Ollama can download {offer} for you, {}", ollama::size(bytes)), t::DIM, w);
+            }
+            if let Some(share) = coming {
+                feedback::progress(ui, w, Some(share));
+            }
             for limit in limits(choice) {
                 words::paragraph(ui, limit, t::DIM, w);
             }
@@ -92,13 +109,24 @@ impl Connect {
                     self.wrong = cx.app.pick_default_assistant(choice).err().unwrap_or_default();
                 }
                 match standing {
+                    _ if coming.is_some() => {
+                        if row.show(Button::new(&of("stop"), "Stop", "Ends the download. What is here already is not downloaded again")) {
+                            cx.app.assistant.links.pull = None;
+                        }
+                    }
+                    Standing::NoModel => {
+                        let does = "Ollama downloads this model to your computer and keeps it";
+                        if row.show(Button::new(&of("download"), "Download", does)) {
+                            self.wrong = cx.app.assistant_download().err().unwrap_or_default();
+                        }
+                    }
                     Standing::Missing => {
                         let url = install_url(choice);
                         if row.show(Button::new(&of("get"), "Get it", url).tone(Tone::Link)) {
                             button::open_web(ui, url);
                         }
                     }
-                    Standing::SignedOut | Standing::Ready(_) if !settings.keyed(choice) => {
+                    Standing::SignedOut | Standing::Ready(_) if choice.way != Way::Ollama && !settings.keyed(choice) => {
                         let does = format!("Opens the sign-in of {} itself, in a terminal. ick sees no password and no key", program(choice));
                         let words = if standing.ready() { "Sign in again" } else { "Sign in" };
                         if row.show(Button::new(&of("sign-in"), words, &does).icon(Icon::Key)) {
@@ -107,11 +135,11 @@ impl Connect {
                     }
                     _ => {}
                 }
-                if row.show(Button::new(&of("look"), "Look again", "Asks the program again whether it is signed in").tone(Tone::Link)) {
+                if row.show(Button::new(&of("look"), "Look again", "Asks the program again whether it can answer").tone(Tone::Link)) {
                     cx.app.assistant.links.look_again();
                 }
             });
-            if choice.way != Way::Rush {
+            if matches!(choice.way, Way::Claude | Way::Codex) {
                 self.key(cx, choice, settings.keyed(choice), w);
             }
             self.model(cx, choice, settings.models.get(id).map(String::as_str).unwrap_or_default(), w);
@@ -164,8 +192,12 @@ impl Connect {
     fn model(&mut self, cx: &mut Cx<'_, '_>, choice: Choice, now: &str, width: f32) {
         let id = choice.id();
         let typed = self.models.entry(id).or_insert_with(|| now.to_owned());
-        let tip = Tip::new("Model", "The model to ask for, by the name the program knows it by. Empty is the program's own choice");
-        TextField::new(&format!("assistant-{id}-model"), tip, "Model: the program's own choice", width).show(cx.ui, typed);
+        let tip = Tip::new("Model", match choice.way {
+            Way::Ollama => "The model to ask for, by its name in Ollama. Empty is the first one here that can use tools. A cloud model runs on Ollama's computers",
+            _ => "The model to ask for, by the name the program knows it by. Empty is the program's own choice",
+        });
+        let hint = if choice.way == Way::Ollama { "Model: the first that fits" } else { "Model: the program's own choice" };
+        TextField::new(&format!("assistant-{id}-model"), tip, hint, width).show(cx.ui, typed);
         if cx.ui.is_item_deactivated() && typed.trim() != now {
             let model = typed.trim().to_owned();
             cx.app.assistant_settings(|s| match model.is_empty() {

@@ -13,6 +13,8 @@ pub(crate) use panel::{
 };
 #[cfg(feature = "native")]
 pub(crate) use panel::banner;
+#[cfg(feature = "native")]
+pub(super) use panel::spinner;
 #[cfg(test)]
 pub(crate) use panel::{card_column, card_pad, card_top};
 

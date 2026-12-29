@@ -299,6 +299,8 @@ impl Assistant {
             Standing::Ready(_) | Standing::Looking => ("Ask about what is open, or say what to change".to_owned(), None),
             Standing::Missing => (format!("{} is not on this computer", choice.label()), Some(("Connections\u{2026}", "Shows who can answer here, and how to get them"))),
             Standing::SignedOut => (format!("{} is not signed in", choice.label()), Some(("Connections\u{2026}", "Shows who can answer here, and how to sign in"))),
+            Standing::Asleep => (format!("{} is not running. Open it, and it can answer", choice.label()), Some(("Connections\u{2026}", "Shows how each of them stands"))),
+            Standing::NoModel => (format!("{} has no model that can answer", choice.label()), Some(("Connections\u{2026}", "Shows the model it can download"))),
         };
         if feedback::empty(cx.ui, "assistant-first", Icon::Chat, &words, "", act, room) {
             cx.app.assistant.connect = true;

@@ -718,6 +718,7 @@ the right inside a wide field, and once for a name and its field. An empty state
 | A first step (`prose::step_cards`): a picture, its number or tick, what is done and one button; the next one stands out | The button goes there | | Tab |
 | Something to make (`prose::make_cards`): a picture, its name and a line, **Read** and **Try it** | Picks it; the links open its page and its editor | | Tab |
 | What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
+| A few to take one of, in a narrow box (`offer::offers`): each its name, how it stands and one button, with a line between. A spinner or a bar says that it is on its way | The button goes there | | Tab |
 | The splash (`splash::Splash`, 620 by 330) | | | |
 | [History](design/history.md) entry (`moment::Moment`) with a thumbnail or icon, a sentence, who and when. A dot marks work waiting or unsaved and a gold diamond marks a save point | Picks it | Right click opens its actions | Return, Up and Down |
 | Before and after (`compare::Compare`): a picture with a line across it, side by side, or one after the other. `Sight` keeps the line and the zoom, `Ghost` is the box of a thing that moved. The divider starts at 44%. Each source covers its own well, with a 4 pt gap in side-by-side mode. Fit shows the full source. `show_labeled` can place names at the bottom | Changes the one that is up, with reduced motion | The line; near, the picture | Left and Right the line; `+`, `-` and `0` the zoom |
