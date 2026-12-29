@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use scenario_edit::fixture;
+use scenario_edit::layers::LayerId;
 
 use super::*;
 use crate::app::tag_doc::Access;
