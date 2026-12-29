@@ -5,6 +5,7 @@
 //! has waited, never about the person. Where work could be lost he is plain.
 //! `**` is bold and names a control as the page writes it.
 
+use crate::meet::{Mind, Stands};
 use crate::pace::Speaks;
 
 /// His name, as menus and Settings write it.
@@ -65,9 +66,16 @@ pub static HINTS: [Hint; 24] = [
 
 /// Hello, in his box before anything is asked.
 pub const HELLO: &str = "Press me and ask. I know where everything is, and I have been hoping somebody would check.";
-/// What he says of himself the first time ever, over **Let him stay** and
-/// **Skip him**.
-pub const INTRODUCTION: &str = "343 Guilty Spark, at your service. I know where everything is, and I can show you. Press my place in the corner to put me away, or to have me back.";
+/// What he says of himself where his answers are to use nobody, over **Let him
+/// stay** and **Skip him**.
+pub const ALONE: &str = "343 Guilty Spark, at your service. I know where everything is, and I can show you. Press my place in the corner to put me away, or to have me back.";
+/// What he says of himself the first time ever, over the three he can borrow
+/// a mind of.
+pub const INTRODUCTION: &str = "343 Guilty Spark, at your service. I can lead you through twelve things by myself. For anything else I borrow a mind. Whose?";
+/// A question with no walk, while nobody is there to ask. The question stays.
+pub const KEPT: &str = "I have no walk for that. Connect a mind and I answer this one at once.";
+/// What to ask him, once he can answer anything.
+pub const QUESTIONS: [&str; 3] = ["How do I make my sniper rifle fire rockets?", "Make this level look like a rainy night", "How do I play this on my phone?"];
 /// How much he speaks, in Settings and in the menu of his place in the
 /// status bar: the choice, its words and what it does.
 pub const SPEAKS: [(Speaks, &str, &str); 3] = [
@@ -80,7 +88,6 @@ pub const NO_HINT: &str = "Guilty Spark has no hint for this page. Press him to 
 pub const ASK_FIELD: &str = "How do I…";
 pub const THINKING: &str = "Consulting the index. I know the answer already, but there is a procedure.";
 pub const NOT_FOUND: &str = "I have no walk for that. The guide may. An oversight, and not one of mine.";
-pub const NO_AI: &str = "To have me answer anything at all, connect your own Claude or Codex.";
 pub const ALL_DONE: &str = "Done, and in the correct order. I could weep, had anybody fitted me for it.";
 /// While he waits for the page a step led to, before he is asked again.
 pub const LOOKING: &str = "One moment. I am looking at where that has put you, and then on to the next.";
@@ -94,6 +101,81 @@ pub const NO_COMMAND: &str = "This step has no command. Only you can do it";
 pub const SEEN_ALL: &str = "You have had every hint I own. **Start again** gives me something to do. Please.";
 pub const AI_FAILED: &str = "Your assistant did not answer. Your work is untouched.";
 pub const BAD_STEPS: &str = "The answer came without steps I can follow, so here it is in words.";
+
+/// How it is that somebody answers for him.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    SignedIn,
+    /// On the person's own API key.
+    Keyed,
+    /// It runs on this computer, with no account.
+    Here,
+}
+
+/// The first time ever, when `who` can answer already.
+pub fn through(who: &str, how: How) -> String {
+    let how = match how {
+        How::SignedIn => "is signed in on this Mac",
+        How::Keyed => "has your API key",
+        How::Here => "runs on this Mac",
+    };
+    format!("343 Guilty Spark, at your service. {who} {how}, so I answer through it. Ask me anything.")
+}
+
+/// While `who` is being installed.
+pub fn waits(who: Mind) -> String {
+    format!("Install {} from the page that opened. I look for it every few seconds. I am very good at waiting.", who.name())
+}
+
+/// `who` is installed, and signed out.
+pub fn sign_in(who: Mind) -> String {
+    format!("There it is. Now sign in. {} does that in its own window, and I never see your password.", who.name())
+}
+
+/// `who` is installed, and does not run.
+pub fn wakes(who: Mind) -> String {
+    let who = who.name();
+    format!("There it is. Now open {who}. It has to be running before I can ask it anything.")
+}
+
+/// `who` runs, and has no model for him.
+pub fn needs_model(who: Mind) -> String {
+    format!("{} runs, and has no model I can use. It can download one itself. I shall count every byte.", who.name())
+}
+
+/// `who` can answer from now on.
+pub fn connected(who: &str) -> String {
+    format!("{who} answers for me now. Try one of these, or your own.")
+}
+
+/// The dim line under a name in the list of three.
+pub fn stands(who: Mind, how: Stands) -> &'static str {
+    match (how, who) {
+        (Stands::Looking, _) => "Looking for it",
+        (Stands::Missing, Mind::Codex) => "With ChatGPT Plus or higher",
+        (Stands::Missing, Mind::Claude) => "With Claude Pro or higher",
+        (Stands::Missing, Mind::Ollama) => "Free, runs on this Mac. Simpler answers",
+        (Stands::SignedOut, _) => "Installed, signed out",
+        (Stands::Asleep, _) => "Installed, not running",
+        (Stands::NoModel, _) => "Running, needs a model",
+        (Stands::Ready, Mind::Ollama) => "Ready, runs on this Mac",
+        (Stands::Ready, _) => "Signed in",
+    }
+}
+
+/// The same while he waits for it.
+pub const NOT_YET: &str = "Not on this Mac yet";
+
+/// The button beside it.
+pub fn offers(who: Mind, how: Stands) -> &'static str {
+    match (how, who) {
+        (Stands::Looking | Stands::Missing, Mind::Codex) => "Get Codex",
+        (Stands::Looking | Stands::Missing, Mind::Claude) => "Get Claude",
+        (Stands::Looking | Stands::Missing, Mind::Ollama) => "Get Ollama",
+        (Stands::SignedOut, _) => "Sign in",
+        (Stands::Asleep | Stands::NoModel | Stands::Ready, _) => "Use it",
+    }
+}
 
 /// What a fault says: plain first. `{}` is the program's own reason.
 pub const FAULT_SCRIPT: &str = "The script did not compile: {} Nothing in the level changed.";
@@ -251,7 +333,7 @@ mod tests {
         all.extend(WALKS.iter().flat_map(|w| w.steps.iter().map(|s| (w.id, s.words))));
         all.extend(EXAMPLES);
         all.extend([
-            ("hello", HELLO), ("introduction", INTRODUCTION), ("no hint", NO_HINT), ("thinking", THINKING), ("not found", NOT_FOUND), ("no ai", NO_AI),
+            ("hello", HELLO), ("introduction", INTRODUCTION), ("alone", ALONE), ("kept", KEPT), ("no hint", NO_HINT), ("thinking", THINKING), ("not found", NOT_FOUND),
             ("done", ALL_DONE), ("stopped", STOPPED), ("looking", LOOKING), ("asks you", ASKS_YOU), ("too long", TOO_LONG), ("not here", NOT_HERE), ("no command", NO_COMMAND), ("seen all", SEEN_ALL),
             ("ai failed", AI_FAILED), ("bad steps", BAD_STEPS), ("script", FAULT_SCRIPT), ("save", FAULT_SAVE), ("game", FAULT_GAME),
         ]);
@@ -260,12 +342,41 @@ mod tests {
 
     #[test]
     fn every_line_fits_his_box() {
-        for (of, line) in all() {
+        let mut every: Vec<(String, String)> = all().into_iter().map(|(of, line)| (of.to_owned(), line.to_owned())).collect();
+        // The longest name there is.
+        let long = "Claude through Rush";
+        every.extend([How::SignedIn, How::Keyed, How::Here].map(|how| ("through".to_owned(), through(long, how))));
+        every.push(("connected".to_owned(), connected(long)));
+        every.extend(Mind::ALL.into_iter().flat_map(|who| [waits(who), sign_in(who), wakes(who), needs_model(who)].map(|line| (who.name().to_owned(), line))));
+        for (of, line) in every {
+            // The longest there is for this computer.
+            let line = line.replace("this Mac", "this computer");
+            let line = line.as_str();
             assert!(plain(line).chars().count() <= LONGEST, "{of}: {} letters: {line}", plain(line).chars().count());
             assert_eq!(line.matches("**").count() % 2, 0, "{of}: bold is left open: {line}");
             assert!(!line.contains('\u{2014}') && !line.contains('\u{2013}'), "{of}: a dash: {line}");
             assert!(!line.contains("scenario") || line.contains("**Run scenarios**"), "{of}: say level: {line}");
         }
+    }
+
+    /// A name and its line stand beside a button in a box 296 wide: the line
+    /// is at most two of about 24 letters there, and the button is short.
+    #[test]
+    fn a_row_of_the_three_fits_beside_its_button() {
+        for (who, how) in Mind::ALL.into_iter().flat_map(|who| {
+            [Stands::Looking, Stands::Missing, Stands::SignedOut, Stands::Asleep, Stands::NoModel, Stands::Ready].map(|how| (who, how))
+        }) {
+            let line = stands(who, how).replace("this Mac", "this computer");
+            assert!(line.chars().count() <= 48 && !line.ends_with('.'), "{line}");
+            assert!(offers(who, how).chars().count() <= 14, "{}", offers(who, how));
+        }
+        assert!(QUESTIONS.iter().all(|q| q.chars().count() <= 44));
+    }
+
+    #[test]
+    fn he_can_lead_through_as_many_things_as_he_says() {
+        assert_eq!(WALKS.len(), 12);
+        assert!(INTRODUCTION.contains("twelve things"));
     }
 
     #[test]
