@@ -25,6 +25,9 @@ fn the_structure_methods_are_listed() {
         m::STRUCTURE_PACK,
         m::STRUCTURE_PLACED,
         m::STRUCTURE_PLACE,
+        m::STRUCTURE_LEVELS,
+        m::STRUCTURE_SLICE,
+        m::STRUCTURE_LIMITS,
     ] {
         assert!(names.contains(&name), "{name} is in session.methods");
     }
@@ -289,4 +292,42 @@ fn a_dropped_mesh_is_checked_by_what_is_open() {
     assert_eq!(app.mesh_ask.as_ref().map(|a| a.new_map), Some(true));
     assert!(app.new_map_running().is_none());
     assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+}
+
+#[test]
+fn whole_levels_are_listed_beside_the_call_and_say_why_there_are_none() {
+    let t = Temp::new("structure-levels");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let mut listed = api.call(&mut app, m::STRUCTURE_LEVELS, json!({})).unwrap();
+    for _ in 0..200 {
+        if listed["reading"] == false {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        listed = api.call(&mut app, m::STRUCTURE_LEVELS, json!({})).unwrap();
+    }
+    assert_eq!((&listed["reading"], &listed["levels"]), (&json!(false), &json!([])));
+    assert!(listed["notes"][0].as_str().unwrap().contains("Halo 2 disc"), "{listed}");
+}
+
+#[test]
+fn a_slice_names_what_is_wrong_and_cuts_nothing() {
+    let t = Temp::new("structure-slice");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let plane = json!({"at": [0, 0, 0], "normal": [1, 0, 0]});
+    for (params, want) in [
+        (json!({"plane": plane}), code::INVALID_PARAMS),
+        (json!({"ids": 1, "plane": plane}), code::INVALID_PARAMS),
+        (json!({"ids": [1]}), code::INVALID_PARAMS),
+        (json!({"ids": [1], "plane": {"at": [0, 0, 0]}}), code::INVALID_PARAMS),
+        (json!({"ids": [1], "plane": {"at": [0, 0, 0], "normal": [0, 0, 0]}}), code::INVALID_PARAMS),
+        (json!({"ids": [1], "plane": plane}), code::NO_DOCUMENT),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_SLICE, params.clone())), want, "{params}");
+    }
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_LIMITS, json!({}))), code::NO_DOCUMENT);
 }

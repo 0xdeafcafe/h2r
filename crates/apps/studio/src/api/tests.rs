@@ -3175,6 +3175,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::STRUCTURE_PACK
                         | m::STRUCTURE_PLACED
                         | m::STRUCTURE_PLACE
+                        | m::STRUCTURE_LEVELS
+                        | m::STRUCTURE_SLICE
+                        | m::STRUCTURE_LIMITS
                 )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
             // Buildings need a disc, one in hand, or a map to stand in

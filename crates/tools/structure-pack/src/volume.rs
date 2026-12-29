@@ -12,7 +12,7 @@ use crate::level::{EMPTY, grow};
 use crate::recipe::Volume;
 
 /// How far off a side still counts as on it.
-const ON: f32 = 1e-4;
+pub(crate) const ON: f32 = 1e-4;
 
 /// Which side of a recipe's volume made an edge.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

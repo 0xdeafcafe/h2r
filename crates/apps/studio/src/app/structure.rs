@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 use content::disc_mark::Way;
 use content_kit::stage::timing::{self, Timing};
-use starter_map::placed::{Change, Pack};
+use starter_map::placed::{Change, Pack, Placements, keep_waiting, load_waiting};
+use starter_map::takes::Takes;
 use structure_import::Options;
 use structure_import::level::ExportOptions;
 
@@ -31,6 +32,16 @@ use StructureError::{Failed, Invalid, NoDocument, Refused};
 
 pub(crate) fn mesh_template(name: &str) -> Result<starter_map::Template, StructureError> {
     starter_map::Template::named(name).map_err(|e| Invalid(format!("template: {e}")))
+}
+
+/// What came of a change to the structures of a map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placing {
+    /// The number of each one that was added.
+    pub ids: Vec<u32>,
+    /// What the map would take, when that is more than one can hold: it stands
+    /// there, and nothing is built.
+    pub over: Option<Takes>,
 }
 
 /// What a structure export wrote.
@@ -357,32 +368,46 @@ impl App {
     }
 
     /// Start building package `name` with `change` made to the structures
-    /// that stand in it (`structure.place`), and give the number of each one
-    /// added. A structure is in a map only once this has built and saved it,
-    /// marked as built from the player's disc: there is no moment when it
-    /// stands in an unsaved, unmarked one.
+    /// that stand in it (`structure.place`). What is more than a map can hold
+    /// stands there all the same, and waits to be built until it fits. A
+    /// structure is in a map only once this has built and saved it, marked as
+    /// built from the player's disc: there is no moment when it stands in an
+    /// unsaved, unmarked one.
     pub fn place_structures(
         &mut self,
         name: &str,
         change: &Change,
-    ) -> Result<Vec<u32>, StructureError> {
+    ) -> Result<Placing, StructureError> {
         let (_, kind) = self.made_by_new_map(name, "structure.place builds")?;
         self.saved_before(name, "structures are placed")?;
-        let open = self.open_structures(name);
-        let shown = open.is_some();
-        let mut placed = match open {
-            Some(placed) => placed,
-            None => self.structures_placed(name)?,
-        };
-        // The last one can be taken away with no pack there.
+        let shown = self.open_structures(name).is_some();
+        let mut placed = self.structures_to_stand(name)?;
+        // The last one can be taken away with no pack there, and a whole level
+        // is cut into one by the build.
+        let is_whole = |key: &str| key.starts_with(structure_pack::whole::KEY);
         let index = match self.structures_pack() {
             Ok(pack) => pack.index,
-            Err(NoDocument(_)) if change.add.is_empty() && !change.renew => Default::default(),
+            Err(NoDocument(_)) if change.add.iter().all(|a| is_whole(&a.key)) && !change.renew => Default::default(),
             Err(why) => return Err(why),
         };
-        let ids = placed.change(&index, change).map_err(Invalid)?;
+        let mut change = change.clone();
+        for add in &change.add {
+            if index.get(&add.key).is_none() {
+                change.wholes.extend(self.whole_level(&add.key, true).map_err(Invalid)?);
+            }
+        }
+        let ids = placed.change(&index, &change).map_err(Invalid)?;
         starter_map::placed::in_the_pack(&self.data_root(), &placed)
             .map_err(|e| Refused(e.to_string()))?;
+        if let Some(over) = self.over_limit(name, &placed)? {
+            if shown {
+                self.set_structures(placed).map_err(Failed)?;
+            } else {
+                let dir = self.structure_package_dir(name)?;
+                keep_waiting(&dir, name, Some(&placed)).map_err(|e| Failed(e.to_string()))?;
+            }
+            return Ok(Placing { ids, over: Some(over) });
+        }
         if shown {
             self.open_ground_for(&placed);
             self.build_standing(name, kind, placed.clone()).map_err(Refused)?;
@@ -390,7 +415,35 @@ impl App {
         } else {
             self.start_place_structures(name, kind, placed).map_err(Refused)?;
         }
-        Ok(ids)
+        Ok(Placing { ids, over: None })
+    }
+
+    /// Where the structures of package `name` are to stand, built or not.
+    fn structures_to_stand(&mut self, name: &str) -> Result<Placements, StructureError> {
+        if let Some(placed) = self.open_structures(name) {
+            return Ok(placed);
+        }
+        let dir = self.structure_package_dir(name)?;
+        let waiting = load_waiting(&dir, name).map_err(|e| Failed(e.to_string()))?;
+        waiting.map_or_else(|| self.structures_placed(name), Ok)
+    }
+
+    /// What map `name` would take with `placed`, when that is more than a map
+    /// can hold. Only whole levels and what is sliced are counted for it.
+    fn over_limit(&mut self, name: &str, placed: &Placements) -> Result<Option<Takes>, StructureError> {
+        if !placed.has_whole_or_part() {
+            return Ok(None);
+        }
+        let takes = self.count_of(name, placed).map_err(Failed)?;
+        Ok((!takes.fits()).then_some(takes))
+    }
+
+    /// What map `name` would take as it is to stand, built or not
+    /// (`structure.limits`).
+    pub(crate) fn structure_limits(&mut self, name: &str) -> Result<Takes, StructureError> {
+        self.made_by_new_map(name, "structure.limits counts")?;
+        let placed = self.structures_to_stand(name)?;
+        self.count_of(name, &placed).map_err(Failed)
     }
 
     fn start_mesh_map(

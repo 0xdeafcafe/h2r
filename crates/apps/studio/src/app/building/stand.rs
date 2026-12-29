@@ -269,8 +269,10 @@ impl App {
     /// Why the ground cannot follow the buildings from where they stand in
     /// `from` to where they do in `to` yet: it opens, or is being changed.
     pub(in crate::app) fn buildings_wait(&mut self, from: &Placements, to: &Placements) -> Option<String> {
+        // One that is sliced leaves the ground as it met it ([`Self::buildings_moved`]).
+        let is_met = |id: u32| [from, to].iter().all(|all| all.get(id).is_none_or(|p| p.cuts.is_empty()));
         let stand = |all: &Placements| -> Vec<(u32, Stand)> {
-            all.placed.iter().filter(|p| all.building(&p.key).is_some()).map(|p| (p.id, p.stand())).collect()
+            all.placed.iter().filter(|p| all.building(&p.key).is_some() && is_met(p.id)).map(|p| (p.id, p.stand())).collect()
         };
         if stand(from) == stand(to) {
             return None;
@@ -281,17 +283,20 @@ impl App {
 
     /// Buildings were moved, taken away or put back by hand or by
     /// `structure.place`: the ground lets go of them, and meets those that
-    /// stand elsewhere now. Whether it did anything.
+    /// stand elsewhere now. Whether it did anything. The ground met a whole
+    /// building, so it stays as it is round one that is sliced, and round its
+    /// parts wherever they go.
     pub(in crate::app) fn buildings_moved(&mut self, from: &Placements, to: &Placements) -> bool {
         if !matches!(self.ground_there(), Ok(true)) {
             return false;
         }
         let mut ops = Vec::new();
-        let is_new = |p: &&structure_pack::Placed| to.building(&p.key).is_some() && from.get(p.id).is_none();
+        let is_new = |p: &&structure_pack::Placed| to.building(&p.key).is_some() && from.get(p.id).is_none() && p.cuts.is_empty();
         let new: Vec<_> = to.placed.iter().filter(is_new).collect();
         for p in from.placed.iter().filter(|p| from.building(&p.key).is_some()) {
             let now = to.placed.iter().find(|n| n.id == p.id);
-            if now.is_some_and(|n| n.stand() == p.stand()) {
+            let is_part = [Some(p), now].into_iter().flatten().any(|p| !p.cuts.is_empty());
+            if now.is_some_and(|n| n.stand() == p.stand() || is_part) {
                 continue;
             }
             ops.extend(self.let_go(p.id));
@@ -316,7 +321,7 @@ impl App {
             self.building.seen = None;
             return;
         };
-        let now = self.standing.get(id).map(|p| p.stand());
+        let now = self.standing.get(id).map(|p| p.whole_stand());
         let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
         self.building.seen = now.map(|at| (id, at));
         let (Some(was), true) = (was, was != now) else { return };
@@ -442,7 +447,7 @@ impl App {
             Filed::Pieces(own) => level_read::rooms::key(name, own),
         };
         let as_is = key.is_ok_and(|key| key == one.key);
-        Some(Standing { id: one.id, at: one.stand(), as_is })
+        Some(Standing { id: one.id, at: one.whole_stand(), as_is })
     }
 }
 

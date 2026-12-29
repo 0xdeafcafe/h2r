@@ -25,13 +25,13 @@ use structure_pack::along::{CHANNEL, FLAG_TYPE, GROUPS};
 use structure_pack::pack::{FOLDER, INDEX, file_of, picture_of};
 use structure_pack::placed::{Brought, FILE};
 use structure_pack::slice::Left;
-use structure_pack::{Field, Index, Packed, Recipe, Thing, ThingKind};
+use structure_pack::{Field, Packed, Recipe, Thing, ThingKind};
 
 use crate::{Error, Result};
 
 pub use structure_pack::pack::{Row, Summary};
 pub use structure_pack::placed::{Add, Building, Change, Move, Placements};
-pub use structure_pack::{Cut, Keep, Placed, Plane, Sketch, Stand};
+pub use structure_pack::{Cut, Index, Keep, Placed, Plane, Sketch, Stand};
 
 /// What a multiplayer game puts about a level: collections of items and of
 /// vehicles.

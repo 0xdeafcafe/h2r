@@ -9,6 +9,9 @@
 use crate::level::{Level, points};
 use crate::recipe::{Kind, LevelRow, Recipe, State, Volume, fine};
 
+/// What the key of a whole level begins with, and of nothing else.
+pub const KEY: &str = "whole-";
+
 /// The recipe of structure BSP `bsp` of `of`. `part` is what a person calls
 /// it, where the level has several.
 pub fn recipe(of: &LevelRow, bsp: u32, part: Option<&str>) -> Recipe {
@@ -25,7 +28,7 @@ pub fn recipe(of: &LevelRow, bsp: u32, part: Option<&str>) -> Recipe {
         None => of.title.clone(),
     };
     Recipe {
-        key: format!("whole-{level}-{bsp}"),
+        key: format!("{KEY}{level}-{bsp}"),
         name,
         part_of: None,
         level: of.name.clone(),

@@ -61,7 +61,7 @@ pub trait Elsewhere: Send + Sync {
     /// What each of its structure BSPs is called. Whoever knows it without
     /// opening the level says so.
     fn parts(&self, level: &str) -> Result<Vec<String>> {
-        parts(&mut self.open(level)?.source.open()?)
+        Sources::parts_of(&self.open(level)?)
     }
 }
 
@@ -100,6 +100,11 @@ impl<'a> Sources<'a> {
         brought.with_context(|| {
             format!("the level {level} is not here: it is no level of the Halo 2 disc, and not one that was imported from another game")
         })
+    }
+
+    /// What each structure BSP of an open level is called.
+    pub fn parts_of(level: &Brought) -> Result<Vec<String>> {
+        parts(&mut level.source.open()?)
     }
 
     /// What each structure BSP of a level is called, in their order.

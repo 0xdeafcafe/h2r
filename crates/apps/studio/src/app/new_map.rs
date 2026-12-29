@@ -326,7 +326,12 @@ impl App {
     ) -> Result<(), String> {
         let (ask, asks) = mpsc::channel();
         let own = placed.clone();
+        let levels = self.levels_here();
         self.start_map_work(name, kind, format!("standing structures in {name}..."), move |data, name, disc| {
+            let wholes = starter_map::placed::uncut(data, &own);
+            if !wholes.is_empty() {
+                levels.cut(&wholes).map_err(starter_map::Error::Structure)?;
+            }
             let go = || {
                 let (yes, answer) = mpsc::channel();
                 let asked = ask.send(yes).is_ok();

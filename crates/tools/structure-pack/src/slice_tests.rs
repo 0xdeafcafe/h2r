@@ -127,6 +127,27 @@ fn the_two_parts_of_a_cut_add_up_to_the_whole() {
 }
 
 #[test]
+fn the_sides_of_a_cut_are_counted_before_it_is_made() {
+    let whole = packed_whole(&everything());
+    let all = placed(&whole, THERE);
+    let faces = shape(&whole);
+    for plane in planes() {
+        let [front, behind] = plane.sides(&THERE, &faces);
+        let is_there = |f: &&[Vec3; 3], way: f32| {
+            let off = f.map(|p| way * dot(sub(THERE.point(p), plane.at), plane.normal));
+            off.iter().any(|d| *d > 1e-3)
+        };
+        let count = |way: f32| faces.iter().filter(|f| is_there(f, way)).count();
+        // One that lies in the plane is in front.
+        assert!(front >= count(1.0) && front <= count(1.0) + 2, "{plane:?}");
+        assert_eq!(behind, count(-1.0), "{plane:?}");
+        assert!(front + behind >= faces.len());
+    }
+    let aside = Plane { at: [90.0, 0.0, 0.0], normal: [1.0, 0.0, 0.0] };
+    assert_eq!(aside.sides(&all.get(1).unwrap().stand(), &faces), [0, faces.len()]);
+}
+
+#[test]
 fn a_wall_in_the_plane_is_in_one_part_only() {
     let whole = packed_whole(&everything());
     let mut all = placed(&whole, THERE);

@@ -94,8 +94,9 @@ impl App {
         // The ground, the sky and the water as they are now.
         super::environment::level_docs::flush(self);
         let (data, package) = (self.data_root(), name.to_owned());
+        let elsewhere = Some(self.levels_here().elsewhere(&source));
         self.start_sharing(name, move |say| {
-            let off = OffDisc { source, cache: agent_proto::cache_dir() };
+            let off = OffDisc { source, cache: agent_proto::cache_dir(), elsewhere };
             let disc = |stem: &str| off.map(stem);
             shared::share(&data, &package, &Tools { disc: &disc, cut: &off, say }).map_err(told)
         })

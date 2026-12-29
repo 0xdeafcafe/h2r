@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::collide::{CLIMBABLE, Solid};
 use crate::level::{EMPTY, grow, points};
 use crate::pack::{Packed, Stand};
-use crate::volume::{Convex, Node, Side, ring, whole};
+use crate::volume::{Convex, Node, ON, Side, ring, whole};
 
 /// Twice the area below which a part of a face is nothing.
 const SLIVER: f32 = 2e-6;
@@ -83,14 +83,35 @@ pub struct Plane {
 }
 
 impl Plane {
+    /// Whether it is numbers, and faces some way.
+    pub fn is_one(&self) -> bool {
+        self.at.iter().chain(&self.normal).all(|x| x.is_finite()) && length(self.normal) > 1e-6
+    }
+
+    /// How many of `faces`, of a thing that stands at `stand`, are in front of
+    /// it and how many behind. One that it crosses is on both sides, and one
+    /// that lies in it is in front.
+    pub fn sides(&self, stand: &Stand, faces: &[[Vec3; 3]]) -> [usize; 2] {
+        let Some([x, y, z, far]) = self.within(stand, [0.0; 3]) else {
+            return [0; 2];
+        };
+        let mut out = [0; 2];
+        for face in faces {
+            let off = face.map(|p| dot([x, y, z], p) - far);
+            let is_behind = off.iter().any(|d| *d < -ON);
+            out[0] += usize::from(!is_behind || off.iter().any(|d| *d > ON));
+            out[1] += usize::from(is_behind);
+        }
+        out
+    }
+
     /// It in the space of what stands at `stand`, of which `middle` was taken
     /// off. `None` for one that faces no way.
     pub(crate) fn within(&self, stand: &Stand, middle: Vec3) -> Option<[f32; 4]> {
-        let long = length(self.normal);
-        let numbers = self.at.iter().chain(&self.normal).all(|x| x.is_finite());
-        if !numbers || !long.is_finite() || long < 1e-6 {
+        if !self.is_one() {
             return None;
         }
+        let long = length(self.normal);
         let [x, y, z] = stand.vector_back(self.normal).map(|v| v / long + 0.0);
         let at = add(stand.point_back(self.at), middle);
         Some([x, y, z, dot([x, y, z], at) + 0.0])
