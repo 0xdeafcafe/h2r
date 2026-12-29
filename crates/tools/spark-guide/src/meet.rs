@@ -1,6 +1,20 @@
-//! Whose mind he borrows (docs/apps/studio/spark.md, "The first time"): what
-//! his box shows for how each of the three stands, and which of them it
-//! offers first. Nothing here looks for a program: `ick` says how they stand.
+//! Where his answers come from (docs/apps/studio/spark.md, "The first
+//! time"): the guide or an AI, and what his box shows for how each of the
+//! three AIs stands. Nothing here looks for a program: `ick` says how they
+//! stand.
+
+use serde::{Deserialize, Serialize};
+
+/// Where the person has his answers come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// He searches the guide.
+    #[default]
+    Guide,
+    /// An AI the person chose answers.
+    Ai,
+}
 
 /// Somebody who can answer for him, in the order his box lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,22 +59,20 @@ pub enum Stands {
 pub struct Meets {
     /// The one they are getting ready.
     pub picked: Option<Mind>,
-    /// They want to see all three, though one can answer.
-    pub all: bool,
-    /// A question waits to be answered.
-    pub kept: bool,
+    /// They chose to choose one.
+    pub chooses: bool,
+    /// They took one that can answer already.
+    pub taken: bool,
 }
 
 /// What his box shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scene {
-    /// He says who he is, and offers nobody: his answers are not to use one.
-    Alone,
-    /// He says who he is and asks whose mind he may borrow.
+    /// He says who he is, and asks where his answers are to come from.
     #[default]
     First,
-    /// He says who he is and through whom he answers.
-    Through,
+    /// The three AIs there are.
+    Choose,
     /// It is being installed, and he looks for it.
     Waits(Mind),
     /// Installed, signed out.
@@ -71,30 +83,25 @@ pub enum Scene {
     NeedsModel(Mind),
     /// It answers now.
     Connected,
-    /// A question he cannot answer alone.
-    Kept,
 }
 
 impl Scene {
     /// Its name in the API.
     pub fn word(self) -> &'static str {
         match self {
-            Scene::Alone => "alone",
             Scene::First => "first",
-            Scene::Through => "ready",
+            Scene::Choose => "choose",
             Scene::Waits(_) => "get",
             Scene::SignIn(_) => "sign-in",
             Scene::Wakes(_) => "asleep",
             Scene::NeedsModel(_) => "model",
             Scene::Connected => "connected",
-            Scene::Kept => "question",
         }
     }
 }
 
-/// What his box shows. `answers` is whether somebody can answer for him now,
-/// and `stands` is how each of [`Mind::ALL`] stands.
-pub fn scene(meets: &Meets, answers: bool, stands: [Stands; 3]) -> Scene {
+/// What his box shows. `stands` is how each of [`Mind::ALL`] stands.
+pub fn scene(meets: &Meets, stands: [Stands; 3]) -> Scene {
     if let Some(mind) = meets.picked {
         return match stands[mind as usize] {
             Stands::Looking | Stands::Missing => Scene::Waits(mind),
@@ -104,19 +111,11 @@ pub fn scene(meets: &Meets, answers: bool, stands: [Stands; 3]) -> Scene {
             Stands::Ready => Scene::Connected,
         };
     }
-    match (meets.kept, answers && !meets.all) {
-        (true, true) => Scene::Connected,
-        (true, false) => Scene::Kept,
-        (false, true) => Scene::Through,
-        (false, false) => Scene::First,
+    match meets {
+        Meets { taken: true, .. } => Scene::Connected,
+        Meets { chooses: true, .. } => Scene::Choose,
+        _ => Scene::First,
     }
-}
-
-/// The one whose button is offered first: the first that is ready, else the
-/// first that is installed, else Codex.
-pub fn first(stands: [Stands; 3]) -> Mind {
-    let at = |fits: fn(Stands) -> bool| Mind::ALL.into_iter().find(|m| fits(stands[*m as usize]));
-    at(|s| s == Stands::Ready).or_else(|| at(|s| !matches!(s, Stands::Looking | Stands::Missing))).unwrap_or(Mind::Codex)
 }
 
 /// `new`, but where it is being looked up again what was known before.
@@ -144,38 +143,17 @@ mod tests {
                 NoModel => Scene::NeedsModel(mind),
                 Ready => Scene::Connected,
             };
-            // Another one that can answer does not end the wait for this one.
-            for answers in [false, true] {
-                assert_eq!(scene(&meets, answers, all), wants, "{mind:?} {stands:?}");
-                assert_eq!(scene(&Meets { kept: true, ..meets }, answers, all), wants, "{mind:?} {stands:?}, with a question");
-            }
+            assert_eq!(scene(&meets, all), wants, "{mind:?} {stands:?}");
+            assert_eq!(scene(&Meets { chooses: true, ..meets }, all), wants, "{mind:?} {stands:?}, from the three");
         }
     }
 
     #[test]
-    fn with_nobody_picked_it_is_about_whether_somebody_answers() {
-        let meets = |all, kept| Meets { picked: None, all, kept };
-        assert_eq!(scene(&meets(false, false), false, [Missing; 3]), Scene::First);
-        assert_eq!(scene(&meets(false, false), true, [Ready, Missing, Missing]), Scene::Through);
-        assert_eq!(scene(&meets(true, false), true, [Ready, Missing, Missing]), Scene::First, "Use another");
-        assert_eq!(scene(&meets(false, true), false, [SignedOut, Missing, Missing]), Scene::Kept);
-        assert_eq!(scene(&meets(false, true), true, [Missing, Ready, Missing]), Scene::Connected, "it signed in elsewhere");
-        assert_eq!(scene(&meets(true, true), true, [Missing, Ready, Missing]), Scene::Kept, "Pick another");
-    }
-
-    #[test]
-    fn the_first_button_is_of_one_that_is_ready_then_installed_then_codex() {
-        for (stands, mind) in [
-            ([Missing, Missing, Missing], Mind::Codex),
-            ([Looking, Looking, Looking], Mind::Codex),
-            ([Missing, SignedOut, Missing], Mind::Claude),
-            ([Missing, SignedOut, Ready], Mind::Ollama),
-            ([SignedOut, Ready, Ready], Mind::Claude),
-            ([Missing, Missing, Asleep], Mind::Ollama),
-            ([Missing, Missing, NoModel], Mind::Ollama),
-            ([Ready, Ready, Ready], Mind::Codex),
-        ] {
-            assert_eq!(first(stands), mind, "{stands:?}");
+    fn with_nobody_picked_he_asks_and_takes_none_by_himself() {
+        for all in [[Missing; 3], [Ready; 3], [SignedOut, Ready, Asleep]] {
+            assert_eq!(scene(&Meets::default(), all), Scene::First, "{all:?}");
+            assert_eq!(scene(&Meets { chooses: true, ..Meets::default() }, all), Scene::Choose, "{all:?}");
+            assert_eq!(scene(&Meets { taken: true, ..Meets::default() }, all), Scene::Connected, "{all:?}");
         }
     }
 

@@ -6,7 +6,7 @@ use std::io;
 use std::time::Instant;
 
 use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, StyleVar, Ui, WindowFlags};
-use spark_guide::lines::{self, Act};
+use spark_guide::lines::{self, Act, Lost};
 use spark_guide::look::Control;
 use spark_guide::pace::{Busy, Speaks};
 use spark_motion::beam::Rect;
@@ -23,10 +23,12 @@ use super::kit::button::{Button, Tone};
 use super::kit::field::{self, TextField};
 use super::kit::layout;
 use super::kit::icon::Icon;
+use super::kit::offer::{Offer, offers};
 use super::kit::tips::{Bound, Tip};
 use super::kit::tokens::{self as t, size, space};
 use super::kit::{bar, menu, pointed, popup_anchor, prose, spark as monitor};
 use super::shell::Go;
+use crate::app::guide::Does;
 use crate::app::shortcuts::Command;
 use crate::app::spark::{Spark, Talk};
 use crate::viewport::Gpu;
@@ -601,6 +603,9 @@ impl Studio {
                     column.put(|w| prose::say(ui, t::TEXT, &marked(&words), w));
                 }
                 let lost = app.spark.talk == Some(Talk::Step) && app.spark.meant().is_none();
+                if app.spark.talk == Some(Talk::Ask) && !app.spark.asked.found.is_empty() {
+                    column.put(|w| found(ui, app, w));
+                }
                 if lost {
                     column.put(|w| prose::say(ui, t::DIM, &marked(lines::NOT_HERE), w));
                 }
@@ -653,6 +658,30 @@ fn ask_field(ui: &Ui, app: &mut App, width: f32) {
     if field::returned(ui) {
         let question = app.spark.asked.typed.clone();
         app.spark_ask(&question);
+    }
+}
+
+/// What the guide has on the question: what it is called, the sentence that
+/// matched, and what he can do with it.
+fn found(ui: &Ui, app: &mut App, width: f32) {
+    let ids = ["spark-found-0", "spark-found-1", "spark-found-2", "spark-found-3", "spark-found-4"];
+    let rows: Vec<Offer<'_>> = app
+        .spark
+        .asked
+        .found
+        .iter()
+        .zip(ids)
+        .map(|(hit, id)| {
+            let button = match hit.does {
+                Does::Walk(_) => Button::new(id, "Show me", "He leads you through it, one step at a time"),
+                Does::Page { .. } => Button::new(id, "Open the guide", "Opens the guide's page where it says so"),
+            };
+            Offer { name: &hit.title, said: &hit.said, ink: t::DIM, comes: None, button: Some(button) }
+        })
+        .collect();
+    let hit = offers(ui, &rows, width).and_then(|n| app.spark.asked.found.get(n).cloned());
+    if let Some(hit) = hit {
+        app.spark_follows(&hit);
     }
 }
 
@@ -740,15 +769,38 @@ fn buttons(ui: &Ui, app: &mut App) {
                 }
             }
             Talk::Ask => {
-                if row.show(Button::new("spark-go", "Ask", "He answers, and shows you").tone(Tone::Primary).off(ask_off(app))) {
-                    let question = app.spark.asked.typed.clone();
-                    app.spark_ask(&question);
-                }
-                if let Some(page) = app.spark.asked.page
-                    && row.show(Button::new("spark-guide", "Open the guide", "The guide's page about it").tone(Tone::Link))
-                    && let Err(why) = app.open_guide(page)
+                let asked = &app.spark.asked;
+                let looked = asked.looked;
+                // Under the guide's answer once there is something else to ask.
+                if (!looked || asked.typed.trim() != asked.about)
+                    && row.show(Button::new("spark-go", "Ask", "He answers, and shows you").tone(Tone::Primary).off(ask_off(app)))
                 {
-                    app.error(why);
+                    let question = app.spark.asked.typed.clone();
+                    return app.spark_ask(&question);
+                }
+                if looked && row.show(Button::new("spark-fine", "Very well", "Puts this away").key(Bound::Own("Esc"))) {
+                    return app.spark.hush();
+                }
+                let another = Button::new("spark-another", "Use another AI", "Codex, Claude or Ollama").tone(Tone::Link);
+                match app.spark.asked.lost {
+                    Some(Lost::SignedOut) => {
+                        if row.show(Button::new("spark-sign-in", "Sign in", "Opens its own sign-in, in a terminal. ick sees no password and no key").tone(Tone::Link)) {
+                            app.spark_signs_in();
+                        }
+                    }
+                    Some(_) => {
+                        if row.show(another) {
+                            app.spark_chooses_ai();
+                        }
+                    }
+                    None if looked && app.spark.asked.found.is_empty() => {
+                        let who = app.assistant.settings().chosen().map(|choice| format!("{} answers this one", choice.label()));
+                        let does = who.as_deref().unwrap_or("Codex, Claude or Ollama. You choose which");
+                        if row.show(Button::new("spark-instead", "Ask an AI instead", does).tone(Tone::Link)) {
+                            app.spark_asks_instead();
+                        }
+                    }
+                    None => {}
                 }
             }
             Talk::Next => {

@@ -19,7 +19,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
         m::UI_PALETTE // The bar's own compatibility entry point.
             | m::STATUS | m::METHODS | m::LOG
             // Guilty Spark is asked from Help, and pointed by a program.
-            | "spark.look" | "spark.show" | "spark.say" | "spark.state" | "spark.stop" | "spark.set" | "spark.introduce"
+            | "spark.look" | "spark.show" | "spark.say" | "spark.state" | "spark.stop" | "spark.set" | "spark.find" | "spark.introduce"
             // An assistant's way in, held to what an assistant may do.
             | m::TOOLS_LIST | m::TOOLS_CALL
             | m::SHELL_MENUS | m::SHELL_DIALOGS | m::SHELL_THEME

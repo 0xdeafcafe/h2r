@@ -42,7 +42,7 @@ impl Part {
             Connections => ("connections", "Connections", "Who answers: Claude, Codex or Ollama"),
             Skills => ("skills", "Skills", "Add from a folder or link"),
             Tools => ("servers", "Tools from other programs", "Add a server or test it"),
-            Spark => ("spark", "Guilty Spark", "Hints, how often, pointing, questions, all hints"),
+            Spark => ("spark", "Guilty Spark", "Answers from the guide or an AI, hints, how often, pointing, all hints"),
             Pictures => ("pictures", "Pictures", "Use the local pack"),
             Larger => ("larger", "Larger pictures", "Upscale, size, sharpen and kinds of picture"),
             Cost => ("cost", "Space and memory", "Disk space, time, progress and queue"),

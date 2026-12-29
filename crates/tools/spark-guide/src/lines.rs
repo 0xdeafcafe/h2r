@@ -66,14 +66,17 @@ pub static HINTS: [Hint; 24] = [
 
 /// Hello, in his box before anything is asked.
 pub const HELLO: &str = "Press me and ask. I know where everything is, and I have been hoping somebody would check.";
-/// What he says of himself where his answers are to use nobody, over **Let him
-/// stay** and **Skip him**.
-pub const ALONE: &str = "343 Guilty Spark, at your service. I know where everything is, and I can show you. Press my place in the corner to put me away, or to have me back.";
-/// What he says of himself the first time ever, over the three he can borrow
-/// a mind of.
-pub const INTRODUCTION: &str = "343 Guilty Spark, at your service. I can lead you through twelve things by myself. For anything else I borrow a mind. Whose?";
-/// A question with no walk, while nobody is there to ask. The question stays.
-pub const KEPT: &str = "I have no walk for that. Connect a mind and I answer this one at once.";
+/// What he says of himself the first time ever, over the two places his
+/// answers can come from.
+pub const INTRODUCTION: &str = "343 Guilty Spark, at your service. Ask me how to do anything here. Where should my answers come from?";
+/// The two, each a name and what there is to it. Neither is put before the
+/// other. The second line of the AI is [`an_ai`].
+pub const THE_GUIDE: [&str; 2] = ["The guide", "Searches the guide and shows you how. Nothing to set up"];
+pub const AN_AI: &str = "An AI";
+/// Over the three AIs there are.
+pub const WHOSE: &str = "Whose? Each has its own page to get it from.";
+/// A question no line of the guide is about.
+pub const NOTHING: &str = "The guide has nothing on that. Try other words.";
 /// What to ask him, once he can answer anything.
 pub const QUESTIONS: [&str; 3] = ["How do I make my sniper rifle fire rockets?", "Make this level look like a rainy night", "How do I play this on my phone?"];
 /// How much he speaks, in Settings and in the menu of his place in the
@@ -87,7 +90,6 @@ pub const SPEAKS: [(Speaks, &str, &str); 3] = [
 pub const NO_HINT: &str = "Guilty Spark has no hint for this page. Press him to ask something.";
 pub const ASK_FIELD: &str = "How do I…";
 pub const THINKING: &str = "Consulting the index. I know the answer already, but there is a procedure.";
-pub const NOT_FOUND: &str = "I have no walk for that. The guide may. An oversight, and not one of mine.";
 pub const ALL_DONE: &str = "Done, and in the correct order. I could weep, had anybody fitted me for it.";
 /// While he waits for the page a step led to, before he is asked again.
 pub const LOOKING: &str = "One moment. I am looking at where that has put you, and then on to the next.";
@@ -112,14 +114,40 @@ pub enum How {
     Here,
 }
 
-/// The first time ever, when `who` can answer already.
-pub fn through(who: &str, how: How) -> String {
-    let how = match how {
-        How::SignedIn => "is signed in on this Mac",
-        How::Keyed => "has your API key",
-        How::Here => "runs on this Mac",
+/// What an AI is good for, and who there is: the one that can answer
+/// already, or the three to choose from.
+pub fn an_ai(ready: Option<(&str, How)>) -> String {
+    let who = match ready {
+        Some((who, How::SignedIn)) => format!("{who} is signed in"),
+        Some((who, How::Keyed)) => format!("{who} has your API key"),
+        Some((who, How::Here)) => format!("{who} runs on this Mac"),
+        None => "Codex, Claude or Ollama".to_owned(),
     };
-    format!("343 Guilty Spark, at your service. {who} {how}, so I answer through it. Ask me anything.")
+    format!("Chats, and can do things for you. {who}")
+}
+
+/// Why the AI the person chose did not answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lost {
+    /// There is none, or none was ever chosen.
+    Nobody,
+    SignedOut,
+    /// It is not on this computer, or does not run.
+    Gone,
+    /// It was asked, and nothing came.
+    Failed,
+}
+
+/// What he says then, over what the guide has on the same question.
+pub fn without(who: &str, lost: Lost, found: bool) -> String {
+    let why = match lost {
+        Lost::Nobody => "No AI is connected.".to_owned(),
+        Lost::SignedOut => format!("{who} is signed out."),
+        Lost::Gone => format!("{who} is not ready."),
+        Lost::Failed => format!("{who} did not answer. Your work is untouched."),
+    };
+    let guide = if found { "This is what the guide has." } else { "The guide has nothing on that either. Try other words." };
+    format!("{why} {guide}")
 }
 
 /// While `who` is being installed.
@@ -201,6 +229,8 @@ pub struct WalkStep {
 pub struct Walk {
     pub id: &'static str,
     pub title: &'static str,
+    /// What is done in it, in a few words with no full stop.
+    pub is: &'static str,
     /// Words people ask it with, besides the title's.
     pub asked: &'static str,
     /// The guide's page.
@@ -212,56 +242,74 @@ const fn step(page: &'static str, control: &'static str, words: &'static str, do
     WalkStep { page, control, words, done, command }
 }
 
-pub const WALKS: [Walk; 12] = [
-    Walk { id: "vehicle", title: "Put a vehicle down", asked: "add place spawn warthog ghost banshee tank car drive vehicles", guide: "level", steps: &[
+/// The walk of this id.
+pub fn walk(id: &str) -> Option<&'static Walk> {
+    WALKS.iter().find(|walk| walk.id == id)
+}
+
+pub static WALKS: [Walk; 14] = [
+    Walk { id: "vehicle", title: "Put a vehicle down", is: "Pick it in the list, then press the ground", asked: "add place spawn warthog ghost banshee tank car drive vehicles", guide: "level", steps: &[
         step("world", "Place", "Take **Place**, in the strip at the left. It is the box. Boxes are so rarely a disappointment.", "press", Some("place-tool")),
         step("world", "Search the tags", "Type the vehicle's name, such as warthog, and press it in the list.", "typed", None),
         step("world", "The level", "Now press the ground where it belongs. Gravity has its own protocol.", "change", None),
     ] },
-    Walk { id: "hill", title: "Make a hill", asked: "raise ground terrain mountain land shape slope hills height", guide: "ground", steps: &[
+    Walk { id: "hill", title: "Make a hill", is: "Drag over the ground and it rises", asked: "raise ground terrain mountain land shape slope hills height", guide: "ground", steps: &[
         step("world", "Ground", "Take **Ground**, in the strip at the left.", "press", Some("ground-tool")),
         step("world", "Raise", "Press **Raise**. The others will wait. One gets used to it.", "press", None),
         step("world", "The level", "Drag over the ground in the picture. Each drag is one step of Undo. I counted.", "change", None),
     ] },
-    Walk { id: "new-level", title: "Make a new level", asked: "start create map blank empty begin fresh", guide: "level", steps: &[
+    Walk { id: "new-level", title: "Make a new level", is: "Empty land, with a name of its own", asked: "start create map blank empty begin fresh", guide: "level", steps: &[
         step("", "New...", "Press **New** and pick **Level**. Empty land! Nothing in it has gone wrong yet.", "shown:Start from", Some("new-map")),
         step("", "Make", "Give it a name and press **Make**. The first one takes a while.", "page:world", None),
     ] },
-    Walk { id: "damage", title: "Change a weapon's damage", asked: "stronger weaker rifle gun hurt power tune edit weapons", guide: "tags", steps: &[
+    Walk { id: "damage", title: "Change a weapon's damage", is: "Find the weapon, then its numbers", asked: "stronger weaker strong weak rifle gun hurt power tune edit weapons", guide: "tags", steps: &[
         step("", "Library", "Open the **Library** and search for the weapon.", "shown:Search the tags", Some("tags")),
         step("", "Search the tags", "Type its name and open its damage. It lists what every shot does.", "page:tag", None),
         step("tag", "Find a field", "Type damage, then change the numbers. Within reason. Whose reason, I leave open.", "change", None),
         step("tag", "Save", "Press **Save**. It goes in your package, and the disc is left alone.", "press", Some("save")),
     ] },
-    Walk { id: "squad", title: "Add a squad", asked: "enemies grunts elites marines ai spawn encounter people soldiers", guide: "level", steps: &[
+    Walk { id: "fire", title: "Make a weapon fire something else", is: "Pick the weapon, then its projectile", asked: "gun rifle sniper rocket launcher grenade bullet shoot ammo projectile swap replace", guide: "tags", steps: &[
+        step("", "Library", "Open the **Library** and search for the weapon.", "shown:Search the tags", Some("tags")),
+        step("", "Search the tags", "Type its name and open the weapon itself, not one of its parts. They do look alike.", "page:tag", None),
+        step("tag", "Find a field", "Type projectile here. Each of its **Barrels** has one.", "typed", None),
+        step("tag", "Projectile", "Press it and pick what it fires from now on, such as a rocket. I shall stand behind something.", "change", None),
+        step("tag", "Save", "Press **Save**. It goes in your package, and the disc is left alone.", "press", Some("save")),
+    ] },
+    Walk { id: "copy", title: "Copy a weapon", is: "A copy to change, with the original kept", asked: "duplicate clone own new gun rifle sniper rocket launcher sword pistol variant version", guide: "tags", steps: &[
+        step("", "Library", "Open the **Library** and search for the weapon.", "shown:Search the tags", Some("tags")),
+        step("", "Search the tags", "Type its name and open the weapon itself, not one of its parts.", "page:tag", None),
+        step("tag", "The whole tag", "Press **The whole tag** and pick **New from this**.", "shown:New tag path", None),
+        step("", "Write", "Name the copy, press **Count**, then **Write**. The original stays as it was. As originals should.", "press", None),
+    ] },
+    Walk { id: "squad", title: "Add a squad", is: "Press where they stand, then say who they are", asked: "enemies enemy grunts elites marines ai spawn encounter people soldiers", guide: "level", steps: &[
         step("world", "Squad", "Take **Squad**, in the strip at the left.", "press", Some("squad-tool")),
         step("world", "The level", "Press the ground where they should stand. They will not ask why. Admirable.", "change", None),
         step("world", "Properties", "Say who they are and how many, here in **Properties**.", "change", None),
     ] },
-    Walk { id: "device", title: "Play on a device", asked: "phone iphone ipad quest headset android tv send run install", guide: "devices", steps: &[
+    Walk { id: "device", title: "Play on a device", is: "Pick your phone, tablet or headset, then its Play", asked: "phone iphone ipad quest headset android tv mobile tablet send run install", guide: "devices", steps: &[
         step("", "Devices", "Open **Devices**, pick yours, then press its **Play**. The first build is slow. I have waited longer.", "page:devices", Some("device-builds")),
     ] },
-    Walk { id: "cinematic", title: "Make a new cinematic", asked: "cutscene film camera movie scene shot", guide: "cinematic", steps: &[
+    Walk { id: "cinematic", title: "Make a new cinematic", is: "Start one, then add its first shot", asked: "cutscene film camera movie scene shot", guide: "cinematic", steps: &[
         step("", "New cinematic", "Start a **New cinematic**. It asks how it should begin.", "page:cinematic", Some("new-cinematic")),
         step("", "Add", "Press **Add** for a shot. Point the camera at something. I photograph well from the front.", "change", None),
     ] },
-    Walk { id: "sound", title: "Record a sound", asked: "microphone audio noise effect music mic voice", guide: "sound", steps: &[
+    Walk { id: "sound", title: "Record a sound", is: "With your own microphone", asked: "microphone audio noise effect music mic voice", guide: "sound", steps: &[
         step("", "New sound", "Start a **New sound** from the File menu.", "page:sound", Some("new-sound")),
         step("", "Record", "Press **Record**, make the noise, and press it again. I shall not comment. Much.", "press", None),
         step("", "Save", "Press **Save**. A running game hears it the next time the level starts.", "press", Some("save")),
     ] },
-    Walk { id: "publish", title: "Share what you made", asked: "publish upload release friends live send package", guide: "packages", steps: &[
+    Walk { id: "publish", title: "Share what you made", is: "Your package on Live, under your name", asked: "publish upload release friends live send package", guide: "packages", steps: &[
         step("", "Saves to", "Open your package from **Saves to**. Everything you saved is listed there.", "page:package", None),
         step("package", "Share on Live", "Press **Share on Live** and read what it says. It goes out under your name. A pity.", "press", None),
     ] },
-    Walk { id: "play", title: "Play your level", asked: "test try run game start launch bots", guide: "playing", steps: &[
+    Walk { id: "play", title: "Play your level", is: "It starts as it is now, unsaved work and all", asked: "test try run game start launch bots", guide: "playing", steps: &[
         step("", "Play", "Press **Play**. The level starts as it is now, unsaved work and all.", "press", Some("play")),
     ] },
-    Walk { id: "paint", title: "Paint the ground", asked: "grass rock sand texture trees plants brush colour", guide: "ground", steps: &[
+    Walk { id: "paint", title: "Paint the ground", is: "Pick a layer, then drag over the ground", asked: "grass rock sand texture trees plants brush colour", guide: "ground", steps: &[
         step("world", "Paint", "Take **Paint**, in the strip at the left.", "press", Some("paint-tool")),
         step("world", "The level", "Pick a layer, then drag over the ground. There are no lines. I looked for them.", "change", None),
     ] },
-    Walk { id: "sky", title: "Change the time of day", asked: "sun night sunset evening dark light hour weather sky", guide: "sky", steps: &[
+    Walk { id: "sky", title: "Change the time of day", is: "Drag the sun along the day", asked: "sun night sunset evening dark light hour weather sky", guide: "sky", steps: &[
         step("world", "Sky", "Take **Sky**, in the strip at the left.", "press", Some("sky-tool")),
         step("world", "The day", "Drag the sun along **The day**. A whole evening, in one finger. Outrageous.", "change", None),
     ] },
@@ -333,7 +381,7 @@ mod tests {
         all.extend(WALKS.iter().flat_map(|w| w.steps.iter().map(|s| (w.id, s.words))));
         all.extend(EXAMPLES);
         all.extend([
-            ("hello", HELLO), ("introduction", INTRODUCTION), ("alone", ALONE), ("kept", KEPT), ("no hint", NO_HINT), ("thinking", THINKING), ("not found", NOT_FOUND),
+            ("hello", HELLO), ("introduction", INTRODUCTION), ("whose", WHOSE), ("nothing", NOTHING), ("no hint", NO_HINT), ("thinking", THINKING),
             ("done", ALL_DONE), ("stopped", STOPPED), ("looking", LOOKING), ("asks you", ASKS_YOU), ("too long", TOO_LONG), ("not here", NOT_HERE), ("no command", NO_COMMAND), ("seen all", SEEN_ALL),
             ("ai failed", AI_FAILED), ("bad steps", BAD_STEPS), ("script", FAULT_SCRIPT), ("save", FAULT_SAVE), ("game", FAULT_GAME),
         ]);
@@ -345,7 +393,9 @@ mod tests {
         let mut every: Vec<(String, String)> = all().into_iter().map(|(of, line)| (of.to_owned(), line.to_owned())).collect();
         // The longest name there is.
         let long = "Claude through Rush";
-        every.extend([How::SignedIn, How::Keyed, How::Here].map(|how| ("through".to_owned(), through(long, how))));
+        for lost in [Lost::Nobody, Lost::SignedOut, Lost::Gone, Lost::Failed] {
+            every.extend([true, false].map(|found| ("without".to_owned(), without(long, lost, found))));
+        }
         every.push(("connected".to_owned(), connected(long)));
         every.extend(Mind::ALL.into_iter().flat_map(|who| [waits(who), sign_in(who), wakes(who), needs_model(who)].map(|line| (who.name().to_owned(), line))));
         for (of, line) in every {
@@ -371,12 +421,21 @@ mod tests {
             assert!(offers(who, how).chars().count() <= 14, "{}", offers(who, how));
         }
         assert!(QUESTIONS.iter().all(|q| q.chars().count() <= 44));
+        for walk in &WALKS {
+            assert!(walk.is.chars().count() <= 50 && !walk.is.ends_with('.'), "{}", walk.is);
+        }
     }
 
+    /// Neither of the two is put before the other, and what an AI needs is
+    /// said there and nowhere else.
     #[test]
-    fn he_can_lead_through_as_many_things_as_he_says() {
-        assert_eq!(WALKS.len(), 12);
-        assert!(INTRODUCTION.contains("twelve things"));
+    fn the_two_are_told_alike() {
+        let long = "Claude through Rush";
+        for said in [THE_GUIDE[1].to_owned(), an_ai(None), an_ai(Some((long, How::SignedIn))), an_ai(Some((long, How::Keyed))), an_ai(Some((long, How::Here)))] {
+            assert!((40..=72).contains(&said.chars().count()) && !said.ends_with('.'), "{said}");
+        }
+        assert!(!INTRODUCTION.contains("AI") && !HELLO.contains("AI") && !NOTHING.contains("AI"));
+        assert!(walk("fire").is_some_and(|w| w.guide == "tags") && walk("nothing").is_none());
     }
 
     #[test]
