@@ -628,7 +628,7 @@ fn the_ground_meets_a_building_where_it_stands() {
 }
 
 #[test]
-fn what_a_game_is_played_with_comes_where_a_half_brings_it() {
+fn what_a_game_is_played_with_comes_where_it_is_asked_for() {
     let mut s = open(fixture::fixture_at_end());
     let blocks = [
         (ThingKind::Start, BlockKind::StartingLocations),
@@ -640,21 +640,96 @@ fn what_a_game_is_played_with_comes_where_a_half_brings_it() {
     let mut things: Vec<Thing> = things.collect();
     // The map does not have it: it stays out and is said.
     things.push(thing(ThingKind::Pickup, 7, r"multiplayer\nowhere", [5.0; 3]));
-    let mut want = placed([4.0, 0.0, 0.0], 0.0);
+    let whole = tower("tower", things);
+    let mut without = placed([4.0, 0.0, 0.0], 0.0);
     let mut report = Report::default();
-    let structures = [tower("tower", things)];
-    bring(
-        &mut s,
-        &Placements::default(),
-        &mut want,
-        &structures,
-        &mut report,
-    )
-    .unwrap();
+    let none = [without.placed[0].of(&whole)];
+    assert!(none[0].things.is_empty());
+    bring(&mut s, &Placements::default(), &mut without, &none, &mut report).unwrap();
+    assert_eq!(report.things, 0);
+
+    // It is asked for later, and then it is not wanted after all.
+    let mut want = without.clone();
+    want.get_mut(1).unwrap().played = true;
+    let all = [want.placed[0].of(&whole)];
+    bring(&mut s, &without, &mut want, &all, &mut report).unwrap();
     let after = blocks.map(|(_, block)| s.scenario().unwrap().block(block).len());
     assert_eq!(after, before.map(|n| n + 1));
     assert_eq!((report.things, report.left_out.len()), (2, 1));
     assert!(report.left_out[0].contains("pickup nowhere"), "{:?}", report.left_out);
+    bring(&mut s, &want, &mut without, &none, &mut Report::default()).unwrap();
+    let last = blocks.map(|(_, block)| s.scenario().unwrap().block(block).len());
+    assert_eq!(last, before);
+}
+
+#[test]
+fn a_slice_takes_nothing_from_the_map_and_puts_nothing_there_twice() {
+    // One on each side of the middle of a wall that is two wide.
+    let things = vec![
+        thing(ThingKind::Scenery, 0, KIT, [1.0, 0.25, 0.0]),
+        thing(ThingKind::Scenery, 1, KIT, [1.0, 1.75, 0.0]),
+    ];
+    let whole = tower("tower", things);
+    let mut s = open(fixture::fixture_with_spare(*b"scen"));
+    let first = s.scenario().unwrap().block(BlockKind::Scenery).len();
+    let places = |s: &Session| {
+        let scenario = s.scenario().unwrap();
+        let count = scenario.block(BlockKind::Scenery).len();
+        let at = |i| scenario.get(BlockKind::Scenery, i, "position").unwrap().as_vec3().unwrap();
+        let mut out: Vec<[f32; 3]> = (first..count).map(at).collect();
+        out.sort_by(|a, b| a[1].total_cmp(&b[1]));
+        out
+    };
+    let cut = |p: &Placements| -> Vec<Packed> { p.placed.iter().map(|p| p.of(&whole)).collect() };
+
+    let mut one = placed([10.0, 0.0, 0.0], 0.0);
+    let all = cut(&one);
+    bring(&mut s, &Placements::default(), &mut one, &all, &mut Report::default()).unwrap();
+    let there = [[11.0, 0.25, 0.0], [11.0, 1.75, 0.0]];
+    assert_eq!(places(&s), there);
+
+    let plane = Plane { at: [0.0, 1.0, 0.0], normal: [0.0, 1.0, 0.0] };
+    let faces = Sketch::of(&whole).faces;
+    let mut two = one.clone();
+    assert_eq!(two.slice(1, &plane, &faces), Ok(Some(2)));
+    let parts = cut(&two);
+    assert!(parts.iter().all(|p| p.things.len() == 1 && p.collision.solids.len() == 1));
+    bring(&mut s, &one, &mut two, &parts, &mut Report::default()).unwrap();
+    assert_eq!(places(&s), there);
+    assert!(two.placed.iter().all(|p| p.things.len() == 1));
+
+    // Undone, and built again.
+    let mut back = one.clone();
+    bring(&mut s, &two, &mut back, &all, &mut Report::default()).unwrap();
+    assert_eq!(places(&s), there);
+    assert_eq!(back.placed[0].things.len(), 2);
+
+    // One part is deleted: what it brought goes with it.
+    let mut left = two.clone();
+    left.remove(1).unwrap();
+    bring(&mut s, &back, &mut left, &cut(&left), &mut Report::default()).unwrap();
+    assert_eq!(places(&s), there[..1]);
+}
+
+#[test]
+fn a_whole_level_that_is_not_cut_yet_is_no_reason_to_refuse_it() {
+    let data = tempfile::tempdir().unwrap();
+    let mut level = tower("whole-invented-0", Vec::new());
+    level.summary.recipe.cut = vec![Volume::Whole { whole: true }];
+    let recipe = level.summary.recipe.clone();
+    let mut want = Placements::default();
+    want.add(&recipe, Stand { at: [0.0; 3], turn: 0.0 });
+    in_the_pack(data.path(), &want).unwrap();
+    assert_eq!(uncut(data.path(), &want), std::slice::from_ref(&recipe));
+    assert!(read_all(data.path(), &want).is_err());
+    let known = BTreeMap::from([(recipe.key.clone(), Arc::new(level.clone()))]);
+    assert_eq!(read_with(data.path(), &want, &known).unwrap(), std::slice::from_ref(&level));
+
+    write_pack(data.path(), &[level]);
+    assert!(uncut(data.path(), &want).is_empty());
+    assert_eq!(read_all(data.path(), &want).unwrap().len(), 1);
+    want.add(&super::tests::recipe("tower"), Stand { at: [0.0; 3], turn: 0.0 });
+    assert!(in_the_pack(data.path(), &want).is_err());
 }
 
 /// A tower with `n` solid steps in place of its wall, no two at one height.
@@ -675,7 +750,7 @@ fn stairs(key: &str, n: usize) -> Packed {
 }
 
 #[test]
-fn two_halves_too_large_for_a_map_are_said_to_be_so_before_it_is_built() {
+fn two_parts_too_large_for_a_map_are_said_to_be_so_before_it_is_built() {
     let half = stairs("half", 20_000);
     let stand = |x: f32| Stand { at: [x, 0.0, 0.0], turn: 0.0 };
     let solid = |takes: &crate::takes::Takes| *takes.limits.iter().find(|l| l.key == "solid_faces").unwrap();
@@ -688,6 +763,12 @@ fn two_halves_too_large_for_a_map_are_said_to_be_so_before_it_is_built() {
     assert!(faces.is_passed());
     assert_eq!((faces.value, faces.over()), (40_000, 40_000 - 32_767));
     assert!(faces.said().contains("7,233 more than the 32,767"), "{}", faces.said());
+
+    // The build says so too, before the long part of it.
+    let both = [(stand(0.0), &half), (stand(500.0), &half)];
+    let scene = stand_bare(crate::takes::empty(), &Options::default(), &both);
+    let why = crate::takes::refuse_too_much(&scene.unwrap(), &Options::default()).unwrap_err();
+    assert!(why.to_string().contains("Solid faces: 40,000, 7,233 more"), "{why}");
 }
 
 #[test]
@@ -702,7 +783,7 @@ fn a_map_s_own_floor_is_counted_with_what_stands_in_it() {
     .unwrap();
     write_pack(data.path(), &[tower("tower", Vec::new())]);
     let solid = |placed: &Placements| {
-        let takes = crate::takes::of_map(data.path(), "invented", placed).unwrap();
+        let takes = crate::takes::of_map(data.path(), "invented", placed, &BTreeMap::new()).unwrap();
         takes.limits.iter().find(|l| l.key == "solid_faces").unwrap().value
     };
     let bare = solid(&Placements::default());

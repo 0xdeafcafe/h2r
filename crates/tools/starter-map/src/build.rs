@@ -1197,7 +1197,7 @@ pub fn write_again(
 ) -> Result<Written> {
     let name = &built.request.name;
     let placed = load_placed(&content::store::maps_dir(data_root).join(name), name)?;
-    placed::in_the_pack(data_root, &placed)?;
+    placed::read_all(data_root, &placed)?;
     let written = write_over(built, data_root, true)?;
     if placed.placed.is_empty() {
         return Ok(written);
@@ -1394,6 +1394,9 @@ fn rebuild<D: Disc>(
             } else {
                 placed::stand_in(data_root, scene, &options, &standing, &structures)?
             };
+            if standing.has_whole_or_part() {
+                timing::timed(&mut rows, "count", || crate::takes::refuse_too_much(&scene, &options))?;
+            }
             let built = import(&scene, &options)?;
             (built.brushed, Some(built.report))
         }

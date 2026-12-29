@@ -409,6 +409,11 @@ impl Placements {
         self.placed.iter().find(|p| p.id == id)
     }
 
+    /// Whether a whole level stands there, or what cuts left of anything.
+    pub fn has_whole_or_part(&self) -> bool {
+        self.recipes.iter().any(Recipe::is_whole) || self.placed.iter().any(|p| !p.cuts.is_empty())
+    }
+
     /// What a person calls structure or building `key`.
     pub fn name(&self, key: &str) -> Option<&str> {
         let recipe = self.recipe(key).map(|r| r.name.as_str());

@@ -1,7 +1,9 @@
 //! What a map would take with these structures in it, counted before it is
 //! built (docs/apps/studio/whole-levels.md, "What fits").
 
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use structure_import::{Options, Scene};
 use structure_pack::{Packed, Stand};
@@ -12,9 +14,15 @@ use crate::{Error, Placements, Result, build, placed};
 pub use structure_import::{Limit, Takes};
 
 /// What map `name` would take with `placed` in it, its own ground, brushes
-/// or mesh counted with them.
-pub fn of_map(data_root: &Path, name: &str, placed: &Placements) -> Result<Takes> {
-    let structures = placed::read_all(data_root, placed)?;
+/// or mesh counted with them. `wholes` are the whole levels among them by key,
+/// which need not be in the pack.
+pub fn of_map(
+    data_root: &Path,
+    name: &str,
+    placed: &Placements,
+    wholes: &BTreeMap<String, Arc<Packed>>,
+) -> Result<Takes> {
+    let structures = placed::read_with(data_root, placed, wholes)?;
     let standing = placed.placed.iter().map(|p| p.stand()).zip(&structures);
     let standing: Vec<(Stand, &Packed)> = standing.collect();
     let (scene, options) = own_scene(data_root, name)?;
@@ -27,7 +35,22 @@ pub fn of(standing: &[(Stand, &Packed)]) -> Result<Takes> {
     count(empty(), &Options::default(), standing)
 }
 
-fn empty() -> Scene {
+/// Says which limits `scene` passes, before the long part of a build.
+pub(crate) fn refuse_too_much(scene: &Scene, options: &Options) -> Result<()> {
+    let takes = structure_import::takes(scene, options);
+    let takes = takes.map_err(|e| Error::Structure(e.to_string()))?;
+    if takes.fits() {
+        return Ok(());
+    }
+    let said: Vec<String> = takes.passed().map(Limit::said).collect();
+    Err(Error::Structure(format!(
+        "it is too much for one map. {}. Slice what stands in it and delete a part, or take something away",
+        said.join(". ")
+    )))
+}
+
+/// Nothing at all, to stand things in.
+pub(crate) fn empty() -> Scene {
     Scene {
         up: structure_import::Up::Z,
         metres: Some(structure_import::level::METRES_PER_UNIT),
