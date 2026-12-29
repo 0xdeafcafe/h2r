@@ -262,12 +262,18 @@ pub struct Waiting {
     /// The pick goes out once the game's camera has come round.
     pub pick_at: Instant,
     pub asked: bool,
+    /// The places of [`PICK_AT`] that found nothing.
+    pub tried: usize,
     pub until: Instant,
 }
 
 /// How long after Frame the number pick goes out, and how long it may take.
 const PICK_DELAY: Duration = Duration::from_millis(400);
-const PICK_WAIT: Duration = Duration::from_secs(4);
+const PICK_WAIT: Duration = Duration::from_secs(8);
+/// Where in the picture the number is asked for, one after another. A lamp
+/// that hangs in the open lights nothing right behind it: the ground under
+/// it is asked next, then what is beside and over it.
+pub const PICK_AT: [[f32; 2]; 6] = [[0.5, 0.5], [0.5, 0.7], [0.5, 0.9], [0.25, 0.6], [0.75, 0.6], [0.5, 0.25]];
 /// The light numbers a solo switches off: the game numbers lights in the
 /// order they are first drawn (docs/extensions/agent/agent-api-edit.md,
 /// "Light toggles"), so a level's lights sit well under this.
@@ -1197,15 +1203,15 @@ pub fn frame(app: &mut App, row: &Row) -> Result<(), String> {
     Ok(())
 }
 
-/// Solos or mutes `row`: frames it, then a pick at the centre once the
-/// game has come round reads its number, and the switches go out.
+/// Solos or mutes `row`: frames it, then picks at [`PICK_AT`] once the
+/// game has come round read its number, and the switches go out.
 pub fn switch(app: &mut App, row: &Row, ask: Switch, now: Instant) -> Result<(), String> {
     if !app.pairing.has_game() {
         return Err("no game is paired: solo and mute switch the game's lights".into());
     }
     let position = row.position.ok_or("it has no place to find it by")?;
     frame(app, row)?;
-    app.lighting_tool.waiting = Some(Waiting { ask, id: row.id.clone(), position, pick_at: now + PICK_DELAY, asked: false, until: now + PICK_WAIT });
+    app.lighting_tool.waiting = Some(Waiting { ask, id: row.id.clone(), position, pick_at: now + PICK_DELAY, asked: false, tried: 0, until: now + PICK_WAIT });
     app.lighting_tool.said = Some(format!("Finding {}'s number in the game", row.name));
     Ok(())
 }
@@ -1237,7 +1243,7 @@ pub fn tick(app: &mut App, now: Instant) {
     if !w.asked {
         if now >= w.pick_at {
             inspect.picked = None;
-            inspect.pick([0.5, 0.5], false);
+            inspect.pick(PICK_AT[w.tried.min(PICK_AT.len() - 1)], false);
             if let Some(x) = app.lighting_tool.waiting.as_mut() {
                 x.asked = true;
             }
@@ -1249,6 +1255,10 @@ pub fn tick(app: &mut App, now: Instant) {
     }
     let Some((_, picked)) = inspect.picked.as_ref() else { return };
     let found = number_of(picked, w.position);
+    if found.is_none() && w.tried + 1 < PICK_AT.len() {
+        app.lighting_tool.waiting = Some(Waiting { asked: false, tried: w.tried + 1, ..w });
+        return;
+    }
     app.lighting_tool.waiting = None;
     let Some(n) = found else {
         app.lighting_tool.said = Some("The pick at the light found no light of the game there".into());

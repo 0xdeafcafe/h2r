@@ -118,6 +118,13 @@ fn solo_reads_the_lights_number_off_a_pick_and_switches_the_others_off() {
     lighting::tick(&mut app, now + Duration::from_millis(500));
     assert!(app.pairing.light_tools.inspect.asks.contains(&crate::app::light_inspect::Ask::Pick([0.5, 0.5])));
 
+    // The sky behind the lamp has no light of its own: the ground is next.
+    app.pairing.light_tools.inspect.picked_answer(&json!({"lights": []}));
+    lighting::tick(&mut app, now + Duration::from_millis(550));
+    assert!(app.lighting_tool.waiting.is_some() && app.lighting_tool.solo.is_none());
+    lighting::tick(&mut app, now + Duration::from_millis(560));
+    assert!(app.pairing.light_tools.inspect.asks.contains(&crate::app::light_inspect::Ask::Pick(lighting::PICK_AT[1])));
+
     app.pairing.light_tools.inspect.picked_answer(&json!({"lights": [
         {"n": 2, "position": [0.0, 0.0, 0.0], "contribution": 0.9},
         {"n": 9, "position": [10.0, 0.0, 2.0], "contribution": 0.4},

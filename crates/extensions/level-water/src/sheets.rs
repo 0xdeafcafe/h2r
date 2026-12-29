@@ -207,10 +207,57 @@ fn ramp() -> Vec<u8> {
     (0..RAMP * RAMP).flat_map(|i| [byte(i % RAMP), byte(i % RAMP), byte(i / RAMP), 255]).collect()
 }
 
+/// Where direction `d` is in a cube of `side`, as [`styles::cube_direction`]
+/// lays its faces out: the texel's place in them all.
+fn texel_of(d: [f32; 3], side: u32) -> usize {
+    let long = d.map(f32::abs);
+    let (face, s, t) = if long[0] >= long[1] && long[0] >= long[2] {
+        if d[0] > 0.0 { (0, -d[2] / long[0], -d[1] / long[0]) } else { (1, d[2] / long[0], -d[1] / long[0]) }
+    } else if long[1] >= long[2] {
+        if d[1] > 0.0 { (2, d[0] / long[1], d[2] / long[1]) } else { (3, d[0] / long[1], -d[2] / long[1]) }
+    } else if d[2] > 0.0 {
+        (4, d[0] / long[2], -d[1] / long[2])
+    } else {
+        (5, -d[0] / long[2], -d[1] / long[2])
+    };
+    let at = |v: f32| (((v + 1.0) * 0.5 * side as f32) as u32).min(side - 1) as usize;
+    let side = side as usize;
+    (face * side + at(t)) * side + at(s)
+}
+
+/// The sky under the horizon, where its model has none: a wave's far side
+/// mirrors downwards, and what is there is the next wave with the sky in it,
+/// so it takes the colour from as far over the horizon. What a sky without a
+/// floor holds there is one flat colour, the one straight down.
+fn fill_below(side: u32, bytes: &mut [u8]) {
+    let colour = |bytes: &[u8], at: usize| [bytes[at * 3], bytes[at * 3 + 1], bytes[at * 3 + 2]];
+    let none = colour(bytes, texel_of([0.0, 0.0, -1.0], side));
+    let direction = |face: usize, i: u32| styles::cube_direction(face, i % side, i / side, side);
+    let floor = |i: u32| colour(bytes, 5 * (side * side) as usize + i as usize) == none;
+    if !(0..side * side).all(floor) {
+        return;
+    }
+    let was = bytes.to_vec();
+    for face in 0..6usize {
+        for i in 0..side * side {
+            let at = face * (side * side) as usize + i as usize;
+            let d = direction(face, i);
+            if d[2] >= 0.0 || colour(&was, at) != none {
+                continue;
+            }
+            let over = (0..side).map(|step| texel_of([d[0], d[1], -d[2] + step as f32 / side as f32], side)).find(|&over| colour(&was, over) != none);
+            if let Some(over) = over {
+                bytes[at * 3..at * 3 + 3].copy_from_slice(&colour(&was, over));
+            }
+        }
+    }
+}
+
 /// The map's sky as the preset's cube is stored: every texel sky, the alpha
 /// over [`q::SUNSPOT_CUT`] where the sun's glint is.
 fn cube(sky: &Mirror) -> Result<Vec<Vec<u8>>, String> {
-    let bytes = sky.bytes()?;
+    let mut bytes = sky.bytes()?;
+    fill_below(sky.side, &mut bytes);
     let texels = (sky.side * sky.side) as usize;
     let faces: Vec<Vec<u8>> = (0..6usize)
         .map(|face| {
@@ -473,6 +520,42 @@ mod tests {
             }
         }
         assert_eq!(Pack::parse(&after.to_bytes().expect("bytes")).expect("a pack"), after);
+    }
+
+    /// Each texel is found again by its own direction.
+    #[test]
+    fn a_direction_finds_its_texel() {
+        let side = 8;
+        for face in 0..6usize {
+            for i in 0..side * side {
+                let d = styles::cube_direction(face, i % side, i / side, side);
+                assert_eq!(texel_of(d, side), (face as u32 * side * side + i) as usize, "{d:?}");
+            }
+        }
+    }
+
+    /// A sky with no floor is mirrored under its horizon: brown there drew
+    /// patches on every steep wave. A sky with a floor keeps it.
+    #[test]
+    fn a_sky_without_a_floor_takes_the_colours_over_its_horizon() {
+        let side = 8;
+        let sky = |floor: [u8; 3]| -> Vec<u8> {
+            let mut bytes: Vec<u8> = (0..6 * side * side)
+                .flat_map(|at| {
+                    let d = styles::cube_direction((at / (side * side)) as usize, at % (side * side) % side, at % (side * side) / side, side);
+                    if d[2] > 0.0 { [10, 20, 200] } else { [98, 94, 89] }
+                })
+                .collect();
+            let down = texel_of([0.3, 0.2, -1.0], side) * 3;
+            bytes[down..down + 3].copy_from_slice(&floor);
+            bytes
+        };
+        let mut open = sky([98, 94, 89]);
+        fill_below(side, &mut open);
+        assert!(open.chunks(3).all(|c| c == [10, 20, 200]));
+        let mut whole = sky([1, 2, 3]);
+        fill_below(side, &mut whole);
+        assert_eq!(whole, sky([1, 2, 3]));
     }
 
     #[test]
