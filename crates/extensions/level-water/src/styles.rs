@@ -1,19 +1,22 @@
 //! Water presets for placed water (docs/engine/native-render/water.md,
 //! "Presets"): a Halo 1, a Halo 2 and a Halo 3 look on the shared water
-//! shader, each with its own maps made here from code, so a level of any
-//! game can lay water that reads as each game's.
+//! shader, so a level of any game can lay water that reads as each game's.
+//! Halo 1's and 2's maps are made here from code. Halo 3's are the player's
+//! own, and made in code where they are not imported ([`Pictures`]).
 //!
 //! | Preset | Look | What sets it apart |
 //! |---|---|---|
 //! | `halo1` | `h2::look_of` of a Halo 1 shader (the converted `swat`'s path) | four ripple layers scrolling across each other (`h1_render::preset_water_ripples` through `h2::h1_slopes`); no refraction: a tinted body seen through at a fixed alpha (bank alpha by depth over a constant depth), as Halo 1 blends its water; the cube by the look's Fresnel; never a planar mirror |
 //! | `halo2` | `h2::look_of` of a Halo 2 pool shader | a clear body: the scene behind moved by the bump (`texbem`, refraction 2), the cube by Halo 2's linear Fresnel ramp; no waves, no colour |
-//! | `halo3` | `h3_render::water::style` | displaced, animated waves, slope array main, aux and detail, crest foam, depth-lost refraction (refraction 1), the cube with a sun spot |
+//! | `halo3` | `h3_water::looks::LAST_RESORT` | Last Resort's own settings: displaced, animated waves, slope array main, aux and detail, foam on the crests and at the shore, a body nothing is seen through, the cube with a sun spot |
 //!
 //! [`make`] keys a preset's maps `first_key + slot` (`water_pack::map`),
 //! inside the 16 keys the caller reserves for it, and answers the nine
 //! water values every vertex of a placed surface takes.
 
-use level_packs::texture_pack::{Format, Texture};
+use h3_water::Pictures;
+use h3_water::looks::LAST_RESORT;
+use level_packs::texture_pack::Texture;
 use level_packs::water_pack::{Layout, Look, param as q};
 
 use crate::h2::{self, Bump, H1Water, Reflection, Shader};
@@ -23,12 +26,18 @@ pub const KEYS: u64 = 16;
 
 /// The preset `id` (`halo1`, `halo2`, `halo3`): its look, the textures its
 /// maps name (keyed from `first_key`, under `first_key + KEYS`), and the
-/// water values of every vertex. `None` for another id.
+/// water values of every vertex, with every map made in code. `None` for
+/// another id.
 pub fn make(id: &str, first_key: u64) -> Option<(Look, Vec<Texture>, [f32; 9])> {
+    make_from(id, first_key, &mut Pictures::none())
+}
+
+/// [`make`], with Halo 3's maps from `pictures`.
+pub fn make_from(id: &str, first_key: u64, pictures: &mut Pictures) -> Option<(Look, Vec<Texture>, [f32; 9])> {
     let made = match id {
         "halo1" => halo1(first_key),
         "halo2" => halo2(first_key, None),
-        "halo3" => halo3(first_key),
+        "halo3" => halo3(first_key, pictures),
         _ => return None,
     };
     debug_assert!(made.0.maps.iter().filter(|m| m.layout != Layout::None).all(|m| m.key.wrapping_sub(first_key) < KEYS));
@@ -82,7 +91,7 @@ struct Sky {
 }
 
 /// The direction of cube face `face` (+x -x +y -y +z -z) at texel `(x, y)`.
-fn cube_direction(face: usize, x: u32, y: u32, side: u32) -> [f32; 3] {
+pub(crate) fn cube_direction(face: usize, x: u32, y: u32, side: u32) -> [f32; 3] {
     let s = 2.0 * (x as f32 + 0.5) / side as f32 - 1.0;
     let t = 2.0 * (y as f32 + 0.5) / side as f32 - 1.0;
     match face {
@@ -219,14 +228,10 @@ pub fn halo2(first_key: u64, slopes: Option<Bump>) -> (Look, Vec<Texture>, [f32;
     (look, textures, [0.0; 9])
 }
 
-fn halo3(first_key: u64) -> (Look, Vec<Texture>, [f32; 9]) {
-    let style = h3_render::water::style::make(first_key);
-    let textures = style
-        .maps
-        .iter()
-        .map(|m| Texture { key: first_key + m.slot as u64, width: m.side, height: m.side * m.slices.len() as u32, format: Format::Rgba8, curve: m.curve, levels: h2::stacked(m.side, &m.slices) })
-        .collect();
-    (style.look, textures, style.water)
+fn halo3(first_key: u64, pictures: &mut Pictures) -> (Look, Vec<Texture>, [f32; 9]) {
+    let mut placed = LAST_RESORT.placed(first_key, pictures);
+    placed.look.name = "halo3".to_owned();
+    (placed.look, placed.textures, placed.water)
 }
 
 #[cfg(test)]
@@ -326,7 +331,7 @@ mod tests {
         assert_eq!(h2.2, [0.0; 9]);
         assert_eq!(h2.0.maps[water_pack::map::DISPLACEMENT].layout, Layout::None);
 
-        assert_eq!((h3.0.options.refraction, h3.0.options.foam), (1, 1));
+        assert_eq!((h3.0.options.refraction, h3.0.options.foam), (1, 3));
         assert!(h3.2[0] > 0.0 && h3.0.params[q::TIME_WARP_PERIOD] > 0.0, "waves displace and move");
         assert_eq!(h3.0.maps[water_pack::map::DISPLACEMENT].layout, Layout::Array);
         assert!(h3.0.params[q::WATER_MURKINESS] > 0.0);

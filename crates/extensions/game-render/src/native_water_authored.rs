@@ -26,6 +26,7 @@ pub(crate) mod inlets;
 pub(crate) mod interaction;
 
 pub(crate) use level_water::surfaces::water_maps;
+use level_water::Pictures;
 use level_water::shore::Ground;
 use level_water::styles;
 use level_water::surfaces::{self, Unchosen};
@@ -55,6 +56,8 @@ pub struct State {
     pub from: Vec<String>,
     /// Why a package or an item did not read.
     pub problems: Vec<String>,
+    /// Which of Halo 3's maps were made in code for its water here, and why.
+    pub stood_in: Option<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -145,7 +148,12 @@ fn lay_with_mesh(
 ) -> (Appended, Vec<Texture>, Arc<[surfaces::BuiltIn]>) {
     let found = read(map);
     let looks: Vec<String> = pack.looks.iter().map(|l| l.name.clone()).collect();
-    let (done, built_in, extra) = surfaces::apply(pack, &found.doc, plain, unchosen, Some(ground));
+    let mut pictures = crate::native_map::data_root().map_or_else(Pictures::none, |root| Pictures::imported(&root));
+    let (done, built_in, extra) = surfaces::apply_from(pack, &found.doc, plain, unchosen, Some(ground), &mut pictures);
+    let stood_in = pictures.why();
+    if let Some(why) = &stood_in {
+        logging::warn!(target: "native_world", "the water of {map}: {why}");
+    }
     for why in found.problems.iter().chain(&done.skipped) {
         logging::warn!(target: "native_world", "placed water of {map}: {why}");
     }
@@ -162,6 +170,7 @@ fn lay_with_mesh(
         skipped: done.skipped.clone(),
         from: found.from,
         problems: found.problems,
+        stood_in,
     });
     (done, extra, built_in)
 }
@@ -179,6 +188,7 @@ pub fn none(map: &str) {
         skipped: Vec::new(),
         from: found.from,
         problems: found.problems,
+        stood_in: None,
     });
 }
 
@@ -201,8 +211,9 @@ fn describe(current: Option<&State>) -> Value {
             "skipped": s.skipped,
             "from": s.from,
             "problems": s.problems,
+            "stood_in": s.stood_in,
         }),
-        None => json!({"loaded": false, "built_in": [], "plain": authored::PLAIN, "looks": [], "placed": 0, "added": 0, "skipped": [], "from": [], "problems": []}),
+        None => json!({"loaded": false, "built_in": [], "plain": authored::PLAIN, "looks": [], "placed": 0, "added": 0, "skipped": [], "from": [], "problems": [], "stood_in": null}),
     }
 }
 

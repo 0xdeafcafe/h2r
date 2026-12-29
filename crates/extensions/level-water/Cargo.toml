@@ -12,8 +12,8 @@ assets.workspace = true
 gfx = { path = "../../platform/gfx" }
 # The ripples a converted Halo 1 water carries (`h1_render::water_ripples`).
 h1-render = { path = "../../games/h1-render" }
-# Halo 3's own water, its maps and its cube (`h3_render::water::style`).
-h3-render = { path = "../../games/h3-render" }
+# Halo 3's own water: its settings, its ripples and its maps.
+h3-water = { path = "../../games/h3-water" }
 level-packs.workspace = true
 logging.workspace = true
 map.workspace = true

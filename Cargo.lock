@@ -6837,6 +6837,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "h3-water"
+version = "0.1.0"
+dependencies = [
+ "h3-convert",
+ "h3-map",
+ "h3-tags",
+ "level-packs",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8238,7 +8248,7 @@ dependencies = [
  "assets",
  "gfx",
  "h1-render",
- "h3-render",
+ "h3-water",
  "level-packs",
  "logging",
  "map",

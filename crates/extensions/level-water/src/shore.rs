@@ -298,7 +298,7 @@ mod tests {
             (pack.looks[usize::from(pack.surfaces[0].look)].clone(), extra.len())
         };
         let (preset, maps) = made(&shored(ShoreKind::Made, None));
-        assert_eq!((preset.options.global_shape, preset.options.bank_alpha), (0, 0));
+        assert_eq!((preset.options.global_shape, preset.options.bank_alpha), (2, 2), "as Last Resort's");
         let (none, same) = made(&shored(ShoreKind::None, None));
         assert_eq!((none.options.foam, none.options.bank_alpha, same), (preset.options.foam & 1, 0, maps));
         for kind in [ShoreKind::Measured, ShoreKind::Made, ShoreKind::None] {
