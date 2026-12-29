@@ -66,6 +66,18 @@ impl Roster {
         *self = Self { ticket: self.ticket, ..Self::default() };
     }
 
+    /// The Players row: everybody, and how many of them are bots. The last
+    /// list of bots stands through a read that failed, so the row does not
+    /// change its words and back.
+    pub(crate) fn counted(&self, total: usize) -> String {
+        let bots = self.bots.iter().flatten().filter(|bot| bot.player.is_some()).count();
+        match bots {
+            1 if total >= 1 => format!("{total} including 1 bot"),
+            n if n > 1 && n <= total => format!("{total} including {n} bots"),
+            _ => total.to_string(),
+        }
+    }
+
     pub(crate) fn pending(&self) -> Option<Action> {
         self.pending.map(|(_, action)| action)
     }
@@ -192,5 +204,28 @@ impl Play {
         if self.roster.answer(ticket, result) {
             self.request_roster(Action::Refresh, Instant::now());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bot(player: Option<&str>) -> Bot {
+        Bot { handle: 1, name: "Lydia".into(), skill: "normal".into(), player: player.map(Into::into) }
+    }
+
+    #[test]
+    fn the_players_row_counts_nobody_and_keeps_its_words_through_a_failed_read() {
+        let mut roster = Roster::default();
+        assert_eq!(roster.counted(0), "0");
+        assert_eq!(roster.counted(1), "1");
+        roster.bots = Some(vec![bot(Some("0xE0000001")), bot(None)]);
+        assert_eq!(roster.counted(0), "0", "the bot is on its way in");
+        assert_eq!(roster.counted(2), "2 including 1 bot");
+        roster.read_error = Some("no answer".into());
+        assert_eq!(roster.counted(2), "2 including 1 bot");
+        roster.bots = Some(vec![bot(Some("0xE0000001")), bot(Some("0xE0000002"))]);
+        assert_eq!(roster.counted(3), "3 including 2 bots");
     }
 }

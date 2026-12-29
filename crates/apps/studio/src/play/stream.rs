@@ -92,8 +92,8 @@ impl Captures {
         })
     }
 
-    pub(super) fn stale(&self, header: Header, now: Instant) -> bool {
-        !header.paused && self.age_ticks(now) > 3.0
+    pub(super) fn stale(&self, now: Instant) -> bool {
+        self.store.stale(now)
     }
 
     fn fps(&self) -> Option<f64> {

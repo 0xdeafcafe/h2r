@@ -242,7 +242,12 @@ normalized blend, scale and translation linearly. It does not blend
 across a key frame after a cut, an object's first sample, or a move
 larger than four times what its velocity explains: those snap. When the
 next frame is late it extrapolates by velocity for one interval, then
-holds. The Game panel reports when it is waiting for live frames.
+holds. A game sends a frame every tick while it runs, and one about every
+250 ms while nobody has spawned (`agent::exec::REST_CAPTURE`), so a sample
+is stale once it is older than three ticks and three of the gaps the game
+last kept (`live_mirror::Store::stale`). The Game panel then says it is
+waiting for the game; its Players row stands for as long as a game is
+connected, with the last count it had, and 0 when nobody is in.
 **Latest** (no delay, no blend) is a toggle for watching an edit land.
 
 Pause, step and resume are in the bar and Game menu. A step sends its

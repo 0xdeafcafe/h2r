@@ -60,7 +60,7 @@ impl ObjectDispatch {
         };
         let now = Instant::now();
         let Some((_, header)) = store.latest_header() else { return false };
-        if header.epoch != self.epoch || store.stale(header, now) {
+        if header.epoch != self.epoch || store.stale(now) {
             return false;
         }
         self.empty_slot.is_none_or(|(kind, index)| {

@@ -967,20 +967,10 @@ impl PlayUi {
             };
             fact("play-game-type", "Game type", "The mode reported by the running game", kind);
         }
-        if let Some(sample) = app.pairing.shown.as_ref().filter(|s| !s.stale && view.paired) {
-            let total = sample.players.len();
-            let roster = &self.play.roster;
-            let players = match &roster.bots {
-                Some(list) if roster.read_error.is_none() => {
-                    let joined = list.iter().filter(|bot| bot.player.is_some()).count();
-                    match joined {
-                        1 if total >= 1 => format!("{total} including 1 bot"),
-                        n if n > 1 && n <= total => format!("{total} including {n} bots"),
-                        _ => total.to_string(),
-                    }
-                }
-                _ => total.to_string(),
-            };
+        // For as long as a game is connected: a late capture has the last
+        // count that was good, and a game nobody has joined yet has 0.
+        if view.paired {
+            let players = self.play.roster.counted(app.pairing.players.unwrap_or(0));
             fact("play-players", "Players", "Players in the running game, including bots", &players);
         }
         let keys = if app.pairing.input.captured() { "With the game" } else { "With ick" };
