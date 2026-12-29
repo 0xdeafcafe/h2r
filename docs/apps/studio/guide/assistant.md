@@ -31,7 +31,7 @@ Ask your own Claude or Codex to do a piece of work in ick, then look at what it 
 1. **Open the settings**: **Tools > Settings**, or **Skills and tools** under **Connections**.
 2. **Add a skill**: A skill is a page it reads before a kind of work. **Add from a folder** or **Add from a link** shows what is in it and what it can run. **Add** keeps a copy.
 3. **Add tools**: **Add a server** takes the command or the link of an MCP server. The command runs on your computer, so add only what you trust. Keys go in the Keychain.
-4. **Test it**: The button beside a server says which tools it brings.
+4. **Test it**: The button beside a server says which tools it brings, or why it did not answer, under the server.
 5. **Choose where it is on**: Everywhere, with this package, or off.
 
 It asks you before it uses a tool you added. Nothing in a package from somebody else is added by itself.

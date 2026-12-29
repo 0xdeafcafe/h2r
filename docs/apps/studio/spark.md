@@ -107,7 +107,9 @@ hovers right beside it, anywhere in the window (`spark_motion::place::beside`).
 His box is on his far side.
 
 - The control is never covered. Of the places that fit he takes the one that
-  hides the least of the others, and does not hop for a small gain.
+  hides the least of the others, and does not hop for a small gain. A button
+  counts for more than a row: the choices beside the one he means stay in
+  sight.
 - His light beats, once in 1.6 s, and a blue light round the control beats
   with it (`Body::beat`, `beam::halo`). Reduce Motion holds both up.
 - A thing with no room beside it, such as the level's picture, he shines on

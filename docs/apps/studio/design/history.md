@@ -45,7 +45,7 @@ What a package changes of Halo 2 is another question. That is on
 
 | Part | What it is |
 |---|---|
-| The list | Everything, the newest first, in a 332-point pane. Search and three filters stand above it: what, who and which package |
+| The list | Everything, the newest first, in a 332-point pane. Search and three filters stand above it: what, who and which package. In a pane made narrower the filters go on to another line |
 | The words | What the entry did, as a sentence. The label beside them renames it |
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
