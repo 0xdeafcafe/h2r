@@ -1815,10 +1815,10 @@ impl Level {
             .map(event_volume_labels).unwrap_or_default();
         if find.is_empty() {
             let open = self.open.contains("level-root");
-            let name = cx.app.session.map_name().unwrap_or("This level");
+            let name = cx.app.session.map_name().map_or_else(|| "This level".to_owned(), |map| cx.app.name_of_map(map));
             let hit = crate::ui::screens::parts::inset(ui, Pad { top: space::GROUP, ..Pad::default() }, |_| {
                 let _bold = words::push_bold(ui);
-                Row::new("level-root", name).icon(Icon::Level).tree(0, Some(open)).does("The level that is open").show(ui)
+                Row::new("level-root", &name).icon(Icon::Level).tree(0, Some(open)).does("The level that is open").show(ui)
             });
             if let Some(next) = hit.fold.or_else(|| hit.clicked.then_some(!open)) {
                 self.fold("level-root", next);
@@ -2303,7 +2303,7 @@ impl SharedPane for Level {
                 bar::End::Right => Self::add(cx, &mut did),
             });
         });
-        let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::Find));
+        let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::SearchLeft));
         pane.search(|search| {
             interact::find_here(ui, interact::Panel::Outliner);
             field::search(ui, "find-in-level", tip, "Search this level (⌘;)", &mut cx.app.filter, search.width());

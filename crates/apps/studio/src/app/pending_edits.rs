@@ -183,12 +183,12 @@ impl PendingEdit {
             Self::Draft(draft) => draft.label.clone(),
             Self::Script(key) => key.title(),
             Self::Strings { map, language, package, count } => {
-                format!("{count} string{} · {map} · {language} · {package}", plural(*count))
+                format!("{count} string{} · {} · {language} · {package}", plural(*count), app.name_of_map(map))
             }
-            Self::MapMode { map, mode } => format!("{} layout · {map}", mode.label()),
-            Self::Environment { map } => format!("Time of day · {map}"),
-            Self::Clouds { map, package } => format!("Clouds · {map} · {package}"),
-            Self::World { map, package } => format!("World · {map} · {package}"),
+            Self::MapMode { map, mode } => format!("{} layout · {}", mode.label(), app.name_of_map(map)),
+            Self::Environment { map } => format!("Time of day · {}", app.name_of_map(map)),
+            Self::Clouds { map, package } => format!("Clouds · {} · {package}", app.name_of_map(map)),
+            Self::World { map, package } => format!("World · {} · {package}", app.name_of_map(map)),
             // The playlist file by name: what Save writes and Discard drops.
             Self::Doc(Doc::Playlists) => match app.hoppers.path().and_then(|p| p.file_name()) {
                 Some(file) => format!("{} · {}", app.doc_title(Doc::Playlists), file.to_string_lossy()),
