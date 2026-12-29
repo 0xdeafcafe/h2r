@@ -200,3 +200,25 @@ fn a_map_whose_changes_are_saved_nowhere_brings_nothing() {
     assert_eq!(e.code, code::REFUSED);
     assert!(e.message.contains("saved nowhere"), "{}", e.message);
 }
+
+/// What is to come from another map is the open level's alone. A map with a
+/// package of its own reads no saved level when it opens, so what the last
+/// one brought was still said to be there, under a number the new level had
+/// not heard of.
+#[test]
+fn what_a_level_brought_goes_with_the_level() {
+    let t = Temp::new("place-bring-closed");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::PLACE_SCATTER, stroke(item(KIT), json!({"bring": true, "count": 2})));
+    assert_eq!(app.brought().count(), 1);
+    assert!(app.placing_tag(&format!("tag:{KIT}")).is_ok());
+
+    call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "map", "discard": true}));
+    assert_eq!(app.brought().count(), 0);
+    assert!(app.placing_tag(&format!("tag:{KIT}")).is_err());
+
+    // The next level brings it again, and places it.
+    let (mut api, mut app) = opened(&t);
+    let v = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(item(KIT), json!({"bring": true, "count": 2})));
+    assert_eq!(v["brings"].as_array().unwrap().len(), 1, "{v}");
+}

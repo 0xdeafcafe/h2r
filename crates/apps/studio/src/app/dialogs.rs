@@ -7,12 +7,14 @@
 //! queued for its next frame, and the window reports what it shows. A tool
 //! (New picture, Make,
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
-//! its tab ([`App::open_tool_page`]).
+//! its tab ([`App::open_tool_page`]). The question about unsaved changes is
+//! listed while one waits, and closing it is its Cancel; what the person does
+//! in the window asks it, a call never does ([`unsaved_ask`]).
 
 use serde_json::{Value, json};
 use starter_map::Kind;
 
-use super::App;
+use super::{Answer, App, unsaved_ask};
 use super::assets::NewTagScope;
 use super::new_map::NewMapForm;
 
@@ -130,6 +132,7 @@ impl App {
     /// Whether dialog `id` is open now.
     pub fn dialog_open(&self, id: &str) -> bool {
         match id {
+            unsaved_ask::UNSAVED => self.pending().is_some(),
             "new-map" => self.dialogs.new_map.is_some(),
             "asset-new" => self.dialogs.asset_new.is_some(),
             "export-level" => self.xbox.asks,
@@ -142,12 +145,37 @@ impl App {
         }
     }
 
-    /// Every dialog with whether it is open, for `shell.dialogs`.
+    /// Every dialog with whether it is open, for `shell.dialogs`; the
+    /// question about unsaved changes first, while one waits.
     pub fn dialog_list(&self) -> Vec<Value> {
-        DIALOGS
+        let asked = self.unsaved_asks().map(|asks| {
+            json!({
+                "id": unsaved_ask::UNSAVED,
+                "label": "Unsaved changes",
+                "about": "What to do with the changes an action would lose",
+                "open": true,
+                "window": false,
+                "asks": format!("{} {}", asks.question, asks.detail).trim_end(),
+                "unsaved": asks.unsaved,
+            })
+        });
+        let listed = DIALOGS
             .iter()
-            .map(|d| json!({"id": d.id, "label": d.label, "about": d.about, "open": self.dialog_open(d.id), "window": d.window}))
-            .collect()
+            .map(|d| json!({"id": d.id, "label": d.label, "about": d.about, "open": self.dialog_open(d.id), "window": d.window}));
+        asked.into_iter().chain(listed).collect()
+    }
+
+    /// `shell.dialog` on the question about unsaved changes: closing it is
+    /// its Cancel. Save and Discard are the person's, or a call's of its own.
+    fn unsaved_set(&mut self, open: bool, fields: &Value) -> Result<&'static str, DialogError> {
+        if open {
+            return Err(DialogError::Refused("The question about unsaved changes comes up by itself. It cannot be opened".into()));
+        }
+        if !fields.is_null() {
+            return Err(DialogError::Invalid("the question about unsaved changes takes no fields".into()));
+        }
+        self.resolve(Answer::Cancel);
+        Ok(unsaved_ask::UNSAVED)
     }
 
     /// Opens or closes dialog `id` (`shell.dialog`). `fields` presets the
@@ -165,6 +193,9 @@ impl App {
                 self.close_tool_page(page);
             }
             return Ok("git");
+        }
+        if id.eq_ignore_ascii_case(unsaved_ask::UNSAVED) {
+            return self.unsaved_set(open, fields);
         }
         let info = DIALOGS.iter().find(|d| d.id.eq_ignore_ascii_case(id) || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();

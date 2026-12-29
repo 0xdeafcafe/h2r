@@ -1097,7 +1097,8 @@ A thing only another map holds is placed like one of the level's own: picked
 in Paint, dropped from the Library, or laid by `place.scatter` and
 `place.brush` with `bring: true` (`app/place_bring.rs`). Nothing is asked and
 the level is not opened again: it names the tag as one to come
-(`Scenario::expect_tag`) and places it at once.
+(`Scenario::expect_tag`) and places it at once. The tag is that level's alone:
+closing it, or opening another, forgets what was to come (`App::forget_to_come`).
 
 ```text
  stroke ─► placed at once, one undo step ─► Save ─► the level, and a take of each tag it places,

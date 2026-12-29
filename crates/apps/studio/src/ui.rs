@@ -1664,58 +1664,15 @@ impl Studio {
                 pending_edits::draw(ui, d, app);
                 return app.pending().is_none() || app.playlist_table.ask.is_some();
             }
-            // What the held action does, when it is one this prompt can
-            // name; any other asks plainly, never naming the wrong thing.
-            let what = match app.pending() {
-                Some(Action::Quit) => Some("quitting"),
-                Some(Action::RestartStudio) => Some("restarting"),
-                Some(
-                    Action::SelectMap(_)
-                    | Action::OpenMapPack(_)
-                    | Action::OpenOwnShape
-                    | Action::SelectHalo1Map(_)
-                    | Action::SelectEvolvedMap { .. }
-                    | Action::OpenAsset { .. }
-                    | Action::OpenFields { .. },
-                ) => {
-                    Some("opening another level")
-                }
-                Some(Action::OpenPackageEntry(_)) => Some("opening another package"),
-                Some(Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. }) => {
-                    Some("opening another source")
-                }
-                Some(Action::OpenHopper(_)) => Some("opening another playlist file"),
-                Some(Action::PlaylistLive(_)) => Some("opening the playlists Live serves"),
-                Some(Action::NewHopper | Action::NewDefaultHopper) => {
-                    Some("starting a new playlist file")
-                }
-                Some(Action::CloseDoc(_)) => Some("closing the tab"),
-                _ => None,
+            let Some(asks) = app.unsaved_asks() else {
+                return true;
             };
             let tool = app.pending_surface().unwrap_or(Surface::Scene);
-            let who = match app.pending() {
-                Some(Action::CloseDoc(doc)) => app.doc_title(*doc),
-                _ => match tool {
-                    Surface::Scene => app.loaded_map().unwrap_or("The level").to_owned(),
-                    Surface::Playlists => "The playlist file".to_owned(),
-                    Surface::UiScreens => "The UI screen".to_owned(),
-                    Surface::Hud => "The HUD map".to_owned(),
-                    Surface::Tags => "The level's tags".to_owned(),
-                    Surface::Scripts => "The level's scripts".to_owned(),
-                    Surface::Package => "The package".to_owned(),
-                },
-            };
             use crate::ui::kit::button::{Button, ButtonKind};
             use crate::ui::kit::dialog::Foot;
             let closing_level = matches!(app.pending(), Some(Action::CloseDoc(Doc::Map)));
             let beyond = d.body(|| crate::ui::kit::layout::column(ui, |column| {
-                let (question, detail) = if closing_level {
-                    (format!("{who} has changes that aren’t saved."), "Save them before closing the level?".to_owned())
-                } else {
-                    let detail = what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?"));
-                    (format!("{who} has unsaved edits."), detail)
-                };
-                column.put(|_| d.ask(&question, &detail));
+                column.put(|_| d.ask(&asks.question, &asks.detail));
                 // The other editors that hold unsaved changes: Discard here
                 // leaves them, and the prompt comes back for each.
                 let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();

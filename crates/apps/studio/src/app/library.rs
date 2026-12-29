@@ -230,6 +230,9 @@ impl App {
     /// Leave whatever the scenario tool showed that is not a disc map.
     pub(super) fn forget_library_state(&mut self) {
         self.opened_package = None;
+        // A map with a package of its own opens with no saved level to read,
+        // which is where the others forget it.
+        self.forget_to_come();
         // What was drawn of the level that was open went with it.
         self.audition.mouth = Default::default();
         self.h1_view = None;

@@ -626,7 +626,7 @@ impl App {
         }
     }
 
-    fn pending_edits_for(&self, action: &Action, scope: Scope) -> Vec<PendingEdit> {
+    pub(super) fn pending_edits_for(&self, action: &Action, scope: Scope) -> Vec<PendingEdit> {
         let mut edits = self.pending_edits(scope);
         if matches!(action, Action::RestartStudio) && self.string_drafts.carry_on_restart {
             edits.retain(|edit| !matches!(edit, PendingEdit::Strings { .. }));
@@ -726,7 +726,7 @@ impl App {
         // A string group that saved in part is the same row with a
         // smaller count: its reason stays with it.
         let failed = failed.into_iter().filter(|(e, _)| edits.iter().any(|x| x.same_row(e))).collect();
-        self.pending = Some((action, Unsaved::List(PendingList { edits, failed, review: None, saved })));
+        self.ask_unsaved(action, Unsaved::List(PendingList { edits, failed, review: None, saved }));
     }
 
     /// Each row that did not save, in the Log.

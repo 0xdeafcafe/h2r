@@ -56,8 +56,9 @@ fn plates(doc: &Document) -> Vec<&Brush> {
 }
 
 impl DeskMut<'_> {
-    /// Whatever stood on `was` stands on the ground as it is now.
-    fn terrain_carry(&mut self, was: &Stood) {
+    /// Whatever stood on `was` stands on the ground as it is now: `alone` as a
+    /// step that no other joins.
+    fn terrain_carry(&mut self, was: &Stood, alone: bool) {
         if self.session.scenario().is_none() {
             return;
         }
@@ -68,7 +69,7 @@ impl DeskMut<'_> {
         self.terrain.carry = Some(key);
         let Some(sheet) = &self.terrain.sheet else { return };
         let now = |at: [f32; 2]| sheet.ground().at_place(at).map(|p| p.z);
-        if let Err(why) = self.session.carry(&|at| was.height(at), &now, Some(key)) {
+        if let Err(why) = self.session.carry(&|at| was.height(at), &now, Some(key).filter(|_| !alone)) {
             self.error(format!("what stands on the ground stays where it was: {why}"));
         }
     }
@@ -80,17 +81,17 @@ impl DeskMut<'_> {
             return;
         }
         if let Some(was) = self.terrain.stood.take() {
-            self.terrain_carry(&was);
+            self.terrain_carry(&was, false);
         }
     }
 
     /// The ground was changed, and `back` takes the change back: what stood on
-    /// it goes along.
-    pub(super) fn terrain_moved(&mut self, back: &Edit) {
+    /// it goes along, `alone` as [`Self::terrain_carry`] has it.
+    pub(super) fn terrain_moved(&mut self, back: &Edit, alone: bool) {
         let Some(sheet) = &self.terrain.sheet else { return };
         let mut was = sheet.ground().clone();
         match was.replay(back) {
-            Ok(_) => self.terrain_carry(&Stood::Ground(Box::new(was))),
+            Ok(_) => self.terrain_carry(&Stood::Ground(Box::new(was)), alone),
             Err(why) => self.error(format!("what stands on the ground stays where it was: {why}")),
         }
     }

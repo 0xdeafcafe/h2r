@@ -349,7 +349,11 @@ pub(super) fn item_from(app: &App, v: &Value, name: &str) -> Result<Item, agent_
 /// takes the tag's kind, or another block than `item.block` places it.
 fn tag_item(app: &App, i: &P, asset: &str) -> Result<Item, agent_proto::RpcError> {
     let id = app.placing_tag(asset).map_err(refused)?;
-    let info = app.session.scenario().and_then(|s| s.tags.get(&id)).ok_or_else(|| refused("no level is open"))?;
+    let level = super::scenario::open(app)?;
+    let info = level.tags.get(&id).ok_or_else(|| {
+        let leaf = crate::app::tag_tree::leaf(asset);
+        refused(format!("the open level does not know {leaf}, though its tags have it: save the level and open it again to place it"))
+    })?;
     let (group, leaf) = (info.group, crate::app::tag_tree::leaf(info.name.as_deref().unwrap_or(asset)).to_owned());
     if app.session.scenario().is_some_and(|s| s.plant_set(id).is_some()) {
         if i.has("block") {

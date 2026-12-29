@@ -11,8 +11,8 @@
 //! ([`App::environment_step`]). With the
 //! Fog, the Light or the Water tool in hand the sky's, the dials' and the
 //! level's own water's changes are in it too ([`super::environment_undo`]),
-//! and with the Water tool the rectangles of water ([`super::water`]) and the
-//! ground ([`super::terrain`]). All number
+//! with the Water tool the rectangles of water ([`super::water`]), and with
+//! the Water tool, Ground or Paint the ground ([`super::terrain`]). All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
 //! and no stack knows of another. A tool with documents of its own keeps their
@@ -32,6 +32,7 @@ use super::shell::Page;
 use super::terrain::sheet::Sheet;
 #[cfg(feature = "native")]
 use super::world_tool::WorldTool;
+use scenario_edit::CARRIED;
 
 /// The number of a step that has its name with it.
 fn number<T>((number, _): (u64, T)) -> u64 {
@@ -64,7 +65,7 @@ pub(super) enum Stack {
     Environment,
     /// The rectangles of water ([`super::water`]), with the Water tool.
     Water,
-    /// The ground ([`super::terrain`]), with the Water tool.
+    /// The ground ([`super::terrain`]), with Ground, Paint or the Water tool.
     Ground,
     /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
     #[cfg(feature = "native")]
@@ -114,7 +115,7 @@ impl App {
     /// The map's step Undo takes next, and its number.
     fn map_top(&self) -> Option<(Stack, u64)> {
         [
-            (Stack::Placements, self.session.step_serial()),
+            (Stack::Placements, self.placements_next(true, 0)),
             (Stack::Tags, self.tags.newest_step()),
             (Stack::Events, self.events_newest()),
             (Stack::Path, self.path_steps(true).next().map(number)),
@@ -142,10 +143,12 @@ impl App {
         let over = |serial: &u64| floor == 0 || *serial > floor;
         let made = self.map_made();
         [
-            (Stack::Placements, self.session.steps(false, made).next().map(number).filter(over)),
+            (Stack::Placements, self.placements_next(false, made).filter(over)),
             (Stack::Environment, self.environment_next(false).filter(over)),
             (Stack::Water, self.sheets_steps(false).next().map(number).filter(over)),
-            (Stack::Ground, self.ground_steps(false).next().map(number).filter(over)),
+            // Those have none that a newer step made wrong, and `terrain.undo`
+            // may have taken one from under the newest.
+            (Stack::Ground, self.ground_steps(false).next().map(number)),
             (Stack::Tags, self.tags_undone(made).map(number).filter(over).min()),
             (Stack::Events, self.events_undone(floor)),
             (Stack::Path, self.path_steps(false).next().map(number).filter(over)),
@@ -157,6 +160,29 @@ impl App {
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
         .min_by_key(|(_, serial)| *serial)
+    }
+
+    /// The number of the placements' step Undo (`undo`), or Redo, takes. One
+    /// that goes with a step of the ground is taken with that
+    /// ([`super::terrain`]) and is none here.
+    fn placements_next(&self, undo: bool, made: u64) -> Option<u64> {
+        let mut steps = self.session.steps(undo, made).map(number);
+        let next = steps.next()?;
+        if !self.goes_with_ground(next, undo) {
+            return Some(next);
+        }
+        // `terrain.undo` takes a step of the ground out of its turn, and what
+        // was set right for that lies over the level's own steps. It is taken
+        // before those once the ground has none left.
+        let bare = undo && self.ground_steps(true).next().is_none();
+        (bare && steps.any(|step| !self.goes_with_ground(step, true))).then_some(next)
+    }
+
+    /// The placements' steps Undo (`undo`), or Redo, takes one by one, without
+    /// those that go with a step of the ground.
+    pub(super) fn placements_steps(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
+        let next = self.placements_next(undo, made);
+        self.session.steps(undo, made).filter(move |step| Some(step.0) == next || !self.goes_with_ground(step.0, undo))
     }
 
     /// The undone steps of the tags the map's Redo takes while `made` is the
@@ -183,24 +209,23 @@ impl App {
         self.water_in_turn().then(|| self.water.in_turn(undo, made)).into_iter().flatten()
     }
 
-    /// The same of the ground.
+    /// The same of the ground, with Ground or Paint in hand as well.
     pub(super) fn ground_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
-        let made = self.map_made();
-        let sheet = self.terrain.sheet().filter(|_| self.water_in_turn());
-        sheet.into_iter().flat_map(move |sheet| sheet.in_turn(undo, made))
+        self.ground_turns(undo, self.map_made()).into_iter()
     }
 
     /// The number of the newest step of the level and of the documents of the
     /// tool in hand, undone or not; 0 with a tool that has none. What was
     /// undone before that step was made is gone.
     pub(super) fn map_made(&self) -> u64 {
-        if self.environment_turn().is_none() {
+        if self.environment_turn().is_none() && !self.ground_in_turn() {
             return 0;
         }
-        let placed = self.session.steps(true, 0).chain(self.session.steps(false, 0)).map(number).max();
+        // What stands on the ground goes with that, and is no change of its own.
+        let placed = self.session.steps(true, 0).chain(self.session.steps(false, 0)).filter(|step| step.1 != CARRIED).map(number).max();
         let tags = self.tags.steps_in_turn(true, 0).chain(self.tags.steps_in_turn(false, 0)).map(number).max();
         let water = self.water.made().filter(|_| self.water_in_turn());
-        let ground = self.terrain.sheet().and_then(Sheet::made).filter(|_| self.water_in_turn());
+        let ground = self.terrain.sheet().and_then(Sheet::made).filter(|_| self.ground_in_turn());
         placed.max(tags).max(self.environment_made()).max(water).max(ground).unwrap_or(0)
     }
 

@@ -151,20 +151,29 @@ impl App {
         out
     }
 
-    /// Give the map just opened the level its package has, and the
-    /// placement patches of the enabled packages. What cannot be shown is
-    /// said, and stays in its package as it is.
-    pub(super) fn open_saved_level(&mut self) {
-        self.level_file = LevelFile::default();
+    /// Forget the tags the level was still to have: another map's things and
+    /// its own new lights. Each is known by the number that one level gave it.
+    pub(super) fn forget_to_come(&mut self) {
         self.lighting_tool.coming.clear();
         self.lighting_tool.own_edits = 0;
         #[cfg(feature = "native")]
         {
             self.lighting_tool.in_play = Default::default();
+        }
+        self.forget_brought();
+    }
+
+    /// Give the map just opened the level its package has, and the
+    /// placement patches of the enabled packages. What cannot be shown is
+    /// said, and stays in its package as it is.
+    pub(super) fn open_saved_level(&mut self) {
+        self.level_file = LevelFile::default();
+        self.forget_to_come();
+        #[cfg(feature = "native")]
+        {
             self.fog = Default::default();
             self.creatures.forget_copy();
         }
-        self.forget_brought();
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
         if !self.level_goes_to_package() {

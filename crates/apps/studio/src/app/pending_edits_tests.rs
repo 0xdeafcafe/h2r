@@ -532,3 +532,62 @@ fn a_partial_save_all_keeps_a_receipt_of_what_it_wrote() {
     let why = list.failure(&list.edits[0]).expect("why the campaign did not save");
     assert!(!why.contains("Log says why"), "{why}");
 }
+
+/// The question about leaving a level is about that level: closed another
+/// way, or with another one opened, nothing is asked any more.
+#[test]
+fn a_question_about_leaving_a_level_goes_with_the_level() {
+    let t = Temp::new("stale-question");
+    let mut app = two_maps(&t);
+    move_flag(&mut app, 9.0);
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert!(app.pending().is_some());
+
+    // What leaves the level alone leaves its question alone.
+    app.dispatch(Action::Select(None));
+    assert!(app.pending().is_some());
+
+    app.perform(Action::CloseDoc(Doc::Map), true).unwrap();
+    assert!(app.pending().is_none(), "its level is closed");
+
+    app.dispatch(Action::SelectMap("alpha".into()));
+    move_flag(&mut app, 9.0);
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    assert!(app.pending().is_some());
+    app.perform(Action::SelectMap("beta".into()), true).unwrap();
+    assert_eq!(app.loaded_map(), Some("beta"));
+    assert!(app.pending().is_none(), "another level is open");
+}
+
+/// A quit is about more than the level: its question stays.
+#[test]
+fn a_question_about_quitting_outlives_the_level() {
+    let t = Temp::new("quit-question");
+    let mut app = two_maps(&t);
+    app.string_drafts.set(draft("gamma", "en"), "Hey".into());
+    move_flag(&mut app, 9.0);
+    app.dispatch(Action::Quit);
+    app.perform(Action::SelectMap("beta".into()), true).unwrap();
+    assert_eq!(app.pending(), Some(&Action::Quit));
+}
+
+/// The question names what it is about in the words of its dialog.
+#[test]
+fn a_question_says_what_it_asks_and_what_is_not_saved() {
+    let t = Temp::new("question-words");
+    let mut app = two_maps(&t);
+    assert_eq!(app.unsaved_asks(), None);
+    move_flag(&mut app, 9.0);
+    app.dispatch(Action::SelectMap("beta".into()));
+    let asks = app.unsaved_asks().unwrap();
+    assert_eq!(asks.question, "alpha has unsaved edits.");
+    assert_eq!(asks.detail, "Save them before opening another level?");
+    assert_eq!(asks.unsaved, ["alpha"]);
+
+    app.resolve(Answer::Cancel);
+    app.string_drafts.set(draft("alpha", "en"), "Hi".into());
+    app.dispatch(Action::SelectMap("beta".into()));
+    let asks = app.unsaved_asks().unwrap();
+    assert_eq!(asks.question, "Save 2 changes before opening another level?");
+    assert_eq!(asks.unsaved.len(), 2, "{:?}", asks.unsaved);
+}

@@ -414,8 +414,10 @@ Starts, flags, items, vehicles and scenery that stand on the ground go up and
 down with it (`app/terrain/stand.rs`, `scenario_edit::Session::carry`). One
 stands on it when it is from 0.25 units under to 1 unit over it, with no floor
 between; it keeps that distance. They move when a step is laid, undone or done
-again, not while it is drawn. It is an edit of the level, in the level's own
-Undo, and lasts when the level is saved. AI squads' firing positions stay.
+again, not while it is drawn. It is an edit of the level, and lasts when
+the level is saved. It is no step of its own while Ground, Paint or Water is in
+hand: it goes back and comes again with the step of the ground it belongs to
+(`app/terrain/turn.rs`, **Test** `what_a_hill_carried_is_no_step_of_its_own`). AI squads' firing positions stay.
 
 New map's **Empty** starts on a floor plate. A ground can take its place:
 
@@ -554,7 +556,7 @@ one, under its name.
 
 The ground, the level, its water, its structures and its block-out are
 documents with steps of their own. Undo and Redo with Ground in hand take all
-of them, and a handle of the line takes the things to where it then is
+of them, in the order they were made, and a handle of the line takes the things to where it then is
 (**Test** `a_mirror_takes_what_stands_there_along_and_one_undo_takes_both_back`,
 `water_goes_along_with_the_ground_and_comes_back_with_it`,
 `its_handles_take_the_things_to_the_new_line_and_escape_leaves_them`). In the

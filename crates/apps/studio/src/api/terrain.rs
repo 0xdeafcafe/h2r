@@ -65,7 +65,7 @@ const BUILD: MethodDef = def(
 
 const DO: MethodDef = def(
     m::TERRAIN_DO,
-    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin, cave, uncave, resize. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals, plants, flocks, the level's water, structures and buildings and the block-out, with red and blue changed over unless `swap_teams` is false, and trigger volumes and squads with `volumes` and `squads`. `things` in the reply counts them: `kept` are volumes and squads of the other half that a script may name, `stays` says what does not go along and why, as a building that is not the same on both sides does not in a mirror. `caves_left_out` names caves the other half has no room for. terrain.cave plans a cave from a path, and terrain.resize makes the land that goes with another size. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
+    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin, cave, uncave, resize. All of them go in or none does. `name` is what Undo calls the step, that of an erode or a regenerate too. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals, plants, flocks, the level's water, structures and buildings and the block-out, with red and blue changed over unless `swap_teams` is false, and trigger volumes and squads with `volumes` and `squads`. `things` in the reply counts them: `kept` are volumes and squads of the other half that a script may name, `stays` says what does not go along and why, as a building that is not the same on both sides does not in a mirror. `caves_left_out` names caves the other half has no room for. terrain.cave plans a cave from a path, and terrain.resize makes the land that goes with another size. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
     r#"{"ops":"[{op,...}] (1 to 64)","name?":"string","things?":"boolean","swap_teams?":"boolean","volumes?":"boolean","squads?":"boolean"}"#,
     STATE_RESULT,
     r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
@@ -378,24 +378,25 @@ fn change(app: &mut App, p: &P) -> Reply {
     }
     let read = |(n, v): (usize, &Value)| serde_json::from_value::<Op>(v.clone()).map_err(|e| invalid(format!("ops[{n}]: {e}")));
     let ops: Vec<Op> = given.iter().enumerate().map(read).collect::<Result<_, _>>()?;
+    let given_name = p.opt_str("name")?;
+    if given_name.is_some_and(|n| n.trim().is_empty() || n.chars().count() > 64) {
+        return Err(invalid("name: 1 to 64 characters"));
+    }
     app.desk_mut().terrain_ready().map_err(refused)?;
     let runs = |op: &Op| match op {
         Op::Erode(_) => Some("Erode"),
         Op::Regenerate(_) => Some("New ground"),
         _ => None,
     };
-    if let Some(name) = ops.iter().find_map(runs) {
+    if let Some(plain) = ops.iter().find_map(runs) {
         let [op] = &ops[..] else {
             return Err(invalid("ops: an erode or a regenerate goes alone: it takes many frames"));
         };
-        app.desk_mut().terrain_run(name, op).map_err(invalid)?;
+        app.desk_mut().terrain_run(given_name.unwrap_or(plain), op).map_err(invalid)?;
         return Ok(state(app));
     }
     let kind = given[0]["op"].as_str().unwrap_or("change").replace('_', " ");
-    let name = p.opt_str("name")?.map_or(kind, str::to_owned);
-    if name.trim().is_empty() || name.chars().count() > 64 {
-        return Err(invalid("name: 1 to 64 characters"));
-    }
+    let name = given_name.map_or(kind, str::to_owned);
     let asked = |k: &str| Ok::<_, agent_proto::RpcError>(p.has(k) && p.bool(k)?);
     let along = Along { swap: !p.has("swap_teams") || p.bool("swap_teams")?, volumes: asked("volumes")?, squads: asked("squads")? };
     if !asked("things")? {

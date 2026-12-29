@@ -5,6 +5,8 @@
 //! Water, buildings and the block-out are documents of their own that the
 //! desk does not have, so it asks ([`Ask`]) and `super::along` sees to them.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 #[cfg(feature = "native")]
 use blockout_build::Document;
 use ground_edit::{Op, Symmetry};
@@ -75,6 +77,8 @@ pub(super) struct Copied {
     pub others: Others,
     /// Whether to say what went along: not when it is only done again.
     pub says: bool,
+    /// The counter's value when it was last undone.
+    undone_at: u64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -94,6 +98,24 @@ impl Copies {
 
     pub fn of(&self, step: u64) -> Option<&Copied> {
         self.done.iter().rev().find(|c| c.step == step)
+    }
+
+    /// `copied` was taken back, and Redo has it.
+    pub fn undid(&mut self, copied: Copied, clock: &AtomicU64) {
+        self.undone.push(Copied { undone_at: clock.load(Ordering::Relaxed), ..copied });
+    }
+
+    /// Whether the level's step `step` is a mirror's, which Undo (`undo`), or
+    /// Redo, takes with the ground.
+    pub fn has(&self, step: u64, undo: bool) -> bool {
+        (if undo { &self.done } else { &self.undone }).iter().any(|c| c.step == step)
+    }
+
+    /// Those of no step of the ground that Undo, or Redo, takes, the next one
+    /// first. One that was undone before the step `made` is gone.
+    pub fn alone(&self, undo: bool, made: u64) -> impl Iterator<Item = &Copied> {
+        let of = if undo { &self.done } else { &self.undone };
+        of.iter().rev().filter(move |c| c.alone && (undo || c.undone_at >= made))
     }
 
     /// `others` went with the mirror `step`. One that is of nothing at all is
@@ -174,7 +196,7 @@ impl DeskMut<'_> {
         let placed = self.session.step_serial().filter(|n| Some(*n) != was);
         let step = placed.unwrap_or_else(|| next_on(&self.session.step_clock()));
         let copies = &mut self.terrain.copies;
-        copies.done.push(Copied { half, step, placed: placed.is_some(), alone, done, others: Others::default(), says });
+        copies.done.push(Copied { half, step, placed: placed.is_some(), alone, done, others: Others::default(), says, undone_at: 0 });
         copies.ask(Ask::Do(step));
         Ok(done)
     }
@@ -223,9 +245,21 @@ impl DeskMut<'_> {
     }
 
     pub(super) fn terrain_copy_again(&mut self, copied: Option<Copied>) {
-        if let Some(Copied { half, alone, .. }) = copied
-            && let Err(why) = self.terrain_copy(half, alone, false)
-        {
+        let Some(copied) = copied else { return };
+        // While nothing was done since, it is the step it was, with its
+        // number: what comes after it in Redo is good still.
+        let again = if copied.placed {
+            self.session.redo_serial() == Some(copied.step) && self.session.redo()
+        } else {
+            self.session.step_serial().is_none_or(|step| step < copied.step)
+        };
+        if again {
+            let copies = &mut self.terrain.copies;
+            copies.ask(Ask::Do(copied.step));
+            copies.done.push(Copied { others: Others::default(), says: false, ..copied });
+            return;
+        }
+        if let Err(why) = self.terrain_copy(copied.half, copied.alone, false) {
             self.error(why);
         }
     }
@@ -246,11 +280,11 @@ impl DeskMut<'_> {
                 let copied = self.terrain.copies.done.pop().filter(|c| c.others.any());
                 let Some(copied) = copied else { return false };
                 self.terrain.copies.back(&copied);
-                self.terrain.copies.undone.push(copied);
+                self.terrain.copies.undid(copied, &self.session.step_clock());
                 return true;
             }
             if let Some(copied) = self.terrain_uncopy_last() {
-                self.terrain.copies.undone.push(copied);
+                self.terrain.copies.undid(copied, &self.session.step_clock());
                 self.info("undid Mirror of what stands on the ground");
             }
         } else {

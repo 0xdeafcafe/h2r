@@ -40,6 +40,7 @@ pub mod grips;
 mod halves;
 pub mod sheet;
 mod stand;
+mod turn;
 #[cfg(test)]
 mod tests;
 
@@ -52,6 +53,7 @@ pub(crate) use halves::Along;
 use halves::Copies;
 use sheet::{Opening, Recipe, Sheet, Step};
 use stand::Stood;
+use turn::Carries;
 
 /// What the pointer does to the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -616,7 +618,8 @@ pub struct TerrainTool {
     /// Why there is no sheet, when there should be one.
     problem: Option<String>,
     gesture: Option<Gesture>,
-    run: Option<(&'static str, Run)>,
+    /// The weather or new ground under way, and what its step will be called.
+    run: Option<(String, Run)>,
     /// The sheet was made larger and `run` makes the new land: that, and what
     /// it did, are in the same step.
     grown: Option<(Op, Edit)>,
@@ -626,6 +629,9 @@ pub struct TerrainTool {
     /// The key of the level's step that moves what stands on the ground, so
     /// a row of them is one.
     carry: Option<u64>,
+    /// The level's steps that did, each with the step of the ground it goes
+    /// back with.
+    carries: Carries,
     /// What stood on one half of the map and went onto the other.
     copies: Copies,
     /// Where the things are that a standing structure brought into the level:
@@ -678,6 +684,7 @@ impl Default for TerrainTool {
             grown: None,
             stood: None,
             carry: None,
+            carries: Carries::default(),
             copies: Copies::default(),
             brought: Vec::new(),
             under: None,
@@ -706,10 +713,10 @@ impl TerrainTool {
     }
 
     /// The weather or new ground under way, and its steps.
-    pub fn running(&self) -> Option<(&'static str, u32, u32)> {
+    pub fn running(&self) -> Option<(&str, u32, u32)> {
         self.run.as_ref().map(|(name, run)| {
             let (done, of) = run.progress();
-            (*name, done, of)
+            (name.as_str(), done, of)
         })
     }
 
@@ -1264,6 +1271,7 @@ impl DeskMut<'_> {
         g.layer = 0;
         g.picked = Default::default();
         g.copies = Copies::default();
+        g.carries = Carries::default();
     }
 
     /// Ground's or Paint's pointer on the sheet, or neither. What was under
@@ -1381,7 +1389,7 @@ impl DeskMut<'_> {
         }
     }
 
-    fn terrain_ran(&mut self, name: &'static str, run: Run) {
+    fn terrain_ran(&mut self, name: String, run: Run) {
         // Stopped before anything was done.
         let Some(op) = run.op() else { return self.terrain_give_up(run) };
         let (look, mut edit) = (self.terrain.land_look(&op), run.finish());
@@ -1492,8 +1500,7 @@ impl DeskMut<'_> {
                     }
                     Err(run) => {
                         self.terrain.changed(&blocks);
-                        let name = [NEW_LAND, WEAR, "Erode"].into_iter().find(|n| *n == name).unwrap_or(NEW_GROUND);
-                        self.terrain.run = Some((name, run));
+                        self.terrain.run = Some((name.to_owned(), run));
                         Ok(())
                     }
                 }
@@ -1541,11 +1548,13 @@ impl DeskMut<'_> {
             return Ok(());
         }
         let Err(why) = self.terrain_write() else {
-            if self.terrain.stood.is_some() {
-                self.terrain_stand();
-            } else if let Some(back) = &back {
-                self.terrain_moved(back);
-            }
+            self.terrain_laid(kept, |desk| {
+                if desk.terrain.stood.is_some() {
+                    desk.terrain_stand();
+                } else if let Some(back) = &back {
+                    desk.terrain_moved(back, false);
+                }
+            });
             return Ok(());
         };
         self.terrain.stood = None;
@@ -1627,12 +1636,13 @@ impl DeskMut<'_> {
         self.terrain_write()
     }
 
-    /// Begins weather or new ground, a step a frame.
-    pub(crate) fn terrain_run(&mut self, name: &'static str, op: &Op) -> Result<(), String> {
+    /// Begins weather or new ground, a step a frame: `name` is what its step
+    /// is called.
+    pub(crate) fn terrain_run(&mut self, name: &str, op: &Op) -> Result<(), String> {
         self.terrain_ready()?;
         let Some(sheet) = &self.terrain.sheet else { return Ok(()) };
         let run = Run::new(sheet.ground(), op).map_err(|e| e.to_string())?;
-        self.terrain.run = Some((name, run));
+        self.terrain.run = Some((name.to_owned(), run));
         Ok(())
     }
 
@@ -2038,10 +2048,10 @@ impl DeskMut<'_> {
         // What went onto the other half goes before the rest goes back with
         // the ground, and comes again after it.
         if let Some(copied) = self.terrain_uncopy(undone) {
-            self.terrain.copies.undone.push(copied);
+            self.terrain.copies.undid(copied, &clock);
         }
         if edit.moves_ground() {
-            self.terrain_moved(&edit.inverse());
+            self.terrain_stepped(&edit.inverse(), undo);
         }
         if !undo {
             let again = self.terrain.sheet.as_ref().and_then(halves::last_half);

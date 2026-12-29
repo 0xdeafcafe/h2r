@@ -19,30 +19,25 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::size;
 
-/// What the held action is, in the dialog's words: a close names the tab
-/// it closes (the level by its name, another tab by its title).
-fn doing(app: &App, action: Option<&Action>) -> (String, &'static str) {
+/// The Discard button's words for what the held action does.
+fn discard_does(action: Option<&Action>) -> &'static str {
     match action {
-        Some(Action::Quit) => ("quitting".into(), "Discard and quit"),
-        Some(Action::RestartStudio) => ("restarting".into(), "Discard and restart"),
-        Some(Action::CloseDoc(Doc::Map)) => (format!("closing the level {}", app.doc_title(Doc::Map)), "Discard and close"),
-        // Its title is the screen shown, not the edits the close drops.
-        Some(Action::CloseDoc(Doc::Ui)) => ("closing the UI Screens tab".into(), "Discard and close"),
-        Some(Action::CloseDoc(doc)) => (format!("closing the {} tab", app.doc_title(*doc)), "Discard and close"),
-        Some(Action::OpenFont(_)) => ("opening another font".into(), "Discard and open"),
-        _ => ("opening another level".into(), "Discard and open"),
+        Some(Action::Quit) => "Discard and quit",
+        Some(Action::RestartStudio) => "Discard and restart",
+        Some(Action::CloseDoc(_)) => "Discard and close",
+        _ => "Discard and open",
     }
 }
 
 /// The Discard button's words: what it drops, when that is a count of
 /// files (closing UI Screens drops every edited screen, a row each).
-fn discard_words(action: Option<&Action>, list: &PendingList, plain: &str) -> String {
+fn discard_words(action: Option<&Action>, list: &PendingList) -> String {
     match action {
         Some(Action::CloseDoc(Doc::Ui)) => {
             let n = list.edits.len();
             format!("Discard changes to {n} screen{}", if n == 1 { "" } else { "s" })
         }
-        _ => plain.to_owned(),
+        _ => discard_does(action).to_owned(),
     }
 }
 
@@ -57,25 +52,14 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
     let Some(list) = app.pending_list().cloned() else {
         return;
     };
-    let (what, discard_label) = doing(app, app.pending());
-    let discard_label = discard_words(app.pending(), &list, discard_label);
+    let Some(asks) = app.unsaved_asks() else {
+        return;
+    };
+    let discard_label = discard_words(app.pending(), &list);
     let closing_level = matches!(app.pending(), Some(Action::CloseDoc(Doc::Map)));
     let mut pick: Option<RowPick> = None;
     d.body(|| layout::column(ui, |column| {
-        column.put(|_| {
-            let edits = crate::app::frame::plural(list.edits.len(), "change", "changes");
-            if closing_level {
-                let level = app.doc_title(Doc::Map);
-                let detail = match list.edits.len() {
-                    0 => String::new(),
-                    1 => "There is 1 item to review.".to_owned(),
-                    count => format!("There are {count} items to review."),
-                };
-                d.ask(&format!("{level} has changes that aren’t saved."), &detail);
-            } else {
-                d.ask(&format!("Save {edits} before {what}?"), "Discard loses the changes listed below.");
-            }
-        });
+        column.put(|_| d.ask(&asks.question, &asks.detail));
         // What this list's saves already wrote: Cancel does not take a written
         // file back, so the list says so.
         for receipt in &list.saved {
@@ -173,12 +157,11 @@ mod tests {
     #[test]
     fn a_close_names_its_tab() {
         let app = App::new();
-        let (what, discard) = doing(&app, Some(&Action::CloseDoc(Doc::Skulls)));
-        assert_eq!((what.as_str(), discard), ("closing the Skulls tab", "Discard and close"));
-        let (what, _) = doing(&app, Some(&Action::CloseDoc(Doc::Campaigns)));
-        assert_eq!(what, "closing the Campaigns tab");
-        assert!(doing(&app, Some(&Action::CloseDoc(Doc::Map))).0.starts_with("closing the level "));
-        assert_eq!(doing(&app, Some(&Action::Quit)).0, "quitting");
+        let close = Action::CloseDoc(Doc::Skulls);
+        assert_eq!((app.held_words(&close).as_str(), discard_does(Some(&close))), ("closing the Skulls tab", "Discard and close"));
+        assert_eq!(app.held_words(&Action::CloseDoc(Doc::Campaigns)), "closing the Campaigns tab");
+        assert!(app.held_words(&Action::CloseDoc(Doc::Map)).starts_with("closing the level "));
+        assert_eq!(app.held_words(&Action::Quit), "quitting");
     }
 
     /// Closing UI Screens names the tool, not the screen shown, and its
@@ -187,11 +170,11 @@ mod tests {
     fn closing_ui_screens_counts_what_discard_drops() {
         use crate::app::pending_edits::{Draft, Item};
         let app = App::new();
-        assert_eq!(doing(&app, Some(&Action::CloseDoc(Doc::Ui))).0, "closing the UI Screens tab");
+        assert_eq!(app.held_words(&Action::CloseDoc(Doc::Ui)), "closing the UI Screens tab");
         let row = |s: &str| PendingEdit::Draft(Draft { label: s.into(), page: None, item: Item::UiScreen { screen: s.into() } });
         let list = PendingList { edits: vec![row("a"), row("b")], ..Default::default() };
         let close = Action::CloseDoc(Doc::Ui);
-        assert_eq!(discard_words(Some(&close), &list, "Discard and close"), "Discard changes to 2 screens");
-        assert_eq!(discard_words(Some(&Action::Quit), &list, "Discard and quit"), "Discard and quit");
+        assert_eq!(discard_words(Some(&close), &list), "Discard changes to 2 screens");
+        assert_eq!(discard_words(Some(&Action::Quit), &list), "Discard and quit");
     }
 }

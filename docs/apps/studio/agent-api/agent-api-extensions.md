@@ -887,7 +887,7 @@ ground is laid live outside its built faces and null for the others
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is the Level choice in File > New > New...
+`map.new {name, kind?, template?, replace?, discard?}` (`api/new_map.rs`) is the Level choice in File > New > New...
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -898,6 +898,7 @@ opens the map.
 | `kind` | `multiplayer` (default) or `campaign` |
 | `template` | `ground` (default: hills of grass under a clear day, [ground.md](../ground.md#in-the-built-map)), `empty` (a floor plate), `courtyard`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | make it in the place of the map of that name, which is kept aside. The new one has nothing of it ([editor-scenario.md](../editor-scenario.md#in-place-of-another-map)) |
+| `discard` | open the new map over changes that are not saved, which are lost once it is built. Without it they refuse the call |
 
 It answers `{custom, name, kind, dir, map_id, scenario, opened, replaced}`.
 `replaced` is the number of the map it took the place of, else null.
@@ -908,6 +909,7 @@ under Custom Maps. Pass `map_id` to the game's `maps.load`.
 |---|---|
 | `INVALID_PARAMS` | `kind` is not one of the two |
 | `REFUSED` | no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists without `replace`, the map to be replaced is open with unsaved edits, the data directory is in a Git checkout |
+| `UNSAVED` | the open level has changes that are not saved, and `discard` is not true. Nothing is built |
 | `FAILED` | the build failed; the message names the step and the tag |
 
 Boot check for a multiplayer map, on the game's agent API:
@@ -1078,7 +1080,7 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 | `terrain.new {at?, blocks?, z?, look?, replace?, take_plate?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. It wears `look`, `grass_and_rock` unless given; `none` leaves it plain. `replace` throws an old sheet away, which Undo does not bring back. `take_plate` puts it in the floor plate's place |
 | `terrain.take_plate {}` | takes the floor plate away from under a ground that is there, and stands what was on it on the ground ([ground.md](../ground.md#what-stands-on-it)): `{taken}` |
 | `terrain.build {}` | builds the ground into the open map and opens it again, the scenario as saved. `NO_DOCUMENT` when the map is not one `map.new` made, `REFUSED` with unsaved edits (`doc.save` first: what the ground carried along is an edit) |
-| `terrain.do {ops, name?, things?, swap_teams?, volumes?, squads?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame. With `things`, a `mirror` stands what is on the kept half on the other half as well ([ground.md](../ground.md#mirror)), red and blue changed over unless `swap_teams` is false, and trigger volumes and squads with `volumes` and `squads`. The reply's `things` counts what was `copied`, `taken` off the other half, `left_out` (hills), `flocks_left_out` and `kept` (volumes and squads a script may name), the same of `water`, `buildings` and `brushes`, and `stays` says what does not go along and why. `caves_left_out` names caves with no room on the other half |
+| `terrain.do {ops, name?, things?, swap_teams?, volumes?, squads?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame. `name` is what Undo calls the step, a run's too. With `things`, a `mirror` stands what is on the kept half on the other half as well ([ground.md](../ground.md#mirror)), red and blue changed over unless `swap_teams` is false, and trigger volumes and squads with `volumes` and `squads`. The reply's `things` counts what was `copied`, `taken` off the other half, `left_out` (hills), `flocks_left_out` and `kept` (volumes and squads a script may name), the same of `water`, `buildings` and `brushes`, and `stays` says what does not go along and why. `caves_left_out` names caves with no room on the other half |
 | `terrain.look {look}` | `grass_and_rock`, `island`, `sand`, `desert`, `snow` or `forerunner_floor`, of the ground and cliffs the disc's levels have ([ground.md](../ground.md#what-it-is-made-of)); `missing` is what it would use as well |
 | `terrain.cave {path?, width?, height?, end?, room?, deeper?, rough?, id?, fill?}` | digs a cave along `path`, from its opening inwards ([ground.md](../ground.md#caves)), ending in a `chamber`, a `wall` or another `opening`; `id` digs that one anew. With `fill` it fills in what is near `path`, or all of `id`. `ground.caves` of the reply: `{id, width, height, room, length, openings, lets_in, roof_gone, in_map}`, `lets_in` for the player and each vehicle, null where that is not known |
 | `terrain.adjust {handle, to}` | drags a handle of the last step to a place ([ground.md](../ground.md#handles)): `start`, `end`, `start_height`, `end_height`, `place`, `turn` or `height`, and of a cave `point_1` and on, `width`, `depth` and `room`. `terrain.state` lists the `handles` there are and where. It stays one step |

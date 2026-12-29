@@ -34,6 +34,7 @@ mod bsp_build;
 mod bsp_whole;
 mod interact;
 mod layout;
+mod leaving;
 mod assets;
 mod asset_compile;
 mod bitmaps;
@@ -1393,14 +1394,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker with whether it is open, including Bring into and New from this (`bring`). `window` marks the ones only the ick window draws",
+        "Every dialog and picker with whether it is open, including Bring into and New from this (`bring`). `window` marks the ones only the ick window draws. While a question about unsaved changes waits for an answer it is the first, `unsaved`, with its words (`asks`) and what is not saved (`unsaved`)",
         "{}",
-        r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
+        r#"{"dialogs":"[{id,label,about,open,window,asks?,unsaved?:[string]}]"}"#,
         "{}",
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, shortcuts) opens or closes its page of the strip, one tab each. Open (scenarios or open-package) accepts a search query. Open and About can be drawn by shell.capture. New (new-map) takes a name, kind, starter, replacement choice and whether to bring the source's bases and weapons. map.new runs the build",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, shortcuts) opens or closes its page of the strip, one tab each. Open (scenarios or open-package) accepts a search query. Open and About can be drawn by shell.capture. New (new-map) takes a name, kind, starter, replacement choice and whether to bring the source's bases and weapons. map.new runs the build. `unsaved` with `open` false is Cancel on the question about unsaved changes: nothing is saved or lost, and what asked is not done. It cannot be opened (REFUSED)",
         r#"{"id":"string from shell.dialogs","open?":"boolean (default true)","fields?":"{name?,kind?,starter?,replace?,bring?} for new-map, {target?:this|xbox} for export-level (preview only), {query?,tab?:levels|tags|recent|browse} for scenarios, {query?} for command-bar or open-package, or {tag:group:path,copy?:boolean,text?:string,count?:boolean} for bring (preview only)"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
@@ -1911,9 +1912,13 @@ impl Api {
         // A drop or a command can add a reference just as the picture API
         // can. None of these calls constitutes a person's pick in the window.
         let previous = std::mem::replace(&mut app.maker.from_api, true);
+        let asked = app.pending().is_some();
         let reply = app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params));
         app.maker.from_api = previous;
-        reply
+        if asked || leaving::may_ask(method) {
+            return reply;
+        }
+        leaving::answered(app, reply)
     }
 
     fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
