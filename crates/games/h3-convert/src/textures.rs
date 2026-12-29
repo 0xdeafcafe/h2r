@@ -239,6 +239,13 @@ pub fn image_count<R: Read + Seek>(set: &mut MapSet<R>, path: &str) -> std::resu
     Ok(Bitmap::read(&tag).map_err(|e| e.to_string())?.images.len())
 }
 
+/// Whether a 2D map can be read from an image of `kind`. A cube gives its
+/// first face, which starts at the texture's own address (020_base's blank
+/// monitor screens name one).
+fn has_flat_face(kind: Kind) -> bool {
+    matches!(kind, Kind::D2 | Kind::Cube)
+}
+
 /// Image `index` of the bitmap at `path` as a pack texture, under its
 /// [`frame_key`] (image 0's is the path's [`map_key`]).
 pub fn image<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, index: usize) -> std::result::Result<(Texture, Format, Option<&'static str>), String> {
@@ -246,7 +253,7 @@ pub fn image<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str,
     let tag = set.main.read_typed(id).map_err(|e| e.to_string())?;
     let bm = Bitmap::read(&tag).map_err(|e| e.to_string())?;
     let img = bm.images.get(index).ok_or_else(|| format!("no image {index} of {}", bm.images.len()))?.clone();
-    if img.kind != Kind::D2 {
+    if !has_flat_face(img.kind) {
         return Err(format!("image {index} is {:?}, not a 2D texture", img.kind));
     }
     let (zone, play) = (set.main.zone().map_err(|e| e.to_string())?, set.main.play().map_err(|e| e.to_string())?);
@@ -400,6 +407,12 @@ mod tests {
         assert_eq!(plan.layouts.len(), 1);
         assert!(plan.layout("water", Layout::Cube).is_err());
         assert_eq!(plan.layouts["water"], Layout::Array);
+    }
+
+    #[test]
+    fn a_2d_map_naming_a_cube_reads_a_face_and_an_array_is_refused() {
+        assert!(has_flat_face(Kind::D2) && has_flat_face(Kind::Cube));
+        assert!(!has_flat_face(Kind::Array));
     }
 
     #[test]
