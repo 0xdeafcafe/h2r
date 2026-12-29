@@ -7896,6 +7896,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "join-pieces"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "mesh-edit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jpeg-decoder"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13961,6 +13971,7 @@ dependencies = [
  "incursion-live",
  "input",
  "jma",
+ "join-pieces",
  "js-sys",
  "key-curves",
  "level-frame",

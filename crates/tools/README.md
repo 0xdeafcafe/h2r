@@ -15,6 +15,7 @@ The tools domain is offline work on game data: the UI-free cores of the editor's
 | [mesh-edit](mesh-edit/README.md) | The modeling kernel: an editable radial-edge mesh, its operations and stable export. |
 | [building-kit](building-kit/README.md) | The building tool's core: a level put together into modules (a stretch of wall, a doorway, a flight of stairs), and the modules that close a join. |
 | [structure-pack](structure-pack/README.md) | Whole structures cut from a level: the recipe file, the finder that proposes them, and the cut. |
+| [join-pieces](join-pieces/README.md) | What goes between two things that stand in a level: what a rough area is joined to, the question a model is asked, its answer checked, and the faces it makes. |
 | [level-picture](level-picture/README.md) | One frame of an open level drawn by the renderer with no game: its stages and its look. |
 | [level-palettes](level-palettes/README.md) | The palettes a level is filled from: what the disc's maps place, and the loose rocks and plants in their geometry. |
 | [level-read](level-read/README.md) | The game's own levels off the disc, for the tools that build with them: structures, materials, rooms and doorways. |
