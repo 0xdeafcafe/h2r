@@ -49,14 +49,14 @@ const RESERVED: u64 = 64 << 20;
 /// buffer and the files), the document is about three times their size, and
 /// the last sixth is Dear ImGui's and the tags'. 256 MiB gives 32 MiB,
 /// which a multiplayer level fits; 512 MiB gives 74 MiB, for a campaign
-/// level (docs/apps/studio-web/studio-crates.md, "Memory").
+/// level, and 1 GiB leaves room for its art beside it (docs/apps/studio-web/studio-crates.md, "Memory").
 pub fn max_level_bytes(memory: u64) -> u64 {
     memory.saturating_sub(RESERVED) / 6
 }
 
 /// The most kept of the pictures, models and sounds a page has shown, in a
 /// module of `memory` bytes, beside the open map's documents: 16 MiB of
-/// 256 MiB, and 32 MiB of 512 MiB (docs/apps/studio-web/web-editor.md,
+/// 256 MiB, 32 MiB of 512 MiB and 64 MiB of 1 GiB (docs/apps/studio-web/web-editor.md,
 /// "Bytes read on demand").
 pub fn max_kept_bytes(memory: u64) -> u64 {
     (memory / 16).clamp(16 << 20, 64 << 20)
@@ -69,6 +69,28 @@ pub fn memory() -> u64 {
     return std::arch::wasm32::memory_size::<0>() as u64 * 65536;
     #[cfg(not(target_arch = "wasm32"))]
     return u64::MAX;
+}
+
+/// What a page has to have free for a step of a level's art or for one model
+/// more: more than any of them takes, and some for the interface.
+pub const SPARE: usize = 128 << 20;
+
+/// Whether the module can still hold `bytes` more. Memory that runs out ends
+/// the page, so what can be left out asks first. It asks in pieces as large as
+/// the largest list of a level.
+pub fn room_for(bytes: usize) -> bool {
+    const PIECE: usize = 32 << 20;
+    // A native test has no such limit.
+    if cfg!(not(target_arch = "wasm32")) {
+        return true;
+    }
+    let mut held: Vec<Vec<u8>> = Vec::new();
+    (0..bytes.div_ceil(PIECE)).all(|_| {
+        let mut piece = Vec::new();
+        let fits = piece.try_reserve_exact(PIECE).is_ok();
+        held.push(std::hint::black_box(piece));
+        fits
+    })
 }
 
 /// Where the visitor's packages are, of what the tools write

@@ -46,6 +46,7 @@ use super::App;
 use super::art_reads::{Got, READING, is_reading};
 use super::model_view::Painting;
 use crate::viewport::edit_picture::{Art, Surface};
+use crate::web::shell::{SPARE, room_for};
 
 /// The most the structures' vertices and indices take. There are three of
 /// them for a moment while a picture is uploaded.
@@ -84,6 +85,9 @@ const SMALL: u32 = 64;
 /// What one run decodes of them: its bytes, and how many at most.
 const RUN: usize = 4 << 20;
 const RUN_COUNT: usize = 32;
+
+/// Why the page reads no more of the level.
+pub(super) const NO_ROOM: &str = "the page has too little memory left. Close what you don't need, or open the level in h2studio";
 
 /// Where the reading is.
 enum Step {
@@ -259,6 +263,19 @@ fn groups(needs: Vec<Need>, mut size: impl FnMut(TagId) -> usize) -> Vec<Vec<Nee
 }
 
 impl Reading {
+    /// The page has no memory left for a step more: what is in the picture
+    /// stays as it is, and what is not is left out.
+    fn no_room(&mut self) -> Got<Came> {
+        match self.step {
+            Step::Structures | Step::Headers | Step::Pages => Err(NO_ROOM.to_owned()),
+            Step::Pictures(_) | Step::Materials(_) => {
+                self.left_out.push(format!("Some of the level's surfaces stay plain: {NO_ROOM}"));
+                self.not_live.get_or_insert_with(|| NO_ROOM.to_owned());
+                Ok(Came::Done)
+            }
+        }
+    }
+
     fn step(&mut self, app: &App) -> Got<Came> {
         // A place is another level's when the level is.
         let place = |kind: &'static str, n: usize| (kind, app.level << 24 | n as u64);
@@ -556,7 +573,8 @@ impl App {
             }
         };
         reading.takes_blocks = ctx.is_some_and(|ctx| ctx.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
-        let (work, art) = match reading.step(self) {
+        let came = if room_for(SPARE) { reading.step(self) } else { reading.no_room() };
+        let (work, art) = match came {
             Ok(Came::More) => (Work::Reading(reading), None),
             Ok(Came::Picture) => {
                 let loads = reading.picture();
@@ -616,6 +634,9 @@ impl App {
         match &self.level_art.work {
             _ if self.level_art.floors.is_some() => Ok(()),
             Some(Work::Not(why)) => Err(why.clone()),
+            // It ended before they were read: the objects stand in the sky's
+            // light alone.
+            Some(Work::Done) => Ok(()),
             _ => Err(READING.to_owned()),
         }
     }
@@ -696,6 +717,18 @@ mod tests {
         assert!(!paint_shows(&art, &[], false));
         art.work = Some(Work::Reading(Box::new(Reading::new(Painting::default(), true))));
         assert!(!paint_shows(&art, &[], false));
+    }
+
+    /// Too little memory leaves the level as it is and says why; before there
+    /// is a picture it is its grey shape.
+    #[test]
+    fn a_page_short_of_memory_keeps_what_it_has() {
+        let mut reading = Reading::new(Painting::default(), false);
+        assert!(matches!(reading.no_room(), Err(why) if why == NO_ROOM));
+        reading.step = Step::Materials(1);
+        assert!(matches!(reading.no_room(), Ok(Came::Done)));
+        assert_eq!(reading.left_out.len(), 1);
+        assert_eq!(reading.not_live.as_deref(), Some(NO_ROOM));
     }
 
     /// The first materials go first, and a run holds each bitmap once and no

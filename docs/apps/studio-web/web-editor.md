@@ -63,7 +63,7 @@ sequenceDiagram
 ```
 
 - The page is a Vite input (`web/ick.html`). `studio/main.ts` sizes the canvas, refuses a browser without `navigator.gpu`, installs the host, imports the provider through the importmap's name and starts the glue with `studio-web_bg.wasm`'s URL from `siteUrl` (a blob on live.forbes.red).
-- The page's importmap points `imgui-sys-v1` and `env` at the provider's wrapper, which owns one fixed 512 MiB `WebAssembly.Memory` (`memory_mib` in `scripts/studio-web.sh`) and the function table. Rust's data and stack sit below 64 MiB, the provider's `GLOBAL_BASE`; Rust's table entries start at 4096. The global allocator is `dear_imgui_rs::sys::WasmProviderAllocator` (`studio-web`).
+- The page's importmap points `imgui-sys-v1` and `env` at the provider's wrapper, which owns one fixed 1 GiB `WebAssembly.Memory` (`memory_mib` in `scripts/studio-web.sh`) and the function table. Rust's data and stack sit below 64 MiB, the provider's `GLOBAL_BASE`; Rust's table entries start at 4096. The global allocator is `dear_imgui_rs::sys::WasmProviderAllocator` (`studio-web`).
 - `run::start` sets a panic hook that writes to the console and the page's status line, makes the page's `performance.now()` and `Date.now()` the host clock (`page::install_clock`), makes the window on `#studio-canvas` with `WindowAttributesExtWebSys::with_canvas`, and runs `EventLoopExtWebSys::spawn_app`. The device is made in a `spawn_local` task (`gfx::GfxContext::new` on `gfx::context::web_instance`, with `GfxOptions::web()` set first: the game's own features and limits, and no compile threads or cache file) and handed to the loop through a thread-local.
 - Each frame follows `h2studio`'s `Win::draw`: `prepare_frame`, `Context::frame`, `WebStudio::frame`, `prepare_render`, `try_render` into one render pass, `present`. After the frame, the shell's `Request`s go to the page: the file picker, a download, a link.
 
@@ -192,7 +192,7 @@ sequenceDiagram
 - Outside `DiscBytes::read` such a read is an error that names the offset.
 - A reader that follows links through what it read asks `DiscBytes::lacks` first: a chain of zeroes may have no end.
 - A command that needs a take of a sound waits for it (`Mixes::waiting`), and is run again each frame until the take is in.
-- Bytes come in parts of 64 KiB and are kept up to `max_kept_bytes` (32 MiB in the 512 MiB module). The ones used longest ago go first. A read that needs more than that says so.
+- Bytes come in parts of 64 KiB and are kept up to `max_kept_bytes` (64 MiB in the 1 GiB module). The ones used longest ago go first. A read that needs more than that says so.
 - Two reads run in a frame at most, so a list of thumbnails fills in while the page answers.
 - A read that nobody asks for during 30 frames gives its bytes up, and asks for them again when somebody does.
 

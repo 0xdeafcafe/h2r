@@ -24,9 +24,10 @@ use scenario_edit::geometry::Marker;
 
 use super::App;
 use super::art_reads::{Got, is_reading};
-use super::level_art::Floors;
+use super::level_art::{self, Floors};
 use super::level_scenery::atmosphere;
 use super::model_view::named;
+use crate::web::shell::{SPARE, room_for};
 
 /// The most the models and their pictures take on the device.
 const MODELS: u64 = 96 << 20;
@@ -131,6 +132,9 @@ impl Reading {
             }
         }
         let mut new = None;
+        if !self.left.is_empty() && !room_for(SPARE) {
+            self.refused.extend(self.left.drain(..).map(|definition| (definition, level_art::NO_ROOM.to_owned())));
+        }
         if let Some(&definition) = self.left.last() {
             let loader = &mut self.loader;
             let place = ("level object", app.level << 32 | u64::from(definition.0));
