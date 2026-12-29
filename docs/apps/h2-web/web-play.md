@@ -303,7 +303,7 @@ screen links Play in browser to `/couch` (`PLAY_URL` in
 
 | Step | Command |
 |---|---|
-| The Rust module | `cd web && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `web/public/halo2/h2-web.wasm` |
+| The Rust module | `cd web && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `web/public/halo2/h2-web.wasm`, and fails if the module asks the page for what the worker doesn't give (`web/src/halo2/moduleImports.ts`) |
 | Dev server | `bun run dev` in `web/` (the mock and Vite), http://localhost:5174/couch; the game there answers `h2 agent` ([agent-api.md](../../extensions/agent/agent-api.md#the-browser-game)) |
 | Tests | in `web/`: `bun test` (the whole suite; `bun test ./test/halo2` for the page's), `bun run typecheck`; `cargo xtask test -p h2-web` |
 | Build | in `web/`: `bun run build`, the app into `dist/` |
