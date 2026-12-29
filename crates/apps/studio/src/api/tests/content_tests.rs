@@ -135,6 +135,38 @@ fn doc_open_level_names_halo1_and_halo3_and_nothing_else() {
     assert_eq!(e.code, code::INVALID_PARAMS, "{}", e.message);
 }
 
+/// Every material of three imported Halo 3 levels is drawn with its own light,
+/// pictures and water, and the water is listed. `H2_DATA` names a data folder
+/// they were imported to, where opening one writes the level it makes, and
+/// `H2_DISC` a Halo 2 disc with the Halo 3 one beside it.
+#[test]
+#[ignore = "needs a GPU, the discs (H2_DISC) and Halo 3 levels imported to H2_DATA"]
+fn an_imported_halo_3_level_leaves_nothing_undrawn() {
+    use ::level_view::{imported::Imported, scene::files};
+    let named = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} is not set")));
+    let (data, disc) = (named("H2_DATA"), named("H2_DISC"));
+    let ctx = gfx::GfxContext::headless().expect("a GPU adapter");
+    let mut api = Api::new();
+    let mut lacks = Vec::new();
+    for level in ["zanzibar", "guardian", "010_jungle"] {
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        app.session.build_scenes = false;
+        call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": disc}));
+        sources(&mut api, &mut app, disc.parent().expect("the folder of the discs"));
+        call(&mut api, &mut app, m::DOC_OPEN, json!({"level": format!("halo3:{level}"), "discard": true}));
+        let source = app.session.source().expect("it is open").clone();
+        let imported = Imported::of(&ctx, files(&source).unwrap(), Some(&data)).unwrap();
+        assert!(!imported.draws().is_empty(), "{level} has no material of Halo 3's");
+        lacks.extend(imported.gaps().into_iter().map(|gap| format!("{level}: {gap}")));
+        let water = call(&mut api, &mut app, m::WATER_LIST, json!({}));
+        assert!(app.water.listed(), "{level}: {:?}", app.water.short());
+        println!("{level}: {} BSPs, {} waters", imported.draws().len(), water["built_in"].as_array().unwrap().len());
+        assert!(level != "zanzibar" || !app.water.built_in.is_empty(), "Last Resort has a sea");
+    }
+    assert!(lacks.is_empty(), "{lacks:#?}");
+}
+
 #[test]
 fn content_list_splits_the_library_into_sections() {
     let t = Temp::new("content-list");
