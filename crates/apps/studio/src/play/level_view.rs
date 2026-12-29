@@ -1670,11 +1670,7 @@ impl Play {
             let rows = app.level_drawing_rows();
             app.problems.replace_rows(crate::app::problems::DRAWING, rows);
         }
-        if app.bsp_atlas().is_some() {
-            app.refresh_bsp_pictures();
-        } else {
-            app.bsp_cache = Default::default();
-        }
+        app.refresh_bsp_pictures();
         compare::drive(app, now);
         self.drive_upkeep(app, now);
 
@@ -1887,7 +1883,13 @@ impl App {
     /// frames. The view and the API drain the same worker's replies.
     pub(crate) fn refresh_bsp_pictures(&mut self) {
         if self.scenario_bsps().is_empty() || (self.scenario_bsps().len() == 1 && self.bsp_atlas().is_none()) {
-            self.bsp_cache = Default::default();
+            self.bsp_cache.stop();
+            return;
+        }
+        // The plan is made of the collision too, which comes after the level.
+        if self.bsp_atlas().is_none() && self.reads_collision() {
+            self.bsp_cache.stop();
+            self.areas.rendered.pictures.pending = true;
             return;
         }
         let r = &mut self.areas.rendered;

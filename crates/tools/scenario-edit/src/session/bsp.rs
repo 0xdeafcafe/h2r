@@ -171,7 +171,7 @@ mod tests {
         let mut s = Session::new();
         s.build_scenes = false;
         s.open(MapSource::file(&path)).unwrap();
-        s.doc.as_mut().unwrap().collision.as_mut().unwrap().bsps = vec![TagId(1), TagId(2)];
+        Arc::make_mut(s.doc.as_mut().unwrap().collision.as_mut().unwrap()).bsps = vec![TagId(1), TagId(2)];
         s.set_current_bsp(Some(1));
         let weapon = BlockKind::Weapons;
         let old = s.scenario().unwrap().block(weapon).entry(0).unwrap().to_vec();

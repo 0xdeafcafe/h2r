@@ -23,14 +23,21 @@ pub fn surface_shown(layers: &Layers, s: &CollisionSurface) -> bool {
 impl Session {
     /// The open map's level collision, classified.
     pub fn collision(&self) -> Option<&LevelCollision> {
-        self.doc.as_ref()?.collision.as_ref()
+        self.doc.as_ref()?.collision.as_deref()
+    }
+
+    /// Whether another thread still reads the collision
+    /// ([`Session::share_level`]): a change now would copy all of it first.
+    pub fn collision_lent(&self) -> bool {
+        self.doc.as_ref().and_then(|d| d.collision.as_ref()).is_some_and(|c| Arc::strong_count(c) > 1)
     }
 
     /// Shows the surfaces the geometry edits add to the file's collision,
     /// and no others that were added before. Says whether that changed it.
+    /// Best left until the collision is not lent ([`Self::collision_lent`]).
     pub fn set_added_collision(&mut self, added: Vec<CollisionSurface>) -> bool {
         let Some(level) = self.doc.as_mut().and_then(|d| d.collision.as_mut()) else { return false };
-        if !level.set_added(added) {
+        if !Arc::make_mut(level).set_added(added) {
             return false;
         }
         self.surface = self.selected_surface();

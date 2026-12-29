@@ -696,7 +696,7 @@ impl App {
         let level = self.poll_level();
         let saved = self.poll_saves();
         let play_check = self.poll_play_check();
-        let solid = self.show_added_collision();
+        let solid = self.show_added_collision_in_turn();
         self.poll_reads() || saved || level || source || details || play_check || solid
     }
 
@@ -735,6 +735,12 @@ impl App {
             Ok(_) => self.loads.details = Some(PendingDetails { world, cancel, rx }),
             Err(e) => self.error(format!("Could not start reading the level's collision and art: {e}")),
         }
+    }
+
+    /// Whether the open level's collision is still on its way.
+    pub(crate) fn reads_collision(&self) -> bool {
+        self.session.collision().is_none()
+            && self.loads.details.as_ref().is_some_and(|p| p.world == self.session.world_rev())
     }
 
     fn poll_details(&mut self) -> bool {

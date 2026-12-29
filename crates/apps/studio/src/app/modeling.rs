@@ -271,12 +271,29 @@ impl App {
         }
     }
 
+    fn added_collision_key(&self) -> (u64, u64, bool) {
+        (self.session.world_rev(), self.modeling.session.rev(), self.session.collision().is_some())
+    }
+
+    /// [`Self::show_added_collision`] between frames: while a worker makes the
+    /// level's plan of the collision, a change would have to copy all of it,
+    /// so it waits.
+    pub(super) fn show_added_collision_in_turn(&mut self) -> bool {
+        if !self.session.collision_lent() {
+            return self.show_added_collision();
+        }
+        if self.modeling.collision_shown != Some(self.added_collision_key()) {
+            crate::perf::keep_drawing("added collision");
+        }
+        false
+    }
+
     /// The solids the edits add to the level's collision, among the surfaces
     /// the collision view draws and `collision.at` meets. Says whether they
     /// changed.
     pub(crate) fn show_added_collision(&mut self) -> bool {
         let world = self.session.world_rev();
-        let key = (world, self.modeling.session.rev(), self.session.collision().is_some());
+        let key = self.added_collision_key();
         if self.modeling.collision_shown == Some(key) {
             return false;
         }

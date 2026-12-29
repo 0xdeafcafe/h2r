@@ -281,6 +281,12 @@ impl Game {
             feedback::empty(ui, "sound-game-empty", Icon::Level, "Open a level", "The level from above shows how far away this sound can be heard", None, cx.room);
             return;
         };
+        // Where a worker makes the plan, it is not made here as well.
+        if cx.app.areas.rendered.pictures.pending {
+            crate::perf::keep_drawing("the level's plan");
+            feedback::empty(ui, "sound-game-empty", Icon::Level, "Drawing the level from above", "It is ready in a moment", None, cx.room);
+            return;
+        }
         cx.app.prepare_bsp_map();
         let Some(atlas) = cx.app.areas.rendered.pictures.atlas.clone().filter(|a| !a.parts.is_empty()) else {
             feedback::empty(ui, "sound-game-empty", Icon::Level, "Level picture unavailable", "There is no top-down map for this level", None, cx.room);

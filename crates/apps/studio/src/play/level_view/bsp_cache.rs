@@ -21,7 +21,11 @@ pub(super) enum Event {
 }
 
 #[derive(Default)]
-pub struct Cache(Option<Batch>);
+pub struct Cache {
+    batch: Option<Batch>,
+    /// How many batches were started: one for each World with structures.
+    started: usize,
+}
 
 struct Batch {
     world: u64,
@@ -32,41 +36,55 @@ struct Batch {
 
 impl std::fmt::Debug for Cache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Cache").field("world", &self.0.as_ref().map(|b| b.world)).finish()
+        f.debug_struct("Cache").field("world", &self.batch.as_ref().map(|b| b.world)).field("started", &self.started).finish()
     }
 }
 
 impl Cache {
+    /// Drops the batch in hand, whose worker stops at the next polygon or
+    /// picture. A World has one batch: this is for when it is left, never for
+    /// a picture that is not in yet.
+    pub(super) fn stop(&mut self) {
+        self.batch = None;
+    }
+
+    /// Starts the World's batch at its first call, and gives what came in
+    /// since the last. The window calls it each frame: the level's polygons
+    /// are read, and let go of, on the worker.
     pub(super) fn step(&mut self, session: &mut Session, atlas: Option<Arc<Atlas>>, current: Option<u16>) -> Vec<Event> {
         let world = session.world_rev();
-        if self.0.as_ref().is_some_and(|b| b.world != world) { self.0 = None; }
-        if self.0.is_none() {
+        if self.batch.as_ref().is_some_and(|b| b.world != world) { self.stop(); }
+        if self.batch.is_none() {
             let (done, replies) = mpsc::channel();
             let owner = Arc::new(());
             let cancel = Arc::downgrade(&owner);
-            self.0 = Some(Batch { world, replies, _owner: owner, complete: false });
+            self.batch = Some(Batch { world, replies, _owner: owner, complete: false });
+            self.started += 1;
             let source = session.source().cloned();
-            let survey = atlas.is_none().then(|| Survey::read(session));
+            let survey = Survey::of(session);
             let loaded = session.take_picker_geometry();
             let spawn = std::thread::Builder::new().name("BSP pictures".into()).spawn(move || {
-                let atlas = atlas.unwrap_or_else(|| {
-                    let atlas = Arc::new(survey.unwrap().build());
+                let plan = || {
+                    let atlas = Arc::new(survey.build(loaded.as_ref(), &|| cancel.strong_count() == 0)?);
                     let layers = atlas.parts.iter().map(Prepared::plan).collect();
                     let _ = done.send(Event::Plan(atlas.clone(), layers));
-                    atlas
-                });
+                    Some(atlas)
+                };
+                let Some(atlas) = atlas.or_else(plan) else { return };
+                // The editor's again: an edit of the collision waits for it.
+                drop(survey);
                 let result = source.ok_or_else(|| "No level file".to_owned())
                     .and_then(|source| draw(source, loaded, &atlas, current, &|event| { let _ = done.send(event); }, cancel));
                 if let Err(reason) = result { let _ = done.send(Event::Failed(None, reason)); }
                 let _ = done.send(Event::Done);
             });
             if let Err(e) = spawn {
-                self.0.as_mut().unwrap().complete = true;
+                self.batch.as_mut().unwrap().complete = true;
                 return vec![Event::Failed(None, format!("Could not start the picture worker: {e}"))];
             }
         }
         let mut events = Vec::new();
-        if let Some(batch) = &mut self.0 {
+        if let Some(batch) = &mut self.batch {
             while !batch.complete {
                 match batch.replies.try_recv() {
                     Ok(Event::Done) => batch.complete = true,
@@ -82,8 +100,13 @@ impl Cache {
         events
     }
 
-    pub(super) fn drawing(&self) -> bool {
-        self.0.as_ref().is_some_and(|b| !b.complete)
+    pub(crate) fn drawing(&self) -> bool {
+        self.batch.as_ref().is_some_and(|b| !b.complete)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn started(&self) -> usize {
+        self.started
     }
 }
 
@@ -146,9 +169,11 @@ impl Units for Plans {
         let mut session = Session::default();
         session.keep_picker_geometry = true;
         session.open_named(source.clone(), level).map_err(|e| e.to_string())?;
-        let atlas = Survey::read(&session).build();
+        let survey = Survey::of(&session);
         let loaded = session.take_picker_geometry();
         drop(session);
+        let atlas = survey.build(loaded.as_ref(), &|| false).ok_or("stopped")?;
+        drop(survey);
         let wrong = RefCell::new(None);
         let tell = |event| {
             if let Event::Failed(_, why) | Event::Warning(why) = event {
@@ -228,11 +253,55 @@ mod tests {
         let mut cache = Cache::default();
         let atlas = Atlas { parts: vec![Default::default()], ..Atlas::default() };
         let events = cache.step(&mut Session::new(), Some(Arc::new(atlas)), None);
-        let batch = cache.0.as_ref().expect("started without a live renderer");
+        let batch = cache.batch.as_ref().expect("started without a live renderer");
         let first = events.into_iter().next().unwrap_or_else(|| {
             batch.replies.recv_timeout(std::time::Duration::from_secs(2)).unwrap()
         });
         assert!(matches!(first, Event::Failed(None, reason) if reason == "No level file"));
+    }
+
+    /// A frame that comes before the plan is in must not begin again: each
+    /// beginning reads the level's polygons, more than 1 GB of them for a
+    /// level of twelve structures.
+    #[test]
+    fn a_world_is_read_once_however_many_frames_wait_for_it() {
+        let mut cache = Cache::default();
+        let mut session = Session::new();
+        let mut atlas = None;
+        for _ in 0..200 {
+            for event in cache.step(&mut session, atlas.clone(), None) {
+                if let Event::Plan(plan, _) = event { atlas = Some(plan); }
+            }
+        }
+        assert_eq!(cache.started, 1);
+        for _ in 0..500 {
+            if !cache.drawing() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            for event in cache.step(&mut session, atlas.clone(), None) {
+                if let Event::Plan(plan, _) = event { atlas = Some(plan); }
+            }
+        }
+        assert!(atlas.is_some() && !cache.drawing(), "the plan came in");
+        cache.step(&mut session, atlas, None);
+        assert_eq!(cache.started, 1);
+        // Another World is another read.
+        session.close();
+        cache.step(&mut session, None, None);
+        assert_eq!(cache.started, 2);
+    }
+
+    /// The window goes on while the worker reads, and has the level to itself
+    /// again when the plan is made or not wanted.
+    #[test]
+    fn a_batch_left_behind_lets_go_of_the_level() {
+        let mut cache = Cache::default();
+        let mut session = Session::new();
+        cache.step(&mut session, None, None);
+        let owner = Arc::downgrade(&cache.batch.as_ref().unwrap()._owner);
+        assert_eq!(owner.strong_count(), 1);
+        cache.stop();
+        assert_eq!(owner.strong_count(), 0, "the worker is told");
+        assert!(!cache.drawing());
     }
 
     #[test]

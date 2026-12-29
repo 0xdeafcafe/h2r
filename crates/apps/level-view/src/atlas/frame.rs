@@ -76,21 +76,21 @@ impl Atlas {
     pub(super) fn neighbour_frame(&self, index: usize) -> Frame {
         let here = &self.parts[index];
         let group = self.parts.iter().filter(|p| std::ptr::eq(*p, here) || touches(here, p));
-        Frame::fit(group.flat_map(|p| p.rings.iter().flatten().map(|&v| self.project(v)))).with_margin()
+        Frame::fit(group.flat_map(|p| p.rings.points.iter().map(|&v| self.project(v)))).with_margin()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atlas::Survey;
 
     #[test]
     fn current_frame_fits_direct_neighbours_and_excludes_the_cinematic() {
         let floors = [0., 10., 19., 90., 4.].map(|x| vec![vec![
             [x,0.,0.], [x+10.,0.,0.], [x+10.,10.,0.], [x,10.,0.],
         ]]);
-        let atlas = Survey { floors: floors.into(), walls: vec![vec![]; 5], starts: vec![None; 5] }.build();
+        let floors = floors.each_ref().map(|part| part.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        let atlas = Atlas::of(&floors, &[None; 5], |_| Some(Vec::new()), &|| false).unwrap();
         let view = atlas.focus(Some(0));
         let in_view = |x| (0.0..1.).contains(&view.uv(atlas.project([x,5.,0.]))[0]);
         assert!(in_view(0.) && in_view(20.));

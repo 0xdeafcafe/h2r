@@ -79,5 +79,5 @@ pub use scenario_core::{
 pub use package::{PackageForm, SavedPackage};
 pub use save_job::{Finish, SaveJob, Saved};
 pub use session::{
-    Across, AreaFrom, CARRIED, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, HalfCopy, Halved, LevelWrites, TagMemory, Reference, RotationField, Session, Transform, TryOut, stood::Stood,
+    Across, AreaFrom, CARRIED, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, HalfCopy, Halved, LevelWrites, TagMemory, Reference, RotationField, Session, SharedLevel, Transform, TryOut, stood::Stood,
 };

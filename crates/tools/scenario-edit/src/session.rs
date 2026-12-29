@@ -47,7 +47,7 @@ pub use multi::FieldEdit;
 pub use props::{CARRIED, GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
 pub use read::{
-    MapDetail, ReadDetails, ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
+    MapDetail, ReadDetails, ReadMap, ReadOptions, ReadStage, SUPERSEDED, SharedLevel, package_source, read_map, read_map_offering,
 };
 pub use volume_edit::NEW_VOLUME_SIZE;
 
@@ -102,7 +102,7 @@ struct Doc {
     water: std::result::Result<crate::water::LevelWater, String>,
     /// The structure BSPs' collision surfaces, classified against the
     /// drawn triangles ([`crate::collision_view`]).
-    collision: Option<crate::collision_view::LevelCollision>,
+    collision: Option<Arc<crate::collision_view::LevelCollision>>,
     /// The placed object tags' collision, read once per tag when the map
     /// opens or a placement first places it ([`crate::object_collision`]).
     objects: crate::object_collision::ObjectCollisions,
@@ -110,10 +110,10 @@ struct Doc {
     /// model of: of their collision, or as [`Session::know_box`] was told.
     boxes: std::collections::HashMap<TagId, Bounds>,
     /// The structure BSPs' own pathfinding data ([`crate::nav_view`]).
-    pathfinding: crate::nav_view::LevelPathfinding,
+    pathfinding: Arc<crate::nav_view::LevelPathfinding>,
     /// The pathfinding of AI ground built over this map, shown in its
     /// place ([`Session::set_ground_pathfinding`]).
-    ground_pathfinding: Option<crate::nav_view::LevelPathfinding>,
+    ground_pathfinding: Option<Arc<crate::nav_view::LevelPathfinding>>,
     /// The bots' nav mesh and spots, when the editor has given them
     /// ([`Session::set_bot_nav`]); they go with the map.
     bot_nav: Option<Arc<crate::nav_view::BotNav>>,

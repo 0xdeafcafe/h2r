@@ -455,3 +455,28 @@ fn a_copy_is_named_after_the_map_and_knows_what_it_is_of() {
     assert_eq!(list_of("background_sound_palette[3].looping_sound"), "background_sound_palette[3]");
     assert_eq!(words("background_sound_palette[3]"), "background sound palette 3");
 }
+
+/// A frame looks for the level's plan twice, where the level is driven and
+/// where the window draws. Neither may drop what the other began: a level read
+/// anew in each frame never has its plan, and fills the memory.
+#[test]
+fn the_plan_of_the_structures_is_begun_once_and_comes_in() {
+    let (_t, mut app) = open("own-plan");
+    assert_eq!(app.scenario_bsps().len(), 2);
+    let mut play = crate::play::Play::new();
+    let mut frame = |app: &mut App| {
+        play.drive_level_view(app, std::time::Instant::now());
+        app.refresh_bsp_pictures();
+    };
+    for _ in 0..500 {
+        frame(&mut app);
+        if app.bsp_atlas().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(app.bsp_atlas().expect("the plan came in").parts.len(), 2);
+    assert!(!app.areas.rendered.pictures.pending);
+    frame(&mut app);
+    assert_eq!(app.bsp_cache.started(), 1);
+}

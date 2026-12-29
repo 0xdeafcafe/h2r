@@ -306,7 +306,15 @@ the ground. The first picture cuts walls at 0.6 world units above the
 local floor, including on slopes. The browser keeps this wall plan.
 
 Native Studio prepares the plan, neighbouring views and textured layers
-on a worker for the open level. Each BSP fills a separate 720 × 720
+on a worker for the open level, once for each World it opens
+(`play/level_view/bsp_cache.rs`, `Cache`). It waits for the level's
+collision, which arrives after the level. `atlas::Survey::of` takes the
+level's triangles, collision and pathfinding in common with the session
+(`Session::share_level`) and copies none of them. The worker reads them
+(`Survey::build`), gathers the walls of one structure at a time and lets
+go of the level when the plan is made. Solids that a geometry edit adds
+to the collision show after that. Leaving the level stops the worker at
+the next polygon or picture. Each BSP fills a separate 720 × 720
 texture for the 360-point panel at 2× scale. The picker places these
 layers in the current view without redrawing the geometry.
 `level_view::atlas_picture::Renderer` projects the BSP's opaque triangles

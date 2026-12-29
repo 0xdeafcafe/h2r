@@ -252,7 +252,7 @@ pub fn read_map_offering(
         collision: None,
         objects,
         boxes: Default::default(),
-        pathfinding,
+        pathfinding: Arc::new(pathfinding),
         ground_pathfinding: None,
         bot_nav: None,
         scene,
@@ -327,7 +327,7 @@ impl MapDetail {
     fn apply(self, doc: &mut Doc) -> Option<(String, Arc<Scene>)> {
         match self {
             Self::Collision(level) => {
-                doc.collision = Some(level);
+                doc.collision = Some(Arc::new(level));
                 None
             }
             Self::Scene(key, scene) => {
@@ -394,7 +394,28 @@ impl ReadDetails {
     }
 }
 
+/// The open level's polygons, held in common with the session: another thread
+/// can read them for as long as it likes, and none is copied.
+#[derive(Clone, Default)]
+pub struct SharedLevel {
+    /// The structure's triangles ([`Session::world`]).
+    pub world: Arc<Vec<geometry::Tri>>,
+    pub collision: Option<Arc<crate::collision_view::LevelCollision>>,
+    /// What [`Session::pathfinding`] gives.
+    pub pathfinding: Option<Arc<crate::nav_view::LevelPathfinding>>,
+}
+
 impl Session {
+    /// The open map's polygons, for another thread.
+    pub fn share_level(&self) -> SharedLevel {
+        let Some(doc) = self.doc.as_ref() else { return SharedLevel::default() };
+        SharedLevel {
+            world: doc.world.clone(),
+            collision: doc.collision.clone(),
+            pathfinding: Some(doc.ground_pathfinding.as_ref().unwrap_or(&doc.pathfinding).clone()),
+        }
+    }
+
     /// Meshes for fitting a structure that has no recorded floor.
     pub fn picker_geometry(&self) -> Option<&geometry::LitWorld> {
         self.doc.as_ref()?.picker_geometry.as_ref()

@@ -68,6 +68,7 @@ impl Session {
         let Some(doc) = self.doc.as_mut() else {
             return;
         };
+        let ground = ground.map(std::sync::Arc::new);
         if doc.ground_pathfinding == ground {
             return;
         }

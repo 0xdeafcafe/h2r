@@ -13,7 +13,7 @@ impl Session {
     pub fn pathfinding(&self) -> Option<&LevelPathfinding> {
         self.doc
             .as_ref()
-            .map(|d| d.ground_pathfinding.as_ref().unwrap_or(&d.pathfinding))
+            .map(|d| &**d.ground_pathfinding.as_ref().unwrap_or(&d.pathfinding))
     }
 
     /// The bots' data for the open map, once the editor has given it.
