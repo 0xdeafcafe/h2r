@@ -357,6 +357,12 @@ pub fn start() {
         page::start_failed(&message);
     }));
     page::install_clock();
+    // Before the window is made, which has our menus' icons listed from its
+    // first moment. Files that do not read are told on the pages of screens.
+    #[cfg(feature = "web-screens")]
+    if let Some(why) = crate::app::screen_kit::off() {
+        web_sys::console::error_1(&why.into());
+    }
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
         Err(e) => {
