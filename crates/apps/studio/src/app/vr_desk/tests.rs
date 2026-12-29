@@ -26,6 +26,17 @@ fn said(from: u64, to: u64) -> VrStreamFramesReply {
 }
 
 #[test]
+fn the_hand_holds_a_gun_before_one_is_picked() {
+    let mut app = App::new();
+    app.vr_desk.open(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/vr"));
+    assert_eq!(app.vr_desk.hold.names.first().map(String::as_str), Some("assault_bomb"));
+    assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("magnum"));
+    // Where it has no hold, the first there is.
+    app.vr_desk.hold.names.retain(|n| n != "magnum");
+    assert_eq!(app.vr_desk.hold.first().map(String::as_str), Some("assault_bomb"));
+}
+
+#[test]
 fn a_drag_is_one_step_and_the_next_one_another() {
     let (_t, mut app) = desk("vr-steps");
     let d = &mut app.vr_desk;
