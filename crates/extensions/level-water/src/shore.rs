@@ -213,7 +213,7 @@ fn bodies(pack: &Pack, wanted: &[&Wanted]) -> Vec<Vec<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::surfaces::{self, Unchosen};
+    use crate::surfaces;
     use level_packs::water_authored::{self as authored, Doc};
 
     /// A beach that falls from x = 0, one down for every four along, under
@@ -239,9 +239,9 @@ mod tests {
         }
     }
 
-    fn laid(pack: &Pack, doc: &Doc, unchosen: Unchosen) -> (Pack, Vec<Texture>) {
+    fn laid(pack: &Pack, doc: &Doc) -> (Pack, Vec<Texture>) {
         let mut pack = pack.clone();
-        let (done, _, extra) = surfaces::apply(&mut pack, doc, &crate::h2::plain_look, unchosen, Some(&beach()));
+        let (done, _, extra) = surfaces::apply(&mut pack, doc, &crate::h2::plain_look, Some(&beach()));
         assert!(done.skipped.is_empty(), "{:?}", done.skipped);
         (pack, extra)
     }
@@ -251,9 +251,14 @@ mod tests {
         Doc { shores: (0..2).map(|i| (format!("bsp:000000af:{i}"), shore)).collect(), ..Doc::default() }
     }
 
+    /// `doc`, with Halo 3's water picked for both parts of the lake.
+    fn picked(doc: Doc) -> Doc {
+        Doc { styles: (0..2).map(|i| (format!("bsp:000000af:{i}"), "halo3".to_owned())).collect(), ..doc }
+    }
+
     #[test]
     fn both_parts_of_a_lake_share_one_map_bound_where_bungie_s_would_be() {
-        let (pack, extra) = laid(&lake("lake"), &Doc::default(), Unchosen::Usual);
+        let (pack, extra) = laid(&lake("lake"), &picked(Doc::default()));
         assert_eq!(pack.surfaces[0].look, pack.surfaces[1].look);
         let look = &pack.looks[usize::from(pack.surfaces[0].look)];
         assert_eq!((look.options.global_shape, look.options.foam, look.options.bank_alpha, look.options.watercolor), (1, 3, 2, 0));
@@ -274,46 +279,48 @@ mod tests {
         assert!(near[2] > 80 && near[3] > bank[3], "foam along the beach: {near:?}");
         assert_eq!(open, [255, 255, 0, 255], "the open water is as it was");
         assert_eq!(Pack::parse(&pack.to_bytes().unwrap()).unwrap(), pack);
-        assert_eq!(laid(&lake("lake"), &Doc::default(), Unchosen::Usual).1, extra, "the same on every run");
+        assert_eq!(laid(&lake("lake"), &picked(Doc::default())).1, extra, "the same on every run");
     }
 
     #[test]
-    fn retail_and_water_of_halo_3_s_own_stay_as_they_were_made() {
+    fn water_with_no_style_and_halo_3_s_own_stay_as_they_were_made() {
         let of_ours = lake("lake");
-        assert_eq!(laid(&of_ours, &Doc::default(), Unchosen::AsMade), (of_ours, Vec::new()));
+        for doc in [Doc::default(), shored(ShoreKind::Measured, None)] {
+            assert_eq!(laid(&of_ours, &doc), (of_ours.clone(), Vec::new()));
+        }
         let mut painted = lake("halo3\\levels\\multi\\chill\\water");
         (painted.looks[0].options.global_shape, painted.looks[0].options.bank_alpha, painted.looks[0].options.foam) = (2, 2, 3);
         for doc in [Doc::default(), shored(ShoreKind::Measured, None), shored(ShoreKind::Made, None)] {
-            assert_eq!(laid(&painted, &doc, Unchosen::Usual), (painted.clone(), Vec::new()));
+            assert_eq!(laid(&painted, &doc), (painted.clone(), Vec::new()));
         }
-        let (bare, extra) = laid(&painted, &shored(ShoreKind::None, None), Unchosen::Usual);
+        let (bare, extra) = laid(&painted, &shored(ShoreKind::None, None));
         let options = &bare.looks[usize::from(bare.surfaces[1].look)].options;
         assert_eq!((options.global_shape, options.bank_alpha, options.foam, extra.len()), (0, 0, 1, 0));
     }
 
     #[test]
     fn as_made_none_and_clear_to_are_as_asked() {
-        let made = |doc: &Doc| {
-            let (pack, extra) = laid(&lake("lake"), doc, Unchosen::Usual);
+        let made = |doc: Doc| {
+            let (pack, extra) = laid(&lake("lake"), &picked(doc));
             (pack.looks[usize::from(pack.surfaces[0].look)].clone(), extra.len())
         };
-        let (preset, maps) = made(&shored(ShoreKind::Made, None));
+        let (preset, maps) = made(shored(ShoreKind::Made, None));
         assert_eq!((preset.options.global_shape, preset.options.bank_alpha), (0, 0));
-        let (none, same) = made(&shored(ShoreKind::None, None));
+        let (none, same) = made(shored(ShoreKind::None, None));
         assert_eq!((none.options.foam, none.options.bank_alpha, same), (preset.options.foam & 1, 0, maps));
         for kind in [ShoreKind::Measured, ShoreKind::Made, ShoreKind::None] {
-            let (look, _) = made(&shored(kind, Some(2.0)));
+            let (look, _) = made(shored(kind, Some(2.0)));
             assert!(((-look.params[q::WATER_MURKINESS] * 2.0).exp() - HARDLY).abs() < 1e-4, "{kind:?}");
         }
     }
 
     #[test]
     fn water_apart_or_with_another_shore_is_a_body_of_its_own() {
-        let mut doc = shored(ShoreKind::Measured, None);
+        let mut doc = picked(shored(ShoreKind::Measured, None));
         doc.shores.get_mut("bsp:000000af:1").unwrap().foam = 0.2;
-        let (pack, extra) = laid(&lake("lake"), &doc, Unchosen::Usual);
+        let (pack, extra) = laid(&lake("lake"), &doc);
         assert_ne!(pack.surfaces[0].look, pack.surfaces[1].look);
-        let one = laid(&lake("lake"), &Doc::default(), Unchosen::Usual).1.len();
+        let one = laid(&lake("lake"), &picked(Doc::default())).1.len();
         assert_eq!(extra.len(), one + 1);
     }
 

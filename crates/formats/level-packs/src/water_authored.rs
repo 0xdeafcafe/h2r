@@ -33,18 +33,9 @@ pub const DIR: &str = "water";
 /// The look every level offers: a flat, clear water with no maps of its
 /// own. The loader makes it ([`append`]'s `plain`).
 pub const PLAIN: &str = "plain";
-/// The style of a water that is drawn as it was made. An entry with it says
-/// somebody chose that; a water of the level's own with no entry is drawn as
-/// [`usual_style`] has it, or as it was made (`level_water::surfaces::Unchosen`).
+/// The style of a water that is drawn as it was made, which is what one with no
+/// entry is too. An entry with it goes over another package's.
 pub const ORIGINAL: &str = "original";
-
-/// The style of a level's own water nobody chose one for, by the shader it is
-/// drawn with: Halo 3's on Halo 2's water. Water converted from Halo 1 or
-/// Halo 3 is its own game's already, and stays as it was made.
-pub fn usual_style(look: &str) -> &'static str {
-    let from = |prefix: &str| look.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix));
-    if from("halo1\\") || from("halo3\\") { ORIGINAL } else { "halo3" }
-}
 /// Most surfaces one document holds.
 pub const MAX_SURFACES: usize = 64;
 /// The least side of a rectangle, world units.

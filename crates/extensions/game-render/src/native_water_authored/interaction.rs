@@ -244,7 +244,7 @@ mod tests {
             doc.styles
                 .insert("bsp:00000000:0".into(), "freshwater".into());
         }
-        let (_, rows, _) = surfaces::apply(&mut built.pack, &doc, &plain_look, surfaces::Unchosen::AsMade, None);
+        let (_, rows, _) = surfaces::apply(&mut built.pack, &doc, &plain_look, None);
         let interactions = Interactions::bind(&mut built, rows.into());
         (built, interactions)
     }

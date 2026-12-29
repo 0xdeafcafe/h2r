@@ -29,7 +29,6 @@ use level_picture::layers::NO_COLLISION_GAP;
 use level_picture::{
     GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_DECORATORS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP, NO_WATER_GAP,
 };
-use level_water::surfaces::Unchosen;
 use native_render::HostedFrame;
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::{Camera, Marker};
@@ -272,8 +271,7 @@ impl Loaded {
             return;
         };
         let mut water = lock(water);
-        let unchosen = if wanted.look.dynamic { Unchosen::Usual } else { Unchosen::AsMade };
-        water.lay(&wanted.water, unchosen, wanted.ground.as_ref(), wanted.rock.as_ref());
+        water.lay(&wanted.water, wanted.ground.as_ref(), wanted.rock.as_ref());
         if !self.parted {
             water.take_from(&mut lock(worlds));
             self.parted = true;
