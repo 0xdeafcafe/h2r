@@ -535,7 +535,7 @@ impl Reading {
         // A place and a normal a vertex, and the triangles.
         let ground: usize = worlds().map(|w| w.vertices.len() * 24 + w.indices.len() * 4).sum();
         Floors {
-            lights: if bytes > FLOORS { LevelLights::default() } else { LevelLights::of(loads) },
+            lights: if bytes > FLOORS { LevelLights::default() } else { LevelLights::of_shapes(&self.shapes, &self.images) },
             ground: (ground <= GROUND).then(|| ShadowGround::of(worlds())),
         }
     }
