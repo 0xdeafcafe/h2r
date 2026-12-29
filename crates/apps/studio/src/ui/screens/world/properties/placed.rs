@@ -38,6 +38,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::layout::{self, Area, Len, Stick};
+use crate::ui::kit::weapon_mark;
 use crate::ui::screens::world::{items, land, links, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
@@ -559,7 +560,7 @@ impl Sheet<'_> {
             for (tag, name) in tags {
                 let path = self.scenario.tag_name(tag.id).unwrap_or_default();
                 let mark = weapon_mark::of(&crate::app::kinds::group_id(tag.group), path).unwrap_or(weapon_mark::Mark::Icon);
-                if MenuRow::new(&format!("placed-item-{:x}", tag.id.0), &name).icon(class::icon(tag.group)).mark(mark)
+                if MenuRow::new(&format!("placed-item-{:x}", tag.id.0), &name).icon(class::icon(tag.group)).weapon(mark)
                     .does(path).check(tag == r && !look.differ).show(ui)
                 {
                     picked = Some(tag);

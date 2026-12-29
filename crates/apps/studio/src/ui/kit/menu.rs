@@ -420,7 +420,7 @@ impl<'a> MenuRow<'a> {
 
     /// Its place for the picture of a weapon, in the rows of a searched
     /// list. Every row of the list has one, so the names line up.
-    pub(crate) fn mark(mut self, mark: super::weapon_mark::Mark) -> Self {
+    pub(crate) fn weapon(mut self, mark: super::weapon_mark::Mark) -> Self {
         self.mark = Some(mark);
         self
     }
