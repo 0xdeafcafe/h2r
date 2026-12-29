@@ -56,13 +56,17 @@ thread_local! {
     /// The controls that did not say what they do, and the first page each
     /// was drawn on.
     static LEFT: std::cell::RefCell<std::collections::BTreeMap<String, String>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+    /// Each page past its edges or with a tooltip that has no name, in words.
+    static FAULTS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Every control of the walk said what it does; else the test fails with
-/// them all, at the end, so one run names every one.
+/// Every page of the walk kept inside its edges, with a name for each tooltip,
+/// and every control said what it does; else the test fails with them all, at
+/// the end, so one run names every one.
 fn told() {
+    let faults = FAULTS.with(|f| std::mem::take(&mut *f.borrow_mut()));
     let left = LEFT.with(|l| std::mem::take(&mut *l.borrow_mut()));
-    assert!(left.is_empty(), "controls with no tooltip, each with its page: {left:#?}");
+    assert!(faults.is_empty() && left.is_empty(), "{}\ncontrols with no tooltip, each with its page: {left:#?}", faults.join("\n"));
 }
 
 fn is_imgui(e: &anyhow::Error) -> bool {
@@ -100,7 +104,9 @@ fn named(h: &mut Headless, app: &mut App, page: &str) {
     crate::ui::kit::layout::checks::outside();
     frames(h, app, page, 1);
     let outside = crate::ui::kit::layout::checks::outside();
-    assert!(outside.is_empty(), "{page}: drawn past the edge of its container: {outside:#?}");
+    if !outside.is_empty() {
+        FAULTS.with(|f| f.borrow_mut().push(format!("{page}: drawn past the edge of its container: {outside:#?}")));
+    }
     let untold = crate::ui::kit::tips::untold();
     if !UNTOLD.iter().any(|word| page.contains(word)) {
         LEFT.with(|l| {
@@ -110,7 +116,9 @@ fn named(h: &mut Headless, app: &mut App, page: &str) {
         });
     }
     let nameless = crate::ui::kit::tips::nameless();
-    assert!(nameless.is_empty(), "{page}: parts whose tooltip has no name, at {nameless:?}");
+    if !nameless.is_empty() {
+        FAULTS.with(|f| f.borrow_mut().push(format!("{page}: parts whose tooltip has no name, at {nameless:?}")));
+    }
 }
 
 /// `page` drawn, then each menu and picker it draws opened and closed.
