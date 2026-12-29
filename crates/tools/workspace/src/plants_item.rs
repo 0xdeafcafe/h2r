@@ -309,6 +309,7 @@ fn lay(cx: &mut Cx<'_>, levels: Vec<LevelBsp>, sets: &Sets, doc: &PlantsDoc) -> 
                     class: None,
                     variant: None,
                     cluster,
+                    lit: None,
                 });
             }
             let Some(first) = plants.first() else { continue };

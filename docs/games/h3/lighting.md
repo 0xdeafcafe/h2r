@@ -124,6 +124,8 @@ A stored Halo 3 material carries its chart in its key and root ([materials.md](m
 
 A part lit per vertex in a bundle with no streams draws the mean texel, logged once. On Guardian all 426 instances lit per vertex (of 479) have their streams; the import log names how many lack one.
 
+Plants drawn as the structure's geometry read one page more, after the structure's own, with a texel a plant ([plants.md](plants.md), "Light"). No owner's chart names it.
+
 ## Not verified
 
 Rolled up in [import.md](import.md), "What's left".

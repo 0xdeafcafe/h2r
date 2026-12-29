@@ -83,6 +83,7 @@ flowchart LR
 | 6 | Playable Guardian: level entry, discovery, spawns, flags, items, fog | built; plays under both sandboxes | [scenario.md](scenario.md) | A round in each sandbox: spawn, pick up, score, respawn |
 | 7 | Instance physics: BSP-physics rows, collision materials, flagged surfaces | built; a player stands on instance floors in game | [geometry.md](geometry.md) | A biped walks, a rigid body lands on an instance-only floor |
 | 8 | Sky, scenery, devices, crates; decals | partial: static or visible-only; decals projected onto the structure ([decals.md](decals.md)) | [objects.md](objects.md) | Skyline under Halo 2 fog, a lift ride, a decal |
+| 8 (plants) | Decorators: grass, ferns, vines, rubble | built, not yet imported: near sets in Halo 2's decorator cache, far and wall sets in the structure's geometry | [plants.md](plants.md) | Grass and vines seen on a jungle level and Guardian |
 | 9 | Ambient sound: palette loops through `snd!`, `ugh!`, pages; per cluster; sound scenery | partial: converted, placed and named per cluster, not heard | [sound.md](sound.md) | Heard in game: loop seam, indoor change |
 | 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded, per-vertex SH decoded, interleaved 2D pairs read | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
 | 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; glass and the `rmhg` halogram blended in the sorted transparent pass; `rmd ` diffuse decals drawn; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
@@ -483,7 +484,7 @@ A change that touches two parts raises both. A HUD change that alters which HUDs
 
 | File | Holds |
 |---|---|
-| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.264 level.265 bitmaps.1 sounds.1 hud.264 strings.262 water.263 cast.262`. The `halo3` package's stamp keys on the same text |
+| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.265 level.266 bitmaps.1 sounds.1 hud.264 strings.262 water.263 cast.262`. The `halo3` package's stamp keys on the same text |
 | `<store>/halo3/parts` | per map, the version text its output was made under: `<stem><TAB><text>`, written as the map's receipt is |
 | `<store>/halo3/jobs` | per multiplayer map, what its packs read beyond the map set: `<stem><TAB><BSP count><TAB><render method>…`, written as the map's receipt is ([Packs alone](#packs-alone)) |
 

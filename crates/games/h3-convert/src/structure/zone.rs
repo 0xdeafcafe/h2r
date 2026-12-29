@@ -515,6 +515,9 @@ fn combine(
         for i in &mut c.leaf_clusters {
             *i = cluster(*i)?;
         }
+        for p in c.plants.cached.iter_mut().flat_map(|s| &mut s.plants) {
+            p.cluster = cluster(p.cluster as u16)? as i16;
+        }
         for i in c.cluster_placements.iter_mut().flatten() {
             *i = rebase(*i, c.placements.len(), instances, "cluster placement")?;
         }
@@ -615,6 +618,7 @@ fn combine(
         a.source.triangles += b.source.triangles;
         a.losses.structure.add(b.losses.structure);
         a.losses.definitions.add(b.losses.definitions);
+        a.plants.join(b.plants);
         a.decals.listed += b.decals.listed;
         a.decals.placed += b.decals.placed;
         a.decals.triangles += b.decals.triangles;

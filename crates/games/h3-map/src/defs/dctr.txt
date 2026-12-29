@@ -1,0 +1,40 @@
+# decorator_set: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# One kind of plant, stone or litter: a render model whose meshes the kinds (`types`) pick, one
+# texture, how it is lit and moves, and how far it is seen. A structure's clusters place it
+# (`sbsp`, `decorator_groups`).
+group dctr 0x80 decorator_set
+  0x0 tagref model
+  0x10 block instance_names 0x4
+    0x0 stringid name
+  0x1c i32 valid_instance_names
+  0x20 tagref texture
+  0x30 flags8 render_flags 0=two_sided 1=light_not_through_geometry
+  0x31 enum8 render_shader 0=wind_dynamic_lights 1=still_dynamic_lights 2=still_no_lights 3=still_sun_only 4=wavy_dynamic_lights 5=shaded_dynamic_lights
+  0x32 enum8 light_sampling 0=ground 1=hanging
+  0x33 i8 version
+  0x34 vector3 translucency_abc
+  0x40 f32 translucency
+  0x44 vector2 wavelength
+  0x4c f32 wave_speed
+  0x50 f32 wave_frequency
+  0x54 f32 shaded_dark
+  0x58 f32 shaded_bright
+  0x5c f32 unused_5c
+  0x60 f32 unused_60
+  0x64 f32 start_fade
+  0x68 f32 end_fade
+  0x6c f32 early_cull
+  0x70 f32 cull_block_size
+  0x74 block types 0x5c
+    0x0 i32 index
+    0x4 i32 mesh_index
+    0x8 flags32 flags 0=only_on_ground 1=random_rotation 2=rotate_x_axis_down 3=align_to_normal 4=align_random
+    0xc rangef scale
+    0x14 rangef tilt
+    0x1c rangef wind
+    0x24 vector3 colour_0
+    0x30 vector3 colour_1
+    0x3c vector3 colour_2
+    0x48 rangef ground_tint
+    0x50 rangef hover
+    0x58 f32 least_distance

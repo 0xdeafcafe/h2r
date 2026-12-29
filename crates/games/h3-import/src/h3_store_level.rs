@@ -1062,6 +1062,7 @@ fn convert_and_enter<R: Read + Seek>(
         sound_scenery: &sounds,
     };
     let mut c = convert_scenario(&set.main, inputs.campaign, &src, &level).map_err(|e| e.to_string())?;
+    objects.losses.extend(crate::h3_store_plants::palette(store, source, set, &mut c, variants, step));
     if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "020_base" && c.onward.len() == 2) {
         let install = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Hangar)
             .and_then(|_| {
@@ -2656,7 +2657,17 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3_map::H3Map<R>, k: &TagKey) -> h3_
         let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None)?;
         return Ok((built, lost));
     }
-    let id = sh::find(m, path).ok_or_else(|| Error::Invalid(format!("no render method or decal {path} in the map")))?;
+    // A set of plants drawn as geometry (docs/games/h3/plants.md).
+    if sh::find(m, path).is_none()
+        && let Some(id) = h3_convert::plants::field::find(m, path)
+    {
+        let set = h3_convert::plants::set(m, id)?;
+        let stored = h3_convert::plants::field::stored(m, &set, chart)?;
+        let root = Block::new(stored.shader.to_bytes());
+        let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None)?;
+        return Ok((built, Vec::new()));
+    }
+    let id = sh::find(m, path).ok_or_else(|| Error::Invalid(format!("no render method, decal or plants {path} in the map")))?;
     let rm = sh::read(m, id)?;
     let family = sh::family_for(&rm.group.to_string(), &rm.picks)
         .map_err(|why| Error::Unsupported(format!("no native family ({why})")))?;

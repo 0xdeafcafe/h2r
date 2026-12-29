@@ -443,7 +443,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 |---|---|
 | Import multiplayer levels | [Import guide](games/h3/import.md) · [Map format](games/h3/map-format.md) · [Tags](games/h3/tags.md) · [Scenarios](games/h3/scenario.md) · [Level info](games/h3/level-info.md) |
 | Import campaign levels | [Campaign scenarios and progression](games/h3/campaign.md) · [Gameplay checks](games/h3/sandbox-audit.md#spawn-and-movement-check) |
-| Draw the world | [Geometry](games/h3/geometry.md) · [Bitmaps](games/h3/bitmaps.md) · [Materials](games/h3/materials.md) · [Decals](games/h3/decals.md) · [Lighting](games/h3/lighting.md) · [Dynamic lighting](games/h3/dynamic-lighting.md) · [Halo 3 material inputs and shader parameters](games/h3/material-inputs.md) |
+| Draw the world | [Geometry](games/h3/geometry.md) · [Bitmaps](games/h3/bitmaps.md) · [Materials](games/h3/materials.md) · [Decals](games/h3/decals.md) · [Plants](games/h3/plants.md) · [Lighting](games/h3/lighting.md) · [Dynamic lighting](games/h3/dynamic-lighting.md) · [Halo 3 material inputs and shader parameters](games/h3/material-inputs.md) |
 | Convert objects | [Objects](games/h3/objects.md) · [Animation](games/h3/animation.md) · [HUD](games/h3/hud.md) · [Empty shield](games/h3/notes/2026-12-15-shield-empty-evidence.md) · [Damage feedback](games/h3/notes/2026-12-15-damage-feedback-evidence.md) · [Sound](games/h3/sound.md) |
 | Build the sandbox | [Audit](games/h3/sandbox-audit.md) · [Weapons](games/h3/weapons.md) · [Equipment](games/h3/equipment.md) · [Vehicles](games/h3/vehicles.md) |
 

@@ -161,8 +161,10 @@ fn texture_plan<R: Read + Seek>(set: &mut MapSet<R>, bsps: &[usize], objects: &[
         plan.layout(crate::water::RIPPLE_PATTERN, Layout::Array)?;
         plan.by_path.entry(crate::water::RIPPLE_PATTERN.to_owned()).or_default().push("water ripples".to_owned());
     }
-    // The scenario's decals the decal family draws (docs/games/h3/decals.md).
-    for (name, s) in crate::decals::methods(&mut set.main)? {
+    // The scenario's decals the decal family draws (docs/games/h3/decals.md),
+    // and the plants drawn as geometry (docs/games/h3/plants.md).
+    let plants = crate::plants::field::methods(set)?;
+    for (name, s) in crate::decals::methods(&mut set.main)?.into_iter().chain(plants) {
         for cube in &s.cubes {
             plan.layout(cube, Layout::Cube)?;
         }

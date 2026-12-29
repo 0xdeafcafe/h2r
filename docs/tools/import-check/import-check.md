@@ -43,6 +43,7 @@ The parts of Halo 3:
 | `materials` | every shader and decal, the global materials sheet |
 | `lightmaps` | every BSP's light bundle and texture pack |
 | `bitmaps`, `sounds`, `models`, `animation` | every tag of the kind, whatever names it |
+| `plants` | every plant set as a Halo 2 one, every structure's plants in its decorator cache or geometry |
 | `objects` | scenery, machines, controls, crates, creatures, skies, sound and effect scenery, effects |
 | `water`, `scripts` | water looks, volumes and ripples; the scenario's scripts |
 | `maps` | that every map of the discs has a test |

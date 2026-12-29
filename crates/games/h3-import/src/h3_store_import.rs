@@ -2627,6 +2627,17 @@ fn structures(
         for (why, n) in &c.decals.losses {
             report.structure_losses.push(format!("{key}: decal {why} ({n} decal(s))"));
         }
+        // Its plants (docs/games/h3/plants.md).
+        for (why, n) in &c.plants.losses {
+            report.structure_losses.push(format!("{key}: plants: {why} ({n} plant(s))"));
+        }
+        if c.plants.listed > 0 {
+            report.structure_notes.push(format!(
+                "{key}: plants: {} of {} in the decorator cache, {} in the structure's geometry ({} triangle(s))",
+                c.plants.cached(), c.plants.listed, c.plants.baked, c.plants.triangles
+            ));
+        }
+        report.structure_notes.extend(c.plants.notes.iter().map(|why| format!("{key}: plants: {why}")));
         if let Err(e) = water_pack(data, &output, n, &c, set, report) {
             report.errors.push((key, format!("water pack: {e}")));
         }

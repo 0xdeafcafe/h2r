@@ -356,6 +356,9 @@ pub struct Converted {
     /// The scenario's decals on this BSP: placed, triangles, losses
     /// ([`crate::decals`]).
     pub decals: crate::decals::Report,
+    /// The plants on this BSP: those of the decorator cache, how many are
+    /// among the sections' triangles, losses ([`crate::plants::field`]).
+    pub plants: crate::plants::field::Report,
     /// The cluster meshes' water parts, out of the sections: the water
     /// pack's surfaces ([`crate::water::split`]).
     pub water: Vec<crate::water::WaterSurface>,
@@ -929,8 +932,22 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     let instances_from = instance_meshes.iter().position(|&i| i).unwrap_or(instance_meshes.len());
     let decals = crate::decals::place(&mut set.main, &scnr.root, &sbsp.root, prefix, &mut materials, &mut h1_meshes, instances_from)?;
 
-    let (material_of, mut meshes_out): (Vec<u16>, Vec<h1s::Mesh>) = h1_meshes.into_iter().unzip();
+    let (mut material_of, mut meshes_out): (Vec<u16>, Vec<h1s::Mesh>) = h1_meshes.into_iter().unzip();
     let flipped = h1s::fix_winding(&mut meshes_out);
+    // The plants seen from afar or on walls, after the winding is settled:
+    // a plant's normals say nothing of it (docs/games/h3/plants.md).
+    let plants = match crate::plants::field::read(set, sbsp_ref.datum, &sbsp.root) {
+        Err(why) => crate::plants::field::Report::lost(&why),
+        Ok(field) => {
+            let page = crate::plants::field::pages(set, lit)?;
+            for (material, mesh) in field.meshes(page, prefix, flipped, &mut materials)? {
+                material_of.push(material);
+                meshes_out.push(mesh);
+            }
+            let (sun, exposure) = crate::plants::field::light(set, &scnr.root, bsp)?;
+            field.report(exposure, sun.as_ref())
+        }
+    };
     let n_clusters = cluster_boxes.len();
     // Each cluster's triangles in retail sections: the first is its
     // section; more than one makes the level wide ([`Converted::overflow`]).
@@ -1038,6 +1055,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         rewound_portals: vis.rewound,
         acoustics,
         decals,
+        plants,
         water,
         fogged: true,
         cluster_slots,
@@ -1405,6 +1423,12 @@ impl Converted {
             None => None,
             Some(w) => Some(self.write_wide(&mut set, &mut root, w)?),
         };
+        // The writer leaves a zeroed element for a level with no plants.
+        if let Some(cache) = self.plants.block(sbsp, &mut set)? {
+            let at = tags::decorators::CACHE_BLOCK as u32;
+            root.fixups.retain(|f| f.offset != at);
+            root.block(at, 1, cache);
+        }
         Ok(Written { set, sbsp, ltmp, refs, root, light, wgeo })
     }
 

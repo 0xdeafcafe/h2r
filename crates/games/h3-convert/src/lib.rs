@@ -90,6 +90,7 @@ pub mod objects;
 pub mod particles;
 pub mod phantoms;
 pub mod physics_shapes;
+pub mod plants;
 pub mod player_globals;
 pub mod readback;
 pub mod rebuild;

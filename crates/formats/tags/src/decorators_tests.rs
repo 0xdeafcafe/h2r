@@ -105,6 +105,7 @@ fn plant(x: f32, y: f32, z: f32, class: u8) -> Plant {
         class: Some(class),
         variant: None,
         cluster: 2,
+        lit: None,
     }
 }
 
@@ -311,6 +312,23 @@ fn a_plant_takes_the_light_of_the_shipped_plant_nearest_it() {
     let r = grid.leaves[&at].record.unwrap();
     let b = grid.instances(r, &mut files).unwrap();
     assert_eq!((u32_at(&b, 8), u32_at(&b, 0xc)), (0x0011_2233, 0x0044_5566));
+}
+
+#[test]
+fn a_plant_with_its_own_light_takes_no_neighbours() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let own = |light| Plant {
+        lit: Some(Lit { ground: 1, light, fade: 0.5 }),
+        ..plant(1.0, 1.0, 1.0, 0)
+    };
+    grid.add(0, &look(), &[own(2), own(3), plant(1.0, 1.0, 1.0, 0)], &mut files)
+        .unwrap();
+    let r = grid.leaves.values().next().unwrap().record.unwrap();
+    let b = grid.instances(r, &mut files).unwrap();
+    let lights: Vec<_> = b.chunks_exact(INSTANCE).map(|b| u32_at(b, 0xc)).collect();
+    assert_eq!(lights, [2, 3, UNLIT.light]);
+    assert_eq!(f32_at(&b, 0x14), 0.5);
 }
 
 #[test]
