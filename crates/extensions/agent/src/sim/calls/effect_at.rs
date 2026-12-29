@@ -63,8 +63,11 @@ pub async fn start(
         }
         Ok::<_, MemFault>(())
     })?;
+    // The spawn saves ebx (`push ebx` at 0x17600c) and writes it whole right
+    // after, so its value is of no matter; the game's callers leave theirs.
     cx.call(
         GuestCall::new(EFFECT_SPAWN)
+            .ebx(0)
             .args([descriptor])
             .reserve(RECORD),
     )

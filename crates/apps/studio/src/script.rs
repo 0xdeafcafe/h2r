@@ -150,6 +150,8 @@ fn key(name: &str) -> Result<dear_imgui_rs::Key> {
         "pagedown" => K::PageDown,
         "comma" => K::Comma,
         "slash" => K::Slash,
+        "." | "period" => K::Period,
+        "-" | "minus" => K::Minus,
         "f1" => K::F1,
         "f2" => K::F2,
         "f5" => K::F5,

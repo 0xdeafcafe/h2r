@@ -1349,7 +1349,10 @@ picture is only shown and its toolbar is off. Only the Free cam flies
 
 Studio keeps the gizmo's hit-testing and its drag: ImGuizmo runs on the
 picture with the camera the game drew it from, so the pointer, the
-snapping and the actions are Studio's. The handles are the game's. Each
+snapping and the actions are Studio's. ImGuizmo takes a press only where no
+other part is under the pointer, so while it is on a handle the picture is
+drawn as no part of its own (`ViewportView::on_handle`,
+`game_view::draw_picture`). The handles are the game's. Each
 frame the viewport records the placement's or volume's gizmo
 (`ViewportView::decorate` leaves a `GizmoMark` in `Published`,
 `viewport/gizmo_mark.rs`): the matrix's origin, the world's axes (or the

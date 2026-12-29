@@ -458,9 +458,11 @@ impl ViewportView {
         dashes(dl, picture, from, ground, GOLD);
         let ring = move_teach::sweep(ground, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], std::f32::consts::TAU, length * 0.2);
         line(dl, picture, &ring, GOLD, 1.5);
-        if let Some(mid) = picture.at(along(from, [0.0, 0.0, -1.0], height * 0.5)) {
-            number(ui, dl, [mid[0] - 56.0, mid[1]], &(format!("{height:.2}"), "units up".into()));
-        }
+        // Beside the line where that is clear of the arrows, else under the ring.
+        let (Some(top), Some(low)) = (picture.at(from), picture.at(ground)) else { return };
+        let long = (low[0] - top[0]).hypot(low[1] - top[1]) > 3.0 * GIZMO_POINTS;
+        let at = if long { [(top[0] + low[0]) * 0.5 - 56.0, (top[1] + low[1]) * 0.5] } else { [low[0], low[1] + 28.0] };
+        number(ui, dl, at, &(format!("{height:.2}"), "units up".into()));
     }
 
     fn strip(&self, ui: &Ui, stage: &mut dyn Stage, at: &GizmoAt, going: Option<&Going>, using: bool, snap: &Snap, what: What) {
