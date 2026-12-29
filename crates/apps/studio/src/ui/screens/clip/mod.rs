@@ -277,6 +277,9 @@ impl Clip {
         });
         app.clip_hold(shown.as_ref());
         let Some(s) = shown else { return Front::Nothing };
+        if let Some(graph) = app.clip_graph_read() {
+            self.graph.follow(&graph, s.retail());
+        }
         if let Some(frame) = frame {
             app.anim.bench.head.scrub(frame, s.frames);
         }

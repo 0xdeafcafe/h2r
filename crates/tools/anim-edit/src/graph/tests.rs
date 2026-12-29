@@ -30,6 +30,42 @@ fn a_graph_lists_each_name_it_plays_by_once() {
     assert_eq!(graph.names(true).plays, ["aim_still"]);
 }
 
+#[test]
+fn a_clip_is_seen_in_the_set_that_plays_it_else_the_one_it_is_named_for() {
+    let kind = |name: &str, clip: usize| Type {
+        name: name.into(),
+        actions: vec![Play { name: "idle".into(), clip: ClipRef::own(clip) }],
+        ..Type::default()
+    };
+    let class = |name: &str, types| Class { name: name.into(), types, ik: Vec::new() };
+    let mode = |name: &str, classes| Mode { name: name.into(), classes, ik: Vec::new() };
+    let clip = |name: &str| Clip {
+        name: name.into(),
+        kind: ClipType::Base,
+        frames: 9,
+        loop_from: 0,
+        weight: 1.0,
+        next: None,
+        first: None,
+        movement: 0,
+        events: Vec::new(),
+    };
+    let graph = Graph {
+        clips: ["airborne", "combat:rifle:idle", "combat:rifle:melee", "combat:rifle:br:melee", "nod"].map(clip).into(),
+        modes: vec![
+            mode("any", vec![class("any", vec![kind("any", 0)])]),
+            mode("combat", vec![class("any", vec![kind("any", 1)]), class("rifle", vec![kind("any", 1), kind("br", 0)])]),
+        ],
+        ..Graph::default()
+    };
+    assert_eq!(graph.set_of(0), Some([0, 0, 0]));
+    assert_eq!(graph.set_of(1), Some([1, 1, 0]), "both play it, and this one it is named for");
+    assert_eq!(graph.set_of(2), Some([1, 1, 0]), "nothing plays it");
+    assert_eq!(graph.set_of(3), Some([1, 1, 1]));
+    assert_eq!(graph.set_of(4), None);
+    assert_eq!(graph.set_of(9), None);
+}
+
 const BASE: u32 = 0x8000_1000;
 const ROOT: u32 = BASE + 0x10;
 

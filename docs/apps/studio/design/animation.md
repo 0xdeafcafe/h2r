@@ -19,7 +19,7 @@ flowchart LR
 
 ## What plays when
 
-The **Clips** pane lists clips by use. **In a seat** has the seats of the level's vehicles by name, and **Behind cover** the corner and bunker stands. **Doing**, **Holding**, and **Which** choose a mode, weapon class, and weapon type from the graph. Use **Graph** to see how states connect, **Table** to compare transitions, and **Clip** to edit the current clip.
+The **Clips** pane lists clips by use. **In a seat** has the seats of the level's vehicles by name, and **Behind cover** the corner and bunker stands. **Doing**, **Holding**, and **Which** choose a mode, weapon class, and weapon type from the graph. They go to the set that plays the clip that is picked. Use **Graph** to see how states connect, **Table** to compare transitions, and **Clip** to edit the current clip.
 
 | Part | Shows |
 |---|---|
