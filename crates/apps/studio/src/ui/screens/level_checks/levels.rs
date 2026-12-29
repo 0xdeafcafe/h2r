@@ -24,6 +24,8 @@ const DIFFICULTIES: [(&str, &str, &str); 4] = [
 ];
 const MULTIPLAYER: [&str; 6] = ["Opens", "Spawns", "Walking", "Weapons", "Vehicles", "Game types"];
 const CAMPAIGN: [&str; 5] = ["Starts", "Encounters", "Doors", "Saves", "To the end"];
+/// What the last column is called, the longest that its room shows whole.
+const WRONG: [&str; 2] = ["What is wrong, and what changed", "What is wrong"];
 const MP_GROUPS: [Group; 6] = [Group::Opens, Group::Spawns, Group::Walk, Group::Weapons, Group::Vehicles, Group::Matches];
 pub(super) const CAMPAIGN_CHECKS: [&str; 5] = [
     "campaign.control", "campaign.encounters", "campaign.script_devices", "campaign.checkpoint", "campaign.end",
@@ -224,7 +226,7 @@ impl LevelChecks {
             let columns = if kind == Kind::Campaign { CAMPAIGN.as_slice() } else { MULTIPLAYER.as_slice() };
             // A level that is picked has its two buttons in the last column.
             let style = ui.clone_style();
-            let last = show_button("checks-show").natural(ui) + space::ICON + size::TOOL;
+            let last = (show_button("checks-show").natural(ui) + space::ICON + size::TOOL).max(ui.calc_text_size(WRONG[1])[0].ceil());
             // What the last column has left, with `checks` columns of marks.
             let left = |shape: &report::Ledger, checks: usize| {
                 let pads = 2.0 * style.cell_padding()[0] * (checks + 4) as f32;
@@ -244,7 +246,7 @@ impl LevelChecks {
             for name in columns {
                 table.column(*name, fixed(shape.check_col));
             }
-            table.column("What is wrong, and what changed", Some(TableColumnWidth::Stretch(1.0)));
+            table.column(row::Table::heading_for(ui, room, &WRONG), Some(TableColumnWidth::Stretch(1.0)));
             table.freeze_head();
             table.head(&[]);
 
@@ -253,8 +255,7 @@ impl LevelChecks {
                 if kind == Kind::Multiplayer && source != row.entry.source {
                     source = row.entry.source;
                     table.row(report::GROUP);
-                    table.cell(1);
-                    words::muted(ui, source);
+                    table.across(1, area.corners().1[0] - style.scrollbar_size(), report::GROUP, source);
                 }
                 if let Some(press) = self.level_row(ui, app, cx.gpu, &table, (shape, room, columns.len()), row, kind) {
                     ask = Some(press);
@@ -338,7 +339,7 @@ impl LevelChecks {
             (true, _) => (t::LINK, "Checking"),
             (_, Status::Passed) => (t::OK, "Yes"),
             (_, Status::Failed) => (t::ERROR, "Not yet"),
-            _ => (t::DIM, "Not checked yet"),
+            _ => (t::DIM, "Not checked"),
         };
         centre(ui, height, tone, verdict);
         match kind {
