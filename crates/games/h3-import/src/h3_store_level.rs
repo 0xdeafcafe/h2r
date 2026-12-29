@@ -827,7 +827,7 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
     scenario::read_flock_params(m, &mut src);
-    step.unmapped.extend(environment_objects(set, &mut src));
+    step.unmapped.extend(environment_objects(set, &mut src, &scenario::placed_ids(&scnr.root)));
     let mut env_losses = Vec::new();
 
     let (content, bsps) = if let Some(campaign) = inputs.campaign {
@@ -1949,9 +1949,14 @@ impl Objects {
 /// Reads each structure BSP's `environment_objects`
 /// ([`scenario::read_environment_objects`]) into `src`'s placements, after
 /// the scenario's own, so the object step converts what they name and the
-/// scenario places them (docs/games/h3/objects.md, "Placements"). A BSP that
-/// cannot be read is a loss under its key; its objects are not placed.
-fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenario::Source) -> Vec<(TagKey, String)> {
+/// scenario places them (docs/games/h3/objects.md, "Placements"). An object
+/// whose `unique_id` is in `placed` is the scenario's own. A BSP that cannot
+/// be read is a loss under its key; its objects are not placed.
+fn environment_objects<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    src: &mut scenario::Source,
+    placed: &BTreeSet<u32>,
+) -> Vec<(TagKey, String)> {
     use h3_convert::structure;
     let prefix = Game::Halo3.prefix();
     let sbsp = h3_map::FourCc::new("sbsp").expect("fourcc");
@@ -1970,7 +1975,7 @@ fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenario::
             .find_tag(name, sbsp)
             .ok_or_else(|| "not in the map".to_owned())
             .and_then(|id| set.main.read_typed(id).map_err(|e| e.to_string()))
-            .and_then(|tag| scenario::read_environment_objects(&set.main, &tag.root, n as i16).map_err(|e| e.to_string()));
+            .and_then(|tag| scenario::read_environment_objects(&set.main, &tag.root, n as i16, placed).map_err(|e| e.to_string()));
         match read {
             Ok(placements) => src.placements.extend(placements),
             Err(why) => {

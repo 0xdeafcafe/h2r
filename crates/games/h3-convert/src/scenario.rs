@@ -469,8 +469,31 @@ pub fn euler_of(q: [f32; 4]) -> [f32; 3] {
 /// placements for BSP number `bsp`: each names its palette entry's
 /// definition (`environment_object_palette`), whose group picks the block
 /// ([`BSP_SCENERY`] and the rest). Their position is world space, as the
-/// scenario's. Returns them in the block's order.
-pub fn read_environment_objects<R: Read + Seek>(map: &H3Map<R>, sbsp: &Struct, bsp: i16) -> Result<Vec<Placement>> {
+/// scenario's. Returns them in the block's order, without the ones `placed`
+/// lists ([`placed_ids`]).
+///
+/// The level's artist places an object with the structure, and the editor
+/// makes a scenario placement of it with the same `unique_id` and an
+/// environment lock. All 1,997 of the disc's and 24 of the map packs' have
+/// theirs, and none names a definition of its own, so the scenario's is the
+/// one to place.
+pub fn read_environment_objects<R: Read + Seek>(
+    map: &H3Map<R>,
+    sbsp: &Struct,
+    bsp: i16,
+    placed: &BTreeSet<u32>,
+) -> Result<Vec<Placement>> {
+    environment_placements(sbsp, bsp, placed, &|tag| {
+        Some(Object { group: map.tag_group(tag).ok()?.to_string(), path: map.tag_name(tag)?.to_owned() })
+    })
+}
+
+fn environment_placements(
+    sbsp: &Struct,
+    bsp: i16,
+    placed: &BTreeSet<u32>,
+    named: &dyn Fn(h3_map::TagId) -> Option<Object>,
+) -> Result<Vec<Placement>> {
     let palette: Vec<Option<Object>> = sbsp
         .block("environment_object_palette")
         .unwrap_or_default()
@@ -480,11 +503,14 @@ pub fn read_environment_objects<R: Read + Seek>(map: &H3Map<R>, sbsp: &Struct, b
             if r.datum.is_none() {
                 return None;
             }
-            Some(Object { group: map.tag_group(r.datum).ok()?.to_string(), path: map.tag_name(r.datum)?.to_owned() })
+            named(r.datum)
         })
         .collect();
     let mut out = Vec::new();
     for (index, e) in sbsp.block("environment_objects").unwrap_or_default().iter().enumerate() {
+        if e.int("unique_id").is_some_and(|id| placed.contains(&(id as u32))) {
+            continue;
+        }
         let object = usize::try_from(int(e, "palette_index")?).ok().and_then(|i| palette.get(i).cloned().flatten());
         let block = match object.as_ref().map(|o| o.group.as_str()) {
             Some("scen") => BSP_SCENERY,
@@ -506,6 +532,17 @@ pub fn read_environment_objects<R: Read + Seek>(map: &H3Map<R>, sbsp: &Struct, b
         });
     }
     Ok(out)
+}
+
+/// The `unique_id` of every object the scenario places itself.
+pub fn placed_ids(scnr: &Struct) -> BTreeSet<u32> {
+    BLOCKS
+        .iter()
+        .flat_map(|(block, ..)| scnr.block(block).unwrap_or_default())
+        .filter_map(|p| p.int("unique_id"))
+        .map(|id| id as u32)
+        .filter(|&id| id != 0 && id != u32::MAX)
+        .collect()
 }
 
 /// The placement blocks read: block, palette, the palette entry's
