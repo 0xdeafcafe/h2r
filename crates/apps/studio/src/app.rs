@@ -2775,6 +2775,7 @@ impl App {
                 let r = self.session.open_package(&dir);
                 if self.session_result(r).is_some() {
                     self.saved_path = None;
+                    self.forget_to_come();
                     self.opened_package = Some(dir);
                 }
             }

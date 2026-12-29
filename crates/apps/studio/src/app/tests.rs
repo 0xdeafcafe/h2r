@@ -703,7 +703,10 @@ fn a_user_package_opens_over_its_disc_map_from_the_list() {
     app.dispatch(Action::SelectMap("example".into()));
     assert_eq!(app.opened_package(), None);
     assert!((flag_x(&app) - 7.0).abs() > 1e-6, "the disc map, unedited");
+    // A new light the last level was to have is not this one's.
+    app.lighting_tool.own_edits = 3;
     app.dispatch(Action::OpenPackageEntry("example-edit".into()));
+    assert_eq!(app.lighting_tool.own_edits, 0);
     assert_eq!(app.opened_package(), Some("example-edit"));
     assert_eq!(app.session.package_dir(), Some("example-edit"));
     assert!((flag_x(&app) - 7.0).abs() < 1e-6);
