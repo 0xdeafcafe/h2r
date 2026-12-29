@@ -69,6 +69,8 @@ pub(crate) mod marks;
 pub(crate) mod menu;
 pub(crate) mod moment;
 pub(crate) mod number;
+#[cfg(feature = "native")]
+pub(crate) mod offer;
 pub(crate) mod overlay;
 pub(crate) mod pad;
 pub(crate) mod pads;

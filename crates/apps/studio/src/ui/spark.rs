@@ -32,6 +32,8 @@ use crate::app::spark::{Spark, Talk};
 use crate::viewport::Gpu;
 use crate::app::{Action, App};
 
+mod meets;
+
 /// The row that asks him, in Help and on its key.
 pub(crate) const ASK: &str = "ask-spark";
 /// How wide his words may run, and what is round them in his box.
@@ -46,6 +48,9 @@ const MENU: &str = "##spark-menu";
 const PLACE_MENU: &str = "##spark-place-menu";
 /// How long he flickers with what he said, a letter.
 const LETTER: f32 = 0.035;
+/// How long he waits to say who he is until it is known who can answer for
+/// him, in seconds.
+const KNOWS: f32 = 4.0;
 /// How fast his light goes out to what he means, a second.
 const REACH: f32 = 2.6;
 
@@ -78,6 +83,8 @@ pub(super) struct SparkUi {
     begun: bool,
     /// He has said who he is, whether that could be kept or not.
     greeted: bool,
+    /// For how long he has waited to ([`KNOWS`]).
+    waited: f32,
     /// A test says whether Reduce Motion is on.
     #[cfg(test)]
     held_still: Option<bool>,
@@ -229,8 +236,13 @@ impl Studio {
         }
         let w = &mut self.spark;
         if app.spark.greets && w.here && w.nest.is_out() && app.spark.talk.is_none() && !busy.any() {
-            w.greeted = true;
-            kept(app, Spark::introduces);
+            w.waited += ui.io().delta_time();
+            // He says once how they stand, and not twice.
+            if app.spark_knows_minds() || w.waited > KNOWS {
+                w.greeted = true;
+                let went = app.spark_introduces();
+                told(app, went);
+            }
         }
         app.spark.out = !self.spark.nest.is_in();
         if app.spark.out == was_in {
@@ -552,7 +564,7 @@ impl Studio {
         });
         self.spark.menu = menu_open;
         if asks {
-            if app.spark.talk == Some(Talk::Ask) { app.spark.hush() } else { app.spark.listen() }
+            if matches!(app.spark.talk, Some(Talk::Ask | Talk::Meets)) { app.spark.hush() } else { app.spark.listen() }
         }
     }
 
@@ -573,6 +585,9 @@ impl Studio {
         sized.build(|| {
             layout::column_wide(ui, width, |column| {
                 column.gap(space::WORD);
+                if app.spark.talk == Some(Talk::Meets) {
+                    return meets::draw(ui, app, column);
+                }
                 if app.spark.talk == Some(Talk::Ask) {
                     column.put(|w| ask_field(ui, app, w));
                 }
@@ -607,7 +622,12 @@ impl Studio {
 
 /// Changes how he is, and says so where that could not be kept.
 pub(super) fn kept(app: &mut App, change: impl FnOnce(&mut Spark) -> io::Result<()>) {
-    if let Err(why) = change(&mut app.spark) {
+    let went = change(&mut app.spark);
+    told(app, went);
+}
+
+fn told(app: &mut App, went: io::Result<()>) {
+    if let Err(why) = went {
         app.error(format!("The setting was not kept: {why}"));
     }
 }
@@ -636,6 +656,14 @@ fn ask_field(ui: &Ui, app: &mut App, width: f32) {
     }
 }
 
+/// Why his field cannot be asked from now.
+fn ask_off(app: &App) -> Option<&'static str> {
+    if app.spark.thinks() {
+        return Some("He is thinking about the last one");
+    }
+    app.spark.asked.typed.trim().is_empty().then_some("Type a question first")
+}
+
 /// What can be pressed under his words.
 fn buttons(ui: &Ui, app: &mut App) {
     let Some(talk) = app.spark.talk.clone() else { return };
@@ -643,14 +671,8 @@ fn buttons(ui: &Ui, app: &mut App) {
     let chats = app.spark.asked.in_chat() && matches!(talk, Talk::Ask | Talk::Step | Talk::Next | Talk::Words(_));
     bar::action_group_spaced(ui, space::WORD, |row| {
         match talk {
-            Talk::Hello => {
-                if row.show(Button::new("spark-stay", "Let him stay", lines::SPEAKS[0].2).tone(Tone::Primary).key(Bound::Own("Esc"))) {
-                    app.spark.hush();
-                }
-                if row.show(Button::new("spark-skip-him", "Skip him", "Puts him in his place in the corner, and he keeps quiet until you press it")) {
-                    kept(app, |spark| spark.speaks(Speaks::Off));
-                }
-            }
+            // `meets` draws the whole of it.
+            Talk::Meets => {}
             Talk::Hint(hint) => {
                 let off = app.spark_can(hint).err();
                 let does = match hint.act {
@@ -718,9 +740,7 @@ fn buttons(ui: &Ui, app: &mut App) {
                 }
             }
             Talk::Ask => {
-                let empty = app.spark.asked.typed.trim().is_empty();
-                let off = if app.spark.thinks() { Some("He is thinking about the last one") } else { empty.then_some("Type a question first") };
-                if row.show(Button::new("spark-go", "Ask", "He answers, and shows you").tone(Tone::Primary).off(off)) {
+                if row.show(Button::new("spark-go", "Ask", "He answers, and shows you").tone(Tone::Primary).off(ask_off(app))) {
                     let question = app.spark.asked.typed.clone();
                     app.spark_ask(&question);
                 }
@@ -729,11 +749,6 @@ fn buttons(ui: &Ui, app: &mut App) {
                     && let Err(why) = app.open_guide(page)
                 {
                     app.error(why);
-                }
-                let answered = !app.spark.asked.answer.is_empty() && !app.spark.asked.by_assistant;
-                if answered && row.show(Button::new("spark-connect", "Connect an assistant", "Your own Claude or Codex can answer him anything").tone(Tone::Link)) {
-                    app.frame.assistant.front = true;
-                    app.assistant.connect = true;
                 }
             }
             Talk::Next => {
@@ -889,20 +904,20 @@ mod tests {
     fn the_first_time_he_says_who_he_is_and_can_be_skipped() {
         use crate::script::{Button, Step};
         let (mut h, mut app) = window(true);
-        until(&mut h, &mut app, |_, app| app.spark.talk == Some(Talk::Hello));
+        until(&mut h, &mut app, |_, app| app.spark.talk == Some(Talk::Meets));
         assert!(app.spark.choices().introduced);
         h.frames(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Click("###spark-skip-him".into(), Button::Left)).unwrap();
         assert_eq!((app.spark.choices().speaks, app.spark.is_here()), (Speaks::Off, false));
         app.spark.turns().unwrap();
         h.frames(&mut app, 60).unwrap();
-        assert!(h.studio.spark.here && app.spark.talk != Some(Talk::Hello), "he said it twice");
+        assert!(h.studio.spark.here && app.spark.talk != Some(Talk::Meets), "he said it twice");
         // Nobody's window, such as a picture of a page.
         drop(h);
         let (mut h, mut app) = page([1440.0, 900.0]);
         app.spark.hush();
         h.frames(&mut app, 60).unwrap();
-        assert!(app.spark.talk != Some(Talk::Hello) && !app.spark.choices().introduced);
+        assert!(app.spark.talk != Some(Talk::Meets) && !app.spark.choices().introduced);
     }
 
     #[test]

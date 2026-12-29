@@ -29,6 +29,8 @@ pub enum Way {
     Codex,
     /// Rush runs one of them, on the account it picks.
     Rush,
+    /// Ollama on this computer, with a model the owner has there (`ollama.rs`).
+    Ollama,
 }
 
 /// Which program answers, and how it is reached.
@@ -36,7 +38,8 @@ pub enum Way {
 #[serde(from = "Kept", into = "Kept")]
 pub struct Choice {
     pub way: Way,
-    /// Which one Rush runs. The other two ways have one each.
+    /// Which one Rush runs. The other ways have one each, and Ollama, which is
+    /// neither, has the first.
     pub runs: Harness,
 }
 
@@ -61,16 +64,19 @@ impl From<Choice> for Kept {
 }
 
 impl Choice {
-    pub const ALL: [Choice; 4] = [
+    pub const ALL: [Choice; 5] = [
         Choice { way: Way::Claude, runs: Harness::Claude },
         Choice { way: Way::Codex, runs: Harness::Codex },
         Choice { way: Way::Rush, runs: Harness::Claude },
         Choice { way: Way::Rush, runs: Harness::Codex },
+        Self::OLLAMA,
     ];
+
+    pub const OLLAMA: Choice = Choice { way: Way::Ollama, runs: Harness::Claude };
 
     pub fn new(way: Way, runs: Harness) -> Self {
         let runs = match way {
-            Way::Claude => Harness::Claude,
+            Way::Claude | Way::Ollama => Harness::Claude,
             Way::Codex => Harness::Codex,
             Way::Rush => runs,
         };
@@ -81,6 +87,7 @@ impl Choice {
         match (self.way, self.runs) {
             (Way::Rush, Harness::Claude) => "Claude through Rush",
             (Way::Rush, Harness::Codex) => "Codex through Rush",
+            (Way::Ollama, _) => "Ollama",
             (_, runs) => runs.label(),
         }
     }
@@ -89,6 +96,7 @@ impl Choice {
         match (self.way, self.runs) {
             (Way::Rush, Harness::Claude) => "rush-claude",
             (Way::Rush, Harness::Codex) => "rush-codex",
+            (Way::Ollama, _) => "ollama",
             (_, runs) => runs.id(),
         }
     }

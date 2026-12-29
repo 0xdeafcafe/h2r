@@ -394,6 +394,10 @@ fn run() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some(studio::assistant::serve::VERB) {
         return studio::assistant::serve::run(std::env::args().skip(2).collect());
     }
+    // What ick speaks to Ollama through, for the assistant.
+    if std::env::args().nth(1).as_deref() == Some(studio::assistant::ollama::VERB) {
+        return studio::assistant::ollama::run();
+    }
     // The tag definitions, before anything reads one.
     boot::install_tag_definitions();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).

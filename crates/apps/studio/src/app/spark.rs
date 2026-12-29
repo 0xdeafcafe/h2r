@@ -19,9 +19,14 @@ use spark_motion::Mood;
 use super::App;
 use super::kept::Kept;
 use super::world_tool::WorldTool;
-use crate::assistant::connect::Standing;
-use crate::assistant::conversation::Entry;
+use crate::assistant::connect::Links;
+use crate::assistant::conversation::{Choice, Entry};
 use crate::assistant::wire::Message;
+
+mod meets;
+
+use meets::Answers;
+pub(crate) use meets::Meeting;
 
 const FILE: &str = "spark.json";
 
@@ -33,7 +38,7 @@ pub(crate) struct Choices {
     pub often: Often,
     /// He shines on what he means.
     pub points: bool,
-    /// A question goes to the person's own Claude or Codex.
+    /// A question goes to the person's own Claude, Codex or Ollama.
     pub asks: bool,
     /// He makes a soft sound as somebody deals with him.
     pub sounds: bool,
@@ -71,8 +76,9 @@ impl Choices {
 /// What his box shows.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Talk {
-    /// The first time ever: who he is, and whether he may stay.
-    Hello,
+    /// Whose mind he borrows: the first time ever with who he is, and later
+    /// for a question he cannot answer alone.
+    Meets,
     Hint(&'static Hint),
     /// Something went wrong: his line, and the reason as the program put it.
     Fault { words: String, log: bool },
@@ -94,7 +100,7 @@ pub(crate) struct Asked {
     pub answer: String,
     /// The guide's page for it.
     pub page: Option<&'static str>,
-    /// Whether Claude or Codex can answer is still being looked up: it is
+    /// Who can answer is still being looked up: it is
     /// asked once that is known.
     looks: bool,
     /// The conversation an assistant answers in, and how many entries it had.
@@ -153,6 +159,9 @@ pub(crate) struct Spark {
     pub(crate) talk: Option<Talk>,
     pub(crate) tour: Option<Tour>,
     pub(crate) asked: Asked,
+    pub(crate) meeting: Meeting,
+    /// The programs of this computer, while a picture has stand-ins for them.
+    real: Option<Links>,
     /// The conversation of the last question an assistant was asked.
     pub(crate) chat: Option<String>,
     told: Option<Told>,
@@ -197,6 +206,8 @@ impl Spark {
             talk: None,
             tour: None,
             asked: Asked::default(),
+            meeting: Meeting::default(),
+            real: None,
             chat: None,
             told: None,
             told_done: false,
@@ -243,10 +254,10 @@ impl Spark {
         self.speaks(to)
     }
 
-    /// He says who he is, which counts from now on, whatever is pressed.
-    pub(crate) fn introduces(&mut self) -> io::Result<()> {
+    /// He says who he is, which counts from now on.
+    fn introduces(&mut self) -> io::Result<()> {
         self.hush();
-        self.talk = Some(Talk::Hello);
+        self.meets(false);
         self.choose(|_| ())
     }
 
@@ -258,7 +269,7 @@ impl Spark {
     /// Nothing more is said or pointed at.
     pub(crate) fn hush(&mut self) {
         self.drops();
-        self.asked = Asked::default();
+        (self.asked, self.meeting) = (Asked::default(), Meeting::default());
     }
 
     /// Nothing is said or pointed at, but a question an assistant is
@@ -311,10 +322,12 @@ impl Spark {
     }
 
     /// Help > Guilty Spark and its key: he is back, and listens. Pressed again
-    /// it puts his box away.
+    /// it puts his box away. While he asks whose mind he borrows the keyboard
+    /// goes there first.
     pub(crate) fn call(&mut self) {
         match self.talk {
-            Some(Talk::Ask) => self.hush(),
+            Some(Talk::Meets) if !self.meeting.focused => self.meeting.focus = true,
+            Some(Talk::Ask | Talk::Meets) => self.hush(),
             _ => self.listen(),
         }
     }
@@ -349,7 +362,7 @@ impl Spark {
             return (told.words.clone(), told.place);
         }
         match &self.talk {
-            Some(Talk::Hello) => (lines::INTRODUCTION.to_owned(), None),
+            Some(Talk::Meets) => (self.meeting.words(), None),
             Some(Talk::Hint(hint)) => (hint.words.to_owned(), None),
             Some(Talk::Fault { words, .. } | Talk::Words(words)) => (words.clone(), None),
             Some(Talk::Step) => match self.tour.as_ref().and_then(|t| Some((t.now()?, t.place()))) {
@@ -395,7 +408,7 @@ impl App {
         }
         s.page = page;
         // Who goes on working has met him.
-        if moved && s.talk == Some(Talk::Hello) {
+        if moved && s.meets_idly() {
             s.talk = None;
         }
         // A hint is about the page and the tool it came on: it stays behind with them.
@@ -459,6 +472,7 @@ impl App {
 
         self.spark_settles();
         self.spark_answer();
+        self.spark_meets();
         if let Some(why) = self.spark.fault.take()
             && self.spark.choices().speaks != Speaks::Off
         {
@@ -559,8 +573,8 @@ impl App {
         }
     }
 
-    /// Asks him `question`: a ready-made walk, else the person's assistant,
-    /// else the guide.
+    /// Asks him `question`: the person's own assistant, else a ready-made
+    /// walk. With neither it is kept until there is an assistant.
     pub(crate) fn spark_ask(&mut self, question: &str) {
         let question = question.trim();
         if question.is_empty() {
@@ -571,13 +585,14 @@ impl App {
         let by_assistant = self.spark.asked.by_assistant;
         self.spark.asked = Asked { typed: question.to_owned(), by_assistant, ..Asked::default() };
         let walk = spark_guide::ask::walk(question);
-        let stands = if self.spark.choices().asks { self.spark_standing() } else { Standing::Missing };
-        if stands == Standing::Looking {
+        let asks = self.spark.choices().asks;
+        let minds = if asks { self.spark_minds() } else { Answers::Nobody };
+        if minds == Answers::Looking {
             self.spark.asked.looks = true;
             return;
         }
-        if stands.ready() {
-            return match self.spark_send(question) {
+        if let Answers::By(choice, _) = minds {
+            return match self.spark_send(question, choice) {
                 Ok(waits) => self.spark.asked.waits = Some(waits),
                 Err(why) => {
                     self.error(why);
@@ -589,26 +604,23 @@ impl App {
         match walk {
             Some(walk) => self.spark.begin(Tour::of(walk)),
             None => {
-                self.spark.asked.answer = format!("{} {}", lines::NOT_FOUND, lines::NO_AI);
                 self.spark.asked.page = Some("level");
+                if asks {
+                    self.spark.meets(true);
+                    self.spark_meets();
+                } else {
+                    self.spark.asked.answer = lines::NOT_FOUND.to_owned();
+                }
             }
         }
     }
 
-    /// Whether the person's own Claude or Codex can answer now.
-    fn spark_standing(&mut self) -> Standing {
-        self.assistant_open();
-        let settings = self.assistant.settings();
-        let choice = settings.choice;
-        self.assistant.links.standing(choice, settings.keyed(choice))
-    }
-
-    /// Sends the question, to the conversation it goes on from or one of its
-    /// own, and says which. The panel stays on what it showed.
-    fn spark_send(&mut self, question: &str) -> Result<(String, usize), String> {
+    /// Sends the question to `choice`, in the conversation it goes on from or
+    /// one of its own, and says which. The panel stays on what it showed.
+    fn spark_send(&mut self, question: &str, choice: Choice) -> Result<(String, usize), String> {
         let goes_on = self.spark.asked.by_assistant;
-        let old = self.spark.chat.clone().filter(|id| goes_on && self.assistant.get(id).is_some());
-        let id = old.unwrap_or_else(|| self.assistant_new_for_spark());
+        let old = self.spark.chat.clone().filter(|id| goes_on && self.assistant.get(id).is_some_and(|c| c.choice == choice));
+        let id = old.unwrap_or_else(|| self.assistant_new_for_spark(choice));
         self.spark.chat = Some(id.clone());
         self.spark_says_to(&id, question, lines::brief(&self.spark_screen_words()))
     }
@@ -684,7 +696,7 @@ impl App {
     /// Takes the assistant's answer once it is whole.
     fn spark_answer(&mut self) {
         if self.spark.asked.looks {
-            if self.spark_standing() != Standing::Looking {
+            if self.spark_minds() != Answers::Looking {
                 let question = self.spark.asked.typed.clone();
                 self.spark_ask(&question);
             }
@@ -755,8 +767,9 @@ impl App {
             "here": s.is_here(),
             "out": s.out,
             "speaks": s.choices().speaks,
-            "says": spark_guide::plain(&words),
+            "says": host_shell::words::say(&spark_guide::plain(&words)),
             "asking": s.talk == Some(Talk::Ask),
+            "meeting": (s.talk == Some(Talk::Meets)).then(|| s.meeting.scene.word()),
             "thinking": s.thinks(),
             "step": place.map(|p| p[0]),
             "of": place.map(|p| p[1]),
@@ -853,7 +866,7 @@ mod tests {
         assert_eq!(app.spark.tour.as_ref().unwrap().title, "Make a hill");
         app.spark_ask("why is the moon round");
         assert_eq!(app.spark.talk, Some(Talk::Ask));
-        assert!(app.spark.asked.answer.contains("Claude or Codex"));
+        assert_eq!((app.spark.asked.answer.as_str(), app.spark.asked.page), (lines::NOT_FOUND, Some("level")));
     }
 
     #[test]
@@ -996,7 +1009,7 @@ mod tests {
         // A hint that was had is no choice.
         app.spark_had(&HINTS[2], "");
         assert!(!Spark::at(dir.path()).choices().introduced);
-        app.spark.introduces().unwrap();
+        app.spark_introduces().unwrap();
         assert_eq!(app.spark.words().0, lines::INTRODUCTION);
         app.spark.hush();
         assert!(Spark::at(dir.path()).choices().introduced);

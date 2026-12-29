@@ -1,5 +1,5 @@
-//! The assistant: a conversation inside ick with the owner's own Claude or
-//! Codex, which works in the open map and packages through Studio's tools
+//! The assistant: a conversation inside ick with the owner's own Claude,
+//! Codex or Ollama, which works in the open map and packages through Studio's tools
 //! (docs/apps/studio/assistant.md).
 //!
 //! ```text
@@ -7,7 +7,7 @@
 //!        |  App::assistant_*                |
 //!   Assistant ----------------------- conversation.rs  <data>/studio/assistant
 //!        |  Talk: what runs now
-//!   wire.rs   claude.rs | codex.rs    lines <-> events
+//!   wire.rs   claude.rs | codex.rs | ollama.rs    lines <-> events
 //!        |
 //!   pipe.rs   the owner's program     connect.rs finds it, asks who is signed in
 //!        |                              extras.rs: skills and servers the owner added
@@ -22,6 +22,7 @@ pub mod connect;
 pub mod conversation;
 pub mod extras;
 pub(crate) mod labels;
+pub mod ollama;
 pub(crate) mod pictures;
 pub mod pipe;
 pub mod requests;
@@ -114,6 +115,8 @@ impl Setup {
 pub struct Settings {
     /// What a new conversation is with.
     pub choice: Choice,
+    /// The owner chose it. Else it is only where ick begins.
+    pub picked: bool,
     /// Use the key in the system's password store, for Claude and for Codex.
     pub claude_key: bool,
     pub codex_key: bool,
@@ -130,11 +133,22 @@ pub struct Settings {
 
 impl Settings {
     pub fn keyed(&self, choice: Choice) -> bool {
-        choice.way != Way::Rush
+        matches!(choice.way, Way::Claude | Way::Codex)
             && match choice.runs {
                 Harness::Claude => self.claude_key,
                 Harness::Codex => self.codex_key,
             }
+    }
+
+    /// What the owner chose. Another one than ick begins with was chosen,
+    /// whether that was written down or not.
+    pub fn chosen(&self) -> Option<Choice> {
+        (self.picked || self.choice != Choice::default()).then_some(self.choice)
+    }
+
+    /// What a connection stands or falls by.
+    fn connects(&self) -> (bool, bool, Option<&String>) {
+        (self.claude_key, self.codex_key, self.models.get(Choice::OLLAMA.id()))
     }
 }
 
@@ -356,10 +370,14 @@ impl App {
     pub fn assistant_settings(&mut self, change: impl FnOnce(&mut Settings)) {
         self.assistant_open();
         let Some(kept) = &mut self.assistant.settings else { return };
+        let was = kept.now().clone();
         if let Err(e) = kept.change(change) {
             self.error(format!("The assistant's settings are not kept: {e}"));
         }
-        self.assistant.links.look_again();
+        // Who is chosen changes nothing about how any of them stands.
+        if was.connects() != self.assistant.settings().connects() {
+            self.assistant.links.look_again();
+        }
         // A reply in progress may finish. Its process must not see the
         // next message with an old connection or a key the owner removed.
         for talk in self.assistant.talks.values_mut() {
@@ -378,8 +396,31 @@ impl App {
             let model = self.assistant.settings().models.get(choice.id()).cloned();
             return self.assistant_choose(&id, choice, model);
         }
-        self.assistant_settings(|s| s.choice = choice);
+        self.assistant_settings(|s| (s.choice, s.picked) = (choice, true));
         Ok(())
+    }
+
+    /// The owner chose `choice` for what is new, in Guilty Spark's box. An
+    /// open conversation stays with whom it is.
+    pub(crate) fn assistant_prefers(&mut self, choice: Choice) {
+        self.assistant_settings(|s| (s.choice, s.picked) = (choice, true));
+    }
+
+    /// Has Ollama download the model that suits this computer, which the
+    /// owner pressed for, and uses it.
+    pub(crate) fn assistant_download(&mut self) -> Result<(), String> {
+        let (model, bytes) = Self::assistant_offer();
+        let of = Choice::OLLAMA.id();
+        // The one they chose is gone, or this would not be offered.
+        if self.assistant.settings().models.get(of).is_some_and(|was| was != model) {
+            self.assistant_settings(|s| drop(s.models.insert(of.to_owned(), model.to_owned())));
+        }
+        self.assistant.links.download(model, bytes)
+    }
+
+    /// That model, and how large it is.
+    pub(crate) fn assistant_offer() -> (&'static str, u64) {
+        ollama::offer(host_shell::machine().memory.total)
     }
 
     /// Keeps `key` for `of` where the system keeps passwords, or takes it out when it is
@@ -415,27 +456,27 @@ impl App {
             self.assistant.shown = Some(id.clone());
             return id;
         }
-        let id = self.assistant_begin(false);
+        let id = self.assistant_begin(false, settings.choice);
         self.assistant.shown = Some(id.clone());
         id
     }
 
     /// A new conversation for a question Guilty Spark was asked. The panel
     /// goes on showing what it shows.
-    pub(crate) fn assistant_new_for_spark(&mut self) -> String {
+    pub(crate) fn assistant_new_for_spark(&mut self, choice: Choice) -> String {
         self.assistant_open();
-        self.assistant_begin(true)
+        self.assistant_begin(true, choice)
     }
 
-    fn assistant_begin(&mut self, spark: bool) -> String {
+    fn assistant_begin(&mut self, spark: bool, choice: Choice) -> String {
         let settings = self.assistant.settings();
         let now = dates::now();
         let c = Conversation {
             id: new_session_id(),
             about: self.assistant_about(),
             spark,
-            choice: settings.choice,
-            model: settings.models.get(settings.choice.id()).cloned(),
+            choice,
+            model: settings.models.get(choice.id()).cloned(),
             made: now,
             used: now,
             ..Conversation::default()
@@ -540,7 +581,7 @@ impl App {
             (talk.run, talk.signed_out) = (None, None);
         }
         self.assistant_settings(|s| {
-            s.choice = choice;
+            (s.choice, s.picked) = (choice, true);
             match model {
                 Some(m) => s.models.insert(choice.id().to_owned(), m),
                 None => s.models.remove(choice.id()),
@@ -816,8 +857,12 @@ impl App {
         let (choice, about, model) = (c.choice, c.about.clone(), c.model.clone());
         let cwd = self.assistant_folder(&about);
         let machine = self.assistant.links.machine.clone();
-        let program = (machine.find)(connect::program(choice))
-            .ok_or_else(|| format!("There is no {} on this machine. See Connection", connect::program(choice)))?;
+        // Ollama is spoken to by a child of ick's own.
+        let program = match choice.way {
+            Way::Ollama => std::env::current_exe().map_err(|e| e.to_string())?,
+            _ => (machine.find)(connect::program(choice))
+                .ok_or_else(|| format!("There is no {} on this machine. See Connection", connect::program(choice)))?,
+        };
         let key = match settings.keyed(choice) {
             true => Some(machine.keys.get(choice.runs).ok_or_else(|| host_shell::words::say("Your API key is not in the Keychain any more. See Connection"))?),
             false => None,
@@ -836,11 +881,13 @@ impl App {
         let no_tools = tools.is_none();
         let root = self.data_root();
         let package = about.package.as_deref();
-        let mut rules = RULES.to_owned();
-        if settings.on_ick {
+        let ollama = choice.way == Way::Ollama;
+        let mut rules = if ollama { ollama::RULES } else { RULES }.to_owned();
+        if settings.on_ick && !ollama {
             rules.push_str(ON_ICK);
         }
-        let skills = settings.skills_told(package, &root);
+        // It has no way to read a skill's files.
+        let skills = if ollama { String::new() } else { settings.skills_told(package, &root) };
         rules.push_str(&skills);
         let store = self.assistant.store.clone().unwrap_or_else(|| Store(std::env::temp_dir().join("ick-assistant")));
         let c = self.assistant.get_mut(id).ok_or_else(|| gone(id))?;
@@ -850,7 +897,10 @@ impl App {
             c.begin_again();
         }
         c.folder = folder;
-        if c.session.is_none() && choice.runs == Harness::Claude {
+        if ollama {
+            // It keeps nothing: a child begins with what was said here.
+            c.begin_again();
+        } else if c.session.is_none() && choice.runs == Harness::Claude {
             c.session = Some(new_session_id());
         }
         if no_tools {
@@ -874,6 +924,7 @@ impl App {
             pictures: store.pictures(id),
         };
         let (start, mut wire): (Start, Box<dyn Wire>) = match choice.runs {
+            _ if ollama => (ollama::start(&setup), Box::new(ollama::Ollama::new(&setup))),
             Harness::Claude => (claude::start(&setup), Box::new(claude::Claude::new(setup.pictures.clone()))),
             Harness::Codex => (codex::start(&setup), Box::new(codex::Codex::new(&setup))),
         };
@@ -1092,8 +1143,8 @@ impl App {
     /// How `choice` stands, for the panel, which asks as it is drawn.
     pub fn assistant_standing(&mut self, choice: Choice) -> Standing {
         self.assistant_open();
-        let keyed = self.assistant.settings().keyed(choice);
-        self.assistant.links.standing(choice, keyed)
+        let settings = self.assistant.settings();
+        self.assistant.links.standing(choice, settings.keyed(choice), settings.models.get(choice.id()).map(String::as_str))
     }
 }
 

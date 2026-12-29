@@ -203,7 +203,7 @@ impl Assistant {
                 bar::centred(ui, ui.text_line_height(), || crate::ui::kit::words::body(ui, &words));
             }
             End::Right => {
-                let does = "Choose how Claude or Codex connects";
+                let does = "Choose how Claude, Codex or Ollama connects";
                 if Tool::new("assistant-connect", Icon::Link, "Connections", does).on(cx.app.assistant.connect).show(ui) {
                     cx.app.assistant.connect ^= true;
                 }
