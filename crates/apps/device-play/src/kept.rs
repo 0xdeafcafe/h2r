@@ -153,10 +153,15 @@ impl Memory {
     pub fn with_away(&self, mut here: Vec<Device>) -> Vec<Device> {
         let mut all = self.all();
         let before = serde_json::to_vec(&*all).unwrap_or_default();
-        for device in &here {
+        for device in &mut here {
             let of = all.devices.entry(device.id.clone()).or_default();
+            // One that a tool lists and can't reach was here when it was.
+            let away = matches!(device.reach, Reach::Away(_));
+            if away {
+                device.reach = Reach::Away(self::at(of.seen.at));
+            }
             // Now and then is enough to say when it was last here.
-            let at = if now().saturating_sub(of.seen.at) < 60 {
+            let at = if away || now().saturating_sub(of.seen.at) < 60 {
                 of.seen.at
             } else {
                 now()
@@ -280,6 +285,18 @@ mod tests {
         assert_eq!(memory.took("tv", Stage::Install), None);
         memory.forget("tv").unwrap();
         assert!(memory.with_away(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_device_a_tool_lists_as_away_was_not_seen_now() {
+        let temp = Temp::new("kept-away");
+        let memory = Memory::open(&temp.0);
+        memory.change("tv", |of| of.seen.at = 5).unwrap();
+        let listed = Device { reach: Reach::Away(None), ..tv() };
+        let away = memory.with_away(vec![listed]);
+        assert_eq!((away.len(), away[0].reach), (1, Reach::Away(at(5))));
+        assert_eq!(memory.of("tv").seen.at, 5);
+        assert_eq!(memory.of("tv").seen.name, "Living Room");
     }
 
     #[test]

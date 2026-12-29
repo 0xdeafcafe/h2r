@@ -604,6 +604,9 @@ pub struct Bridge {
     pub hands: crate::pads::Hands,
     /// The sample shown this editor frame, shared by the viewport and API.
     pub shown: Option<live_mirror::Sample>,
+    /// How many players the last capture had, late ones included: what the
+    /// Players row says, so it stands still. None until the first capture.
+    pub players: Option<usize>,
     /// The path a played recording's unit takes, from the streamed samples.
     pub path: super::recording_path::RecordingPath,
     pub(crate) display: super::display::DisplayState,
@@ -725,6 +728,7 @@ impl Default for Bridge {
             input: Default::default(),
             hands: Default::default(),
             shown: None,
+            players: None,
             path: Default::default(),
             display: Default::default(),
             latest: false,
@@ -904,6 +908,7 @@ impl Bridge {
         self.mirror = None;
         self.picture = None;
         self.shown = None;
+        self.players = None;
         self.display.clear();
         self.counters = None;
         self.stream_map = Value::Null;

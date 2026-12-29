@@ -3,8 +3,8 @@
 //! A map has one `ugh!`. Every `snd!` in the map indexes into it, so a map
 //! that gains sounds must gain gestalt entries, and the gestalt must be
 //! rewritten. [`SoundGestalt::decode`] reads all eleven blocks, including
-//! the three with child blocks, and refuses a tag whose bytes it does not
-//! account for exactly once (so no unknown pointer can be left behind).
+//! the three with child blocks, and refuses a tag with bytes it does not
+//! account for (so no unknown pointer can be left behind).
 //! [`SoundGestalt::to_block`] writes it back as a `map::build` tree, which
 //! moves freely; [`SoundGestalt::install`] puts it in a [`TagSet`] in place
 //! of the old one (same slot, so every reference to it stays valid).
@@ -127,14 +127,16 @@ fn is_nested(i: usize) -> bool {
     !child_blocks(i).is_empty()
 }
 
-/// Byte ranges a decode has read, to prove the tag is covered exactly:
-/// gaps are only the padding up to the next 4-byte boundary.
+/// Byte ranges a decode has read, to prove the tag is covered: gaps are only
+/// the padding up to the next 4-byte boundary. Two lists may be one range
+/// whole (a build that places equal lists once); nothing else overlaps.
 struct Coverage(Vec<(usize, usize)>);
 
 impl Coverage {
     fn check(mut self, bytes: &[u8]) -> Result<()> {
         self.0.retain(|r| r.1 > 0);
         self.0.sort();
+        self.0.dedup();
         let mut end = 0;
         for &(start, len) in &self.0 {
             if start < end {
@@ -162,8 +164,10 @@ impl Coverage {
 
 impl SoundGestalt {
     /// Decodes an `ugh!` tag's bytes, loaded at `address`. Fails unless the
-    /// known blocks cover the bytes exactly once (gaps only for 4-byte
-    /// alignment, and zero).
+    /// known blocks cover the bytes (gaps only for 4-byte alignment, and
+    /// zero). A list two entries point at is read for each, so the gestalt
+    /// written back gives each its own: the engine writes a promotion's
+    /// timers (`0x126f60`), which two sounds must not share.
     pub fn decode(bytes: &[u8], address: u32) -> Result<Self> {
         if bytes.len() < HEADER_LEN {
             return Err(Error::Invalid(format!("ugh!: {} bytes", bytes.len())));

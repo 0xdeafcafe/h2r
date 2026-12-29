@@ -8,7 +8,11 @@ use agent_proto::live::{Frame, Header, Kind, Object, Player, View, World};
 use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The longest wait between two captures that still counts as the game's own
+/// pace, not as a stall.
+const SLOWEST: Duration = Duration::from_secs(1);
 
 /// The same transforms and players the viewport and mirror.objects display.
 #[derive(Clone, Debug)]
@@ -49,6 +53,11 @@ impl Received {
 pub struct Store {
     samples: VecDeque<Received>,
     seq: Option<u64>,
+    /// When the last capture came, and how long after the one before it. Both
+    /// outlive a cut: a game nobody is in repeats one tick, and each repeat
+    /// starts the samples again.
+    last: Option<Instant>,
+    gap: Duration,
     tick_rate: f64,
     every: u32,
 }
@@ -64,6 +73,8 @@ impl Store {
         Ok(Self {
             samples: VecDeque::with_capacity(3),
             seq: None,
+            last: None,
+            gap: Duration::ZERO,
             tick_rate,
             every,
         })
@@ -107,8 +118,23 @@ impl Store {
             world: Arc::new(world),
             arrived,
         });
+        if let Some(last) = self.last.replace(arrived) {
+            self.gap = arrived.saturating_duration_since(last).min(SLOWEST);
+        }
         self.seq = Some(header.seq);
         Ok(())
+    }
+
+    /// Whether the newest capture is older than the game's own pace explains.
+    /// A running game sends one every interval, and one nobody has spawned in
+    /// about four a second, so three of whichever gap it keeps have to pass.
+    pub fn stale(&self, now: Instant) -> bool {
+        let Some(newest) = self.samples.back() else { return false };
+        if newest.header.paused {
+            return false;
+        }
+        let age = now.saturating_duration_since(newest.arrived);
+        age.as_secs_f64() * self.tick_rate > 3.0 * f64::from(self.every) && age > self.gap * 3
     }
 
     pub fn at_tick(&self, tick: u64) -> Option<Sample> {
@@ -128,7 +154,7 @@ impl Store {
             now.saturating_duration_since(newest.arrived).as_secs_f64() * self.tick_rate;
         let interval = f64::from(self.every);
         let delay = 2.0 * interval;
-        let stale = !newest.header.paused && age_ticks > delay + interval;
+        let stale = self.stale(now);
         if latest || newest.header.paused {
             return Some(newest.sample(stale));
         }

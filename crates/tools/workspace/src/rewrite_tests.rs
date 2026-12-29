@@ -268,10 +268,20 @@ fn a_failed_build_is_served_unchanged_and_recorded() {
         &[("edits", "e.yaml", None, "multiplayer")],
         &[("e.yaml", b"- tag: [unclosed")],
     );
-    let mut rw = PackageRewrite::new(vec![bad]);
+    // One of ours stops the map's build.
+    let mut rw = PackageRewrite::new(vec![bad.clone()]).strict(["e".to_owned()].into());
     assert!(rw.rewrite(PATH, &original).is_none());
     let rec = rw.served().lock().unwrap()["tiny"].clone();
-    assert!(rec.error.is_some());
+    assert!(rec.error.is_some() && rec.refused.is_empty());
+    // A person's is off for the map, and the others are in it.
+    let mut rw = PackageRewrite::new(vec![bad, adds_c("c")]);
+    let built = rw.rebuild("tiny", &original).unwrap().unwrap();
+    assert!(has_tag(&built.bytes, b"jpt!", C));
+    let rec = rw.served().lock().unwrap()["tiny"].clone();
+    assert!(rec.error.is_none());
+    assert_eq!(rec.packages, ["c"]);
+    assert_eq!(rec.refused.len(), 1);
+    assert!(rec.refused[0].why.contains("item 0 (Edits e.yaml"), "{rec:?}");
 }
 
 #[test]

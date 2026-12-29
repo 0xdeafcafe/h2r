@@ -573,6 +573,8 @@ pub struct ViewportView {
     /// Each surface's handle under the pointer last frame (or dragged):
     /// it draws in its axis colour lifted toward white.
     handle: [MoveType; 2],
+    /// [`Self::on_handle`].
+    on_handle: bool,
     /// The viewport gizmo's screen disc this frame (centre, radius).
     gizmo_disc: Option<([f32; 2], f32)>,
     /// The placement or volume gizmo being run is the World's: `decorate`
@@ -689,6 +691,7 @@ impl ViewportView {
             drag: [None; 2],
             slide_drag: [None, None],
             handle: [MoveType::NONE; 2],
+            on_handle: false,
             gizmo_disc: None,
             world_gizmo: false,
             gizmo_by_game: false,
@@ -785,11 +788,20 @@ impl ViewportView {
 
     pub(crate) fn hide_surface(&mut self) {
         self.hovered = false;
+        self.on_handle = false;
         self.flying = false;
         self.orbiting = false;
         self.panning = false;
         self.piloted = false;
         self.shown = None;
+    }
+
+    /// Last frame the pointer was on one of the gizmo's handles with the
+    /// button up, or dragged one. ImGuizmo takes a press only where no other
+    /// part is, so the picture under it steps back
+    /// (`ui::game_view::draw_picture`).
+    pub(crate) fn on_handle(&self) -> bool {
+        self.on_handle
     }
 
     /// The World over the game's picture (docs/apps/studio/frame.md, "One
@@ -813,6 +825,7 @@ impl ViewportView {
         if self.bare {
             self.bare_by = Some(Bare { camera: drawn_by, hovered, origin, size });
             (self.under, self.hover, self.hover_live) = (None, None, None);
+            self.on_handle = false;
             if let Some(live) = stage.live_mut() {
                 live.point_ray(None);
             }
@@ -881,6 +894,10 @@ impl ViewportView {
         self.left_behind(ui, stage, gpu, &over);
         self.gizmo_seen = None;
         let (over_gizmo, using_gizmo) = self.gizmo(ui, stage, &drawn_by, origin, size);
+        let on_handle = using_gizmo || (over_gizmo && !ui.is_mouse_down(MouseButton::Left));
+        if on_handle != std::mem::replace(&mut self.on_handle, on_handle) {
+            crate::perf::keep_drawing("the handle under the pointer");
+        }
         let (over_gizmo, using_gizmo) = (over_gizmo || face_hit, using_gizmo || self.volume_drag.is_some());
         // The game draws the placement's or volume's gizmo: say where it is
         // and which handle is hot or held (`play::presence`).

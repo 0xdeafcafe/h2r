@@ -195,7 +195,8 @@ impl GameViewUi {
                 let (origin, _) = view.corners();
                 let size = view.size();
                 let aspect = size[0] / size[1];
-                draw_picture(ui, texture, view, pane_size::WHOLE, picture_tip(app, true));
+                let tip = (!viewport.on_handle()).then(|| picture_tip(app, true));
+                draw_picture(ui, texture, view, pane_size::WHOLE, tip);
                 let hovered = ui.is_item_hovered();
                 let mouse = ui.io().mouse_pos();
                 let uv = if hovered {
@@ -273,7 +274,8 @@ impl GameViewUi {
         let (origin, _) = view.corners();
         let aspect = size[0] / size[1];
         view.draw(ui, |view| {
-            draw_picture(ui, texture, view, crop, picture_tip(app, false));
+            let tip = (!viewport.on_handle()).then(|| picture_tip(app, false));
+            draw_picture(ui, texture, view, crop, tip);
             if app.pairing.input.captured() {
                 viewport.hide_surface();
                 return Some(size);
@@ -588,12 +590,22 @@ pub(super) fn picture_tip(app: &App, feeds_game: bool) -> tips::Tip<'static> {
 }
 
 /// A picture filling `area`: the frame's part `uv` (`pane_size::cover`), as
-/// one item the pointer hovers.
-pub(super) fn draw_picture(ui: &Ui, texture: TextureId, area: Area, uv: [f32; 4], tip: tips::Tip<'_>) {
+/// one item the pointer hovers. With no `tip` the pointer is on a handle in
+/// it (`ViewportView::on_handle`), and it is no part of its own: a handle
+/// takes no press while anything else is under the pointer.
+pub(super) fn draw_picture(ui: &Ui, texture: TextureId, area: Area, uv: [f32; 4], tip: Option<tips::Tip<'_>>) {
     let size = area.size();
     let (origin, end) = area.corners();
-    touch::aside(ui, || touch::touch(ui, "##game-view-picture", size, &tip));
+    picture_item(ui, size, tip);
     picture::part(ui, texture, [origin, end], [[uv[0], uv[1]], [uv[2], uv[3]]], theme::IMAGE);
+}
+
+/// The item of [`draw_picture`].
+fn picture_item(ui: &Ui, size: [f32; 2], tip: Option<tips::Tip<'_>>) {
+    match tip {
+        Some(tip) => _ = touch::aside(ui, || touch::touch(ui, "##game-view-picture", size, &tip)),
+        None => ui.dummy(size),
+    }
 }
 
 /// The keys the captured panel reads, by the W3C `code` the game's bindings

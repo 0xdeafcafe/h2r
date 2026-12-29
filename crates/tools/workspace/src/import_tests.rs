@@ -867,3 +867,66 @@ fn a_game_sound_sidecar_sets_its_format_and_volume_variation() {
     let float = |at| f32::from_le_bytes(row[at..at + 4].try_into().unwrap());
     assert_eq!((float(0x10), float(0x14)), (-6.0, 4.0));
 }
+
+/// A level whose gestalt has two promotions with one timer list between them,
+/// as a level built from the store can hold, takes a package of several new
+/// sounds; the timers are then each promotion's own.
+#[test]
+fn new_sounds_join_a_gestalt_that_shares_a_list() {
+    use map::build::{Block, FixupKind};
+    use tag_writers::sounds::gestalt::{Child, Nested};
+    let mut set = base();
+    let mut g = SoundGestalt::default();
+    for _ in 0..2 {
+        g.nested[blocks::PROMOTIONS].push(Nested {
+            bytes: vec![0; 0x1c],
+            children: vec![
+                Child { count: 1, bytes: vec![0; 0x10] },
+                Child { count: 1, bytes: vec![0; 4] },
+            ],
+        });
+    }
+    let id = g.install(&mut set, "invented\\gestalt").unwrap();
+    fn list(b: &mut Block, at: u32, change: &mut dyn FnMut(&mut Block)) {
+        for f in b.fixups.iter_mut().filter(|f| f.offset == at) {
+            let FixupKind::Block { child, .. } = &mut f.kind else {
+                panic!("a list");
+            };
+            change(child);
+        }
+    }
+    let TagPayload::Built(root) = &mut set.tag_mut(id).unwrap().payload else {
+        panic!("not built");
+    };
+    list(root, blocks::PROMOTIONS as u32 * 8, &mut |promotions| {
+        for n in 0..2 {
+            list(promotions, n * 0x1c + 8, &mut |timers| timers.share = Some(7));
+        }
+    });
+    let bytes = set.build().unwrap().0;
+
+    let wav = wav_of(&sines(1, 22_050, 1000));
+    let new = ["invented\\snd\\a", "invented\\snd\\b", "invented\\snd\\c"];
+    let package = sounds("s", &[
+        ("a.wav", new[0], wav.as_slice()),
+        ("b.wav", new[1], wav.as_slice()),
+        ("c.wav", new[2], wav.as_slice()),
+    ]);
+    let ours: std::collections::BTreeSet<String> = ["s".to_owned()].into();
+    let built = crate::build_map_settled(&bytes, &[package], &target(), &ours, None).unwrap();
+    let mut map = map::Map::from_reader(std::io::Cursor::new(&built.bytes)).unwrap();
+    let set = TagSet::from_map(&mut map).unwrap();
+    for path in new {
+        assert!(set.find(SND, path).is_some(), "{path}");
+    }
+    let after = SoundGestalt::from_set(&set).unwrap();
+    assert_eq!(after.nested[blocks::PROMOTIONS], g.nested[blocks::PROMOTIONS]);
+    assert_eq!(after.count(blocks::PITCH_RANGES), 3);
+    let ugh = set.tag(SoundGestalt::slot(&set).map(|s| set.slots[s].tag.as_ref().unwrap().id).unwrap()).unwrap();
+    let TagPayload::Pinned { address, bytes } = &ugh.payload else {
+        panic!("a map's tags are pinned");
+    };
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let rows = (word(blocks::PROMOTIONS * 8 + 4) - address) as usize;
+    assert_ne!(word(rows + 0xc), word(rows + 0x1c + 0xc), "a timer each");
+}

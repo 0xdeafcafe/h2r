@@ -36,6 +36,12 @@ pub const IN_PLACE: [&[u8; 4]; 1] = [b"phmo"];
 /// other would decode (docs/games/h1/asset-store.md, "Build on load").
 pub const OWN_BLOCKS: [&[u8; 4]; 1] = [b"bitm"];
 
+/// Groups in which every list is its own, as in every retail map: equal lists
+/// are not placed once, even inside the tag. The sound gestalt (`ugh!`) holds a
+/// timer per promotion rule, zero on disc, that the engine writes as sounds play
+/// (`0x126f60`): placed once, two sounds of one rule each would share a timer.
+pub const APART: [&[u8; 4]; 1] = [b"ugh!"];
+
 /// Alignment of a low-detail picture in a region, as in every retail
 /// region (each picture's offset a multiple of `0x80`).
 pub const LOW_DETAIL_ALIGN: usize = 0x80;

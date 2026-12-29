@@ -777,7 +777,7 @@ A placement, a trigger volume's box and a camera point have the same handles.
 | Sizes | A line to a lit block along each axis. While held, **×1.50 height** |
 | Planes | A lit square while pointed at or held |
 | While it moves | What was there stays, see-through ([Where it was](#where-it-was)). Along an axis a ruler in quarter units and **+1.25 units along X**; free, a dashed line and its length. A turn sweeps a wedge with **+45° turn** |
-| Off the ground | A dashed drop line, a ring on the structure below and **0.52 units up** |
+| Off the ground | A dashed drop line, a ring on the structure below and **0.52 units up**, beside the line or, where that is short, under the ring |
 | Key strip | Along the foot of the picture, only the keys that work (`move_teach::keys`, [The keys of a move](#the-keys-of-a-move)) |
 
 The Game panel's picture keeps ImGuizmo's handles, sized and styled each frame

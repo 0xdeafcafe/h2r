@@ -26,6 +26,9 @@ pub struct Client {
 pub enum NoLink {
     /// Nothing answers there.
     Silent,
+    /// The device answers, and nothing listens there: the app is not open, or
+    /// its system has put it to sleep behind another.
+    Refused,
     /// Something answers and is not this pairing's device, or the device has
     /// another pairing by now.
     Strange,
@@ -41,7 +44,8 @@ impl Client {
         for addr in at {
             match Self::connect_to(*addr, pairing) {
                 Ok(client) => return Ok(client),
-                Err(new) if why.0 == NoLink::Silent => why = new,
+                // The one that says the most is kept.
+                Err(new) if why.0 == NoLink::Silent || new.0 == NoLink::Strange => why = new,
                 Err(_) => {}
             }
         }
@@ -54,17 +58,12 @@ impl Client {
         let key = pairing.key().map_err(strange)?;
         let (mut stream, _) = tls::connect(SPEAKS, addr, vec![pin]).map_err(|e| {
             // Below the handshake is a socket nothing answered on.
-            let silent = e
-                .downcast_ref::<io::Error>()
-                .is_some_and(|e| e.kind() != io::ErrorKind::InvalidData);
-            (
-                if silent {
-                    NoLink::Silent
-                } else {
-                    NoLink::Strange
-                },
-                format!("{e:#}"),
-            )
+            let why = match e.downcast_ref::<io::Error>().map(io::Error::kind) {
+                Some(io::ErrorKind::ConnectionRefused) => NoLink::Refused,
+                None | Some(io::ErrorKind::InvalidData) => NoLink::Strange,
+                Some(_) => NoLink::Silent,
+            };
+            (why, format!("{e:#}"))
         })?;
         match ask(&mut stream, &key) {
             Ok(true) => {}

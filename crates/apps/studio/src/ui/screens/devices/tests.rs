@@ -609,3 +609,44 @@ fn a_device_asked_for_opens_the_page_once_with_nothing_open() {
     h.capture(&mut app, 2).unwrap();
     assert_eq!(app.front_page(), Page::Link(LinkPage::Home), "and it does not come back by itself");
 }
+
+/// The menu opens at the button, with the games and not the session's own
+/// controls, which are the status bar's.
+#[test]
+fn choosing_a_game_opens_its_menu_beside_the_button() {
+    let board = || Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..stand_in::board() };
+    state("choose-game", board, |h, app, _| {
+        let button = "Choose a game…###devices-choose-game";
+        h.into_sight(app, LIST, button);
+        let ([left, top, right, bottom], _) = h.scene.find(button).unwrap();
+        h.step(app, &click(button)).unwrap();
+        h.frames(app, 3).unwrap();
+        assert!(has(h, "###menu-connection-lab"), "a game on another computer");
+        assert!(has(h, "Living Room · Coagulation, Slayer###menu-connect-"), "the game on a device, by the device's name");
+        assert!(!has(h, "###menu-session-director") && !has(h, "###menu-session-pause"), "the status bar's menu stays shut");
+        let ([row, above, _, below], _) = h.scene.find("###menu-connection-lab").unwrap();
+        assert!(row < right && row >= left - 24.0, "level with the button: {row} beside {left}..{right}");
+        assert!(above >= bottom - 1.0 || below <= top + 1.0, "under the button or over it, never on it");
+        h.capture(app, 1).unwrap();
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(app, 2).unwrap();
+        assert!(!has(h, "###menu-connection-lab"));
+    });
+}
+
+/// The row says why ick is not in the game there, and one press opens it.
+#[test]
+fn a_game_in_the_background_says_so_and_is_opened_there() {
+    let board = || Board { joins: vec![("tv".into(), stand_in::behind("Living Room"))], ..stand_in::board() };
+    state("background", board, |h, app, asked| {
+        on(app, "tv");
+        h.frames(app, 2).unwrap();
+        assert!(has(h, "###device-play"), "it can be played on as before");
+        h.capture(app, 2).unwrap();
+        press(h, app, "###device-join-mend");
+        assert_eq!(asked.borrow().last(), Some(&Ask::Open { device: "tv".into() }));
+        app.poll_devices();
+        h.frames(app, 2).unwrap();
+        assert!(!has(h, "###device-join-mend"));
+    });
+}

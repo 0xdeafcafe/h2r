@@ -470,7 +470,9 @@ variants, closes over references from the globals and the scenario, and
   interned as met;
 - every tree becomes a `Built` block tree. Each node gets a sharing key from
   its content, so identical arrays are placed once, also between tags, as
-  the retail compiler does. Two kinds of group share only inside the tag:
+  the retail compiler does. A sound gestalt shares no list, inside the tag
+  or out (`APART`): the engine writes its promotion timers. Two kinds of
+  group share only inside the tag:
   `IN_PLACE` (`phmo`, whose blocks the loader rewrites) and `OWN_BLOCKS`
   (`bitm`, whose blocks retail keeps inside the tag and
   `tags::DecodedTag` reads only from the tag's own bytes), both in

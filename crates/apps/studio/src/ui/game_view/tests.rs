@@ -132,6 +132,39 @@ fn a_gizmo_drag_in_the_picture_moves_the_placement_in_the_document() {
     assert!((undone.position[0] - before.position[0]).abs() < 1e-4, "{undone:?}");
 }
 
+#[test]
+fn a_picture_under_a_handle_is_no_part_of_its_own() {
+    use dear_imgui_rs::Condition;
+
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::ui::kit;
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([400.0, 300.0], 1.0).unwrap();
+    // Whether the pointer in the middle is on the picture, and whether any
+    // part is under it: a handle is taken only where none is.
+    let mut seen = |tip: bool| {
+        let mut out = (false, false);
+        for _ in 0..3 {
+            h.draw(|ui| {
+                kit::begin_frame(ui);
+                ui.window("World").position([0.0; 2], Condition::Always).size([400.0, 300.0], Condition::Always).build(|| {
+                    ui.set_cursor_screen_pos([20.0, 40.0]);
+                    let tip = tip.then(|| crate::ui::kit::tips::Tip::new("World", "Use the selected tool in the picture"));
+                    picture_item(ui, [360.0, 240.0], tip);
+                    out = (ui.is_item_hovered(), ui.is_any_item_hovered());
+                });
+                kit::end_frame(ui);
+            })
+            .unwrap();
+            h.mouse([200.0, 160.0], false);
+        }
+        out
+    };
+    assert_eq!(seen(true), (true, true));
+    assert_eq!(seen(false), (true, false));
+}
+
 /// A flat floor at height `z` under the whole map: the invented map has
 /// no BSP for the place and draw tools to meet.
 fn floor(app: &mut App, z: f32) {

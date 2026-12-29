@@ -31,13 +31,19 @@ const BEAT: Duration = Duration::from_millis(250);
 /// front of somebody.
 const LOOKED: Duration = Duration::from_secs(1);
 
-/// Has `app` reach the person's devices.
-pub fn begin(app: &mut App) {
+/// Has `app` reach the person's devices. `joins` has it connect by itself to a
+/// game that runs on one already: the window does, and a server beside it does
+/// not take the game's one socket here from it.
+pub fn begin(app: &mut App, joins: bool) {
     let data = app.data_root();
     // Without the project's sources a run says so, with where they are.
     let root = crate::device_build::checkout().unwrap_or_else(|_| data.clone());
     let config = Config::here(root, data, Arc::new(crate::api::server::wake));
-    app.devices.set_machine(Box::new(Reaches::with(config)));
+    let mut reaches = Reaches::with(config);
+    if joins {
+        reaches.does.joins();
+    }
+    app.devices.set_machine(Box::new(reaches));
     // Play goes to a device: whether it is here is known before it is pressed.
     if app.devices.goes().device.is_some()
         && let Err(why) = app.ask_device(&Ask::Look)

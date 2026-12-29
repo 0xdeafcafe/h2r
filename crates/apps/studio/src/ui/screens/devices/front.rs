@@ -5,7 +5,7 @@ use dear_imgui_rs::Ui;
 
 use super::{Devices, PAD, content, copied, list::{edge_fact, fold_band}, plays, said};
 use crate::app::device_hub::told;
-use crate::devices::{Ask, Device, Holds, Kind, Mend, Reach, Run, Stage, Stands};
+use crate::devices::{Ask, Device, Holds, Joins, Kind, Mend, Reach, Run, Stage, Stands};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
@@ -51,6 +51,7 @@ impl Devices {
             self.set_up_here(cx, &now);
         } else {
             self.way(cx, device);
+            self.joins(cx, device);
         }
         self.details(cx, device);
         if !self.details.open && cx.app.devices.board.live(&device.id).is_none() {
@@ -259,12 +260,39 @@ impl Devices {
         }
     }
 
+    /// Why ick is not connected to a game that may run there already, and what
+    /// puts that right. A run to it says all there is to say instead.
+    fn joins(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
+        let board = &cx.app.devices.board;
+        if board.run(&device.id).is_some() || board.live(&device.id).is_some() {
+            return;
+        }
+        let Some(trouble) = board.joins(&device.id).and_then(Joins::trouble).cloned() else { return };
+        let ui = cx.ui;
+        let acts: Vec<Button<'_>> = trouble
+            .mend
+            .iter()
+            .map(|mend| {
+                let (words, does) = told::mend(mend);
+                Button::new("device-join-mend", words, does)
+            })
+            .collect();
+        let banner = Banner { level: Level::Info, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note: "", acts: &acts };
+        let hit = layout::column(ui, |column| column.inset(Pad::sides(PAD, space::ICON), |column| column.put(|room| banner.show(ui, room))));
+        if let (Some(_), Some(mend)) = (hit, &trouble.mend) {
+            self.mend(cx, device.kind, Some(device), mend);
+        }
+    }
+
     /// Does what puts a trouble right.
     pub(super) fn mend(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, device: Option<&Device>, mend: &Mend) {
         match (mend, device) {
             (Mend::Link, Some(device)) => self.link_and_play(cx.app, device),
             (Mend::Again, Some(device)) => self.play(cx.app, device),
-            (Mend::Again | Mend::Link, None) => self.look(cx.app),
+            (Mend::Open, Some(device)) => {
+                self.ask(cx.app, &device.id, &Ask::Open { device: device.id.clone() });
+            }
+            (Mend::Again | Mend::Link | Mend::Open, None) => self.look(cx.app),
             (Mend::SetUp(kind, _), _) => self.set_up(cx.app, *kind),
             (Mend::ChooseDisc, _) => {
                 if self.choose_disc(cx, kind)

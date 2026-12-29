@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 
 use dear_imgui_rs::{ItemFlags, Key, MouseButton, MouseCursor, StyleStackToken, StyleVar, Ui, WindowFlags, WindowHoveredFlags, sys};
 
+use super::popup_anchor::Rect;
 use super::tips::{self, Tip};
 use super::tokens as t;
 use crate::theme::{self, Paint, motion};
@@ -82,6 +83,19 @@ impl Parts {
 
 thread_local! {
     static PARTS: RefCell<Option<Parts>> = const { RefCell::new(None) };
+    /// The part last pressed and the frame of it: what a press opens lies
+    /// beside it.
+    static PRESSED: Cell<Option<(i32, Rect)>> = const { Cell::new(None) };
+}
+
+/// Where the part pressed in this frame lies, by the pointer or the keyboard.
+/// Nothing when what runs came from a key of its own or the agent API.
+pub(crate) fn pressed_here(ui: &Ui) -> Option<Rect> {
+    PRESSED.get().filter(|(frame, _)| *frame == ui.frame_count()).map(|(_, rect)| rect)
+}
+
+fn note_press(ui: &Ui, rect: Rect) {
+    PRESSED.set(Some((ui.frame_count(), rect)));
 }
 
 /// Draws the parts of a bar that have `room`. One that has none is not an
@@ -217,10 +231,14 @@ impl Touch {
     /// Activate a preview or row that explicitly offers Return after a
     /// pointer pick, even while the navigation ring is hidden.
     pub(crate) fn return_pressed(&self, ui: &Ui) -> bool {
-        crate::ui::kit::touch::posed().is_none()
+        let pressed = crate::ui::kit::touch::posed().is_none()
             && !crate::ui::interact::text_active(ui)
             && super::focus::owns(ui, self.id)
-            && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false))
+            && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false));
+        if pressed {
+            note_press(ui, self.rect());
+        }
+        pressed
     }
 
     /// Its menu is asked for: a right click on it, or the menu key or
@@ -742,6 +760,9 @@ fn press_box_reaching(ui: &Ui, label: &str, size: [f32; 2], below: f32) -> (bool
     // Inside an `off` scope the reason is this control's tooltip.
     crate::ui::kit::tips::drawn(label);
     crate::ui::kit::touch::disabled::off_tip(ui);
+    if clicked && posed().is_none() {
+        note_press(ui, super::popup_anchor::last_item_rect(ui));
+    }
     let hovered = ui.is_item_hovered();
     // A disabled control is never hovered, so it keeps the arrow.
     if hovered {

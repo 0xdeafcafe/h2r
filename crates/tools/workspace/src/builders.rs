@@ -8,7 +8,9 @@ use content::package::{Item, Kind};
 use crate::build::{Cx, Failure};
 
 /// Bumped when a builder's output for the same source changes, so that
-/// every cached build is stale ([`crate::cache_key`]).
+/// every cached build is stale ([`crate::cache_key`]). Bumped too when a
+/// builder takes a source it failed on: a level keeps which packages were off
+/// for it, and why.
 pub const BUILDERS_VERSION: u32 = 19;
 
 /// One item to build: the manifest's entry, its source file's bytes

@@ -91,7 +91,7 @@ fn another_computer_is_not_let_in() {
         .unwrap();
     assert_eq!(
         Client::connect(&[nobody], &kept).err().unwrap().0,
-        NoLink::Silent
+        NoLink::Refused
     );
     let both = [nobody, at(&temp)[0]];
     assert!(

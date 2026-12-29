@@ -100,6 +100,8 @@ pub(crate) fn info_plist() -> String {
     <string>Use your camera to record movement for character animation.</string>
     <key>NSCameraUseContinuityCameraDeviceType</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect to the game on your own devices, such as an Apple TV or an iPhone.</string>
 </dict>
 </plist>
 "#
@@ -454,6 +456,9 @@ mod tests {
             ("NSHighResolutionCapable", "<true/>"),
             ("NSCameraUsageDescription", "<string>Use your camera to record movement for character animation.</string>"),
             ("NSCameraUseContinuityCameraDeviceType", "<true/>"),
+            // Without it macOS has nothing to ask the person with, and what
+            // ick sends to a device on the same network may go nowhere.
+            ("NSLocalNetworkUsageDescription", "<string>Connect to the game on your own devices, such as an Apple TV or an iPhone.</string>"),
         ] {
             let (_, rest) = p.split_once(&format!("<key>{k}</key>")).unwrap_or_else(|| panic!("{k}"));
             assert!(rest.trim_start().starts_with(v), "{k}");

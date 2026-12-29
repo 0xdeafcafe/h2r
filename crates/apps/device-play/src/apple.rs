@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 
 use device_link::pairing::{Listens, Where};
@@ -14,7 +14,7 @@ use crate::build::{
     App, Job, Part, Places, Receipt, commit, copy, file, image, key, make, pack,
     sources,
 };
-use crate::driver::Driver;
+use crate::driver::{Awake, Driver};
 use crate::kept;
 use crate::made_of;
 use crate::tools::{Call, Fail, Stop, Tools};
@@ -23,6 +23,10 @@ use crate::tools::{Call, Fail, Stop, Tools};
 const SHARED: &str = "Library/Caches/H2Link";
 
 pub struct Apple;
+
+/// How many seconds a device may take to answer when it is only asked how it
+/// is. One that is there takes two or three.
+const WAKES: u32 = 20;
 
 /// One of the two projects.
 struct Project {
@@ -147,11 +151,22 @@ pub fn devicectl(
     work: &Path,
     args: impl FnOnce(Call) -> Call,
 ) -> Result<Value, Fail> {
+    devicectl_within(tools, stop, work, 60, args)
+}
+
+/// [`devicectl`] that gives a device this many seconds.
+fn devicectl_within(
+    tools: &dyn Tools,
+    stop: &Stop,
+    work: &Path,
+    seconds: u32,
+    args: impl FnOnce(Call) -> Call,
+) -> Result<Value, Fail> {
     let said = |e: std::io::Error| Fail::Said(format!("devicectl's answer: {e}"));
     fs::create_dir_all(work).map_err(said)?;
     let path = work.join(format!("devicectl-{}.json", unique()));
     let call = args(xcrun(tools, "devicectl")?)
-        .args(["--timeout", "60", "--json-output"])
+        .args(["--timeout", &seconds.to_string(), "--json-output"])
         .arg(&path);
     let ran = tools.run(&call, stop, &mut |_| {});
     let bytes = fs::read(&path);
@@ -180,6 +195,23 @@ pub struct Listed {
     /// Developer Mode, when it says.
     pub developer: Option<bool>,
     pub paired: bool,
+}
+
+impl Listed {
+    /// The device's end of the tunnel, while it is up.
+    fn tunnel(&self) -> Option<IpAddr> {
+        self.at.first()?.parse().ok()
+    }
+
+    /// What is tried to reach it. The names lead into the same tunnel, and
+    /// looking them up takes seconds, so they are left while its address is
+    /// known.
+    fn hosts(&self) -> &[String] {
+        match self.tunnel() {
+            Some(_) => &self.at[..1],
+            None => &self.at,
+        }
+    }
 }
 
 /// The iPhones, iPads and Apple TVs of `devicectl list devices`.
@@ -389,6 +421,18 @@ fn lay_out(places: &Places, project: &Project, dir: &Path) -> Result<(), Fail> {
 #[cfg(not(unix))]
 fn lay_out(_: &Places, _: &Project, _: &Path) -> Result<(), Fail> {
     Err(Fail::Said("only a Mac builds for Apple's devices".into()))
+}
+
+/// Whether the app of `scheme` is among `devicectl device info processes`.
+fn open_in(answer: &Value, scheme: &str) -> bool {
+    let program = format!("/{scheme}.app/{scheme}");
+    answer
+        .pointer("/result/runningProcesses")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["executable"].as_str())
+        .any(|path| path.ends_with(&program))
 }
 
 impl Apple {
@@ -691,6 +735,34 @@ impl Driver for Apple {
         .map(|_| ())
     }
 
+    fn wake(&self, job: &Job) -> Result<Awake, Fail> {
+        let answer = devicectl_within(job.tools, job.stop, &job.places.work, WAKES, |c| {
+            c.args(["device", "info", "details", "--device", &job.device.id])
+        })?;
+        let of = answer.get("result").and_then(one);
+        Ok(Awake {
+            tunnel: of.as_ref().and_then(Listed::tunnel),
+            // It answered, whatever the list says.
+            reach: of.map(|l| l.device.reach).filter(|r| r.here()).unwrap_or(Reach::Network),
+        })
+    }
+
+    fn runs(&self, job: &Job, _: &App) -> Result<bool, Fail> {
+        let answer = devicectl_within(job.tools, job.stop, &job.places.work, WAKES, |c| {
+            c.args(["device", "info", "processes", "--device", &job.device.id])
+        })?;
+        Ok(open_in(&answer, project(job.device.kind).scheme))
+    }
+
+    fn bring(&self, job: &Job, app: &App) -> Result<(), Fail> {
+        job.run(
+            &xcrun(job.tools, "devicectl")?
+                .args(["device", "process", "launch"])
+                .args(["--device", &job.device.id, &app.bundle]),
+        )
+        .map(|_| ())
+    }
+
     fn reach(&self, job: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail> {
         let answer = devicectl(job.tools, job.stop, &job.places.work, |c| {
             c.args(["list", "devices"])
@@ -698,7 +770,7 @@ impl Driver for Apple {
         let mut out: Vec<SocketAddr> = listed(&answer)
             .into_iter()
             .filter(|l| l.device.id == job.device.id)
-            .flat_map(|l| l.at)
+            .flat_map(|l| l.hosts().to_vec())
             .flat_map(|host| {
                 (host.as_str(), at.port)
                     .to_socket_addrs()
@@ -766,6 +838,45 @@ mod tests {
         assert_eq!(all[0].at, ["::1", "tv.coredevice.local"]);
         assert_eq!(all[1].device.reach, Reach::Untrusted);
         assert_eq!(all[1].developer, Some(false));
+    }
+
+    #[test]
+    fn the_tunnel_is_the_way_and_the_names_are_for_when_there_is_none() {
+        let mut tv = listed(&answer()).remove(0);
+        assert_eq!(tv.tunnel(), Some("::1".parse().unwrap()));
+        assert_eq!(tv.hosts(), ["::1"]);
+        tv.at.remove(0);
+        assert_eq!((tv.tunnel(), tv.hosts().len()), (None, 1));
+    }
+
+    #[test]
+    fn an_app_that_is_open_is_told_from_others() {
+        let with = |path: &str| json!({ "result": { "runningProcesses": [
+            { "processIdentifier": 1, "executable": "file:///sbin/launchd" },
+            { "processIdentifier": 4300, "executable": path } ] } });
+        assert!(open_in(&with("file:///private/var/containers/Bundle/Application/AB/H2TV.app/H2TV"), "H2TV"));
+        assert!(!open_in(&with("file:///Applications/NotH2TV.app/H2TV"), "H2TV"));
+        assert!(!open_in(&json!({}), "H2TV"));
+    }
+
+    /// The list has it as away. Asked by itself it answers, and brings the
+    /// tunnel up.
+    #[test]
+    fn a_device_is_woken_by_asking_it_how_it_is() {
+        let temp = Temp::new("apple-wake");
+        let tools = Acted::default().says("xcode-select", "/Xcode").does(move |call| {
+            call.words().contains("info details").then(|| {
+                let details = json!({ "result": answer()["result"]["devices"][0] });
+                fs::write(call.args.last().unwrap(), details.to_string()).unwrap();
+                Ok(Vec::new())
+            })
+        });
+        with_job(&temp, &tools, Kind::AppleTv, |job| match Apple.wake(job) {
+            Ok(awake) => assert_eq!((awake.reach, awake.tunnel), (Reach::Network, Some("::1".parse().unwrap()))),
+            // Without Xcode on this computer there is nothing to ask.
+            Err(Fail::Missing(_)) => {}
+            Err(e) => panic!("{e:?}"),
+        });
     }
 
     #[test]

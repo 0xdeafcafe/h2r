@@ -19,7 +19,8 @@ use device_link::wire::Start;
 use serde_json::{Value, json};
 
 use crate::build::{App, Job};
-use crate::driver::Driver;
+use crate::board::Reach;
+use crate::driver::{Awake, Driver};
 use crate::temp::Temp;
 use crate::tools::Fail;
 
@@ -42,6 +43,10 @@ pub struct StandIn {
     pub locked: AtomicBool,
     /// Its game ends before the first frame.
     pub ends: AtomicBool,
+    /// It is off.
+    pub away: AtomicBool,
+    /// The app is open behind another, and its port is shut.
+    pub behind: AtomicBool,
     calls: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -61,6 +66,8 @@ impl StandIn {
             started: Mutex::default(),
             locked: AtomicBool::new(false),
             ends: AtomicBool::new(false),
+            away: AtomicBool::new(false),
+            behind: AtomicBool::new(false),
             calls: Arc::default(),
         })
     }
@@ -260,7 +267,31 @@ impl Driver for Drives {
         Ok(())
     }
 
+    fn wake(&self, _: &Job) -> Result<Awake, Fail> {
+        if self.0.away.load(Ordering::Relaxed) {
+            return Err(Fail::Said("the device is not there".into()));
+        }
+        Ok(Awake {
+            reach: Reach::Usb,
+            tunnel: None,
+        })
+    }
+
+    fn runs(&self, _: &Job, _: &App) -> Result<bool, Fail> {
+        Ok(self.0.counts.starts.load(Ordering::Relaxed) > 0)
+    }
+
+    fn bring(&self, _: &Job, _: &App) -> Result<(), Fail> {
+        self.0.behind.store(false, Ordering::Relaxed);
+        Ok(())
+    }
+
     fn reach(&self, _: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail> {
+        if self.0.behind.load(Ordering::Relaxed) {
+            // One that nothing listens on: it was free a moment ago.
+            let free = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            return Ok(vec![free.local_addr().unwrap()]);
+        }
         Ok(vec![(Ipv4Addr::LOCALHOST, at.port).into()])
     }
 }

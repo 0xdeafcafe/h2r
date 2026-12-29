@@ -1,6 +1,5 @@
 use super::*;
 use agent_proto::live::Layers;
-use std::time::Duration;
 
 fn world(x: f32) -> World {
     World {
@@ -220,4 +219,39 @@ fn a_blend_with_no_orientation_keeps_the_left_one() {
     let (forward, up) = (a.forward, a.up);
     blend(&mut a, &b, f32::NAN, 0.1);
     assert_eq!((a.forward, a.up), (forward, up));
+}
+
+#[test]
+fn a_game_nobody_is_in_keeps_its_slow_pace_without_going_stale() {
+    let mut store = Store::new(30.0, 1).unwrap();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let empty = World::default();
+    // The game repeats its one tick every 250 ms until somebody spawns.
+    for n in 0..4 {
+        store.apply(&frame(n + 1, 7, 1, None, &empty), at(n * 250)).unwrap();
+    }
+    for ms in (750..1000).step_by(10) {
+        assert!(!store.stale(at(ms)), "stale {ms} ms in, between two captures");
+        assert!(!store.sample(at(ms), false).unwrap().stale);
+    }
+    // It has stopped once three of its own gaps go by.
+    assert!(store.stale(at(750 + 751)));
+}
+
+#[test]
+fn a_running_game_is_stale_after_three_ticks_and_one_long_wait_is_forgotten() {
+    let mut store = Store::new(10.0, 1).unwrap();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let world = world(0.0);
+    store.apply(&frame(1, 1, 1, None, &world), at(0)).unwrap();
+    store.apply(&frame(2, 2, 1, None, &world), at(100)).unwrap();
+    assert!(!store.stale(at(390)));
+    assert!(store.stale(at(410)));
+    // A stall of a minute counts for one second of pace at most.
+    store.apply(&frame(3, 3, 1, None, &world), at(60_100)).unwrap();
+    assert!(store.stale(at(63_200)));
+    store.apply(&frame(4, 4, 1, None, &world), at(60_200)).unwrap();
+    assert!(store.stale(at(60_510)));
 }

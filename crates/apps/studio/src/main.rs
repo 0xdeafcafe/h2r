@@ -716,7 +716,7 @@ fn run() -> Result<()> {
     // The person's devices are reached from here on, and not by a render or
     // a check that ends above.
     if !args.isolated {
-        studio::app::device_machine::begin(&mut app);
+        studio::app::device_machine::begin(&mut app, !args.serve);
     }
     if args.serve {
         return serve(app, &socket, args.isolated);

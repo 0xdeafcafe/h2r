@@ -53,12 +53,26 @@ fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn can_pair(view: &LinkView) -> bool {
+pub(super) fn can_pair(view: &LinkView) -> bool {
     !view.paired && !view.can_stop && !view.playtest_busy
         && matches!(view.state, LinkState::NoGame | LinkState::Found { .. } | LinkState::Lost { .. })
 }
 
+/// A game of this computer in a list: its level, and which process it is.
+pub(super) fn named(game: &agent_proto::discover::Found) -> String {
+    let identity = game.pid.map_or_else(
+        || game.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        |pid| format!("PID {pid}"),
+    );
+    format!("{} · {identity}", game.map().unwrap_or("No map yet"))
+}
+
 impl LabPair {
+    /// Opens the dialog.
+    pub(super) fn ask(&mut self) {
+        self.open = true;
+    }
+
     /// `lab://HOST/JOB`, `lab://HOST/player` or `lab://HOST/player/PID`,
     /// with `?act=1` for a player target whose controls are opted into.
     /// The error says which field to fill in.
@@ -123,7 +137,7 @@ impl super::PlayUi {
         menu::rule(ui);
         menu::sub(ui, "pair-local", "Local games", "Find a game on this computer", None, || self.local_games(ui));
         if MenuRow::new("pair-lab", "Pair over lab…").icon(Icon::Device).does("Find a game on a lab host").show(ui) {
-            self.lab.open = true;
+            self.lab.ask();
         }
     }
 
@@ -201,12 +215,7 @@ impl super::PlayUi {
         crate::ui::kit::words::note(ui, "Connect in View mode. Edits stay in Ick.", None);
         for game in games {
             let id = format!("local-connect-{}", game.path.display());
-            let map = game.map().unwrap_or("No map yet");
-            let identity = game.pid.map_or_else(
-                || game.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                |pid| format!("PID {pid}"),
-            );
-            let text = format!("{map} · {identity}");
+            let text = named(game);
             let path = game.path.to_string_lossy();
             if MenuRow::new(&id, &text).icon(Icon::Play).does(&path).show(ui) {
                 let endpoint = game.endpoint();

@@ -76,3 +76,43 @@ fn invalid_payloads_and_short_tags_are_refused() {
     assert!(sky::place(&sky::nearest_payload(None), 25.0, &mut block).is_none());
     assert_eq!(block.bytes, vec![0; 8]);
 }
+
+/// Two promotions of one rule each whose equal timers lie at one address, as
+/// a build that places equal lists once writes them, read as two lists, and
+/// the gestalt is written back with a timer each. Lists that share only some
+/// of their bytes are refused.
+#[test]
+fn timers_placed_once_read_as_each_promotions_own() {
+    const BASE: u32 = 0x8000_0000;
+    let mut bytes = vec![0u8; 0xb4];
+    let mut put = |at: usize, v: u32| bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    put(blocks::PROMOTIONS * 8, 2);
+    put(blocks::PROMOTIONS * 8 + 4, BASE + 0x58);
+    for (element, rules) in [(0x58, 0x90), (0x74, 0xa0)] {
+        put(element, 1);
+        put(element + 4, BASE + rules);
+        put(element + 8, 1);
+        put(element + 0xc, BASE + 0xb0);
+    }
+    let g = SoundGestalt::decode(&bytes, BASE).unwrap();
+    let promotions = &g.nested[blocks::PROMOTIONS];
+    assert_eq!(promotions.len(), 2);
+    for p in promotions {
+        assert_eq!((p.children[1].count, &p.children[1].bytes[..]), (1, &[0u8; 4][..]));
+    }
+    let root = g.to_block();
+    assert_eq!(SoundGestalt::from_block(&root).unwrap(), g);
+    fn none_shared(b: &Block) -> bool {
+        b.share.is_none()
+            && b.fixups.iter().all(|f| match &f.kind {
+                map::build::FixupKind::Block { child, .. } => none_shared(child),
+                _ => true,
+            })
+    }
+    assert!(none_shared(&root), "each list is placed apart");
+
+    // The second promotion's timer inside the first one's rules.
+    bytes[0x80..0x84].copy_from_slice(&(BASE + 0x9c).to_le_bytes());
+    let why = SoundGestalt::decode(&bytes, BASE).unwrap_err().to_string();
+    assert!(why.contains("overlap at 0x9c"), "{why}");
+}
