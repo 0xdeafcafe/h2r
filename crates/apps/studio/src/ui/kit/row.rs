@@ -1550,6 +1550,20 @@ pub(crate) fn level_with_cell(ui: &Ui) {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_heading_takes_the_longest_words_its_column_shows_whole() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
+        h.draw(|ui| {
+            let names = ["What is wrong, and what changed", "What is wrong"];
+            let whole = ui.calc_text_size(names[0])[0];
+            assert_eq!(Table::heading_for(ui, whole, &names), names[0]);
+            assert_eq!(Table::heading_for(ui, whole - 1.0, &names), names[1]);
+        }).unwrap();
+    }
+
     #[test]
     fn a_value_of_one_level_is_gold_until_its_row_is_selected() {
         assert_eq!(inks(false, false, Change::Level), [t::GOLD; 2]);
