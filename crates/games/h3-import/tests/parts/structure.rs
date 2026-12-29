@@ -73,6 +73,7 @@ fn check(source: &Source, stem: &str, f: &mut Faults) {
             };
             holds(&at, &c, &globals, &mut f);
             water(&at, reader, &c, &mut f);
+            stands(&at, &c, &mut f);
             // The zone that joins it has a sky of its own.
             c.visibility.skies.clear();
             let named = Some(bsp_ref(&c));
@@ -99,6 +100,40 @@ fn check(source: &Source, stem: &str, f: &mut Faults) {
     };
     drop(kept);
     level(&mut set, stem, campaign.as_ref(), &refs, f);
+}
+
+/// Whether the leaning plants of structure `c` lean with the ground: read
+/// the other way round their turn would lean them against it.
+fn stands(at: &str, c: &Converted, f: &mut Faults) {
+    const REACH: f32 = 0.1;
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (mut read, mut turned, mut count) = (0.0, 0.0, 0usize);
+    for p in c.plants.cached.iter().flat_map(|s| &s.plants).filter(|p| (0.5..0.97).contains(&p.up[2])) {
+        let above = [p.position[0], p.position[1], p.position[2] + REACH / 2.0];
+        let Some(leaf) = c.collision.leaf_at(above).and_then(|l| c.collision.leaves.get(l as usize)) else { continue };
+        let first = leaf.first_ref as usize;
+        let planes = c.collision.refs.iter().skip(first).take(usize::from(leaf.ref_count));
+        let ground = planes
+            .filter_map(|r| {
+                let [x, y, z, d] = c.collision.planes.get(usize::from(r.plane & 0x7fff))?.0;
+                let sign = if r.plane & 0x8000 == 0 { 1.0 } else { -1.0 };
+                Some(([x, y, z].map(|v| v * sign), (dot([x, y, z], p.position) - d).abs()))
+            })
+            .filter(|(n, off)| n[2] > 0.3 && *off < REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((normal, _)) = ground else { continue };
+        read += dot(p.up, normal);
+        turned += dot([-p.up[0], -p.up[1], p.up[2]], normal);
+        count += 1;
+    }
+    if count == 0 {
+        return;
+    }
+    let [read, turned] = [read, turned].map(|v| v / count as f32);
+    f.note(format!("{at}: {count} leaning plant(s) follow the ground by {read:.3}, turned the other way by {turned:.3}"));
+    if count >= 50 && turned > read {
+        f.add(format!("{at}: the plants lean against the ground: their turn is read the wrong way round"));
+    }
 }
 
 /// The water of structure `c` as the import packs it.

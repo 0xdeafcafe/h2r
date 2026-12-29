@@ -51,3 +51,21 @@ fn a_vertex_is_spread_over_its_models_bounds() {
     let v = vertices(&b, &bounds).unwrap()[0];
     assert_eq!((v.position, v.texcoord, v.normal), ([3.0, 2.0, 0.0], [2.0, 0.5], [0.0, 0.0, 1.0]));
 }
+
+#[test]
+fn a_strip_keeps_each_vertex_once_and_drops_flat_triangles() {
+    let raw = |x: u8| [x, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    // The last vertex is the first again.
+    let bytes = [raw(0), raw(1), raw(2), raw(0)].concat();
+    let b = buffer(16, bytes);
+    let v = |x: f32| geometry::Vertex { position: [x, 0.0, 0.0], ..Default::default() };
+    let all = [v(0.0), v(1.0), v(2.0), v(0.0)];
+    let s = shape(&b, &all, [0, 4]).unwrap();
+    assert_eq!(s.vertices.len(), 3);
+    assert_eq!(s.triangles.len(), 2);
+    assert!(s.triangles.iter().flatten().all(|i| *i < 3));
+    // A repeated vertex joins two strips and draws nothing.
+    let joined = buffer(16, [raw(0), raw(1), raw(1), raw(2)].concat());
+    assert_eq!(shape(&joined, &all, [0, 4]).unwrap().triangles.len(), 0);
+    assert!(shape(&b, &all, [2, 4]).is_err(), "past the buffer");
+}

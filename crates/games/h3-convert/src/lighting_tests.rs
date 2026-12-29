@@ -152,9 +152,9 @@ fn disc_guardian_up_facing_texels_have_finite_non_zero_irradiance() {
     let Some(c) = crate::tests::guardian() else {
         return;
     };
-    // Guardian keys every chart to one page; the sections do not say which
-    // chart a vertex came from.
-    assert_eq!(l.bundle.sh_pages.len(), 1, "Guardian has one lighting page");
+    // Guardian keys every chart to one page. The other is its plants', which
+    // no chart names.
+    assert!(l.bundle.manifest.charts.iter().all(|c| c.page.is_none_or(|p| p == 0)));
     let page = &l.bundle.sh_pages[0];
     let (mut tried, mut lit) = (0, 0);
     for (_, s) in c.all_sections() {
@@ -163,7 +163,7 @@ fn disc_guardian_up_facing_texels_have_finite_non_zero_irradiance() {
         // its vertices' coordinates name texels of the stream atlas.
         let mut on_page = vec![false; s.vertices.len()];
         for p in &s.parts {
-            if matches!(c.materials[p.material as usize].chart, crate::shader::Chart::Page(_)) {
+            if c.materials[p.material as usize].chart == crate::shader::Chart::Page(0) {
                 for &i in &s.indices[p.first as usize..(p.first + p.count) as usize] {
                     on_page[i as usize] = true;
                 }

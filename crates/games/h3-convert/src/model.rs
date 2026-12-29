@@ -155,6 +155,10 @@ fn unnamed_material(prefix: &str) -> Material {
     Material { key: key(prefix, SHADER, NO_RENDER_METHOD), group: FourCc(u32::from_be_bytes(*b"rmsh")) }
 }
 
+/// Why a model has no geometry to read: its page is stripped here and no map
+/// of the disc holds it.
+pub(crate) const BLANK: &str = "no exact disc index match";
+
 fn indexed_buffers(
     path: &str,
     index: usize,
@@ -163,7 +167,7 @@ fn indexed_buffers(
     losses: &mut Vec<String>,
 ) -> Result<geometry::Buffers> {
     let Some((first, rest)) = rows.split_first() else {
-        return Err(invalid(format!("{path}: empty render geometry resource {index}, no exact disc index match")));
+        return Err(invalid(format!("{path}: empty render geometry resource {index}, {BLANK}")));
     };
     let agrees = |data: &h3_map::resource::ResourceData| {
         data.root == first.1.root && data.definition == first.1.definition && data.fixups == first.1.fixups
@@ -225,6 +229,15 @@ pub(crate) fn buffers_of<R: Read + Seek>(
     }
 }
 
+/// What [`read`] says of a plant's model.
+pub const PLANT: &str = "a plant's model, which h3_convert::plants converts";
+
+/// Whether a render model is a plant's: its meshes hold decorator vertices.
+pub fn is_plant(mode: &h3_map::tag::Struct) -> bool {
+    let meshes = mode.block("meshes").unwrap_or_default();
+    !meshes.is_empty() && meshes.iter().all(|m| m.enum_name("vertex_type") == Some("decorator"))
+}
+
 /// Reads the render model `id` of `set`, its material keys under `prefix`.
 pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<RenderModel> {
     read_with_attachments(set, id, prefix, None)
@@ -239,6 +252,9 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
         .ok_or_else(|| invalid("the render model has no name"))?
         .to_owned();
     let tag = set.main.read_typed(id)?;
+    if is_plant(&tag.root) {
+        return Err(Error::Unsupported(format!("{path}: {PLANT}")));
+    }
     let r = &tag.root;
     let m = &set.main;
     let mut out = RenderModel { path: path.clone(), ..RenderModel::default() };

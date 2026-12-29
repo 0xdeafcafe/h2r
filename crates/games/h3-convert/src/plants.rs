@@ -6,21 +6,28 @@
 //! | `sbsp.decorator_sets`, the `dctr` tags a structure uses | [`sets`], [`Set`] |
 //! | `sbsp.clusters[].decorator_groups`, a run of instances of one set | [`groups`], [`Group`] |
 //! | the decorator resource's vertex buffers, 16 bytes a plant | [`Packed`] |
+//! | the set's `mode`, one strip of vertices a kind | [`source`], [`Shape`] |
 //!
 //! An instance is two big-endian words and two bytes-of-four: its place in
 //! the group's box, the kind of its set it shows (high byte) and how far it
 //! moves (low byte), a quaternion whose squared length is its size, and the
 //! light it stands in, baked.
+//!
+//! [`field`] says what becomes of a structure's plants, [`tags`] writes a
+//! set as Halo 2's.
 
 use std::io::{Read, Seek};
 
 use h3_map::resource::MapSet;
 use h3_map::tag::Struct;
-use h3_map::{FourCc, TagId as H3Id};
+use h3_map::{FourCc, H3Map, TagId as H3Id};
 
 use crate::geometry::{self, Buffers, Compression, MeshDef, VertexBuffer};
 use crate::structure::{block, floats, int, resource_of};
-use crate::{Result, invalid};
+use crate::{Error, Result, invalid};
+
+pub mod field;
+pub mod tags;
 
 /// The set's group.
 pub const GROUP: &str = "dctr";
@@ -83,13 +90,18 @@ pub struct Set {
     pub fade: [f32; 2],
     /// Its dark side's light and how much brighter the other is.
     pub shade: [f32; 2],
+    /// How the sun falls on a surface by its cosine `c`:
+    /// `(c * [0] + [1]) * c + [2]`.
+    pub lobe: [f32; 3],
+    /// It hangs, and takes its light from the air and not from the ground.
+    pub hangs: bool,
     pub kinds: Vec<Kind>,
 }
 
 /// Reads the set `id`.
-pub fn set<R: Read + Seek>(maps: &mut MapSet<R>, id: H3Id) -> Result<Set> {
-    let path = maps.main.tag_name(id).ok_or_else(|| invalid("a decorator set has no name"))?.to_owned();
-    let tag = maps.main.read_typed(id)?;
+pub fn set<R: Read + Seek>(map: &mut H3Map<R>, id: H3Id) -> Result<Set> {
+    let path = map.tag_name(id).ok_or_else(|| invalid("a decorator set has no name"))?.to_owned();
+    let tag = map.read_typed(id)?;
     let r = &tag.root;
     let model = r.tag_ref("model").ok_or_else(|| invalid(format!("{path}: no model")))?.datum;
     if model.is_none() {
@@ -107,6 +119,8 @@ pub fn set<R: Read + Seek>(maps: &mut MapSet<R>, id: H3Id) -> Result<Set> {
         is_two_sided: r.flag_names("render_flags").is_some_and(|f| f.contains(&"two_sided")),
         fade: [float("start_fade")?, float("end_fade")?],
         shade: [float("shaded_dark")?, float("shaded_bright")?],
+        lobe: floats(r, "translucency_abc")?,
+        hangs: r.enum_name("light_sampling") == Some("hanging"),
         kinds,
         path,
     })
@@ -129,9 +143,10 @@ pub struct Group {
     pub buffer: usize,
     pub offset: usize,
     pub count: usize,
-    /// The least corner of the group's box, and its size.
+    /// The least corner of the group's box, and how far one step of a
+    /// plant's place goes.
     pub least: [f32; 3],
-    pub size: [f32; 3],
+    pub step: [f32; 3],
     pub centre: [f32; 3],
     pub radius: f32,
 }
@@ -155,7 +170,7 @@ pub fn groups(sbsp: &Struct) -> Result<Vec<Group>> {
                 offset: index("decorator_instance_buffer_offset")?,
                 count: usize::from(count),
                 least: floats(g, "position_bounds_minimum")?,
-                size: floats(g, "position_bounds_size")?,
+                step: floats(g, "position_bounds_size")?,
                 centre: floats(g, "bounding_sphere_center")?,
                 radius: g.float("bounding_sphere_radius").unwrap_or(0.0),
             });
@@ -240,6 +255,8 @@ pub fn packed(bytes: &[u8]) -> impl Iterator<Item = Packed> + '_ {
 pub struct Source {
     pub path: String,
     pub meshes: Vec<MeshDef>,
+    /// Each kind's run of the first mesh's vertices: the first, and how many.
+    pub runs: Vec<[usize; 2]>,
     pub compression: Vec<Compression>,
     pub buffers: Buffers,
     /// Where its bytes came from when not from this map.
@@ -252,13 +269,73 @@ pub fn source<R: Read + Seek>(maps: &mut MapSet<R>, id: H3Id) -> Result<Source> 
     let tag = maps.main.read_typed(id)?;
     let mut losses = Vec::new();
     let buffers = crate::model::buffers_of(maps, id, &tag, &path, &mut losses)?;
+    let meshes = block(&tag.root, "meshes")?;
+    let runs = match meshes.first() {
+        Some(mesh) => block(mesh, "subparts")?
+            .iter()
+            .map(|s| Ok([int(s, "index_start")? as u16, int(s, "index_count")? as u16].map(usize::from)))
+            .collect::<Result<_>>()?,
+        None => Vec::new(),
+    };
     Ok(Source {
-        meshes: block(&tag.root, "meshes")?.iter().map(MeshDef::from_tag).collect::<Result<_>>()?,
+        meshes: meshes.iter().map(MeshDef::from_tag).collect::<Result<_>>()?,
+        runs,
         compression: block(&tag.root, "compression_info")?.iter().map(Compression::from_tag).collect::<Result<_>>()?,
         buffers,
         losses,
         path,
     })
+}
+
+/// One kind of a set as triangles.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shape {
+    pub vertices: Vec<geometry::Vertex>,
+    pub triangles: Vec<[u16; 3]>,
+}
+
+impl Source {
+    /// The set's kinds. An instance's [`Packed::kind`] is a place in them.
+    pub fn shapes(&self) -> Result<Vec<Shape>> {
+        let [mesh] = self.meshes.as_slice() else {
+            return Err(Error::Unsupported(format!("{}: {} meshes in a plant's model", self.path, self.meshes.len())));
+        };
+        if mesh.index_buffer >= 0 || mesh.primitive != geometry::TRIANGLE_STRIP {
+            return Err(Error::Unsupported(format!(
+                "{}: a plant's model of primitive {} with index buffer {}",
+                self.path, mesh.primitive, mesh.index_buffer
+            )));
+        }
+        let buffer = usize::try_from(mesh.vertex_buffers[0]).ok().and_then(|b| self.buffers.vertex.get(b));
+        let (Some(buffer), Some(bounds)) = (buffer, self.compression.first()) else {
+            return Err(invalid(format!("{}: a plant's model has no vertices or no bounds", self.path)));
+        };
+        let vertices = vertices(buffer, bounds)?;
+        self.runs.iter().map(|run| shape(buffer, &vertices, *run)).collect::<Result<_>>().map_err(|e| invalid(format!("{}: {e}", self.path)))
+    }
+}
+
+/// The strip of `count` vertices from `first`, each vertex once.
+fn shape(buffer: &VertexBuffer, vertices: &[geometry::Vertex], [first, count]: [usize; 2]) -> Result<Shape> {
+    let stride = usize::from(buffer.stride);
+    let (Some(run), Some(bytes)) = (vertices.get(first..first + count), buffer.data.get(first * stride..(first + count) * stride)) else {
+        return Err(invalid(format!("vertices {first}+{count} of {}", vertices.len())));
+    };
+    let mut out = Shape::default();
+    let mut seen = std::collections::HashMap::new();
+    let strip: Vec<u16> = bytes
+        .chunks_exact(stride)
+        .zip(run)
+        .map(|(bytes, vertex)| {
+            *seen.entry(bytes).or_insert_with(|| {
+                out.vertices.push(*vertex);
+                out.vertices.len() as u16 - 1
+            })
+        })
+        .collect();
+    let triangles = geometry::triangles(&strip, geometry::TRIANGLE_STRIP, 0, strip.len())?;
+    out.triangles = triangles.into_iter().map(|t| t.map(|i| i as u16)).collect();
+    Ok(out)
 }
 
 /// The vertices of a decorator buffer, expanded over `bounds`.
@@ -281,9 +358,10 @@ pub fn vertices(buffer: &VertexBuffer, bounds: &Compression) -> Result<Vec<geome
     Ok(buffer.data.chunks_exact(16).map(of).collect())
 }
 
-/// Every set tag of the map.
-pub fn all<R: Read + Seek>(maps: &MapSet<R>) -> Vec<H3Id> {
-    maps.main.tags_of_group(FourCc::new(GROUP).expect("fourcc"))
+/// Every set tag of the map, in the order the level's own list of them has
+/// (`scnr +0x378`): a plant names its set by its place here.
+pub fn all<R: Read + Seek>(maps: &H3Map<R>) -> Vec<H3Id> {
+    maps.tags_of_group(FourCc::new(GROUP).expect("fourcc"))
 }
 
 #[cfg(test)]

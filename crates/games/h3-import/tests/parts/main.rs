@@ -16,6 +16,7 @@ mod maps;
 mod materials;
 mod models;
 mod objects;
+mod plants;
 mod scripts;
 mod sounds;
 mod structure;

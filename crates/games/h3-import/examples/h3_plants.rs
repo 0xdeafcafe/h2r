@@ -153,12 +153,12 @@ fn map(set: &mut MapSet<SourceReader>, stem: &str, seen: &mut BTreeSet<String>) 
                 of.motion.take(f32::from(p.motion) / 256.0);
                 let [r, green, b] = p.light();
                 of.light.take((r + green + b) / 3.0);
-                let at = |by: f32| -> [f32; 3] { std::array::from_fn(|k| g.least[k] + f32::from(p.place[k]) * by * g.size[k]) };
+                let at = |by: f32| -> [f32; 3] { std::array::from_fn(|k| g.least[k] + f32::from(p.place[k]) * by * g.step[k]) };
                 for (far, by) in far.iter_mut().zip([1.0 / 65535.0, 1.0]) {
                     let d: f32 = at(by).iter().zip(g.centre).map(|(a, c)| (a - c) * (a - c)).sum();
                     *far = far.max(d.sqrt());
                 }
-                let by = if g.size.iter().any(|s| *s > 0.1) { 1.0 / 65535.0 } else { 1.0 };
+                let by = if g.step.iter().any(|s| *s > 0.1) { 1.0 / 65535.0 } else { 1.0 };
                 *cells.entry(at(by).map(|v| (v / 8.0).floor() as i32)).or_default() += 1;
             }
             for (reach, far) in of.reach.iter_mut().zip(far) {
@@ -175,7 +175,7 @@ fn map(set: &mut MapSet<SourceReader>, stem: &str, seen: &mut BTreeSet<String>) 
             );
         }
     }
-    for id in plants::all(set) {
+    for id in plants::all(&set.main) {
         let path = set.main.tag_name(id).unwrap_or("?").to_owned();
         if seen.contains(&path) {
             continue;
@@ -191,7 +191,7 @@ fn map(set: &mut MapSet<SourceReader>, stem: &str, seen: &mut BTreeSet<String>) 
 }
 
 fn describe(maps: &mut MapSet<SourceReader>, id: h3_map::TagId) -> Result<(), Fail> {
-    let set = plants::set(maps, id)?;
+    let set = plants::set(&mut maps.main, id)?;
     let source = plants::source(maps, set.model)?;
     let texture = set.texture.and_then(|t| maps.main.tag_name(t)).unwrap_or("none").to_owned();
     println!("set {}: {:?}, two sided {}, fade {:?}, shade {:?}, texture {texture}", set.path, set.look, set.is_two_sided, set.fade, set.shade);

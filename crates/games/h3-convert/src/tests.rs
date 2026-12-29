@@ -768,6 +768,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         rewound_portals: 0,
         acoustics: Default::default(),
         decals: Default::default(),
+        plants: Default::default(),
         water: Vec::new(),
         fogged: true,
         cluster_slots: Vec::new(),
@@ -1269,7 +1270,7 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     assert_eq!(c.source.triangles, want);
     // Every source triangle is drawn once in each cluster it lies in.
     let copies = c.instance_clusters.copies;
-    assert_eq!(c.triangles(), c.source.triangles + copies + c.decals.triangles);
+    assert_eq!(c.triangles(), c.source.triangles + copies + c.decals.triangles + c.plants.triangles);
     assert_eq!(
         c.pieces.iter().map(|p| p.triangles).sum::<usize>(),
         c.source.triangles + copies
@@ -1345,9 +1346,10 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     assert_eq!(c.source.triangles + water, want, "source {} water {water}", c.source.triangles);
     assert_eq!(
         c.triangles(),
-        c.source.triangles + c.instance_clusters.copies + c.decals.triangles,
-        "drawn: decals {}, instance copies {}",
+        c.source.triangles + c.instance_clusters.copies + c.decals.triangles + c.plants.triangles,
+        "drawn: decals {}, plants {}, instance copies {}",
         c.decals.triangles,
+        c.plants.triangles,
         c.instance_clusters.copies
     );
     // Eleven cluster meshes carry the river, every vertex with its water

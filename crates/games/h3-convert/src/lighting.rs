@@ -451,6 +451,18 @@ pub fn array_bitmaps<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Vec<TagId>> 
     Ok(out)
 }
 
+/// The light of the plants BSP `bsp` draws among its own geometry, as page
+/// `index`; `None` with none, or when the structure's plants do not read
+/// (the structure step names why).
+fn plants_page<R: Read + Seek>(set: &mut MapSet<R>, scnr: &Struct, bsp: usize, index: u32) -> Result<Option<ShPage>> {
+    let id = block(scnr, "structure_bsps")?.get(bsp).and_then(|b| b.tag_ref("structure_bsp")).map(|r| r.datum);
+    let Some(id) = id.filter(|id| !id.is_none()) else { return Ok(None) };
+    let sbsp = set.main.read_typed(id)?;
+    let Ok(field) = crate::plants::field::read(set, id, &sbsp.root) else { return Ok(None) };
+    let (sun, _) = crate::plants::field::light(set, scnr, bsp)?;
+    Ok(field.page(index, sun.as_ref()))
+}
+
 /// Converts BSP `bsp`'s lighting from `set`'s scenario into a bundle for
 /// `map`.
 pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Result<Lighting> {
@@ -531,8 +543,18 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
         });
     }
 
+    // The plants drawn as the structure's geometry take their light from
+    // one page more, which no owner's chart names (docs/games/h3/plants.md).
+    let lit_pages = sh_pages.len();
+    if let Some(page) = plants_page(set, &scnr.root, bsp, lit_pages as u32)? {
+        for texel in page.mips.iter().flat_map(|l| &l.sh[0]).flatten() {
+            hash.update(&texel.to_le_bytes());
+        }
+        sh_pages.push(page);
+    }
+
     // Charts: who reads which page; and who is lit per vertex.
-    let pages_have = |p: i64| p >= 0 && (p as usize) < sh_pages.len();
+    let pages_have = |p: i64| p >= 0 && (p as usize) < lit_pages;
     let mut charts = Vec::new();
     for (i, c) in block(lit, "clusters")?.iter().enumerate() {
         let p = int(c, "lightprobe_texture_array_index")?;
