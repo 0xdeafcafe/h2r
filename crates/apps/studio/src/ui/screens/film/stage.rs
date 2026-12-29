@@ -198,12 +198,13 @@ impl Stage {
                 }
             }
         }
-        self.chips(cx, area, see);
+        self.chips(cx, area, see, !words.is_empty());
         self.land(cx, pictures, &lens, area);
     }
 
-    /// What is told on the picture's corners.
-    fn chips(&self, cx: &Cx<'_, '_>, area: Area, see: See) {
+    /// What is told on the picture's corners. With `words` along the foot
+    /// (what is read, what could not be drawn) the hint is at the top.
+    fn chips(&self, cx: &Cx<'_, '_>, area: Area, see: See, words: bool) {
         let ui = cx.ui;
         let Some(desk) = &cx.app.film.desk else { return };
         let inside = area.pad(Pad::all(space::EDGE));
@@ -215,7 +216,8 @@ impl Stage {
         };
         let talks = desk.film().lines.iter().find(|l| l.span.contains(desk.head));
         if see == See::Stage {
-            chip("film-drags", Stick::BottomLeft, &[("Drag anyone or anything. Shift drags the floor.", t::TEXT)]);
+            let stick = if words { Stick::TopLeft } else { Stick::BottomLeft };
+            chip("film-drags", stick, &[("Drag anyone or anything. Shift drags the floor.", t::TEXT)]);
         } else if desk.part == Part::Cameras {
             let shots = film_desk::laid(desk.film());
             if let Some((n, shot)) = shots.iter().enumerate().find(|(_, s)| s.from <= desk.head && desk.head < s.to) {
