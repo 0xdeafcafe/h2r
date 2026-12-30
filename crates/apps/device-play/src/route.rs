@@ -233,7 +233,7 @@ mod tests {
         routes.broke(network.at);
         routes.arrange(&mut all);
         assert_eq!(all[2], network, "it broke twice");
-        assert_eq!(routes.to_try(tunnel.at), []);
+        assert!(routes.to_try(tunnel.at).is_empty());
     }
 
     #[test]

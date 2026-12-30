@@ -93,6 +93,9 @@ its own connection (`run::after`, `Live::follows`), in the order of `order.rs`:
   (`lobby_tabs::Reason::MapComing`, `MapNotSent`); a campaign level waits behind
   the menu's loading widget, and one that starts another way on the loading
   screen. Each asks for that level first. `game.load` answers `UNAVAILABLE`.
+- An Apple TV, an iPhone and a Quest do all of this with the same code: the link is
+  in `h2host`. The app's own screen before the game starts (`HeldView.swift`, the
+  headset's card) has the progress of the start set alone.
 - What is there of another disc goes before the game starts (`Does::drops_old`).
 - With one level picked, that level and what it needs goes, and nothing follows.
 - Stop, or another Play on that device, ends it, and what was sent counts.

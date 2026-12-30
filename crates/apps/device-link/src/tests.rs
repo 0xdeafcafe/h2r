@@ -583,6 +583,12 @@ fn a_full_disk_stops_a_file_and_keeps_the_whole_ones() {
     );
     assert!(went < many.len() as u64, "not all of it went: {went}");
     assert_eq!(host.following().queue.full, Some(held));
+    let said = Said::full(held).words();
+    assert!(said.starts_with("This device is full at 1"), "{said}");
+    assert!(
+        said.lines().all(|l| l.len() <= 47),
+        "the headset's card has no more room"
+    );
     let incoming = temp.places().content.join("incoming");
     let parts = std::fs::read_dir(incoming).unwrap().count();
     assert_eq!(parts, 0, "half a file is of no use");
