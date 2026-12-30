@@ -338,6 +338,57 @@ pub fn arrived(m: &mut dyn GuestMemory) {
     }
 }
 
+/// `H2_MAPS_COMING=DISC=zanzibar,lockout`: a computer that sends these levels
+/// to the disc folder DISC, played by whoever puts the files there. A game on
+/// this machine then shows what one on a device does.
+pub const REHEARSAL: &str = "H2_MAPS_COMING";
+
+/// The multiplayer levels' own shared map.
+const SHARED: &str = "shared";
+
+/// What is still to come of `levels` to the disc in `disc`.
+fn rehearsed(disc: &std::path::Path, levels: &[String]) -> Coming {
+    let maps = disc.join("maps");
+    let part = |name: &str| std::fs::metadata(maps.join(format!("{name}.map.new"))).map_or(0, |m| m.len());
+    let named = std::iter::once(SHARED).chain(levels.iter().map(String::as_str));
+    let left: Vec<String> = named.filter(|n| !maps.join(format!("{n}.map")).is_file()).map(str::to_owned).collect();
+    let now = left.iter().find(|n| part(n) > 0).map(|name| Now {
+        name: name.clone(),
+        title: name.clone(),
+        came: part(name),
+        all: part(name).max(50_000_000),
+    });
+    let level = |name: &String| Level { name: name.clone(), needs: vec![SHARED.to_owned(), name.clone()] };
+    Coming { comes: true, left, levels: levels.iter().map(level).collect(), full: None, now }
+}
+
+/// Plays the computer that [`REHEARSAL`] asks for, once.
+pub(crate) fn rehearse() {
+    static BEGUN: AtomicBool = AtomicBool::new(false);
+    let Ok(asked) = std::env::var(REHEARSAL) else {
+        return;
+    };
+    if BEGUN.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let Some((disc, levels)) = asked.rsplit_once('=') else {
+        logging::warn!(target: "maps_coming", "{REHEARSAL}={asked}: it is DISC=LEVEL,LEVEL");
+        return;
+    };
+    let disc = std::path::PathBuf::from(disc);
+    let levels: Vec<String> = levels.split(',').map(|l| l.trim().to_ascii_lowercase()).collect();
+    tell(rehearsed(&disc, &levels));
+    let told = std::thread::Builder::new().name("maps-coming".into()).spawn(move || {
+        while on() {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            tell(rehearsed(&disc, &levels));
+        }
+    });
+    if let Err(why) = told {
+        logging::warn!(target: "maps_coming", "{REHEARSAL}: {why}");
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -507,5 +558,21 @@ pub(crate) mod tests {
         assert_eq!(g.u8(entry(0)).unwrap(), 0);
         assert_eq!(g.u32(entry(1) + 0x104).unwrap(), 3);
         assert_eq!(g.u8(entry(1)).unwrap(), b'd');
+    }
+
+    #[test]
+    fn a_rehearsal_says_what_the_disc_lacks() {
+        let disc = std::env::temp_dir().join(format!("h2-maps-coming-{}", std::process::id()));
+        std::fs::create_dir_all(disc.join("maps")).unwrap();
+        let put = |name: &str| std::fs::write(disc.join("maps").join(name), b"map").unwrap();
+        let levels = ["zanzibar".to_owned(), "lockout".to_owned()];
+        put("zanzibar.map");
+        put("shared.map.new");
+        let coming = rehearsed(&disc, &levels);
+        assert_eq!(coming.left, ["shared", "lockout"]);
+        assert_eq!((coming.ready(), coming.now.unwrap().name.as_str()), (0, "shared"));
+        put("shared.map");
+        assert_eq!(rehearsed(&disc, &levels).ready(), 1);
+        std::fs::remove_dir_all(&disc).unwrap();
     }
 }

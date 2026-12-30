@@ -385,6 +385,7 @@ impl hooks::Feature for MapCopy {
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
+        crate::maps_coming::rehearse();
         let fast_boot = b.switches().feature("map-copy.boot", true);
         let lobby = b.switches().feature(LOBBY, false);
         let menu = b.switches().feature(MENU, true);
