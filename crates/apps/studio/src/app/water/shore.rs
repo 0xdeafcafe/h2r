@@ -22,12 +22,12 @@ pub enum Bank {
 }
 
 impl Bank {
-    /// `style` is what it is drawn as, and `look` its shader.
-    fn of(style: &str, look: &str) -> Result<Bank, &'static str> {
-        let halo3 = look.get(..6).is_some_and(|start| start.eq_ignore_ascii_case("halo3\\"));
+    /// `style` is what it is drawn as, and `is_halo3` whether a Halo 3 level
+    /// came with it.
+    fn of(style: &str, is_halo3: bool) -> Result<Bank, &'static str> {
         match style {
             "halo3" => Ok(Bank::Ours),
-            ORIGINAL if halo3 => Ok(Bank::Painted),
+            ORIGINAL if is_halo3 => Ok(Bank::Painted),
             _ => Err(NOT_HALO3),
         }
     }
@@ -52,12 +52,19 @@ impl App {
     /// What the shore of one of the level's own waters can be, or why it has
     /// none.
     pub fn water_own_bank(&self, own: &BuiltIn) -> Result<Bank, &'static str> {
-        Bank::of(self.water.style_of(&own.id), &own.look)
+        Bank::of(self.water.style_of(&own.id), self.water_is_halo3_s(&own.id))
+    }
+
+    /// Whether the level's own water `id` is of a structure a Halo 3 import
+    /// made.
+    fn water_is_halo3_s(&self, id: &str) -> bool {
+        let packs = self.session.water().ok().flatten().map_or(&[][..], |water| &water.in_packs);
+        packs.iter().any(|bsp| id.starts_with(&format!("bsp:{:08x}:", bsp.checksum)))
     }
 
     /// The same of placed water, which never has a painted one.
     pub fn water_placed_bank(&self, id: &str) -> Result<Bank, &'static str> {
-        Bank::of(self.water.style_of(&placed_key(id)), "")
+        Bank::of(self.water.style_of(&placed_key(id)), false)
     }
 
     /// The same of the picked water.
@@ -114,10 +121,10 @@ mod tests {
 
     #[test]
     fn only_halo_3_s_water_has_a_shore_and_its_own_is_painted() {
-        assert_eq!(Bank::of("halo3", "scenarios\\shaders\\lake"), Ok(Bank::Ours));
-        assert_eq!(Bank::of(ORIGINAL, "HALO3\\levels\\chill\\water"), Ok(Bank::Painted));
-        for (style, look) in [(ORIGINAL, "scenarios\\shaders\\lake"), ("halo2", "halo3\\levels\\sea"), ("halo1", "")] {
-            assert_eq!(Bank::of(style, look), Err(NOT_HALO3), "{style} {look}");
+        assert_eq!(Bank::of("halo3", false), Ok(Bank::Ours));
+        assert_eq!(Bank::of(ORIGINAL, true), Ok(Bank::Painted));
+        for (style, is_halo3) in [(ORIGINAL, false), ("halo2", true), ("halo1", false)] {
+            assert_eq!(Bank::of(style, is_halo3), Err(NOT_HALO3), "{style} {is_halo3}");
         }
     }
 

@@ -534,6 +534,7 @@ fn a_halo_3_levels_water_is_listed_from_its_packs() {
     assert_eq!(row(0), (json!("bsp:000000b0:0"), json!("levels\\sea"), json!([0.0, 0.0, 1.0])));
     assert_eq!(row(1), (json!("bsp:000000b0:1"), json!("levels\\pond"), json!([0.0, 0.0, 2.0])));
     assert!(app.water.listed() && app.water.short().is_none());
+    assert_eq!(listed["built_in"][0]["shore"]["off"], json!(null), "a Halo 3 level's water has a shore");
 
     app.desk_mut().water_set_tool(true).unwrap();
     app.session.set_world_for_tests(Vec::new());
