@@ -320,6 +320,11 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             let did = host.movement_step(object, record, out, &ids).await;
             result |= did;
         }
+        // Who moved it this tick (`physics.moved_by`); one held was not moved.
+        if !held && let Some(tick) = host.step_tick() {
+            let mover = registered.filter(|_| stepped).unwrap_or(MovementModel::Halo2);
+            crate::movers::note(object, tick, mover);
+        }
         // A biped the step moved, or holds, takes none of Halo 2's mode moves.
         match if moved { 0 } else { part(host, object, BipedPart::STATE) } {
             1 => {
@@ -463,6 +468,22 @@ mod tests {
             f.registered = Some(crate::steps::Step::Ran);
             assert!(block_on(update(&mut f, o)));
             assert!(f.step_log.lock().unwrap().is_empty(), "{model}");
+        }
+    }
+
+    #[test]
+    fn the_engine_that_moved_the_biped_is_noted_with_the_tick() {
+        for (model, answer, mover) in [
+            (MovementModel::Halo3, crate::steps::Step::Ran, MovementModel::Halo3),
+            (MovementModel::Halo2, crate::steps::Step::Ran, MovementModel::Halo2),
+        ] {
+            let (mut f, o) = biped();
+            f.model = model;
+            f.format = TagFormat::Halo3;
+            f.registered = Some(answer);
+            f.tick = Some(7001);
+            assert!(block_on(update(&mut f, o)));
+            assert_eq!(crate::movers::mover(o), Some((7001, mover)), "{model}");
         }
     }
 

@@ -36,7 +36,7 @@ H2_OPT=2 h2 play-check --game halo1 --level a10 --only campaign --disc "$H2_DISC
 Repeat `--level` to run a selection in one pass. Omit it to cover the
 selected game's installed levels. Omit `--game` to cover all three.
 `--difficulty` takes easy, normal, heroic or legendary for campaign runs.
-`--only walk` and `--only vehicles` reload
+Give `--only` once. `--only walk` and `--only vehicles` reload
 using each physics choice unless `--physics` names one. The exit code
 is non-zero for a failed check, a failed run or a stop.
 
@@ -46,7 +46,7 @@ is non-zero for a failed check, a failed run or a stop.
 |---|---|
 | Open and faults | The requested level reaches gameplay and the log cut lists missing tags or faults |
 | Spawns | `probe.spawns` casts against the active BSP, instances and solid objects, with a row for each authored start |
-| Player | `probe.move` measures support, running speed and jump rise and time. The game reports crouch fraction. A nearby riser and a clear vertical drop provide additional trials when found |
+| Player | `probe.move` measures support, running speed and jump rise and time. The game reports crouch fraction. A nearby riser and a clear vertical drop provide additional trials when found. The drop must hurt under Halo 1 and leave the player alive under Halo 2 and Halo 3. A level that starts the player in a vehicle is not walked |
 | Vehicles | Every live vehicle, plus a trial spawn of each additional loaded vehicle definition. Seats are read from the tag and checked by the rider's parent and seat index. Driver tests cover forward, turn, stop and flight by mobility. Parked vehicles are checked for drift and tipping |
 | Weapons and grenades | Loose weapon pickup, barrel events, reload where reserve rounds are available, controlled projectile damage, and inventory change from grenade input |
 | Campaign | The level played from its start to its end by a Clanker, with each place it was stuck, each crash and each cutscene ([A campaign level](#a-campaign-level)) |
@@ -85,16 +85,10 @@ the chosen movement step for the sampled tick in
 seat checks. Movement, turning or an old stamp alone cannot pass a drive
 check.
 
-A biped capture returns the match model and any reported gaps from
-`probe.move`. Those fields cannot identify a fallback for a particular
-biped on a particular tick. A measured player action fails its physics
-verdict while attribution is missing. To supply it, record the salted
-object datum, tick and actual mover at both successful movement branches
-of `crates/engine/sim-objects/src/biped/update.rs` and expose the stamp
-in each `probe.move` tick. Give the stamp the vehicle mover's lifetime
-and clear it on full game activation. Use the actual registered model or
-Halo 2 fallback after the dispatch outcome. The configured match model is
-already present separately.
+A player action is judged the same way. Each `probe.move` row carries
+`moved_by` and `moved_tick`, and only a stamp of the row's own tick
+counts. The action fails when another game's step moved the player on any
+tick, or when no tick was stamped.
 
 ## Reports and Studio
 

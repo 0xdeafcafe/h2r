@@ -99,6 +99,7 @@ another object answers `GONE` and never another object's data.
   `airborne` (biped `+0x348` bit 0, likely) and `airborne_ticks`
   (`+0x399`), `hitbox_offset_ticks` and `hitbox_offset` (the offset a melee
   lunge leaves, `+0x3aa`; [superbounce.md](../../live/superbounce/superbounce.md)),
+  `moved_by` and `moved_tick` (bipeds: as in `drive` below),
   `unit_flags`, `biped_flags`, `havok_pos` and `havok_velocity` (the first
   Havok body; [`havok`](#havok-the-physics-world) has every body and
   contact), and for bipeds `support`: what the biped physics update

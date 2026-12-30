@@ -913,31 +913,6 @@ fn flag(v: u32, bit: u32) -> bool {
     v >> bit & 1 != 0
 }
 
-/// The engine that last moved each vehicle, by object datum, and the tick
-/// it did: `world.object`'s `drive.moved_by`
-/// (docs/extensions/agent/agent-api-world.md, `drive`).
-static MOVERS: std::sync::Mutex<Option<std::collections::HashMap<u32, (u32, crate::movement::MovementModel)>>> =
-    std::sync::Mutex::new(None);
-
-/// Entries past this are dropped whole (a long session's dead datums).
-const MOVERS_KEPT: usize = 4096;
-
-fn note_mover(object: u32, tick: u32, model: crate::movement::MovementModel) {
-    let mut movers = MOVERS.lock().unwrap_or_else(|e| e.into_inner());
-    let map = movers.get_or_insert_with(Default::default);
-    if map.len() >= MOVERS_KEPT && !map.contains_key(&object) {
-        map.clear();
-    }
-    map.insert(object, (tick, model));
-}
-
-/// The tick `object`'s update last ran and the engine that moved it then:
-/// [`MovementModel::Halo2`](crate::movement::MovementModel::Halo2) for
-/// Halo 2's update, otherwise the registered step's model.
-pub fn mover(object: u32) -> Option<(u32, crate::movement::MovementModel)> {
-    MOVERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&object).copied()
-}
-
 /// `efde0 (object) -> al`, and the high bytes of the `b9ef0` call's
 /// `eax` retail returns with: the function's `eax`.
 pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
@@ -970,7 +945,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if let Some(eax) = registered(host, body, &steps, model, object, datum, &def, &k).await {
-                note_mover(object, host.clock().tick, model);
+                crate::movers::note(object, host.clock().tick, model);
                 return eax;
             }
         }
@@ -980,7 +955,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     if required {
         panic!("{game} cannot drive vehicle {datum:#010x} (type {}). Rebuild the level with its movement records", def.kind);
     }
-    note_mover(object, host.clock().tick, crate::movement::MovementModel::Halo2);
+    crate::movers::note(object, host.clock().tick, crate::movement::MovementModel::Halo2);
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
     let mut changed = false;
     let mut cell = 0.0f32;

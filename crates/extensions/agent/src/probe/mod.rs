@@ -118,6 +118,10 @@ pub(crate) fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<
         "airborne_ticks": m.u8(body + l::BIPED_AIRBORNE_TICKS).map_err(fault)? as i8,
         "ground_normal": supported.then_some(normal),
     });
+    if let Some((tick, model)) = sim_objects::movers::mover(handle) {
+        row["moved_by"] = json!(model.word());
+        row["moved_tick"] = json!(tick);
+    }
     add_pose(m, body, handle, &mut row)?;
     row["control"] = control_json(m, body)?;
     row["animation"] = animation_json(m, body)?;

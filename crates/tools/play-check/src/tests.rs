@@ -135,6 +135,31 @@ fn physics_filter_sets_the_whole_matchs_physics_before_loading() {
 }
 
 #[test]
+fn a_walk_is_credited_to_the_engine_that_stamped_its_own_ticks() {
+    let row = |moved_by: &str, moved_tick: u64, tick: u64| json!({"tick":tick,"moved_by":moved_by,"moved_tick":moved_tick});
+    let verdict = |ticks: Value| {
+        let row = CheckResult::new(Group::Walk, "walk.forward", Status::Passed, "");
+        let row = crate::checks::observed(row, &json!({"model":"halo1","ticks":ticks}), Some(Game::Halo1));
+        (row.moved_by, row.status)
+    };
+    assert_eq!(verdict(json!([row("halo1", 4, 4), row("halo1", 5, 5)])), (Some(Game::Halo1), Status::Passed));
+    assert_eq!(verdict(json!([row("halo1", 4, 4), row("halo2", 5, 5)])), (Some(Game::Halo2), Status::Failed));
+    // An old stamp names nobody.
+    assert_eq!(verdict(json!([row("halo1", 3, 4)])), (None, Status::Passed));
+}
+
+#[test]
+fn a_player_who_starts_in_a_vehicle_is_not_walked() {
+    let mut game = Recording::ready();
+    game.ok("world.query", json!({"objects":[
+        {"id":"player.0","local_user":0,"unit":"e1230042","vehicle":"vehicle.e1240043","pos":[1.0,2.0,3.0]},
+    ]}));
+    let (rows, fault) = game.check(Group::Walk, &[Game::Halo3]);
+    assert!(fault.is_none());
+    assert_eq!((rows.len(), rows[1].status), (2, Status::NotRun));
+}
+
+#[test]
 fn filtering_keeps_the_last_measured_verdict() {
     let level = Level {
         game: Game::Halo3,

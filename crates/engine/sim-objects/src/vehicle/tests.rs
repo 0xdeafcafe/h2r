@@ -1058,16 +1058,6 @@ fn a_registered_steps_pose_is_the_words_the_vehicle_pose_reads() {
     assert_eq!(&body.body[0x398..0x39c], &[0, 0x80, 0xff, 0]);
 }
 
-#[test]
-fn the_mover_is_the_last_engine_noted_for_the_object() {
-    use crate::movement::MovementModel;
-    let object = 0xe7b2_0c41;
-    assert_eq!(mover(object), None);
-    note_mover(object, 40, MovementModel::Halo1);
-    note_mover(object, 41, MovementModel::Halo2);
-    assert_eq!(mover(object), Some((41, MovementModel::Halo2)));
-}
-
 /// A step's seat power is Halo 2's ramp for a powered seat, else whether
 /// the seat is held: an empty vehicle's is 0.
 #[test]

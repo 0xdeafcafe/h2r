@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::{
-    CheckResult,
+    CheckResult, Game,
     Group::Walk as GROUP,
     Status,
     checks::{Checks, Fault, observed, point, verdict},
@@ -161,8 +161,12 @@ fn fall<E>(
     let after = body_vitality(run, unit)?;
     if let Some((before, after)) = before.zip(after) {
         let damage = before - after;
-        let mut row = CheckResult::new(GROUP, id, verdict(damage > 0.01),
+        // Halo 1 hurts a player for this drop. In Halo 2 and Halo 3 they
+        // land unhurt, so there the player only has to live.
+        let hurts = run.physics.is_none_or(|game| game == Game::Halo1);
+        let mut row = CheckResult::new(GROUP, id, verdict(if hurts { damage > 0.01 } else { after > 0.0 }),
             format!("After a {DROP:.1} world-unit drop, body and shield vitality changed by {damage:.3}."))
+            .expecting(if hurts { "Lose vitality." } else { "Live." })
             .at(run.tick, Some(start), None).number("drop", DROP).number("vitality_lost", damage);
         if let Ok(capture) = capture {
             row = observed(row, &capture, run.physics);

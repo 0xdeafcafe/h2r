@@ -201,6 +201,9 @@ fn physics(m: &Motion) -> Physics {
         crouch_request: m.unit_flags.map(|f| f & layout::UNIT_FLAG_CROUCH != 0),
         mode: m.physics_mode,
         airborne: m.biped_flags.map(|f| f & 1 != 0),
+        // [`unit_fields`] fills these: telemetry has no record of them.
+        moved_by: None,
+        moved_tick: None,
         airborne_ticks: m.airborne_ticks,
         unit_flags: m.unit_flags.map(hex),
         biped_flags: m.biped_flags.map(|f| format!("{f:04x}")),
@@ -254,13 +257,18 @@ fn angles(o: &mut Object) {
 /// `forward` is where the unit aims (its aiming vector, which follows the
 /// camera), the body's own forward `body_forward`: a biped's body turns
 /// only as it moves, so its forward stays put while the view turns.
-fn unit_fields(o: &mut Object, s: &ObjectState) {
+fn unit_fields(o: &mut Object, handle: u32, s: &ObjectState) {
     o.pos = Some(s.pos);
     o.forward = Some(s.aim.unwrap_or(s.forward));
     o.body_forward = Some(s.forward);
     angles(o);
     o.velocity = Some(s.motion.velocity);
-    o.physics = Some(physics(&s.motion));
+    let mover = sim_objects::movers::mover(handle);
+    o.physics = Some(Physics {
+        moved_by: mover.map(|(_, model)| model.word().to_owned()),
+        moved_tick: mover.map(|(tick, _)| tick),
+        ..physics(&s.motion)
+    });
     o.team = s.team.map(i32::from);
     o.tag = s.definition.map(hex);
     o.vehicle = s.vehicle.map(|v| id(Kind::Vehicle, v));
@@ -274,7 +282,7 @@ pub fn player_object(p: &PlayerState, unit: Option<&ObjectState>) -> Object {
         ..Default::default()
     };
     if let Some(u) = unit {
-        unit_fields(&mut o, u);
+        unit_fields(&mut o, p.unit, u);
     }
     // The player's team is authoritative; the unit's may be unset.
     o.team = Some(p.player.team);
@@ -290,7 +298,7 @@ pub fn actor_object(kind: Kind, a: &ActorState) -> Object {
         kind,
         ..Default::default()
     };
-    unit_fields(&mut o, &a.object);
+    unit_fields(&mut o, a.datum, &a.object);
     o
 }
 
@@ -320,7 +328,7 @@ pub fn vehicle_drive(m: &dyn GuestMemory, datum: u32) -> Result<Option<Drive>, M
         u32::MAX => None,
         d => Tags.get(m, DatumHandle(d), GroupTag::from_chars(*b"vehi"))?,
     };
-    drive(m, body.addr, def, sim_objects::vehicle::mover(datum)).map(Some)
+    drive(m, body.addr, def, sim_objects::movers::mover(datum)).map(Some)
 }
 
 /// Body offsets of the drive words (`sim_objects::vehicle::VehiclePart`).

@@ -1216,6 +1216,13 @@ pub struct Physics {
     /// Bipeds: biped flags bit 0 (likely airborne).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub airborne: Option<bool>,
+    /// Bipeds: the engine that last moved it: `halo2` for Halo 2's update,
+    /// else the registered step's model word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_by: Option<String>,
+    /// Bipeds: the tick `moved_by` did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_tick: Option<u32>,
     /// Bipeds: ticks `airborne` has been set (capped at 127).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub airborne_ticks: Option<i8>,

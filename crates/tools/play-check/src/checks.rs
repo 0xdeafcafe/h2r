@@ -112,7 +112,7 @@ impl<E> Checks<'_, E> {
             result.requested_physics = Some(game);
             result.id = format!("physics.{}.{}", game.name(), result.id);
             if result.group == Group::Walk
-                && result.status != Status::NotRun
+                && result.status == Status::Passed
                 && result.moved_by.is_none()
             {
                 result.status = Status::Failed;
@@ -521,6 +521,10 @@ fn movement<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
             &Fault::malformed("Player one's index was missing."),
         );
     };
+    if player["vehicle"].is_string() {
+        return run.emit(CheckResult::new(Group::Walk, "walk.player", Status::NotRun,
+            "The level starts the player in a vehicle, so walking was not checked."));
+    }
     let pos = point(&player["pos"]);
     let stand = run.call(
         "probe.move",
@@ -557,7 +561,7 @@ fn movement<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
     let crouch = run
         .call(
             "input.pad",
-            json!({"player":0,"steps":[{"ticks":30,"buttons":["b"]}]}),
+            json!({"player":0,"steps":[{"ticks":30,"buttons":["ls"]}]}),
         )
         .and_then(|_| run.wait_ticks(16))
         .and_then(|_| run.call("world.object", json!({"id":player["id"]})));
@@ -578,11 +582,17 @@ fn movement<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
                     "The game did not report a crouch fraction.".into(),
                 ),
             };
-            let row = CheckResult::new(Group::Walk, "walk.crouch", status, message).at(
+            let mut row = CheckResult::new(Group::Walk, "walk.crouch", status, message).at(
                 run.tick,
                 point(&v["object"]["pos"]).or(pos),
                 None,
             );
+            let physics = &v["object"]["physics"];
+            if physics["moved_tick"].as_u64() == v["at"]["tick"].as_u64()
+                && let Some(mover) = physics["moved_by"].as_str().and_then(Game::parse)
+            {
+                credit(&mut row, mover, run.physics);
+            }
             run.emit(if let Some(x) = value {
                 row.number("crouch", x)
             } else {
@@ -621,9 +631,27 @@ pub(crate) fn observed(
             " The game reported a biped movement gap. {reason}"
         ));
     }
-    // A selected match model and a lack of gaps cannot prove that a
-    // particular biped ran that step on any tick.
+    // The selected model and a lack of gaps do not say what moved this
+    // biped: the stamps of the ticks it moved on do.
+    let mut movers = capture["ticks"].as_array().into_iter().flatten().filter_map(stamped);
+    if let Some(first) = movers.next() {
+        credit(&mut row, movers.find(|game| *game != first).unwrap_or(first), expected);
+    }
     row
+}
+
+/// The engine that moved the biped on this row's own tick.
+fn stamped(row: &Value) -> Option<Game> {
+    (row["moved_tick"].as_u64()? == row["tick"].as_u64()?).then(|| Game::parse(row["moved_by"].as_str()?))?
+}
+
+/// Names the engine that moved the biped, and fails a row another moved.
+fn credit(row: &mut CheckResult, mover: Game, expected: Option<Game>) {
+    row.moved_by = Some(mover);
+    if expected.is_some_and(|game| game != mover) {
+        row.status = Status::Failed;
+        row.message.push_str(&format!(" The player was moved by {}.", mover.name()));
+    }
 }
 
 fn last_tick(reply: &Value) -> Option<u64> {
@@ -692,7 +720,7 @@ fn jumping(reply: &Value) -> CheckResult {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|v| v["airborne"] == true)
+        .filter(|v| v["airborne"] == true || v["ground_normal"].is_null())
         .count();
     let peak = reply["ticks"]
         .as_array()

@@ -97,6 +97,9 @@ fn options(args: Vec<String>) -> Result<Config> {
             "--difficulty" => difficulty = Difficulty::parse(&next()?)?,
             "--only" => {
                 let name = next()?;
+                if only.is_some() {
+                    return Err(HELP.error("give --only once: one check, or leave it out for all of them"));
+                }
                 only = Some(
                     Group::parse(&name)
                         .ok_or_else(|| HELP.error(format!("unknown check {name:?}")))?,
