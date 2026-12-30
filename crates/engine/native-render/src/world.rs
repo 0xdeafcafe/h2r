@@ -739,11 +739,6 @@ impl WorldBuilder {
         self.transparents.sort_by_key(|t| (t.owner, t.part));
         self.placements.sort_by_key(|p| p.0);
         self.placements.dedup_by_key(|p| p.0);
-        // The world keeps these for as long as it is drawn. They grew by
-        // doubling, which on a large level leaves a hundred megabytes spare.
-        self.vertices.shrink_to_fit();
-        self.program_vertices.shrink_to_fit();
-        self.indices.shrink_to_fit();
         World {
             vertices: self.vertices,
             program_vertices: self.program_vertices,
