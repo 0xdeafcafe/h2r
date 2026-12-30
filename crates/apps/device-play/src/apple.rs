@@ -170,6 +170,28 @@ fn unique() -> String {
     )
 }
 
+/// The ID `xcodebuild` knows the device by. The list of a device paired a
+/// moment ago has only `devicectl`'s own ID, a UUID, and the build finds
+/// nothing by that. Asked by itself the device says its hardware ID.
+fn hardware_id(job: &Job) -> Result<String, Fail> {
+    let id = &job.device.id;
+    if !own_id(id) {
+        return Ok(id.clone());
+    }
+    let answer = devicectl(job.tools, job.stop, &job.places.work, |c| {
+        c.args(["device", "info", "details", "--device", id])
+    })?;
+    let udid = answer.pointer("/result/hardwareProperties/udid").and_then(Value::as_str);
+    udid.filter(|u| !u.is_empty()).map(str::to_owned).ok_or_else(|| {
+        Fail::Said(format!("{} did not say its hardware ID. Leave it on and awake, then press Play again.", job.device.name))
+    })
+}
+
+/// Whether this is an ID `devicectl` made up, a UUID: 8-4-4-4-12.
+fn own_id(id: &str) -> bool {
+    id.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+}
+
 /// A device as `devicectl list devices` has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
@@ -561,6 +583,7 @@ impl Driver for Apple {
                 key: Some(id.clone()),
                 leaves: &[&app],
                 make: &|| {
+                    let on = hardware_id(job)?;
                     (job.told)("Signing the app", None);
                     // A copy of Xcode's leaves what an earlier app had.
                     let _ = fs::remove_dir_all(app.join("disc"));
@@ -569,7 +592,7 @@ impl Driver for Apple {
                         .args(["-quiet", "-project"])
                         .arg(format!("{}.xcodeproj", project.scheme))
                         .args(["-scheme", project.scheme, "-configuration", "Release"])
-                        .args(["-destination", &project.destination(&job.device.id)])
+                        .args(["-destination", &project.destination(&on)])
                         .args([
                             "-allowProvisioningUpdates",
                             "-derivedDataPath",
@@ -784,6 +807,36 @@ mod tests {
         };
         assert!(!with("2020-01-01T00:00:00Z"));
         assert!(with("2099-01-01T00:00:00Z"));
+    }
+
+    /// The list of a television paired a moment ago has no hardware ID, and
+    /// `xcodebuild` finds nothing by the other one.
+    #[test]
+    fn an_app_is_signed_for_the_hardware_id_of_the_device() {
+        let temp = Temp::new("apple-hardware-id");
+        for (udid, wanted) in [("00008110-0123456789ABCDEF", true), ("", false)] {
+            let tools = Acted::default().says("xcode-select", "/Xcode").does(move |call| {
+                call.words().contains("info details").then(|| {
+                    let details = json!({ "result": { "hardwareProperties": { "udid": udid } } });
+                    fs::write(call.args.last().unwrap(), details.to_string()).unwrap();
+                    Ok(Vec::new())
+                })
+            });
+            with_job(&temp, &tools, Kind::AppleTv, |job| {
+                let mut device = job.device.clone();
+                device.id = "00000000-AAAA-BBBB-CCCC-000000000001".into();
+                let listed = Job { device: &device, ..*job };
+                match hardware_id(&listed) {
+                    Ok(id) => assert!(wanted && id == udid),
+                    // Without Xcode on this computer there is nothing to ask.
+                    Err(Fail::Missing(_)) => {}
+                    Err(e) => assert!(!wanted && e.said().contains("hardware ID"), "{e:?}"),
+                }
+                device.id = "00008110-0123456789ABCDEF".into();
+                assert_eq!(hardware_id(&Job { device: &device, ..*job }).unwrap(), device.id);
+            });
+        }
+        assert!(own_id("29D61C34-46DC-4D6A-B0D3-714EC926AE7B") && !own_id("00008110-0006304002EB801E") && !own_id(""));
     }
 
     #[test]
