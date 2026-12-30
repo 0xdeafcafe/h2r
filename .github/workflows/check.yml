@@ -72,20 +72,13 @@ jobs:
           fi
           [[ $PACKAGES != - || -n $ERRORS || $EXTRA == true ]]
 
-  repo:
-    needs: selection
-    uses: ./.github/workflows/preflight.yml
-    with:
-      focused: true
-      commit: ${{ inputs.commit }}
-
   tests:
-    needs: repo
+    needs: selection
     if: inputs.packages != '-'
     uses: ./.github/workflows/tests.yml
     with:
       suite: branch
-      preflight: true
+      preflight: false
       packages: ${{ inputs.packages }}
       commit: ${{ inputs.commit }}
       filter: ${{ inputs.filter }}
@@ -94,11 +87,11 @@ jobs:
       all: ${{ inputs.all }}
 
   types:
-    needs: repo
+    needs: selection
     if: inputs.errors != '' || inputs.wasm
     name: Types (${{ matrix.check }})
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         check: ${{ fromJSON(inputs.errors && inputs.wasm && '["packages","wasm"]' || inputs.errors && '["packages"]' || '["wasm"]') }}
     runs-on: ubuntu-latest
