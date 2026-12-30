@@ -355,7 +355,7 @@ fn a_stopped_answer_goes_on_and_an_answer_is_asked_for_again() {
     assert_eq!(sent_text(b.told().last().unwrap()), "Go on from where you stopped.");
     b.says(&[init("s"), text("b", "Whole"), done()]);
     b.app.assistant_ask_again(&id, 0).unwrap();
-    assert_eq!(sent_text(b.told().last().unwrap()), "one");
+    assert_eq!(sent_text(b.told().last().unwrap()).lines().next(), Some("one"), "what is in front now goes along again");
     assert!(b.app.assistant_ask_again(&id, 1).is_err(), "an answer is not a question");
     assert_eq!(b.entries(&id).iter().filter(|e| matches!(e, Entry::You { .. })).count(), 2, "nothing said since is lost");
 }

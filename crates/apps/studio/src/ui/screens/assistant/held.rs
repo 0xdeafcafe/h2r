@@ -15,9 +15,10 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Column};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::popup_anchor::{self, Rect};
+use crate::ui::kit::popup_anchor;
 use crate::ui::kit::talk;
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens as t;
+use crate::ui::kit::touch;
 use crate::ui::shell::Cx;
 
 use super::said::TITLE_UNDER;
@@ -31,7 +32,8 @@ const SAID: usize = 120;
 /// Whether conversation `id` stands still and needs a word on why.
 pub(super) fn any(app: &App, id: &str) -> bool {
     let (Some(c), talk) = (app.assistant.get(id), app.assistant.talk(id)) else { return false };
-    if talk.is_some_and(|t| t.working()) {
+    // What waits for the owner says so in its own card.
+    if talk.is_some_and(|t| t.working() || !t.asks.is_empty()) {
         return false;
     }
     talk.is_some_and(|t| t.held || t.broke.is_some()) || c.stopped() || c.unanswered()
@@ -193,17 +195,12 @@ fn no_sign_in(cx: &mut Cx<'_, '_>, id: &str, column: &mut Column<'_>, opened: bo
         let words = if opened { "Sign in again" } else { "Sign in" };
         Button::new("assistant-sign-in", words, SIGN_IN).tone(Tone::Primary)
     };
-    let from = ui.cursor_screen_pos();
-    let wide = first.natural(ui) + space::WORD;
     let use_another = Button::new("assistant-other", "Use another", "Has another one answer here from now on");
-    let another_wide = use_another.natural(ui);
     // ick may not see that it is done.
     let now = Button::new("assistant-again", "Try now", "Sends your message again at once").tone(Tone::Link);
     let right = if opened && !keyed { vec![now] } else { Vec::new() };
     let hit = column.put(|width| talk::actions(ui, width, None, &[first, use_another], &right));
-    if hit == Some(1) {
-        let min = [from[0] + wide, from[1] + TITLE_UNDER];
-        let button = Rect { min, max: [min[0] + another_wide, min[1] + size::BUTTON] };
+    if hit == Some(1) && let Some(button) = touch::pressed_here(ui) {
         popup_anchor::open_popup_from(ui, OTHERS, button);
     }
     others(cx, id, choice)?;

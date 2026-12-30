@@ -199,7 +199,8 @@ fn entries(at: Moment, taken: [&Path; 2], cover: impl Fn(bool) -> Entry) -> Vec<
         Moment::Working => asked(steps_of(4, "Move the rock: the doorway was blocked", Went::Working, taken)),
         Moment::Answering => {
             let mut all = asked(looked());
-            all.push(said("cover-comes", "Three rocks break up the sightline from the ridge. There\u{2019}s still room for a"));
+            // Longer than a passing word between two steps.
+            all.push(said("cover-comes", "Three rocks break up the sightline from the ridge, each a little taller than a player, so there is something to stand behind on the way in. There\u{2019}s still room for a"));
             all
         }
         Moment::Answered => {
