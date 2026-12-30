@@ -103,6 +103,21 @@ fn the_package_saved_to_is_in_front_until_saves_go_elsewhere() {
 }
 
 #[test]
+fn a_level_plays_with_the_package_it_is_saved_in() {
+    let t = Temp::with("play-with-home", &scenario_edit::fixture::fixture());
+    let mut app = t.open();
+    put_tag(&app, "mine", "storm", STORM);
+    t.package("lists");
+    package_doc::edit_target(&app.data_root(), Some("lists"), false).unwrap();
+    app.packages_changed();
+    assert!(front(&mut app).is_none(), "the level is saved in no package");
+    app.level_file.package = Some("mine".into());
+    assert_eq!(front(&mut app).unwrap().id, "mine");
+    put_tag(&app, "lists", "rain", STORM);
+    assert_eq!(front(&mut app).unwrap().id, "lists", "the one saves go to comes first");
+}
+
+#[test]
 fn a_saved_sound_is_silent_until_the_game_audio_is_on() {
     let t = Temp::with("play-with-silent", &scenario_edit::fixture::fixture());
     let mut app = t.open();

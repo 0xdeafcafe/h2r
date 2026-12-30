@@ -215,6 +215,25 @@ fn a_waiting_script_can_be_left_to_finish() {
 }
 
 #[test]
+fn a_script_as_the_level_has_it_runs_once_more_when_asked() {
+    let (mut level, mut runs) = level(64);
+    let source = "(script startup waits (log 13))";
+    swap(&mut level, &mut runs, &ask(source), 4).unwrap();
+    runs.run(&level.g, 12);
+    assert_eq!(runs.logs(), [(0, 1), (4, 13)]);
+    let r = swap(&mut level, &mut runs, &ask(source), 16).unwrap();
+    assert!(!r.applied && r.scripts.is_empty(), "a save starts nothing: {r:?}");
+    let was = bytes(&level);
+    let r = swap(&mut level, &mut runs, &SwapParams { run_finished: true, ..ask(source) }, 16).unwrap();
+    assert!(r.applied && r.nodes == 0, "{r:?}");
+    assert_eq!((r.scripts[0].name.as_str(), r.scripts[0].stands), ("waits", Stands::StartsAgain));
+    assert_eq!(r.line(), "Swapped in place at tick 16: waits started again");
+    assert!(bytes(&level) == was, "no table is written");
+    runs.run(&level.g, 1);
+    assert_eq!(runs.logs().last(), Some(&(16, 13)));
+}
+
+#[test]
 fn tables_with_no_room_move_to_the_arena_and_the_next_swap_fits() {
     let (mut level, mut runs) = level(0);
     let say = |text: &str| SwapParams { builtins: [(SAY, "say".to_owned())].into(), ..ask(&format!("(script startup waits (begin (say \"{text}\") (log 21)))")) };

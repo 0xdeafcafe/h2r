@@ -138,7 +138,8 @@ pub struct SwapParams {
     pub source: String,
     #[serde(default)]
     pub threads: SwapThreads,
-    /// Start a changed script that had run to its end once more.
+    /// Run the scripts named once more: a changed one that had run to its
+    /// end, and one the level has as it is.
     #[serde(default)]
     pub run_finished: bool,
     /// Say what it would do, and change nothing.
@@ -191,7 +192,8 @@ pub struct Swapped {
 /// `hs.swap`'s result.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SwapResult {
-    /// False for a check, and when the level has every definition already.
+    /// False for a check, and when the level has every definition already and
+    /// none was asked to run again.
     pub applied: bool,
     pub tick: u64,
     pub scripts: Vec<Swapped>,

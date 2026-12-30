@@ -1,6 +1,8 @@
 //! The package Play takes along (docs/apps/studio/editor-play.md, "With the
 //! package"): the one the last save went to, while saves go where they went
 //! then, else the one saves go to, when it is on and changes the open level.
+//! When that one has nothing for the level, it is the one the level was opened
+//! from.
 //!
 //! A play copy is the level as it is open, so it has what the document has of
 //! the packages already: its placements, flocks and fog, and the fields that were
@@ -71,6 +73,8 @@ struct Of {
     /// The packages that are on, in load order.
     on: Vec<PackageId>,
     id: String,
+    /// The package the open level is saved in.
+    home: Option<String>,
     map: String,
     world: u64,
     tags: u64,
@@ -213,7 +217,14 @@ impl App {
             return;
         };
         let set = self.package_set();
-        let of = Of { on: ids_of(&set), id: self.play_package_id(), map, world: self.session.world_rev(), tags: self.tags.rev() };
+        let of = Of {
+            on: ids_of(&set),
+            id: self.play_package_id(),
+            home: self.level_file.package.clone(),
+            map,
+            world: self.session.world_rev(),
+            tags: self.tags.rev(),
+        };
         if self.play_package.read.as_ref().is_some_and(|(was, _)| *was == of) {
             return;
         }
@@ -222,7 +233,9 @@ impl App {
             _ => self.session.source().and_then(|s| s.open().ok()).map(|m| scope_of(m.header().cache_type)),
         };
         self.play_package.scope = scope.map(|s| (of.world, s));
-        let with = scope.and_then(|scope| self.what_it_lacks(&of, &set, scope)).map(Arc::new);
+        let lacks = |id: &str| self.what_it_lacks(&of.map, id, &set, scope?);
+        let home = of.home.as_deref().filter(|home| *home != of.id);
+        let with = lacks(&of.id).or_else(|| lacks(home?)).map(Arc::new);
         self.play_package.read = Some((of, with));
     }
 
@@ -280,9 +293,11 @@ impl App {
         Ok(())
     }
 
-    fn what_it_lacks(&self, of: &Of, set: &Arc<GameSet>, scope: MapScope) -> Option<With> {
-        let target = Target { name: &of.map, scope };
-        let ids = needed(set, &of.id)?;
+    /// What package `id` and those it needs have for the level `map` that the
+    /// document has not.
+    fn what_it_lacks(&self, map: &str, id: &str, set: &Arc<GameSet>, scope: MapScope) -> Option<With> {
+        let target = Target { name: map, scope };
+        let ids = needed(set, id)?;
         let read = |package: &str, item: &Item| {
             let read = self.level_file.patches.iter().find(|(p, _)| p == package);
             read.is_some_and(|(_, ids)| ids.keys().any(|id| item.source.as_deref() == Some(derived_source(id).as_str())))
@@ -328,7 +343,7 @@ impl App {
             h.update(&(bytes.len() as u64).to_le_bytes());
             h.update(bytes);
         };
-        add(of.map.as_bytes());
+        add(map.as_bytes());
         for g in &goes {
             let package = &set.on[g.at.0].loaded.package;
             let item = &package.manifest.items[g.at.1];
@@ -344,11 +359,11 @@ impl App {
             }
         }
         Some(With {
-            id: of.id.clone(),
-            name: self.package_name(&of.id),
+            id: id.to_owned(),
+            name: self.package_name(id),
             key: h.finish().to_string(),
             left,
-            map: of.map.clone(),
+            map: map.to_owned(),
             set: Arc::clone(set),
             goes,
         })

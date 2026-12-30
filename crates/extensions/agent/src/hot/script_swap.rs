@@ -151,12 +151,30 @@ fn words(stand: Stand) -> Stands {
     }
 }
 
-/// The changed scripts' threads in `state`.
-fn settle(state: &mut VmState, plan: &Plan, p: &SwapParams) -> Result<Vec<Swapped>, RpcError> {
-    let threads = match p.threads {
+fn threads(p: &SwapParams) -> Threads {
+    match p.threads {
         SwapThreads::StartAgain => Threads::StartAgain,
         SwapThreads::Finish => Threads::Finish,
-    };
+    }
+}
+
+/// The scripts asked for that the level has as they are: those with a
+/// thread run once more.
+fn run_again(state: &mut VmState, plan: &Plan, p: &SwapParams) -> Vec<Swapped> {
+    let mut out = Vec::new();
+    for (i, script) in plan.scenario.scripts().iter().enumerate() {
+        let Some(name) = script.name().ok().filter(|n| plan.unchanged.iter().any(|u| u == n)) else { continue };
+        let stands = words(state.swap_script(i as u16, threads(p), true));
+        if stands != Stands::WhenCalled {
+            out.push(Swapped { name: name.to_owned(), added: false, stands, inside: Vec::new() });
+        }
+    }
+    out
+}
+
+/// The changed scripts' threads in `state`.
+fn settle(state: &mut VmState, plan: &Plan, p: &SwapParams) -> Result<Vec<Swapped>, RpcError> {
+    let threads = threads(p);
     let name = |i: u16| {
         plan.scenario.scripts().get(usize::from(i)).and_then(|s| s.name().ok()).unwrap_or_default().to_owned()
     };
@@ -282,7 +300,10 @@ fn swap(level: &mut dyn Level, machine: &mut dyn Machine, p: &SwapParams, tick: 
     let running = Scenario::read_memory(base, &reader(m)).map_err(|e| refused(format!("the running level's scripts do not read: {e}")))?;
     let mut plan = compiled(&running, &catalog(m, &running)?, p)?;
     let mut next = VmState::decode(&state).map_err(|e| refused(e.to_string()))?;
-    let scripts = settle(&mut next, &plan, p)?;
+    let mut scripts = settle(&mut next, &plan, p)?;
+    let again = if p.run_finished { run_again(&mut next, &plan, p) } else { Vec::new() };
+    let runs_again = !again.is_empty();
+    scripts.extend(again);
     let mut result = SwapResult {
         applied: false,
         tick,
@@ -293,7 +314,14 @@ fn swap(level: &mut dyn Level, machine: &mut dyn Machine, p: &SwapParams, tick: 
         free_nodes: plan.free_nodes,
         moved: Vec::new(),
     };
-    if p.check || plan.new_nodes.is_empty() {
+    if p.check {
+        return Ok(result);
+    }
+    if plan.new_nodes.is_empty() {
+        if runs_again {
+            machine.restore(level.memory(), &next.encode()).map_err(|why| refused(format!("the running level did not start them: {why}")))?;
+            result.applied = true;
+        }
         return Ok(result);
     }
     let mut written = Written::default();

@@ -673,9 +673,9 @@ as the tag writes are.
 
 | Param | Is |
 |---|---|
-| `source` | The changed scripts and globals. One the level has already as it is changes nothing |
+| `source` | The changed scripts and globals. One the level has already as it is changes nothing, unless `run_finished` |
 | `threads` | `start_again` (the default) or `finish`: what a thread inside a changed script does |
-| `run_finished` | Start a changed script that had run to its end once more |
+| `run_finished` | Run the scripts in `source` once more: a changed one that had run to its end, and one the level has as it is |
 | `check` | Say what it would do, and change nothing |
 | `names` | `[{type, name, value}]`: names the level's own scripts do not use yet, as the caller's level has them |
 | `builtins` | `{index: name}`: builtins the level's scripts do not call |

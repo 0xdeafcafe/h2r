@@ -373,7 +373,7 @@ model or tag that was saved is in the game at the next Play
 
 | Part | What it is |
 |---|---|
-| The package in front | the one last saved to, while saves go where they went then; else the one [saves go to](frame.md#saves-to). It is on, and something in it is for this level |
+| The package in front | the one last saved to, while saves go where they went then; else the one [saves go to](frame.md#saves-to). It is on, and something in it is for this level. When nothing in it is, the one the open level is saved in |
 | What goes in | what the level as it is open has not: the package's sounds, pictures, models, new tags, plants and cinematics, those of its `edits` lines the document does not say, and the same of the packages it requires. Its placements, its flocks, its fog and the fields read into the document are in the play copy already |
 | What wins | an unsaved change of the same field. A tag with unsaved changes to a list keeps the document's version of it, and the Log says so |
 | The build | on a thread, over a copy of its own (`build_over_copy`), a few seconds. The finished copy is kept until the document, the packages or the game type change: every start and reload takes it as it is |

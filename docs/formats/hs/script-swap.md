@@ -52,6 +52,7 @@ holds a table, the machine snapshot is refused until the level changes.
 | Is dormant and has not been woken | Runs the new text when it is woken | the same |
 | Has run to its end | Stays ended, unless `run_finished` | the same |
 | Has no thread (a static one) | The next call runs the new text | the same |
+| Is as the level has it | Goes on, unless `run_finished`: then it starts at its top | Goes on, unless `run_finished` and it has ended |
 | Is new | Starts, or waits to be woken if it is dormant | the same |
 
 Every other thread goes on. One that is inside a call of a changed static
