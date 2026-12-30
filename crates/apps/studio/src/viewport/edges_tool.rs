@@ -17,8 +17,7 @@ use crate::ui::kit::key_strip::{self, StripKey};
 pub(crate) const EDGE: [f32; 4] = [0.94, 0.78, 0.38, 1.0];
 const HOT: [f32; 4] = [0.96, 0.64, 0.25, 1.0];
 /// A new face, by how much light is on it.
-const FACE: [f32; 3] = [0.34, 0.6, 0.88];
-const FACE_ALPHA: f32 = 0.8;
+pub(super) const FACE: [f32; 4] = [0.34, 0.6, 0.88, 0.8];
 const LIGHT: Vec3 = [0.36, 0.48, 0.8];
 /// How far a line is before the faces it runs along.
 const LIFT: f32 = 0.03;
@@ -64,17 +63,16 @@ impl EdgesInput {
                 marks.line(nearer(a), nearer(b), ink, wide);
             }
         }
-        ghost(marks, joining.iter().flat_map(|j| &j.faces).map(|face| face.points()));
+        ghost(marks, joining.iter().flat_map(|j| &j.faces).map(|face| face.points()), FACE);
     }
 }
 
 /// Faces that are shown before they are kept.
-pub(super) fn ghost(marks: &mut Marks, faces: impl Iterator<Item = [Vec3; 3]>) {
+pub(super) fn ghost(marks: &mut Marks, faces: impl Iterator<Item = [Vec3; 3]>, [r, g, blue, alpha]: [f32; 4]) {
     for [a, b, c] in faces {
         let up = normalize(cross(sub(b, a), sub(c, a)));
         let lit = 0.55 + 0.45 * dot(up, LIGHT).abs();
-        let [r, g, blue] = FACE.map(|v| v * lit);
-        marks.tri(a, b, c, [r, g, blue, FACE_ALPHA]);
+        marks.tri(a, b, c, [r * lit, g * lit, blue * lit, alpha]);
     }
 }
 

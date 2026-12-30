@@ -100,7 +100,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::layout::{Area, Pad};
 #[cfg(feature = "native")]
 use crate::ui::kit::{card, report};
-use crate::ui::kit::{bar, feedback, keys};
+use crate::ui::kit::{bar, feedback, key_strip, keys};
 use crate::ui::shell::{Bars, Cell, Cx, NOT_BESIDE, Pane, Place, Screen, Status, level_drag};
 use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
@@ -306,7 +306,8 @@ impl World {
     fn caption(ui: &dear_imgui_rs::Ui, frame: Area, name: &str, facts: &str) {
         let inset = frame.pad(Pad::all(space::WORD));
         let (min, max) = inset.corners();
-        bar::facts(ui, [min[0], max[1]], inset.width(), name, facts);
+        let foot = key_strip::top(ui).filter(|top| (min[1]..max[1]).contains(top)).map_or(max[1], |top| top - space::WORD);
+        bar::facts(ui, [min[0], foot], inset.width(), name, facts);
     }
 
     fn player_view(&self, _app: &App) -> bool {

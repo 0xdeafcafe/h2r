@@ -320,6 +320,7 @@ impl Join {
             sides: [side(0), side(1)],
             points: self.points.clone(),
             ghost: self.ghost.clone(),
+            solid: stage == Stage::Options,
             said: said(shown),
             keys: keys(app),
         }

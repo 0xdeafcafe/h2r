@@ -371,10 +371,12 @@ impl Asks {
             column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
                 body.put(|w| {
                     let gap = space::edge();
-                    let across = layout::tile_columns(w, TILE, gap, turns.len()) as f32;
-                    let wide = ((w + gap) / across - gap).floor().max(1.0);
-                    layout::tiles(ui, w, [TILE, Plate::height(wide)], gap, turns.len(), |n, _| {
-                        let name = format!("Option {}", n + 1);
+                    let wide = ((w - gap) * 0.5).floor().max(TILE.min(w));
+                    layout::tiles(ui, w, [wide, Plate::height(wide)], gap, turns.len(), |n, _| {
+                        let name = match &turns[n] {
+                            Turn::In(made) if super::short(made).is_none() => format!("{}  {} faces", n + 1, made.faces.len()),
+                            _ => format!("Option {}", n + 1),
+                        };
                         let words = stands(looked, &turns[n]);
                         let does = match &turns[n] {
                             Turn::Not(why) => why,

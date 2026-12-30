@@ -16,7 +16,7 @@ use scenario_edit::geometry::{Vec3, add, normalize, scale, sub};
 
 use super::Over;
 use super::desk::Desk;
-use super::edges_tool::{EDGE, ghost};
+use super::edges_tool::{EDGE, FACE, ghost};
 use super::slice_tool::SIDES;
 use super::world_marks::Marks;
 use super::ViewportView;
@@ -29,7 +29,9 @@ use crate::ui::kit::tokens as t;
 
 /// How far a line or a tint is before the face it is on.
 const LIFT: f32 = 0.03;
-const TINT: f32 = 0.34;
+const TINT: f32 = 0.5;
+/// What was made from words, as solid as the level it stands in.
+const MADE: [f32; 4] = [0.66, 0.68, 0.7, 1.0];
 /// A point that would go along, in world units.
 const POINT: f32 = 0.035;
 /// A drag shorter than this, in points, is a click.
@@ -89,6 +91,8 @@ pub(crate) struct Scene {
     pub points: Arc<Vec<Vec3>>,
     /// What is made, before it is kept.
     pub ghost: Arc<Vec<[Vec3; 3]>>,
+    /// It is a thing of its own, and not a stretch of the two floors.
+    pub solid: bool,
     pub said: Vec<Said>,
     pub keys: Keys,
 }
@@ -157,7 +161,7 @@ impl JoinInput {
         for p in self.scene.points.iter() {
             marks.dot(nearer(*p), POINT, t::MARK);
         }
-        ghost(marks, self.scene.ghost.iter().copied());
+        ghost(marks, self.scene.ghost.iter().copied(), if self.scene.solid { MADE } else { FACE });
     }
 
     /// The drag. Whether one goes on.
