@@ -16,7 +16,6 @@ impl Recording {
             calls: Vec::new(),
         };
         game.ok("settings.set", json!({}));
-        game.ok("settings.set", json!({}));
         game.ok(
             "session.status",
             json!({"at":{"phase":"menu","tick":16,"map":"mainmenu","activation":1}}),
@@ -89,8 +88,8 @@ fn loads_the_qualified_level_and_checks_all_spawn_pages() {
     ]}));
     let (rows, fault) = game.check(Group::Spawns, &[]);
     assert!(fault.is_none());
-    assert_eq!(game.calls[3].1["scenario"], "halo1/bloodgulch");
-    assert_eq!(game.calls[7].1["offset"], 128);
+    assert_eq!(game.calls[2].1["scenario"], "halo1/bloodgulch");
+    assert_eq!(game.calls[6].1["offset"], 128);
     assert_eq!(
         rows.iter().map(|r| r.status).collect::<Vec<_>>(),
         [
