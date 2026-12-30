@@ -11,7 +11,7 @@ use crate::client::{Client, NoLink, Stopped};
 use crate::host::{App, Coming, Host, Next, Said, begin};
 use crate::pairing::{HOLD, Kept, Listens, PAIR, STATE, Where, new};
 use crate::store::tests::{Temp, bytes, want};
-use crate::wire::{Bots, Queue, Set, Start, State, Wishes};
+use crate::wire::{Bots, Level, Queue, Set, Start, State, Wishes};
 
 fn app(temp: &Temp) -> App {
     App {
@@ -453,8 +453,19 @@ fn a_game_that_runs_takes_new_maps_and_keeps_the_ones_it_has() {
         .unwrap();
     let queue = Queue {
         left: vec!["shared".into(), "lockout".into()],
-        levels: 24,
+        levels: vec![
+            Level {
+                name: "lockout".into(),
+                needs: vec!["shared".into(), "lockout".into()],
+            },
+            Level {
+                name: "ascension".into(),
+                needs: vec!["ascension".into()],
+            },
+        ],
     };
+    assert_eq!(queue.ready(), 1);
+    assert!(queue.lacks("Lockout") && !queue.lacks("ascension") && !queue.lacks("shared"));
     client.queue(queue.clone()).unwrap();
     client.start(Start::default()).unwrap();
     host.runs(temp.0.join("none.sock"), String::new());
@@ -485,6 +496,10 @@ fn a_game_that_runs_takes_new_maps_and_keeps_the_ones_it_has() {
     assert_eq!(std::fs::read(maps.join("lockout.map")).unwrap(), map);
     let following = host.following();
     assert_eq!(following.queue.left, ["shared"]);
+    assert!(
+        following.queue.lacks("lockout"),
+        "what it needs is not there"
+    );
     assert_eq!(following.now, None);
 
     client

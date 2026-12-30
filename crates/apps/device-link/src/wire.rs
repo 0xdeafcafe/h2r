@@ -101,15 +101,33 @@ pub struct Queue {
     /// Every one that is not there, in the order they come. What the levels
     /// have in common (`shared`) is among them.
     pub left: Vec<String>,
-    /// How many levels a person can pick there are in all.
-    pub levels: usize,
+    /// Every level a person can pick, there or not.
+    pub levels: Vec<Level>,
+}
+
+/// A level and the maps it can't open without, itself among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Level {
+    pub name: String,
+    pub needs: Vec<String>,
 }
 
 impl Queue {
-    /// Those of `left` that are levels.
-    pub fn levels_left(&self) -> impl Iterator<Item = &String> {
-        let common = |name: &str| ["shared", "single_player_shared"].contains(&name);
-        self.left.iter().filter(move |name| !common(name))
+    /// Whether `name` is a level that lacks something yet.
+    pub fn lacks(&self, name: &str) -> bool {
+        self.levels
+            .iter()
+            .any(|l| l.name.eq_ignore_ascii_case(name) && self.waits(l))
+    }
+
+    fn waits(&self, level: &Level) -> bool {
+        level.needs.iter().any(|n| self.left.contains(n))
+    }
+
+    /// How many levels can be played.
+    pub fn ready(&self) -> usize {
+        self.levels.iter().filter(|l| !self.waits(l)).count()
     }
 }
 

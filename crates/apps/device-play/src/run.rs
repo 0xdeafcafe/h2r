@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use device_link::client::{Client, Lost, NoLink, Stopped};
 use device_link::pairing::{HOLD, PAIR, STATE, Where};
 pub use device_link::wire::Bots;
-use device_link::wire::{Queue, Set, Start, State, Status};
+use device_link::wire::{Level, Queue, Set, Start, State, Status};
 use serde_json::json;
 
 use crate::board::{Device, Joins, Kind, Mend, Need, Reach, Run, Sends, Stage, Stands, Step, Trouble};
@@ -947,10 +947,17 @@ impl Does<'_> {
     /// Tells the game which maps are not there.
     fn queue(&self, client: &mut Client, left: &[Listed]) -> Result<(), Wrong> {
         let all = listed(&self.job.iso())?;
-        let levels = all.iter().filter_map(|f| order::map(&f.path));
+        let maps = all.iter().filter_map(|f| order::map(&f.path));
+        let levels = maps.filter(|m| order::is_level(m)).map(|name| Level {
+            needs: order::needs(&name)
+                .iter()
+                .filter_map(|p| order::map(p))
+                .collect(),
+            name,
+        });
         client.queue(Queue {
             left: left.iter().filter_map(|f| order::map(&f.path)).collect(),
-            levels: levels.filter(|m| order::is_level(m)).count(),
+            levels: levels.collect(),
         })?;
         Ok(())
     }

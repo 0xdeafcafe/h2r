@@ -291,7 +291,14 @@ fn the_game_plays_once_halo_2_is_there_and_the_rest_follows() {
     );
     let following = desk.device.host().following();
     assert_eq!(following.queue.left, ["coagulation", "zanzibar"]);
-    assert_eq!((following.queue.levels, following.comes), (2, false));
+    assert_eq!(
+        (
+            following.queue.ready(),
+            following.queue.levels.len(),
+            following.comes
+        ),
+        (0, 2, false)
+    );
     assert!(desk.device.started.lock().unwrap().is_some());
     assert!(desk.there("seed/analysis.h2a").is_file());
     let there = desk.there("seed/h2data").join(offer).join("a.map");

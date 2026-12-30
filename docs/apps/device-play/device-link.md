@@ -59,6 +59,15 @@ most the block under way. When the computer stops a transfer, it finishes sendin
 at a block boundary and waits for the device to close the connection after it
 has saved the blocks it received.
 
+## The game that runs
+
+`h2host::link::tick` joins the two ends a few times a second, inside the app:
+
+```text
+computer ─ queue, watch ─> Host ─ following ─> boot::maps_coming ─> lobby, copy machine, panel
+computer <─ plays, picked ─ Host <─ wishes ─── boot::maps_coming <─ the copy machine's hook
+```
+
 ## Rules and limits
 
 - While the game runs, the disc takes new files and nothing else: what is there

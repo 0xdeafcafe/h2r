@@ -108,12 +108,14 @@ pub use linked::*;
 
 #[cfg(all(feature = "link", unix))]
 mod linked {
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
 
     use anyhow::Context;
-    use device_link::host::{App, Host, Next, Said, begin as listen};
+    use boot::maps_coming;
+    use device_link::host::{App, Following, Host, Next, Said, begin as listen};
     use device_link::store::Places;
-    use device_link::wire::Bots;
+    use device_link::wire::{Bots, Wishes};
 
     use super::{Layout, OsString, Where, ready, with_sent};
 
@@ -292,6 +294,56 @@ mod linked {
         }
     }
 
+    /// Between the game's slices: tells it which maps still come, and the
+    /// computer what the game wants. A few times a second is often enough.
+    pub fn tick() {
+        const EVERY: Duration = Duration::from_millis(200);
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        let Some(link) = link() else {
+            return;
+        };
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|at| at.elapsed() < EVERY) {
+            return;
+        }
+        *last = Some(Instant::now());
+        maps_coming::tell(coming(link.host.following()));
+        let wants = maps_coming::wants();
+        link.host.wishes(Wishes {
+            plays: wants.plays,
+            picked: wants.picked,
+        });
+    }
+
+    /// The same in the game's own words.
+    fn coming(following: Following) -> maps_coming::Coming {
+        let levels = following
+            .queue
+            .levels
+            .into_iter()
+            .map(|l| maps_coming::Level {
+                name: l.name,
+                needs: l.needs,
+            });
+        maps_coming::Coming {
+            comes: following.comes,
+            left: following.queue.left,
+            levels: levels.collect(),
+            now: following.now.map(|(path, came, all)| {
+                let file = path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                maps_coming::Now {
+                    name: file.strip_suffix(".map").unwrap_or(&file).to_owned(),
+                    came,
+                    all,
+                }
+            }),
+        }
+    }
+
     /// The app is on the screen again.
     pub fn woke() {
         if let Some(link) = link() {
@@ -341,6 +393,8 @@ mod linked {
     pub fn runs(_: &str) {}
 
     pub fn ended(_: &str) {}
+
+    pub fn tick() {}
 
     pub fn woke() {}
 }

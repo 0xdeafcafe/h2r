@@ -107,6 +107,10 @@ pub const STEPS: u32 = 16;
 const COPY_SLOT: u32 = 0x0055_bd10;
 /// Give the menu and its shared resources up to 64 MiB per loading frame.
 const BOOT_STEPS: u32 = 128;
+/// The priority of the copy under way: 0 one the game makes ahead of time, 1
+/// one that a screen waits for, 2 the loading screen's own
+/// (`0x1638bf`, docs/runtime/cache-slots-host-copy.md).
+const COPY_PRIORITY: u32 = 0x0055_bf24;
 /// Yields to wait for one job before leaving the rest to the next frame.
 pub const YIELDS: u32 = 8;
 /// Wall time one boosted loading-frame call may spend stepping the copy
@@ -226,6 +230,33 @@ pub fn source_waits(vfs: &std::sync::Mutex<vfs::Vfs>, path: &str, player: bool) 
     waits
 }
 
+/// Whether the machine is about to open a level that is still to come to this
+/// device.
+fn level_waits_for_the_computer(m: &dyn GuestMemory) -> bool {
+    if !crate::maps_coming::on() {
+        return false;
+    }
+    let priority = m.u32(COPY_PRIORITY).unwrap_or(0);
+    opening_source(m).is_some_and(|path| crate::maps_coming::holds(&path, priority))
+}
+
+/// Tells whoever sends maps whether the game is played, and whether this step
+/// waits for one ([`crate::maps_coming`]). A loading screen that waits is no
+/// play: the map it waits for has to come.
+fn waits_for_the_computer(m: &mut dyn GuestMemory, ret: u32) -> bool {
+    use crate::layout_glue::ReadGm;
+    use crate::level_boot::{MODE_MAINMENU, active_mode};
+    use crate::maps_coming;
+    maps_coming::arrived(m);
+    let holds = level_waits_for_the_computer(&*m);
+    if ret == MAIN_LOOP_RETURN {
+        maps_coming::plays(active_mode(&ReadGm(&*m)).is_some_and(|mode| mode != MODE_MAINMENU));
+    } else if holds {
+        maps_coming::plays(false);
+    }
+    holds
+}
+
 /// A boosted call: up to `steps` steps, handing back once `limit` of wall
 /// time has passed (the first step always runs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,6 +363,10 @@ pub async fn steps_within(
         if !done {
             break;
         }
+        // The hook looked at the first step only.
+        if cx.read(level_waits_for_the_computer) {
+            break;
+        }
         host_chunks(&cx)?;
         eax = cx.call(copy.clone()).await?.eax;
     }
@@ -387,6 +422,13 @@ impl hooks::Feature for MapCopy {
                 let ret = mem.u32(c.cpu.esp)?;
                 if ret != LOADING_LOOP_RETURN && ret != MAIN_LOOP_RETURN {
                     return Ok(Flow::Continue);
+                }
+                // A computer still sends maps to this device: a level that
+                // is not here waits, and the ones that came are tried again.
+                if crate::maps_coming::linked() && waits_for_the_computer(&mut *mem, ret) {
+                    drop(mem);
+                    c.cpu.eax &= !0xff;
+                    return c.ret(0).map(Flow::Return);
                 }
                 // About to open a store level the VFS has not resolved
                 // (the menu's predictive copy): ask for it and skip this
@@ -716,6 +758,39 @@ mod tests {
             Some(&GuestCall::new(guest_layout::points::CACHE_COPY_STEP.base))
         );
         assert_eq!(m.slot, m.source);
+    }
+
+    #[test]
+    fn a_level_that_is_still_to_come_waits_and_the_sending_goes_on() {
+        use crate::maps_coming::{tell, tests, wants};
+        let _alone = tests::alone();
+        let mut g = FakeGuest::new();
+        let mut path = b"d:\\maps\\zanzibar.map".to_vec();
+        path.resize(SOURCE_PATH_LEN, 0);
+        g.put_u32(STATE, OPEN_STATE)
+            .put(SOURCE_PATH, &path)
+            .put_u32(COPY_PRIORITY, 2)
+            .put(0x0055_acac, &[0; 0x840]);
+        assert!(
+            !waits_for_the_computer(&mut g, LOADING_LOOP_RETURN),
+            "nobody sends"
+        );
+        tell(tests::coming(&["zanzibar"]));
+        crate::maps_coming::plays(true);
+        assert!(waits_for_the_computer(&mut g, LOADING_LOOP_RETURN));
+        assert!(!wants().plays, "a loading screen that waits is no play");
+        assert_eq!(wants().picked, ["zanzibar"]);
+        g.put_u32(STATE, OPEN_STATE + 1);
+        assert!(
+            !waits_for_the_computer(&mut g, LOADING_LOOP_RETURN),
+            "it is open"
+        );
+        g.put_u32(STATE, OPEN_STATE);
+        tell(tests::coming(&[]));
+        assert!(
+            !waits_for_the_computer(&mut g, LOADING_LOOP_RETURN),
+            "it came"
+        );
     }
 
     #[test]

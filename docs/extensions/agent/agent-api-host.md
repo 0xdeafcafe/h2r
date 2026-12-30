@@ -186,6 +186,11 @@ level backend printed (`ActiveSandbox::unserved` in
 does not start, and its status line says so
 (`lobby_tabs::Reason::LevelRefused`).
 
+On a device that ick still sends maps to, a level that is not there, or lacks a
+shared map, is `UNAVAILABLE` with whether it is on its way, and is sent before the
+others from then on (`maps_coming::refused`). `game.levels` lists the maps that are
+there at that moment.
+
 Refusals: an unknown level is `INVALID_PARAMS` listing the disc's
 levels; so are a `difficulty` for a multiplayer map, a `variant` for a
 campaign mission, an unknown difficulty or game type, `firefight` on a map

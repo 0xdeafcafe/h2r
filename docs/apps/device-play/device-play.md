@@ -85,6 +85,14 @@ its own connection (`run::after`, `Live::follows`), in the order of `order.rs`:
   (`order::next`). One that was under way is kept as it is and goes on later.
 - Nothing is sent while a match or a level is played. `watch.rs` asks the game
   every second how it stands (`Ask::Watch`).
+- A map that comes is in the game at once: `vfs::DirDiscBackend` looks again in
+  a folder that changed, and the map cache tries it anew
+  ([cache-slots.md](../../runtime/cache-slots.md#a-level-that-is-still-to-come)).
+- A level that is not there does not start. The lobby's status line says
+  "This map is still downloading", or that nobody sends it
+  (`lobby_tabs::Reason::MapComing`, `MapNotSent`); a campaign level waits behind
+  the menu's loading widget, and one that starts another way on the loading
+  screen. Each asks for that level first. `game.load` answers `UNAVAILABLE`.
 - What is there of another disc goes before the game starts (`Does::drops_old`).
 - With one level picked, that level and what it needs goes, and nothing follows.
 - Stop, or another Play on that device, ends it, and what was sent counts.

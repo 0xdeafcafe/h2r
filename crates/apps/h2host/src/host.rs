@@ -91,6 +91,7 @@ fn guest(layout: Layout, store: Arc<settings::Store>, xbe: Vec<u8>) -> app::work
             }),
             return_to_menu: Some(host.loading_screen()),
             between_slices: Some(Box::new(move |k: &kernel::Kernel| {
+                link::tick();
                 host.tick(k.clock().counter()) == app::Control::Continue
             })),
             on_vfs: cloud.as_ref().map(|c| c.on_vfs()),
