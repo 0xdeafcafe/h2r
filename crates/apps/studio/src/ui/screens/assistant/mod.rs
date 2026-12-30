@@ -6,7 +6,8 @@
 //!
 //! ```text
 //!   tools      Conversations   New   the name      Connections   Settings
-//!   said.rs    what was said and done, asks.rs the questions
+//!   said.rs    what was said and done, asks.rs the questions, held.rs why
+//!              an answer did not come
 //!   first.rs   the same place before anything is said
 //!   say.rs     what waits, the labels, the box, Send or Stop
 //! ```
@@ -14,6 +15,7 @@
 mod asks;
 mod connect;
 mod first;
+mod held;
 mod said;
 mod say;
 
@@ -28,17 +30,19 @@ use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::app::{App, dates};
 use crate::assistant::conversation::{About, Conversation};
+use crate::assistant::list::{self, Found, Sign};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::Shown;
-use crate::ui::kit::field::TextField;
+use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::row;
+use crate::ui::kit::talk::states::{Chat, Mark};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{feedback, talk};
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 use crate::ui::Studio;
@@ -46,6 +50,8 @@ use crate::viewport::Gpu;
 
 /// What the button that lists Guilty Spark's conversations does.
 const HIS: &str = "What he was asked, and what he answered";
+/// The head over the conversations of a level.
+const GROUP: f32 = 20.0;
 const LARGE: &str = "Picture###assistant-large";
 
 /// The pictures of the conversation shown, read off the window's thread.
@@ -107,8 +113,9 @@ impl Pictures {
 
 #[derive(Default)]
 pub(super) struct Assistant {
-    /// Every conversation is listed, not only those of what is open.
-    all: bool,
+    /// The conversation that was read last, which the list keeps marked.
+    here: Option<String>,
+    finds: Finds,
     /// The conversation whose name is being typed.
     renames: Option<Draft<String>>,
     said: said::Said,
@@ -167,13 +174,21 @@ impl SharedPane for Assistant {
         self.connect.left();
         let room = dock.rest();
         let mut dock = Dock::new(ui, room);
-        let height = self.say.height(cx, room).min(room.height() * 0.7);
-        let foot = dock.cut(Edge::Bottom, Len::Is(height));
+        if shown.is_some() {
+            self.here.clone_from(&shown);
+        }
+        // There is nothing to type for before somebody can answer.
+        let foot = (!self.nobody(cx, shown.as_deref())).then(|| {
+            let height = self.say.height(cx, room).min(room.height() * 0.7);
+            dock.cut(Edge::Bottom, Len::Is(height))
+        });
         dock.fill(|room| match shown.as_deref() {
             Some(id) => self.conversation(cx, id, room),
             None => self.list(cx, room),
         });
-        self.foot(cx, shown.as_deref(), foot, pane);
+        if let Some(foot) = foot {
+            self.foot(cx, shown.as_deref(), foot, pane);
+        }
         self.enlarged(cx);
     }
 }
@@ -228,15 +243,11 @@ impl Assistant {
         let ui = cx.ui;
         let now = cx.app.assistant_about();
         let mine: HashSet<String> = cx.app.assistant.about(&now).0.iter().map(|c| c.id.clone()).collect();
-        let (mut rows, others): (Vec<_>, Vec<_>) = listed(cx.app).into_iter().partition(|c| mine.contains(&c.id));
-        let (own, more) = (rows.len(), others.len());
-        if self.all || own == 0 {
-            rows.extend(others);
-        }
         let his = cx.app.assistant.list.iter().filter(|c| c.spark && !c.said_nothing()).count();
         let shows = cx.app.spark.choices().chats;
-        let his_words = if shows { "Hide Guilty Spark's chats".to_owned() } else { format!("Show Guilty Spark's chats, {his}") };
-        if rows.is_empty() {
+        self.finds.look(cx.app);
+        let rows = listed(cx.app, &mine, &self.finds);
+        if rows.is_empty() && !self.finds.on() {
             return match cx.app.assistant.loading() {
                 true => _ = feedback::empty(ui, "assistant-none", Icon::Chat, "Reading the conversations", "", None, room.size()),
                 false => self.nothing_yet(cx, None, room),
@@ -244,35 +255,41 @@ impl Assistant {
         }
         let about = [now.package.as_deref().map(|p| cx.app.package_name(p)), now.map.as_deref().map(|m| cx.app.name_of_map(m))];
         let about = about.into_iter().flatten().next();
-        room.scroll(ui, "##assistant-list", |column| {
+        let mut dock = Dock::new(ui, room);
+        dock.top(size::SEARCH + 2.0 * space::EDGE, |bar| {
+            bar.pad(Pad::all(space::EDGE)).draw(ui, |field| {
+                let tip = Tip::new("Find", "Shows the conversations whose name has these words, or in which they were said");
+                field::search(ui, "assistant-find", tip, "Find in what was said", &mut self.finds.what, field.width());
+            });
+        });
+        dock.fill(|room| room.scroll(ui, "##assistant-list", |column| {
             let mut group = None;
             for one in &rows {
-                let its = mine.contains(&one.id);
-                if group.replace(its) != Some(its) {
-                    column.put(|_| row::group(ui, if its { about.as_deref().unwrap_or("With nothing open") } else { "Others" }));
+                if group.replace(one.mine) != Some(one.mine) {
+                    if !one.mine && rows[0].mine {
+                        column.space(space::EDGE);
+                    }
+                    let words = if one.mine { about.as_deref().unwrap_or("With nothing open") } else { "Other levels" };
+                    column.put(|_| row::group_height(ui, words, GROUP));
                 }
                 column.put(|width| self.listed(cx, one, width));
             }
-            if more > 0 && own > 0 {
-                let words = if self.all { "Fewer".to_owned() } else { format!("All, {more} more") };
-                column.inset(Pad { top: space::ICON, ..Pad::sides(space::EDGE, 0.0) }, |tail| {
-                    tail.put(|_| {
-                        if Button::new("assistant-all", &words, "Lists the conversations about other maps and packages too").tone(Tone::Link).show(ui) {
-                            self.all ^= true;
-                        }
-                    });
+            if rows.is_empty() {
+                column.inset(Pad::sides(space::EDGE, 0.0), |none| {
+                    none.put(|width| talk::says(ui, "None of the conversations has these words", t::DIM, width));
                 });
             }
             if his > 0 {
-                column.inset(Pad { top: space::ICON, ..Pad::sides(space::EDGE, 0.0) }, |tail| {
+                let words = if shows { "Hide Guilty Spark's chats".to_owned() } else { format!("Show Guilty Spark's chats, {his}") };
+                column.inset(Pad { top: space::EDGE, ..Pad::sides(space::EDGE, 0.0) }, |tail| {
                     tail.put(|_| {
-                        if Button::new("assistant-spark", &his_words, HIS).tone(Tone::Link).show(ui) {
+                        if Button::new("assistant-spark", &words, HIS).tone(Tone::Link).show(ui) {
                             self.list_his(cx.app, !shows);
                         }
                     });
                 });
             }
-        });
+        }));
     }
 
     /// Whether Guilty Spark's conversations are listed.
@@ -282,11 +299,12 @@ impl Assistant {
 
     fn listed(&mut self, cx: &mut Cx<'_, '_>, one: &Listed, width: f32) {
         let ui = cx.ui;
-        let Listed { id, name, note } = one;
+        let Listed { id, name, line, note, mark, .. } = one;
         if let Some(draft) = self.renames.as_mut().filter(|draft| &draft.of == id) {
             let tip = Tip::new("Name", "What the conversation is called in the list. Return keeps it");
+            let above = ((size::TWO_LINE_ROW - size::field()) * 0.5).floor();
             let renamed = layout::column_wide(ui, width, |column| {
-                column.inset(Pad::sides(space::EDGE, 0.0), |field| field.put(|width| {
+                column.inset(Pad { left: space::EDGE, top: above, right: space::EDGE, bottom: above }, |field| field.put(|width| {
                     let field = TextField::new("assistant-name", tip, "Name", width);
                     draft.show_checked(ui, field, |name| cx.app.assistant_rename(id, name)).is_some()
                 }))
@@ -298,26 +316,21 @@ impl Assistant {
             return;
         }
         let key = format!("assistant-c-{id}");
-        let working = cx.app.assistant.working(id);
-        let news = cx.app.assistant.talk(id).is_some_and(|t| t.news || !t.asks.is_empty());
-        let note = match (news, working) {
-            (true, _) => "New",
-            (_, true) => "Working",
-            _ => note.as_str(),
-        };
-        let hit = Row::new(&key, name).list().icon(Icon::Chat).note(note).changed(news).does("Opens it, to read and go on with").show_width(ui, width);
         let more = format!("assistant-more-{id}");
-        if let Some(_menu) = menu::context(ui, &more, &hit.at) {
-            if MenuRow::new("assistant-rename", "Rename").does("Gives it another name in the list").show(ui) {
+        let here = self.here.as_ref() == Some(id);
+        let hit = Chat { id: &key, more: &more, mark: *mark, name, line, note, here }.show(ui, width);
+        let asked = hit.more || hit.at.asks_menu(ui);
+        if let Some(_menu) = menu::context_at(ui, &more, hit.at.rect(), asked) {
+            if MenuRow::new("assistant-rename", "Rename").key(Bound::Own("F2")).does("Gives it another name in the list").show(ui) {
                 self.renames = Some(Draft::new(id.clone(), name));
             }
             if MenuRow::new("assistant-delete", "Delete").does("Takes it off this computer. What it changed stays").icon(Icon::Delete).danger().show(ui) {
                 self.wrong = cx.app.assistant_forget(id).err().unwrap_or_default();
             }
         }
-        if hit.rename {
+        if crate::ui::kit::rename::requested(ui, &hit.at) {
             self.renames = Some(Draft::new(id.clone(), name));
-        } else if hit.clicked {
+        } else if hit.at.clicked {
             cx.app.assistant_show(id);
             self.say.take();
         }
@@ -346,21 +359,126 @@ impl Assistant {
     }
 }
 
+/// What the list is searched for, and what that found. What was said is read
+/// again only once there is something new in it.
+#[derive(Default)]
+struct Finds {
+    what: String,
+    /// What was found, for which words, when so much had been said.
+    of: (String, u64),
+    found: HashMap<String, Found>,
+}
+
+impl Finds {
+    fn on(&self) -> bool {
+        !self.what.trim().is_empty()
+    }
+
+    fn look(&mut self, app: &App) {
+        if !self.on() {
+            self.found.clear();
+            self.of = Default::default();
+            return;
+        }
+        let said = app.assistant.list.iter().map(|c| c.entries.len() as u64 + c.used).fold(0, u64::wrapping_add);
+        if self.of.0 == self.what && self.of.1 == said {
+            return;
+        }
+        self.of = (self.what.clone(), said);
+        self.found = app.assistant.list.iter().filter_map(|c| Some((c.id.clone(), list::finds(c, self.what.trim())?))).collect();
+    }
+
+    /// The line to show of conversation `c`: what it stands at, or where the
+    /// words were said. None when they were not.
+    fn line(&self, app: &App, c: &Conversation) -> Option<String> {
+        let stands = || list::line(c, app.assistant.talk(&c.id));
+        if !self.on() {
+            return Some(stands());
+        }
+        match self.found.get(&c.id)? {
+            Found::Name => Some(stands()),
+            Found::Line(line) => Some(line.clone()),
+        }
+    }
+}
+
 /// A conversation as the list has it.
 struct Listed {
     id: String,
     name: String,
+    /// It is about what is open.
+    mine: bool,
+    mark: Mark,
+    /// What it waits for or did last.
+    line: String,
     /// What it is about, and when it was last used.
     note: String,
 }
 
-/// Those something was said in, the last used first. Guilty Spark's are left
-/// out until they are asked for.
-fn listed(app: &App) -> Vec<Listed> {
+/// Whether the list has nothing in it.
+fn none_listed(app: &App) -> bool {
+    let his = app.spark.choices().chats;
+    !app.assistant.list.iter().any(|c| !c.said_nothing() && (his || !c.spark))
+}
+
+/// Those something was said in and `finds` has: first the ones about what is
+/// open, which are `mine`, and of each the last used first. Guilty Spark's are
+/// left out until they are asked for.
+fn listed(app: &App, mine: &HashSet<String>, finds: &Finds) -> Vec<Listed> {
     let now = dates::now();
     let his = app.spark.choices().chats;
     let mut all: Vec<&Conversation> = app.assistant.list.iter().filter(|c| !c.said_nothing() && (his || !c.spark)).collect();
-    all.sort_by_key(|c| std::cmp::Reverse(c.used));
-    let note = |c: &Conversation| [of(app, c), dates::ago(now, c.used)].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", ");
-    all.into_iter().map(|c| Listed { id: c.id.clone(), name: c.name(), note: note(c) }).collect()
+    all.sort_by_key(|c| (!mine.contains(&c.id), std::cmp::Reverse(c.used)));
+    let one = |c: &Conversation| {
+        let mine = mine.contains(&c.id);
+        // The head over them says the level already.
+        let about = if mine && c.about.tag.is_none() { String::new() } else { of(app, c) };
+        let note = [about, dates::ago(now, c.used)].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", ");
+        let mark = match list::sign(app.assistant.talk(&c.id)) {
+            Sign::Wants => Mark::Dot(t::GOLD),
+            Sign::News => Mark::Dot(t::LINK),
+            Sign::Working => Mark::Ring,
+            Sign::Quiet => Mark::None,
+        };
+        Some(Listed { id: c.id.clone(), name: c.name(), mine, mark, line: finds.line(app, c)?, note })
+    };
+    all.into_iter().filter_map(one).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant::conversation::Entry;
+    use crate::assistant::wire::Message;
+
+    fn chat(id: &str, said: &str, map: Option<&str>, used: u64) -> Conversation {
+        let mut c = Conversation { id: id.into(), title: format!("The {id}"), used, ..Conversation::default() };
+        c.about.map = map.map(str::to_owned);
+        c.entries.push(Entry::You { message: Message::text(said), turn: None });
+        c.entries.push(Entry::Said { id: "s".into(), text: format!("Done with {id}.") });
+        c
+    }
+
+    #[test]
+    fn the_list_has_this_level_first_and_a_search_leaves_what_has_the_words() {
+        let mut app = App::new();
+        for c in [chat("sea", "Light the wall", Some("zanzibar"), 30), chat("base", "Add rocks", None, 20), chat("sky", "A red evening", None, 25)] {
+            app.assistant.show_tour_conversation(c, None);
+        }
+        let mine: HashSet<String> = ["base", "sky"].map(str::to_owned).into();
+        let mut finds = Finds::default();
+        finds.look(&app);
+        let ids = |finds: &Finds| listed(&app, &mine, finds).into_iter().map(|l| (l.id, l.mine)).collect::<Vec<_>>();
+        assert_eq!(ids(&finds), [("sky".into(), true), ("base".into(), true), ("sea".to_owned(), false)]);
+        finds.what = "rocks".into();
+        finds.look(&app);
+        assert_eq!(ids(&finds), [("base".to_owned(), true)]);
+        assert_eq!(listed(&app, &mine, &finds)[0].line, "Add rocks", "it shows where they were said");
+        finds.what = "nowhere".into();
+        finds.look(&app);
+        assert!(ids(&finds).is_empty() && finds.on());
+        finds.what.clear();
+        finds.look(&app);
+        assert_eq!(ids(&finds).len(), 3);
+    }
 }

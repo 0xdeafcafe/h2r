@@ -8,6 +8,7 @@ use std::time::Instant;
 use super::broke::{Again, Broke, Sends, SignIn};
 use super::connect::Standing;
 use super::conversation::{Choice, Entry};
+use super::wire::{Answer, Wants};
 use super::{App, Talk, again, gone};
 use crate::app::dates;
 
@@ -175,5 +176,26 @@ impl App {
             self.assistant_undo(id, &used)?;
         }
         Ok(())
+    }
+}
+
+impl App {
+    /// What is typed in the box answers the question that waits, in the
+    /// person's own words. None when no question waits, or nothing is typed.
+    pub(crate) fn assistant_answer_in_words(&mut self, id: &str) -> Option<Result<(), String>> {
+        let words = self.assistant.draft.text.trim().to_owned();
+        let (ask, questions) = self.assistant.talk(id)?.asks.iter().find_map(|o| match &o.ask.wants {
+            Wants::Answers(all) => Some((o.ask.id.clone(), all.iter().map(|q| q.id.clone()).collect::<Vec<_>>())),
+            Wants::Leave { .. } => None,
+        })?;
+        if words.is_empty() {
+            return None;
+        }
+        let told = questions.into_iter().map(|q| (q, vec![words.clone()])).collect();
+        let went = self.assistant_answer(id, &ask, &Answer::Told(told));
+        if went.is_ok() {
+            self.assistant.draft.text.clear();
+        }
+        Some(went)
     }
 }

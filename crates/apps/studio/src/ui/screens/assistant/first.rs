@@ -3,22 +3,27 @@
 //! said"). While nothing else wants Guilty Spark it is his question, and the
 //! page keeps a place for him over it. He is never drawn here: he is the one
 //! on the window (`ui::spark`), who comes over.
+//!
+//! With nobody to answer it is who could, each alike.
 
 use spark_guide::lines;
 
-use crate::assistant::connect::Standing;
+use crate::app::App;
+use crate::assistant::connect::{Standing, install_url};
+use crate::assistant::conversation::{Choice, Way};
 use crate::assistant::labels::{self, Open};
-use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::feedback;
-use crate::ui::kit::icon::Icon;
+use crate::assistant::ollama;
+use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::motion::{RISE, Ways, ease};
 use crate::ui::kit::spark::VISITS;
-use crate::ui::kit::talk;
+use crate::ui::kit::talk::{self, states};
 use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 
 use super::Assistant;
+use super::said::ROUND;
 
 /// Beside all of it, where the panel has the room.
 const SIDES: (f32, f32) = (13.0, 41.0);
@@ -26,10 +31,12 @@ const SIDES: (f32, f32) = (13.0, 41.0);
 const WANTS: f32 = 290.0;
 /// His place, and the room under it, under the words, and over each thing to
 /// ask.
-const PLACE: f32 = VISITS + 2.0;
-const UNDER_HIM: f32 = 14.0;
-const UNDER_WORDS: f32 = 18.0;
+const PLACE: f32 = VISITS + 4.0;
+const UNDER_HIM: f32 = 10.0;
+const UNDER_WORDS: f32 = 10.0;
 const APART: f32 = 4.0;
+/// Over "Who should answer?".
+const OVER_WHO: f32 = 30.0;
 /// The least height that holds him with the rest.
 const LEAST: f32 = 320.0;
 /// When the words are there, in seconds after the page came, and how long
@@ -58,24 +65,145 @@ fn sides(width: f32) -> f32 {
     ((width - WANTS) * 0.5).clamp(SIDES.0, SIDES.1).floor()
 }
 
+/// Those who can answer, in the order they are shown.
+const WHO: [Choice; 5] = [Choice::ALL[1], Choice::ALL[0], Choice::OLLAMA, Choice::ALL[2], Choice::ALL[3]];
+
+/// The one thing that gets somebody ready to answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gets {
+    Use,
+    SignIn,
+    Get,
+    Download,
+    Stop,
+    Look,
+    /// It is looked for.
+    Nothing,
+}
+
+impl Gets {
+    /// The words of its button, and what that does.
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Use | Self::Nothing => ("Use it", "It answers from now on. You can change that at any time"),
+            Self::SignIn => ("Sign in", "Opens the program's own sign-in. ick sees no password and no key"),
+            Self::Get => ("Get it", "Opens the page it comes from in your browser"),
+            Self::Download => ("Download", "Ollama downloads the model to your computer and keeps it"),
+            Self::Stop => ("Stop", "Ends the download. What is here already is not downloaded again"),
+            Self::Look => ("Look again", "Asks again whether it runs. Open Ollama first"),
+        }
+    }
+}
+
+/// How `choice` stands in plain words, and what gets it ready. `coming` is how
+/// far its download is.
+fn stands(choice: Choice, standing: &Standing, coming: Option<f32>) -> (String, Gets) {
+    let ollama = choice.way == Way::Ollama;
+    if let Some(share) = coming {
+        return (format!("Downloading a model, {} %", (share * 100.0) as u32), Gets::Stop);
+    }
+    match standing {
+        Standing::Ready(how) => ((*how).to_owned(), Gets::Use),
+        Standing::Looking => ("Looking for it".to_owned(), Gets::Nothing),
+        Standing::Missing if ollama => ("Runs on this computer, no account".to_owned(), Gets::Get),
+        Standing::Missing => ("Not on this computer".to_owned(), Gets::Get),
+        Standing::SignedOut => ("Here, signed out".to_owned(), Gets::SignIn),
+        Standing::Asleep => ("Here, not running".to_owned(), Gets::Look),
+        Standing::NoModel => (format!("Here, needs a model of {}", ollama::size(App::assistant_offer().1)), Gets::Download),
+    }
+}
+
 impl Assistant {
-    /// Conversation `id`, or the list, with nothing in it yet.
-    pub(super) fn nothing_yet(&mut self, cx: &mut Cx<'_, '_>, id: Option<&str>, room: Area) {
+    /// Whether nothing is said yet and the one who is to answer cannot: the
+    /// page is who can, and there is no box to type in.
+    pub(super) fn nobody(&self, cx: &mut Cx<'_, '_>, id: Option<&str>) -> bool {
+        let empty = match id {
+            Some(id) => cx.app.assistant.get(id).is_some_and(|c| c.entries.is_empty()) && !self.asks.any(cx.app, id),
+            None => !self.finds.on() && !cx.app.assistant.loading() && super::none_listed(cx.app),
+        };
+        empty && cx.app.assistant.draft.is_empty() && !self.answers_soon(cx, id)
+    }
+
+    /// The one who is to answer can, or is looked for.
+    fn answers_soon(&self, cx: &mut Cx<'_, '_>, id: Option<&str>) -> bool {
         let choice = match id.and_then(|id| cx.app.assistant.get(id)) {
             Some(c) => c.choice,
             None => cx.app.assistant.settings().choice,
         };
-        let who = choice.label();
-        let (words, does) = match cx.app.assistant_standing(choice) {
-            Standing::Ready(_) | Standing::Looking => return self.first_things(cx, id.is_none(), room),
-            Standing::Missing => (format!("{who} is not on this computer"), "Shows who can answer here, and how to get them"),
-            Standing::SignedOut => (format!("{who} is not signed in"), "Shows who can answer here, and how to sign in"),
-            Standing::Asleep => (format!("{who} is not running. Open it, and it can answer"), "Shows how each of them stands"),
-            Standing::NoModel => (format!("{who} has no model that can answer"), "Shows the model it can download"),
-        };
-        if feedback::empty(cx.ui, "assistant-first", Icon::Chat, &words, "", Some(("Connections\u{2026}", does)), room.size()) {
-            cx.app.assistant.connect = true;
+        matches!(cx.app.assistant_standing(choice), Standing::Ready(_) | Standing::Looking)
+    }
+
+    /// Conversation `id`, or the list, with nothing in it yet.
+    pub(super) fn nothing_yet(&mut self, cx: &mut Cx<'_, '_>, id: Option<&str>, room: Area) {
+        if self.answers_soon(cx, id) {
+            self.first_things(cx, id.is_none(), room);
+        } else {
+            self.who_answers(cx, room);
         }
+    }
+
+    /// All who could answer, each alike: how it stands, and the one thing that
+    /// gets it ready.
+    fn who_answers(&mut self, cx: &mut Cx<'_, '_>, room: Area) {
+        let ui = cx.ui;
+        let mut does = None;
+        room.scroll(ui, "##assistant-nobody", |column| {
+            column.inset(ROUND, |body| {
+                body.space(OVER_WHO);
+                body.put(|width| talk::welcome(ui, "Who should answer?", "", 1.0, width));
+                body.gap(APART);
+                body.put(|width| {
+                    let use_it = Button::new("assistant-by-guide", "Use it", "Guilty Spark answers from the guide. Nothing leaves this computer");
+                    if states::who(ui, "Guilty Spark's guide", "Finds it in the guide and shows you", &use_it, width) {
+                        does = Some((None, Gets::Use));
+                    }
+                });
+                for choice in WHO {
+                    let standing = cx.app.assistant_standing(choice);
+                    // Rush is for who has it already.
+                    if choice.way == Way::Rush && !standing.ready() {
+                        continue;
+                    }
+                    let coming = cx.app.assistant.links.pull.as_ref().filter(|p| choice.way == Way::Ollama && p.failed.is_none()).map(|p| p.share());
+                    let (stands, gets) = stands(choice, &standing, coming);
+                    let key = format!("assistant-by-{}", choice.id());
+                    let (words, tip) = gets.words();
+                    let button = Button::new(&key, words, tip).off((gets == Gets::Nothing).then_some("ick is looking for it"));
+                    if body.put(|width| states::who(ui, choice.label(), &stands, &button, width)) {
+                        does = Some((Some(choice), gets));
+                    }
+                }
+                if !self.wrong.is_empty() {
+                    body.put(|width| feedback::explain(ui, Level::Error, &self.wrong, width));
+                }
+            });
+        });
+        let Some((choice, gets)) = does else { return };
+        self.wrong.clear();
+        let Some(choice) = choice else { return cx.app.spark_uses_guide() };
+        let went = match gets {
+            Gets::Use => cx.app.pick_default_assistant(choice),
+            Gets::SignIn => {
+                cx.app.assistant.links.awaited = Some(choice);
+                cx.app.pick_default_assistant(choice).and_then(|()| cx.app.assistant_sign_in(choice))
+            }
+            Gets::Get => {
+                cx.app.assistant.links.awaited = Some(choice);
+                button::open_web(ui, install_url(choice));
+                Ok(())
+            }
+            Gets::Download => cx.app.pick_default_assistant(choice).and_then(|()| cx.app.assistant_download()),
+            Gets::Stop => {
+                cx.app.assistant.links.pull = None;
+                Ok(())
+            }
+            Gets::Look => {
+                cx.app.assistant.links.look_again();
+                Ok(())
+            }
+            Gets::Nothing => Ok(()),
+        };
+        self.wrong = went.err().unwrap_or_default();
     }
 
     fn first_things(&mut self, cx: &mut Cx<'_, '_>, list: bool, room: Area) {
@@ -157,6 +285,19 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assistant::connect::SIGNED_IN;
+
+    #[test]
+    fn each_who_could_answer_has_one_thing_that_gets_it_ready() {
+        let of = |choice, standing: Standing| stands(choice, &standing, None);
+        assert_eq!(of(WHO[0], Standing::Missing), ("Not on this computer".into(), Gets::Get));
+        assert_eq!(of(WHO[1], Standing::SignedOut), ("Here, signed out".into(), Gets::SignIn));
+        assert_eq!(of(WHO[1], Standing::Ready(SIGNED_IN)).1, Gets::Use);
+        assert_eq!(of(Choice::OLLAMA, Standing::Missing), ("Runs on this computer, no account".into(), Gets::Get));
+        assert_eq!(of(Choice::OLLAMA, Standing::NoModel).1, Gets::Download);
+        assert_eq!(stands(Choice::OLLAMA, &Standing::NoModel, Some(0.355)), ("Downloading a model, 35 %".into(), Gets::Stop));
+        assert_eq!(WHO.map(Choice::label), ["Codex", "Claude", "Ollama", "Claude through Rush", "Codex through Rush"]);
+    }
 
     #[test]
     fn the_words_come_one_after_another_and_at_once_with_no_movement() {
