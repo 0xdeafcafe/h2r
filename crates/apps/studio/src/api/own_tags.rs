@@ -46,7 +46,7 @@ const SHARE: MethodDef = def(
     "Back to shared: what has the level's own `tag` gets the shared one again, and the copy goes with the copies that were made only to name it. One undo step; the edits of the copy go with it. `stays` are copies a build put in the level's file: nothing uses them any more, and they stay in it",
     r#"{"tag":"string|integer","dry_run?":"boolean"}"#,
     r#"{"dry_run":"boolean","tag":"string","to":"string","drops":"[string]","stays":"[string]","placed":"[{block,index}]","points":"[{tag,path,to}]"}"#,
-    r#"{"tag":"weap:objects\\test\\rifle__example"}"#,
+    r#"{"tag":"weap:halo2\\user\\unsorted-00000001\\objects\\test\\rifle__example"}"#,
 );
 
 impl Provider for OwnTags {
@@ -116,7 +116,8 @@ fn room_json(room: Option<Room>) -> Value {
 fn copy_key(app: &App, plan: &Plan, like: TagId) -> Option<String> {
     let copy = plan.copies.iter().find(|c| c.like == like)?;
     let group = app.tags.tag(like).map(|t| ::tags::defs::fourcc_text(t.group))?;
-    Some(format!("{group}:{}", copy.path))
+    let path = app.own_path_shown(None, &copy.path).unwrap_or_else(|_| copy.path.clone());
+    Some(format!("{group}:{path}"))
 }
 
 fn plan_json(app: &App, plan: &Plan) -> Value {

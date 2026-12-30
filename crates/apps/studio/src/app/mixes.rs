@@ -476,6 +476,12 @@ impl Mix {
 
     /// One change, as one step; with a `run` it had before, instead of that
     /// step.
+    /// The sound that a save puts it in is at `target`, as the step that
+    /// chose it, or the document it is from, now has it.
+    fn place_target(&mut self, target: sound_edit::Target) {
+        self.history.place_target(target);
+    }
+
     fn step<T>(
         &mut self,
         name: &str,

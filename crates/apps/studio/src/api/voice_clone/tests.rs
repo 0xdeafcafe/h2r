@@ -748,6 +748,7 @@ fn a_kept_line_has_the_class_of_the_line_it_replaces_or_is_dialogue() {
     use crate::app::voice_takes::SPOKEN;
 
     const NEW_LINE: &str = r"sound\dialog\cortana\cortana_invented";
+    const KEPT_LINE: &str = r"halo2\user\unsorted-00000001\sound\dialog\cortana\cortana_invented";
     let t = Temp::new("batch-class");
     let mut app = test_app(&t);
     let mut api = Api::new();
@@ -782,7 +783,7 @@ fn a_kept_line_has_the_class_of_the_line_it_replaces_or_is_dialogue() {
         assert_eq!(item.maps, Maps::Names(vec!["test_a".into()]), "a level without the line has none to replace");
         assert!(!doc.mouth.is_none());
 
-        let (item, doc) = kept(NEW_LINE);
+        let (item, doc) = kept(KEPT_LINE);
         assert!(!doc.replace);
         assert_eq!(doc.class.as_deref(), Some(SPOKEN));
         assert_eq!(item.maps, Maps::default());
@@ -790,12 +791,12 @@ fn a_kept_line_has_the_class_of_the_line_it_replaces_or_is_dialogue() {
     }
 
     // A class chosen for the new line since is kept too.
-    let (item, _) = kept(NEW_LINE);
+    let (item, _) = kept(KEPT_LINE);
     let mut open = crate::app::sound_edit::open(&data, "scratch", item.source.as_deref().unwrap()).unwrap();
     open.doc.class = Some("unit_dialog".into());
     open.save().unwrap();
     save(&mut api, &mut app);
-    assert_eq!(kept(NEW_LINE).1.class.as_deref(), Some("unit_dialog"));
+    assert_eq!(kept(KEPT_LINE).1.class.as_deref(), Some("unit_dialog"));
 }
 
 /// `voice.commit` keeps a line as the batch does.

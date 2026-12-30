@@ -1,6 +1,6 @@
 //! Undo and redo over whole documents: a [`Project`] holds no samples, so a
 //! copy of one is small.
-use super::Project;
+use super::{Project, Target};
 
 /// Steps kept.
 const DEPTH: usize = 200;
@@ -100,6 +100,17 @@ impl History {
             *last = name.to_owned();
         }
         Ok(out)
+    }
+
+    /// The sound the document goes into is at `target` from here on, in every
+    /// step that goes into it: a save says where it is, which is no step.
+    pub fn place_target(&mut self, target: Target) {
+        let was = self.project.target.replace(target.clone());
+        for (_, project) in self.past.iter_mut().chain(&mut self.future) {
+            if project.target == was {
+                project.target = Some(target.clone());
+            }
+        }
     }
 
     /// Take the last step back for good, as a drag that is let go of with

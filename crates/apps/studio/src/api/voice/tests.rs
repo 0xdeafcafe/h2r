@@ -374,7 +374,7 @@ fn commit_with_a_tag_adds_the_line_to_the_edit_target_as_a_sound_item() {
     call(&mut api, &mut app, m::PACKAGE_TARGET, json!({"id": "mine"}));
     let c = call(&mut api, &mut app, m::VOICE_COMMIT, json!({"tag": "sound\\voice\\bounce"}));
     assert_eq!(c["package"], "mine");
-    assert_eq!(c["tag"], "tag:snd!:sound\\voice\\bounce");
+    assert_eq!(c["tag"], "tag:snd!:halo2\\user\\mine-00000001\\sound\\voice\\bounce");
     // The WAV is copied in unchanged; the item is a `sound` item of that tag.
     assert_eq!(
         std::fs::read(dir.join("sounds/bounce.wav")).unwrap(),

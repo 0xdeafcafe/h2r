@@ -223,7 +223,7 @@ fn a_line_is_written_by_the_assistant_picked_said_three_ways_and_kept_with_its_s
         json!({"draft": id, "take": 2, "subtitle": "Cortana: Contacts inbound."}),
     );
     let tag = k["tag"].as_str().unwrap().to_owned();
-    assert!(tag.starts_with(r"sound\dialog\levels\test_level\mission\cortana_new_contacts_inbound_"), "{tag}");
+    assert!(tag.starts_with(r"halo2\user\new-lines-00000001\sound\dialog\levels\test_level\mission\cortana_new_contacts_inbound_"), "{tag}");
     assert_eq!(k["package"], "new-lines");
 
     let loaded = ::workspace::Loaded::from_dir(&app.data_root().join("packages/new-lines")).unwrap();

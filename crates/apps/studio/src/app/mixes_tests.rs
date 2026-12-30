@@ -609,7 +609,7 @@ fn a_looping_sound_of_the_level_is_given_what_it_has_not_by_patches() {
     let made = patches(&app);
     assert_eq!(made.len(), 1, "its track is there, and is told of one sound");
     assert!(made[0].block.is_empty());
-    assert_eq!(made[0].set.iter().map(|l| (l.path.as_str(), l.value.as_str())).collect::<Vec<_>>(), [("tracks[0].sound_alternate_loop", Some(r"snd!:sounds\music\test_loop_alternate_loop"))]);
+    assert_eq!(made[0].set.iter().map(|l| (l.path.as_str(), l.value.as_str())).collect::<Vec<_>>(), [("tracks[0].sound_alternate_loop", Some(format!("snd!:{}", own(r"sounds\music\test_loop_alternate_loop")).as_str()))]);
     save_into(&mut app, &t, into(Looping::way_out(0)), None).1.unwrap();
     save_into(&mut app, &t, into(Looping::track(1, false)), WHOLE).1.unwrap();
     let (id, saved) = save_into(&mut app, &t, Target { when: Some(When::Alternate), ..into(Looping::detail(0)) }, None);
@@ -619,10 +619,10 @@ fn a_looping_sound_of_the_level_is_given_what_it_has_not_by_patches() {
     assert_eq!(made.len(), 2);
     assert_eq!(made[0].block.iter().map(|b| b.path.as_str()).collect::<Vec<_>>(), ["tracks", "detail_sounds"]);
     let value = |made: &[::workspace::patches::Patch], path: &str| made[1].set.iter().find(|l| l.path == path).map(|l| l.value.clone());
-    assert_eq!(value(&made, "tracks[0].sound_alternate_transition_out").unwrap(), r"snd!:sounds\music\test_loop_alternate_out");
-    assert_eq!(value(&made, "tracks[1].sound_loop").unwrap(), r"snd!:sounds\music\test_loop_track2_loop");
+    assert_eq!(value(&made, "tracks[0].sound_alternate_transition_out").unwrap(), format!("snd!:{}", own(r"sounds\music\test_loop_alternate_out")));
+    assert_eq!(value(&made, "tracks[1].sound_loop").unwrap(), format!("snd!:{}", own(r"sounds\music\test_loop_track2_loop")));
     assert_eq!(value(&made, "tracks[1].fade_out").unwrap().as_f64(), Some(0.2));
-    assert_eq!(value(&made, "detail_sounds[0].sound").unwrap(), r"snd!:sounds\music\test_loop_detail1");
+    assert_eq!(value(&made, "detail_sounds[0].sound").unwrap(), format!("snd!:{}", own(r"sounds\music\test_loop_detail1")));
     assert_eq!(value(&made, "detail_sounds[0].flags").unwrap().as_u64(), Some(2));
     assert_eq!(value(&made, "tracks[0].sound_loop"), None, "what it has is left alone");
     assert_eq!(app.mix_takes(id).when, When::Alternate);

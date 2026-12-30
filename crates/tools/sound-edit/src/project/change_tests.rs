@@ -233,3 +233,17 @@ fn a_drag_is_worked_out_from_where_it_began_and_can_be_let_go_of() {
     assert_eq!(history.project().track(track).unwrap().gain_db, 0.0);
     assert_eq!(history.redo(), None);
 }
+
+#[test]
+fn where_a_save_puts_the_sound_is_no_step_of_its_own() {
+    let (chosen, placed) = (Target::new(r"sounds\door"), Target::new(r"halo2\user\mine-1\sounds\door"));
+    let mut history = crate::History::new(one().0);
+    history.edit("Goes into", |p| { p.target = Some(chosen.clone()); Ok(()) }).unwrap();
+    history.edit("Track", |p| Ok(p.add_track("two"))).unwrap();
+    history.place_target(placed.clone());
+    assert_eq!(history.names(true).collect::<Vec<_>>(), ["Track", "Goes into"]);
+    history.undo();
+    assert_eq!(history.project().target, Some(placed), "the step before goes into the same place");
+    history.undo();
+    assert_eq!(history.project().target, None);
+}

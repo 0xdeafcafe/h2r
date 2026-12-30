@@ -138,7 +138,7 @@ fn new_tag_uses_schema_defaults_and_keeps_context_in_the_chosen_package() {
         assert!(app.edits.picker.is_none(), "nothing asks");
         let doc = app.front_doc().unwrap();
         assert!(matches!(doc, Doc::SourceAsset(_)));
-        let path = path.replace('/', "\\");
+        let path = format!("halo2\\user\\kit-test-00000001\\{}", path.replace('/', "\\"));
         let group = ::tags::defs::fourcc_text(group);
         assert_eq!(app.doc_asset(doc), Some(format!("tag:{group}:{path}")));
         let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
@@ -157,7 +157,7 @@ fn new_tag_uses_schema_defaults_and_keeps_context_in_the_chosen_package() {
 }
 
 #[test]
-fn new_tag_refuses_an_existing_key_in_an_unextracted_open_map() {
+fn new_tag_like_one_of_the_open_map_goes_in_the_packages_folder_once() {
     use crate::app::assets::{CopyRefusal, CreateAsset};
     use ::content::package::Maps;
 
@@ -167,9 +167,11 @@ fn new_tag_refuses_an_existing_key_in_an_unextracted_open_map() {
     app.sync_tags();
     let group = FourCC(*b"weap");
     let path = app.tags.tags().iter().find(|tag| tag.group == group).unwrap().name.clone();
+    let mut create = || app.create_asset(CreateAsset::Tag { group, path: path.clone(), maps: Maps::default() }, "kit-test");
+    let made = create().unwrap();
+    assert!(made.to_string().contains("kit-test-00000001"), "{made}");
     let before = std::fs::read(t.path("data/packages/kit-test/package.toml")).unwrap();
-    let result = app.create_asset(CreateAsset::Tag { group, path, maps: Maps::default() }, "kit-test");
-    assert!(matches!(result, Err(CopyRefusal::Refused(why)) if why.contains("already exists in an open map")));
+    assert!(matches!(create(), Err(CopyRefusal::Refused(_))));
     assert_eq!(std::fs::read(t.path("data/packages/kit-test/package.toml")).unwrap(), before);
 }
 

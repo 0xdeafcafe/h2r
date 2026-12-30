@@ -216,7 +216,7 @@ fn a_png_import_copies_it_in_and_the_item_checks_clean() {
     let man = manifest(&t);
     assert_eq!(man.items.len(), 1);
     assert_eq!(man.items[0].kind, ::content::package::Kind::Bitmap);
-    assert_eq!(man.items[0].tag.as_deref(), Some("ui\\pogo\\icon"));
+    assert_eq!(man.items[0].tag.as_deref(), Some("halo2\\user\\mine-00000001\\ui\\pogo\\icon"));
     assert!(std::fs::read_to_string(dir.join("package.lock")).unwrap().contains("bitmaps/icon.png"));
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     assert_eq!(::workspace::check_package(&loaded), vec![]);

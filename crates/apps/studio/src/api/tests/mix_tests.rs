@@ -245,7 +245,7 @@ fn a_looping_sound_is_saved_a_part_over_each_of_its_sounds() {
     // With no start of its own, what is before the loop is a new sound.
     call(api, app, m::LSND_SET, json!({"tag": tag, "track": 0, "field": "in", "value": null}));
     call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
-    let start = r"snd!:sounds\music\test_loop_start";
+    let start = r"snd!:halo2\user\mine-00000001\sounds\music\test_loop_start";
     let told = |app: &App| app.patches_read("mine").unwrap().iter().flat_map(|p| p.set.clone()).any(|l| l.path == "tracks[0].sound_in" && l.value == start);
     assert!(told(app));
     call(api, app, m::MIX_RANGE, json!({"op": "delete", "from": 0, "to": 38_400}));

@@ -90,7 +90,7 @@ fn pieces_put_together_are_the_model_in_one_step() {
     let t = Temp::new("make");
     let (mut app, mut api) = open(&t, false);
     let made = call(&mut api, &mut app, m::MODEL_BUILD, json!({ "tag": BLADE, "pieces": pieces() }));
-    assert_eq!((&made["hlmt"], &made["of_the_disc"]), (&json!(r"hlmt:mine\blade"), &json!(false)));
+    assert_eq!((&made["hlmt"], &made["of_the_disc"]), (&json!(r"hlmt:halo2\user\mine-00000001\mine\blade"), &json!(false)));
     let blank = |api: &mut Api, app: &mut App| call(api, app, m::MODEL_NEEDS, json!({ "tag": BLADE }))["blank"].as_bool().unwrap();
     assert!(!blank(&mut api, &mut app));
     let parts = call(&mut api, &mut app, m::MODEL_BUILD_PARTS, json!({ "from": BLADE }));

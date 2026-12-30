@@ -173,13 +173,18 @@ impl App {
         let target = self.mix_goes_into(goes, package.as_deref())?;
         if given.as_ref() != Some(&target) {
             let (into, new) = (target.clone(), given.is_none());
-            self.mixes.get_mut(id)?.step("Goes into", None, |p| {
-                p.target = Some(into);
-                if new {
+            let mix = self.mixes.get_mut(id)?;
+            if new {
+                mix.step("Goes into", None, |p| {
+                    p.target = Some(into);
                     p.taken = None;
-                }
-                Ok(())
-            })?;
+                    Ok(())
+                })?;
+            } else {
+                // The person chose it: that it is in the package's own folder
+                // is no step of theirs, so one Undo takes the choice back.
+                mix.place_target(into);
+            }
         }
         if target.looping.is_some() {
             return self.mix_save_loop(id, &target, package.as_deref());

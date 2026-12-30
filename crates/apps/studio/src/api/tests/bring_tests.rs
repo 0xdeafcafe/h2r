@@ -181,7 +181,7 @@ fn new_from_writes_a_copy_as_a_new_patch_after_counting_its_closure() {
         json!({"tag": TAG, "path": path, "maps": ["lockout"], "preflight": true}),
     );
     assert_eq!(v["ok"], true, "{v}");
-    assert_eq!(v["patch"]["tag"], "jpt!:invented\\dmg\\a_copy");
+    assert_eq!(v["patch"]["tag"], "jpt!:halo2\\user\\br-00000001\\invented\\dmg\\a_copy");
     assert_eq!(v["closure"][0]["added"], 1);
     assert_eq!(v["wrote"], false);
 

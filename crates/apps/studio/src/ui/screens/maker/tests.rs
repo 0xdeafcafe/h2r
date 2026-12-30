@@ -128,7 +128,7 @@ fn three_are_made_like_one_and_the_picked_one_is_kept_with_the_keys() {
         key(h, app, Key::K);
         assert!(app.maker.ui.said.is_none(), "{:?}", app.maker.ui.said);
         let kept = app.maker.sets.last().unwrap().kept.as_ref().expect("it is kept");
-        assert_eq!(kept["tag"], format!("{FLOOR}_like"));
+        assert_eq!(kept["tag"], format!(r"halo2\user\unsorted-00000001\{FLOOR}_like"));
     });
 }
 
@@ -205,7 +205,7 @@ fn dropping_a_file_waits_for_keep_and_opens_the_saved_picture() {
         assert!(app.new_asset.staged.is_none());
         let doc = app.visible_doc().unwrap();
         let own = app.own_picture(doc).unwrap();
-        assert_eq!(own.tag, r"bitm:textures\relay_paint");
+        assert_eq!(own.tag, r"bitm:halo2\user\unsorted-00000001\textures\relay_paint");
         assert!(t.path("data/packages/scratch").join(own.source).is_file());
         assert_eq!(app.doc_title(doc), "relay_paint");
         assert!(!has(h, "pane-maker-about>##staged-keep"));
