@@ -143,8 +143,8 @@ jobs:
             'CXX=clang++' >> $env:GITHUB_ENV
           }
       # An older commit has no such script.
-      - name: Read Studio's crate on four threads
-        if: runner.os == 'Linux'
+      - name: Read Studio's crate on several threads
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           wrapper="$GITHUB_WORKSPACE/scripts/ci/studio-threads.sh"

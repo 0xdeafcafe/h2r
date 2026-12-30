@@ -543,12 +543,12 @@ its own. Windows, Mac, iOS and XBE jobs compile without sccache for that
 reason ([measurements](notes/2026-12-29-ci-speed.md)).
 
 In the package tests and the branch check, `scripts/ci/studio-threads.sh`
-gives rustc four threads for the `studio` crate. That switch is unstable,
+gives rustc four threads for the `studio` crate (three on the Mac runner). That switch is unstable,
 so the script turns it on for that one crate and leaves the pinned stable
 compiler as it is for the others. The crate and its tests are two builds of
 it, and the script runs them one after the other, each cut in 256 units and
 not rustc's 16: together, or with a few large units held at once, they fill
-the runner's memory. "Cache statistics" prints what each took.
+the runner's memory. On Linux "Cache statistics" prints what each took.
 
 The C toolchain and final links still run on the runner. Pages supplies
 a complete browser bundle to Live on the same master push.
