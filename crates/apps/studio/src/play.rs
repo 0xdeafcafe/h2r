@@ -2322,9 +2322,9 @@ impl Play {
         self.expire_reload(app, now);
         self.pump_step(app, now);
         // The level loading bumps the world revision; that is not a reason to
-        // drop the launch (its pending spawn) the game is still coming up for.
-        if self.waiting != Waiting::Idle
-            && self.waiting != Waiting::Launch
+        // drop the launch (its pending spawn, or the move already sent for it)
+        // the game is still coming up for.
+        if !matches!(self.waiting, Waiting::Idle | Waiting::Launch | Waiting::Spawn(_))
             && self.play_world != app.session.world_rev()
         {
             self.cancel_reload();

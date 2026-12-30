@@ -113,6 +113,35 @@ fn unrelated_launches_and_dispatched_spawns_are_not_replayed_after_a_drop() {
     }
 }
 
+/// A level that finishes reading as the player is moved to his place does not
+/// drop the start, and a move that comes to nothing does not leave the game
+/// that is up "starting".
+#[cfg(unix)]
+#[test]
+fn a_start_is_over_once_the_game_is_up_and_nothing_is_waited_for() {
+    let (_t, game, mut app, mut play) = paired("start-over", "example", SessionKind::Local);
+    until(&mut play, &mut app, "the level's gameplay", |p, a| {
+        p.status.as_ref().is_some_and(|s| s.at.phase == Phase::Gameplay) && p.map_match(a) == MapMatch::Same
+    });
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.child_endpoint = Some(Endpoint::Unix(game.path.clone()));
+    play.own_game = Some(("example".into(), true));
+    app.pairing.play_state = PlayState::Booting;
+    let ticket = Instant::now();
+    play.waiting = Waiting::Spawn(ticket);
+    play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
+    play.play_world = app.session.world_rev().wrapping_add(1);
+    play.update(&mut app);
+    assert_eq!(play.waiting, Waiting::Spawn(ticket), "the move is still waited for");
+    assert_eq!(app.pairing.play_state, PlayState::Booting);
+
+    play.waiting = Waiting::Idle;
+    play.pending_spawn = None;
+    play.continue_playtest(&mut app);
+    assert_eq!(app.pairing.play_state, PlayState::Playing);
+    play.stop_game(&mut app);
+}
+
 #[test]
 fn stop_keeps_a_game_without_mount_paused_and_returns_the_preview() {
     let (_t, game, mut app, mut play) = playing_without_mount("warm-stop");

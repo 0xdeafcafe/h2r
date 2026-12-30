@@ -555,6 +555,21 @@ impl Play {
                 }
                 false
             }
+            // Nothing is waited for any more (the move was refused, or its
+            // answer was lost with the link): the game that is up is no
+            // longer starting.
+            Waiting::Idle
+                if app.pairing.play_state == PlayState::Booting
+                    && self.own_game()
+                    && self.is_paired()
+                    && self.pending_spawn.is_none()
+                    && self.reload_copy.is_none()
+                    && self.status.as_ref().is_some_and(|s| matches!(s.at.phase, Phase::Gameplay | Phase::Cinematic))
+                    && self.map_match(app) == MapMatch::Same =>
+            {
+                app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Ready);
+                false
+            }
             _ => false,
         };
         if decide_again {
