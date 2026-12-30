@@ -39,7 +39,7 @@ use super::{BipedHost, NONE, core, part, set_core, set_part, set_unit, unit};
 use crate::kinds::biped::tail;
 use crate::movement::{Kind, MovementModel};
 use crate::player_traits::{PlayerInfo, PlayerTraits};
-use crate::steps::{Contact, Contacts, GroundCarry, MeleeAction, Motion, MovementSteps, StepHost};
+use crate::steps::{Contact, Contacts, Footing, GroundCarry, MeleeAction, Motion, MovementSteps, StepHost};
 use crate::{BipedPart, ObjectCore, UnitPart};
 
 /// The tick the step's numbers are per ([`Motion`]: 30 Hz).
@@ -217,6 +217,9 @@ pub struct Prepared {
     pub pill: Option<Pill>,
     /// The contacts of the pill where it stands.
     pub contacts: Option<Contacts>,
+    /// The object under the feet, for a step that finds its ground in the
+    /// structure alone ([`footing`]).
+    pub footing: Option<Footing>,
     /// The playing animations' root motion (forward, left, up).
     pub root_motion: Option<[f32; 3]>,
     /// The world's gravity.
@@ -568,6 +571,40 @@ pub async fn object_clip<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3
     found.then_some(moved)
 }
 
+/// The object `pill` stands on or falls onto this tick, moving by
+/// `velocity`: what a step whose queries are of the structure alone
+/// (Halo 1's) cannot see, and without which a biped on a crate or a lift
+/// has no ground to walk on or jump from. `None` when the structure is
+/// nearer, or the surface is steeper than [`FLOOR`].
+pub async fn footing<H: BipedHost>(host: &mut H, pill: &Pill, velocity: [f32; 3]) -> Option<Footing> {
+    let reach = pill.radius + GROUND_MARGIN + (-velocity[2] * TICK).max(0.0);
+    let down = [0.0, 0.0, -reach];
+    host.step_solid_objects(true);
+    let mut under = None;
+    if let Some(hit) = host.step_ray(pill.bottom, down).await {
+        let point = [pill.bottom[0], pill.bottom[1], pill.bottom[2] - hit.fraction * reach];
+        under = Some((point, hit.normal, down));
+    } else if host.step_sweeps() {
+        // The ray missed: the foot may still rest on an object's edge.
+        let near = pill.radius + GROUND_MARGIN;
+        if let Some(point) = host.step_surface_near(pill.bottom, near, near, [0.0; 3]).await {
+            let off = sub(pill.bottom, point);
+            let dist = length(off);
+            if dist > 1e-6 && dist <= near {
+                under = Some((point, scale(off, 1.0 / dist), scale(off, -(dist + GROUND_MARGIN) / dist)));
+            }
+        }
+    }
+    let mut found = None;
+    if let Some((point, normal, to)) = under.filter(|(_, n, _)| n[2] >= FLOOR) {
+        if let Some(HitSource::Object(object)) = host.step_source(pill.bottom, to).await {
+            found = Some(Footing { object, point, normal });
+        }
+    }
+    host.step_solid_objects(false);
+    found
+}
+
 /// The kept ground normal: the object's contact normal word of the biped
 /// part (Halo 2's post update writes the contact's second vector there,
 /// normalised), when it is a unit vector.
@@ -604,6 +641,13 @@ async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool)
         }
         None => None,
     };
+    let footing = match pill.as_ref().filter(|_| !ground) {
+        Some(p) => {
+            let velocity = core(host, object, ObjectCore::VELOCITY);
+            footing(host, p, velocity).await
+        }
+        None => None,
+    };
     // A host that reads no animation walks the biped at `WALK_SPEED` times
     // the stick (the unit's throttle: forward, left).
     let info = host.step_player_info();
@@ -624,7 +668,7 @@ async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool)
     } else {
         None
     };
-    Some(Prepared { bipd, numbers: None, pill, contacts, root_motion, gravity, ground_velocity, info, traits })
+    Some(Prepared { bipd, numbers: None, pill, contacts, footing, root_motion, gravity, ground_velocity, info, traits })
 }
 
 /// The object's [`Motion`]: what the step reads of the body.
@@ -917,6 +961,9 @@ impl<H: BipedHost> StepHost for StepView<'_, H> {
     }
     fn contacts(&mut self, _: u32) -> Option<Contacts> {
         self.prepared.contacts.clone()
+    }
+    fn footing(&mut self, _: u32) -> Option<Footing> {
+        self.prepared.footing
     }
     fn definition(&mut self, _: u32) -> Option<u32> {
         Some(self.datum)
@@ -2292,6 +2339,26 @@ mod tests {
         let (p, v) = walks_into_a_wall(false);
         near(p[1], 1.0, 1e-5);
         assert_eq!(v, [0.0, 30.0, 0.0]);
+    }
+
+    #[test]
+    fn a_step_that_finds_its_own_ground_is_told_of_an_object_under_the_feet() {
+        let on = |objects: bool, z: f32, velocity: [f32; 3]| {
+            let (mut f, o) = standing(z);
+            f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0])]);
+            f.objects = objects;
+            set_core(&mut f, o, ObjectCore::VELOCITY, velocity);
+            let prepared = block_on(prepare_for_step(&mut f, o, false)).unwrap();
+            assert_eq!(f.solid, [true, false], "solid for the footing's queries only");
+            prepared.footing
+        };
+        let foot = on(true, pill::SKIN, [0.0; 3]).expect("a crate under the feet");
+        near(foot.point[2], 0.0, 1e-4);
+        near(foot.normal[2], 1.0, 1e-4);
+        assert_eq!(foot.object, 7);
+        assert_eq!(on(false, pill::SKIN, [0.0; 3]), None, "the structure is the step's own to find");
+        assert_eq!(on(true, 0.3, [0.0; 3]), None, "above it, not falling");
+        assert!(on(true, 0.3, [0.0, 0.0, -15.0]).is_some(), "a fall that reaches it this tick");
     }
 
     #[test]

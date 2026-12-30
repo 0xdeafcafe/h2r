@@ -363,6 +363,17 @@ pub struct Contacts {
     pub points: Vec<Contact>,
 }
 
+/// The object that holds a biped up where the structure does not: a crate,
+/// a machine, a vehicle or another biped ([`StepHost::footing`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Footing {
+    pub object: u32,
+    /// Where its surface is under the feet, world axes.
+    pub point: [f32; 3],
+    /// The surface's unit normal.
+    pub normal: [f32; 3],
+}
+
 /// A rigid object's pose and velocities as the host holds them, world
 /// axes: what a step that moves the whole body reads at the start of its
 /// tick and hands back as its target ([`StepHost::set_body`]).
@@ -498,6 +509,13 @@ pub trait StepHost {
     /// The contacts the move left on `object`; `None` when the host runs
     /// no move for it (the step then has no ground information of its own).
     fn contacts(&mut self, object: u32) -> Option<Contacts> {
+        let _ = object;
+        None
+    }
+    /// The object under `object`'s feet, for a step that takes no contacts
+    /// ([`MovementStep::needs_biped_ground`]) and whose own queries are of
+    /// the structure alone.
+    fn footing(&mut self, object: u32) -> Option<Footing> {
         let _ = object;
         None
     }

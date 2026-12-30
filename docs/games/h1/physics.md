@@ -333,7 +333,13 @@ query is asked with objects excluded.
 
 Halo 1 fits the biped to the ground in its own structure walk.
 `Halo1Movement::needs_biped_ground` opts out of the host's extra standing
-contacts and support velocity queries. The host still builds the biped's
+contacts and support velocity queries. What the walk cannot see is an
+object under the feet, so before the step the host casts down from the
+pill's lower sphere, as far as the biped falls in the tick, and lends the
+step the object it finds (`step_host::footing`, `StepHost::footing`): a
+crate, a machine, a vehicle or another biped. `Structure::footing` is one
+more surface for the move to meet, so a biped on a crate walks, jumps and
+lands as on the level. Its sides stay the host's. The host still builds the biped's
 pill and clips the placed move against solid objects in
 `sim-objects/src/biped/step_host.rs`. For that second pass,
 `sim-bridge/src/sim_biped.rs` queries the cluster object lists without

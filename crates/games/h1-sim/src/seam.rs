@@ -175,7 +175,8 @@ impl MovementStep for Halo1Movement {
         kind == Kind::Biped
     }
 
-    /// The walk finds its own ground in the structure. Its input frame
+    /// The walk finds its own ground in the structure and on the object the
+    /// host finds under the feet ([`StepHost::footing`]). Its input frame
     /// takes neither the host's pill contacts nor its support velocity.
     fn needs_biped_ground(&self) -> bool {
         false
@@ -334,6 +335,7 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
     let mut frame = crate::host::frame(&m);
     frame.local_seed = h1(host).ok_or(NO_STORE)?.seed;
     let mut live = crate::host::Live { melee: m.melee, ..crate::host::Live::default() };
+    let footing = host.footing(object);
 
     let mut answer = None;
     let mut errors = Vec::new();
@@ -345,6 +347,7 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
         world.intact = view.intact;
         world.include_instances(view.generation);
         world.vehicle_limits = view.vehicle_limits;
+        world.footing = footing;
         answer = Some(crate::host::step_object(&mut h1o, &read, &mut frame, m.difficulty, &mut live, &mut world));
         if let Some(e) = world.take_error() {
             errors.push(structure_gap(e));

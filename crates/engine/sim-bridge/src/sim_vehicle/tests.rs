@@ -31,7 +31,7 @@ fn image(kind: u16, damage: u16) -> FakeGuest {
         g.map(at & !3, len);
     }
     // The game time, a block in its page: the update notes the tick it moved the vehicle at
-    // (`vehicle::mover`).
+    // (`movers::mover`).
     g.map(points::GAME_TIME.base & !0xfff, 0x1000);
     g.set_u32(STACK + 4, OBJECT).unwrap();
     g.set_u32(points::OBJECTS.base, ARRAY).unwrap();

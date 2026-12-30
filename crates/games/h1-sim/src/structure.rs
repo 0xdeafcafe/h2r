@@ -13,7 +13,8 @@
 //! | bounds | the scenario structure's bounds | given at construction |
 //! | vehicle floor and ceiling | `sbsp +0x10`, `+0x14` through `0x39be58` | given after construction ([`Structure::vehicle_limits`]) |
 //!
-//! Every query is of the structure alone; objects are Havok's. A query
+//! Every query is of the structure alone, but for the object under a biped's
+//! feet ([`Structure::footing`]); other objects are Havok's. A query
 //! the collision data cannot answer records a named [`Error`] the caller
 //! takes with [`Structure::take_error`] and logs as a gap; the query
 //! answers as if nothing were there.
@@ -25,6 +26,7 @@ use sim_collision::queries::features::{Geometry, in_sphere};
 use sim_collision::queries::liquid;
 use sim_collision::{Bail, Bsp, GuestRead, Segment};
 use sim_core::det::Fp;
+use sim_objects::steps::Footing;
 use std::cell::Cell;
 
 /// `0x1f0f38`: what `0x171f10` adds to the radius for the BSP walk.
@@ -59,6 +61,12 @@ pub struct Structure<'a, G> {
     /// The level's bodies of water and the game tick, as the host lends them
     /// ([`sim_objects::steps::StructureView::water`]).
     pub water: Option<(&'a sim_core::water::Bodies, u32)>,
+    /// The object under the biped's feet, as the host found it
+    /// ([`sim_objects::steps::StepHost::footing`]): one more surface for
+    /// the biped's move to meet.
+    pub footing: Option<Footing>,
+    /// The radius of the last [`World::gather_move`].
+    move_radius: f32,
     instances: std::rc::Rc<Instances>,
     features: Features,
     error: Cell<Option<Error>>,
@@ -83,6 +91,8 @@ impl<'a, G: GuestRead> Structure<'a, G> {
             world_bounds,
             vehicle_limits: (0.0, 0.0),
             water: None,
+            footing: None,
+            move_radius: 0.0,
             instances: Default::default(),
             features: Features::default(),
             error: Cell::new(None),
@@ -94,6 +104,21 @@ impl<'a, G: GuestRead> Structure<'a, G> {
             Ok(set) => self.instances = set,
             Err(e) => self.error.set(Some(e.into())),
         }
+    }
+
+    /// The [`Structure::footing`]'s surface, met as a structure prism with
+    /// no edges is (`0x85720`, `0x864c0`'s facing test).
+    fn sweep_footing(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<(Hit, Feature)> {
+        let Footing { object, point: at, normal: n } = self.footing?;
+        let d = n[0] * at[0] + n[1] * at[1] + n[2] * at[2];
+        let (t, ..) = features::sweep_slab([n[0], n[1], n[2], d], self.move_radius, origin, delta)?;
+        let out = d + self.move_radius;
+        if !features::facing([n[0], n[1], n[2], out], delta) {
+            return None;
+        }
+        let point = std::array::from_fn(|i| origin[i] + delta[i] * t);
+        let hit = Hit { t, point, surface: Surface { normal: n, d: out, material: None } };
+        Some((hit, Feature { owner: object, ..Feature::STRUCTURE }))
     }
 
     fn surface_geometry(&self, id: u32) -> Option<(Geometry<'_, G>, u32, Option<Placement>)> {
@@ -287,11 +312,12 @@ impl<G: GuestRead> World for Structure<'_, G> {
 
     /// `0x171f10` with its own radii: the walk reaches `query` (plus the
     /// gather's epsilon), the features take `radius` and `height`. The
-    /// `flags` pick object kinds too; objects are Havok's, so the
-    /// structure's features are all there is.
+    /// `flags` pick object kinds too; objects are Havok's, so beside the
+    /// structure's features there is only the [`Structure::footing`].
     fn gather_move(&mut self, _flags: u32, center: [f32; 3], query: f32, radius: f32, height: f32) -> bool {
+        self.move_radius = radius;
         match self.gather_at(center, query, radius, height) {
-            Ok(any) => any,
+            Ok(any) => any || self.footing.is_some(),
             Err(e) => {
                 self.features = Features::default();
                 self.fail::<()>(e);
@@ -302,6 +328,11 @@ impl<G: GuestRead> World for Structure<'_, G> {
 
     fn sweep_feature(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<(Hit, Feature)> {
         let s = features::sweep(&self.features, origin, delta);
+        if let Some(found) = self.sweep_footing(origin, delta) {
+            if s.hit.is_none() || found.0.t < s.t {
+                return Some(found);
+            }
+        }
         let (plane, header) = s.hit?;
         let hit = Hit {
             t: s.t,
@@ -571,6 +602,21 @@ mod tests {
         assert!((hit.point[2] - 3.1).abs() < 1e-5);
         assert_eq!(feature.surface, 1 << 16);
         assert_eq!(world.surface_plane(feature.surface).unwrap(), [0., 0., 1., 3.]);
+        // A crate on that floor holds the biped first, and is ground it has
+        // no structure surface for.
+        world.footing = Some(Footing { object: 9, point: [0., 0., 3.05], normal: [0., 0., 1.] });
+        assert!(world.gather_move(0, origin, 0.5, 0.1, 0.4));
+        let (hit, crate_top) = world.sweep_feature(origin, down).unwrap();
+        assert!((hit.point[2] - 3.15).abs() < 1e-5);
+        assert_eq!((crate_top.owner, crate_top.surface), (9, u32::MAX));
+        assert!(world.sweep_feature(origin, [0., 0., 0.5]).is_none(), "a jump leaves it");
+        // With no structure near at all it still holds.
+        let high = [0., 0., 9.];
+        world.footing = Some(Footing { object: 9, point: [0., 0., 8.9], normal: [0., 0., 1.] });
+        assert!(world.gather_move(0, high, 0.2, 0.1, 0.4));
+        assert!(world.sweep_feature(high, [0., 0., -0.01]).is_some());
+        world.footing = None;
+        assert!(world.gather_move(0, origin, 0.5, 0.1, 0.4));
         let ring = world.surface_ring(feature.surface).unwrap();
         assert_eq!(ring.len(), 4);
         assert!(ring.iter().all(|e| e.v0[2] == 3. && e.v1[2] == 3.));
