@@ -210,6 +210,13 @@ pub fn world_debug_view() -> bool {
     current().replaces_programs() && WORLD_DRAWN_WITH_MAPS.load(Ordering::Relaxed)
 }
 
+/// Whether the frames show the mode asked for. The first debug view of a
+/// session loads the world again with its maps, and until that world draws
+/// the frames are still the lit ones.
+pub fn drawn() -> bool {
+    !current().replaces_programs() || world_debug_view()
+}
+
 /// Whether the objects draw a flat grey now: a world debug view
 /// ([`world_debug_view`]) in `lightmap`, `lightmap_seams`,
 /// `lightmap_density` or `flat`. Objects have no lightmap, and their base
@@ -256,7 +263,7 @@ pub fn modes_json() -> Value {
 
 fn answer() -> Value {
     let m = current();
-    json!({"mode": m.name(), "projection": m.projection().name(), "modes": modes_json()})
+    json!({"mode": m.name(), "drawn": drawn(), "projection": m.projection().name(), "modes": modes_json()})
 }
 
 /// `render.mode`: no `name` lists; `{name}` sets; `{name: null}` or
@@ -301,12 +308,15 @@ mod tests {
         // still draws its programs leaves the layers whole.
         note_world_drawn(false);
         assert!(!world_debug_view(), "the published world has no maps yet");
+        assert_eq!(answer()["drawn"], false, "the frames are still lit");
         assert!(!objects_grey());
         note_world_drawn(true);
         assert!(world_debug_view(), "the published world draws the fixed pass");
         assert!(objects_grey());
+        assert_eq!(answer()["drawn"], true);
         set(DebugMode::Lit);
         assert!(!world_debug_view(), "the lit view drops nothing");
+        assert_eq!(answer()["drawn"], true);
         note_world_drawn(false);
     }
 
