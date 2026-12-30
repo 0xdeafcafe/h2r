@@ -2076,6 +2076,23 @@ fn longest_axis(b: [f32; 6]) -> usize {
     (0..3).fold(0, |best, a| if span(a) > span(best) { a } else { best })
 }
 
+/// The axis the middle nine tenths of `points` lie widest along, the lowest
+/// on a tie: a mast or a sea far below does not turn a flat level's planes
+/// level.
+fn widest_axis(points: &[[f32; 3]]) -> usize {
+    let span = |a: usize| {
+        let mut at: Vec<f32> = points.iter().map(|p| p[a]).collect();
+        at.sort_by(f32::total_cmp);
+        let end = at.len() / 20;
+        at.get(at.len() - 1 - end).zip(at.get(end)).map_or(0.0, |(hi, lo)| hi - lo)
+    };
+    if points.is_empty() {
+        return 0;
+    }
+    let spans: [f32; 3] = std::array::from_fn(span);
+    (1..3).fold(0, |best, a| if spans[a] > spans[best] { a } else { best })
+}
+
 /// The rooms of a level built with portals.
 struct Zoning {
     collision: Collision,
@@ -2103,9 +2120,9 @@ struct Zoning {
 /// The level compiled with the input portals as splitters, its faces in
 /// rooms. While a room passes a cap, portal planes are added and the
 /// level compiled again, at most [`AUTO_ROUNDS`] times: every plane
-/// across the longest axis of the drawn faces' bounds, so the rooms are
-/// slabs (the engine's portal flood stops at 256 nodes, and a grid's
-/// chains multiply), each midway between two neighbouring distinct face
+/// across the axis the first over-full rooms' faces lie widest along
+/// ([`widest_axis`]), so the rooms are slabs (the engine's portal flood
+/// stops at 256 nodes, and a grid's chains multiply), each midway between two neighbouring distinct face
 /// centroid coordinates from the room's quantiles. Zoning uses a square
 /// larger than the level; the written portal is the plane's rectangle over
 /// the level's bounds grown by 1.0.
@@ -2125,7 +2142,7 @@ fn zone(
     let span: [f32; 3] = std::array::from_fn(|a| b[a * 2 + 1] - b[a * 2]);
     let half = 4.0 * (0.5 * dot(span, span).sqrt()) + 4.0;
     let drawn = faces.faces.iter().flat_map(|f| f.points.iter().copied());
-    let axis = longest_axis(bounds_of(drawn.clone()));
+    let mut axis = 0;
     // The bounds a written automatic portal spans: every colliding and
     // drawn point, grown by 1.0.
     let reach = bounds_of(tris.iter().filter(|t| t.collides).flat_map(|t| t.pts).chain(drawn));
@@ -2229,12 +2246,12 @@ fn zone(
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
-        let rounds = round;
+        let (rounds, cut_across) = (round, axis);
         let too_big = |auto: &[f32]| {
             Error::Build(format!(
                 "one room still draws {worst} vertices or indices of at most {ROOM_CAP} after {rounds} rounds of automatic portals: add `+portal` faces to cut the level into rooms ({}; {})",
                 facts.describe(),
-                over_full(&open, &placed, &found, &load, axis, auto)
+                over_full(&open, &placed, &found, &load, cut_across, auto)
             ))
         };
         if round == AUTO_ROUNDS {
@@ -2245,6 +2262,10 @@ fn zone(
         }
         round += 1;
         let before = auto.len();
+        if auto.is_empty() {
+            let of_over = placed.faces.faces.iter().zip(&found.face).filter(|(_, r)| over.contains(&usize::from(**r)));
+            axis = widest_axis(&of_over.map(|(f, _)| centroid(&f.points)).collect::<Vec<_>>());
+        }
         for &r in &over {
             let k = (load[r] as f64 / (AUTO_FILL * ROOM_CAP as f64)).ceil() as usize;
             let mut at: Vec<f32> = placed

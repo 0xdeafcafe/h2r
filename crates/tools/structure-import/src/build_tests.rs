@@ -840,6 +840,29 @@ fn ground_under_a_hut_is_cut_by_the_tree() {
 }
 
 #[test]
+fn a_mast_over_a_flat_level_leaves_its_planes_upright() {
+    let mut quads: Vec<Quad> = Vec::new();
+    for j in 0..100 {
+        for i in 0..128 {
+            let (x, y) = (i as f32, j as f32);
+            quads.push((rect(2, 0.0, true, [x, y, 0.0], [x + 1.0, y + 1.0, 0.0]), 0));
+        }
+    }
+    quads.push((rect(2, 0.0, true, [0.0; 3], [128.0, 100.0, 0.0]), 1));
+    for k in 1..=20 {
+        let z = k as f32 * 20.0;
+        quads.push((rect(2, z, true, [60.0, 60.0, z], [61.0, 61.0, z]), 0));
+    }
+    let b = build(&quad_scene(&["tiles!", "ground@"], &quads), &Options::default(), &any_shader).expect("builds");
+    assert!(b.report.auto_portals >= 1);
+    let z = b.brushed.zones.as_ref().expect("zones");
+    for p in &z.portals {
+        let [x, _, _, _] = b.brushed.collision.planes[p.plane as usize].0;
+        assert!(x.abs() > 0.999, "a plane across {:?}", b.brushed.collision.planes[p.plane as usize].0);
+    }
+}
+
+#[test]
 fn auto_planes_fall_between_face_centroids() {
     // Planes at a quantile of the centroids would run through a column of
     // the grid; midway between two they run along the quads' edges, so no
