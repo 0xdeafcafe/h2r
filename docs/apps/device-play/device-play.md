@@ -194,6 +194,9 @@ self-contained app of [quest.md](../h2host/quest.md).
   that list, since with a UDID it can end well and pair nothing. The list has the
   last word on whether it is paired. The tool asks `Enter pairing PIN:` and reads
   a line of its standard input, which is a pipe (`Tools::talk`).
+- **The app is signed for a hardware ID.** `xcodebuild` finds no destination by
+  the `identifier`, all the list has of a device paired a moment ago, so the
+  device is asked with `devicectl device info details` (`apple::hardware_id`).
 - **Terms are the person's.** A licence is shown in a terminal and never
   answered.
 - **Disc content** goes only to a paired device, and the app keeps its mark.
