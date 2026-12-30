@@ -39,6 +39,8 @@ pub struct PackageForm {
     /// `[package] tool`: the tool writing it
     /// (`content::manifest::STUDIO_TOOL` from Studio). None for others.
     pub tool: Option<String>,
+    /// `[package] space`: the folder of the tags made for the level.
+    pub space: Option<String>,
 }
 
 impl PackageForm {
@@ -206,6 +208,7 @@ fn write(
     manifest.package.description = opt(&form.description);
     manifest.package.image = image.as_ref().map(|i| i.0.clone());
     manifest.package.tool = form.tool.clone();
+    manifest.package.space = form.space.clone();
     manifest.patches = vec![Layer {
         file: file.clone(),
         sha256: sha,

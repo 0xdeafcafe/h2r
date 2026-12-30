@@ -1217,6 +1217,7 @@ fn recipe(map: &str) -> Vec<u8> {
         texts: BTreeMap::from([("terrain.json".into(), "{}".into())]),
         parts: BTreeMap::new(),
         level: None,
+        space: None,
     };
     r.encode().unwrap()
 }

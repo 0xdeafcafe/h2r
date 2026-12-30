@@ -205,6 +205,7 @@ mod tests {
             texts: BTreeMap::from([("terrain.json".into(), "{}".into())]),
             parts: BTreeMap::new(),
             level: None,
+            space: None,
         };
         let text = said(&r.encode().unwrap()).unwrap();
         assert!(text.contains("as this one is") && text.contains("coagulation"), "{text}");

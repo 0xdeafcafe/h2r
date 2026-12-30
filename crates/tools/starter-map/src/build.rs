@@ -55,6 +55,10 @@ pub struct Request {
     /// Where the shared caches are for the editor's session (the disc
     /// image or a maps folder); `None` when the map needs none.
     pub shared: Option<PathBuf>,
+    /// The folder of the tags made for the level, `<slug>-<id>`
+    /// (`content::package::space_of`), which its own tag goes in. A map that
+    /// is built again keeps its package's; `None` is the template's path.
+    pub space: Option<String>,
 }
 
 impl Request {
@@ -64,6 +68,7 @@ impl Request {
             title: title.trim().to_owned(),
             kind,
             shared: None,
+            space: None,
         })
     }
 }
@@ -290,6 +295,7 @@ pub fn build_from<D: Disc>(template: &Template, req: &Request, disc: &D, mesh: O
     let mut rows = Vec::new();
     let (template, sky) = timing::timed(&mut rows, "prepare", || {
         let (mut template, sky) = template.prepared_from(req.kind, disc)?;
+        template.space.clone_from(&req.space);
         template.cut_sky(req.kind, &req.name, disc)?;
         Ok::<_, Error>((template, sky))
     })?;
@@ -398,6 +404,9 @@ pub fn build_key(template: &Template, req: &Request, base: &Base) -> String {
         text.extend_from_slice(sky.worn.key.as_bytes());
     }
     text.extend_from_slice(fog_key(template).as_bytes());
+    if let Some(space) = &template.space {
+        text.extend_from_slice(space.as_bytes());
+    }
     tags::repo::hex(&tags::repo::sha256(&text))
 }
 
@@ -994,6 +1003,7 @@ fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
         // A map made here is the user's own: the game lists it under
         // Custom Maps (docs/extensions/game/map-select.md).
         tool: Some(content::manifest::STUDIO_TOOL.to_owned()),
+        space: req.space.clone(),
         ..PackageForm::default()
     };
     let s = &built.session;
@@ -1240,6 +1250,14 @@ pub fn restructure(
     rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, &Whole::new(disc))
 }
 
+/// The folder of the tags of the level `name` under `<data>/maps/`, as its
+/// package keeps it.
+pub fn own_space(data_root: &Path, name: &str) -> Option<String> {
+    let at = content::store::maps_dir(data_root).join(name).join(content::manifest::MANIFEST_FILE);
+    let text = hostfs::read_to_string(at).ok()?;
+    content::Manifest::from_toml(&text).ok()?.package.space
+}
+
 /// What package `name` in `dir` was made from, by its `report`: the template,
 /// with the brushes and the ground the package keeps, and no sky yet.
 pub(crate) fn own_template(dir: &Path, name: &str, report: &serde_json::Value) -> Result<(Kind, Template)> {
@@ -1301,6 +1319,7 @@ fn rebuild<D: Disc>(
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
     let (mut template, _) = template.with_sky(worn).prepared_from(kind, disc)?;
+    template.space.clone_from(&package.manifest.package.space);
     template.fog = crate::fog::read(&package.dir.join("sources").join(name))?;
     let plants = crate::plants::read(&package.dir.join("sources").join(name))?;
     let made = crate::made::read(&package.dir.join("sources").join(name))?;

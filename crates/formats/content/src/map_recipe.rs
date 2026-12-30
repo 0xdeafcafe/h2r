@@ -1,3 +1,6 @@
+        if let Some(space) = self.space.as_ref().filter(|s| !crate::package::valid_space(s)) {
+            return Err(bad(format!("{space:?} is no folder for a level's own tags")));
+        }
 //! A shared map's recipe (docs/apps/studio/shared-recipes.md): the player's
 //! own documents of a map whose bytes hold what is on their disc. Another
 //! player builds the map from theirs.
@@ -117,6 +120,9 @@ pub struct MapRecipe {
     pub parts: BTreeMap<String, Vec<u8>>,
     /// What the player changed of the placements: a [`LevelDoc`].
     pub level: Option<String>,
+    /// The folder of the tags made for the level
+    /// ([`crate::manifest::Package::space`]), which the level's own tag is in.
+    pub space: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -134,6 +140,8 @@ struct Header {
     parts: Vec<Part>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     level: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    space: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -164,6 +172,7 @@ impl MapRecipe {
             texts: self.texts.clone(),
             parts: self.parts.iter().map(part).collect(),
             level: self.level.clone(),
+            space: self.space.clone(),
         };
         let mut out = line_of(&header)?.into_bytes();
         out.push(b'\n');
@@ -224,6 +233,7 @@ impl MapRecipe {
             texts: header.texts,
             parts,
             level: header.level,
+            space: header.space,
         };
         out.check()?;
         Ok(out)
@@ -314,6 +324,7 @@ mod tests {
                 ("structure.glb".into(), b"glTF\n\n".to_vec()),
             ]),
             level: None,
+            space: Some("field-0123abcd".into()),
         }
     }
 

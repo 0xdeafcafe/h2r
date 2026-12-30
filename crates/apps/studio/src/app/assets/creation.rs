@@ -546,7 +546,7 @@ impl App {
             return Err(Refused(format!("{} already exists in the tag repository", tag_id(&key))));
         }
         if let Some(package) = package {
-            let source = format!("tags/{}.{}.yaml", key.path.replace('\\', "/"), fourcc_text(key.group));
+            let source = format!("tags/{}.{}.yaml", content::package::short_path(&key.path).replace('\\', "/"), fourcc_text(key.group));
             crate::app::new_asset::package_room(&self.data_root(), package, &key, &source)?;
         }
         Ok(key)

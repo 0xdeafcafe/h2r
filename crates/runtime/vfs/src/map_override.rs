@@ -797,6 +797,7 @@ pub(crate) fn override_id_from_hash(map: &str, sha256: content_hash::Sha256) -> 
             tool: None,
             mode: None,
             copy_of: None,
+            space: None,
         },
         base: content::manifest::Base {
             map: map.to_owned(),

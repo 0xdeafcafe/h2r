@@ -223,6 +223,10 @@ impl App {
         }
         let source = self.source.as_ref().expect("new_map_refusal checks the source");
         req.shared = Some(source.path().to_path_buf());
+        req.space = match from {
+            StartFrom::Again(_) => starter_map::build::own_space(&data, &req.name),
+            _ => Some(super::slug::new_space(title)?),
+        };
         let disc = reader(source);
         let again = matches!(from, StartFrom::Again(_));
         let replaces = replace && !again;

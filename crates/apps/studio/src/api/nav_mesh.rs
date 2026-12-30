@@ -99,6 +99,7 @@ fn build(app: &mut App, p: &P) -> Reply {
         form.name.push_str(" (navigation)");
     }
     form.dir = dir.to_owned();
+    form.space = Some(crate::app::slug::new_space(&form.name).map_err(|why| err(code::FAILED, why))?);
     form.activate = false;
     let saved = copy
         .save_package(&form)

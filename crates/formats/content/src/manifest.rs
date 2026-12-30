@@ -268,6 +268,11 @@ pub struct Package {
     /// the lighting that came with it. Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<String>,
+    /// The folder of the tags made for the level, `<slug>-<id>`, chosen when
+    /// the level is made and kept when it is renamed
+    /// ([`crate::package::space_of`]). Not part of the `MapId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
 }
 
 /// `[package] mode` of Firefight's map variant (docs/formats/firefight/firefight.md, "The kit").
@@ -418,6 +423,8 @@ pub enum ManifestError {
     List(String),
     #[error("[package] mode {0}")]
     Mode(String),
+    #[error("[package] space {0:?} is not a name and an id, as in high-hill-9f3ac21e")]
+    Space(String),
     #[error("[[variant]] {0}")]
     Variant(String),
 }
@@ -456,6 +463,7 @@ impl Manifest {
                 tool: None,
                 mode: None,
                 copy_of: None,
+                space: None,
             },
             base: Base {
                 map: map.to_owned(),
@@ -568,6 +576,9 @@ impl Manifest {
             if self.base.derived {
                 return Err(ManifestError::Mode("needs a retail base map to be a variant of".into()));
             }
+        }
+        if let Some(space) = self.package.space.as_ref().filter(|s| !crate::package::valid_space(s)) {
+            return Err(ManifestError::Space(space.clone()));
         }
         if self.base.sha256.is_none() && !self.base.derived {
             return Err(ManifestError::BaseHash);
@@ -1017,6 +1028,16 @@ origin = {{ game = "halo1", map = "bloodgulch", sandbox = "h2", source_sha256 = 
 
     fn refused(text: &str) -> String {
         Manifest::from_toml(text).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn a_level_s_folder_is_a_name_and_an_id_and_no_part_of_which_map_it_is() {
+        let s = sample();
+        let with = |space: &str| s.replacen("format = 1", &format!("format = 1\nspace = \"{space}\""), 1);
+        let m = Manifest::from_toml(&with("lockout-snipers-9f3ac21e")).unwrap();
+        assert_eq!(m.package.space.as_deref(), Some("lockout-snipers-9f3ac21e"));
+        assert_eq!(m.map_id(), Manifest::from_toml(&s).unwrap().map_id());
+        assert!(refused(&with("lockout")).contains("high-hill-9f3ac21e"));
     }
 
     #[test]

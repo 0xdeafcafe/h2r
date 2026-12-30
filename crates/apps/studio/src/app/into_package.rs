@@ -150,7 +150,7 @@ pub(super) fn write_tag_item(
             "package {package:?} adds {group}:{path} already"
         )));
     }
-    let source = format!("tags/{}.{group}.yaml", path.replace('\\', "/"));
+    let source = format!("tags/{}.{group}.yaml", content::package::short_path(path).replace('\\', "/"));
     let file = dir.join(&source);
     if file.fs_exists() {
         return Err(Refused(format!("{} exists", file.display())));
