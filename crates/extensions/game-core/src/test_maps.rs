@@ -267,7 +267,10 @@ fn installed_slot(
 ) -> Option<Listed> {
     let look = |vfs: &mut vfs::Vfs| {
         let catalogue = crate::map_select::read(&[], root);
-        listed_package(&catalogue, *map_id, |path| vfs.map_id(path))
+        // A package answers from its manifest. A level the game builds has no
+        // id of its own, so none is built to ask: with every Halo 1 and 3
+        // level imported that held the game for minutes.
+        listed_package(&catalogue, *map_id, |path| vfs::level_map::as_background_reader(|| vfs.map_id(path)))
     };
     let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
     let listed = look(&mut v);

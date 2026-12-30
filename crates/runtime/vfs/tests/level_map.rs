@@ -548,6 +548,22 @@ fn level_map_a_load_on_the_game_thread_never_builds() {
     }
 }
 
+/// Looking a map up by its identity (`maps.load`) asks every listed file for
+/// it as a background reader: no level is built for that, and it is as it was
+/// when it is read.
+#[test]
+fn level_map_an_identity_asked_in_the_background_builds_nothing() {
+    let mut r = rig();
+    let built = bytes(11, LEN);
+    let img = image(&r.dir.0, &r.dir.0, "eeee", &built);
+    r.give("level", "halo1", Ok(Some(img)));
+    r.active.set("halo1");
+    let id = vfs::level_map::as_background_reader(|| r.backend.map_id(PATH));
+    assert_eq!(id, None);
+    assert!(r.fake.lock().unwrap().calls.is_empty(), "nothing was built");
+    assert_eq!(r.read(LEN), built);
+}
+
 /// The table's levels are built and opened ahead under the sandbox in
 /// force, once each: the map list reading every level again (past the
 /// two idle images the backend holds) asks for no build, and a new
