@@ -511,6 +511,13 @@ impl Usages {
     }
 }
 
+impl Usages {
+    /// The hours of `choice` all used, until `at`.
+    pub(super) fn used_up_stand_in(&mut self, choice: Choice, at: u64) {
+        self.heard(choice, vec![Meter::new(Span::Minutes(FIVE_HOURS), None, 100.0, Some(at))]);
+    }
+}
+
 /// Limits for a picture of a page.
 pub(super) fn stand_in(choice: Choice) -> Vec<Meter> {
     let at = |days: u64, hours: u64| Some(dates::now() + (days * 24 + hours) * 3600);

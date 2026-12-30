@@ -632,6 +632,8 @@ fn command_job_can_be_drafted_and_dismissed() -> Result<()> {
 fn assistant_keeps_an_unsent_draft_when_hidden() -> Result<()> {
     walk("workspace-assistant", |run| {
         let mut w = run.open()?;
+        // With nobody to answer there is no box.
+        w.app.assistant.links = crate::assistant::connect::Links::signed_in_stand_in();
         w.step("write-a-draft-without-sending", |w| {
             menu(w, 2, &["assistant"])?;
             w.h.scene.find("##assistant-say")?;

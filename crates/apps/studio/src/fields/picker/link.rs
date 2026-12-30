@@ -369,7 +369,11 @@ pub(super) fn draw(
                 suggested.push(group);
             }
         }
-        let rows = kind_rows(&every, &suggested, |group| row::kind_name(doc, group));
+        let mut rows = kind_rows(&every, &suggested, |group| row::kind_name(doc, group));
+        // The kind that was pressed stays to be seen, with none by these words.
+        if let Some(group) = kept.filter(|kept| rows.iter().all(|(group, ..)| group != kept)) {
+            rows.insert(0, (group, row::kind_name(doc, group), 0));
+        }
         let parts = place.columns(&[Len::Is(KINDS), Len::REST], space::word());
         if let Some(kind) = kind_list(ui, parts[0], &rows, kept) {
             open.kind = kind;

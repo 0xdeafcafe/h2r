@@ -205,7 +205,7 @@ impl Edits {
         let at = (app.tags.rev(), app.session.placement_rev());
         if self.brought.0 != at {
             let own = (!app.tags.copies().is_empty()).then_some(at.0);
-            self.brought = (at, app.brought_placed().into_iter().map(|id| id.0).collect(), own);
+            self.brought = (at, app.brought_to_see().into_iter().map(|id| id.0).collect(), own);
         }
     }
 

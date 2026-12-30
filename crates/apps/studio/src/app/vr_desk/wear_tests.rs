@@ -111,6 +111,7 @@ fn the_gun_hangs_from_the_right_hand_and_the_left_one_turns_it() {
     assert_eq!(gun.left, None, "one hand");
     assert!(near(gun.at(grip("smg").grip.p), w.hand(&t, 1)));
 
+    assert_eq!(w.gun(&t, &rifle).left, Some(1.0), "until it is moved the left hand is on the gun");
     // The left hand on the palm's place, then raised a little.
     let palm = rifle.grip.support.as_ref().unwrap().palm();
     w.hands[0] = w.hands[1];

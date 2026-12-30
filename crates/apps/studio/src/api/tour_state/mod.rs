@@ -502,7 +502,7 @@ impl Provider for StandIns {
         let mut all = vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Update has a new ick wait in the title row. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|empty|unlinked|untrusted|list|setup|debug|installing|failed","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","update?":"boolean","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|empty|unlinked|untrusted|list|setup|debug|installing|failed","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation|empty|writing|conversations|starting|working|answering|answered|further|asking|question|stopped|lost|used-up|signed-out|nobody|opened|failed","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","update?":"boolean","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|paused|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD];
@@ -849,10 +849,14 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(root.path().join("data"));
         let mut api = super::super::Api::isolated();
-        let names = ["working", "answered", "opened", "asking", "failed", "empty"];
+        let names = [
+            "empty", "writing", "conversations", "starting", "working", "answering", "answered", "further", "asking", "question", "stopped",
+            "lost", "used-up", "signed-out", "nobody", "opened", "failed",
+        ];
         for (name, at) in names.into_iter().zip(assistant::moments::Moment::ALL) {
             api.call(&mut app, METHOD, json!({"assistant": name})).unwrap();
-            assert_eq!(app.assistant.shown.as_deref(), Some(at.id()), "{name}");
+            assert!(app.assistant.get(at.id()).is_some(), "{name}");
+            assert_eq!(app.assistant.shown.as_deref(), at.is_shown().then_some(at.id()), "{name}");
         }
         assert!(api.call(&mut app, METHOD, json!({"assistant": "no-such-moment"})).is_err());
         assert!(api.call(&mut app, METHOD, json!({"assistant_scene": true})).is_err());

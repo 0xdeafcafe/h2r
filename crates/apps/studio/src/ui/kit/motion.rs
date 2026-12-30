@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use dear_imgui_rs::Ui;
 
 use super::tokens::{self as t, size};
-use super::touch::{end_at, fill, mid, text, within};
-use crate::theme::motion::{self, MAX_STEP, blend};
+use super::touch::{end_at, fill, text, within};
+use crate::theme::motion::{self, MAX_STEP};
 use crate::theme::{self, Paint};
 
 /// How long a new thing takes to rise into place, in seconds, and how far it
@@ -279,43 +279,6 @@ pub(crate) fn dots(ui: &Ui, at: [f32; 2], wide: f32) {
         if let Some(x) = x {
             fill(&dl, [at[0] + x, at[1]], [at[0] + x + DOT[0], end[1]], t::LINK);
         }
-    }
-}
-
-/// One of the small bars under what works now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Bar {
-    Done,
-    /// It did not work.
-    Bad,
-    /// It is under way.
-    Now,
-}
-
-const BAR: [f32; 2] = [12.0, 3.0];
-const BAR_GAP: f32 = 3.0;
-
-/// How tall the row of [`bars`] is.
-pub(crate) const BARS: f32 = 8.0;
-
-/// A bar for each step, in a row [`BARS`] tall from `at`. `grown` is how far
-/// the last has come out. Where there are more than fit, the last are shown.
-pub(crate) fn bars(ui: &Ui, at: [f32; 2], room: f32, all: &[Bar], grown: f32) {
-    let fit = (((room + BAR_GAP) / (BAR[0] + BAR_GAP)) as usize).max(1);
-    let all = &all[all.len().saturating_sub(fit)..];
-    let dl = theme::paint();
-    let y = mid(at[1], BARS, BAR[1]);
-    for (n, bar) in all.iter().enumerate() {
-        let x = at[0] + n as f32 * (BAR[0] + BAR_GAP);
-        let last = n + 1 == all.len();
-        let wide = if last { BAR[0] * ease(grown) } else { BAR[0] };
-        let ink = match bar {
-            Bar::Done => t::STEP_BAR,
-            Bar::Bad => t::GOLD,
-            Bar::Now if motion::reduced() => t::LINK,
-            Bar::Now => blend(t::PANE, t::LINK, 0.6 + 0.4 * (clock(ui) * 6.0).sin()),
-        };
-        fill(&dl, [x, y], [x + wide, y + BAR[1]], ink);
     }
 }
 

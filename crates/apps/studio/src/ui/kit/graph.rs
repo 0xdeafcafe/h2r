@@ -994,11 +994,14 @@ impl Canvas<'_> {
                     view.hand = self.grab(*end);
                 }
             }
+            // A part of a node lies over the node: the menu asked for is its.
+            let mut part = false;
             if view.walks {
                 for (end, row) in on.values.iter().chain(&on.dots) {
                     if row.asks_menu(ui) && self.dot(*end).is_some_and(|d| matches!(d.now, Now::Press { .. })) {
                         hits.push(Hit::Value(*end));
                         hits.push(Hit::Menu { on: On::Wire(*end), at, anchor: Some(row.rect()) });
+                        part = true;
                     }
                 }
             }
@@ -1048,7 +1051,7 @@ impl Canvas<'_> {
                 view.hand = Hand::None;
                 view.name(n.id, n.name);
             }
-            if on.body.asks_menu(ui) || picture.is_some_and(|p| p.asks_menu(ui)) {
+            if !part && (on.body.asks_menu(ui) || picture.is_some_and(|p| p.asks_menu(ui))) {
                 if !view.picked.contains(&n.id) {
                     view.pick([n.id]);
                     hits.push(Hit::Picked);
@@ -1056,7 +1059,8 @@ impl Canvas<'_> {
                 hits.push(Hit::Menu { on: On::Node(n.id), at: n.at, anchor: Some(on.body.rect()) });
             }
         }
-        if !sheet.hovered {
+        // The sheet lies under every node, and says it is hovered through them.
+        if !sheet.hovered || touches.iter().any(|(_, on)| on.body.hovered) {
             return;
         }
         let near = NEAR / view.zoom();

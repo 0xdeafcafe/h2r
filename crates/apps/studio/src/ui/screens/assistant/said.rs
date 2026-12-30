@@ -6,6 +6,8 @@
 //! the scroll view keeps its measured height. While the end is in view it
 //! stays there as more comes. A turn of the wheel leaves it and a text that
 //! comes in lumps is shown at an even speed.
+//!
+//! It begins at the top of the pane and grows down, like a page.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -24,12 +26,13 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::motion::{self, Bar, Swap, Ways};
+use crate::ui::kit::motion::{self, Swap, Ways};
 use crate::ui::kit::popup_anchor::Rect;
+use crate::ui::kit::talk::states::{self, Act, Live};
 use crate::ui::kit::talk::{self, Gist, Wipe, Work};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::markdown;
 use crate::ui::shell::Cx;
 
@@ -45,11 +48,14 @@ const SPEED: (f32, f32) = (300.0, 6.0);
 /// How an answer is set: the size of its letters, and a line.
 const ANSWER: [f32; 2] = [12.5, 19.0];
 /// Round all that was said.
-const ROUND: Pad = Pad { left: 13.0, top: 16.0, right: 13.0, bottom: 12.0 };
-/// The room over a message, over the steps, and over an answer to them.
-const OVER_YOU: f32 = 16.0;
+pub(super) const ROUND: Pad = Pad { left: 15.0, top: 14.0, right: 15.0, bottom: 12.0 };
+/// The room between two parts, and over what can be done with an answer.
 const OVER: f32 = 12.0;
-const OVER_ANSWER: f32 = 8.0;
+const OVER_ACTS: f32 = 6.0;
+/// The button that goes to the end is this far over the foot.
+const NEWEST_UNDER: f32 = 8.0;
+/// How many of the last steps show while it works.
+const LIVE: usize = 3;
 /// How long a message, and a card, takes to rise into place, in seconds.
 const MESSAGE_RISES: f32 = 0.35;
 const CARD_RISES: f32 = 0.45;
@@ -67,9 +73,11 @@ pub(super) struct Said {
     of: String,
     /// Each part's look, in short, and how tall it was drawn so.
     tall: Vec<(u64, f32)>,
-    /// Height without the space above a short conversation.
+    /// How tall all of it was.
     content: f32,
     follow: bool,
+    /// How many answers there were when the end was last in view.
+    seen: usize,
     /// How far down it was at the last frame.
     was: f32,
     /// Frames in which a part that was just opened does not move the page.
@@ -111,6 +119,9 @@ impl Moves {
 /// What the owner did in it, done once it is drawn.
 pub(super) enum Do {
     Edit(usize),
+    /// Ask message `.0` again, and take back what its answer changed.
+    Again(usize),
+    Back(usize),
     Copy(String),
     Fold(String),
     Large(PathBuf),
@@ -173,14 +184,51 @@ fn name(entries: &[Entry], part: &Part) -> String {
     }
 }
 
-/// The room over a part, below `before`.
-fn over(entries: &[Entry], before: Option<&Part>, part: &Part) -> f32 {
-    let Some(before) = before else { return 0.0 };
-    match (&entries[part.first()], before) {
-        (Entry::You { .. }, _) => OVER_YOU,
-        (Entry::Said { .. }, Part::Steps(_)) => OVER_ANSWER,
-        _ => OVER,
+/// How many of the messages have an answer that is there, or coming.
+fn answers(entries: &[Entry]) -> usize {
+    entries
+        .split(|e| matches!(e, Entry::You { .. }))
+        .skip(1)
+        .filter(|turn| turn.iter().any(|e| matches!(e, Entry::Said { .. })))
+        .count()
+}
+
+/// The button that goes to the end, with what came since it was in view.
+fn newest(came: usize) -> String {
+    match came {
+        0 => "Newest".to_owned(),
+        1 => "1 new answer".to_owned(),
+        n => format!("{n} new answers"),
     }
+}
+
+/// Where a conversation `content` tall stands in a pane `height` tall while its
+/// end is followed: at the top until it is taller, and then by its foot.
+fn follows(content: f32, height: f32) -> f32 {
+    (content - height).max(0.0)
+}
+
+/// What the line says while nothing is known to go on: its program starts, it
+/// has said nothing of this message yet, or it thinks between two things.
+fn waits_for(entries: &[Entry], who: &str, starting: bool, stopping: bool) -> String {
+    if stopping {
+        "Stopping".to_owned()
+    } else if starting {
+        format!("Starting {who}")
+    } else if matches!(entries.iter().rfind(|e| !matches!(e, Entry::Note { .. })), Some(Entry::You { .. })) {
+        format!("Waiting for {who}")
+    } else {
+        "Thinking".to_owned()
+    }
+}
+
+/// The step that goes on now, if one does, and the last ones before it.
+fn live(each: &[steps::Step], over: bool) -> (Option<&steps::Step>, &[steps::Step]) {
+    let (now, before) = match each.split_last() {
+        Some((last, before)) if !over => (Some(last), before),
+        _ => (None, each),
+    };
+    (now, &before[before.len().saturating_sub(LIVE)..])
 }
 
 /// `text` as it is read: the steps Guilty Spark follows are a plain list.
@@ -292,6 +340,7 @@ impl Assistant {
     /// Conversation `id` in `room`, with what it asks at its end.
     pub(super) fn conversation(&mut self, cx: &mut Cx<'_, '_>, id: &str, room: Area) {
         let ui = cx.ui;
+        let reads_up = cx.app.assistant.reads_up.take();
         let Some(c) = cx.app.assistant.get(id) else { return };
         let asked = self.asks.any(cx.app, id);
         // While something waits for the owner nothing goes on.
@@ -302,15 +351,17 @@ impl Assistant {
         if c.entries.is_empty() && !asked {
             return self.nothing_yet(cx, Some(id), room);
         }
+        if let Some(seen) = reads_up {
+            // Until it is known how tall all of it is, its top is its end too.
+            (self.said.follow, self.said.seen, self.said.hold) = (false, seen, 4);
+        }
         let shows = self.said.come(ui, c);
+        let there = answers(&c.entries);
         let following = self.said.follow;
-        let mut dock = Dock::new(ui, room);
-        let newest = (!following).then(|| dock.cut(Edge::Bottom, Len::Is(size::button() + 2.0 * space::WORD)));
-        let transcript = dock.rest();
-        let [across, height] = transcript.size();
+        let [across, height] = room.size();
         let mut todo = Vec::new();
         let mut asks = Ok(());
-        transcript.scroll(ui, "##assistant-said", |column| {
+        room.scroll(ui, "##assistant-said", |column| {
             let at = ui.scroll_y();
             let end = at >= ui.scroll_max_y() - 1.0;
             self.said.hold = self.said.hold.saturating_sub(1);
@@ -320,9 +371,6 @@ impl Assistant {
                 self.said.follow = true;
             }
             self.said.was = at;
-            // Pad above short conversations only. Re-measure without that
-            // padding, so extra space never becomes part of the scroll range.
-            let pad = if self.said.content > 0.0 { (height - self.said.content).max(0.0) } else { 0.0 };
             // As wide with a scrollbar as without: it stands in the room at
             // the right. Were the parts narrower beside it, a picture would be
             // less tall too, all of it could fit again, the bar would go, and
@@ -330,7 +378,6 @@ impl Assistant {
             column.put(|_| {
                 ui.group(|| {
                     layout::column_wide(ui, across, |transcript| {
-                        transcript.space(pad);
                         transcript.inset(ROUND, |body| {
                             todo = self.entries(cx, id, going, shows.as_ref(), body);
                             if asked {
@@ -341,18 +388,20 @@ impl Assistant {
                     });
                 });
             });
-            self.said.content = (ui.item_rect_size()[1] - pad).max(0.0);
-            if (pad - (height - self.said.content).max(0.0)).abs() > 0.5 {
-                crate::perf::keep_drawing("assistant");
-            }
+            self.said.content = ui.item_rect_size()[1];
             if self.said.follow {
-                ui.set_scroll_y((self.said.content - height).max(0.0));
+                ui.set_scroll_y(follows(self.said.content, height));
             }
         });
-        if let Some(newest) = newest.filter(|_| !self.said.follow) {
-            let button = Button::new("assistant-newest", "Newest", "Goes to the end, and stays there as more comes").icon(Icon::ToEnd);
-            let size = [button.natural(ui), size::button()];
-            if newest.stick(Stick::Centre, size).draw(ui, |area| button.width(area.width()).show(ui)).unwrap_or_default() {
+        if self.said.follow {
+            self.said.seen = there;
+        } else {
+            let words = newest(there.saturating_sub(self.said.seen));
+            let size = states::newest_size(ui, &words);
+            let mut to_end = false;
+            room.inset(Stick::Bottom, size, Pad { bottom: NEWEST_UNDER, ..Pad::default() })
+                .overlay_controls(ui, "##assistant-to-end", |_| to_end = states::newest(ui, "assistant-newest", &words));
+            if to_end {
                 self.said.to_end();
             }
         }
@@ -374,28 +423,42 @@ impl Assistant {
         let mut page = Page { ui, app: &*cx.app, studio: &mut *cx.studio, gpu: &mut *cx.gpu,
             pictures: &mut self.pictures, open: &self.open, moves, todo: Vec::new() };
         let entries = cx.app.assistant.get(id).map(|c| c.entries.as_slice()).unwrap_or_default();
-        let stopping = cx.app.assistant.talk(id).is_some_and(|t| t.stopping);
+        let who = cx.app.assistant.get(id).map_or("", |c| c.choice.label());
+        let talk_is = cx.app.assistant.talk(id);
+        let (stopping, starting) = talk_is.map_or((false, false), |t| (t.stopping, t.starting));
+        let secs = talk_is.and_then(|t| t.since).map(|since| steps::span(since.elapsed().as_millis() as u64)).unwrap_or_default();
+        // It is over only once nothing holds it up.
+        let working = cx.app.assistant.working(id);
+        let ended = !working && !self.asks.any(cx.app, id);
+        let stopped = !working && cx.app.assistant.get(id).is_some_and(Conversation::stopped);
         let parts = steps::parts(entries, going);
         tall.resize(parts.len(), (0, 0.0));
         for (n, part) in parts.iter().enumerate() {
             let last = part.last();
             let at_end = n + 1 == parts.len();
+            // The card under it says that it was stopped, and what stands.
+            if at_end && stopped {
+                break;
+            }
             let turn_ends = matches!(entries.get(last + 1), Some(Entry::You { .. })) || (at_end && !going);
+            let done = matches!(entries.get(last + 1), Some(Entry::You { .. })) || (at_end && ended);
             let name = name(entries, part);
             // The first step goes on in the line that was thinking.
             if matches!(part, Part::Steps(_)) && at_end && page.moves.thinks && !page.moves.ways.knows(&name) {
                 page.moves.ways.here(&name);
             }
             page.moves.under_way = false;
-            let secs = match &entries[part.first()] {
+            let takes = match &entries[part.first()] {
                 Entry::You { .. } => MESSAGE_RISES,
                 Entry::Used { changed: Some(_), .. } => CARD_RISES,
                 // The words of an answer come by themselves.
                 Entry::Said { .. } => 0.0,
                 _ => motion::RISE,
             };
-            let at = page.moves.arrive(ui, &name, secs);
-            body.space(over(entries, n.checked_sub(1).map(|n| &parts[n]), part) * motion::ease(at));
+            let at = page.moves.arrive(ui, &name, takes);
+            if n > 0 {
+                body.space(OVER * motion::ease(at));
+            }
             let come = match (shows, &entries[part.first()]) {
                 (Some((of, come)), Entry::Said { id, .. }) if of == id => *come,
                 _ => f32::INFINITY,
@@ -412,7 +475,7 @@ impl Assistant {
                 let known = page.moves.ways.tall(&name);
                 let whole = motion::rise(ui, at, known, width, t::PANE, || match part {
                     Part::One(n) => page.entry(*n, &entries[*n], come, width),
-                    Part::Steps(of) => page.steps(entries, of.clone(), going && at_end, stopping, width),
+                    Part::Steps(of) => page.steps(entries, of.clone(), (going && at_end).then_some(secs.as_str()), stopping, width),
                 });
                 page.moves.ways.keep_tall(&name, whole);
                 let mut max = max;
@@ -426,6 +489,12 @@ impl Assistant {
                     page.copy(last, entries, Rect { min, max });
                 }
             });
+            if done && let Some(asked) = entries[..=last].iter().rposition(|e| matches!(e, Entry::You { .. }))
+                && entries[asked..=last].iter().any(|e| matches!(e, Entry::Said { .. }))
+            {
+                body.space(OVER_ACTS);
+                body.put(|width| page.acts(id, asked, last, entries, working, width));
+            }
         }
         page.moves.thinks = going && thinks(entries, &parts, lingers);
         if page.moves.thinks {
@@ -433,8 +502,8 @@ impl Assistant {
             let at = page.moves.arrive(ui, &format!("thinks-{asked}"), motion::RISE);
             body.space(OVER * motion::ease(at));
             body.put(|width| {
-                let words = if stopping { "Stopping" } else { "Thinking" };
-                let work = Work { id: "assistant-thinks", words, note: "", bars: &[], grown: 1.0, row: 0.0 };
+                let words = waits_for(entries, who, starting, stopping);
+                let work = Work { id: "assistant-thinks", words: &words, note: &secs };
                 motion::rise(ui, at, talk::WORK, width, t::PANE, || _ = work.show(ui, &mut page.moves.line, width));
             });
         } else if !going {
@@ -446,6 +515,11 @@ impl Assistant {
     fn act(&mut self, cx: &mut Cx<'_, '_>, id: &str, what: Do) {
         let went = match what {
             Do::Edit(at) => cx.app.assistant_edit(id, at).map(|()| self.say.take()),
+            Do::Again(at) => {
+                self.said.to_end();
+                cx.app.assistant_ask_again(id, at)
+            }
+            Do::Back(at) => cx.app.assistant_take_back(id, at),
             Do::Copy(words) => {
                 interact::set_system_text(cx.ui, &words);
                 Ok(())
@@ -535,6 +609,32 @@ impl Page<'_, '_> {
         }
     }
 
+    /// What can be done with the answer to message `asked`, which ends at
+    /// entry `last`.
+    fn acts(&mut self, id: &str, asked: usize, last: usize, entries: &[Entry], working: bool, width: f32) {
+        const TALL: f32 = 22.0;
+        let ui = self.ui;
+        let (min, max) = Area::here(ui, [width, TALL]).corners();
+        if !ui.is_rect_visible_min_max(min, max) {
+            Area::here(ui, [width, TALL]).draw(ui, |_| {});
+            return;
+        }
+        let keys = ["copies", "asks-again", "takes-back"].map(|k| format!("assistant-{k}-{asked}"));
+        let keeps = self.app.assistant_keeps(id, asked);
+        let busy = working.then_some("It is still working: stop it first");
+        let all = [
+            Act { id: &keys[0], icon: Icon::Copy, words: "Copy", does: "Puts the answer on the clipboard", off: None },
+            Act { id: &keys[1], icon: Icon::Refresh, words: "Ask again", does: "Sends the same message once more, at the end. This answer stays", off: busy },
+            Act { id: &keys[2], icon: Icon::Undo, words: "Take back", does: "Puts back all that this answer changed", off: keeps.or(busy) },
+        ];
+        match states::acts(ui, &all, width) {
+            Some(0) => self.todo.push(Do::Copy(answer(entries, last))),
+            Some(1) => self.todo.push(Do::Again(asked)),
+            Some(_) => self.todo.push(Do::Back(asked)),
+            None => {}
+        }
+    }
+
     /// Copies the whole answer that ends at entry `n`.
     fn copy(&mut self, n: usize, entries: &[Entry], bounds: Rect) {
         let ui = self.ui;
@@ -562,34 +662,34 @@ impl Page<'_, '_> {
         });
     }
 
-    /// What was done between two answers. While it goes on: what it does now,
-    /// how many steps that makes, and a bar for each. After that one line,
-    /// and folded open, each step.
-    fn steps(&mut self, entries: &[Entry], of: Range<usize>, going: bool, stopping: bool, width: f32) {
+    /// What was done between two answers. While it goes on, which `secs` says
+    /// for how long: what it does now, and under it the last steps before
+    /// that. After that one line, and folded open, each step.
+    fn steps(&mut self, entries: &[Entry], of: Range<usize>, secs: Option<&str>, stopping: bool, width: f32) {
         let ui = self.ui;
+        let going = secs.is_some();
         let Entry::Used { id, .. } = &entries[of.start] else { return };
         let key = steps::fold(id);
         let open = self.open.contains(&key);
         let each = steps::steps(entries, of.clone());
-        let row = self.moves.turn(ui, &format!("{id}/bars"), going);
+        let fold = format!("{id}/live");
+        let row = self.moves.turn(ui, &fold, going && !open);
         let line = format!("assistant-steps-{id}");
-        let hit = if going || row > 0.0 {
-            let last = each.last();
+        let hit = if going || row > 0.0 && !open {
             // Once a step is over for a while it is not what goes on.
-            let over = last.is_some_and(|s| s.went != Went::Working && ended(&entries[s.at]).is_none_or(|at| dates::now_ms().saturating_sub(at) > STEP_LINGERS));
-            let now = match last {
+            let over = each.last().is_some_and(|s| s.went != Went::Working && ended(&entries[s.at]).is_none_or(|at| dates::now_ms().saturating_sub(at) > STEP_LINGERS));
+            let (now, before) = live(&each, over && going);
+            let words = match now {
                 _ if stopping => "Stopping",
-                Some(step) if !over || !going => step.now.as_str(),
-                _ => "Thinking",
+                Some(step) => step.now.as_str(),
+                None => "Thinking",
             };
-            let bars: Vec<Bar> = each.iter().map(|s| match s.went {
-                Went::Working => Bar::Now,
-                _ if s.bad() => Bar::Bad,
-                _ => Bar::Done,
-            }).collect();
-            let grown = self.moves.arrive(ui, &format!("{id}/bar-{}", bars.len()), motion::RISE);
-            Work { id: &line, words: now, note: &count(each.len(), "step"), bars: &bars, grown, row: motion::ease(row) }
-                .show(ui, &mut self.moves.line, width)
+            let hit = Work { id: &line, words, note: secs.unwrap_or_default() }.show(ui, &mut self.moves.line, width);
+            let before: Vec<Live<'_>> = before.iter().map(|s| Live { words: &s.done, came: &s.came, bad: s.bad() }).collect();
+            if row > 0.0 {
+                motion::rise(ui, row, states::live_height(before.len()), width, t::PANE, || states::live(ui, &before, width));
+            }
+            hit
         } else {
             let time = steps::lasted(entries, of.clone()).map(steps::span).unwrap_or_default();
             Gist { id: &line, mark: Icon::Tick, of: None, words: &steps::sentence(entries, of.clone()), note: &time, open, does: "Shows each step" }
@@ -743,13 +843,17 @@ impl Page<'_, '_> {
         let tall = motion::rise(ui, at, known, width, t::PANE, || {
             let edge = if c.undone { t::LINE } else if c.kept { t::OK } else { t::ACCENT };
             talk::change_card(ui, width, edge, || layout::column_wide(ui, width, |card| {
-                let hit = card.put(|width| talk::head(ui, &key, icon_of(c), &subject, note, width));
-                self.folds(&hit, id, details);
-                card.inset(Pad { bottom: 0.0, ..BODY }, |body| {
-                    body.put(|width| self.unfold(id, details, width, t::TALK_CARD, |page| page.details(&key, tool, with, text, 0.0, width)));
-                });
-                let pair = card.put(|width| self.pair(id, c, width));
                 let all = self.open.contains(&rows(id));
+                // A picture says what was changed. Its name and its request are
+                // there with the values.
+                if all || !self.pictured(c) {
+                    let hit = card.put(|width| talk::head(ui, &key, icon_of(c), &subject, note, width));
+                    self.folds(&hit, id, details);
+                    card.inset(Pad { bottom: 0.0, ..BODY }, |body| {
+                        body.put(|width| self.unfold(id, details, width, t::TALK_CARD, |page| page.details(&key, tool, with, text, 0.0, width)));
+                    });
+                }
+                let pair = card.put(|width| self.pair(id, c, width));
                 let limit = if all { usize::MAX } else if pair { 0 } else { ROWS };
                 if limit > 0 && !c.rows.is_empty() {
                     card.inset(Pad { bottom: 0.0, ..BODY }, |body| {
@@ -759,7 +863,7 @@ impl Page<'_, '_> {
                         }
                     });
                 }
-                let label = if all { "Show less" } else { changes.as_str() };
+                let label = if all { "Show less" } else if pair && !note.is_empty() { note } else { changes.as_str() };
                 let values = ((pair || c.rows.len() > ROWS) && !c.rows.is_empty()).then_some(label);
                 card.put(|width| talk::foot(ui, width, |foot| self.change_actions(id, c, values, foot)));
             }));
@@ -774,13 +878,15 @@ impl Page<'_, '_> {
         }
     }
 
+    /// Whether a change has pictures of before and after.
+    fn pictured(&self, c: &Changed) -> bool {
+        c.comparison.as_ref().is_some_and(|both| !both.paths.iter().any(|path| self.pictures.lost(path)))
+    }
+
     /// The change before and after, where it has pictures of both.
     fn pair(&mut self, id: &str, c: &Changed, width: f32) -> bool {
-        let Some(comparison) = &c.comparison else { return false };
+        let Some(comparison) = c.comparison.as_ref().filter(|_| self.pictured(c)) else { return false };
         let [before, after] = &comparison.paths;
-        if self.pictures.lost(before) || self.pictures.lost(after) {
-            return false;
-        }
         let read = [before, after].map(|path| self.pictures.on(self.studio, self.gpu, path));
         let [Some(a), Some(b)] = read else {
             // Its room is kept while they are read.
@@ -870,7 +976,7 @@ impl Page<'_, '_> {
 /// The room in a change's card below its head.
 const BODY: Pad = Pad { left: 10.0, top: 0.0, right: 10.0, bottom: 12.0 };
 /// Between the words of a question and its buttons.
-pub(super) const TITLE_UNDER: f32 = 10.0;
+pub(super) const TITLE_UNDER: f32 = 8.0;
 
 /// When a step was over, in milliseconds.
 fn ended(e: &Entry) -> Option<u64> {
@@ -961,11 +1067,43 @@ mod tests {
     }
 
     #[test]
-    fn the_room_over_a_part_is_as_drawn() {
-        let entries = [you("a"), used("s", Went::Well, ""), said("1", "One."), you("b"), said("2", "Two.")];
-        let parts = steps::parts(&entries, false);
-        let all: Vec<f32> = (0..parts.len()).map(|n| over(&entries, n.checked_sub(1).map(|n| &parts[n]), &parts[n])).collect();
-        assert_eq!(all, [0.0, 12.0, 8.0, 16.0, 12.0]);
+    fn it_stands_at_the_top_until_it_is_taller_than_the_pane() {
+        assert_eq!(follows(120.0, 386.0), 0.0);
+        assert_eq!(follows(386.0, 386.0), 0.0);
+        assert_eq!(follows(500.0, 386.0), 114.0);
+    }
+
+    #[test]
+    fn what_came_while_it_was_read_further_up_is_counted() {
+        let mut entries = vec![you("a"), said("1", "One."), you("b"), used("s", Went::Well, "")];
+        let seen = answers(&entries);
+        assert_eq!(seen, 1, "steps are no answer");
+        entries.extend([said("2", "Two."), said("3", "And."), you("c"), said("4", "Three.")]);
+        assert_eq!(answers(&entries) - seen, 2, "an answer in two texts is one");
+        assert_eq!([0, 1, 2].map(newest), ["Newest", "1 new answer", "2 new answers"]);
+    }
+
+    #[test]
+    fn it_says_what_it_waits_for() {
+        let asked = [said("0", "Before."), you("go"), Entry::Note { text: "Claude is busy".into(), bad: false }];
+        assert_eq!(waits_for(&asked, "Claude", true, false), "Starting Claude");
+        assert_eq!(waits_for(&asked, "Claude", false, false), "Waiting for Claude");
+        assert_eq!(waits_for(&[you("go"), said("1", "It is.")], "Claude", false, false), "Thinking");
+        assert_eq!(waits_for(&asked, "Claude", true, true), "Stopping");
+    }
+
+    #[test]
+    fn the_last_three_steps_before_the_present_one_show() {
+        let entries: Vec<Entry> = ["a", "b", "c", "d", "e"].map(|id| used(id, Went::Well, "")).into();
+        let each = steps::steps(&entries, 0..5);
+        let at = |of: &[steps::Step]| of.iter().map(|s| s.at).collect::<Vec<_>>();
+        let (now, before) = live(&each, false);
+        assert_eq!((now.map(|s| s.at), at(before)), (Some(4), vec![1, 2, 3]));
+        let (now, before) = live(&each, true);
+        assert_eq!((now.map(|s| s.at), at(before)), (None, vec![2, 3, 4]), "between two steps it thinks");
+        let (now, before) = live(&each[..1], false);
+        assert!(now.is_some() && before.is_empty());
+        assert!(live(&[], false).0.is_none());
     }
 
     /// A part out of sight keeps its height only while it would be drawn the

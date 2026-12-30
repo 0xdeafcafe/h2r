@@ -155,8 +155,8 @@ fn place_cover(app: &mut App) -> Result<Option<u64>, String> {
             marker.block == BlockKind::Scenery
                 && scenario
                     .object_tag(marker.block, marker.index)
-                    .and_then(|object| app.tags.tag(object.id))
-                    .is_some_and(|tag| rock_name(&tag.name))
+                    .and_then(|object| app.tags.tag(object.id).map(|t| t.name.clone()).or_else(|| app.brought_piece(object.id)))
+                    .is_some_and(|name| rock_name(&name))
         })
         .map(|marker| ((marker.block, marker.index), marker.position))
         .take(3)

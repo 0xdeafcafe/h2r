@@ -1,18 +1,19 @@
-//! What waits for the owner at the end of a conversation: a yes, an answer,
-//! a sign-in, or a message that did not go
+//! What waits for the owner at the end of a conversation: a yes, or an
+//! answer. A message that did not go has its card in `held.rs`
 //! (docs/apps/studio/assistant.md, "The panel").
 
 use std::collections::{HashMap, HashSet};
 
+use dear_imgui_rs::{Key, Ui};
+
 use crate::app::App;
 use crate::assistant::wire::{Answer, Ask, Question, Wants, clip};
-use crate::ui::kit::button::{self, Button, Tone};
-use crate::ui::kit::field::TextField;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Pad};
-use crate::ui::kit::tips::Tip;
+use crate::ui::interact;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::layout;
 use crate::ui::kit::talk;
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::talk::states::Choose;
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::shell::Cx;
 
 use super::said::TITLE_UNDER;
@@ -20,11 +21,26 @@ use super::said::TITLE_UNDER;
 /// The longest a request is when it is shown.
 const SHOWN: usize = 6000;
 
-/// What is picked and typed for one question so far.
+/// What is told when the program is to choose for itself.
+const YOU_CHOOSE: &str = "You choose";
+
+/// The keys that pick one of a question's answers.
+const NUMBERS: [Key; 9] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8, Key::Key9];
+
+/// The answer whose number is pressed, while nothing is typed in.
+fn number(ui: &Ui) -> Option<usize> {
+    let io = ui.io();
+    if interact::text_active(ui) || io.key_ctrl() || io.key_super() || io.key_alt() || io.key_shift() {
+        return None;
+    }
+    NUMBERS.iter().position(|key| ui.is_key_pressed_with_repeat(*key, false))
+}
+
+/// What is picked for one question so far. An answer in the person's own
+/// words is typed in the box.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Picked {
     on: Vec<usize>,
-    typed: String,
 }
 
 impl Picked {
@@ -35,20 +51,13 @@ impl Picked {
             }
             Some(_) => {}
             None if several => self.on.push(n),
-            None => {
-                self.on = vec![n];
-                self.typed.clear();
-            }
+            None => self.on = vec![n],
         }
     }
 
     /// The answer, empty while there is none.
     fn answer(&self, q: &Question) -> Vec<String> {
-        let typed = self.typed.trim();
-        let picked = q.choices.iter().enumerate().filter(|(n, _)| self.on.contains(n)).map(|(_, (name, _))| name.clone());
-        // What is typed takes the place of a single pick.
-        let picked: Vec<String> = if typed.is_empty() || q.several { picked.collect() } else { Vec::new() };
-        picked.into_iter().chain((!typed.is_empty()).then(|| typed.to_owned())).collect()
+        q.choices.iter().enumerate().filter(|(n, _)| self.on.contains(n)).map(|(_, (name, _))| name.clone()).collect()
     }
 }
 
@@ -63,14 +72,12 @@ pub(super) struct Asks {
 impl Asks {
     /// Whether something of conversation `id` waits for the owner.
     pub(super) fn any(&self, app: &App, id: &str) -> bool {
-        app.assistant.talk(id).is_some_and(|t| t.signed_out.is_some() || t.held || !t.asks.is_empty())
+        app.assistant.talk(id).is_some_and(|t| !t.asks.is_empty()) || super::held::any(app, id)
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: &str, width: f32) -> Result<(), String> {
         let ui = cx.ui;
-        let Some(talk) = cx.app.assistant.talk(id) else { return Ok(()) };
-        let asks: Vec<_> = talk.asks.iter().map(|o| o.ask.clone()).collect();
-        let (held, signed_out) = (talk.held, talk.signed_out.clone());
+        let asks: Vec<_> = cx.app.assistant.talk(id).map(|t| t.asks.iter().map(|o| o.ask.clone()).collect()).unwrap_or_default();
         self.picked.retain(|(ask, _), _| asks.iter().any(|a| a.id == *ask));
         self.shown.retain(|ask| asks.iter().any(|a| a.id == *ask));
         layout::column_wide(ui, width, |column| {
@@ -84,8 +91,8 @@ impl Asks {
             if let Some((ask, answer)) = said {
                 cx.app.assistant_answer(id, &ask, &answer)?;
             }
-            if signed_out.is_some() || held {
-                return column.put(|width| self.stuck(cx, id, signed_out, width));
+            if super::held::any(cx.app, id) {
+                return column.put(|width| super::held::card(cx, id, width));
             }
             Ok(())
         })
@@ -111,10 +118,13 @@ impl Asks {
         talk::asks(ui, &question, width);
         let detail_is = Detail::of(detail);
         layout::column_wide(ui, width, |column| {
-            column.space(space::ICON);
             match detail_is {
-                Detail::Words => column.put(|width| talk::says(ui, detail, t::DIM, width)),
+                Detail::Words => {
+                    column.space(TITLE_UNDER);
+                    column.put(|width| talk::says(ui, detail, t::DIM, width));
+                }
                 Detail::Command | Detail::Request if detail_is == Detail::Command || shows => {
+                    column.space(TITLE_UNDER);
                     let name = if detail_is == Detail::Command { "What it would do" } else { "The request" };
                     if column.put(|width| talk::raw(ui, &format!("assistant-ask-{ask}"), name, &clip(detail, SHOWN), width)) {
                         crate::ui::interact::set_system_text(ui, detail);
@@ -153,7 +163,11 @@ impl Asks {
 
     fn questions(&mut self, cx: &mut Cx<'_, '_>, ask: &str, all: &[Question], w: f32) -> Option<Answer> {
         let ui = cx.ui;
+        if let Some(c) = number(ui).filter(|_| cx.focused) {
+            self.pick_by_number(ask, all, c);
+        }
         layout::column_wide(ui, w, |column| {
+            column.gap(TITLE_UNDER);
             for (n, q) in all.iter().enumerate() {
                 let picked = self.picked.entry((ask.to_owned(), q.id.clone())).or_default();
                 if q.head.is_empty() {
@@ -164,69 +178,42 @@ impl Asks {
                 }
                 for (c, (name, means)) in q.choices.iter().enumerate() {
                     let key = format!("assistant-pick-{ask}-{n}-{c}");
-                    let tip = Tip::new(name, if means.is_empty() { "Picks this answer" } else { means });
-                    let mut on = picked.on.contains(&c);
-                    let hit = column.put(|_| match q.several {
-                        true => button::check(ui, &key, &tip, &mut on, false, None),
-                        false => button::radio(ui, &key, &tip, on, false, None),
-                    });
-                    if hit {
+                    let one = Choose { id: &key, words: name, means, number: c + 1, of: q.choices.len(), on: picked.on.contains(&c), several: q.several };
+                    if column.put(|width| one.show(ui, width)).clicked {
                         picked.pick(c, q.several);
                     }
-                    if !means.is_empty() {
-                        column.inset(Pad { left: size::CHECK + space::WORD, ..Pad::default() }, |body| {
-                            body.put(|width| talk::says(ui, means, t::DIM, width));
-                        });
-                    }
                 }
-                let hint = if q.choices.is_empty() { "Your answer" } else { "Something else" };
-                let key = format!("assistant-typed-{ask}-{n}");
-                column.put(|width| TextField::new(&key, Tip::new(hint, "An answer in your own words"), hint, width).show(ui, &mut picked.typed));
             }
             let told: Vec<(String, Vec<String>)> =
                 all.iter().map(|q| (q.id.clone(), self.picked.get(&(ask.to_owned(), q.id.clone())).map(|p| p.answer(q)).unwrap_or_default())).collect();
-            let off = told.iter().any(|(_, a)| a.is_empty()).then_some("Answer every question first");
+            let off = told.iter().any(|(_, a)| a.is_empty()).then_some(if all.len() > 1 {
+                "Pick an answer to each, or type yours in the box"
+            } else {
+                "Pick an answer, or type yours in the box"
+            });
             let of = |name: &str| format!("assistant-{name}-{ask}");
             let keys = [of("tell"), of("skip")];
             let left = [
-                Button::new(&keys[0], "Answer", "Sends the answers").tone(Tone::Primary).off(off),
-                Button::new(&keys[1], "Skip", "Leaves them unanswered. It goes on without"),
+                Button::new(&keys[0], "Answer", "Sends what is picked").tone(Tone::Primary).off(off),
+                Button::new(&keys[1], YOU_CHOOSE, "Leaves it to the assistant, which goes on with what it thinks best"),
             ];
-            column.put(|width| talk::actions(ui, width, None, &left, &[])).map(|n| if n == 0 { Answer::Told(told) } else { Answer::No })
+            let hit = column.put(|width| talk::actions(ui, width, None, &left, &[]))?;
+            Some(if hit == 0 { Answer::Told(told) } else { you_choose(all) })
         })
     }
 
-    /// A message did not go: who has to sign in, and Try again.
-    fn stuck(&self, cx: &mut Cx<'_, '_>, id: &str, signed_out: Option<String>, width: f32) -> Result<(), String> {
-        let ui = cx.ui;
-        let choice = cx.app.assistant.get(id).map(|c| c.choice).unwrap_or_default();
-        let keyed = cx.app.assistant.settings().keyed(choice);
-        let mut went = Ok(());
-        talk::card(ui, width, t::WARN, |w| {
-            let words = match &signed_out {
-                Some(why) if why.trim().is_empty() => format!("{} is not signed in", choice.label()),
-                Some(why) => why.clone(),
-                None => "Your last message was not sent".to_owned(),
-            };
-            talk::asks(ui, &words, w);
-            let sign_in = Button::new("assistant-sign-in", "Sign in", "Opens the program's own sign-in in the Terminal. ick sees no password and no key").icon(Icon::Key);
-            let again = Button::new("assistant-again", "Try again", "Sends your message again").tone(Tone::Primary);
-            let other = Button::new("assistant-other", "Connections\u{2026}", "Shows who else can answer here").tone(Tone::Link);
-            // A key that does not work is not mended by a sign-in.
-            let left = if signed_out.is_some() && !keyed { vec![again, sign_in] } else { vec![again] };
-            layout::column_wide(ui, w, |column| {
-                column.space(TITLE_UNDER);
-                let hit = column.put(|width| talk::actions(ui, width, None, &left, &[other]));
-                match hit {
-                    Some(0) => cx.app.assistant_go_on(id),
-                    Some(n) if n < left.len() => went = cx.app.assistant_sign_in(choice),
-                    Some(_) => cx.app.assistant.connect = true,
-                    None => {}
-                }
-            });
-        });
-        went
+    /// The key of a number picks that answer of the first question with none,
+    /// and of the last once each has one.
+    fn pick_by_number(&mut self, ask: &str, all: &[Question], c: usize) {
+        let open = |q: &&Question| self.picked.get(&(ask.to_owned(), q.id.clone())).is_none_or(|p| p.on.is_empty());
+        let Some(q) = all.iter().find(open).or(all.last()).filter(|q| c < q.choices.len()) else { return };
+        self.picked.entry((ask.to_owned(), q.id.clone())).or_default().pick(c, q.several);
     }
+}
+
+/// Every question left to the program.
+fn you_choose(all: &[Question]) -> Answer {
+    Answer::Told(all.iter().map(|q| (q.id.clone(), vec![YOU_CHOOSE.to_owned()])).collect())
 }
 
 /// What is told of something it asks leave for.
@@ -275,29 +262,47 @@ mod tests {
     }
 
     #[test]
-    fn one_answer_is_picked_or_typed_and_not_both() {
+    fn one_answer_is_picked_at_a_time() {
         let q = question(false);
         let mut p = Picked::default();
         assert!(p.answer(&q).is_empty());
         p.pick(0, false);
         p.pick(1, false);
         assert_eq!(p.answer(&q), ["Blue"]);
-        p.typed = " Green ".into();
-        assert_eq!(p.answer(&q), ["Green"]);
         p.pick(0, false);
-        assert_eq!((p.answer(&q), p.typed.as_str()), (vec!["Red".to_owned()], ""));
+        assert_eq!(p.answer(&q), ["Red"]);
     }
 
     #[test]
-    fn several_are_ticked_and_typed_together() {
+    fn a_number_picks_in_the_first_question_that_has_no_answer() {
+        let mut asks = Asks::default();
+        let all = [question(false), Question { id: "r".into(), ..question(false) }];
+        let picks = |asks: &Asks| ["q", "r"].map(|q| asks.picked.get(&("a".to_owned(), q.to_owned())).map(|p| p.on.clone()).unwrap_or_default());
+        asks.pick_by_number("a", &all, 4);
+        assert_eq!(picks(&asks), [vec![], Vec::<usize>::new()], "there is no fifth answer");
+        asks.pick_by_number("a", &all, 1);
+        asks.pick_by_number("a", &all, 0);
+        assert_eq!(picks(&asks), [vec![1], vec![0]]);
+        asks.pick_by_number("a", &all, 1);
+        assert_eq!(picks(&asks), [vec![1], vec![1]]);
+    }
+
+    #[test]
+    fn you_choose_answers_every_question() {
+        let all = [question(false), Question { id: "r".into(), ..question(true) }];
+        let Answer::Told(told) = you_choose(&all) else { panic!("it is an answer") };
+        assert_eq!(told.iter().map(|(q, a)| (q.as_str(), a.concat())).collect::<Vec<_>>(), [("q", "You choose".into()), ("r", "You choose".to_owned())]);
+    }
+
+    #[test]
+    fn several_are_picked_together_in_the_order_they_were_asked() {
         let q = question(true);
         let mut p = Picked::default();
         p.pick(1, true);
         p.pick(0, true);
-        p.typed = "Green".into();
-        assert_eq!(p.answer(&q), ["Red", "Blue", "Green"]);
+        assert_eq!(p.answer(&q), ["Red", "Blue"]);
         p.pick(1, true);
-        assert_eq!(p.answer(&q), ["Red", "Green"]);
+        assert_eq!(p.answer(&q), ["Red"]);
     }
 
     #[test]

@@ -336,6 +336,11 @@ impl Wear {
         let mut gun = Gun { root: at, forward, up: turned(up, forward, roll), left: None };
         gun.root = sub(at, gun.of(grip.grip.p));
         let Some(support) = &grip.grip.support else { return gun };
+        // Until it is moved the left hand is where the gun has it.
+        if self.hands[0] == REST[0] {
+            gun.left = Some(1.0);
+            return gun;
+        }
         let palm = support.palm();
         let left = self.hand(t, 0);
         let (near, far) = (t.hand_aim.fore_grip_in_m / M, t.hand_aim.fore_grip_out_m / M);
