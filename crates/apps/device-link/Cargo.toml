@@ -10,6 +10,8 @@ doc = ["apps/device-play/device-link.md"]
 status = "in progress"
 
 [dependencies]
+# The game's agent, reached inside the app.
+agent-proto = { path = "../../extensions/agent-proto" }
 anyhow.workspace = true
 content-hash.workspace = true
 # The connection: TLS 1.3 with a pinned key, as the lab's.

@@ -87,6 +87,14 @@ impl Server {
         let stop = Arc::new(AtomicBool::new(false));
         let s = Arc::clone(&stop);
         let bound = match endpoint {
+            #[cfg(unix)]
+            Endpoint::Unix(path) if agent_proto::local_socket::inside::is(path) => {
+                let knocks = agent_proto::local_socket::inside::listen(path);
+                let acceptor = thread::Builder::new()
+                    .name("agent-accept".into())
+                    .spawn(move || accept(knocks.into_iter().map(Ok), &s, agent))?;
+                Bound::Unix(path.clone(), Some(acceptor))
+            }
             #[cfg(any(unix, windows))]
             Endpoint::Unix(path) => {
                 let listener = agent_proto::local_socket::listen(path)?;
@@ -170,7 +178,7 @@ impl Drop for Server {
         match &mut self.bound {
             #[cfg(any(unix, windows))]
             Bound::Unix(p, acceptor) => {
-                if UnixStream::connect(&*p).is_ok() && let Some(thread) = acceptor.take() {
+                if agent_proto::local_socket::connect(p).is_ok() && let Some(thread) = acceptor.take() {
                     let _ = thread.join();
                 }
                 let _ = std::fs::remove_file(p);

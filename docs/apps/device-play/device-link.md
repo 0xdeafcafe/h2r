@@ -42,7 +42,7 @@ the connection goes on.
 | `after` | Names what the computer sends once the game plays, which a held app shows |
 | `start` | Begins the game that was held: the level, its game type, its bots or its mission, settings of this run (`Start`) |
 | `quit`, `unpair` | Ends the app; ends the pairing, after which nothing listens |
-| `agent` | The connection is the game's agent API from here on |
+| `agent` | The connection is the game's agent API from here on. The game runs in the same app, so the two are joined by a pair of connected sockets (`local_socket/inside.rs`, `H2_AGENT=inside:game`): tvOS refuses a socket at a path |
 | `log` | The app's output from a line on |
 
 ## What a device holds
