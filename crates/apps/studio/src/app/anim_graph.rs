@@ -144,7 +144,7 @@ impl App {
     }
 
     /// Something starts at `frame` of clip `clip`, one undo step: a sound or
-    /// an effect the graph does not name yet is named first.
+    /// an effect the graph does not name yet is named first, for players too.
     pub(crate) fn anim_cue(&mut self, tag: TagId, clip: usize, frame: i16, starts: &Starts) -> Result<String, String> {
         let pick = Pick::Index(i16::try_from(clip).map_err(|_| format!("no clip {clip}"))?);
         let add = |event, sound, effect| Edit::AddEvent { clip: pick.clone(), frame, event, sound, marker: None, effect };
@@ -167,8 +167,11 @@ impl App {
                 Some(at) => at as u32,
                 None => {
                     let at = TagHost { app: &mut *app, tag, root }.add(list)?;
-                    let action = tag_api::set_field(app.shown_tags(), tag, &format!("{list}[{at}].{field}"), &json!(text))?;
-                    app.tag_edit(action)?;
+                    // Without its flag the game starts it on no body a person plays.
+                    for (field, value) in [(field, json!(text)), ("flags", json!(["allow_on_player"]))] {
+                        let action = tag_api::set_field(app.shown_tags(), tag, &format!("{list}[{at}].{field}"), &value)?;
+                        app.tag_edit(action)?;
+                    }
                     at
                 }
             };

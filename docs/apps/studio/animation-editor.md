@@ -80,7 +80,7 @@ It is the kit's ([component-kit.md](component-kit.md#the-timeline)).
 | Track | Holds | Changes |
 |---|---|---|
 | Moments | what the game does at a frame: a foot down, key moments | ⇧K, or the menu. A drag moves one |
-| Sounds, effects | what starts with the clip | drop one on it from the Library |
+| Sounds, effects | what starts with the clip or at a frame of it. One the graph does not name yet is named with `allow_on_player`, without which the game starts it on no body a person plays | drop one on it from the Library |
 | Moves him | how far the clip takes him | read only |
 | A bone | a key wherever one of its channels has one | a drag moves all of them |
 | Turn, Move, Size | the channel's numbers as curves, in degrees or model units | a drag moves a key or raises one number of it |
