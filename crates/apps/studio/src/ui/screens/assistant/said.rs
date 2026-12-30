@@ -433,12 +433,17 @@ impl Assistant {
         let stopped = !working && cx.app.assistant.get(id).is_some_and(Conversation::stopped);
         let parts = steps::parts(entries, going);
         tall.resize(parts.len(), (0, 0.0));
+        let asked_last = parts.iter().rposition(|p| matches!(entries[p.first()], Entry::You { .. })).unwrap_or(0);
         for (n, part) in parts.iter().enumerate() {
             let last = part.last();
             let at_end = n + 1 == parts.len();
             // The card under it says that it was stopped, and what stands.
             if at_end && stopped {
                 break;
+            }
+            // It has the way back too: what stands is not said twice.
+            if stopped && n > asked_last && matches!(&entries[part.first()], Entry::Used { changed: Some(c), .. } if !c.kept && !c.undone && c.reason().is_none()) {
+                continue;
             }
             let turn_ends = matches!(entries.get(last + 1), Some(Entry::You { .. })) || (at_end && !going);
             let done = matches!(entries.get(last + 1), Some(Entry::You { .. })) || (at_end && ended);

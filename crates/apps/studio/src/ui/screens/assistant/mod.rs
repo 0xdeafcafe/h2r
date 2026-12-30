@@ -211,7 +211,7 @@ impl Assistant {
                     cx.app.assistant.shown = None;
                 }
                 bar::next(ui);
-                if Tool::new("assistant-new", Icon::New, "New conversation", "Begins one about what is open").show(ui) {
+                if Tool::new("assistant-new", Icon::Add, "New conversation", "Begins one about what is open").show(ui) {
                     cx.app.assistant.connect = false;
                     cx.app.assistant_new();
                     self.say.take();

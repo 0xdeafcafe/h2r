@@ -120,7 +120,7 @@ pub(super) fn under_box(cx: &mut Cx<'_, '_>, choice: Choice, cost: &str, working
             .tone(Tone::Link)
             .off(working.then_some("It is still working: stop it first"))
     });
-    let end = button.map_or_else(|| wide(ui, cost) + SIDE, |b| b.natural(ui)).min(width * 0.6);
+    let end = button.map_or_else(|| wide(ui, cost) + 2.0 * SIDE, |b| b.natural(ui)).min(width * 0.6);
     let mut pressed = false;
     layout::across(ui, [width, TALL.max(size::button())], &[Len::REST, Len::Is(end)], space::WORD, |n, cell| match (n, button) {
         (0, _) => limits(cx, choice, &usage, cell),

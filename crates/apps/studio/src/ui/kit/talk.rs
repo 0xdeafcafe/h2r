@@ -803,6 +803,15 @@ pub(crate) fn welcome(ui: &Ui, title: &str, said: &str, seen: f32, width: f32) {
     place("under title", [x, foot + space::ICON], [x + width, ui.cursor_screen_pos()[1]]);
 }
 
+/// A question over a list of answers, from its left edge.
+pub(crate) fn heading(ui: &Ui, title: &str, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    let _large = words::push_hero_at(ui, TITLE[0]);
+    text(ui, &theme::paint(), x, y, TITLE[1], width, t::TEXT, title);
+    end_at(ui, [x, y + TITLE[1]]);
+    place("title", [x, y], [x + width, y + TITLE[1]]);
+}
+
 /// Where Guilty Spark hovers over the words, for the test of the layout.
 pub(crate) fn his_place(at: Area) {
     let (min, max) = at.corners();
