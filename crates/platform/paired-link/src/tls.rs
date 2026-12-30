@@ -124,8 +124,15 @@ pub fn connect(speaks: Speaks, addr: SocketAddr, pins: Vec<Key>) -> Result<(Clie
     let socket = TcpStream::connect_timeout(&addr, AUTH_TIMEOUT)
         .with_context(|| format!("connecting to the {other} at {addr}"))?;
     let mut stream = StreamOwned::new(conn, Socket::new(socket)?);
-    match stream.conn.complete_io(&mut stream.sock) {
-        Err(e) if no_common_protocol(&e) => return Err(OtherVersion { other }.into()),
+    let done = stream.conn.complete_io(&mut stream.sock);
+    let greeted = stream.conn.negotiated_cipher_suite().is_some();
+    match done {
+        // An older one hangs up after its greeting with no word of why.
+        Err(e)
+            if no_common_protocol(&e) || (greeted && e.kind() == io::ErrorKind::UnexpectedEof) =>
+        {
+            return Err(OtherVersion { other }.into());
+        }
         done => done.with_context(|| format!("verifying the {other}'s pinned TLS key"))?,
     };
     if stream.conn.alpn_protocol() != Some(speaks.alpn) {
@@ -246,6 +253,15 @@ impl Write for Socket {
             self.tcp.set_write_timeout(Some(self.remaining()?))?;
         }
         self.tcp.write(bytes)
+    }
+
+    // A refusal follows the greeting in a record of its own, and what is
+    // written last has one go: both go at once.
+    fn write_vectored(&mut self, bytes: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        if self.deadline.is_some() {
+            self.tcp.set_write_timeout(Some(self.remaining()?))?;
+        }
+        self.tcp.write_vectored(bytes)
     }
 
     fn flush(&mut self) -> io::Result<()> {
