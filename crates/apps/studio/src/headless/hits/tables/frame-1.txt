@@ -58,6 +58,7 @@ status-row/game-not-running
     pick "Pair over lab…" -> opens dialog-close | lab-host | Run job | Player | lab-job | Pair | Cancel
 status-row/bring-guilty-spark-out
     press -> writes data/studio/spark.json: {"speaks":"on","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"on","place":null,"introduced":true}
+    type 30 -> writes data/studio/spark.json: {"speaks":"on","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"on","place":null,"introduced":true}
     right press, pick "Hints and errors" -> writes data/studio/spark.json: {"speaks":"on","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"on","place":null,"introduced":true}
     right press, pick "Only when something is wrong" -> writes data/studio/spark.json: {"speaks":"faults","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"faults","place":null,"introduced":true}
     right press, pick "Off" -> writes data/studio/spark.json: {"speaks":"off","often":"sometimes","points":true,"answers":"guide","sounds":true,"chats":false,"seen":[],"before":"on","place":null,"introduced":true}

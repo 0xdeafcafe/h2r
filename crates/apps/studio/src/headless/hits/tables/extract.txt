@@ -58,7 +58,7 @@ pane-extract-options/properties
 pane-extract-options/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, document-tabs, extract-options, extract-tags, pane-extract-options, pane-extract-tags, pane-tags, screen-extract, splitter-left, splitter-right, status-row, tools-extract
-    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, extract-options, status-row
     pick "Dock at the right, below" -> shows in Popup, status-row
     pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, extract-options, pane-extract-options, pane-extract-tags, screen-extract, splitter-foot, splitter-left, splitter-right, status-row, tools-extract
     pick "Resize pane" -> shows in Popup, splitter-right, status-row

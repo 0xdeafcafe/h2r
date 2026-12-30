@@ -45,10 +45,10 @@ pane-tag-preview/preview
 pane-tag-preview/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, splitter-below, status-row, tag-trial-foot
-    pick "Dock at the right" -> shows in Popup, status-row, tag-form
-    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form, tag-trial-foot
-    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-form, tag-trial-foot
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row, tag-form
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-trial-foot
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-trial-foot
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-left, splitter-right, status-row, tag-form, tag-trial-foot, tools-tag
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-trial-foot
     pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-trial-foot

@@ -12,7 +12,7 @@ pane-effect-properties/pane-menu
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, document-tabs, effect-line-tracks, pane-changes, pane-effect-changes, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-below, splitter-foot, splitter-right, status-row, tools-effect
     pick "Dock at the bottom" -> shows in Popup, document-tabs, effect-line-tracks, pane-changes, pane-effect-changes, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-right, status-row, tools-effect
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, pane-properties, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, effect-facts, effect-line-tracks, library-tree-here, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-library, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row, tools-effect
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, effect-facts, effect-line-tracks, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row, tools-effect
     pick "Close" -> shows in Popup, document-tabs, effect-line-tracks, pane-changes, pane-effect-changes, pane-effect-properties, pane-effect-timeline, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-right, status-row, tools-effect

@@ -8,7 +8,7 @@ pane-tag-library/pane-menu
     pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-package, pane-preview, pane-tag-library, pane-tag-package, pane-tag-preview, status-row
     pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-package, pane-tag-changes, pane-tag-library, pane-tag-package, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-package, pane-tag-changes, pane-tag-library, pane-tag-package, screen-tag, splitter-foot, splitter-left, splitter-right, status-row
-    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-left, splitter-right, status-row, tag-form, tools-tag
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-tag-library, screen-tag, splitter-left, status-row, tag-form, tools-tag
 pane-tag-library/put-it-away
@@ -48,7 +48,7 @@ pane-tag-preview/put-it-away
 pane-tag-changes/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-tag-changes, pane-tag-library, pane-tag-used-by, pane-used-by, status-row, tag-used-by-rows
-    pick "Dock at the right" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, pane-tag-used-by, pane-used-by, status-row, tag-form, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, pane-tag-used-by, pane-used-by, status-row, tag-used-by-rows
     pick "Dock at the right, below" -> shows in Popup, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-tag-changes, pane-tag-library, pane-tag-used-by, pane-used-by, screen-tag, splitter-foot, splitter-left, splitter-right, status-row, tag-used-by-rows
     pick "Resize pane" -> shows in Popup, splitter-below, status-row

@@ -1214,7 +1214,7 @@ mod tests {
         app.spark.choose(|c| c.place = Some([0.5, 0.5])).unwrap();
         until(&mut h, &mut app, |h, _| h.studio.spark.nest.is_out());
         h.frames(&mut app, 60).unwrap();
-        for step in [Step::Move(on(&h)), Step::Down, Step::Move("760,480".into()), Step::Move("860,540".into()), Step::Up] {
+        for step in [Step::Move(on(&h)), Step::Down, Step::Move("760,480".into()), Step::Move("1000,620".into()), Step::Up] {
             h.step(&mut app, &step).unwrap();
         }
         h.frames(&mut app, 2).unwrap();

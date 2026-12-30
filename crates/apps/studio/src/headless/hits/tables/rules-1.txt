@@ -62,8 +62,8 @@ pane-game-type-options/level
     press -> shows in pane-game-type-level, pane-game-type-options, pane-level, rules-options, script-level, script-thing-name
 pane-game-type-options/more-panes
     press -> opens Check | History
-    pick "Check" -> shows in Popup, pane-game-type-check, pane-game-type-options, rules-check, rules-options, status-row
-    pick "History" -> shows in Popup, pane-game-type-history, pane-game-type-options, pane-history, rules-history, rules-options, status-row
+    pick "Check" -> shows in Foreground, Popup, pane-game-type-check, pane-game-type-options, rules-check, rules-options, status-row
+    pick "History" -> shows in Foreground, Popup, pane-game-type-history, pane-game-type-options, pane-history, rules-history, rules-options, status-row
 pane-game-type-scenarios/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, pane-game-type-outline, pane-game-type-problems, pane-game-type-scenarios, pane-outline, pane-problems, pane-scenarios, rules-body, rules-cases, rules-outline-list, screen-game-type, splitter-foot, status-row

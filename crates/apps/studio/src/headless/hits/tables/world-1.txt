@@ -83,7 +83,7 @@ pane-world-level/package
 pane-world-properties/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, document-tabs, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
-    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, pane-properties, status-row
     pick "Dock at the right, below" -> shows in Popup, status-row
     pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, tools-world, world-properties-placed
     pick "Resize pane" -> shows in Popup, splitter-right, status-row

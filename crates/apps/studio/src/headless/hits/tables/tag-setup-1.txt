@@ -39,9 +39,9 @@ pane-model-properties/properties
     press -> focus_pane: properties
 pane-model-properties/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, model-tree, pane-changes, pane-model, pane-model-changes, pane-model-model, pane-model-properties, pane-properties, splitter-below, status-row, tools-model
+    pick "Dock at the left" -> shows in Popup, model-tree, pane-changes, pane-model, pane-model-changes, pane-model-model, pane-model-properties, pane-properties, splitter-below, status-row
     pick "Dock at the right" -> shows in Popup, status-row
-    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-model-changes, pane-model-properties, splitter-below, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-model-changes, pane-model-properties, pane-properties, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, model-looks-rows, pane-changes, pane-looks, pane-model-changes, pane-model-looks, pane-model-properties, pane-properties, splitter-below, status-row
     pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, model-looks-rows, model-tree, pane-changes, pane-looks, pane-model, pane-model-changes, pane-model-looks, pane-model-model, pane-model-properties, pane-properties, screen-model, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-model

@@ -20,11 +20,11 @@ pane-lips-properties/mouth-at-0-00-s
     press -> focus_pane: properties
 pane-lips-properties/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, lips-lines, lips-side, pane-lines, pane-lips-lines, pane-lips-preview, pane-lips-properties, pane-preview, status-row, tools-lips
+    pick "Dock at the left" -> shows in Popup, lips-lines, lips-side, pane-lines, pane-lips-lines, pane-lips-preview, pane-lips-properties, pane-preview, status-row
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, lips-side, pane-changes, pane-lips-changes, pane-lips-preview, pane-lips-properties, pane-preview, status-row
     pick "Dock at the bottom" -> shows in Popup, lips-side, lips-tracks, pane-lips-preview, pane-lips-properties, pane-lips-timeline, pane-preview, pane-timeline, status-row
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, lips-side, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lines, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-lips
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, lips-lines, lips-open, lips-side, lips-tracks, pane-changes, pane-lips-changes, pane-lips-lines, pane-lips-properties, pane-lips-timeline, pane-timeline, screen-lips, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
     pick "Close" -> shows in Popup, document-tabs, lips-side, pane-lips-preview, pane-lips-properties, pane-preview, status-row

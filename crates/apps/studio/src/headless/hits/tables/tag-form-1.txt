@@ -19,7 +19,7 @@ library-tree-here/test
     press -> shows in library-tree-here
 library-tree-here/floor
     press -> shows in tools-tag
-    right press, pick "Open" -> shows in Popup, library-tree-here, status-row, tools-tag
+    right press, pick "Open" -> shows in Popup, splitter-left, status-row, tools-tag
     right press, pick "Open in a new tab" -> action OpenTagBeside(TagId(3774873606))
     right press, pick "What uses it" -> show_pane: used-by
     right press, pick "Make a copy…" -> opens dialog-close | floor | bring-text | Unsorted | Check what will be added before writing. | Count | Cancel
@@ -54,13 +54,13 @@ pane-tag-preview/preview
 pane-tag-preview/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, splitter-below, status-row
-    pick "Dock at the right" -> shows in Popup, status-row, tag-form
-    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form
-    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tag-form
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row, tag-form
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-changes, pane-library, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-tag, splitter-below, splitter-left, splitter-right, status-row, tag-form, tools-tag
-    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form
-    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row, tag-form
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below, status-row
 pane-tag-preview/close
     press -> shows in document-tabs, pane-changes, pane-preview, pane-tag-changes, pane-tag-preview, splitter-below
 pane-preview/look

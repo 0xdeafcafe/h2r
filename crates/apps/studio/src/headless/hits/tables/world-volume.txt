@@ -4,7 +4,7 @@ pane-world-volume-empty/volume
     press -> focus_pane: volume-empty
 pane-world-volume-empty/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-volume-empty, pane-world-level, pane-world-properties, pane-world-volume-empty, status-row, tools-world, world-properties-placed
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-volume-empty, pane-world-level, pane-world-properties, pane-world-volume-empty, status-row, world-properties-placed
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-volume-empty, pane-world-properties, pane-world-volume-empty, splitter-below, status-row, world-properties-placed
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-volume-empty, pane-world-level, pane-world-properties, pane-world-volume-empty, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed

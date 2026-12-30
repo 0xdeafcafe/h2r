@@ -4,11 +4,11 @@ pane-world-ground/ground
     press -> focus_pane: ground
 pane-world-ground/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, ground-pane, level-rows, pane-level, pane-properties, pane-world-ground, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-level
-    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the left" -> shows in Popup, ground-pane, level-rows, pane-level, pane-properties, pane-world-ground, pane-world-level, pane-world-properties, status-row, world-properties-level
+    pick "Dock at the right" -> shows in Popup, ground-pane, status-row
     pick "Dock at the right, below" -> shows in Popup, ground-pane, pane-properties, pane-world-ground, pane-world-properties, splitter-below, status-row, world-properties-level
     pick "Dock at the bottom" -> shows in Popup, edge-row, ground-pane, pane-properties, pane-world-ground, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, ground-pane, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, ground-pane, level-rows, pane-level, pane-world-ground, pane-world-level, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, ground-pane, pane-world-ground, screen-world, splitter-right, status-row, tools-world
     pick "Close" -> shows in Popup, document-tabs, ground-pane, pane-properties, pane-world-ground, pane-world-properties, status-row, world-properties-level
