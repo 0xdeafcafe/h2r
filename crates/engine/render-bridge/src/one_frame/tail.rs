@@ -14,7 +14,12 @@ pub(super) fn finish(mem: &mut dyn GuestMemory, cpu: &mut CpuAbi) -> Result<(), 
     }
     let setup = frame_tail::setup(mem)
         .unwrap_or_else(|cause| panic!("one_frame: freeze-frame composite: {cause}"));
-    let host = frame_tail::host().expect("one_frame: freeze-frame overlay host");
+    // A game with no picture of its own (a match host, a check without a
+    // window) registers no host: the hold draws as nothing, as its fade does.
+    let Some(host) = frame_tail::host() else {
+        crate::gap::once("freeze frame: no overlay host");
+        return Ok(());
+    };
     frame_tail::finish(mem, host.as_ref(), &setup, record)?;
     Ok(())
 }
