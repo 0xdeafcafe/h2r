@@ -111,7 +111,6 @@ pub(crate) fn picture(looked: &Looked, made: &Made) -> Picture {
 }
 
 /// Paints the two sides over a picture that `camera` took, each in its ink.
-#[cfg(feature = "native")]
 pub(crate) fn tint(rgba: &mut [u8], size: [u32; 2], camera: Camera, sides: [(&[[Vec3; 4]], [f32; 4]); 2]) {
     let count = (size[0] * size[1]) as usize;
     if rgba.len() < 4 * count {

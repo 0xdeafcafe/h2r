@@ -120,6 +120,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Turn | Round a ring, or by exact degrees | **Level > Rotate** | `R`, `Shift+Left`, `Shift+Right`, `Shift+Up`, `Shift+Down` | Yes | Yes | `scenario.move` |
 | Size | Larger or smaller, for what the game can scale | **Level > Size** | `S` | Yes | Yes | `scenario.set` |
 | Slice | Cuts a structure, a building or a whole level in two with a flat cut you move, turn and tilt | **Level > Slice** | `Shift+S` | Yes | Yes | `world.tool`, `structure.slice` |
+| Join | Makes what goes between two areas you drag over: straight across, or four ways an assistant makes from your words | **Level > Join** | `Shift+J` | Yes | In part: straight across, between things that stand in the level | `world.tool`, `join.look`, `join.straight`, `join.make`, `join.keep` |
 | Its own axes | The arrows follow the thing and not the level | **Level > Along its own axes** | `Alt+X` | Yes | Yes | `tool.options` |
 | Snapping | To a grid, to steps of an angle, and along the ground | **View > Snapping > Snap to grid**, **View > Snapping > Snap angles**, **View > Snapping > Slide along the ground** | `Shift+N` | Yes | Yes | `tool.options` |
 | Place | Puts the piece picked in the Library where you click: weapons, vehicles, scenery, crates, machines, starts, flags and goals | **Level > Place** | `A`, `Shift+P` | Yes | In part: what the open level has | `tool.place`, `palettes.list` |

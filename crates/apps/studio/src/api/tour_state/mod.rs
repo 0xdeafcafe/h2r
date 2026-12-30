@@ -19,6 +19,8 @@ mod jobs;
 #[cfg(feature = "native")]
 mod face;
 #[cfg(feature = "native")]
+pub(crate) mod join;
+#[cfg(feature = "native")]
 mod mocap;
 mod pictures;
 mod reading;
@@ -128,6 +130,8 @@ struct Request {
     dirty: Option<Dirty>,
     assistant: Option<Assistant>,
     assistant_scene: bool,
+    #[cfg(feature = "native")]
+    join: Option<join::State>,
     upscale: Option<Upscale>,
     profiler: Option<bool>,
     jobs: Option<bool>,
@@ -147,6 +151,10 @@ impl Request {
     fn parse(value: &Value) -> Result<Self, agent_proto::RpcError> {
         let request: Self = serde_json::from_value(value.clone())
             .map_err(|why| err(code::INVALID_PARAMS, format!("{METHOD}: {why}")))?;
+        #[cfg(feature = "native")]
+        if request.clear && request.join.is_some() {
+            return Err(err(code::INVALID_PARAMS, "clear takes no other fixture choices"));
+        }
         if request.clear
             && (request.game.is_some()
                 || request.memory.is_some()
@@ -263,6 +271,8 @@ impl StandIns {
             jobs::remove_history(app, &mut self.history)?;
             devices::apply(app, Devices::None);
             devices::buttons(app, false)?;
+            #[cfg(feature = "native")]
+            join::set(app, join::State::None).map_err(failed)?;
             app.update.stand_in(false);
             self.restore_assistant(app);
             self.restore_upscale(app);
@@ -320,6 +330,10 @@ impl StandIns {
                         }
                     }
                 }
+            }
+            #[cfg(feature = "native")]
+            if let Some(state) = request.join {
+                self.join(app, state)?;
             }
             if let Some(upscale) = &request.upscale {
                 match upscale {
@@ -475,6 +489,17 @@ impl StandIns {
         Ok(())
     }
 
+    #[cfg(feature = "native")]
+    fn join(&mut self, app: &mut App, state: join::State) -> Result<(), agent_proto::RpcError> {
+        self.restore_assistant(app);
+        if state != join::State::None {
+            app.assistant_open();
+            let previous = std::mem::replace(&mut app.assistant.links, state.links());
+            self.assistant = Some((app.assistant.settings(), previous));
+        }
+        join::set(app, state).map_err(failed)
+    }
+
     fn restore_chat(&mut self, app: &mut App) {
         if let Some((chat, _files)) = self.chat.take() {
             app.assistant = chat;
@@ -502,7 +527,7 @@ impl Provider for StandIns {
         let mut all = vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Update has a new ick wait in the title row. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|empty|unlinked|untrusted|list|setup|debug|installing|failed","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","update?":"boolean","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|empty|unlinked|untrusted|list|setup|debug|installing|failed","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","join?":"none|picking|first|words|making|options|short|kept|nobody|straight","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","update?":"boolean","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|paused|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD];

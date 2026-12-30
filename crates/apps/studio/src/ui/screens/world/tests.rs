@@ -1044,6 +1044,40 @@ fn a_thing_is_sliced_and_its_open_edge_is_bridged_from_the_panes() {
     });
 }
 
+/// The pane at the states of its drawing, stood in for: nobody is asked.
+#[test]
+fn join_goes_from_two_areas_to_one_kept_thing_in_its_pane() {
+    use crate::api::tour_state::join::{State, set};
+    let at = |h: &mut Headless, app: &mut App, state: State| {
+        app.assistant_open();
+        app.assistant.links = state.links();
+        set(app, state).unwrap();
+        frames(h, app, 4);
+    };
+    let there = |h: &Headless, part: &str| h.scene.find(&format!("pane-world-join>{part}")).is_ok();
+    world("world-join", |h, app| {
+        with_a_tower(h, app);
+        at(h, app, State::Picking);
+        assert!(there(h, "###join-first") && !there(h, "###join-make"), "there is nothing to ask about yet");
+        at(h, app, State::Nobody);
+        assert!(there(h, "###join-straight") && there(h, "###join-nobody") && !there(h, "###join-make"));
+        press(h, app, "pane-world-join>###join-straight");
+        assert!(there(h, "###join-keep") && app.join_shown().is_some());
+        press(h, app, "pane-world-join>###join-leave");
+        assert!(there(h, "###join-straight") && app.join_shown().is_none());
+
+        at(h, app, State::Words);
+        assert!(there(h, "###join-asks") && there(h, "###join-along") && there(h, "###join-who"));
+        at(h, app, State::Options);
+        let (stood, shown) = (app.session.stood().len(), app.join.work.shown());
+        press(h, app, "pane-world-join>##join-options-next");
+        assert_eq!(app.join.work.shown(), shown + 1);
+        press(h, app, "pane-world-join>###join-keep");
+        assert_eq!((app.session.stood().len(), app.world_tool()), (stood + 1, WorldTool::Select));
+        assert!(h.scene.find(&format!("{PROPERTIES}>###joined")).is_ok(), "Properties says what it was made of");
+    });
+}
+
 /// Escape leaves a thing whole and takes Select.
 #[test]
 fn a_cut_is_left_with_escape_and_the_thing_is_whole() {

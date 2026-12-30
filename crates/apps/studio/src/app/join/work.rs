@@ -291,6 +291,7 @@ impl App {
     }
 
     /// Shows option `n`, once it is in.
+    #[cfg(feature = "native")]
     pub(crate) fn join_show(&mut self, n: usize) {
         if matches!(self.join_turns().get(n), Some(Turn::In(_))) {
             self.join.work.shown = n;

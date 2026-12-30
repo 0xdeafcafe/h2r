@@ -102,6 +102,7 @@ fn command(place: Context, label: &str) -> (&str, &str, &str) {
         (Scene, "Rotate with the pointer: X, Y or Z, degrees, Return keeps") => ("Rotate", "Rotate", "Turn the selection about an axis"),
         (Scene, "Scale with the pointer: X, Y or Z, a factor, Return keeps") => ("Scale", "Scale", "Change the size of the selection"),
         (Scene, "Slice: a flat cut through what is selected, Return slices") => ("Slice", "Slice", "Cut the selection in two with a flat plane"),
+        (Scene, "Join: what goes between two areas you drag over") => ("Join", "Join", "Make what goes between two areas you drag over"),
         (_, "Frame the selection") => ("Frame selection", "Frame", "Bring the selected objects into view"),
         (Scene, "Frame the level") => ("Frame level", "Frame", "Fit the whole level in the view"),
         (Scene, "Snap the selection to the ground") => ("Snap to ground", "Snap", "Rest the selection on the ground"),

@@ -285,6 +285,10 @@ impl Join {
             keep_buttons(cx, false);
         }
         takes::draw(cx, "join-limits", &mut self.open[1]);
+        #[cfg(feature = "native")]
+        if cx.app.join_has_anyone() == Some(false) {
+            self.asks.nobody(cx);
+        }
     }
 
     /// Puts what the picture shows together, each part of it again only when

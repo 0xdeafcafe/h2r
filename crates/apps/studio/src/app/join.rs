@@ -17,6 +17,7 @@ mod asking;
 mod four;
 pub(crate) mod pick;
 mod sides;
+#[cfg(feature = "native")]
 pub(crate) mod small;
 pub(crate) mod work;
 
@@ -147,3 +148,7 @@ impl App {
 #[cfg(test)]
 #[path = "join/tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(all(test, feature = "native"))]
+#[path = "join/hand_tests.rs"]
+mod hand_tests;

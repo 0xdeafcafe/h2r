@@ -19,7 +19,7 @@ next: people = enemies, birds and events; geometry = change walls and floors; sk
 3. *Add something*: Drag a weapon from *Library > Objects* onto the ground. Or press `Shift+A` over the picture and pick from the list.
 4. *Copy it*: `Cmd+D` makes another. `End` drops it to the ground.
 5. *Change just this one*: Press *Only here* in *Properties*. It gets a copy of its own, and the others like it stay as they are.
-6. *Put two levels together*: Drag a whole level from *Library > Levels* into yours. Press `Shift+S` to cut it in two, and delete the part you do not want. *Bridge* in *Properties* joins the edge to the next one.
+6. *Put two levels together*: Drag a whole level from *Library > Levels* into yours. Press `Shift+S` to cut it in two, and delete the part you do not want. *Bridge* in *Properties* joins the edge to the next one. For more than a bridge, press `Shift+J` and drag roughly over a bit of each side: *Straight across* joins them, and with an assistant connected you can say what goes between and pick from four.
 7. *Take it back*: `Cmd+Z` undoes. `Delete` removes what is picked.
 
 ## Getting about

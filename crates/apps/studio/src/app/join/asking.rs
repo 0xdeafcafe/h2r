@@ -117,6 +117,15 @@ impl App {
         Arc::ptr_eq(&run.looked, looked) && run.turns.iter().any(|t| matches!(t, Turn::In(_)))
     }
 
+    /// Reads the two sides that are picked, and waits for it: for a test and
+    /// a stand-in, never the window.
+    pub(crate) fn join_read(&mut self) -> Result<(), String> {
+        let sides = self.join.work.both().ok_or("Both sides are not picked")?;
+        self.join_looked(&sides).map_err(|why| why.to_string())?;
+        self.follow_join();
+        Ok(())
+    }
+
     /// Goes back to them. Nobody is asked.
     pub(crate) fn join_options(&mut self) {
         if self.join_has_options() {

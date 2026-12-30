@@ -60,6 +60,7 @@ The squads, areas, orders and flocks, in your package. Events are kept in a game
 | `R` | Rotate with the pointer: X, Y or Z, degrees, Return keeps |
 | `S` | Scale with the pointer: X, Y or Z, a factor, Return keeps |
 | `Shift+S` | Slice: a flat cut through what is selected, Return slices |
+| `Shift+J` | Join: what goes between two areas you drag over |
 | `A` | Place |
 | `P` | Path |
 | `V` | Volume |
