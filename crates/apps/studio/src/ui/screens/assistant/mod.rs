@@ -257,9 +257,9 @@ impl Assistant {
         let about = about.into_iter().flatten().next();
         let mut dock = Dock::new(ui, room);
         dock.top(size::SEARCH + 2.0 * space::EDGE, |bar| {
-            bar.pad(Pad::all(space::EDGE)).draw(ui, |field| {
+            bar.pad(Pad::all(space::EDGE)).draw(ui, |area| {
                 let tip = Tip::new("Find", "Shows the conversations whose name has these words, or in which they were said");
-                field::search(ui, "assistant-find", tip, "Find in what was said", &mut self.finds.what, field.width());
+                field::search(ui, "assistant-find", tip, "Find in what was said", &mut self.finds.what, area.width());
             });
         });
         dock.fill(|room| room.scroll(ui, "##assistant-list", |column| {

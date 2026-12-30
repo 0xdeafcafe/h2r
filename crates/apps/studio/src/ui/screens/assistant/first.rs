@@ -217,8 +217,9 @@ impl Assistant {
         }
         (first.frame, first.since) = (frame, first.since + ui.io().delta_time().min(0.1));
         let (open, things) = labels::first_things(&cx.app.assistant_labels());
-        // He is off as soon as somebody writes.
-        let comes = cx.app.spark.may_visit && cx.app.assistant.draft.is_empty() && room.height() >= LEAST;
+        // Once somebody writes he is off, and so is what could be asked first.
+        let open_box = cx.app.assistant.draft.is_empty();
+        let comes = cx.app.spark.may_visit && room.height() >= LEAST;
         let [asks, says] = match open {
             _ if !comes => [lines::FIRST_ALONE, ""],
             Open::Level => lines::FIRST_LEVEL,
@@ -231,6 +232,10 @@ impl Assistant {
             crate::perf::keep_drawing("assistant");
         }
         let him = ease(first.ways.turn(ui, "him", comes, RISE));
+        let left = ease(first.ways.turn(ui, "all", open_box, RISE));
+        if left <= 0.0 {
+            return;
+        }
         let mut picked = None;
         let mut his = false;
         room.scroll(ui, "##assistant-first", |column| {
@@ -239,7 +244,7 @@ impl Assistant {
             let width = column.width();
             let tall = column.inset(Pad::sides(sides(width), 0.0), |body| {
                 let place = body.band(PLACE * him, |area| area.stick(Stick::Centre, [PLACE.min(area.width()), PLACE * him]));
-                if let Some(place) = place.filter(|_| comes && him >= 1.0) {
+                if let Some(place) = place.filter(|_| open_box && comes && him >= 1.0) {
                     let ([l, t], [r, b]) = place.corners();
                     cx.app.spark.visits = Some([l, t, r, b]);
                     talk::his_place(place);
@@ -247,13 +252,13 @@ impl Assistant {
                 body.space(UNDER_HIM * him);
                 let from = body.put(|width| {
                     let from = Area::here(ui, [width, 0.0]).corners().0[1];
-                    talk::welcome(ui, asks, says, seen(since, WORDS, still), width);
+                    talk::welcome(ui, asks, says, left * seen(since, WORDS, still), width);
                     from
                 });
                 body.space(UNDER_WORDS);
                 for (n, thing) in things.iter().enumerate() {
                     body.space(APART);
-                    let seen = seen(since - n as f32 * EACH, THINGS, still);
+                    let seen = left * seen(since - n as f32 * EACH, THINGS, still);
                     if body.put(|width| talk::suggestion(ui, &format!("assistant-first-{n}"), thing, seen, width)) {
                         picked = Some(n);
                     }

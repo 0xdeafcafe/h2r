@@ -313,6 +313,9 @@ pub struct Assistant {
     keys: u64,
     /// What the panel folds open when it is next drawn, by the ids it has.
     pub(crate) opens: Vec<String>,
+    /// The conversation shown is read from its top when it is next drawn, with
+    /// so many of its answers read already.
+    pub(crate) reads_up: Option<usize>,
     /// The labels of a picture of the panel, in place of what is open.
     pub(crate) stand_in_labels: Option<Vec<Label>>,
     pub(crate) errands: Vec<Errand>,

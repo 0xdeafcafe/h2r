@@ -185,7 +185,10 @@ fn no_sign_in(cx: &mut Cx<'_, '_>, id: &str, column: &mut Column<'_>, opened: bo
     let wide = first.natural(ui) + space::WORD;
     let use_another = Button::new("assistant-other", "Use another", "Has another one answer here from now on");
     let another_wide = use_another.natural(ui);
-    let hit = column.put(|width| talk::actions(ui, width, None, &[first, use_another], &[]));
+    // ick may not see that it is done.
+    let now = Button::new("assistant-again", "Try now", "Sends your message again at once").tone(Tone::Link);
+    let right = if opened && !keyed { vec![now] } else { Vec::new() };
+    let hit = column.put(|width| talk::actions(ui, width, None, &[first, use_another], &right));
     if hit == Some(1) {
         let min = [from[0] + wide, from[1] + TITLE_UNDER];
         let button = Rect { min, max: [min[0] + another_wide, min[1] + size::BUTTON] };
@@ -195,6 +198,7 @@ fn no_sign_in(cx: &mut Cx<'_, '_>, id: &str, column: &mut Column<'_>, opened: bo
     match hit {
         Some(0) if keyed => cx.app.assistant_go_on(id),
         Some(0) => return cx.app.assistant_sign_in_for(id),
+        Some(2) => cx.app.assistant_go_on(id),
         _ => {}
     }
     Ok(())

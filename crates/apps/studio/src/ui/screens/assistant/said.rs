@@ -340,6 +340,7 @@ impl Assistant {
     /// Conversation `id` in `room`, with what it asks at its end.
     pub(super) fn conversation(&mut self, cx: &mut Cx<'_, '_>, id: &str, room: Area) {
         let ui = cx.ui;
+        let reads_up = cx.app.assistant.reads_up.take();
         let Some(c) = cx.app.assistant.get(id) else { return };
         let asked = self.asks.any(cx.app, id);
         // While something waits for the owner nothing goes on.
@@ -349,6 +350,10 @@ impl Assistant {
         }
         if c.entries.is_empty() && !asked {
             return self.nothing_yet(cx, Some(id), room);
+        }
+        if let Some(seen) = reads_up {
+            // Until it is known how tall all of it is, its top is its end too.
+            (self.said.follow, self.said.seen, self.said.hold) = (false, seen, 4);
         }
         let shows = self.said.come(ui, c);
         let there = answers(&c.entries);
