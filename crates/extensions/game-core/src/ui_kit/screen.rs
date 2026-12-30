@@ -1380,13 +1380,6 @@ impl KitScreen {
 
 impl Rows for KitScreen {
     fn title(&self) -> u32 {
-        // The class was made with the footer's string id: an edited legend
-        // goes in the slot it names.
-        if self.edited().is_some()
-            && let Some(text) = self.spec().footer_text()
-        {
-            self.texts.set(self.footer_slot(), &text);
-        }
         self.texts.set(0, &self.title_now())
     }
     fn count(&self) -> usize {
@@ -1577,7 +1570,17 @@ impl Rows for KitScreen {
     /// gets the screen as [`ScreenSpec::log_line`] writes it.
     fn describe(&self, _count: usize) -> Option<String> {
         self.guard.opened();
-        Some(self.spec().log_line())
+        let spec = self.spec();
+        if self.edited().is_some() {
+            // The class was made with the string ids of the title and the
+            // legend: the edited words go in the slots they name, written
+            // before the screen draws ([`Rows::write_texts`]).
+            self.title();
+            if let Some(text) = spec.footer_text() {
+                self.texts.set(self.footer_slot(), &text);
+            }
+        }
+        Some(spec.log_line())
     }
 }
 
@@ -2241,6 +2244,9 @@ mod tests {
             assert_eq!(spec.title, "Example One");
             assert_eq!((spec.rows[0].label.as_str(), spec.rows[1].label.as_str()), ("Grunts", "State"));
             assert_eq!(spec.prompts[0].text, "LEAVE");
+            // As it opens, its words are set where its class reads them.
+            of_the_doc.describe(2);
+            assert_eq!(of_the_doc.texts.slots.lock().unwrap()[0].0, b"Example One\0");
             let spec = of_its_own.spec();
             assert_eq!((spec.title.as_str(), spec.rows[0].label.as_str()), ("Made up", "Made up too"));
         });
