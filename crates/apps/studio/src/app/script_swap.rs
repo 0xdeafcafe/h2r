@@ -175,13 +175,25 @@ impl super::App {
         Some((key, text))
     }
 
+    /// Whether the script of `key` has a thread of its own to start.
+    pub fn script_starts(&self, key: &nav::Key) -> Result<(), &'static str> {
+        if key.global {
+            return Err("A global holds a value. Only a script runs");
+        }
+        let l = self.scripts_loaded().map_err(|_| "Pick a script first")?;
+        let kind = l.entries.iter().find(|e| nav::Key::of(&l.map, e) == *key).map(|e| e.kind.as_str());
+        match kind {
+            Some("static" | "stub") => Err("It runs when another script calls it. Run one that does"),
+            Some("command_script") => Err("It runs when a script gives it to an actor with cs_run_command_script"),
+            _ => Ok(()),
+        }
+    }
+
     /// **Run this script**: the script shown starts from its top in the
     /// running level, as it is typed, whether or not it has finished.
     pub fn script_run(&mut self) -> Result<(), Refusal> {
         let (key, text) = self.script_shown().ok_or_else(|| Refusal::Refused("Pick a script first".to_owned()))?;
-        if key.global {
-            return Err(Refusal::Refused("A global holds a value. Only a script runs".to_owned()));
-        }
+        self.script_starts(&key).map_err(|why| Refusal::Refused(why.to_owned()))?;
         self.script_swap(&text)?;
         if let Some(params) = &mut self.scripts.swap.outbox {
             params.threads = SwapThreads::StartAgain;

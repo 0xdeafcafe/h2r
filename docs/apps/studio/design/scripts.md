@@ -168,7 +168,7 @@ The other commands are in the menu at the end of the bar.
 
 | Tool | Does | Off when |
 |---|---|---|
-| Run this script | Starts it from its top in the running level, as it is typed, and shows **Running** | A global is shown, or no test of this level runs |
+| Run this script | Starts it from its top in the running level, as it is typed, and shows **Running** | A global or a script that only another starts (`static`, `stub`, `command_script`) is shown, or no test of this level runs |
 | Add script… | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
 | Back | Shows the one before | It is the first |
 | Check | Asks the compiler, and changes nothing. The answer comes up in Problems | Nothing is shown |

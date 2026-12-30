@@ -6,6 +6,7 @@ use dear_imgui_rs::{FocusedFlags, Key, Ui};
 
 use super::shown;
 use crate::app::script_swap::{Went, When};
+use crate::app::scripts::nav;
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
@@ -34,10 +35,9 @@ pub(super) fn run_button() -> Button<'static> {
 
 /// Why the script shown can not be run.
 pub(super) fn run_off(app: &App) -> Option<&'static str> {
-    match shown(app, |_, e, _| matches!(e.source.item, hs::Item::Script(_))) {
+    match shown(app, |l, e, _| nav::Key::of(&l.map, e)) {
         None => Some("Pick a script first"),
-        Some(false) => Some("A global holds a value. Only a script runs"),
-        Some(true) => app.can_apply_script_to_test().err(),
+        Some(key) => app.script_starts(&key).and_then(|()| app.can_apply_script_to_test()).err(),
     }
 }
 

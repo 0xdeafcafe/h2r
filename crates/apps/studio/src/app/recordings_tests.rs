@@ -780,5 +780,6 @@ fn script_stops_are_set_by_line_and_a_step_needs_a_held_script() {
     // No game holds one, and none runs to start one in.
     assert_eq!(api.call(&mut app, m::SCRIPT_STEP, json!({"how": "over"})).unwrap_err().code, code::REFUSED);
     assert_eq!(api.call(&mut app, m::SCRIPT_STEP, json!({"how": "back"})).unwrap_err().code, code::INVALID_PARAMS);
-    assert_eq!(api.call(&mut app, m::SCRIPT_RUN, json!({"name": "helper"})).unwrap_err().code, code::REFUSED);
+    let why = api.call(&mut app, m::SCRIPT_RUN, json!({"name": "helper"})).unwrap_err();
+    assert!(why.code == code::REFUSED && why.message.contains("another script calls it"), "{}", why.message);
 }
