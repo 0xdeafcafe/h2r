@@ -1,6 +1,3 @@
-        if let Some(space) = self.space.as_ref().filter(|s| !crate::package::valid_space(s)) {
-            return Err(bad(format!("{space:?} is no folder for a level's own tags")));
-        }
 //! A shared map's recipe (docs/apps/studio/shared-recipes.md): the player's
 //! own documents of a map whose bytes hold what is on their disc. Another
 //! player builds the map from theirs.
@@ -250,6 +247,9 @@ impl MapRecipe {
     }
 
     fn check(&self) -> Result<(), BadRecipe> {
+        if let Some(space) = self.space.as_ref().filter(|s| !crate::package::valid_space(s)) {
+            return Err(bad(format!("{space:?} is no folder for a level's own tags")));
+        }
         if !is_map_name(&self.name) || self.name != self.name.to_ascii_lowercase() {
             return Err(bad(format!("{:?} is not a map's name", self.name)));
         }
