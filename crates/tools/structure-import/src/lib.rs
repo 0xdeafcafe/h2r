@@ -62,13 +62,6 @@ pub enum Error {
     /// The scene does not build to a structure.
     #[error("structure import build: {0}")]
     Build(String),
-    /// The scene builds to more than a structure holds.
-    #[error("structure import: {what}: {value} of at most {max}")]
-    TooBig {
-        what: &'static str,
-        value: usize,
-        max: usize,
-    },
     /// The scene cannot be written.
     #[error("structure export: {0}")]
     Write(String),

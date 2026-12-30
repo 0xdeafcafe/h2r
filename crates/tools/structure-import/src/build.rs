@@ -2229,13 +2229,16 @@ fn zone(
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
-        let too_big = Error::TooBig {
-            what: "drawn vertices or indices of one room after 6 rounds of automatic portals (add `+portal` faces to cut the level into rooms)",
-            value: worst,
-            max: ROOM_CAP,
+        let rounds = round;
+        let too_big = |auto: &[f32]| {
+            Error::Build(format!(
+                "one room still draws {worst} vertices or indices of at most {ROOM_CAP} after {rounds} rounds of automatic portals: add `+portal` faces to cut the level into rooms ({}; {})",
+                facts.describe(),
+                over_full(&open, &placed, &found, &load, axis, auto)
+            ))
         };
         if round == AUTO_ROUNDS {
-            return Err(too_big);
+            return Err(too_big(&auto));
         }
         if round == 0 {
             first_idle = idle_facts(&z, inputs.len(), load.iter().copied().max().unwrap_or(0), load.iter().sum());
@@ -2268,9 +2271,40 @@ fn zone(
             }
         }
         if auto.len() == before {
-            return Err(too_big);
+            return Err(too_big(&auto));
         }
     }
+}
+
+/// What the heaviest room is made of, for a level no automatic plane parts
+/// further.
+fn over_full(o: &Open, placed: &Placed, found: &Rooms, load: &[usize], axis: usize, auto: &[f32]) -> String {
+    let Some(room) = (0..found.count).max_by_key(|&r| (load[r], std::cmp::Reverse(r))) else { return String::new() };
+    let of_room = |i: &usize| usize::from(found.face[*i]) == room;
+    let mut clusters: BTreeMap<u16, usize> = BTreeMap::new();
+    let (mut lo, mut hi, mut faces) = (f32::INFINITY, f32::NEG_INFINITY, 0);
+    for i in (0..placed.cluster.len()).filter(of_room) {
+        *clusters.entry(placed.cluster[i]).or_default() += 1;
+        faces += 1;
+        let at = centroid(&placed.faces.faces[i].points)[axis];
+        (lo, hi) = (lo.min(at), hi.max(at));
+    }
+    let across = auto.iter().filter(|&&at| at > lo && at < hi).count();
+    let mut most: Vec<(usize, u16)> = clusters.iter().map(|(&c, &n)| (n, c)).collect();
+    most.sort_unstable_by(|a, b| b.cmp(a));
+    let named: Vec<String> = (most.iter().take(4))
+        .map(|&(n, c)| {
+            let portals = o.z.portals.iter().filter(|p| p.clusters.contains(&c)).count();
+            format!("{n} in cluster {c}{} with {portals} portals", if o.is_pocket(c) { " (a pocket)" } else { "" })
+        })
+        .collect();
+    format!(
+        "its {faces} faces lie from {lo:.1} to {hi:.1} along {}, across {across} of the planes, in {} clusters: {}; {} faces of the level lie in no open cluster",
+        ["x", "y", "z"][axis],
+        clusters.len(),
+        named.join(", "),
+        placed.unplaced
+    )
 }
 
 // Rooms by name.
