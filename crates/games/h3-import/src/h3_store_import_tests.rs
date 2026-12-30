@@ -698,7 +698,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     assert!(l.entered, "{:?}", l.refused);
     let r = l.report.as_ref().unwrap();
     // 1 starting location + 47 + 6 respawn points + 16 initial spawn points.
-    assert_eq!(r.starts, 70);
+    assert_eq!(r.starts, 69);
     // CTF 2 + 2, assault 3 + 2, oddball 5, territories 5, and the hills'
     // corners (four hills, a box's 4 or a circle's 8 each).
     let objectives = r.flags.iter().filter(|(t, _)| **t < 11).map(|(_, n)| n).sum::<usize>();

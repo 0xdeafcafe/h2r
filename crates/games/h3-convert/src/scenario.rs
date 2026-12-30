@@ -18,7 +18,7 @@
 //! | `+0xb8` controls, `+0xc0` their palette | `0x44`, `0x28` | every control placement, on its `ctrl` tag, with the same device fields |
 //! | `+0x328` crates, `+0x330` their palette | `0x4c`, `0x28` | every crate placement outside `objects\multi\`, the same way: a static crate; one with no collision model is converted as scenery and placed in the scenery block |
 //! | `+0xd8` sound scenery, `+0xe0` its palette | `0x50`, `0x28` | every sound scenery placement, on the `ssce` [`Level::sound_scenery`] names ([`sound_placement`]) |
-//! | `+0x100` player starting locations | `0x34` | the starting location, every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point` |
+//! | `+0x100` player starting locations | `0x34` | every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point`; the scenario's own list only when it places no respawn point |
 //! | `+0x118` netgame flags | `0x20` | the CTF flag spawns and return areas, assault bomb spawns and goals, oddball spawns, territories and King of the Hill hills (crates) |
 //! | `+0x120` netgame equipment | `0x90` | every weapon, equipment and vehicle placement, its tag the one [`Level::items`] names |
 //! | `+0x210` BSP descriptors | `0x44` | one per structure BSP: its region, `sbsp` and `ltmp` |
@@ -1894,11 +1894,16 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         b
     };
 
-    let mut starts: Vec<Block> = src
-        .starts
-        .iter()
-        .map(|s| start_of(s.position, s.facing, NEUTRAL, s.bsp, [start::ALL_GAMES; 4], 0))
-        .collect();
+    // Halo 3 spawns a match's players at the respawn points placed in the
+    // level. The scenario's own list is left over from before the level was
+    // finished (Construct's stand in its walls and off its edge), so it
+    // counts only on a level that places none.
+    let respawns = src.placements.iter().any(|p| {
+        becomes(p) == Becomes::Start(None) && p.mp.as_ref().is_some_and(|mp| !respawn_modes(mp.modes).is_empty())
+    });
+    let own = if respawns { &[][..] } else { &src.starts[..] };
+    let mut starts: Vec<Block> =
+        own.iter().map(|s| start_of(s.position, s.facing, NEUTRAL, s.bsp, [start::ALL_GAMES; 4], 0)).collect();
     let mut flags: Vec<Block> = Vec::new();
     let mut items: Vec<Block> = Vec::new();
     let mut scenery = Placed::default();

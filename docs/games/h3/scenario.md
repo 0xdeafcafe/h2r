@@ -55,7 +55,7 @@ The Halo 2 structure writer stores that index at cluster `+0x6e`.
 
 | Halo 3 | Halo 2 | Written |
 |---|---|---|
-| `player_starting_locations` | starting location `+0x100` | position, facing, BSP; team neutral |
+| `player_starting_locations` | starting location `+0x100` | only on a level that places no respawn point: position, facing, BSP; team neutral. Halo 3's matches spawn at the placed points, and the list is left over from before the level was finished (Construct's stand in its walls) |
 | scenery `objects\multi\...\respawn_point`, `respawn_point_invisible` | starting location | position, facing, team, BSP; teams 0 to 7 and neutral are kept, by colour (below) |
 | scenery `<mode>_initial_spawn_point` | starting location | as above; the mode's game type; initial spawn only |
 | crate `ctf_flag_spawn_point`, `ctf_flag_return_area` | netgame flag `+0x118` type 0, 1 | position, facing, team |

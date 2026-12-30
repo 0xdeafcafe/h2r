@@ -250,21 +250,28 @@ fn f32_at(b: &[u8], at: usize) -> f32 {
 }
 
 #[test]
-fn starts_come_from_the_starting_location_respawn_points_and_initial_spawns() {
+fn starts_come_from_respawn_points_and_initial_spawns_and_the_old_list_only_without_them() {
     let c = convert_test();
-    assert_eq!(c.report.starts, 3);
+    assert_eq!(c.report.starts, 2);
     let l = layout_of(BlockKind::StartingLocations);
     let (n, starts) = child(&c.root, l.offset);
-    assert_eq!(n, 3);
+    assert_eq!(n, 2);
     let s = |k: usize| &starts.bytes[k * 0x34..(k + 1) * 0x34];
-    assert_eq!(f32_at(s(0), 8), 1.0, "the scenario's own start first");
-    assert_eq!(f32_at(s(1), 0), 2.0);
-    assert_eq!(f32_at(s(1), 0x0c), 0.5, "the facing is the yaw");
-    assert_eq!(u16_at(s(1), 0x10), NEUTRAL);
-    assert_eq!(u16_at(s(1), 0x14), 12, "a respawn point is in every game");
+    assert_eq!(f32_at(s(0), 0), 2.0);
+    assert_eq!(f32_at(s(0), 0x0c), 0.5, "the facing is the yaw");
+    assert_eq!(u16_at(s(0), 0x10), NEUTRAL);
+    assert_eq!(u16_at(s(0), 0x14), 12, "a respawn point is in every game");
     // Slayer's initial spawn: blue, Slayer (2), first spawn only (1).
-    assert_eq!((u16_at(s(2), 0x10), u16_at(s(2), 0x14), u16_at(s(2), 0x1c)), (1, 2, 1));
-    assert_eq!(&s(2)[0x24..0x34], &[0; 0x10], "unused fields start empty");
+    assert_eq!((u16_at(s(1), 0x10), u16_at(s(1), 0x14), u16_at(s(1), 0x1c)), (1, 2, 1));
+    assert_eq!(&s(1)[0x24..0x34], &[0; 0x10], "unused fields start empty");
+
+    // A level that places no respawn point keeps the scenario's own.
+    let mut src = source();
+    src.placements.remove(0);
+    let c = convert_fixture(&src);
+    assert_eq!(c.report.starts, 2);
+    let (_, starts) = child(&c.root, l.offset);
+    assert_eq!((f32_at(&starts.bytes, 8), u16_at(&starts.bytes, 0x14)), (1.0, 12));
 }
 
 /// High Ground's 0x3fd respawn excludes Slayer. A second row carries
@@ -276,15 +283,15 @@ fn respawn_mode_masks_keep_high_ground_out_of_slayer() {
     src.placements[0].mp.as_mut().unwrap().modes = 0x3fd;
     let c = convert_fixture(&src);
     let (n, starts) = child(&c.root, layout_of(BlockKind::StartingLocations).offset);
-    assert_eq!(n, 4);
+    assert_eq!(n, 3);
     let s = |k: usize| &starts.bytes[k * 0x34..(k + 1) * 0x34];
     let slots = |k| [0x14, 0x16, 0x18, 0x1a].map(|off| u16_at(s(k), off));
-    assert_eq!(slots(1), [1, 3, 4, 7]);
-    assert_eq!(slots(2), [8, 9, 16, 17]);
-    assert_eq!(&s(1)[..0x14], &s(2)[..0x14]);
-    assert_eq!(&s(2)[0x1c..0x24], &[0; 8]);
-    assert_eq!(slots(3), [2; 4]);
-    assert_eq!(u16_at(s(3), 0x1c), 1);
+    assert_eq!(slots(0), [1, 3, 4, 7]);
+    assert_eq!(slots(1), [8, 9, 16, 17]);
+    assert_eq!(&s(0)[..0x14], &s(1)[..0x14]);
+    assert_eq!(&s(1)[0x1c..0x24], &[0; 8]);
+    assert_eq!(slots(2), [2; 4]);
+    assert_eq!(u16_at(s(2), 0x1c), 1);
     assert_eq!(respawn_modes(1 << 3), [[4, 0, 0, 0]]);
     assert_eq!(respawn_modes(0x3ff), [[12; 4]]);
     assert!(respawn_modes(1 << 9).is_empty());
@@ -967,8 +974,8 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
         eprintln!("{l}");
     }
     eprintln!("starts {} flags {:?} items {}", c.report.starts, c.report.flags, c.report.items);
-    // 1 + 47 + 6 respawn points + 16 initial spawn points (8 modes, 2 teams).
-    assert_eq!(c.report.starts, 70);
+    // 47 + 6 respawn points + 16 initial spawn points (8 modes, 2 teams).
+    assert_eq!(c.report.starts, 69);
     assert_eq!(c.report.flags[&flag_type::CTF_FLAG_SPAWN], 2);
     assert_eq!(c.report.flags[&flag_type::CTF_FLAG_RETURN], 2);
     assert_eq!(c.report.flags[&flag_type::ODDBALL_SPAWN], 5);
