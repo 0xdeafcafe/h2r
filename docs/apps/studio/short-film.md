@@ -52,7 +52,7 @@ A new film begins with Johnson and a grunt. When every level is read and one of 
 
 ### The video
 
-`App::film_render` takes a copy of the film, waits until its sounds are read, and hands a `Drawer` to `film_render::Exports`. The film can be changed meanwhile. A thing of the disc that cannot be drawn stops the video and says which.
+`App::film_render` takes a copy of the film, waits until its sounds are read, and hands a `Drawer` to `film_render::Exports`. The film can be changed meanwhile. A thing of the disc that cannot be drawn stops the video and says which. What a body has no part for does not (`Picture::without`): a helmet has no jaw to talk with, and an arm that is too short points at what it reaches for.
 
 ## In the browser
 

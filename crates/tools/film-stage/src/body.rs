@@ -219,6 +219,11 @@ impl Bones {
         Some((unit(sub(farthest, from))?, far(farthest, from)))
     }
 
+    /// Whether there is such an arm at all, long enough or not.
+    pub fn has_arm(&self, hand: Hand) -> bool {
+        self.arm(hand).is_some()
+    }
+
     /// Puts `hand` at `to`, `weight` of the way from where it is. False when
     /// the body has no such arm, or it is too short: the arm then points
     /// there.
@@ -346,6 +351,7 @@ mod tests {
     fn an_arm_that_is_too_short_points_there() {
         let mut bones = sticks();
         assert!(!bones.reach(Hand::Left, [3.0, 0.06, 0.48], 1.0));
+        assert!(bones.has_arm(Hand::Left) && !bones.has_arm(Hand::Right), "too short is not none");
         let way = unit(sub(bones.0[7].frame.at, bones.0[5].frame.at)).unwrap();
         assert!(way[0] > 0.98, "{way:?}");
         assert!(!bones.reach(Hand::Right, [0.1; 3], 1.0), "he has none");

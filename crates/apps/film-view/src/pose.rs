@@ -199,16 +199,20 @@ fn prop_frame(prop: &Prop, thing: &Thing, hand: Option<&Frame>) -> Frame {
 }
 
 /// Everything in its place, what the camera is sharp on, and what could not
-/// be done, in plain words.
+/// be done, in plain words. An arm that is too short points at what it
+/// reaches for, and nothing is said of it.
 pub struct Set {
     pub standing: Vec<Standing>,
     /// How far before the camera it is sharp.
     pub sharp: Option<f32>,
     pub cannot: Vec<String>,
+    /// What a body has no part for, as a jaw under a helmet: the picture is
+    /// whole, and the rest is done.
+    pub without: Vec<String>,
 }
 
 pub fn stand(cast: &Cast<'_>, clip: &mut dyn FnMut(&Person, &str) -> Option<Arc<Clip>>) -> Set {
-    let mut cannot = Vec::new();
+    let (mut cannot, mut without) = (Vec::new(), Vec::new());
     let mut places = Places { view: cast.view, people: Vec::new(), props: Vec::new() };
     for (person, thing) in &cast.people {
         match acted(person, thing, &mut |name| clip(person, name)) {
@@ -233,13 +237,13 @@ pub fn stand(cast: &Cast<'_>, clip: &mut dyn FnMut(&Person, &str) -> Option<Arc<
         bones.blink(person.blink);
         bones.lips(person.mouth);
         if person.mouth.open > 0.0 && !bones.open_jaw(person.mouth.open) {
-            cannot.push(format!("{}: it has no jaw to talk with", person.object));
+            without.push(format!("{}: it has no jaw to talk with", person.object));
         }
         if let Some((expression, amount)) = person.expression
             && amount > 0.0
             && !bones.express(expression, amount)
         {
-            cannot.push(format!("{}: it has no face to do that with", person.object));
+            without.push(format!("{}: it has no face to do that with", person.object));
         }
         bones.nod(person.nod);
         if let Some(look) = &person.look {
@@ -250,8 +254,10 @@ pub fn stand(cast: &Cast<'_>, clip: &mut dyn FnMut(&Person, &str) -> Option<Arc<
         }
         for reach in &person.reach {
             match places.find(&reach.to) {
-                Some(to) if bones.reach(reach.hand, to, reach.weight) => {}
-                Some(_) => cannot.push(format!("{}: it has no arm to reach with", person.object)),
+                Some(to) if bones.has_arm(reach.hand) => {
+                    bones.reach(reach.hand, to, reach.weight);
+                }
+                Some(_) => without.push(format!("{}: it has no arm to reach with", person.object)),
                 None => cannot.push(format!("{}: what it reaches for is not on the stage", person.object)),
             }
         }
@@ -281,7 +287,7 @@ pub fn stand(cast: &Cast<'_>, clip: &mut dyn FnMut(&Person, &str) -> Option<Arc<
     if focus.is_some() && sharp.is_none() {
         cannot.push("what the camera is sharp on is not on the stage".to_owned());
     }
-    Set { standing, sharp: sharp.filter(|far| *far > 0.0), cannot }
+    Set { standing, sharp: sharp.filter(|far| *far > 0.0), cannot, without }
 }
 
 #[cfg(test)]

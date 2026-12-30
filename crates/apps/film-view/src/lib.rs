@@ -121,6 +121,9 @@ pub struct Picture {
     pub reading: Vec<String>,
     /// What is not in the picture and will not be, each in plain words.
     pub missing: Vec<String>,
+    /// What somebody was asked and has no part for, as a jaw under a helmet.
+    /// The picture is whole.
+    pub without: Vec<String>,
 }
 
 pub struct FilmView {
@@ -309,7 +312,7 @@ impl FilmView {
             self.bodies.solids.extend(place.ground(*at, *facing));
         }
         let lines = |set: BTreeSet<String>| set.into_iter().collect();
-        Ok(Picture { texture, size, reading: lines(reading), missing: lines(missing) })
+        Ok(Picture { texture, size, reading: lines(reading), missing: lines(missing), without: set.without })
     }
 
     /// The whole scene, when all it is made of is here: none until then, and

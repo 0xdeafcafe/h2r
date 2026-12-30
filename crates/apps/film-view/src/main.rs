@@ -106,6 +106,9 @@ fn run() -> Result<(), String> {
     for line in &picture.missing {
         println!("not in it: {line}");
     }
+    for line in &picture.without {
+        println!("done without: {line}");
+    }
     for line in view.level_gaps() {
         println!("the level lacks: {line}");
     }
