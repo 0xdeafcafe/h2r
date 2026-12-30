@@ -585,7 +585,7 @@ fn a_closed_level_s_water_still_reaches_the_game() {
     let waters: water_edit::Waters = serde_json::from_value(serde_json::json!({"bodies": [pool]})).unwrap();
     app.pairing.environment.own.water.put(Some(waters));
     app.level_sky_start(Some("storm")).unwrap();
-    let file = t.0.join("data/packages/scratch/water").join(level_water::item_file(&map));
+    let file = t.0.join("data/packages/scratch").join(level_water::item_file(&map));
     assert!(!file.exists());
     // As a build leaves it.
     read_again(&mut app);
