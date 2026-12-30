@@ -294,6 +294,26 @@ fn level_map_an_open_file_keeps_its_image_when_the_sandbox_changes() {
     assert!(!r.backend.map_changed(PATH));
 }
 
+/// A film's reader holds nothing open: the match after it, under another
+/// sandbox, has its own image while the film's map is still being hashed.
+#[test]
+fn level_map_a_film_being_hashed_keeps_no_later_match_on_its_image() {
+    let mut r = rig();
+    let one = bytes(1, LEN);
+    let two = bytes(2, LEN + 0x10);
+    r.give("level", "halo1", Ok(Some(image(&r.dir.0, &r.dir.0, "aaaa", &one))));
+    r.give("level", "halo2", Ok(Some(image(&r.dir.0, &r.dir.0, "bbbb", &two))));
+    r.active.set("halo1");
+    assert_eq!(r.read(LEN), one);
+    let film = r.backend.film_source(PATH).unwrap().expect("an image is read on its own");
+    r.active.set("halo2");
+    assert!(r.backend.map_changed(PATH));
+    r.backend.opened(PATH);
+    assert_eq!(r.read(LEN + 0x10), two);
+    drop(film);
+    assert_eq!(r.read(LEN + 0x10), two, "the end of the film closes no file of the match");
+}
+
 /// The same sandbox over a store that changed (another `LevelId`) is a
 /// changed map too; with nothing open it is taken at once.
 #[test]

@@ -1036,11 +1036,16 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         }
         self.inner.file_source(path)
     }
+    /// A reader of its own over the image. A film's worker hashes the map for
+    /// seconds after a match starts: a file held open for it would keep the
+    /// next match on the build of the last one ([`Self::opened`]).
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
-        if let Some(key) = self.ensure(path)
-            && !self.is_native(&key)
-        {
-            return Ok(None);
+        if let Some(key) = self.ensure(path) {
+            match &self.held[&key].loaded {
+                Loaded::Native => {}
+                Loaded::Image(f) => return Ok(crate::FilmMapSource::stream(stream_of(f))),
+                Loaded::Failed(_) | Loaded::Pending => return Ok(None),
+            }
         }
         self.inner.film_source(path)
     }

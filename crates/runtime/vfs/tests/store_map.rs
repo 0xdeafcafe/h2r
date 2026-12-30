@@ -167,7 +167,7 @@ fn reads_across_extent_borders_equal_the_map() {
     assert!(b.host_file("maps\\level.map").is_none());
     assert!(b.map_ranges("maps\\level.map").is_none());
     assert!(b.map_id("maps\\level.map").is_none());
-    assert!(b.film_source("maps\\level.map").unwrap().is_none());
+    assert!(b.film_source("maps\\level.map").unwrap().is_some());
     // Everything else is the disc's.
     let mut x = [0u8; 4];
     assert_eq!(b.read_at("default.xbe", 0, &mut x).unwrap(), 4);

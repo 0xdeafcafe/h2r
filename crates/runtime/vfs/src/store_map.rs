@@ -467,10 +467,13 @@ impl<B: Backend> Backend for StoreMapBackend<B> {
         }
         self.inner.file_source(path)
     }
-    /// A film's digest of a store-served map reads it through the backend.
+    /// A film's digest of a store-served map has a reader of its own.
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
-        if is_map_path(path).is_some() {
-            return Ok(None);
+        if let Some(key) = self.ensure(path) {
+            return Ok(match &self.held[&key].loaded {
+                Loaded::File(f) => crate::FilmMapSource::stream(stream_of(f)),
+                Loaded::Missing(_) | Loaded::Broken(_) => None,
+            });
         }
         self.inner.film_source(path)
     }
