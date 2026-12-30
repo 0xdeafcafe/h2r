@@ -102,8 +102,11 @@ fn the_shader_s_shore_is_the_game_s() {
         let at = source.find(&from).unwrap_or_else(|| panic!("no {name}")) + from.len();
         source[at..].split(';').next().unwrap().parse().unwrap()
     };
-    let numbers = ["FADE", "SHALLOW", "LINE", "LINE_SHARE", "RUNS_OUT", "UNKNOWN"].map(number);
-    let theirs = [water_shore::FADE, water_shore::SHALLOW, water_shore::LINE, water_shore::LINE_SHARE, water_shore::RUNS_OUT, UNKNOWN];
+    let numbers = ["BANK", "FADE", "THIN", "SHALLOW", "LINE", "LINE_SHARE", "RUNS_OUT", "UNKNOWN"].map(number);
+    let theirs = [
+        water_shore::BANK, water_shore::FADE, water_shore::THIN as f32, water_shore::SHALLOW, water_shore::LINE,
+        water_shore::LINE_SHARE, water_shore::RUNS_OUT, UNKNOWN,
+    ];
     assert_eq!(numbers, theirs);
     // The sea, a unit from its line on sand that falls one in four.
     let sea = water_shore::Shore { reach: 2.2, foam: 0.85, waves: 0.35 };
