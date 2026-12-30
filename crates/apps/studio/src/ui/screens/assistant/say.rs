@@ -214,6 +214,13 @@ impl Assistant {
                 self.say.took(hit.typing, clicked || ui.is_key_pressed(Key::Escape));
                 if cx.app.assistant.draft.text.len() != was {
                     self.wrong.clear();
+                    // Its program starts at the first letter, and is there by
+                    // the time the message is written.
+                    if was == 0 && !cx.app.no_window && let Some(id) = id
+                        && cx.app.assistant.get(id).is_some_and(|c| !c.spark)
+                    {
+                        cx.app.assistant_warm(id);
+                    }
                 }
                 (hit.sent, height)
             });

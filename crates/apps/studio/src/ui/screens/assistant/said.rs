@@ -41,7 +41,7 @@ const ROWS: usize = 6;
 const SHOWN: usize = 6000;
 /// How many characters a second a text comes in at the least, and what part
 /// of those that wait.
-const SPEED: (f32, f32) = (87.0, 1.0);
+const SPEED: (f32, f32) = (300.0, 6.0);
 /// How an answer is set: the size of its letters, and a line.
 const ANSWER: [f32; 2] = [12.5, 19.0];
 /// Round all that was said.
@@ -931,9 +931,9 @@ mod tests {
         assert_eq!(shows(600.0, 600.0, 1.0), 600.0);
     }
 
-    /// The answer of the drawing is there in the time it has there, 1.6 s.
+    /// It is not held back for its looks: two lines are there in half a second.
     #[test]
-    fn an_answer_of_two_lines_takes_as_long_as_it_is_drawn_to() {
+    fn an_answer_of_two_lines_is_there_in_half_a_second() {
         let all = "Three rocks break up the sightline from the ridge. There\u{2019}s still room for a Warthog between them and the base.".chars().count() as f32 + markdown::TAIL;
         let (mut now, mut frames) = (0.0, 0);
         while now < all {
@@ -941,7 +941,7 @@ mod tests {
             frames += 1;
         }
         let secs = frames as f32 / 60.0;
-        assert!((1.2..1.8).contains(&secs), "{secs}");
+        assert!((0.2..0.6).contains(&secs), "{secs}");
     }
 
     #[test]
