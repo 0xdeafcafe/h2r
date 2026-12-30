@@ -3,6 +3,7 @@
 
 use level_view::wire::Body;
 use scenario_edit::geometry::Ray;
+use scenario_edit::native_view::preview::Matrix;
 
 use super::wear::Sticks;
 use crate::app::App;
@@ -63,13 +64,17 @@ impl App {
         })
     }
 
-    /// The gun in the hand, for the renderer's process. Its model on the
-    /// ground is what is drawn: a level has no other as a thing.
-    pub fn vr_gun_body(&self) -> Option<Body> {
+    /// The gun and the hands on it, for the renderer's process: the first
+    /// person's models, as the original holds them. Without `hands` it is the
+    /// gun alone.
+    pub fn vr_gun_bodies(&self, hands: bool) -> Vec<Body> {
         let desk = &self.vr_desk;
-        let (docs, held) = (desk.hold.docs()?, desk.hold.held().filter(|h| h.tag != u32::MAX)?);
+        let (Some(docs), Some(held)) = (desk.hold.docs(), desk.hold.held()) else { return Vec::new() };
         let gun = desk.wear.gun(&desk.tuning.now, &docs.grip);
-        Some(Body { id: 1, object: held.tag, at: matrix(gun.root, gun.forward, gun.up, 1.0), nodes: Vec::new(), colours: None })
+        let at = matrix(gun.root, gun.forward, gun.up, 1.0);
+        let words = |n: Matrix| matrix(n.position, n.forward, n.up, n.scale);
+        let pieces = held.held_at(Matrix::from_words(&at)).zip(1..).take(if hands { 2 } else { 1 });
+        pieces.map(|((object, nodes), id)| Body { id, object, at, nodes: nodes.into_iter().map(words).collect(), colours: None }).collect()
     }
 }
 
@@ -92,6 +97,6 @@ mod tests {
     fn with_no_level_there_is_nowhere_to_stand() {
         let mut app = App::new();
         assert!(app.vr_stand().is_err());
-        assert!(app.vr_desk.wear.feet.is_none() && app.vr_gun_body().is_none());
+        assert!(app.vr_desk.wear.feet.is_none() && app.vr_gun_bodies(true).is_empty());
     }
 }

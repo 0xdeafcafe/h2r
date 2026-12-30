@@ -36,6 +36,8 @@ pub type Standing = (Piece, Vec<Matrix>);
 pub struct Held {
     /// Its `weap` tag, by its id in the map it was read from.
     pub tag: u32,
+    /// The render models of the gun and of the hands, by their ids there.
+    pub models: [Option<u32>; 2],
     pub gun: Standing,
     pub hands: Option<Standing>,
     /// The gun's root: what a grip's points are measured from.
@@ -60,12 +62,20 @@ impl Held {
         // The gun fills the picture; the arms run out of it.
         let bounds = preview::posed_bounds(&gun.0, &gun.1).ok_or("its first-person model has no shape")?;
         let none = || Err("Its hands are not here to move".to_owned());
-        Ok(Self { tag: u32::MAX, gun, hands, from_root: invert(&root), root, bounds, lacks, moves: std::array::from_fn(|_| none()) })
+        Ok(Self { tag: u32::MAX, models: [None; 2], gun, hands, from_root: invert(&root), root, bounds, lacks, moves: std::array::from_fn(|_| none()) })
     }
 
     /// `p` of the gun's own frame, where the models stand.
     pub fn stands(&self, p: [f32; 3]) -> [f32; 3] {
         self.root.point(p)
+    }
+
+    /// The gun and the hands by their render models, each with its nodes, when
+    /// the gun's root is `at`.
+    pub fn held_at(&self, at: Matrix) -> impl Iterator<Item = (u32, Vec<Matrix>)> {
+        let to = at.compose(&self.from_root);
+        let pieces = self.models.into_iter().zip([Some(&self.gun), self.hands.as_ref()]);
+        pieces.filter_map(move |(model, piece)| Some((model?, piece?.1.iter().map(|n| to.compose(n)).collect())))
     }
 
     /// A place among the models, in the gun's own frame.
@@ -135,7 +145,9 @@ pub(super) fn read_as(map: &mut AnyMap, files: &mut ResourceFiles, ctx: &Context
     let entry = entries[weapon_entry(player)];
     let mode = tag_ref(entry, 0).ok_or("the weapon has no first-person model")?;
     let gun = preview::render_model(map, files, mode)?;
-    let hands = player_hands(ctx, player).ok_or_else(|| "This level has no first-person hands".to_owned());
+    let hands = player_hands(ctx, player);
+    let models = [Some(mode.0), hands.map(|id| id.0)];
+    let hands = hands.ok_or_else(|| "This level has no first-person hands".to_owned());
     let hands = hands.and_then(|id| preview::render_model(map, files, id).map_err(|e| format!("The hands do not read: {e}")));
 
     let still = |pieces: &[(Piece, Matrix)], files: &mut ResourceFiles| -> Result<Vec<Vec<Matrix>>, String> {
@@ -185,5 +197,5 @@ pub(super) fn read_as(map: &mut AnyMap, files: &mut ResourceFiles, ctx: &Context
             Held::new(gun, None, Some(why))
         }
     };
-    held.map(|held| Held { tag: id.0, ..held })
+    held.map(|held| Held { tag: id.0, models, ..held })
 }

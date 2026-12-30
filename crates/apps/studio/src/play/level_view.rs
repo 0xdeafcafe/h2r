@@ -857,7 +857,7 @@ struct Sent {
     pose: Option<Pose>,
     eyes: Vec<Eye>,
     /// What a page that looks through lenses has in its hand.
-    held: Option<wire::Body>,
+    held: Vec<wire::Body>,
     /// It was told to let go of what it can spare, and nothing was read since.
     spare: bool,
 }
@@ -878,7 +878,7 @@ const TURNS: Duration = Duration::from_millis(400);
 struct Lenses {
     eyes: Vec<Eye>,
     /// A thing in the hand, drawn while no run is.
-    held: Option<wire::Body>,
+    held: Vec<wire::Body>,
     size: [u32; 2],
     at: Instant,
 }
@@ -1075,7 +1075,7 @@ impl LevelView {
 
     /// A page looks through `eyes` with `held` in the hand, once a frame
     /// while it does. Its picture is [`Self::through`].
-    pub fn look_through(&mut self, eyes: Vec<Eye>, held: Option<wire::Body>, size: [u32; 2], now: Instant) {
+    pub fn look_through(&mut self, eyes: Vec<Eye>, held: Vec<wire::Body>, size: [u32; 2], now: Instant) {
         self.lenses = Some(Lenses { eyes: eyes.clone(), held, size, at: now });
         self.send_eyes(now);
         let size = (size[0].clamp(1, 8192), size[1].clamp(1, 8192));
@@ -1113,7 +1113,7 @@ impl LevelView {
         let Some(world) = self.sent.world else { return };
         let eyes = self.lenses.as_ref().map(|l| l.eyes.clone()).unwrap_or_default();
         // A run has the things of the level: they are not mixed.
-        let held = self.lenses.as_ref().and_then(|l| l.held.clone()).filter(|_| self.sent.run.is_none());
+        let held = self.lenses.as_ref().filter(|_| self.sent.run.is_none()).map(|l| l.held.clone()).unwrap_or_default();
         let (looks, holds) = (eyes != self.sent.eyes, held != self.sent.held && self.sent.run.is_none());
         if !looks && !holds {
             return;
@@ -1126,7 +1126,7 @@ impl LevelView {
             self.turned = renderer.picture.as_ref().and_then(Picture::frame).map(|f| (f.rev, now));
         }
         // Both at once: a gun that came a frame after the eyes would shake.
-        let bodies = holds.then(|| (world, BodiesParams { bodies: held.iter().cloned().collect(), ..BodiesParams::default() }));
+        let bodies = holds.then(|| (world, BodiesParams { bodies: held.clone(), ..BodiesParams::default() }));
         renderer.put(Wanted { eyes: looks.then(|| eyes.clone()), bodies, ..Default::default() });
         (self.sent.eyes, self.sent.held) = (eyes, held);
         if let Some(picture) = &mut renderer.picture {
@@ -1585,7 +1585,7 @@ impl LevelView {
             self.sent.ground = false;
             self.sent.life = None;
             (self.sent.run, self.sent.run_at) = (None, None);
-            self.sent.held = None;
+            self.sent.held.clear();
             self.sent.spare = false;
             self.sent.plants.clear();
             self.sent.stood.clear();
@@ -1629,7 +1629,7 @@ impl LevelView {
         if let Some((key, bodies)) = run(app.run_now(), self.sent.run, self.sent.run_at, now, || app.run_bodies()) {
             (self.sent.run, self.sent.run_at) = (key, Some(now));
             // It takes the place of what was in the hand.
-            self.sent.held = None;
+            self.sent.held.clear();
             wanted.bodies = Some((world, bodies));
         }
         if self.is_here() || size.is_some() && self.sent.size == size {

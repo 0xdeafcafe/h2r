@@ -300,8 +300,8 @@ impl Look {
         let (texture, failed, unarmed) = if open {
             cx.app.vr_hold_model();
             let now = Instant::now();
-            let held = cx.app.vr_gun_body();
-            let unarmed = held.is_none();
+            let held = cx.app.vr_gun_bodies(!self.hide_hands);
+            let unarmed = held.is_empty();
             let view = &mut cx.app.pairing.level_view;
             view.look_through(eyes.clone(), held, texels, now);
             if let Some(picture) = view.place(now) {

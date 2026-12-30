@@ -309,7 +309,7 @@ pub struct PlaceParams {
 pub struct Body {
     /// Its own through the run: it goes from where the last call had it.
     pub id: u32,
-    /// Its object tag.
+    /// Its object tag, or the render model that is drawn by itself.
     pub object: u32,
     pub at: [f32; 13],
     /// Its nodes, in its model's order; none draws it at rest.

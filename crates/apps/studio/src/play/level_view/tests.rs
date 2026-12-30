@@ -57,7 +57,7 @@ fn a_page_looks_through_lenses_for_as_long_as_it_asks() {
     let now = Instant::now();
     let mut view = LevelView::default();
     assert!(view.by_camera() && view.through().is_none());
-    view.look_through(Vec::new(), None, [640, 360], now);
+    view.look_through(Vec::new(), Vec::new(), [640, 360], now);
     assert_eq!(view.lenses.as_ref().map(|l| l.size), Some([640, 360]));
     assert!(view.sent.eyes.is_empty(), "nothing is open to look at");
     assert!(view.through().is_none());
