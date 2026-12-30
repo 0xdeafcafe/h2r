@@ -273,6 +273,25 @@ fn a_portal_edge_over_a_hole_is_refused_by_name() {
     let moved = follow(&pts, [1.0, 0.0, 0.0], PORTAL_X, &floor, (&floor, &raised), &raised).unwrap().unwrap();
     assert_eq!(moved.first(), Some(&[PORTAL_X, 0.0, 0.25]));
     assert!(moved.contains(&[PORTAL_X, 4.0, 0.25]));
+    // The strip alone raised: the edge steps up on to it and down again.
+    let up = |t: Tri| Tri { points: t.points.map(|p| [p[0], p[1], 0.25]), ..t };
+    let lifted: Vec<Tri> = strip(1.0, 3.0).into_iter().map(up).collect();
+    let stepped: Vec<Tri> = holed.iter().chain(&lifted).copied().collect();
+    let gone = strip(1.0, 3.0);
+    let step = follow(&pts, [1.0, 0.0, 0.0], PORTAL_X, &floor, (&gone, &lifted), &stepped).unwrap().unwrap();
+    for (y, z) in [(1.0, 0.0), (1.0, 0.25), (3.0, 0.25), (3.0, 0.0)] {
+        assert!(step.contains(&[PORTAL_X, y, z]), "{y} {z}: {step:?}");
+    }
+    // A wall along the portal's side, its edge a hair off the portal's plane,
+    // stands on that floor: it is not asked to follow it.
+    let x = PORTAL_X + 1e-5;
+    let wall = vec![
+        tri([x, 4.0, 0.0], [4.0, 4.0, 0.0], [4.0, 4.0, HEIGHT]),
+        tri([x, 4.0, 0.0], [4.0, 4.0, HEIGHT], [x, 4.0, HEIGHT]),
+    ];
+    let with = |floor: &[Tri]| floor.iter().chain(&wall).copied().collect::<Vec<Tri>>();
+    let beside = follow(&pts, [1.0, 0.0, 0.0], PORTAL_X, &with(&floor), (&floor, &raised), &with(&raised)).unwrap().unwrap();
+    assert_eq!(beside, moved);
     assert!(moved.iter().filter(|p| p[2] == HEIGHT).count() == 2);
     // An edge off the changed surface is left alone.
     let elsewhere = strip(5.0, 6.0);
@@ -327,4 +346,22 @@ fn a_stroke_is_live_collision_and_the_live_save_leaves_it_out() {
 
     assert!(s.undo());
     assert!(s.live_collision().unwrap().is_empty());
+}
+
+#[test]
+fn a_face_laid_over_the_floor_is_cut_apart_from_it() {
+    let src = map_bytes();
+    let level = read(&mut open(&src), structure()).unwrap();
+    let before = triangles(&session(&src));
+    let [a, b, c] = before[0].points;
+    let up = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    // Over both of the floor's triangles, so it is a part of neither.
+    let mut points = [[1.0, 1.0, a[2]], [3.0, 1.0, a[2]], [2.0, 3.0, a[2]]];
+    if up < 0.0 {
+        points.reverse();
+    }
+    let mut after = before.clone();
+    after.push(Tri { points, material: before[0].material });
+    let change = level.rebuild(&[SectionEdit { cluster: 0, before, after }]).expect("it is cut apart");
+    assert!(verify::check(&change.rebuilt.level.bsp, 1).is_empty());
 }

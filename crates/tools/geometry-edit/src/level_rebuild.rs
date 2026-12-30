@@ -164,15 +164,20 @@ pub fn on_any(p: Vec3, tris: &[Tri]) -> bool {
     tris.iter().any(|t| on_triangle(p, t.points))
 }
 
+/// How far a corner may be off a portal's plane and still be on it. Areas meet
+/// at their portals, so most triangles there have an edge along the plane, as
+/// near as an `f32` some tens of units from the origin has it.
+const ON_PLANE: f32 = 1e-4;
+
 /// Where the plane `n . x = d` cuts a triangle: the segment, if it does.
 fn cut(t: &Tri, n: Vec3, d: f32) -> Option<(Vec3, Vec3)> {
     let mut hits = Vec::new();
     for i in 0..3 {
         let (p, q) = (t.points[i], t.points[(i + 1) % 3]);
         let (sp, sq) = (dot(n, p) - d, dot(n, q) - d);
-        if sp.abs() < 1e-6 {
+        if sp.abs() < ON_PLANE {
             hits.push(p);
-        } else if sp * sq < 0.0 && sq.abs() >= 1e-6 {
+        } else if sp * sq < 0.0 && sq.abs() >= ON_PLANE {
             hits.push(mix(p, q, sp / (sp - sq)));
         }
     }
@@ -205,7 +210,9 @@ fn ground(a: Vec3, b: Vec3, n: Vec3, d: f32, changed: &[Tri], after: &[Tri]) -> 
             let (sp, sq) = (s(p), s(q));
             if sp <= sq { (sp, p, sq, q) } else { (sq, q, sp, p) }
         })
-        .filter(|&(s0, _, s1, _)| s1 >= -1e-4 && s0 <= 1.0 + 1e-4)
+        // A face straight up from the edge is no way along it: a step's
+        // two ends are the ends of what lies before and after it.
+        .filter(|&(s0, _, s1, _)| s1 >= -1e-4 && s0 <= 1.0 + 1e-4 && s1 - s0 > 1e-6)
         .collect();
     segments.sort_by(|x, y| x.0.total_cmp(&y.0));
     // The cut must cover 0 to 1.
@@ -234,7 +241,7 @@ fn ground(a: Vec3, b: Vec3, n: Vec3, d: f32, changed: &[Tri], after: &[Tri]) -> 
         .filter(|&(t, _)| t > 1e-4 && t < 1.0 - 1e-4)
         .collect();
     inner.sort_by(|x, y| x.0.total_cmp(&y.0));
-    inner.dedup_by(|x, y| (x.0 - y.0).abs() < 1e-5);
+    inner.dedup_by(|x, y| (x.0 - y.0).abs() < 1e-5 && sub(x.1, y.1).iter().all(|c| c.abs() < 1e-4));
     let mut out = vec![at(0.0)?];
     out.extend(inner.into_iter().map(|(_, p)| p));
     out.push(at(1.0)?);
@@ -260,7 +267,9 @@ pub fn follow(
     for i in 0..k {
         let (a, b) = (points[i], points[(i + 1) % k]);
         let on_ground = [a, mix(a, b, 0.5), b].iter().all(|&p| on_any(p, before));
-        let crosses = (0..=8).any(|j| on_any(mix(a, b, j as f32 / 8.0), gone));
+        // Between its ends: one that only stands on the change, up a wall,
+        // stays, and its corner goes with the edge along the ground.
+        let crosses = (1..32).any(|j| on_any(mix(a, b, j as f32 / 32.0), gone));
         if !on_ground || !crosses {
             continue;
         }
