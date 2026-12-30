@@ -272,6 +272,37 @@ pub fn base_title(base: &str) -> String {
     out
 }
 
+/// Halo 2 levels whose shown name is not their file's stem title-cased:
+/// the campaign's chapters and two multiplayer maps.
+const LEVEL_NAMES: [(&str, &str); 17] = [
+    ("00a_introduction", "The Heretic"),
+    ("01a_tutorial", "The Armory"),
+    ("01b_spacestation", "Cairo Station"),
+    ("03a_oldmombasa", "Outskirts"),
+    ("03b_newmombasa", "Metropolis"),
+    ("04a_gasgiant", "The Arbiter"),
+    ("04b_floodlab", "The Oracle"),
+    ("05a_deltaapproach", "Delta Halo"),
+    ("05b_deltatowers", "Regret"),
+    ("06a_sentinelwalls", "Sacred Icon"),
+    ("06b_floodzone", "Quarantine Zone"),
+    ("07a_highcharity", "Gravemind"),
+    ("07b_forerunnership", "High Charity"),
+    ("08a_deltacliffs", "Uprising"),
+    ("08b_deltacontrol", "The Great Journey"),
+    ("beavercreek", "Beaver Creek"),
+    ("cyclotron", "Ivory Tower"),
+];
+
+/// The level's name as the game shows it, from its file's stem: "Regret" for
+/// `05b_deltatowers`, "Ivory Tower" for `cyclotron`.
+pub fn level_title(stem: &str) -> String {
+    LEVEL_NAMES
+        .iter()
+        .find(|(level, _)| level.eq_ignore_ascii_case(stem))
+        .map_or_else(|| base_title(stem), |(_, name)| (*name).to_owned())
+}
+
 /// A size as the screens show it: `512 KB`, `3.4 MB`.
 pub fn size_text(bytes: u64) -> String {
     const KB: u64 = 1024;
@@ -950,6 +981,8 @@ mod tests {
         assert_eq!(base_title("dune"), "Relic");
         assert_eq!(base_title("deltatap"), "Sanctuary");
         assert_eq!(base_title("turf"), "Turf");
+        assert_eq!(level_title("05b_DeltaTowers"), "Regret");
+        assert_eq!(level_title("burial_mounds"), "Burial Mounds");
         assert_eq!(size_text(0), "1 KB");
         assert_eq!(size_text(1536), "2 KB");
         assert_eq!(size_text(3_565_158), "3.4 MB");

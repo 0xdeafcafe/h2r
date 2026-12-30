@@ -342,6 +342,12 @@ pub struct Part {
 }
 
 impl Part {
+    /// The bytes that are to come.
+    pub fn to_come(&self) -> u64 {
+        let needs = self.needs.iter();
+        needs.map(|n| parts::len(self.size, u64::from(*n))).sum()
+    }
+
     /// Takes one block. One that is not what it should be is refused.
     pub fn take(&mut self, n: u32, bytes: &[u8]) -> Result<()> {
         let want = self

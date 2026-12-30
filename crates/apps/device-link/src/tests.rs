@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::client::{Client, NoLink, Stopped};
-use crate::host::{App, Host, Next, begin};
+use crate::host::{App, Coming, Host, Next, begin};
 use crate::pairing::{HOLD, Kept, Listens, PAIR, STATE, Where, new};
 use crate::store::tests::{Temp, bytes, want};
 use crate::wire::{Bots, Set, Start, State};
@@ -184,6 +184,35 @@ fn a_held_game_takes_its_files_and_then_starts() {
 }
 
 #[test]
+fn a_held_game_says_what_is_coming() {
+    let temp = Temp::new("coming");
+    let (host, kept) = paired(&temp, Some("not here"));
+    let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let (small, large) = (bytes(1), bytes(3));
+    let (a, a_blocks) = want("maps/a.map", &small);
+    let (b, b_blocks) = want("h2data/b", &large);
+    client.plan(Set::Disc, std::slice::from_ref(&a)).unwrap();
+    client.plan(Set::Seed, std::slice::from_ref(&b)).unwrap();
+    assert_eq!(host.coming(), None, "it was only asked what is there");
+    client
+        .put(&a, &a_blocks, &mut Cursor::new(&small), |_, _| true)
+        .unwrap();
+    let coming = host.coming().unwrap();
+    assert_eq!((coming.from.as_str(), coming.set), ("Desk", Set::Disc));
+    assert_eq!((coming.path.as_str(), coming.came), ("maps/a.map", a.size));
+    assert_eq!(coming.all, a.size + b.size);
+    assert!(coming.goes_on);
+    client
+        .put(&b, &b_blocks, &mut Cursor::new(&large), |_, _| true)
+        .unwrap();
+    let coming = host.coming().unwrap();
+    assert_eq!((coming.set, coming.came), (Set::Seed, coming.all));
+    client.commit(Set::Disc, &[a], false).unwrap();
+    client.start(Start::default()).unwrap();
+    assert_eq!(host.coming(), None, "the game starts");
+}
+
+#[test]
 fn a_start_the_computer_asked_to_hold_waits_for_it() {
     let temp = Temp::new("asked");
     let shared = temp.0.join("shared");
@@ -283,4 +312,48 @@ fn an_app_that_wakes_listens_again() {
         assert!(Instant::now() < end, "it never came back");
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn what_is_coming_is_said_by_its_name() {
+    let coming = |set, path: &str, came, goes_on| Coming {
+        from: "Desk".into(),
+        set,
+        path: path.into(),
+        came,
+        all: 5_400_000_000,
+        goes_on,
+    };
+    for (of, said) in [
+        (
+            coming(Set::Disc, "maps/03a_oldmombasa.map", 1_200_000_000, true),
+            "Receiving maps from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB",
+        ),
+        (
+            coming(Set::Seed, "h2data/tags/tags/halo1/a.scenario", 0, true),
+            "Receiving Halo 1's maps from Desk\n0.0 GB of 5.4 GB",
+        ),
+        (
+            coming(Set::Disc, "default.xbe", 0, true),
+            "Receiving the game's files from Desk\n0.0 GB of 5.4 GB",
+        ),
+        (
+            coming(Set::Disc, "maps/lockout.map", 5_400_000_000, true),
+            "Everything is here. Putting it in place.\n5.4 GB of 5.4 GB",
+        ),
+        (
+            coming(Set::Disc, "maps/lockout.map", 2_000_000_000, false),
+            "Desk stopped sending. Press Play again in ick.\n2.0 GB of 5.4 GB",
+        ),
+    ] {
+        assert_eq!(of.words(|stem| format!("<{stem}>")), said);
+    }
+    let level = Coming {
+        all: 40_000_000,
+        ..coming(Set::Play, "lockout.map", 10_000_000, true)
+    };
+    assert_eq!(
+        level.words(|stem| format!("<{stem}>")),
+        "Receiving the level from Desk\n<lockout>\n25%"
+    );
 }

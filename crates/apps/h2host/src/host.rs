@@ -380,6 +380,14 @@ pub extern "C" fn h2host_link_held() -> *const c_char {
     }
 }
 
+/// How much of what the computer sends is here, 0 to 1, or less than 0 when
+/// it sends nothing. Main thread only.
+#[cfg(target_vendor = "apple")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2host_link_share() -> f32 {
+    link::share().unwrap_or(-1.0)
+}
+
 /// The app is on the screen again: its system may have closed what it
 /// listened on.
 #[cfg(target_vendor = "apple")]

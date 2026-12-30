@@ -2,6 +2,7 @@
 //! pairing it makes nothing and nothing listens.
 #![allow(unsafe_code)]
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
@@ -20,7 +21,7 @@ use paired_link::{AUTH, Key, challenge, duplex, read_array, tls};
 use crate::pairing::{HOLD, Listens, PAIR, Pair, STATE, UNPAIR, Where};
 use crate::store::{Places, Store};
 use crate::tail::Tail;
-use crate::wire::{Answer, Ask, Start, State, Status, hear, say};
+use crate::wire::{Answer, Ask, Set, Start, State, Status, Want, hear, say};
 use crate::{PORT, SPEAKS, parts};
 
 /// How many connections there are at once: a computer has a copy, the log
@@ -71,8 +72,93 @@ struct Now {
     /// Where the game's agent listens.
     agent: Option<PathBuf>,
     module: String,
+    /// What the computer sends.
+    coming: Option<Coming>,
     /// The open connections, to end them with the pairing.
     ends: Vec<(usize, Ends)>,
+}
+
+/// What a held game gets from the computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Coming {
+    /// The computer's name.
+    pub from: String,
+    pub set: Set,
+    /// The file under way, or the last one.
+    pub path: String,
+    pub came: u64,
+    pub all: u64,
+    /// The computer is still there.
+    pub goes_on: bool,
+}
+
+impl Coming {
+    /// Three short lines: what is coming, which one, and how much is here.
+    /// The headset's card has room for five of 47 letters. `title` is a
+    /// level's name from its file's stem.
+    pub fn words(&self, title: impl Fn(&str) -> String) -> String {
+        let from = &self.from;
+        let path = self.path.to_ascii_lowercase();
+        let file = path.rsplit('/').next().unwrap_or_default();
+        let level = file.strip_suffix(".map").map(title);
+        let what = match (&level, self.set) {
+            (Some(_), Set::Play) => "the level",
+            (Some(_), _) => "maps",
+            _ if path.contains("/halo1/") => "Halo 1's maps",
+            _ if path.contains("/halo3/") => "Halo 3's maps",
+            _ => "the game's files",
+        };
+        let first = if !self.goes_on {
+            format!("{from} stopped sending. Press Play again in ick.")
+        } else if self.came >= self.all {
+            "Everything is here. Putting it in place.".to_owned()
+        } else {
+            format!("Receiving {what} from {from}")
+        };
+        let size = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
+        let much = if self.all >= 100_000_000 {
+            format!("{} of {}", size(self.came), size(self.all))
+        } else {
+            format!("{}%", self.came * 100 / self.all.max(1))
+        };
+        match level.filter(|_| self.goes_on && self.came < self.all) {
+            Some(level) => format!("{first}\n{level}\n{much}"),
+            None => format!("{first}\n{much}"),
+        }
+    }
+}
+
+/// The files one connection said it would send, by what this device lacks.
+#[derive(Default)]
+struct Lot {
+    lacks: Vec<(Set, Want)>,
+    all: u64,
+    /// The bytes of the files that are whole.
+    done: u64,
+    sends: bool,
+}
+
+impl Lot {
+    /// The computer asks for each set before it sends the first file.
+    fn plan(&mut self, set: Set, files: Vec<Want>, paths: &[String]) {
+        if self.sends {
+            *self = Self::default();
+        }
+        let paths: HashSet<&String> = paths.iter().collect();
+        let lacks = files.into_iter().filter(|f| paths.contains(&f.path));
+        self.lacks.extend(lacks.map(|f| (set, f)));
+        self.all = self.lacks.iter().map(|(_, f)| f.size).sum();
+    }
+
+    /// The set `file` goes to, if it is one of them.
+    fn begins(&mut self, file: &Want) -> Option<Set> {
+        let (set, _) = self
+            .lacks
+            .iter()
+            .find(|(_, f)| f.id == file.id && f.path == file.path)?;
+        self.sends = true;
+        Some(*set)
+    }
 }
 
 /// What the app does next.
@@ -113,6 +199,7 @@ pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
             seen: Instant::now(),
             agent: None,
             module: String::new(),
+            coming: None,
             ends: Vec::new(),
         }),
         open: AtomicUsize::new(0),
@@ -188,6 +275,18 @@ impl Host {
             State::Starting | State::Runs | State::Ended { .. } => {}
         }
         Next::Go(now.start.clone())
+    }
+
+    /// What is on its way here, once the computer began to send it to a game
+    /// that is held.
+    pub fn coming(&self) -> Option<Coming> {
+        let now = self.now();
+        if !matches!(now.state, State::Held { .. }) {
+            return None;
+        }
+        let mut coming = now.coming.clone()?;
+        coming.goes_on = self.0.open.load(Ordering::Relaxed) > 0;
+        Some(coming)
     }
 
     /// The game can't start: `why`, until the computer has sent what lacks.
@@ -338,6 +437,7 @@ impl Host {
     }
 
     fn answer(&self, mut reads: BufReader<Reads>, mut writes: Writes, ends: &Ends) -> Result<()> {
+        let mut lot = Lot::default();
         while let Some(ask) = hear::<Ask>(&mut reads)? {
             ensure!(
                 !self.0.unpaired.load(Ordering::Relaxed),
@@ -363,8 +463,36 @@ impl Host {
                 }
                 Ask::Put { file, blocks } => match self.0.store.begin(&file, blocks) {
                     Err(e) => say(&mut writes, &no(&e))?,
-                    Ok(part) => take(part, &mut reads, &mut writes)?,
+                    Ok(part) => {
+                        let set = lot.begins(&file);
+                        let (before, all) = (lot.done, lot.all);
+                        take(part, &mut reads, &mut writes, |left| {
+                            let Some(set) = set else { return };
+                            self.now().coming = Some(Coming {
+                                from: self.0.pair.computer.clone(),
+                                set,
+                                path: file.path.clone(),
+                                came: before + file.size.saturating_sub(left),
+                                all,
+                                goes_on: true,
+                            });
+                        })?;
+                        if set.is_some() {
+                            lot.done += file.size;
+                        }
+                    }
                 },
+                Ask::Plan { set, files } => {
+                    let plan = Ask::Plan {
+                        set,
+                        files: files.clone(),
+                    };
+                    let answer = self.at_once(plan).unwrap_or_else(|e| no(&e));
+                    if let Answer::Lacks { paths, .. } = &answer {
+                        lot.plan(set, files, paths);
+                    }
+                    say(&mut writes, &answer)?;
+                }
                 Ask::Get { set, path } => match self.0.store.open(set, &path) {
                     Err(e) => say(&mut writes, &no(&e))?,
                     Ok((size, file)) => {
@@ -412,7 +540,6 @@ impl Host {
                 free: room(&self.0.app.places.content).map_or(u64::MAX, |(free, _)| free),
             },
             Ask::Commit { set, files, only } => {
-                use crate::wire::Set;
                 // The game has the disc's files open and reads on in them.
                 ensure!(
                     !matches!(set, Set::Disc | Set::Seed | Set::Module)
@@ -470,9 +597,16 @@ fn no(e: &anyhow::Error) -> Answer {
     }
 }
 
-/// The blocks of one file.
-fn take(mut part: crate::store::Part, reads: &mut impl BufRead, writes: &mut Writes) -> Result<()> {
+/// The blocks of one file. `left` hears how many bytes are still to come.
+fn take(
+    mut part: crate::store::Part,
+    reads: &mut impl BufRead,
+    writes: &mut Writes,
+    left: impl Fn(u64),
+) -> Result<()> {
     let needs = part.needs.clone();
+    let mut to_come = part.to_come();
+    left(to_come);
     say(
         writes,
         &Answer::Needs {
@@ -495,6 +629,8 @@ fn take(mut part: crate::store::Part, reads: &mut impl BufRead, writes: &mut Wri
         if let Err(e) = part.take(n, &bytes) {
             wrong.get_or_insert(e);
         }
+        to_come = to_come.saturating_sub(u64::from(len));
+        left(to_come);
     }
     let done = wrong.map_or_else(|| part.finish(), Err);
     say(writes, &done.map_or_else(|e| no(&e), |()| Answer::Done))

@@ -155,10 +155,20 @@ mod linked {
 
     /// The words to show while the game waits for the computer.
     pub fn held() -> Option<String> {
-        match link()?.host.next() {
-            Next::Wait(why) => Some(why),
+        let host = &link()?.host;
+        match host.next() {
+            Next::Wait(why) => Some(match host.coming() {
+                Some(coming) => coming.words(live_hle::mods::level_title),
+                None => why,
+            }),
             Next::Go(_) => None,
         }
+    }
+
+    /// How much of what the computer sends is here, 0 to 1, while it does.
+    pub fn share() -> Option<f32> {
+        let coming = link()?.host.coming()?;
+        (coming.all > 0).then(|| (coming.came as f64 / coming.all as f64) as f32)
     }
 
     pub fn arrange(layout: Layout) -> Layout {
@@ -272,6 +282,10 @@ mod linked {
     }
 
     pub fn held() -> Option<String> {
+        None
+    }
+
+    pub fn share() -> Option<f32> {
         None
     }
 

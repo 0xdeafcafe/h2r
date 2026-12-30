@@ -21,6 +21,7 @@ final class GameViewController: GamepadViewController {
     private var link: CADisplayLink?
     private var drawableSize = CGSize.zero
     private let label = UILabel()
+    private let bar = UIProgressView(progressViewStyle: .default)
     private let actions = UIStackView()
     private let spinner = UIActivityIndicatorView(style: .large)
     private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -63,7 +64,8 @@ final class GameViewController: GamepadViewController {
         actions.addArrangedSubview(choose)
         actions.addArrangedSubview(retry)
         actions.isHidden = true
-        let status = UIStackView(arrangedSubviews: [label, spinner, actions])
+        bar.isHidden = true
+        let status = UIStackView(arrangedSubviews: [label, bar, spinner, actions])
         status.axis = .vertical
         status.alignment = .center
         status.spacing = 20
@@ -80,6 +82,7 @@ final class GameViewController: GamepadViewController {
             status.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
             status.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
             status.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor),
+            bar.widthAnchor.constraint(equalToConstant: 280),
         ])
         // A tap brings the keyboard back for an open field after the player
         // hid it (hiding it is not a cancel).
@@ -123,20 +126,29 @@ final class GameViewController: GamepadViewController {
     private func startWhenSent() {
         guard host == nil, held == nil else { return }
         guard let words = h2host_link_held() else { return start(drawableSize) }
-        label.text = String(cString: words)
+        showHeld(words)
         // A device that sleeps closes the connection the files come over.
         UIApplication.shared.isIdleTimerDisabled = true
         held = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             guard let self else { return timer.invalidate() }
             if let words = h2host_link_held() {
-                self.label.text = String(cString: words)
+                self.showHeld(words)
                 return
             }
             timer.invalidate()
             UIApplication.shared.isIdleTimerDisabled = false
             self.held = nil
+            self.bar.isHidden = true
             self.start(self.drawableSize)
         }
+    }
+
+    /// What the computer sends, and how much of it is here.
+    private func showHeld(_ words: UnsafePointer<CChar>) {
+        label.text = String(cString: words)
+        let share = h2host_link_share()
+        bar.isHidden = share < 0
+        bar.progress = max(share, 0)
     }
 
     private func start(_ size: CGSize) {
