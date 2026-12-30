@@ -48,6 +48,25 @@ fn game(a: &Agent) -> (Arc<AtomicBool>, thread::JoinHandle<()>) {
     (stop, h)
 }
 
+/// As on an Apple TV, where the game and what calls it are one app.
+#[cfg(unix)]
+#[test]
+fn a_game_inside_the_app_answers_without_a_sockets_file() {
+    let path = std::path::PathBuf::from("inside:agent-test");
+    let a = Agent::new();
+    let server = Server::listen(&path, a.clone()).unwrap();
+    let (stop, h) = game(&a);
+    let mut c = Client::connect(&path).unwrap();
+    c.set_timeout(Some(Duration::from_secs(10))).unwrap();
+    let s = c.call(method::STATUS, Value::Null).unwrap();
+    assert_eq!(s["at"]["map"], "mainmenu");
+    assert!(!path.exists());
+    drop(server);
+    assert!(Client::connect(&path).is_err());
+    stop.store(true, Ordering::Relaxed);
+    h.join().unwrap();
+}
+
 #[test]
 fn a_client_calls_through_the_socket() {
     let path = socket("calls");

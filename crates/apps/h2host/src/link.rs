@@ -25,18 +25,20 @@ pub struct Where {
     pub agent: PathBuf,
 }
 
+/// The game runs in this app, so its agent needs no socket's file, which tvOS
+/// refuses (`agent_proto::local_socket::inside`).
+const AGENT: &str = "inside:game";
+
 impl Where {
     /// The tvOS and iOS apps: everything in Caches, which a computer reaches
-    /// with `devicectl device copy`. Executable code stays in the app. The
-    /// socket is in the app's temporary folder because the path of a socket
-    /// has room for 103 bytes and the container's own takes 89.
-    pub fn for_apple(caches: &Path, temporary: &Path) -> Self {
+    /// with `devicectl device copy`. Executable code stays in the app.
+    pub fn for_apple(caches: &Path) -> Self {
         Self {
             shared: caches.join("H2Link"),
             private: caches.join("H2Paired"),
             content: caches.join("H2Content"),
             module: None,
-            agent: temporary.join("h2.sock"),
+            agent: PathBuf::from(AGENT),
         }
     }
 
@@ -49,7 +51,7 @@ impl Where {
             private: inside.join("paired"),
             content: files.join("H2Content"),
             module: Some(inside.join("module")),
-            agent: inside.join("h2.sock"),
+            agent: PathBuf::from(AGENT),
         }
     }
 }
@@ -357,7 +359,7 @@ mod tests {
     #[test]
     fn a_sent_disc_is_played_only_when_it_is_whole() {
         let dir = temp("disc");
-        let at = Where::for_apple(&dir.join("Caches"), &dir);
+        let at = Where::for_apple(&dir.join("Caches"));
         let app = Layout::new(&dir.join("H2.app"), &dir.join("Caches"), None);
         assert_eq!(with_sent(app.clone(), &at), app);
         let disc = at.content.join("disc");
@@ -396,7 +398,7 @@ mod tests {
         let at = Where::for_android(Path::new("/f"), Path::new("/i"));
         assert_eq!(
             start_environment(&at, None, false),
-            [("H2_AGENT", OsString::from("/i/h2.sock"))]
+            [("H2_AGENT", OsString::from("inside:game"))]
         );
         assert_eq!(
             start_environment(&at, Some("coagulation"), true)[1..],
@@ -407,24 +409,12 @@ mod tests {
         );
     }
 
-    /// A socket's path has room for 103 bytes on Apple's systems.
-    #[test]
-    fn the_agents_socket_fits_in_an_apple_container() {
-        let container =
-            "/private/var/mobile/Containers/Data/Application/01234567-89AB-CDEF-0123-456789ABCDEF";
-        let at = Where::for_apple(
-            &Path::new(container).join("Library/Caches"),
-            &Path::new(container).join("tmp"),
-        );
-        assert!(at.agent.as_os_str().len() <= 100, "{}", at.agent.display());
-    }
-
     #[cfg(not(all(feature = "link", unix)))]
     #[test]
     fn a_build_for_others_has_no_link() {
         let dir = temp("none");
         let layout = Layout::new(&dir, &dir, None);
-        begin(Where::for_apple(&dir, &dir), &layout, None);
+        begin(Where::for_apple(&dir), &layout, None);
         assert!(!on() && held().is_none() && flags().is_empty());
         assert!(
             !dir.join("H2Link").exists(),

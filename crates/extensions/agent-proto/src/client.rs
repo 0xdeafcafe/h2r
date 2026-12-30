@@ -164,7 +164,7 @@ impl Client {
     ) -> std::io::Result<Client> {
         let s = match endpoint {
             #[cfg(any(unix, windows))]
-            Endpoint::Unix(p) => Conn::Unix(UnixStream::connect(p)?),
+            Endpoint::Unix(p) => Conn::Unix(crate::local_socket::connect(p)?),
             #[cfg(not(any(unix, windows)))]
             Endpoint::Unix(p) => {
                 return Err(std::io::Error::new(

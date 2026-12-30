@@ -361,7 +361,7 @@ pub unsafe extern "C" fn h2host_link_begin(
 ) {
     if let (Some(bundle), Some(caches)) = (path(bundle), path(caches)) {
         let layout = Layout::new(&bundle, &caches, path(documents).as_deref());
-        let at = link::Where::for_apple(&caches, &std::env::temp_dir());
+        let at = link::Where::for_apple(&caches);
         link::begin(at, &layout, None);
     }
 }

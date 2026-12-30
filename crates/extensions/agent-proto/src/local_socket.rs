@@ -10,6 +10,19 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{UnixListener, UnixStream};
 
+#[cfg(unix)]
+pub mod inside;
+
+/// Connects to the listener at `path`, a socket's file or a game inside this
+/// app ([`inside`]).
+pub fn connect(path: &Path) -> io::Result<UnixStream> {
+    #[cfg(unix)]
+    if inside::is(path) {
+        return inside::connect(path);
+    }
+    UnixStream::connect(path)
+}
+
 /// Replace a stale socket, keeping active listeners and other files intact.
 pub fn listen(path: &Path) -> io::Result<UnixListener> {
     match std::fs::symlink_metadata(path) {

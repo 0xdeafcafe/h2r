@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use agent_proto::local_socket::{self, inside};
 use anyhow::{Context, Result, ensure};
 use paired_link::duplex::{Ends, Reads, Writes};
 use paired_link::{AUTH, Key, challenge, duplex, read_array, tls};
@@ -395,7 +396,7 @@ impl Host {
             free,
             whole,
             log: self.0.tail.next(),
-            agent: now.agent.as_ref().is_some_and(|p| p.exists()),
+            agent: now.agent.as_ref().is_some_and(|p| inside::is_open(p) || p.exists()),
             module: now.module.clone(),
             start: now.start.clone(),
         }
@@ -505,7 +506,7 @@ impl Host {
                     let at = self.now().agent.clone();
                     let game = at
                         .context("the game does not run")
-                        .and_then(|at| Ok(UnixStream::connect(at)?));
+                        .and_then(|at| Ok(local_socket::connect(&at)?));
                     match game {
                         Err(e) => say(&mut writes, &no(&e))?,
                         Ok(game) => {

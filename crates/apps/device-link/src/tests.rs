@@ -283,6 +283,34 @@ fn the_games_agent_is_reached_both_ways() {
     answers.join().unwrap();
 }
 
+/// As in the Apple TV and iPhone apps: no socket has a file.
+#[test]
+fn a_game_inside_the_app_is_reached_without_a_file() {
+    let temp = Temp::new("inside");
+    let (host, kept) = paired(&temp, None);
+    let connect = || Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let game = PathBuf::from("inside:device-link-test");
+    host.runs(game.clone(), "stamp".into());
+    assert!(!connect().status().unwrap().agent, "it does not listen yet");
+    assert!(connect().agent().is_err());
+    let knocks = agent_proto::local_socket::inside::listen(&game);
+    let answers = thread::spawn(move || {
+        let stream = knocks.recv().unwrap();
+        let mut to = stream.try_clone().unwrap();
+        for line in BufReader::new(stream).lines() {
+            writeln!(to, "you said {}", line.unwrap()).unwrap();
+        }
+    });
+    assert!(connect().status().unwrap().agent);
+    let (mut reads, mut writes, ends) = connect().agent().unwrap();
+    writes.write_all(b"hello\n").unwrap();
+    let mut line = String::new();
+    reads.read_line(&mut line).unwrap();
+    assert_eq!(line, "you said hello\n");
+    ends.end();
+    answers.join().unwrap();
+}
+
 #[test]
 fn a_pairing_taken_back_ends_every_connection() {
     let temp = Temp::new("unpair");
