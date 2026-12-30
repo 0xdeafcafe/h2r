@@ -14,10 +14,15 @@ use agent_proto_render::method::{RENDER_CLUSTER_INFO, RENDER_PICK, RENDER_SUN_CO
 use serde_json::{Value, json};
 
 use super::Play;
-use super::link::Purpose;
+use super::link::{Call, Purpose};
 use crate::app::App;
 use crate::app::environment::clusters;
 use crate::app::light_inspect::Ask; use timeline::host_clock;
+
+/// `render.toggle`'s params that put `name` back as the game starts with it.
+fn back_on(name: &str) -> Value {
+    json!({"name": name, "on": null})
+}
 
 /// How often the list is read again while the inspector is looked at.
 const EVERY: Duration = Duration::from_secs(2);
@@ -135,30 +140,40 @@ impl Play {
 
 impl Play {
     /// The Lighting tool's solo and mute (docs/apps/studio/lighting-editor.md,
-    /// "Solo and mute"): a waiting switch asks its pick, and the
-    /// `light.skip<N>` switches it made go out as `render.toggle`. A game
-    /// gone takes its switches with it.
+    /// "Solo and mute"): a waiting switch asks its pick, and what the game
+    /// has not been told yet goes out as `render.toggle`. A game that is let
+    /// go gets every light back with the last calls ([`Self::lights_back`]).
     fn lighting_pump(&mut self, app: &mut App, now: Instant) {
         let t = &mut app.lighting_tool;
         if !self.is_paired() {
-            t.toggles.clear();
             t.solo = None;
             t.muted.clear();
             t.waiting = None;
             return;
         }
         crate::app::lighting::tick(app, now);
-        let toggles = std::mem::take(&mut app.lighting_tool.toggles);
-        if toggles.is_empty() {
+        let off = app.lighting_tool.off();
+        if off == self.lights_off {
             return;
         }
         if !self.has_method(RENDER_TOGGLE) {
             app.lighting_tool.said = Some(format!("The game does not offer {RENDER_TOGGLE}"));
             return;
         }
-        for (n, on) in toggles {
-            self.call(RENDER_TOGGLE, json!({"name": format!("light.skip{n}"), "on": on}), Purpose::LightTools);
+        let was = std::mem::replace(&mut self.lights_off, off.clone());
+        for name in was.difference(&off) {
+            self.call(RENDER_TOGGLE, back_on(name), Purpose::LightTools);
         }
+        for name in off.difference(&was) {
+            self.call(RENDER_TOGGLE, json!({"name": name, "on": false}), Purpose::LightTools);
+        }
+    }
+
+    /// The last calls to a game that is let go with lights switched off: it
+    /// plays on, and nothing else would turn them back on.
+    pub(super) fn lights_back(&mut self) -> Vec<Call> {
+        let off = std::mem::take(&mut self.lights_off);
+        off.iter().map(|name| Call { method: RENDER_TOGGLE.into(), params: back_on(name), purpose: Purpose::LightTools }).collect()
     }
 
     /// Cluster light's one call this frame, if any

@@ -9,6 +9,7 @@
 //! | `light.layer12`   | every light's layer 12 passes (diffuse)                 |
 //! | `light.layer13`   | every light's layer 13 passes (specular)                |
 //! | `light.skip<N>`   | every pass of light `N`, in the order lights were first drawn |
+//! | `light.others<N>` | every pass of every light but `N`                       |
 //!
 //! A light is named by its origin (the frame's first three words): the
 //! first draw of an origin gives it the next number ([`ordinal`]), and
@@ -18,13 +19,13 @@
 //! light: a light the game recomputes each frame lands a few low bits
 //! apart and keeps its number. Origins are kept in cells of
 //! [`TOLERANCE`], so a lookup reads the 27 cells around it, whatever the
-//! count. `light.skip<N>` exists from the first `render.toggle` that
-//! names it (`hot_render::Hub::declare_toggle_family`).
+//! count. `light.skip<N>` and `light.others<N>` exist from the first
+//! `render.toggle` that names them (`hot_render::Hub::declare_toggle_family`).
 //!
 //! A light that moves (a projectile's, a muzzle flash, a light carried
 //! with the view) has a new origin each frame, so the table is bounded:
 //! past [`NUMBERED`] origins a new one gets [`UNNUMBERED`], named once
-//! by a warning, and is never skipped by number.
+//! by a warning, and is never skipped by number: only as one of the others.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -39,6 +40,8 @@ pub const UNNUMBERED: u32 = u32::MAX;
 pub const PREFIX: &str = "light.";
 /// The prefix of the per-light family.
 pub const SKIP_PREFIX: &str = "light.skip";
+/// The prefix of the family that leaves one light alone.
+pub const OTHERS_PREFIX: &str = "light.others";
 
 /// A light layer's switch.
 pub const LAYER_DIFFUSE: usize = 12;
@@ -51,6 +54,8 @@ pub fn layer_toggle(layer: usize) -> String {
 
 static LAYERS_OFF: AtomicU32 = AtomicU32::new(0);
 static ANY_SKIP: AtomicBool = AtomicBool::new(false);
+/// The one light that draws; [`UNNUMBERED`] when every one may.
+static ONLY: AtomicU32 = AtomicU32::new(UNNUMBERED);
 static SKIPPED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 static SEEN: Mutex<Option<Numbers>> = Mutex::new(None);
 
@@ -173,21 +178,44 @@ pub fn set_light(n: u32, on: bool) {
     ANY_SKIP.store(!set.is_empty(), Ordering::Release);
 }
 
+/// Draws no light but `n` (`on` false), or the others again. The last one
+/// left alone counts; the others of another are drawn already.
+pub fn set_others(n: u32, on: bool) {
+    if on {
+        let _ = ONLY.compare_exchange(n, UNNUMBERED, Ordering::Relaxed, Ordering::Relaxed);
+    } else {
+        ONLY.store(n, Ordering::Relaxed);
+    }
+}
+
 /// Whether light `n` draws.
 pub fn light_drawn(n: u32) -> bool {
+    let only = ONLY.load(Ordering::Relaxed);
+    if only != UNNUMBERED && only != n {
+        return false;
+    }
     !ANY_SKIP.load(Ordering::Acquire)
         || !SKIPPED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&n))
 }
 
 /// Applies a `light.skip<N>` name: the setter the hub's family calls.
 pub fn apply(name: &str, on: bool) -> Result<(), String> {
-    let n = name
-        .strip_prefix(SKIP_PREFIX)
+    set_light(number_in(name, SKIP_PREFIX)?, on);
+    Ok(())
+}
+
+/// Applies a `light.others<N>` name, as [`apply`].
+pub fn apply_others(name: &str, on: bool) -> Result<(), String> {
+    set_others(number_in(name, OTHERS_PREFIX)?, on);
+    Ok(())
+}
+
+fn number_in(name: &str, prefix: &str) -> Result<u32, String> {
+    name.strip_prefix(prefix)
         .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|n| n.parse::<u32>().ok())
-        .ok_or_else(|| format!("{name:?} is not light.skip<N> (N from the native-lights log line)"))?;
-    set_light(n, on);
-    Ok(())
+        .filter(|&n| n != UNNUMBERED)
+        .ok_or_else(|| format!("{name:?} is not {prefix}<N> (N from the native-lights log line)"))
 }
 
 #[cfg(test)]
@@ -275,5 +303,15 @@ mod tests {
         apply(&format!("light.skip{b}"), true).unwrap();
         assert!(light_drawn(b));
         assert!(apply("light.skipx", false).is_err() && apply("light.skip", false).is_err());
+
+        // One alone: a light that never had a number goes with the others.
+        // Letting go of another's leaves it so.
+        apply_others(&format!("light.others{a}"), false).unwrap();
+        assert!(light_drawn(a) && !light_drawn(b) && !light_drawn(UNNUMBERED));
+        apply_others(&format!("light.others{b}"), true).unwrap();
+        assert!(!light_drawn(b));
+        apply_others(&format!("light.others{a}"), true).unwrap();
+        assert!(light_drawn(b) && light_drawn(UNNUMBERED));
+        assert!(apply_others("light.others", false).is_err());
     }
 }

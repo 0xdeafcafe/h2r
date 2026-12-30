@@ -444,8 +444,8 @@ fn declare_structure_toggles(hub: &hot_render::Hub) {
 
 /// The `light.*` toggles (docs/extensions/agent/agent-api-edit.md, "Light
 /// toggles"): layers 12 and 13 of every light, and the family that makes
-/// `light.skip<N>` on first use. Each is read where a light run records
-/// its draws (`native_render::light_toggles`).
+/// `light.skip<N>` and `light.others<N>` on first use. Each is read where a
+/// light run records its draws (`native_render::light_toggles`).
 #[cfg(feature = "gpu")]
 fn declare_light_toggles(hub: &hot_render::Hub) {
     use native_render::light_toggles as lights;
@@ -461,6 +461,11 @@ fn declare_light_toggles(hub: &hot_render::Hub) {
         lights::SKIP_PREFIX,
         "every pass of one light (N from the native_lights log line; off: skipped)",
         lights::apply,
+    );
+    hub.declare_toggle_family(
+        lights::OTHERS_PREFIX,
+        "every pass of every light but one (its N; off: it draws alone)",
+        lights::apply_others,
     );
 }
 

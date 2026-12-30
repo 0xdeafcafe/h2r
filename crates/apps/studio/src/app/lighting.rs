@@ -274,10 +274,6 @@ const PICK_WAIT: Duration = Duration::from_secs(8);
 /// that hangs in the open lights nothing right behind it: the ground under
 /// it is asked next, then what is beside and over it.
 pub const PICK_AT: [[f32; 2]; 6] = [[0.5, 0.5], [0.5, 0.7], [0.5, 0.9], [0.25, 0.6], [0.75, 0.6], [0.5, 0.25]];
-/// The light numbers a solo switches off: the game numbers lights in the
-/// order they are first drawn (docs/extensions/agent/agent-api-edit.md,
-/// "Light toggles"), so a level's lights sit well under this.
-pub const SOLO_SPAN: u32 = 512;
 /// How far out a light still counts as in view, world units.
 const VIEW_REACH: f32 = 250.0;
 
@@ -296,8 +292,6 @@ pub struct Editor {
     /// The solo light's number, and the numbers muted.
     pub solo: Option<u32>,
     pub muted: BTreeSet<u32>,
-    /// `light.skip<N>` switches waiting for the next frame: `(N, on)`.
-    pub toggles: Vec<(u32, bool)>,
     pub waiting: Option<Waiting>,
     /// The tag or placement whose look is being dragged: one undo step to
     /// its end.
@@ -324,33 +318,19 @@ pub struct Editor {
 }
 
 impl Editor {
-    /// The numbers switched off now.
-    pub fn off(&self) -> BTreeSet<u32> {
-        let mut off = self.muted.clone();
-        if let Some(n) = self.solo {
-            off.extend((0..SOLO_SPAN).filter(|&i| i != n));
-        }
-        off
-    }
-
-    /// Switches between what is off now and `then` (on the next frame).
-    fn switch_to(&mut self, before: &BTreeSet<u32>) {
-        let after = self.off();
-        for n in before.difference(&after) {
-            self.toggles.push((*n, true));
-        }
-        for n in after.difference(before) {
-            self.toggles.push((*n, false));
-        }
+    /// The game's `render.toggle`s that are to be off
+    /// (docs/extensions/agent/agent-api-edit.md, "Light toggles"). The next
+    /// frame tells the game what it does not have yet (`Play::lighting_pump`).
+    pub fn off(&self) -> BTreeSet<String> {
+        let muted = self.muted.iter().map(|n| format!("light.skip{n}"));
+        muted.chain(self.solo.map(|n| format!("light.others{n}"))).collect()
     }
 
     /// Every light back on.
     pub fn all_on(&mut self) {
-        let before = self.off();
         self.solo = None;
         self.muted.clear();
         self.waiting = None;
-        self.switch_to(&before);
     }
 
     /// Another level is about to be shown: its lights are not this one's, so
@@ -1264,7 +1244,6 @@ pub fn tick(app: &mut App, now: Instant) {
         app.lighting_tool.said = Some("The pick at the light found no light of the game there".into());
         return;
     };
-    let before = app.lighting_tool.off();
     match w.ask {
         Switch::Solo => {
             app.lighting_tool.solo = Some(n);
@@ -1276,7 +1255,6 @@ pub fn tick(app: &mut App, now: Instant) {
             app.lighting_tool.said = Some(format!("Muted light {n}"));
         }
     }
-    app.lighting_tool.switch_to(&before);
 }
 
 /// The light's BSP baked again through the bake queue.

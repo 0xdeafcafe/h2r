@@ -139,24 +139,15 @@ fn the_pick_names_the_lights_number_by_its_place() {
     assert_eq!(number_of(&picked, [50.0, 0.0, 0.0]), None);
 }
 
-/// Solo turns every other number off; a mute one; all on turns each back.
+/// Solo turns the others off with one switch; a mute one light; all on
+/// leaves none off.
 #[test]
-fn solo_and_mute_switch_the_numbers_off_and_back() {
+fn solo_and_mute_name_the_switches_that_are_off() {
     let mut e = Editor::default();
-    let before = e.off();
     e.muted.insert(3);
-    e.switch_to(&before);
-    assert_eq!(e.toggles, vec![(3, false)]);
-    e.toggles.clear();
-    let before = e.off();
     e.solo = Some(5);
-    e.switch_to(&before);
-    assert_eq!(e.toggles.len() as u32, SOLO_SPAN - 2, "all but 5, and 3 is already off");
-    assert!(!e.toggles.contains(&(5, false)));
-    e.toggles.clear();
+    assert_eq!(e.off().into_iter().collect::<Vec<_>>(), ["light.others5", "light.skip3"]);
     e.all_on();
-    assert_eq!(e.toggles.len() as u32, SOLO_SPAN - 1);
-    assert!(e.toggles.iter().all(|(_, on)| *on));
     assert!(e.off().is_empty());
 }
 

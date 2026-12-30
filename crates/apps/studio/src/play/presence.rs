@@ -696,6 +696,7 @@ impl Play {
     /// closing it. Queued edits must never escape an unpair or socket switch.
     pub(super) fn close_presence(&mut self) {
         let hud = self.sandbox_hold.close();
+        let lights = self.lights_back();
         let Some(link) = self.link.take() else { return };
         let mut calls = Vec::new();
         if self.has_method(editor::method::MARKS) && self.presence.clear_required {
@@ -716,6 +717,7 @@ impl Play {
             });
         }
         calls.extend(hud);
+        calls.extend(lights);
         self.closing_links.push(link.close_with(calls));
     }
 }

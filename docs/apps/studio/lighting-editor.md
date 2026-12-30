@@ -102,7 +102,7 @@ and the tool says so.
 ### Solo and mute
 
 Solo and mute switch the paired game's light passes: `render.toggle`
-`light.skip<N>` ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md#light-toggles)).
+`light.others<N>` and `light.skip<N>` ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md#light-toggles)).
 The game numbers a light by its origin, so the tool finds the number
 first:
 
@@ -115,7 +115,7 @@ sequenceDiagram
     Note over T: 0.4 s, the game's camera follows
     T->>G: render.pick at the centre, lights
     G-->>T: lights with n and position
-    T->>G: render.toggle light.skipN off (mute), or every other number (solo)
+    T->>G: render.toggle light.skipN off (mute) or light.othersN off (solo)
 ```
 
 1. Frame brings the World round to the light.
@@ -123,11 +123,12 @@ sequenceDiagram
    centre asks for the lights there (`lighting::tick`).
 3. The picked light nearest the light's position (within 1 world unit)
    gives its `n`.
-4. **Mute** turns `light.skip<n>` off. **Solo** turns every number from 0
-   to 511 off but `n`. **All on** turns each back.
+4. **Mute** turns `light.skip<n>` off. **Solo** turns `light.others<n>`
+   off. **All on** turns each back.
 
 The switches go out at the next frame (`Play::lighting_pump`). A game
-that goes away takes them with it.
+that is disconnected gets every light back with the last calls
+(`Play::lights_back`), as it plays on.
 
 ## Interfaces
 
@@ -157,9 +158,6 @@ The rows and refusals are in
   animation is a function, edited in the tag editor.
 - A new light's tag is in its package and not in the open map (`to_come`).
   An edit of its look changes the file there and is no undo step.
-- Solo leaves lights numbered 512 or higher lit. The game numbers a light
-  when it is first drawn, so moving lights (shots, muzzle flashes) push
-  the numbers up over a long run.
 - Solo and mute need the light in the World's picture: the pick at the
   centre finds no light that lights nothing there.
 - A light the game is asked for (`render.pick`, the Inspect tool) is picked

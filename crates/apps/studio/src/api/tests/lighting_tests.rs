@@ -131,14 +131,11 @@ fn solo_reads_the_lights_number_off_a_pick_and_switches_the_others_off() {
     ]}));
     lighting::tick(&mut app, now + Duration::from_millis(600));
     assert_eq!(app.lighting_tool.solo, Some(9));
-    let off = app.lighting_tool.toggles.iter().filter(|(_, on)| !on).count() as u32;
-    assert_eq!(off, lighting::SOLO_SPAN - 1);
-    assert!(!app.lighting_tool.toggles.contains(&(9, false)));
+    assert_eq!(app.lighting_tool.off().into_iter().collect::<Vec<_>>(), ["light.others9"]);
 
-    app.lighting_tool.toggles.clear();
     let v = call(&mut api, &mut app, m::LIGHT_EDIT, json!({"id": "emitter:1", "switch": "all_on"}));
     assert!(v["tool"]["solo"].is_null());
-    assert!(app.lighting_tool.toggles.iter().all(|(_, on)| *on));
+    assert!(app.lighting_tool.off().is_empty());
 }
 
 /// `light.presets` lists what `light.new` starts from, in metres; a call that

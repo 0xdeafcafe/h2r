@@ -340,6 +340,11 @@ fn light_layers_and_lights_are_render_toggles() {
     hub.set_toggle(&format!("light.skip{n}"), None).unwrap();
     assert!(lights::light_drawn(n));
     assert!(hub.set_toggle("light.skipper", Some(false)).is_err());
+    let (other, _) = lights::ordinal([0xdead, 0xbeef, 0xfeed]);
+    hub.set_toggle(&format!("light.others{n}"), Some(false)).unwrap();
+    assert!(lights::light_drawn(n) && !lights::light_drawn(other));
+    hub.set_toggle(&format!("light.others{n}"), None).unwrap();
+    assert!(lights::light_drawn(other));
 }
 
 /// `lightmap.view` is a `render.param` that starts at 0 (the arm's light).

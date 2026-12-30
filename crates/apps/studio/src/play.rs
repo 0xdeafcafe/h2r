@@ -398,6 +398,8 @@ pub struct Play {
     /// (`play::forge::pool_due`).
     next_forge_pool: Instant,
     sandbox_hold: hud_hold::SandboxHold,
+    /// The game's `render.toggle`s the Light tool has off (`light_tools`).
+    lights_off: std::collections::BTreeSet<String>,
     /// Scenario datum from edit.map, for the placement paths in edit.batch.
     scenario_tag: Option<String>,
     pub session: Option<SessionKind>,
@@ -613,6 +615,7 @@ impl Play {
             terrain: terrain::Sent::default(),
             next_forge_pool: Instant::now(),
             sandbox_hold: Default::default(),
+            lights_off: Default::default(),
             scenario_tag: None,
 
             session: None,

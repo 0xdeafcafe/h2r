@@ -178,6 +178,7 @@ fault. All draw at start; nothing is saved.
 | `light.layer12` | every light's layer 12 passes (diffuse) |
 | `light.layer13` | every light's layer 13 passes (specular, which reads the alpha layer 12 wrote) |
 | `light.skip<N>` | every pass of light `N`: its shadow layers and layers 12 and 13 |
+| `light.others<N>` | every pass of every light but `N`, those without a number too. The last one switched off counts |
 
 A light is numbered in the order its origin (the frame's first three
 words) was first drawn; `render.pick` with
@@ -189,8 +190,8 @@ numbered one is that light, so a light the game recomputes each frame a
 few low bits apart keeps its number. A moving light has a new origin
 each frame, so the numbers stop at `light_toggles::NUMBERED` (4096)
 origins: a light at a later new origin has no number, which a warning
-names once. `light.skip<N>` is made by the first
-`render.toggle` that names it (`Hub::declare_toggle_family`). The switches
+names once. `light.skip<N>` and `light.others<N>` are made by the first
+`render.toggle` that names them (`Hub::declare_toggle_family`). The switches
 are `crates/engine/native-render/src/light_toggles.rs`, read in
 `RunPass::draws` (`native_lights_glue.rs`); the toggles are declared in
 `crates/extensions/game-core/src/hot_glue.rs`.
