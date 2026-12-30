@@ -130,7 +130,9 @@ fn flow_lists_one_campaign_button_and_pressing_it_opens_campaign_home() {
     app.dispatch(Action::Menus(MenusAction::Pick(menu)));
     frames(&mut h, &mut app);
     for (on, row) in [("Main menu###menu-flow-node-", "###menu-flow-design"), ("Campaign###menu-flow-button-", "###menu-flow-send")] {
-        h.step(&mut app, &Step::Click(on.into(), Button::Right)).unwrap();
+        // On its head: the middle of a screen is one of its buttons.
+        let r = h.scene.items.iter().find(|i| i.label.starts_with(on)).unwrap().rect;
+        h.step(&mut app, &Step::Click(format!("{},{}", (r[0] + r[2]) * 0.5, r[1] + 8.0), Button::Right)).unwrap();
         frames(&mut h, &mut app);
         let has = |row: &str| h.scene.items.iter().any(|i| i.label.ends_with(row));
         assert!(has(row) && !has("###menu-flow-unfold-all"), "{on}");

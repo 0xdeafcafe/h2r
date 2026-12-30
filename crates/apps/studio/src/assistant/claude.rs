@@ -157,7 +157,10 @@ impl Claude {
                 Some("text") if !streamed => {
                     self.whole += 1;
                     let text = block["text"].as_str().unwrap_or_default().to_owned();
-                    out.push(Event::Said { id: format!("whole:{}", self.whole), text });
+                    // With the message's own name: the count begins anew with
+                    // every program, and the conversation goes on.
+                    let of = message["id"].as_str().unwrap_or_default();
+                    out.push(Event::Said { id: format!("{of}:whole:{}", self.whole), text });
                 }
                 Some("tool_use") => out.push(Event::Uses {
                     id: block["id"].as_str().unwrap_or_default().to_owned(),
@@ -396,7 +399,7 @@ mod tests {
         assert!(read(&mut w, json!({"type": "assistant", "parent_tool_use_id": "t9", "message": {"id": "m2", "content": [{"type": "text", "text": "mine"}]}})).is_empty());
         // One that did not stream is whole.
         let said = read(&mut w, json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m3", "content": [{"type": "text", "text": "Done"}]}}));
-        assert_eq!(said, [Event::Said { id: "whole:1".into(), text: "Done".into() }]);
+        assert_eq!(said, [Event::Said { id: "m3:whole:1".into(), text: "Done".into() }]);
         assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done"})), [Event::Ended(End::Done)]);
         assert!(w.read("not json").0.is_empty());
     }

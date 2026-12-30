@@ -6,6 +6,7 @@ title-row/search-or-run-anything
     type 30 -> opens command-pane-search | command-pane-search-clear | a30 | b30 | Ask the assistant
     pick "command-pane-search" -> takes the keyboard
     pick "Open a level..." -> api command.run {"id":"menu:maps","params":{},"query":""}
+    pick "New picture..." -> api command.run {"id":"menu:new-asset","params":{},"query":""}
     pick "Check" -> api command.run {"id":"menu:check","params":{},"query":""}
     pick "Assistant" -> api command.run {"id":"menu:assistant","params":{},"query":""}
     pick "The guide" -> api command.run {"id":"menu:guide","params":{},"query":""}
