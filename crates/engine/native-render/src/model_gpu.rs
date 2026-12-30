@@ -597,7 +597,7 @@ impl GpuModels {
         let white = crate::gpu::texture(device, queue, &Image::solid([255; 4]), "native model white");
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("native models"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(crate::debug_mode::exact_edges(device, SHADER)),
         });
         Self {
             models: Vec::new(),

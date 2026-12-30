@@ -184,6 +184,31 @@ fn wireframe_lights_a_triangles_edges_only() {
     assert!(lit_covered.abs_diff(covered.len()) <= covered.len() / 20, "the same coverage as lit");
 }
 
+/// The same triangle by the corners 0, 1 and 3, as in a mesh whose triangles
+/// share vertices: two of them are the same by their index alone, which
+/// filled the triangle. Where the GPU says a pixel's place in its triangle
+/// the edges are the only thing lit here too.
+#[test]
+fn wireframe_lights_the_edges_only_where_triangles_share_vertices() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    if !ctx.device.features().contains(wgpu::Features::SHADER_BARYCENTRICS) {
+        eprintln!("the GPU gives no place in a triangle; skipping");
+        return;
+    }
+    let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
+    let shared = build(vec![[-3.0, 0.0, -3.0], [3.0, 0.0, -3.0], [0.0; 3], [-3.0, 0.0, 3.0]], vec![[0, 1, 3]]);
+    let of = |gpu: &mut GpuModels, model| {
+        let m = gpu.add_model(&ctx.device, &ctx.queue, model, &mut base);
+        draw_in_mode(&ctx, gpu, m, &[10.0], DebugMode::Wireframe)
+    };
+    let alone = of(&mut gpu, triangle());
+    assert!(alone.chunks(4).any(|p| p[0] >= 200), "it has edges");
+    assert_eq!(of(&mut gpu, shared), alone);
+}
+
 /// `overdraw` of two stacked quads reads 2 where both cover, 1 where one
 /// does, and nothing past them: the red channel is the count in steps of
 /// 16.

@@ -41,8 +41,9 @@ struct V {
     @location(1) lightmap_uv: vec2<f32>,
     @location(2) normal: vec3<f32>,
     @location(3) world: vec3<f32>,
-    // One corner of the triangle by its index (exact for a triangle list
-    // whose triangles do not share vertices; see debug_mode.rs).
+    // One corner of the triangle by its index: exact only where triangles
+    // share no vertices, and read only on a GPU that does not say where in
+    // its triangle a pixel is (debug_mode.rs, `exact_edges`).
     @location(4) bary: vec3<f32>,
 };
 
@@ -79,13 +80,16 @@ fn w_depth(position: vec4<f32>) -> f32 {
     return clamp(q / frame.depth.x, 0.0, 1.0);
 }
 
+// The pixel's place in its triangle, one share for each corner.
+var<private> at_corners: vec3<f32>;
+
 // The debug modes (docs/apps/studio/inspect.md, "Views"): colour for mode
 // `mode` (>= 1), or the lit colour `lit`.
 fn debug_color(mode: f32, v: V, lit: vec3<f32>, has_lightmap: bool) -> vec3<f32> {
     if (mode < 1.5) {
         // Wireframe: the edges by barycentric distance, over a dimmed frame.
-        let d = fwidth(v.bary);
-        let a = smoothstep(vec3<f32>(0.0), d * 1.5, v.bary);
+        let d = fwidth(at_corners);
+        let a = smoothstep(vec3<f32>(0.0), d * 1.5, at_corners);
         let edge = 1.0 - min(min(a.x, a.y), a.z);
         return mix(lit * 0.25, vec3<f32>(0.3, 0.9, 1.0), edge);
     }
@@ -138,6 +142,7 @@ fn materialise(v: V, tint: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(v: V) -> Out {
+    at_corners = v.bary;
     let base = textureSample(base_map, linear, v.uv);
     if (dot(frame.clip, vec4<f32>(v.world, 1.0)) < 0.0) {
         discard;

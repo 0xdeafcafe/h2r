@@ -66,6 +66,9 @@ impl Capabilities {
             // eyes (`native_render::stereo::multiview`); Metal offers it
             // through vertex amplification.
             | wgpu::Features::MULTIVIEW
+            // Where in its triangle a pixel is: the wireframe view's edges
+            // (`native_render::debug_mode`).
+            | wgpu::Features::SHADER_BARYCENTRICS
             | crate::timing::Support::wanted_features()
     }
 

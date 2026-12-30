@@ -261,8 +261,8 @@ fn w_depth(position: vec4<f32>, seabed: bool) -> f32 {
 // The debug modes (docs/apps/studio/inspect.md, "Views"); `mode` >= 1.
 fn debug_color(mode: f32, v: V, lit: vec3<f32>) -> vec3<f32> {
     if (mode < 1.5) {
-        let d = fwidth(v.bary);
-        let a = smoothstep(vec3<f32>(0.0), d * 1.5, v.bary);
+        let d = fwidth(at_corners);
+        let a = smoothstep(vec3<f32>(0.0), d * 1.5, at_corners);
         let edge = 1.0 - min(min(a.x, a.y), a.z);
         return mix(lit * 0.25, vec3<f32>(1.0, 0.8, 0.2), edge);
     }
@@ -729,8 +729,13 @@ fn schematic(v: V, pixel: vec2f) -> vec4f {
                  alpha * (0.83 + 0.17 * near_eye + 0.04 * sin(t * 12.56637)));
 }
 
+// The pixel's place in its triangle, one share for each corner (see
+// world.wgsl).
+var<private> at_corners: vec3<f32>;
+
 @fragment
 fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
+    at_corners = v.bary;
     let channel = v.tags.x;
     let dx = dpdx(v.uv);
     let dy = dpdy(v.uv);

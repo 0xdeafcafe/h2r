@@ -106,9 +106,10 @@ nothing.
 
 ## Limits
 
-- `wireframe` takes a triangle's corner from the vertex's index
-  (`vertex_index % 3`): its edges are exact where the triangle list does not
-  share vertices, and partial on welded meshes.
+- `wireframe` asks the GPU where in its triangle each pixel is
+  (`SHADER_BARYCENTRICS`). A GPU without that takes a triangle's corner from
+  the vertex's index (`vertex_index % 3`), which fills most triangles of a
+  mesh whose triangles share vertices.
 
 - A stage whose result a later stage samples from another target (the object
   shadows' map) is skipped on its own, and the later stage reads that target

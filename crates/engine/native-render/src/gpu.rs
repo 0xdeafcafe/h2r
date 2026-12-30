@@ -1552,9 +1552,10 @@ impl GpuWorld {
                 ],
             }));
         }
+        let source = crate::debug_mode::exact_edges(device, &SHADER);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("native world"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.as_str().into()),
+            source: wgpu::ShaderSource::Wgsl(source.as_ref().into()),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native world"),
@@ -1563,10 +1564,10 @@ impl GpuWorld {
         });
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3];
         let fixed_overdraw = WorldPipelines::new(
-            device, &SHADER, shader.clone(), layout.clone(), gfx::pipeline::ShaderId(u32::MAX - 8), "native world overdraw",
+            device, &source, shader.clone(), layout.clone(), gfx::pipeline::ShaderId(u32::MAX - 8), "native world overdraw",
             attributes.to_vec(),
         );
-        let fixed = WorldPipelines::new(device, &SHADER, shader, layout, gfx::pipeline::ShaderId(0), "native world", attributes.to_vec());
+        let fixed = WorldPipelines::new(device, &source, shader, layout, gfx::pipeline::ShaderId(0), "native world", attributes.to_vec());
         let part_slots = world.draws.iter().enumerate().map(|(i, d)| ((d.owner, d.part), i)).collect();
         let level_batches = world.level_batches();
         Self {

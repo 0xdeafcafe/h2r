@@ -12,6 +12,7 @@
 //! `models.wgsl`) branch on [`DebugMode::code`] in the frame uniform's
 //! `depth.w`.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use serde_json::{Value, json};
@@ -154,6 +155,24 @@ impl DebugMode {
     fn from_u8(v: u8) -> DebugMode {
         DebugMode::ALL.get(usize::from(v)).copied().unwrap_or_default()
     }
+}
+
+/// `source` (`world.wgsl`, `models.wgsl`) with each pixel's place in its
+/// triangle from the GPU, where `device` gives it. Without it the wireframe
+/// takes a corner from the vertex's index, which fills most triangles of a
+/// mesh whose triangles share vertices.
+pub(crate) fn exact_edges<'a>(device: &wgpu::Device, source: &'a str) -> Cow<'a, str> {
+    if device.features().contains(wgpu::Features::SHADER_BARYCENTRICS) {
+        Cow::Owned(from_the_gpu(source))
+    } else {
+        Cow::Borrowed(source)
+    }
+}
+
+fn from_the_gpu(source: &str) -> String {
+    source
+        .replacen("fn fs_main(v: V", "fn fs_main(v: V, @builtin(barycentric) place: vec3<f32>", 1)
+        .replacen("    at_corners = v.bary;", "    at_corners = place;", 1)
 }
 
 static MODE: AtomicU8 = AtomicU8::new(0);
@@ -341,5 +360,15 @@ mod tests {
         assert_eq!(current(), DebugMode::Normals, "a refusal changes nothing");
         assert_eq!(mode_call(&json!({"name": null})).unwrap()["mode"], "lit");
         assert_eq!(current(), DebugMode::Lit);
+    }
+
+    #[test]
+    fn both_fixed_shaders_can_take_a_pixel_s_place_from_the_gpu() {
+        for source in [include_str!("world.wgsl"), include_str!("models.wgsl")] {
+            let exact = from_the_gpu(source);
+            assert_eq!(exact.matches("@builtin(barycentric) place").count(), 1);
+            assert_eq!(exact.matches("at_corners = place;").count(), 1);
+            assert!(!exact.contains("at_corners = v.bary;"));
+        }
     }
 }

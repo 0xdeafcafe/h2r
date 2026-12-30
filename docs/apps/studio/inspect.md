@@ -468,7 +468,7 @@ views.
 | Mode | Shows | How it is drawn |
 |---|---|---|
 | `lit` | the game | built |
-| `wireframe` | every drawn triangle's edges over a dimmed frame, structure and objects in two colours | built: barycentric edges in the fragment shaders of `world.wgsl` and `models.wgsl`, the frame dimmed to a quarter; the corner is the vertex's index mod 3, exact only where triangles share no vertices |
+| `wireframe` | every drawn triangle's edges over a dimmed frame, structure and objects in two colours | built: barycentric edges in the fragment shaders of `world.wgsl` and `models.wgsl`, the frame dimmed to a quarter; the GPU says where in its triangle a pixel is; one that can't takes the corner from the vertex's index, exact only where triangles share no vertices |
 | `normals` | the shaded normal as a colour | built: a branch of both fragment shaders chosen by the frame uniform's `depth.w` (`debug_mode::DebugMode::code`) |
 | `lightmap` | the lightmap alone, no base map, no dynamic lights | built: the same branch; objects have no lightmap and draw grey, in the game's object programs too |
 | `lightmap_density` | texels a world unit as a colour ramp, with the texel grid drawn near the camera | built: the branch, from the lightmap UV's and the world position's screen derivatives and the page's size (a log ramp, 1/4 to 16 texels a unit) |
