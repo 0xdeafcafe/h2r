@@ -527,6 +527,7 @@ fn place_strings(b: &mut Builder) {
             c.cpu.esp = c.cpu.esp.wrapping_add(8);
             Ok(Flow::Return(TransferAbi::ret(site)))
         })
+        .after_feature("h1-hud-text")
         .context_only();
 }
 
