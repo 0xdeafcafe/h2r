@@ -334,13 +334,13 @@ fn light_layers_and_lights_are_render_toggles() {
     assert!(lights::layer_drawn(12) && !lights::layer_drawn(13));
     hub.set_toggle("light.layer13", None).unwrap();
     assert!(lights::layer_drawn(13));
-    let (n, _) = lights::ordinal([0xdead, 0xbeef, 0xf00d]);
+    let (n, _) = lights::ordinal([70.0f32, 1.0, 2.0].map(f32::to_bits));
     hub.set_toggle(&format!("light.skip{n}"), Some(false)).unwrap();
     assert!(!lights::light_drawn(n));
     hub.set_toggle(&format!("light.skip{n}"), None).unwrap();
     assert!(lights::light_drawn(n));
     assert!(hub.set_toggle("light.skipper", Some(false)).is_err());
-    let (other, _) = lights::ordinal([0xdead, 0xbeef, 0xfeed]);
+    let (other, _) = lights::ordinal([90.0f32, 1.0, 2.0].map(f32::to_bits));
     hub.set_toggle(&format!("light.others{n}"), Some(false)).unwrap();
     assert!(lights::light_drawn(n) && !lights::light_drawn(other));
     hub.set_toggle(&format!("light.others{n}"), None).unwrap();
