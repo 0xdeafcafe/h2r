@@ -106,6 +106,7 @@ connection to hold `session.claim`.
 | `load.progress` | read | [Load progress](agent-api-host.md#load-progress) |
 | `game.menu` | act | [Returning to the main menu](agent-api-host.md#returning-to-the-main-menu) |
 | `game.load`, `game.levels` | act, read | [Loading a level](agent-api-host.md#loading-a-level) |
+| `game.coming` | read | [Maps still to come](agent-api-host.md#maps-still-to-come) |
 | `game.code`, `game.code.restart` | read, act | [Game code](agent-api-host.md#game-code-full-speed-or-the-slower-start) |
 | `features.list` | read | [`session`](agent-api-session.md#session-what-is-running-and-its-clock) |
 | `live.join.open`, `live.join.status` | act, read | [Live session links](agent-api-host.md#live-session-links) |

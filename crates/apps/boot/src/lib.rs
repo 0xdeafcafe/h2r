@@ -2220,7 +2220,7 @@ fn run_configured(
         game::game_menu::install(&a.agent, a.sim.as_ref().and_then(|s| s.calls()));
         // ui.open: a screen of ours opened the same way (ui_open.rs).
         game::ui_open::install(&a.agent, a.sim.as_ref().and_then(|s| s.calls()));
-        // game.load / game.levels: any disc level queued the same way
+        // game.load / game.levels / game.coming: any disc level queued the same way
         // (game_load.rs).
         game::game_load::install(
             &a.agent,

@@ -18,6 +18,9 @@
 //! - The lobby refuses Start Game for a level that lacks something
 //!   (`crate::lobby_mode::start_refusal`).
 //! - Nothing goes over while a match or a level is played ([`plays`]).
+//! - The main menu has a small panel of what is still to come ([`panel`]),
+//!   which the native renderer draws (`hud_overlay/maps_coming.rs` in
+//!   `game-render`).
 //!
 //! All of it is about this device, not about the game: a snapshot has none of
 //! it, and one that is loaded finds the maps as they are here.
@@ -39,6 +42,8 @@ pub struct Level {
 pub struct Now {
     /// A map's name, or the file's own where it is none.
     pub name: String,
+    /// The same as the person knows it: `Outskirts`.
+    pub title: String,
     pub came: u64,
     pub all: u64,
 }
@@ -70,6 +75,43 @@ impl Coming {
     /// How many levels can be played.
     pub fn ready(&self) -> usize {
         self.levels.iter().filter(|l| !self.waits(l)).count()
+    }
+}
+
+/// What the main menu says of the maps that are still to come.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    pub title: &'static str,
+    /// The one that comes, or what to do for it.
+    pub now: String,
+    /// How much of that one is here.
+    pub share: Option<f32>,
+    pub count: String,
+}
+
+impl Coming {
+    fn panel(&self) -> Panel {
+        let count = format!("{} of {} maps are here", self.ready(), self.levels.len());
+        if !self.comes {
+            return Panel {
+                title: "Some maps are not here yet",
+                now: "Press Play in ick to go on".to_owned(),
+                share: None,
+                count,
+            };
+        }
+        let share = self.now.as_ref().filter(|now| now.all > 0);
+        let share = share.map(|now| (now.came as f32 / now.all as f32).clamp(0.0, 1.0));
+        let now = match (&self.now, share) {
+            (Some(now), Some(_)) => format!("{}, {}%", now.title, now.came * 100 / now.all),
+            _ => "The next one comes soon".to_owned(),
+        };
+        Panel {
+            title: "These maps are still downloading",
+            now,
+            share,
+            count,
+        }
     }
 }
 
@@ -137,6 +179,50 @@ pub fn coming() -> Option<Coming> {
         return None;
     }
     state().as_ref().map(|s| s.coming.clone())
+}
+
+/// What the panel in the main menu says, while a map is still to come and
+/// nothing is played.
+pub fn panel() -> Option<Panel> {
+    if !on() {
+        return None;
+    }
+    let state = state();
+    let state = state.as_ref().filter(|s| !s.wants.plays)?;
+    Some(state.coming.panel())
+}
+
+/// The main menu has the panel in the frame that was drawn last.
+static SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// The renderer drew the panel in this frame, or did not.
+pub fn drew(shown: bool) {
+    SHOWN.store(shown, Ordering::Relaxed);
+}
+
+/// Everything here, as `game.coming` answers it.
+pub fn answer() -> agent_proto::game_load::Coming {
+    let state = state();
+    let mut out = agent_proto::game_load::Coming {
+        linked: linked(),
+        shown: SHOWN.load(Ordering::Relaxed),
+        ..Default::default()
+    };
+    let Some(State { coming, wants }) = state.as_ref() else {
+        return out;
+    };
+    out.comes = coming.comes;
+    out.ready = coming.ready();
+    out.levels = coming.levels.len();
+    out.left.clone_from(&coming.left);
+    out.now = coming.now.as_ref().map(|now| agent_proto::game_load::Now {
+        name: now.name.clone(),
+        came: now.came,
+        all: now.all,
+    });
+    out.plays = wants.plays;
+    out.picked.clone_from(&wants.picked);
+    out
 }
 
 /// A match or a level is played, or no longer.
@@ -255,6 +341,7 @@ pub(crate) mod tests {
         LINKED.store(false, Ordering::Relaxed);
         ON.store(false, Ordering::Relaxed);
         ARRIVED.store(false, Ordering::Relaxed);
+        SHOWN.store(false, Ordering::Relaxed);
     }
 
     pub(crate) fn alone() -> Alone {
@@ -292,6 +379,44 @@ pub(crate) mod tests {
         assert_eq!(refused("lockout"), None);
         plays(true);
         assert_eq!(wants(), Wants::default());
+    }
+
+    #[test]
+    fn the_menu_says_what_comes_and_how_much_is_here() {
+        let _alone = alone();
+        assert_eq!(panel(), None, "nobody sends to this game");
+        assert_eq!(answer(), Default::default());
+        let mut of = coming(&["zanzibar", "single_player_shared"]);
+        tell(of.clone());
+        assert_eq!(panel().unwrap().now, "The next one comes soon");
+        of.now = Some(Now {
+            name: "zanzibar".into(),
+            title: "Zanzibar".into(),
+            came: 41,
+            all: 100,
+        });
+        tell(of.clone());
+        let said = panel().unwrap();
+        assert_eq!(said.title, "These maps are still downloading");
+        assert_eq!(
+            (said.now.as_str(), said.share),
+            ("Zanzibar, 41%", Some(0.41))
+        );
+        assert_eq!(said.count, "1 of 3 maps are here");
+        drew(true);
+        let read = answer();
+        assert!(read.linked && read.comes && read.shown && !read.plays);
+        assert_eq!((read.ready, read.levels), (1, 3));
+        assert_eq!(read.now.unwrap().came, 41);
+
+        plays(true);
+        assert_eq!(panel(), None, "not over a match");
+        plays(false);
+        of.comes = false;
+        tell(of);
+        assert_eq!(panel().unwrap().now, "Press Play in ick to go on");
+        tell(coming(&[]));
+        assert_eq!(panel(), None, "all of them are here");
     }
 
     #[test]

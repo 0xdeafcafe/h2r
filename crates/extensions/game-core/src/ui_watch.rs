@@ -371,6 +371,14 @@ pub struct Dialog {
 /// `0x24b4a9`): row 0 is "no account" while the profile is signed out.
 pub const ACCOUNT_PICKER: u32 = 0x14;
 
+/// Whether the main menu is what is seen: its screen is the active one of the
+/// shared channel of window 5, and nothing sits over it.
+pub fn shows_main_menu<M: Gm + ?Sized>(m: &M) -> bool {
+    let active = channel(5, SHARED).and_then(|ch| m.u32(ch + ACTIVE));
+    let active = active.filter(|screen| *screen != 0);
+    active.and_then(|screen| id_of(m, screen)) == Some(MAIN_MENU) && dialog(m).is_none()
+}
+
 /// A dialog screen's tag name, by id, for the ones read off `mainmenu.map`
 /// (docs/extensions/game/ui-builder.md, "The modal dialog"). `None` for the others
 /// (the new profile's boot dialogs `0x0a` and `0xa7` are not named yet).
@@ -676,8 +684,11 @@ mod tests {
     #[test]
     fn a_dialog_on_window_3_comes_before_the_menu() {
         let mut f = Fake::default();
+        assert!(!shows_main_menu(&f));
         screen(&mut f, WINDOW_5 + 4 * STRIDE_5, 0x8000_0000, MAIN_MENU, 0xf);
+        assert!(shows_main_menu(&f));
         screen(&mut f, WINDOW_3 + 4 * STRIDE_13, 0x8000_1000, 0x17, 0xf);
+        assert!(!shows_main_menu(&f));
         assert_eq!(top(&f).unwrap().id, 0x17);
         // The modal window 0 before both.
         screen(&mut f, WINDOW_0, 0x8000_2000, 0x2a, 0xf);

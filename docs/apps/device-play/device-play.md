@@ -99,6 +99,30 @@ its own connection (`run::after`, `Live::follows`), in the order of `order.rs`:
 - When ick is closed and opened again it follows the game, and does not send
   on by itself: Play goes on with what is missing.
 
+### What the menu says
+
+While a map is still to come, the game's main menu has a small panel at the lower
+left (`hud_overlay/maps_coming.rs` in `game-render`), in the menu's font:
+
+```text
+These maps are still downloading
+Zanzibar, 41%
+[=======          ]
+3 of 22 maps are here
+```
+
+- It counts the levels that can be played: one that is there and lacks
+  `shared.map` does not count (`maps_coming::Coming::ready`).
+- With no computer that sends, it says "Some maps are not here yet" and "Press
+  Play in ick to go on".
+- It is on the main menu alone: not under a dialog, not on a loading screen and
+  never over a match or a level (`ui_watch::shows_main_menu`). It goes when the
+  last map is there; the films that follow are not counted.
+- A game that no computer sends to has none: the panel's words come from
+  `h2host::link::tick`, in the same process, and nothing calls it elsewhere.
+- `game.coming` of the agent API has the same state, and whether the panel was
+  drawn ([agent-api-host.md](../../extensions/agent/agent-api-host.md#maps-still-to-come)).
+
 ## What goes over
 
 The app, the game's module and the disc are apart, and a file is sent as 1 MiB

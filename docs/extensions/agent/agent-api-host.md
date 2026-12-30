@@ -215,6 +215,22 @@ h2 agent game.load '{"scenario":"lockout","variant":"ctf"}'
 h2 agent game.load '{"scenario":"firefight-coagulation","set":"holdout"}'
 ```
 
+## Maps still to come
+
+`game.coming` (read, no params) is what a computer still sends to the game on a
+person's device ([device-play.md](../../apps/device-play/device-play.md#what-the-menu-says)).
+
+| Field | Is |
+|---|---|
+| `linked` | the game is in an app that a computer may send to; `false` everywhere else, with the rest empty |
+| `comes` | that computer is there |
+| `ready`, `levels` | how many levels can be played, of how many |
+| `left` | the maps that are not there, in the order they come |
+| `now` | the file on its way: `{name, came, all}` in bytes |
+| `plays` | a match or a level is played, and nothing goes over |
+| `picked` | the levels the person waits for, the last one last |
+| `shown` | the last frame had the panel in the main menu |
+
 ## Live session links
 
 `live.join.open {"url":"..."}` submits a website link to the same inbox as

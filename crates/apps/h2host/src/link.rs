@@ -315,6 +315,15 @@ mod linked {
         });
     }
 
+    /// What the panel calls the map `name`.
+    fn title(name: &str) -> String {
+        match name {
+            "shared" => "What every map needs".to_owned(),
+            "single_player_shared" => "What the campaign needs".to_owned(),
+            level => live_hle::mods::level_title(level),
+        }
+    }
+
     /// The same in the game's own words.
     fn coming(following: Following) -> maps_coming::Coming {
         let levels = following
@@ -335,8 +344,10 @@ mod linked {
                     .next()
                     .unwrap_or_default()
                     .to_ascii_lowercase();
+                let name = file.strip_suffix(".map").unwrap_or(&file);
                 maps_coming::Now {
-                    name: file.strip_suffix(".map").unwrap_or(&file).to_owned(),
+                    name: name.to_owned(),
+                    title: title(name),
                     came,
                     all,
                 }

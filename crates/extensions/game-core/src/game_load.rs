@@ -258,7 +258,7 @@ fn coming_refusal(scenario: &str) -> Option<String> {
     })
 }
 
-/// Registers `game.load` and `game.levels` on `agent`. `calls` is the
+/// Registers `game.load`, `game.levels` and `game.coming` on `agent`. `calls` is the
 /// agent's guest-call queue; without it `game.load` answers unavailable.
 pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_root: &Path) {
     let disc: Arc<PathBuf> = Arc::new(disc.to_owned());
@@ -284,6 +284,10 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
             serde_json::to_value(l).expect("serialises")
         })
         .map_err(unavailable)
+    });
+
+    agent.add_method(method::COMING, Access::Read, |_| {
+        Ok(serde_json::to_value(crate::maps_coming::answer()).expect("serialises"))
     });
 
     agent.add_game_method(method::LOAD, Access::Act, move |v, ctx| {

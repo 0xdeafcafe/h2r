@@ -9,7 +9,41 @@ pub mod method {
     pub const LOAD: &str = "game.load";
     /// The levels `game.load` takes ([`super::Levels`]).
     pub const LEVELS: &str = "game.levels";
-    pub const ALL: &[&str] = &[LOAD, LEVELS];
+    /// What a computer still sends to this game ([`super::Coming`]).
+    pub const COMING: &str = "game.coming";
+    pub const ALL: &[&str] = &[LOAD, LEVELS, COMING];
+}
+
+/// `game.coming`'s answer: the maps a person's computer still sends to the
+/// game on their device. In any other game nothing is linked and all of it is
+/// empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Coming {
+    /// The game is in an app that a computer may send to.
+    pub linked: bool,
+    /// That computer is there and sends when it may.
+    pub comes: bool,
+    /// How many levels can be played, of how many there are.
+    pub ready: usize,
+    pub levels: usize,
+    /// The maps that are not here, in the order they come.
+    pub left: Vec<String>,
+    /// The file on its way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<Now>,
+    /// A match or a level is played: nothing goes over meanwhile.
+    pub plays: bool,
+    /// The levels the person waits for, the last one last.
+    pub picked: Vec<String>,
+    /// The main menu had the panel in the last frame.
+    pub shown: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Now {
+    pub name: String,
+    pub came: u64,
+    pub all: u64,
 }
 
 /// Campaign difficulties, as `game.load` names them.
