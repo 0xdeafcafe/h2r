@@ -8,7 +8,7 @@ pane-history-library/pane-menu
     pick "Dock at the right" -> shows in Popup, document-tabs, library-tree-here, pane-history-library, pane-history-package, pane-library, pane-package, screen-history, splitter-right, status-row
     pick "Dock at the right, below" -> shows in Popup, document-tabs, library-tree-here, pane-history-library, pane-history-package, pane-library, pane-package, screen-history, splitter-right, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-history-library, pane-history-package, pane-library, pane-package, screen-history, splitter-foot, splitter-left, status-row
-    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-history-library, pane-library, screen-history, splitter-left, status-row
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-history-library, pane-library, screen-history, splitter-left, status-row
 pane-history-library/put-it-away

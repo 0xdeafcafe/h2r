@@ -8,7 +8,7 @@ pane-material-library/pane-menu
     pick "Dock at the right" -> shows in Popup, library-tree-here, material-stage-label, pane-library, pane-material-library, pane-material-package, pane-material-preview, pane-package, pane-preview, status-row
     pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-package, pane-package, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-package, pane-material-preview, pane-package, pane-preview, screen-material, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
-    pick "Resize pane" -> shows in Popup, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-left, splitter-right, status-row, tools-material
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, material-disc-form, pane-library, pane-material-library, screen-material, splitter-left, status-row, tools-material
 pane-material-library/put-it-away
@@ -23,13 +23,13 @@ pane-material-preview/preview
     press -> focus_pane: preview
 pane-material-preview/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, library-tree-here, material-stage-label, pane-code, pane-library, pane-material-code, pane-material-library, pane-material-preview, pane-preview, status-row, tools-material
-    pick "Dock at the right" -> shows in Popup, material-disc-form, status-row
-    pick "Dock at the right, below" -> shows in Popup, material-disc-form, material-stage-label, pane-changes, pane-code, pane-material-changes, pane-material-code, pane-material-preview, pane-preview, status-row
-    pick "Dock at the bottom" -> shows in Popup, edge-row, material-disc-form, material-stage-label, pane-changes, pane-code, pane-material-changes, pane-material-code, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
-    pick "Resize pane" -> shows in Popup, material-disc-form, splitter-right, status-row
+    pick "Dock at the left" -> shows in Popup, library-tree-here, material-stage-label, pane-code, pane-library, pane-material-code, pane-material-library, pane-material-preview, pane-preview, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, material-stage-label, pane-changes, pane-code, pane-material-changes, pane-material-code, pane-material-preview, pane-preview, status-row
+    pick "Dock at the bottom" -> shows in Popup, edge-row, material-stage-label, pane-changes, pane-code, pane-material-changes, pane-material-code, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, screen-material, splitter-below, splitter-left, splitter-right, status-row, tools-material
-    pick "Put it away" -> shows in Popup, document-tabs, edge-row, material-disc-form, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-preview, splitter-below, status-row
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-preview, splitter-below, status-row
     pick "Close" -> shows in Popup, document-tabs, material-stage-label, pane-code, pane-material-code, pane-material-preview, pane-preview, status-row
 pane-material-preview/put-it-away
     press -> shows in document-tabs, edge-row, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-preview, splitter-below
@@ -58,7 +58,7 @@ pane-preview/preview
     right press, pick "Grid" -> opens Grid | Plain | Level
     right press, pick "material-brightness-press" -> takes the keyboard
     right press, pick "Auto" -> nothing
-    right press, pick "Show dependencies" -> shows in Popup, material-disc-form, material-disc-sheet, material-reads, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-material-properties, pane-preview, pane-properties, splitter-below, status-row, tools-material
+    right press, pick "Show dependencies" -> shows in Popup, material-disc-form, material-disc-sheet, material-reads, material-stage-label, pane-changes, pane-material-changes, pane-material-preview, pane-material-properties, pane-preview, pane-properties, splitter-below, tools-material
     right press, pick "Make it a graph" -> action Material(MakeGraph(TagId(3774873606)))
     right press, pick "Fields" -> shows in Popup, document-tabs, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, pane-tag-changes, pane-tag-library, pane-tag-preview, screen-material, screen-tag, splitter-below, status-row, tag-form, tools-material, tools-tag
     right press, pick "Bytes" -> shows in Popup, library-tree-here, material-disc-form, material-stage-label, pane-changes, pane-library, pane-material-changes, pane-material-library, pane-material-preview, pane-preview, pane-tag-bytes, pane-tag-library, screen-material, screen-tag, splitter-below, status-row, tag-bytes-rows, tag-bytes-side, tag-bytes-tree, tools-material, tools-tag

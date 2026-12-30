@@ -4,7 +4,7 @@ pane-world-cameras/cameras
     press -> focus_pane: cameras
 pane-world-cameras/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, level-rows, pane-cameras, pane-level, pane-properties, pane-world-cameras, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-placed
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-cameras, pane-level, pane-properties, pane-world-cameras, pane-world-level, pane-world-properties, status-row, world-properties-placed
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-cameras, pane-properties, pane-world-cameras, pane-world-properties, splitter-below, status-row, world-properties-placed
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-cameras, pane-properties, pane-world-cameras, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed

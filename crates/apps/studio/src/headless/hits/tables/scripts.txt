@@ -8,7 +8,7 @@ pane-scripts-library/pane-menu
     pick "Dock at the right" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-package, pane-scripts-library, pane-scripts-package, screen-scripts, splitter-right, status-row, tools-scripts
     pick "Dock at the right, below" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-package, pane-scripts-library, pane-scripts-package, screen-scripts, splitter-right, status-row, tools-scripts
     pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-package, pane-scripts-library, pane-scripts-package, screen-scripts, script-read-detail, splitter-foot, splitter-left, status-row
-    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-library, pane-scripts-library, screen-scripts, script-read-detail, splitter-left, status-row, tools-scripts
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-scripts-library, screen-scripts, script-read-detail, splitter-left, status-row, tools-scripts
 pane-scripts-library/put-it-away

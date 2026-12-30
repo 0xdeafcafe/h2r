@@ -23,9 +23,9 @@ pane-clip-bones/bones-2
     press -> nothing
 pane-clip-properties/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, clip-bones, clip-side, pane-bones, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-properties, splitter-below, status-row, tools-clip
+    pick "Dock at the left" -> shows in Popup, clip-bones, clip-side, pane-bones, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-properties, splitter-below, status-row
     pick "Dock at the right" -> shows in Popup, status-row
-    pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-clip-changes, pane-clip-properties, splitter-below, status-row
+    pick "Dock at the right, below" -> shows in Popup, clip-side, pane-changes, pane-clip-changes, pane-clip-properties, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, clip-side, clip-tracks, pane-changes, pane-clip-changes, pane-clip-properties, pane-clip-timeline, pane-timeline, splitter-below, status-row
     pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, clip-bones, clip-side, clip-tracks, document-tabs, edge-side, pane-bones, pane-changes, pane-clip-bones, pane-clip-changes, pane-clip-properties, pane-clip-timeline, pane-timeline, screen-clip, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, strip-clip, tools-clip

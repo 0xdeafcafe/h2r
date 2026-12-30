@@ -4,7 +4,7 @@ pane-tag-bytes/bytes
     press -> focus_pane: bytes
 pane-tag-bytes/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-tag-bytes, pane-tag-changes, pane-tag-library, status-row, tag-bytes-side, tools-tag
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-changes, pane-library, pane-tag-bytes, pane-tag-changes, pane-tag-library, status-row, tag-bytes-side
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-tag-bytes, pane-tag-changes, splitter-below, status-row, tag-bytes-side
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-changes, pane-tag-bytes, pane-tag-changes, pane-tag-library, screen-tag, splitter-foot, splitter-left, splitter-right, status-row, tag-bytes-rows, tag-bytes-side

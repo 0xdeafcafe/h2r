@@ -47,7 +47,7 @@ pane-running-properties/pane-menu
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running
     pick "Dock at the bottom" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, running-filters, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-cost, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, pane-running-session, running-filters, screen-running, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-running
     pick "Close" -> shows in Popup, document-tabs, pane-memory, pane-passes, pane-running-memory, pane-running-passes, pane-running-properties, running-filters, screen-running, splitter-below, splitter-foot, splitter-right, status-row, tools-running

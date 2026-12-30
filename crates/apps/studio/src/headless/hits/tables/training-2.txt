@@ -10,7 +10,7 @@ pane-training-setup/setup
     press -> focus_pane: setup
 pane-training-setup/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, pane-training-runs, pane-training-setup, pane-training-values, pane-values, status-row, tools-training, training-runs, training-setup
+    pick "Dock at the left" -> shows in Popup, pane-training-runs, pane-training-setup, pane-training-values, pane-values, status-row, training-runs, training-setup
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-training-setup, pane-training-values, pane-values, splitter-below, status-row, training-setup
     pick "Dock at the bottom" -> shows in Popup, pane-training-compare, pane-training-setup, pane-training-values, pane-values, status-row, training-compare, training-setup
