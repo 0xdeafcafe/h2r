@@ -484,6 +484,7 @@ a drop, the gizmo, the pane, Undo
 | Position and Turn in Properties | The same, by number |
 | **Cmd**-click | Adds it to what is selected, or takes it out. What is selected moves, turns and goes together |
 | **Shift+S** | [Slices](whole-levels.md#the-slice-tool) what is selected |
+| **Shift+J** | Takes [Join](whole-levels.md#join): what goes between two areas you drag over |
 | **Cmd+D**, **Delete** | Another one beside it, takes it away |
 | **Cmd+Z** | One step for each drag, typed number, drop, copy and removal, in one order with the map's other edits ([click-to-edit.md](click-to-edit.md#undo-save-and-live-apply)) |
 

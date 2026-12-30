@@ -1,7 +1,7 @@
 # Whole levels, slicing and what fits
 
-Status: Partly built: the Join tool has its code and API calls but no window. Nothing of it has been played in a running game.
-Code: `crates/tools/structure-pack/src/{whole,slice,placed,played,joining,handmade}.rs`, `crates/tools/level-read/src/{wholes,elsewhere,pack}.rs`, `crates/tools/starter-map/src/{placed,takes,made}.rs`, `crates/tools/structure-import/src/limits.rs`, `crates/tools/join-pieces/src`, `crates/apps/studio/src/app/join/{sides,four}.rs`, `crates/apps/studio/src/app/whole_levels.rs`, `crates/apps/studio/src/app/standing/{slicing,count,blade,edges}.rs`, `crates/apps/studio/src/app/modeling/made.rs`; in the window `crates/apps/studio/src/ui/screens/world/{whole,slice,open_edges,takes}.rs`, `crates/apps/studio/src/viewport/{slice_tool,edges_tool}.rs`. Tests: `whole_tests.rs`, `slice_tests.rs`, `placed_tests.rs`, `made_tests.rs`, `standing_tests.rs` beside them, and the window's in `crates/apps/studio/src/ui/screens/world/tests.rs`.
+Status: Built. Nothing of it has been played in a running game.
+Code: `crates/tools/structure-pack/src/{whole,slice,placed,played,joining,handmade}.rs`, `crates/tools/level-read/src/{wholes,elsewhere,pack}.rs`, `crates/tools/starter-map/src/{placed,takes,made}.rs`, `crates/tools/structure-import/src/limits.rs`, `crates/tools/join-pieces/src`, `crates/apps/studio/src/app/join/{pick,sides,work,asking,four,small}.rs`, `crates/apps/studio/src/app/whole_levels.rs`, `crates/apps/studio/src/app/standing/{slicing,count,blade,edges}.rs`, `crates/apps/studio/src/app/modeling/made.rs`; in the window `crates/apps/studio/src/ui/screens/world/{whole,slice,open_edges,takes,join}.rs`, `ui/screens/world/join/asks.rs`, `crates/apps/studio/src/viewport/{slice_tool,edges_tool,join_tool}.rs`. Tests: `whole_tests.rs`, `slice_tests.rs`, `placed_tests.rs`, `made_tests.rs`, `standing_tests.rs` beside them, and the window's in `crates/apps/studio/src/ui/screens/world/tests.rs`.
 Switch: none.
 
 A whole level stands in a map as one thing, as a structure of the
@@ -218,8 +218,7 @@ What goes between two things that stand apart: a corridor between two halves
 of levels, a ramp up to a platform. The person drags roughly over a bit of
 each side, and either takes what goes straight across or has their own Claude,
 Codex or Ollama make four to pick from. Shapes: `crates/tools/join-pieces`. In
-Studio: `app/join.rs`, `app/join/{sides,four}.rs`, `api/join.rs`. The window
-has no page for it: `App::join_make_window` waits for one.
+Studio: `app/join.rs`, `app/join/`, `api/join.rs`, and the window below.
 
 ```text
  an area on each side ─► what each is joined to ─► a frame from edge to edge
@@ -229,6 +228,41 @@ has no page for it: `App::join_make_window` waits for one.
                                     ▼                       ▼
                                   solid faces that meet both edges ─► one thing in the map, one step
 ```
+
+### In the window
+
+**Join** (`Shift+J`) comes after Slice in the World's strip. Nothing of the map
+changes until **Keep it**.
+
+| Step | In the picture | In the pane |
+|---|---|---|
+| Drag roughly over each side | the first is blue and the second orange, each with the edge that was found for it. Edges a slice left open are gold | the two areas by name, with **Let go** on each |
+| Straight across | what goes between, see-through | how it meets each side, **Keep it**, **Leave it**, and what it takes of the map |
+| Say what goes between | the points that go along are white | the words, a tick for each row that is sent, who is asked and who gets it, **Make four** |
+| Wait | the first that comes in | a row for each of the four, the time so far, **Stop** |
+| Go through the options | one at a time | a picture of each, **Previous** and **Next**, how the shown one meets each side, **Keep it**, **Ask again**, **Leave it** |
+| Keep one | one thing, selected, with Select in hand | Properties: what it goes between, who made it, what was asked for, **Ask again** |
+
+| Do | What happens |
+|---|---|
+| Drag again | redoes the side on that thing, or the nearer of the two. The other one stays |
+| **Shift**-drag, **Control**-drag | adds to the side picked last, takes away from either |
+| `[`, `]` | the option before, the next one |
+| **Return** | keeps the one that is shown |
+| **Escape** | one step back: stops those under way, then goes back to the words, then lets go of the side picked last |
+| **Fill**, beside a side it stops short of | takes its floor on to that edge |
+
+With nobody connected the pane leads with **Straight across**, and **From your
+words** is a folded line under it with the way to the connections. **Make four**
+is off, with the reason in its tooltip, until both sides are read, words are
+there and the one who is asked can answer.
+
+The sides, the words and the options stay when another tool is taken, and go
+with the map they are of. What a kept one was made of is known until ick is
+closed. A pane of glass is drawn as the rest is until it is kept.
+
+`tour.stand_in {join}` puts the tool at each of these with nobody asked
+([stand-ins](agent-api/agent-api-workspace.md#isolated-tour-stand-ins)).
 
 ### A rough area is enough
 
@@ -355,7 +389,10 @@ pictures. A build counts once more before its long part
 ## In a browser
 
 Slicing, open edges with Bridge and Fill, and their undo work on what stands in
-the open map. Whole levels are not listed: they are read off a whole disc on a
+the open map. So does **Join** straight across, between two things that
+stand in the map: not the level itself, and with nobody to ask.
+
+Whole levels are not listed: they are read off a whole disc on a
 thread, and imported ones out of the store. The Library shows the recipe
 file's own five cuts there.
 

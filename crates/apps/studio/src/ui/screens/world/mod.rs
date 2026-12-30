@@ -24,6 +24,7 @@ mod hand;
 mod keyed;
 mod entries;
 mod items;
+mod join;
 mod joining;
 pub(super) mod land;
 #[cfg(feature = "native")]

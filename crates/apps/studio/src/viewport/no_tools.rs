@@ -14,7 +14,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_tool, camera_track, cinematics, creatures, daylight, edges_tool, encounters, event_tool,
-    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, place_tools, pool_tool, sculpt, sky_tool, slice_tool, structures, terrain_tool, water_tool,
+    fog_tool, game_setup, ghost, join_tool, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, place_tools, pool_tool, sculpt, sky_tool, slice_tool, structures, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -44,6 +44,8 @@ pub(crate) struct ToolView {
     pub(crate) measure: measure_tool::MeasureInput,
     /// The flat cut of the Slice tool ([`slice_tool`]).
     pub(crate) slice: slice_tool::SliceInput,
+    /// The two sides of the Join tool ([`join_tool`]).
+    pub(crate) join: join_tool::JoinInput,
     /// The open edges of what was sliced ([`edges_tool`]).
     pub(crate) edges: edges_tool::EdgesInput,
     /// The Camera tool's cameras ([`camera_tool`]).
@@ -69,13 +71,13 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way() || self.slice.under_way()
+        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way() || self.slice.under_way() || self.join.dragging()
     }
 
     /// Escape is a tool's on the picture: it puts back what is dragged, or
     /// clears what is measured.
     pub(crate) fn takes_escape(&self) -> bool {
-        self.under_way() || self.edges.is_trying() || self.measure.holds()
+        self.under_way() || self.edges.is_trying() || self.join.takes_escape() || self.measure.holds()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -116,6 +118,7 @@ impl ToolView {
         self.event.world(desk, marks);
         self.slice.world(desk, marks);
         self.edges.world(desk, marks);
+        self.join.world(desk, marks);
     }
 }
 
@@ -198,12 +201,14 @@ impl ViewportView {
         // The Slice tool's cut, and the edges a slice left open.
         let (over_cut, using_cut) = self.slice_run(ui, &*stage, over, free);
         self.edges_run(ui, &*stage, over);
+        // The two sides of the Join tool, and what it made between them.
+        let (over_join, using_join) = self.join_run(ui, over, free);
         // The level's own cameras, with the Camera tool.
         self.level_cameras(ui, &*stage, over);
         // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        (over_actor || over_brush || over_whole || over_cut || over_day, using_brush || using_whole || using_cut || using_day)
+        (over_actor || over_brush || over_whole || over_cut || over_join || over_day, using_brush || using_whole || using_cut || using_join || using_day)
     }
 
     /// The ready-made structure a plain click along `ray` would pick, in the
@@ -331,8 +336,8 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
-        // The cut has handles of its own.
-        if self.tools.slice.on {
+        // The cut has handles of its own, and Join has none.
+        if self.tools.slice.on || self.tools.join.on {
             return Some((false, false));
         }
         // The open camera track's handles, once it rides on a placement.

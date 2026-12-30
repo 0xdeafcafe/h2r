@@ -3,30 +3,67 @@
 //! nobody at all makes of it. The shapes are `join_pieces`'s.
 //!
 //! ```text
+//!  a drag over each (pick.rs, work.rs)
+//!      │
 //!  two sides ─► read (sides.rs) ─► Join ─► straight across ─────────────┐
 //!                                   │                                    ▼
 //!                                   └─► four askings (four.rs) ─► In(Made) ─► stand_handmade
 //!                                        a check each, one retry
 //! ```
 
+#[cfg(feature = "native")]
+mod asking;
+#[cfg(feature = "native")]
 mod four;
+pub(crate) mod pick;
 mod sides;
+#[cfg(feature = "native")]
+pub(crate) mod small;
+pub(crate) mod work;
 
 use join_pieces::Made;
 use starter_map::placed::HandFace;
 
-pub(crate) use four::{Asked, Run, Turn};
+#[cfg(feature = "native")]
+pub(crate) use four::{Asked, Run};
 pub(crate) use sides::{Looked, Side};
 
 use super::App;
+#[cfg(feature = "native")]
 use crate::assistant::conversation::{Choice, Way};
+#[cfg(feature = "native")]
 use crate::assistant::once;
 
-/// The two sides that are looked at, and the last four.
+/// How one of the four stands.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(feature = "native"), allow(dead_code, reason = "nobody is asked in the browser"))]
+pub(crate) enum Turn {
+    Waiting,
+    Making,
+    In(Box<Made>),
+    /// Why there is none.
+    Not(String),
+    Stopped,
+}
+
+#[cfg(feature = "native")]
+impl Turn {
+    fn is_open(&self) -> bool {
+        matches!(self, Turn::Waiting | Turn::Making)
+    }
+}
+
+/// What the tool has in hand, the two sides that are looked at, and the last
+/// four.
 #[derive(Default)]
 pub(crate) struct JoinDesk {
+    pub(crate) work: work::Work,
     sides: sides::Sides,
+    #[cfg(feature = "native")]
+    choice: Option<Choice>,
+    #[cfg(feature = "native")]
     run: Option<Run>,
+    #[cfg(feature = "native")]
     runs: u64,
 }
 
@@ -45,10 +82,12 @@ fn hand_faces(looked: &Looked, made: &Made) -> Vec<HandFace> {
 }
 
 /// Why the row of the picture is off for `choice`, if it is.
+#[cfg(feature = "native")]
 pub(crate) fn picture_off(choice: Choice) -> Option<&'static str> {
     once::no_pictures(choice)
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// Takes what came since the last look: the sides that were read, and
     /// the answers. The window runs it every frame.
@@ -89,11 +128,6 @@ impl App {
         }
     }
 
-    /// Stands `made` in the map as one thing, one undo step. Its number.
-    pub(crate) fn join_keep(&mut self, looked: &Looked, made: &Made) -> Result<u32, String> {
-        self.stand_handmade(&made.answer.name, &hand_faces(looked, made))
-    }
-
     /// Stands answer `n` of the last four in the map.
     pub(crate) fn join_keep_turn(&mut self, n: usize) -> Result<u32, String> {
         let run = self.join.run.as_ref().ok_or("Nothing was made")?;
@@ -104,6 +138,17 @@ impl App {
     }
 }
 
+impl App {
+    /// Stands `made` in the map as one thing, one undo step. Its number.
+    pub(crate) fn join_keep(&mut self, looked: &Looked, made: &Made) -> Result<u32, String> {
+        self.stand_handmade(&made.answer.name, &hand_faces(looked, made))
+    }
+}
+
 #[cfg(test)]
 #[path = "join/tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(all(test, feature = "native"))]
+#[path = "join/hand_tests.rs"]
+mod hand_tests;

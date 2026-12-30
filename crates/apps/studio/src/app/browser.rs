@@ -142,6 +142,7 @@ pub mod index_links;
 pub mod interact;
 pub(crate) mod kept;
 pub(crate) mod into_package;
+pub(crate) mod join;
 pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
@@ -800,6 +801,8 @@ pub struct App {
     pub(crate) structure_cuts: structure_cuts::StructureCuts,
     /// The structures that stand in the open map.
     pub(crate) standing: standing::Standing,
+    /// What goes between two things that stand there.
+    pub(crate) join: join::JoinDesk,
     /// Block-out: the plain shapes of a level made here.
     pub blockout: blockout::Blockout,
     /// The marks its brushes may be made from.
@@ -1046,6 +1049,7 @@ impl App {
             structure_shelf: Default::default(),
             structure_cuts: Default::default(),
             standing: Default::default(),
+            join: Default::default(),
             blockout: Default::default(),
             plan: Default::default(),
             water: Default::default(),

@@ -92,6 +92,12 @@ impl Joining {
 }
 
 impl Standing {
+    /// The edges a slice left open, of everything that stands in the map.
+    pub(crate) fn open_lines(&self) -> Vec<[Vec3; 2]> {
+        let all = self.now.placed.iter().flat_map(|p| self.list_openings(p.id));
+        all.flat_map(|o| o.at.segments().collect::<Vec<_>>()).collect()
+    }
+
     /// The ways along the open edges of `p`, in the map.
     fn lines_of(&self, p: &Placed) -> Vec<CutLine> {
         let stand = p.stand();
@@ -229,7 +235,7 @@ impl App {
     }
 
     /// A try is of what is selected, as it stood when it began.
-    pub(super) fn follow_join(&mut self) {
+    pub(super) fn follow_try(&mut self) {
         let picked = self.session.selected_stood().map(|s| s.id);
         if self.standing.joining.as_ref().is_some_and(|j| Some(j.from.0) != picked) {
             self.drop_join();

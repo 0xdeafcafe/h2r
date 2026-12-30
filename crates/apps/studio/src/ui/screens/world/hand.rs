@@ -103,6 +103,7 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
         all.push(Box::new(tool));
     }
     all.push(Box::new(super::slice::Slice::default()));
+    all.push(Box::new(super::join::Join::default()));
     all.push(Box::new(place::Place::default()));
     all.push(Box::new(place::Path::default()));
     all.push(Box::new(place::Volume::default()));

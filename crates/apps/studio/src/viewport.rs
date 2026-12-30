@@ -79,6 +79,7 @@ pub(crate) mod fog_tool;
 pub(crate) mod edges_tool;
 pub(crate) mod measure_tool;
 pub(crate) mod slice_tool;
+pub(crate) mod join_tool;
 mod mist_tool;
 pub(crate) mod framing;
 pub(crate) mod ghost;

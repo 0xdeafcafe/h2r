@@ -26,7 +26,14 @@ impl App {
         let read = s.shape(&p.key).and_then(|shape| shape.whole.clone());
         let has = pack.as_ref().is_some_and(|pack| pack.index.get(&p.key).is_some());
         let recipe = s.recipe(&p.key).filter(|r| r.is_whole() && !has).cloned();
-        let levels = recipe.as_ref().map(|_| self.levels_here());
+        #[cfg(feature = "native")]
+        let whole = recipe.map(|recipe| {
+            let levels = self.levels_here();
+            move || levels.read(&recipe)
+        });
+        // A page reads a whole level with its shape.
+        #[cfg(not(feature = "native"))]
+        let whole = recipe.map(|recipe| move || Err::<Packed, String>(format!("{} is still being read", recipe.name)));
         let data = self.data_root();
         Ok(move || {
             let packed = if let Some(read) = read {
@@ -35,8 +42,8 @@ impl App {
                 p.of(&made.packed())
             } else if is_own {
                 p.of(&starter_map::placed::building(&data, &p.key).map_err(|e| e.to_string())?)
-            } else if let (Some(recipe), Some(levels)) = (&recipe, levels) {
-                p.of(&levels.read(recipe)?)
+            } else if let Some(whole) = whole {
+                p.of(&whole()?)
             } else {
                 let pack = pack.ok_or("There is no pack of structures")?;
                 p.of(&pack.read(&p.key).map_err(|e| e.to_string())?)

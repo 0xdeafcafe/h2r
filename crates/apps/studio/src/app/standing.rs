@@ -36,7 +36,6 @@ pub(crate) mod blade;
 pub(crate) mod count;
 pub(crate) mod edges;
 mod over;
-#[cfg(feature = "native")]
 mod packed;
 pub(crate) mod slicing;
 
@@ -465,7 +464,7 @@ impl App {
         if self.new_map_running().is_none() {
             self.ground_put_back();
         }
-        self.follow_join();
+        self.follow_try();
         self.build_structures();
     }
 
@@ -695,7 +694,7 @@ impl App {
     }
 
     /// Why nothing that stands in the open map can be changed, if it cannot.
-    fn structures_shut(&self) -> Option<&'static str> {
+    pub(crate) fn structures_shut(&self) -> Option<&'static str> {
         if self.forge_mode_on() {
             return Some("Turn Forge mode off first");
         }

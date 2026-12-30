@@ -222,6 +222,19 @@ fn what_is_left_at_an_end_is_a_number() {
 }
 
 #[test]
+fn what_stops_short_is_filled_to_the_edge() {
+    let join = across(0.4);
+    let short = answer(&[("ramp", [0.0; 3], [7.1, 0.0, 0.3], [3.0, 0.2], "metal_floor")]);
+    let short = join.read(&short, &ALL).unwrap();
+    assert!(!short.ends[1].is_met());
+    let filled = join.filled(&short).unwrap();
+    assert!(filled.ends.iter().all(Meets::is_met), "{:?}", filled.ends);
+    assert_eq!(filled.answer.shapes.len(), 2);
+    assert_eq!(filled.answer.shapes[1].size, [3.0, 0.2], "as wide and as thick as what it goes on from");
+    assert_eq!(join.filled(&filled).unwrap(), filled, "there is nothing left to fill");
+}
+
+#[test]
 fn an_answer_that_cannot_be_used_says_why() {
     let join = across(0.0);
     let bar = |to: Vec3, material: &'static str| answer(&[("floor", [0.0; 3], to, [3.0, 0.2], material)]);

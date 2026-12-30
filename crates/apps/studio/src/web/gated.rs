@@ -44,6 +44,11 @@ pub const GATED: &[Gated] = &[
         instead: "Structures in the Library has most of five levels, which Slice cuts and Bridge and Fill join as in ick",
     },
     Gated {
+        name: "Ways to join two areas made from words, and joining the level itself",
+        why: "a page cannot start the assistant on your computer, and it reads the ground of a level only to draw it",
+        instead: "Join goes straight across between two things that stand in the map, and Fill takes it on to an edge it stops short of",
+    },
+    Gated {
         name: "New baked light in a level",
         why: "Lightmaps needs the desktop baker to show room progress. The baker waits for the graphics card between steps, which a browser page cannot do",
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",

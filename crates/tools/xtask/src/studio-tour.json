@@ -4933,6 +4933,21 @@
     "height": 900
   },
   {
+    "id": "coverage-world-join",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"join"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "width": 1440,
+    "height": 900
+  },
+  {
     "id": "coverage-world-paint",
     "area": "world",
     "level": "coagulation",

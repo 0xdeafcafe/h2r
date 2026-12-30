@@ -24,6 +24,8 @@ use crate::walk::Player;
 const REACH: f32 = 2.5;
 /// The same of an area in the middle of a floor, or on a face that has it.
 const FLOOR_END: f32 = 12.0;
+/// How straight an edge farther off than [`REACH`] looks at the other side.
+const STRAIGHT: f32 = 0.9;
 /// How far over an area on a wall the wall's own rim may be and still be
 /// meant: the side of a floor, not of a house.
 const SLAB: f32 = 1.5;
@@ -133,6 +135,12 @@ impl Stretch {
         (by(&last) - by(&first) >= 2.0 * Player::USUAL.radius).then_some(Stretch { edges, line: [first, last], out })
     }
 
+    /// It is level with the area, and faces `towards` straight on.
+    fn looks_at(&self, towards: Vec3, touched: &Touched) -> bool {
+        let at = middle(self.line);
+        (at[2] - touched.middle[2]).abs() <= 1.0 && dot(self.out, level(sub(towards, at))) >= STRAIGHT
+    }
+
     /// The least is the one that is meant: near the area, and between it and
     /// what it is to be joined to.
     fn cost(&self, apart: f32, towards: Option<Vec3>) -> f32 {
@@ -157,11 +165,16 @@ fn meant(all: &[Edge], of: &[usize], touched: &Touched, towards: Option<Vec3>, n
     let stretches = runs.into_iter().filter_map(|run| {
         let apart = apart(all, &run, touched);
         let is_on = run.iter().any(|i| touched.faces.contains(&all[*i].face));
-        if apart > near && !(is_on && apart <= FLOOR_END) {
+        if apart > near.max(FLOOR_END) {
             return None;
         }
         let facing = towards.and_then(|t| Stretch::new(all, ahead(all, &run, t)));
         let stretch = facing.or_else(|| Stretch::new(all, run))?;
+        // Farther off only what the area is on, or the end of the same floor
+        // that looks across at the other side.
+        if apart > near && !is_on && !(near > 0.0 && towards.is_some_and(|t| stretch.looks_at(t, touched))) {
+            return None;
+        }
         Some((stretch.cost(apart, towards), stretch))
     });
     let (_, best) = stretches.min_by(|(a, _), (b, _)| a.total_cmp(b))?;
