@@ -114,11 +114,18 @@ fn waves(p: vec2<f32>, height: f32, length: f32) -> vec2<f32> {
 // How foam lies along a shore, as Halo 3's water has it in a game
 // (water_shore::lies and its numbers, which dress_tests.rs holds these to).
 const UNKNOWN: f32 = -1000000.0;
-const FADE: f32 = 0.35;
+const BANK: f32 = 0.15;
+const FADE: f32 = 0.7;
+const THIN: f32 = 0.55;
 const SHALLOW: f32 = 0.8;
 const LINE: f32 = 0.35;
 const LINE_SHARE: f32 = 0.75;
 const RUNS_OUT: f32 = 0.7;
+
+// How much of the water shows this deep, from nothing at its bank.
+fn clear_at(depth: f32) -> f32 {
+    return THIN * smoothstep(0.0, BANK, depth) + (1.0 - THIN) * smoothstep(0.0, FADE, depth);
+}
 
 fn foam_lies(depth: f32, away: f32, reach: f32, amount: f32) -> f32 {
     if reach <= 0.0 {
@@ -126,7 +133,7 @@ fn foam_lies(depth: f32, away: f32, reach: f32, amount: f32) -> f32 {
     }
     let beach = (1.0 - smoothstep(0.0, reach, away)) * (1.0 - smoothstep(0.0, SHALLOW, depth));
     let line = (1.0 - smoothstep(0.0, min(LINE, reach), away)) * LINE_SHARE;
-    let on_sand = (1.0 - smoothstep(0.0, 1.0, 4.0 * away / reach)) * (1.0 - smoothstep(0.0, FADE, depth));
+    let on_sand = (1.0 - smoothstep(0.0, 1.0, 4.0 * away / reach)) * (1.0 - clear_at(depth));
     return max(beach, line) * (1.0 - on_sand * RUNS_OUT) * amount;
 }
 
@@ -234,7 +241,7 @@ fn fs_water(in: Water) -> @location(0) vec4<f32> {
         foam = clamp(foam * foam_picture(p, in.far), 0.0, 1.0);
     }
     // Over its first shallows water fades in, foam and mirror and all.
-    let bank = select(1.0, smoothstep(0.0, FADE, deep), !open && in.seas.z > 0.0);
+    let bank = select(1.0, clear_at(deep), !open && in.seas.z > 0.0);
     let shows = (1.0 - (1.0 - mirrors) * seen) * bank;
     let hides = mix(shows, 1.0, foam);
     var lit = body * (1.0 - mirrors) * (1.0 - seen) + mirrored * mirrors;
