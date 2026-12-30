@@ -559,6 +559,7 @@ fn a_level_opened_again_before_the_game_had_its_water_still_gives_it() {
     app.opened_package = Some("other".into());
     follow(&mut app).unwrap();
     assert!(!app.pairing.environment.own.to_game, "it is the other one's");
+    assert!(app.pairing.environment.owed.waits(), "and is made meanwhile");
     app.opened_package = Some("mine".into());
     follow(&mut app).unwrap();
     assert!(app.pairing.environment.own.to_game);
@@ -569,4 +570,32 @@ fn a_level_opened_again_before_the_game_had_its_water_still_gives_it() {
     app.opened_package = Some("mine".into());
     follow(&mut app).unwrap();
     assert!(!app.pairing.environment.own.to_game, "once is enough");
+}
+
+/// The level is closed for good right after its sky changed.
+#[test]
+fn a_closed_level_s_water_still_reaches_the_game() {
+    let t = Temp::new("closed");
+    let mut app = app(&t);
+    made(&t, &mut app, "other");
+    made(&t, &mut app, "mine");
+    follow(&mut app).unwrap();
+    let map = app.pairing.environment.own.map().unwrap().to_owned();
+    let pool = serde_json::json!({"id": "pool", "look": "sea", "shape": {"rectangle": {"at": [0, 0], "size": [12, 8], "z": 1.5}}});
+    let waters: water_edit::Waters = serde_json::from_value(serde_json::json!({"bodies": [pool]})).unwrap();
+    app.pairing.environment.own.water.put(Some(waters));
+    app.level_sky_start(Some("storm")).unwrap();
+    let file = t.0.join("data/packages/scratch/water").join(level_water::item_file(&map));
+    assert!(!file.exists());
+    // As a build leaves it.
+    read_again(&mut app);
+    app.opened_package = Some("other".into());
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while !file.exists() {
+        assert!(std::time::Instant::now() < deadline, "it was never given");
+        tick(&mut app, Instant::now());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(std::fs::read_to_string(&file).unwrap().contains("sky:"), "with the sky it was left under");
+    assert!(!app.pairing.environment.owed.waits());
 }

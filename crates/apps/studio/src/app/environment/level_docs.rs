@@ -59,22 +59,57 @@ enum Home {
     Edits(String),
 }
 
-/// The levels whose water the game has an older copy of.
+/// The levels whose water the game has an older copy of, though they were
+/// closed.
 #[derive(Debug, Default)]
-pub struct Owed(Vec<Key>);
+pub struct Owed(Vec<Debt>);
+
+/// One of them.
+#[derive(Debug)]
+struct Debt {
+    key: Key,
+    /// Its water's file, which a thread makes, and the package it goes to.
+    /// `None` for one that is given when the level has been open for long
+    /// enough to draw it.
+    comes: Option<(String, mpsc::Receiver<Result<String, String>>)>,
+}
 
 impl Owed {
-    fn add(&mut self, key: Key) {
-        if !self.0.contains(&key) {
-            self.0.push(key);
+    /// In place of what was owed of the level before; with nothing `edited`
+    /// since, what is being made of that is still what the game lacks.
+    fn add(&mut self, debt: Debt, edited: bool) {
+        if !edited && debt.comes.is_none() && self.has(&debt.key) {
+            return;
         }
+        self.paid(&debt.key);
+        self.0.push(debt);
     }
 
-    /// Whether `key` was one of them; it is no more.
-    fn take(&mut self, key: &Key) -> bool {
-        let had = self.0.len();
-        self.0.retain(|owed| owed != key);
-        self.0.len() < had
+    fn has(&self, key: &Key) -> bool {
+        self.0.iter().any(|debt| debt.key == *key)
+    }
+
+    fn paid(&mut self, key: &Key) {
+        self.0.retain(|debt| debt.key != *key);
+    }
+
+    /// The first that is ready.
+    fn ready(&mut self) -> Option<(Key, String, Result<String, String>)> {
+        for (n, debt) in self.0.iter().enumerate() {
+            let Some((_, rx)) = &debt.comes else { continue };
+            let done = match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => continue,
+                Err(mpsc::TryRecvError::Disconnected) => Err("drawing it stopped".into()),
+                Ok(done) => done,
+            };
+            let Debt { key, comes } = self.0.remove(n);
+            return comes.map(|(package, _)| (key, package, done));
+        }
+        None
+    }
+
+    fn waits(&self) -> bool {
+        self.0.iter().any(|debt| debt.comes.is_some())
     }
 }
 
@@ -294,6 +329,13 @@ pub struct Own {
 }
 
 impl Own {
+    /// The game has the document's sky over the level's water, which then
+    /// mirrors it: a disc level has its own, until the document's is given to
+    /// it.
+    fn mirrors(&self, key: &Key) -> bool {
+        self.given || matches!(key.home, Home::Map(_))
+    }
+
     /// The map whose documents these are.
     pub(super) fn map(&self) -> Option<&str> {
         self.key.as_ref().map(|key| key.map.as_str())
@@ -436,13 +478,11 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
         return if key.is_some() { Ok(()) } else { Err(NO_LEVEL.to_owned()) };
     }
     flush(app);
+    leave(app);
     let environment = &mut app.pairing.environment;
     let in_front = environment.own.in_front;
     environment.history.forget_level_docs();
-    if let Some(left) = environment.own.key.take().filter(|_| environment.own.to_game) {
-        environment.owed.add(left);
-    }
-    let to_game = key.as_ref().is_some_and(|key| environment.owed.take(key));
+    let to_game = key.as_ref().is_some_and(|key| environment.owed.has(key));
     environment.own = Own { in_front, key: key.clone(), to_game, ..Own::default() };
     let Some(key) = key else { return Err(NO_LEVEL.to_owned()) };
     // The light the sky sets goes over what is saved for this map.
@@ -482,6 +522,50 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
 }
 
 /// Whose documents the open level's are; `None` with none open.
+/// Notes what the game has not got yet of the level whose documents these are.
+fn leave(app: &mut App) {
+    if let Some(debt) = debt(app) {
+        let environment = &mut app.pairing.environment;
+        let edited = environment.own.sky.rev + environment.own.water.rev > 0;
+        environment.owed.add(debt, edited);
+    }
+}
+
+/// What the game is owed of the level that is left: its water, drawn to the
+/// end on a thread of its own.
+fn debt(app: &App) -> Option<Debt> {
+    let own = &app.pairing.environment.own;
+    let key = own.key.clone().filter(|_| own.to_game)?;
+    let sky = own.sky.doc.clone().filter(|_| own.mirrors(&key));
+    // The page has no threads. The ground of a level that was only just
+    // opened is not read yet, nor are the levels a sky has pieces of.
+    let grounded = key.sources(&app.data_root()).is_some_and(|dir| dir.join(ground_edit::recipe::FILE).is_file());
+    let whole = own.ground.is_some() == grounded && sky.as_ref().is_none_or(|sky| sky.pieces().next().is_none());
+    if cfg!(not(feature = "native")) || !whole {
+        return Some(Debt { key, comes: None });
+    }
+    let package = match &key.home {
+        Home::Edits(package) => package.clone(),
+        Home::Map(_) => app.patch_package(None),
+    };
+    let (waters, loaded, eye) = (own.water.doc.clone(), Arc::clone(&own.loaded), own.made.as_ref().map(|m| m.eye));
+    let ground = own.ground.as_ref().map(|(_, ground)| Arc::clone(ground));
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let draw = || {
+            let wet = waters.as_ref().is_some_and(|w| !w.bodies.is_empty()) || ground.as_ref().is_some_and(|g| g.water().is_some());
+            if !wet {
+                return Ok(String::new());
+            }
+            let sky = sky.map(|sky| level_sky::draw(&sky, &loaded, eye, None, true)).transpose()?;
+            let water = level_water::draw(&waters.unwrap_or_default(), ground, true)?;
+            water_text(sky.as_ref(), Some(&water))
+        };
+        let _ = tx.send(draw());
+    });
+    Some(Debt { key, comes: Some((package, rx)) })
+}
+
 fn open_key(app: &App) -> Option<Key> {
     let map = light_sets::map_of(app).filter(|_| app.session.is_open())?;
     let home = match app.opened_package() {
@@ -614,6 +698,7 @@ fn tagged(app: &mut App) -> (Vec<String>, f32) {
 /// The next frame reads the documents again: a build wrote what the map wears.
 pub(crate) fn read_again(app: &mut App) {
     flush(app);
+    leave(app);
     app.pairing.environment.own.key = None;
 }
 
@@ -761,7 +846,9 @@ fn write_doc<T: serde::Serialize>(at: &Path, doc: Option<&T>) -> Result<(), Stri
 /// again when anything of it changed, and the game gets the water once it
 /// rests.
 pub(crate) fn tick(app: &mut App, now: Instant) {
-    if follow(app).is_err() {
+    let open = follow(app).is_ok();
+    pay(app);
+    if !open {
         return;
     }
     note_mist(app);
@@ -907,32 +994,47 @@ fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>, pla
 fn give_game(app: &mut App) -> Result<(), String> {
     let own = &app.pairing.environment.own;
     let Some(key) = &own.key else { return Ok(()) };
-    let map = key.map.clone();
-    // Water mirrors the sky the game has over it: a disc level's own, until
-    // the document's is given to it.
-    let sky = own.sky_drawn.made.as_ref().filter(|_| own.given || matches!(key.home, Home::Map(_)));
-    let doc = own.water_drawn.made.as_ref().map(|w| w.doc(sky)).unwrap_or_default();
-    let text = if doc.sheets.is_empty() {
-        String::new()
-    } else {
-        doc.check()?;
-        doc.to_yaml()?
-    };
-    let (data, package) = (app.data_root(), app.patch_package(None));
-    if text.is_empty() && package_doc::local_dir(&data, &package).is_err() {
+    let key = key.clone();
+    let sky = own.sky_drawn.made.as_ref().filter(|_| own.mirrors(&key));
+    let text = water_text(sky, own.water_drawn.made.as_ref())?;
+    app.pairing.environment.owed.paid(&key);
+    let package = app.patch_package(None);
+    keep_water(app, &package, &key.map, &text)
+}
+
+/// Gives the game the water of levels that were closed before it was drawn.
+fn pay(app: &mut App) {
+    while let Some((key, package, text)) = app.pairing.environment.owed.ready() {
+        let kept = text.and_then(|text| keep_water(app, &package, &key.map, &text));
+        if let Err(why) = kept {
+            app.error(format!("{}: its water did not reach the game: {why}", key.map));
+        }
+    }
+    if app.pairing.environment.owed.waits() {
+        crate::perf::keep_drawing("the water of a level that was closed");
+    }
+}
+
+/// The file the game's water stage reads; empty for no water.
+fn water_text(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>) -> Result<String, String> {
+    let doc = water.map(|w| w.doc(sky)).unwrap_or_default();
+    if doc.sheets.is_empty() {
+        return Ok(String::new());
+    }
+    doc.check()?;
+    doc.to_yaml()
+}
+
+/// Puts `text` in `package` as the water of `map`.
+fn keep_water(app: &mut App, package: &str, map: &str, text: &str) -> Result<(), String> {
+    let data = app.data_root();
+    if text.is_empty() && package_doc::local_dir(&data, package).is_err() {
         return Ok(());
     }
-    package_doc::package_dir(&data, &package)?;
-    let maps = Maps::Names(vec![map.clone()]);
-    let changed = package_doc::put_item_file(
-        &data,
-        &package,
-        Kind::Water,
-        &level_water::item_file(&map),
-        maps,
-        &text,
-    )
-    .map_err(|e| e.to_string())?;
+    package_doc::package_dir(&data, package)?;
+    let maps = Maps::Names(vec![map.to_owned()]);
+    let changed = package_doc::put_item_file(&data, package, Kind::Water, &level_water::item_file(map), maps, text)
+        .map_err(|e| e.to_string())?;
     if changed {
         app.packages_changed();
     }
