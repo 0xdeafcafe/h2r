@@ -531,6 +531,10 @@ impl Serve {
         if cfg.only == Some(Group::Campaign) {
             // It draws, so a place and a cutscene can have a picture.
             command.env("H2_BOOT_GFX", root.join("frames")).env("H2_BOOT_GFX_EVERY", "never");
+        } else {
+            // Some levels open on minutes of cutscene; only a play-through
+            // watches it.
+            command.env("H2_SKIP_CUTSCENES", "1");
         }
         let child = command
             .arg("serve")

@@ -154,10 +154,12 @@ fn fall<E>(
         "sim.state.set",
         json!({"player":format!("player.{player}"),"pos":start,"exact":true}),
     )?;
-    let capture = run.call(
-        "probe.move",
-        json!({"player":player,"ticks":85,"steps":[{"ticks":85}]}),
-    );
+    // The first ticks on their own: a drop that kills ends the capture it is
+    // in, and what moved the player is known from the fall.
+    let mut captures = Vec::new();
+    for ticks in [15, 70] {
+        captures.extend(run.call("probe.move", json!({"player":player,"ticks":ticks,"steps":[{"ticks":ticks}]})).ok());
+    }
     let after = body_vitality(run, unit)?;
     if let Some((before, after)) = before.zip(after) {
         let damage = before - after;
@@ -168,7 +170,12 @@ fn fall<E>(
             format!("After a {DROP:.1} world-unit drop, body and shield vitality changed by {damage:.3}."))
             .expecting(if hurts { "Lose vitality." } else { "Live." })
             .at(run.tick, Some(start), None).number("drop", DROP).number("vitality_lost", damage);
-        if let Ok(capture) = capture {
+        if let Some(capture) = captures.into_iter().reduce(|mut all, mut landing| {
+            if let (Some(all), Some(landing)) = (all["ticks"].as_array_mut(), landing["ticks"].as_array_mut()) {
+                all.append(landing);
+            }
+            all
+        }) {
             row = observed(row, &capture, run.physics);
         }
         return Ok(row);

@@ -52,6 +52,9 @@ is non-zero for a failed check, a failed run or a stop.
 | Campaign | The level played from its start to its end by a Clanker, with each place it was stuck, each crash and each cutscene ([A campaign level](#a-campaign-level)) |
 | Performance | Physical footprint and frame interval when the game reports them |
 
+Every check but the campaign one skips the cutscenes, since some levels open
+on minutes of one.
+
 ### A campaign level
 
 The Clanker gets one instruction, `player.bot {"goal":"campaign"}`, and
