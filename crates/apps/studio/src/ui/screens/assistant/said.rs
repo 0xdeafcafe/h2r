@@ -448,14 +448,14 @@ impl Assistant {
                 page.moves.ways.here(&name);
             }
             page.moves.under_way = false;
-            let secs = match &entries[part.first()] {
+            let takes = match &entries[part.first()] {
                 Entry::You { .. } => MESSAGE_RISES,
                 Entry::Used { changed: Some(_), .. } => CARD_RISES,
                 // The words of an answer come by themselves.
                 Entry::Said { .. } => 0.0,
                 _ => motion::RISE,
             };
-            let at = page.moves.arrive(ui, &name, secs);
+            let at = page.moves.arrive(ui, &name, takes);
             if n > 0 {
                 body.space(OVER * motion::ease(at));
             }
