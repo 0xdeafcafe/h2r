@@ -22,9 +22,10 @@ use super::words;
 use crate::theme;
 use crate::theme::motion::{MAX_STEP, reduced};
 
-/// The most lines the box shows at once, and the least it is tall.
+/// The most lines the box shows at once, and the least it is tall: with
+/// nothing in it there is room for three lines already.
 const LINES: f32 = 10.0;
-const COMPOSER_MIN: f32 = 44.0;
+const COMPOSER_MIN: f32 = 3.0 * LINE + 2.0 * COMPOSER_PAD[1];
 /// From the box's edge to what is typed.
 const COMPOSER_PAD: [f32; 2] = [10.0, 9.0];
 /// A line of plain words here.
@@ -863,7 +864,7 @@ mod tests {
 
     #[test]
     fn composer_grows_from_the_drawn_minimum_to_ten_lines() {
-        assert_eq!(composer_height(12.0, 12.0), 44.0);
+        assert_eq!(composer_height(12.0, 12.0), 66.0);
         assert_eq!(composer_height(12.0, 60.0), 78.0);
         assert_eq!(composer_height(12.0, 180.0), 138.0);
     }

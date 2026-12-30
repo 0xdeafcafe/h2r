@@ -266,6 +266,22 @@ pub fn put(room: Rect, tall: f32, part: [f32; 2], words: Option<[f32; 2]>, on: O
     Some(all().find(|s| s.clear).or_else(|| all().find(off_him)).unwrap_or_else(|| one(0)))
 }
 
+/// How near his place he is let go of to go into it, and how fast he is
+/// thrown at it from anywhere, in points and points a second.
+const INTO: f32 = 80.0;
+const THROW: f32 = 700.0;
+/// How far off the way there a throw may go: the cosine of 32 degrees.
+const TOWARDS: f32 = 0.85;
+
+/// Whether somebody who lets go of him `at`, moving at `speed`, sends him
+/// back into his place, `home`.
+pub fn thrown_home(at: [f32; 2], speed: [f32; 2], home: [f32; 2]) -> bool {
+    let way = [home[0] - at[0], home[1] - at[1]];
+    let far = way[0].hypot(way[1]);
+    let fast = speed[0].hypot(speed[1]);
+    far < INTO || fast >= THROW && way[0] * speed[0] + way[1] * speed[1] >= TOWARDS * far * fast
+}
+
 fn holds(a: Rect, b: Rect) -> bool {
     a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]
 }
@@ -325,6 +341,17 @@ mod tests {
     use crate::{Body, FRAME, Mood, Want};
 
     const STATUS: f32 = 24.0;
+
+    #[test]
+    fn thrown_at_the_corner_he_goes_home_and_put_down_he_stays() {
+        let home = [1424.0, 888.0];
+        assert!(thrown_home([700.0, 400.0], [1500.0, 1000.0], home));
+        assert!(!thrown_home([700.0, 400.0], [0.0, 0.0], home), "he was put down");
+        assert!(!thrown_home([700.0, 400.0], [150.0, 100.0], home), "he was moved slowly");
+        assert!(!thrown_home([700.0, 400.0], [-1500.0, 300.0], home), "he was thrown elsewhere");
+        assert!(thrown_home([1380.0, 850.0], [0.0, 0.0], home), "he was put into it");
+    }
+
     const TALL: f32 = 84.0;
     const WORDS: [f32; 2] = [320.0, 128.0];
 

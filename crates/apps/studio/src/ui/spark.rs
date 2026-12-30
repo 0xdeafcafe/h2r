@@ -48,6 +48,17 @@ const COMES: f32 = 4.0;
 const MENU: &str = "##spark-menu";
 /// The one of his place in the status bar.
 const PLACE_MENU: &str = "##spark-place-menu";
+/// How long nobody has to do with him before he goes home, in seconds.
+const QUIET: f32 = 5.0;
+/// How near his place the pointer is when he looks out of it, how tall he is
+/// then, and how far over the middle of the place.
+const NEAR: f32 = 70.0;
+const PEEKS: f32 = 46.0;
+const OVER: f32 = 42.0;
+/// Two presses within this are one double press, in seconds.
+const TWICE: f64 = 0.4;
+/// How long after its last move a thing let go of was not thrown, in seconds.
+const HELD: f64 = 0.08;
 /// How long he flickers with what he said, a letter.
 const LETTER: f32 = 0.035;
 /// How long he waits to say who he is until it is known who can answer for
@@ -121,6 +132,17 @@ pub(super) struct SparkUi {
     /// drags him.
     grip: [f32; 2],
     carried: Option<[f32; 2]>,
+    /// How fast he is dragged, in points a second, and when he last moved so.
+    thrown: [f32; 2],
+    moved: f64,
+    /// When he was last pressed.
+    pressed: Option<f64>,
+    /// For how long nobody had to do with him: after [`QUIET`] he goes home.
+    quiet: f32,
+    /// He looks out of his place, as the pointer is near it. One just put away
+    /// does not, until it was elsewhere.
+    peeks: bool,
+    shy: bool,
     /// The control he was dragged away from: he shines on that one from where
     /// he was put.
     off: Option<String>,
@@ -227,7 +249,9 @@ impl Studio {
         app.spark.shown_out &= app.frame.assistant.out;
         // He leaves his corner for a page with a place for him while nothing
         // else wants him.
-        self.spark.visit = app.spark.visits.take().filter(|_| app.spark.free() && self.spark.carried.is_none() && !app.spark.shown_out);
+        let visit = app.spark.visits.take().filter(|_| app.spark.free() && self.spark.carried.is_none() && !app.spark.shown_out);
+        let left = visit.is_none() && self.spark.visit.is_some();
+        self.spark.visit = visit;
         if let Some(id) = app.spark.runs.take() {
             match app.spark_command_off(&id) {
                 Some(why) => app.info(why),
@@ -240,7 +264,7 @@ impl Studio {
         pointed::forget_windows();
 
         let guides = matches!(app.spark.talk, Some(Talk::Step | Talk::Next | Talk::Words(_)));
-        let out = app.spark.is_here();
+        let out = app.spark.is_here() && !self.spark_rests(ui, app, left) || self.spark.carried.is_some();
         if !out {
             self.spark.sound.gone();
         }
@@ -259,13 +283,18 @@ impl Studio {
         }
         // There at once, and gone at once.
         let snaps = w.still() || cell.is_none() || busy.away;
+        let pointer = ui.io().mouse_pos();
+        let within = |at: [f32; 2], by: f32| (pointer[0] - at[0]).hypot(pointer[1] - at[1]) < by;
+        let near = within(w.from, NEAR) || w.peeks && w.stand.is_some_and(|stand| within(stand.at, PEEKS * 0.5));
+        w.shy &= near;
+        let peeks = near && !w.shy && !out && !snaps && !popup && !busy.typing && !busy.dragging && (was_in || w.peeks) || w.peeks && w.menu;
         match self.shell.document_area().filter(|_| !veiled && !gone) {
             Some(room) if out => {
                 let ([l, top], [r, b]) = room.corners();
                 let room = place::room([l, top, r, b], ui.io().display_size(), size::STATUS);
                 self.spark_himself(ui, app, gpu, room, busy, snaps);
             }
-            Some(_) if !snaps && !was_in => self.spark_goes_home(ui, app, gpu),
+            Some(_) if !snaps && (peeks || !was_in) => self.spark_at_home(ui, app, gpu, peeks),
             _ => {
                 self.spark.here = false;
                 // Put away in a menu, he flies home once that is closed.
@@ -290,6 +319,39 @@ impl Studio {
             // The bar was drawn before him, and shows it in the next frame.
             crate::perf::keep_drawing("spark");
         }
+    }
+
+    /// Nobody had to do with him for a while, so he is at home until somebody
+    /// has. He stays where he was put by hand, and he `left` a page that had a
+    /// place for him to go straight there. In a picture of a page he is out.
+    fn spark_rests(&mut self, ui: &Ui, app: &App, left: bool) -> bool {
+        let w = &mut self.spark;
+        let pointer = ui.io().mouse_pos();
+        let met = w.here && w.nest.is_out() && !w.peeks
+            && w.stand.is_some_and(|stand| (pointer[0] - stand.at[0]).hypot(pointer[1] - stand.at[1]) < w.tall * 0.5);
+        let s = &app.spark;
+        let busy = s.talk.is_some() || s.guides() || s.thinks() || s.greets || w.visit.is_some() || w.carried.is_some() || met || w.menu && !w.peeks;
+        if !w.own || busy || !s.is_here() || s.choices().place.is_some() {
+            w.quiet = 0.0;
+        } else if left {
+            w.quiet = QUIET;
+        } else {
+            w.quiet = (w.quiet + ui.io().delta_time()).min(QUIET);
+        }
+        if w.quiet > 0.0 && w.quiet < QUIET && s.is_here() {
+            // He alone builds no frame, and it is one that sends him home.
+            crate::perf::keep_slow();
+        }
+        w.quiet >= QUIET
+    }
+
+    /// Put away: home from wherever he is, and quiet until he is asked for.
+    fn spark_away(&mut self, app: &mut App) {
+        (self.spark.shy, self.spark.pressed) = (true, None);
+        kept(app, |spark| {
+            spark.choose(|c| c.place = None)?;
+            spark.speaks(Speaks::Off)
+        });
     }
 
     /// This is a person's own window, and it has just come up: he comes out
@@ -391,13 +453,16 @@ impl Studio {
         let visit = w.visit.filter(|_| !talks);
         let aim = if visit.is_some() { monitor::VISITS } else { monitor::TALL[usize::from(!talks)] };
         w.grows |= visit.is_some();
-        let tall = if still || snaps || talks || !w.grows || w.tall == 0.0 || (aim - w.tall).abs() < 0.5 {
+        w.peeks = false;
+        let tall = if still || snaps || !w.grows || w.tall == 0.0 || (aim - w.tall).abs() < 0.5 {
             aim
         } else {
             w.tall + (aim - w.tall) * (1.0 - (-dt * GROWS).exp())
         };
         w.grows = visit.is_some() || tall != aim;
         w.tall = tall;
+        // What is laid out round him does not grow with him.
+        let (shown, tall) = (tall, if talks { aim } else { tall });
         let (words, _) = app.spark.words();
         if w.said != words {
             w.speaks = if words.is_empty() { 0.0 } else { (words.chars().count() as f32 * LETTER).min(5.0) };
@@ -482,7 +547,7 @@ impl Studio {
         w.drifted = Some(Instant::now());
         let steps = if w.left >= FRAME || still { std::mem::take(&mut w.left) } else { 0.0 };
         let pose = w.body.step(want, steps);
-        let size = Size { tall, scale: ui.io().display_framebuffer_scale()[0].max(1.0) };
+        let size = Size { tall: shown, scale: ui.io().display_framebuffer_scale()[0].max(1.0) };
         w.size = Some(size);
         let flies = !w.nest.is_out();
         let (pose, drawn) = w.held(pose, size);
@@ -505,7 +570,7 @@ impl Studio {
             // He alone, at most 30 times a second. The whole window only
             // while his light goes out or he comes, about half a second.
             crate::perf::keep_floating();
-            if free && w.out < 1.0 || w.seen < 1.0 || flies || tall != aim {
+            if free && w.out < 1.0 || w.seen < 1.0 || flies || shown != aim {
                 crate::perf::keep_animating("spark");
             }
         }
@@ -544,12 +609,21 @@ impl Studio {
         }
     }
 
-    /// He was put away, or answered and is off: from wherever he is back
-    /// into his place in the status bar.
-    fn spark_goes_home(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+    /// Nobody wants him, or he was put away: from wherever he is back into
+    /// his place in the status bar. While the pointer is near that he `peeks`
+    /// out of it, small, to be pressed.
+    fn spark_at_home(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, peeks: bool) {
         let dt = ui.io().delta_time();
         let him = app.spark_model();
+        let window = place::room([0.0, 0.0, f32::MAX, f32::MAX], ui.io().display_size(), size::STATUS);
         let w = &mut self.spark;
+        w.peeks |= peeks;
+        if w.peeks {
+            w.stand = Some(Stand { at: [w.from[0], w.from[1] - OVER], words: None, clear: true, pick: 0 });
+            w.size = Some(Size { tall: PEEKS, scale: ui.io().display_framebuffer_scale()[0].max(1.0) });
+            // From here he grows, if somebody has him out.
+            (w.room, w.tall, w.grows) = (window, PEEKS, true);
+        }
         let (Some(size), Some(stand)) = (w.size, w.stand) else {
             w.nest.put(false);
             w.here = false;
@@ -560,7 +634,12 @@ impl Studio {
         }
         (w.menu, w.on, w.out, w.left, w.ahead) = (false, None, 0.0, 0.0, 0.0);
         w.drifted = Some(Instant::now());
-        let want = Want { at: stand.at, look: None, mood: Mood::Calm, met: false, points: false, still: false, away: false, carried: false };
+        let pointer = ui.io().mouse_pos();
+        let met = peeks && (pointer[0] - stand.at[0]).hypot(pointer[1] - stand.at[1]) < PEEKS * 0.5;
+        let want = Want { at: stand.at, look: peeks.then_some(pointer), mood: Mood::Calm, met, points: false, still: false, away: false, carried: false };
+        if w.nest.is_in() {
+            w.body.enter(stand.at, want);
+        }
         let pose = w.body.step(want, dt);
         let (pose, size) = w.held(pose, size);
         w.rings.clear();
@@ -569,25 +648,40 @@ impl Studio {
             w.portrait.paint(gpu, w.shows());
         }
         crate::perf::keep_floating();
-        crate::perf::keep_animating("spark");
-        w.nest.step(false, dt);
+        w.nest.step(peeks, dt);
+        if !(peeks && w.nest.is_out()) {
+            crate::perf::keep_animating("spark");
+        }
         w.here = !w.nest.is_in();
+        w.peeks &= w.here;
+        if peeks {
+            self.spark_press(ui, app, stand.at, PEEKS, window, false);
+        }
     }
 
     /// His place, the last cell of the status bar: one press puts him away or
     /// brings him back, and its menu says how much he speaks.
     pub(super) fn spark_cell(&mut self, ui: &Ui, app: &mut App, mode: bar::Mode) {
+        // Looking out of it he is still at home.
+        let home = self.spark.nest.is_in() || self.spark.peeks;
         let icon = if self.spark.nest.is_in() { Icon::SparkIn } else { Icon::SparkOut };
-        let tip = if app.spark.is_here() {
+        let tip = if !home {
             Tip::new("Put Guilty Spark away", "He keeps quiet until you press here again")
+        } else if app.spark.is_here() {
+            Tip::new("Ask Guilty Spark", lines::AT_HOME)
         } else {
             Tip::new("Bring Guilty Spark out", lines::SPEAKS[0].2)
         };
         let on = bar::seat(ui, mode, "status-spark", icon, &tip);
         let ([l, top], [r, b]) = (on.min, on.max);
         self.spark.place = Some([l, top, r, b]);
-        if on.clicked {
-            kept(app, Spark::turns);
+        if on.clicked && !home {
+            self.spark_away(app);
+        } else if on.clicked {
+            if !app.spark.is_here() {
+                kept(app, Spark::turns);
+            }
+            app.spark.listen();
         }
         if on.asks_menu(ui) {
             menu::open_here(ui, PLACE_MENU);
@@ -620,14 +714,14 @@ impl Studio {
         if !self.spark.menu && !put && place::gives_way([l, top, l + tall, top + tall], ui.io().mouse_pos(), under) {
             flags |= WindowFlags::NO_MOUSE_INPUTS;
         }
-        let (mut asks, mut menu_open) = (false, false);
+        let (mut asks, mut menu_open, mut away) = (false, false, false);
         let pointer = ui.io().mouse_pos();
         let (mut grip, mut carried) = (self.spark.grip, None);
         // As large as he is now: one that fitted itself would be a frame behind
         // him as he grows.
         anchored::anchored_window(ui, monitor::WINDOW, host, Anchor::TopLeft, [0.0, 0.0], flags).size([tall.ceil(); 2], Condition::Always).build(|| {
             let does = if app.spark.talk.is_none() { lines::NO_HINT } else { "Press him to put his box away." };
-            let tip = Tip::new("Ask Guilty Spark", does).note("Drag him anywhere. Right click puts him away")
+            let tip = Tip::new("Ask Guilty Spark", does).note("Drag him anywhere. Press twice, or throw him at the corner, to put him away")
                 .key(Bound::Shell(Command::Row(ASK)));
             let on = monitor::press(ui, tall, &tip);
             asks = on.clicked;
@@ -645,21 +739,48 @@ impl Studio {
                 asks_or_sets(ui, app);
                 menu::rule(ui);
                 if menu::MenuRow::new("spark-away", "Put him away").does("Into his place in the corner of the status bar. Press it to have him back").show(ui) {
-                    kept(app, |spark| spark.speaks(Speaks::Off));
+                    away = true;
                 }
             }
         });
-        self.spark.menu = menu_open;
-        self.spark.grip = grip;
+        let (now, dt) = (ui.time(), ui.io().delta_time());
+        let w = &mut self.spark;
+        w.menu = menu_open;
+        w.grip = grip;
+        match (carried, w.carried) {
+            (Some(at), Some(was)) if at != was => {
+                w.thrown = [0, 1].map(|n| (at[n] - was[n]) / dt.max(0.001));
+                w.moved = now;
+            }
+            (Some(_), None) => (w.thrown, w.moved) = ([0.0; 2], now),
+            _ => {}
+        }
+        if away {
+            return self.spark_away(app);
+        }
         app.spark.shown_out |= carried.is_some() && self.spark.visit.is_some();
         if let Some(at) = std::mem::replace(&mut self.spark.carried, carried) {
             // Let go: he stays there, and the press was not a question.
-            if carried.is_none() {
-                kept(app, |spark| spark.choose(|c| c.place = Some(place::part(window, at))));
+            if carried.is_some() {
+                return;
+            }
+            let w = &self.spark;
+            let speed = if now - w.moved > HELD { [0.0; 2] } else { w.thrown };
+            if place::thrown_home(at, speed, w.from) {
+                self.spark_away(app);
+            } else {
+                kept(app, |spark| {
+                    spark.choose(|c| c.place = Some(place::part(window, at)))?;
+                    // Taken out of his place by hand he is back.
+                    if spark.choices().speaks == Speaks::Off { spark.turns() } else { Ok(()) }
+                });
             }
             return;
         }
         if asks {
+            if self.spark.pressed.replace(now).is_some_and(|was| now - was < TWICE) {
+                return self.spark_away(app);
+            }
             if matches!(app.spark.talk, Some(Talk::Ask | Talk::Meets)) { app.spark.hush() } else { app.spark.listen() }
         }
     }
@@ -1037,6 +1158,67 @@ mod tests {
     }
 
     #[test]
+    fn left_alone_he_goes_home_and_looks_out_when_the_pointer_comes_near() {
+        use crate::script::{Button, Step};
+        let (mut h, mut app) = window(false);
+        app.spark.choose(|_| ()).unwrap();
+        until(&mut h, &mut app, |h, _| h.studio.spark.nest.is_out());
+        h.step(&mut app, &Step::Move("600,500".into())).unwrap();
+        let stays = until(&mut h, &mut app, |h, _| h.studio.spark.nest.is_in()).len();
+        assert!((200..500).contains(&stays), "he went after {stays} frames");
+        assert!(app.spark.is_here(), "he went by himself, and was not put away");
+        h.frames(&mut app, 60).unwrap();
+        assert!(!h.studio.spark.here, "he came back for nothing");
+
+        let ([l, t, r, b], _) = h.scene.find(CELL).unwrap();
+        let cell = [(l + r) * 0.5, (t + b) * 0.5];
+        h.step(&mut app, &Step::Move(format!("{},{}", cell[0] - 30.0, cell[1] - 30.0))).unwrap();
+        h.frames(&mut app, 60).unwrap();
+        let (at, tall) = drawn(&h);
+        assert!(h.studio.spark.peeks && near(at, [cell[0], cell[1] - OVER], 14.0), "{at:?} over {cell:?}");
+        assert!(tall < monitor::TALL[1] * 1.5 && app.spark.talk.is_none(), "{tall}");
+        h.step(&mut app, &Step::Move("600,500".into())).unwrap();
+        until(&mut h, &mut app, |h, _| !h.studio.spark.here);
+
+        // Pressed there he comes out and listens.
+        h.step(&mut app, &Step::Move(format!("{},{}", cell[0], cell[1] - OVER))).unwrap();
+        h.frames(&mut app, 60).unwrap();
+        h.step(&mut app, &Step::Click(format!("{},{}", cell[0], cell[1] - OVER), Button::Left)).unwrap();
+        assert_eq!(app.spark.talk, Some(Talk::Ask));
+        h.frames(&mut app, 60).unwrap();
+        assert!(!h.studio.spark.peeks && h.studio.spark.nest.is_out() && h.studio.spark.tall == monitor::TALL[0]);
+    }
+
+    #[test]
+    fn pressed_twice_or_thrown_at_the_corner_he_is_away() {
+        use crate::script::{Button, Step};
+        let (mut h, mut app) = window(false);
+        app.spark.choose(|c| c.place = Some([0.5, 0.5])).unwrap();
+        until(&mut h, &mut app, |h, _| h.studio.spark.nest.is_out());
+        h.frames(&mut app, 60).unwrap();
+        let on = |h: &Headless| {
+            let at = h.studio.spark.stand.unwrap().at;
+            format!("{},{}", at[0], at[1])
+        };
+        for _ in 0..2 {
+            let at = on(&h);
+            h.step(&mut app, &Step::Click(at, Button::Left)).unwrap();
+        }
+        assert_eq!((app.spark.choices().speaks, app.spark.choices().place, app.spark.is_here()), (Speaks::Off, None, false));
+        until(&mut h, &mut app, |h, _| !h.studio.spark.here);
+
+        app.spark.turns().unwrap();
+        app.spark.choose(|c| c.place = Some([0.5, 0.5])).unwrap();
+        until(&mut h, &mut app, |h, _| h.studio.spark.nest.is_out());
+        h.frames(&mut app, 60).unwrap();
+        for step in [Step::Move(on(&h)), Step::Down, Step::Move("760,480".into()), Step::Move("860,540".into()), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!((app.spark.choices().speaks, app.spark.choices().place), (Speaks::Off, None), "he was thrown");
+    }
+
+    #[test]
     fn he_is_dragged_and_stays_where_he_was_put() {
         use crate::script::{Button, Step};
         let (mut h, mut app) = window(true);
@@ -1130,7 +1312,7 @@ mod tests {
 
         app.assistant.draft.text = "make it night".into();
         h.frames(&mut app, 30).unwrap();
-        assert!(!near(drawn(&h).0, middle, 100.0), "he stays while somebody writes");
+        assert!(!h.studio.spark.here, "he stays while somebody writes");
         app.assistant.draft.text.clear();
         h.frames(&mut app, 30).unwrap();
         assert!(near(drawn(&h).0, middle, 8.0), "and comes back to an empty box");

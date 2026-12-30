@@ -94,6 +94,8 @@ pub const SPEAKS: [(Speaks, &str, &str); 3] = [
     (Speaks::Faults, "Only when something is wrong", "No hints: he speaks up when something failed"),
     (Speaks::Off, "Off", "He is away and keeps quiet. Press his place in the corner to have him back"),
 ];
+/// The tooltip's of his place, while he is in it and not put away.
+pub const AT_HOME: &str = "He comes out for your question. He comes by himself with a hint, or when something fails";
 /// The tooltip's, on a page with no hint.
 pub const NO_HINT: &str = "Guilty Spark has no hint for this page. Press him to ask something.";
 pub const ASK_FIELD: &str = "How do I…";

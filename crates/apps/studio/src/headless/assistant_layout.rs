@@ -21,6 +21,11 @@ const DRAWN: [f32; 2] = [396.0, 776.0];
 /// How much higher the box stands than in the drawing of the panel: the line
 /// of usage under it, less the edge it takes the place of.
 const UNDER: f32 = 28.0 - 9.0;
+/// The drawing's box holds two lines and this one three: all over the row of
+/// Send stands so much higher.
+const TALLER: f32 = 22.0;
+/// The parts whose place is given as they are, and not as they are drawn.
+const FOOT: [&str; 4] = ["composer", "typed", "go", "label"];
 /// The middle of the drawing's room over the box, which is 53 to 655.
 const MIDDLE: f32 = 354.0;
 /// The parts that stand in the middle of that room.
@@ -91,7 +96,8 @@ impl Laid {
             .map(|(name, at, size)| {
                 let down = match first {
                     Some([_, top, _, end]) if CENTRED.contains(&name) => MIDDLE - (top + end) * 0.5,
-                    _ => DRAWN[1] + UNDER - foot,
+                    _ if FOOT.contains(&name) => DRAWN[1] + UNDER - foot,
+                    _ => DRAWN[1] + UNDER + TALLER - foot,
                 };
                 (name, [at[0] - left, at[1] + down], size)
             })
@@ -115,10 +121,10 @@ fn hold(at: Moment, laid: &[Part], name: &str, drawn: &[[f32; 4]], hugs: bool, w
 }
 
 /// What is the same in every state: the box, its labels, and Send or Stop.
-const BOX: [f32; 4] = [9.0, 663.0, 378.0, 104.0];
-const TYPED: [f32; 4] = [10.0, 690.0, 376.0, 44.0];
+const BOX: [f32; 4] = [9.0, 641.0, 378.0, 126.0];
+const TYPED: [f32; 4] = [10.0, 668.0, 376.0, 66.0];
 const GO: [f32; 4] = [354.0, 738.0, 28.0, 24.0];
-const LABELS: [[f32; 4]; 2] = [[16.0, 670.0, 92.5, 20.0], [112.5, 670.0, 81.1, 20.0]];
+const LABELS: [[f32; 4]; 2] = [[16.0, 648.0, 92.5, 20.0], [112.5, 648.0, 81.1, 20.0]];
 
 /// The other parts of each state, and whether each hugs its words.
 fn drawn(at: Moment) -> Vec<(&'static str, bool, Vec<[f32; 4]>)> {

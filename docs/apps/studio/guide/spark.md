@@ -4,7 +4,7 @@
 
 [ick](../README.md) · [Every feature](../README.md#every-feature)
 
-He hovers in the corner and helps. Ask him where something is, and he flies over and hovers beside it. Press his small picture in the bottom right corner to put him away, and again to have him back.
+He lives in the bottom right corner and helps. Bring the pointer near and he looks out. Press him to ask where something is, and he flies over and hovers beside it. When you are done he goes home by himself.
 
 **To open it:** **Help > Guilty Spark**; `Shift+F1`; press him.
 
@@ -14,7 +14,7 @@ He hovers in the corner and helps. Ask him where something is, and he flies over
 2. **Pick an answer**: **Show me** has him lead you through it. **Open the guide** goes to the page that says it.
 3. **Follow him**: He hovers beside the button with a blue light on it, and waits until you have pressed it. **Back**, **Skip** and **Stop** are always there.
 4. **Let him do it**: **Do it for me** presses it for you, where he can.
-5. **Put him away**: Press his small picture in the bottom right corner of the window. He flies into it and keeps quiet until you press it again.
+5. **Put him away**: Press him twice, throw him at the corner, or press his small picture there while he is out. He keeps quiet until you press it again.
 
 ## Good to know
 

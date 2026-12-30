@@ -705,7 +705,7 @@ The same pages as inside ick.
 | [Consoles, phones and headsets](guide/devices.md) | Play what you make on your own iPhone, iPad, Apple TV, Quest or Xbox, and see how it runs there |
 | [For the original Xbox](guide/original-xbox.md) | Make the map file of your level that Halo 2 from 2004 reads |
 | [Assistant and review](guide/assistant.md) | Ask your own Claude or Codex to do a piece of work in ick, then look at what it made and decide |
-| [Guilty Spark](guide/spark.md) | He hovers in the corner and helps |
+| [Guilty Spark](guide/spark.md) | He lives in the bottom right corner and helps |
 | [Settings and notifications](guide/settings.md) | Choose what ick tells you of while you look at something else |
 | [When something is wrong](guide/wrong.md) | Find what you see below and do what it says |
 

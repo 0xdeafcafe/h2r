@@ -1,8 +1,9 @@
 # Guilty Spark, who helps
 
-343 Guilty Spark hovers in the corner of the page. He gives a hint when its
-moment comes, says what went wrong, answers what he is asked and guides
-somebody through it one step at a time, hovering beside the real control.
+343 Guilty Spark lives in the corner of the window. He comes out to give a hint
+when its moment comes, to say what went wrong, to answer what he is asked and to
+guide somebody through it one step at a time, hovering beside the real control,
+and goes home after.
 
 | Part | Where |
 |---|---|
@@ -28,12 +29,14 @@ cells are fitted before it, so none takes its room.
 
 | Picture | When |
 |---|---|
-| `Icon::SparkIn`, filled, with his eye | He is in: put away, or not out yet |
+| `Icon::SparkIn`, filled, with his eye | He is in: put away, or nobody has to do with him |
 | `Icon::SparkOut`, the outline alone | He is out |
 
 | What is done | What it does |
 |---|---|
-| One press, or Return on it | Puts him away: he keeps quiet, now and at the next start. Another brings him back to the choice there was before (`Choices::before`) |
+| One press, or Return on it, while he is out | Puts him away: he keeps quiet, now and at the next start |
+| The same while he is in, or looks out | He comes out and listens. Put away, he is back to the choice there was before (`Choices::before`) |
+| The pointer comes within 70 points of it | He looks out of it, small, and looks at the pointer. Pressed there he comes out and listens |
 | A right click, or the menu key | The three choices of **He speaks** in Settings (`lines::SPEAKS`, one list for both), **Ask him…** and **Settings for Guilty Spark** |
 
 - Put away he gives no hint and opens no box for an error. Errors keep their
@@ -41,6 +44,20 @@ cells are fitted before it, so none takes its room.
 - Asked from Help or with Shift+F1 while he is away, he comes out for that
   question and goes home when his box closes.
 - The menu on Spark himself has **Put him away**, which is the same press.
+- Pressed twice he is away too, and so he is when he is thrown at the corner, or
+  let go of within 80 points of it (`place::thrown_home`). One just put away
+  looks out again once the pointer was elsewhere.
+
+### Left alone
+
+`Studio::spark_rests` sends him home once nobody had to do with him for 5
+seconds: he says nothing, thinks of nothing, and the pointer is not on him. He
+keeps his choice of how much he speaks, and comes out with the next hint. From a
+page that had a place for him he goes straight home.
+
+- Dragged somewhere he stays there until he is put away, or sent **Back to his
+  corner**.
+- In a picture of a page he does not rest.
 
 ### In and out of it
 

@@ -1,5 +1,5 @@
 # Guilty Spark
-He hovers in the corner and helps. Ask him where something is, and he flies over and hovers beside it. Press his small picture in the bottom right corner to put him away, and again to have him back.
+He lives in the bottom right corner and helps. Bring the pointer near and he looks out. Press him to ask where something is, and he flies over and hovers beside it. When you are done he goes home by himself.
 
 opens: *Help > Guilty Spark*; `Shift+F1`; press him
 keys: global
@@ -10,7 +10,7 @@ next: start = the first four steps; assistant = somebody who does the work; sett
 2. *Pick an answer*: *Show me* has him lead you through it. *Open the guide* goes to the page that says it.
 3. *Follow him*: He hovers beside the button with a blue light on it, and waits until you have pressed it. *Back*, *Skip* and *Stop* are always there.
 4. *Let him do it*: *Do it for me* presses it for you, where he can.
-5. *Put him away*: Press his small picture in the bottom right corner of the window. He flies into it and keeps quiet until you press it again.
+5. *Put him away*: Press him twice, throw him at the corner, or press his small picture there while he is out. He keeps quiet until you press it again.
 
 ## Good to know
 - His answers come from the guide, or from an AI. The guide needs nothing set up. An AI chats, and can do things for you. He asks which you want the first time, and *Answers from* in *Tools > Settings* changes it at any time.
