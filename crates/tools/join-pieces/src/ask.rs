@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::answer::{Answer, MAX_SHAPES, Shape, What, schema};
 use crate::area::{Area, Skin, corners, nearest_between};
-use crate::build::{Made, ends, pieces};
+use crate::build::{MEETS, Made, ends, pieces, stops};
 use crate::frame::{Frame, NoFrame};
 use crate::lip::{Kind, Lip, find};
 use crate::materials::Materials;
@@ -275,6 +275,26 @@ impl Join {
             }
         }
         Ok(Made::new(answer, &pieces, &self.frame, &self.materials))
+    }
+
+    /// `made` with its floor taken on to each edge it stops short of.
+    pub fn filled(&self, made: &Made) -> Result<Made, String> {
+        let now = pieces(&made.answer, &self.frame, &self.materials);
+        let mut answer = made.answer.clone();
+        for (n, meets) in made.ends.iter().enumerate().filter(|(_, meets)| meets.short > MEETS) {
+            let (across, high, shape) = stops(&now, &self.frame, n).ok_or("It has no floor to take on to the edge")?;
+            let end = &self.frame.ends[n];
+            let (y, wide) = (0.5 * (across[0] + across[1]), across[1] - across[0]);
+            let edge = end.x + end.skew * y;
+            // The gap is square to the edge, and the shapes go along x.
+            let far = meets.short * 1.0f32.hypot(end.skew);
+            let stops = [edge + if n == 0 { far } else { -far }, y, high];
+            let of = &answer.shapes[shape];
+            let (thick, material) = (of.size[1], of.material.clone());
+            let what = if meets.step.abs() > 0.02 { What::Ramp } else { What::Floor };
+            answer.shapes.push(Shape { what, from: [edge, y, end.z], to: stops, size: [wide, thick], slope: 0.0, material });
+        }
+        self.make(answer, false)
     }
 
     /// What goes straight across, with no model asked: a floor from edge to

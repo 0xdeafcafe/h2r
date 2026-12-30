@@ -36,7 +36,6 @@ pub(crate) mod blade;
 pub(crate) mod count;
 pub(crate) mod edges;
 mod over;
-#[cfg(feature = "native")]
 mod packed;
 pub(crate) mod slicing;
 

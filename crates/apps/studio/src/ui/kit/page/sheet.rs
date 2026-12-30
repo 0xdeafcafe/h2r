@@ -504,6 +504,7 @@ const DRAWINGS: &[(Icon, bool)] = &[
     (Icon::Info, false),
     (Icon::Insert, false),
     (Icon::Inset, true),
+    (Icon::Join, true),
     (Icon::Key, false),
     (Icon::Knife, true),
     (Icon::Label, false),

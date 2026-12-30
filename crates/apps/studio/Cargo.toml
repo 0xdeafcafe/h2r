@@ -96,7 +96,7 @@ web = [
     # The marks those shapes may be made from.
     "dep:plan-gen", "dep:sha2", "dep:png",
     # Buildings made of a disc's own structures.
-    "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:building-rooms", "dep:structure-pack",
+    "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:building-rooms", "dep:join-pieces", "dep:structure-pack",
     # What every map of the disc can place.
     "dep:level-palettes",
     # The water, the sky and the light a level has of its own.

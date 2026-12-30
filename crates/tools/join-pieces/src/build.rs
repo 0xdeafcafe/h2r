@@ -218,6 +218,20 @@ pub(crate) fn ends(pieces: &[Piece], frame: &Frame) -> [Meets; 2] {
     })
 }
 
+/// Where the floor of `pieces` stops at side `end`, from its right to its
+/// left, how high it is there and which shape it is of.
+pub(crate) fn stops(pieces: &[Piece], frame: &Frame, end: usize) -> Option<([f32; 2], f32, usize)> {
+    let (way, from) = frame.plane(end);
+    let far = |p: Vec3| dot(p, way) - from;
+    let of = || pieces.iter().filter(|p| p.what.is_floor()).flat_map(|p| p.solid.corners().map(move |at| (p.shape, at)));
+    let short = of().map(|(_, p)| far(p)).fold(f32::MAX, f32::min);
+    let last: Vec<(usize, Vec3)> = of().filter(|(_, p)| far(*p) <= short + 0.02).collect();
+    let shape = last.first()?.0;
+    let across = last.iter().map(|(_, p)| p[1]);
+    let wide = [across.clone().fold(f32::MAX, f32::min), across.fold(f32::MIN, f32::max)];
+    Some((wide, last.iter().map(|(_, p)| p[2]).fold(f32::MIN, f32::max), shape))
+}
+
 /// Where a picture goes on a side that faces `n`: across it and down it.
 fn laid(n: Vec3) -> [Vec3; 2] {
     if n[2].abs() > 0.999 {

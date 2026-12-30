@@ -72,7 +72,6 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 #[cfg(feature = "native")]
 pub(crate) mod whole_levels;
-#[cfg(feature = "native")]
 pub(crate) mod join;
 pub(crate) mod object_pictures;
 pub(crate) mod new_map;

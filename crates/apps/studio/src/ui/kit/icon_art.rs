@@ -278,6 +278,8 @@ icons! {
         r##"<path fill='#d0d0d0' d='M6 1h4v5h3l1 4H2l1-4h3z'/><path fill='#4ea6ea' d='M2 12h12v3H2z'/>"##
     Slice "A slice."
         r##"<path fill='#d0d0d0' d='M1 9h14v5H1z'/><path fill='#4ea6ea' d='M3 2h12v4H3z'/><path fill='none' stroke='#e8c15a' stroke-width='1.4' d='M0 7.500h16'/>"##
+    Join "Two areas joined."
+        r##"<path fill='#8cc6ff' d='M1 2h4v12H1z'/><path fill='#f59632' d='M11 2h4v12h-4z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.6' stroke-dasharray='2 1' d='M5.500 8h5.500'/>"##
     Eyedrop "Pick up what is there."
         r##"<path fill='#d0d0d0' d='M10 3l1-1c1.500-1.500 4.500 1.500 3 3l-1 1 .7.7-1.500 1.500-5-5 1.500-1.500z'/><path fill='#4ea6ea' d='M7.500 5.500l3 3L4 15H1v-3z'/>"##
     Fill "Fill."

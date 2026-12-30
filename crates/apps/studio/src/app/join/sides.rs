@@ -2,15 +2,16 @@
 //! off the window's thread, and what `join_pieces` finds there.
 
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+#[cfg(feature = "native")]
+use std::sync::mpsc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
-use building_kit::{Corner, Face, MaterialKind, Part};
+use building_kit::{Corner, Face, MaterialKind};
 use join_pieces::{Area, Join, Problem, Skin};
-use scenario_edit::geometry;
-use scenario_edit::save::MapSource;
 use starter_map::placed::{Placed, Wear};
 
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::asset_maker::references::Origin;
 
 /// A rough part of something in the open map.
@@ -36,6 +37,8 @@ pub(crate) struct Thing {
     pub skin: Skin,
     /// What each material of the skin is worn as.
     pub wears: Vec<Wear>,
+    /// Whether it may go along.
+    #[cfg(feature = "native")]
     pub origin: Origin,
 }
 
@@ -62,6 +65,10 @@ impl Looked {
     }
 }
 
+/// Why the level itself is no side in the browser (`web::gated`).
+#[cfg(not(feature = "native"))]
+const NO_GROUND: &str = "The browser joins what stands in the map. Open the map in ick on a computer to join the level itself";
+
 type Reader = Box<dyn FnOnce() -> Result<Thing, String> + Send>;
 
 /// A thing, or what reads it.
@@ -86,6 +93,25 @@ pub(super) struct Sides {
 }
 
 impl Sides {
+    /// Reads `reach` for the two sides `of`, on a thread of its own.
+    #[cfg(feature = "native")]
+    fn begin(&mut self, of: [(Side, Of); 2], reach: [Reach; 2]) {
+        let (tx, rx) = mpsc::channel();
+        let wanted = of.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(read(wanted, reach));
+            crate::app::new_map::wake();
+        });
+        (self.of, self.reading, self.looked) = (Some(of), Some(rx), None);
+    }
+
+    /// A page has no threads: they are read at once.
+    #[cfg(not(feature = "native"))]
+    fn begin(&mut self, of: [(Side, Of); 2], reach: [Reach; 2]) {
+        let read = read(of.clone(), reach);
+        (self.of, self.things, self.looked) = (Some(of), read.things, Some(read.looked));
+    }
+
     /// Takes them once they are read. A call that `waits` lets them be.
     pub(super) fn take(&mut self, waits: bool) {
         let Some(rx) = &self.reading else { return };
@@ -128,7 +154,10 @@ fn read(of: [(Side, Of); 2], reach: [Reach; 2]) -> Read {
 }
 
 /// The structure of the level at `source`, as it is drawn.
-fn ground(source: &MapSource, origin: Origin) -> Result<Thing, String> {
+#[cfg(feature = "native")]
+fn ground(source: &scenario_edit::save::MapSource, origin: Origin) -> Result<Thing, String> {
+    use building_kit::Part;
+    use scenario_edit::geometry;
     let mut map = source.open().map_err(|e| format!("the level did not open: {e}"))?;
     let mut raw = geometry::RawFiles::open(source).map_err(|e| format!("the level's files did not open: {e}"))?;
     let (parts, _) = geometry::world_parts(&mut map, &mut raw).map_err(|e| format!("the level's geometry did not read: {e}"))?;
@@ -166,6 +195,9 @@ impl App {
     }
 
     fn join_reader(&mut self, side: &Side) -> Result<Reader, String> {
+        #[cfg(not(feature = "native"))]
+        let Some(id) = side.id else { return Err(NO_GROUND.into()) };
+        #[cfg(feature = "native")]
         let Some(id) = side.id else {
             let source = self.session.source().ok_or("Open a level first")?.clone();
             let origin = if self.ground_is_the_makers() { Origin::Own } else { Origin::Disc };
@@ -179,8 +211,14 @@ impl App {
             let corner = |c: Corner| Corner { position: stand.point(c.position), normal: stand.vector(c.normal), ..c };
             let faces = whole.packed.faces.iter().map(|f| Face { corners: f.corners.map(corner), ..*f }).collect();
             let materials = whole.wears.iter().map(|w| w.shader.clone()).collect();
-            // Everything that stands in a map is of a disc, or wears what is.
-            Ok(Thing { name, skin: Skin { faces, materials }, wears: whole.wears, origin: Origin::Disc })
+            Ok(Thing {
+                name,
+                skin: Skin { faces, materials },
+                wears: whole.wears,
+                // Everything that stands in a map is of a disc, or wears what is.
+                #[cfg(feature = "native")]
+                origin: Origin::Disc,
+            })
         }))
     }
 
@@ -202,20 +240,14 @@ impl App {
                 });
             }
             let Ok(reach) = <[Reach; 2]>::try_from(reach) else { return Ok(None) };
-            let (tx, rx) = mpsc::channel();
-            let wanted = of.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(read(wanted, reach));
-                crate::app::new_map::wake();
-            });
-            let s = &mut self.join.sides;
-            (s.of, s.reading, s.looked) = (Some(of), Some(rx), None);
+            self.join.sides.begin(of, reach);
         }
         self.join.sides.take(false);
         self.join.sides.looked.clone().transpose()
     }
 
     /// The same, once they are read.
+    #[cfg(feature = "native")]
     pub(crate) fn join_looked(&mut self, sides: &[Side; 2]) -> Result<Arc<Looked>, Problem> {
         if let Some(looked) = self.join_look(sides)? {
             return Ok(looked);

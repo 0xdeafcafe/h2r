@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::time::{Duration, Instant};
 
 use join_pieces::{APPROACHES, Join, Made, Ticked};
 
 use super::sides::{Looked, Side, Thing};
-use super::picture_off;
+use super::{Turn, picture_off};
 use crate::ai::AiError;
 use crate::app::App;
 use crate::app::rush_session::new_session_id;
@@ -38,23 +39,6 @@ pub(crate) struct Asked {
     pub choice: Option<Choice>,
 }
 
-/// How one of the four stands.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Turn {
-    Waiting,
-    Making,
-    In(Box<Made>),
-    /// Why there is none.
-    Not(String),
-    Stopped,
-}
-
-impl Turn {
-    fn is_open(&self) -> bool {
-        matches!(self, Turn::Waiting | Turn::Making)
-    }
-}
-
 /// Four, under way or in.
 pub(crate) struct Run {
     pub id: u64,
@@ -63,6 +47,9 @@ pub(crate) struct Run {
     /// What went along: of what was asked for, what the choice can be given.
     pub ticked: Ticked,
     pub turns: [Turn; TURNS],
+    pub began: Instant,
+    /// Once none of them is under way.
+    pub took: Option<Duration>,
     stop: Arc<AtomicBool>,
     came: Receiver<(usize, Turn)>,
 }
@@ -78,7 +65,22 @@ impl Run {
         self.turns.iter().any(Turn::is_open)
     }
 
+    /// One that is as `turns` say from the start, with nobody asked.
+    pub(super) fn posed(id: u64, looked: Arc<Looked>, choice: Choice, ticked: Ticked, turns: [Turn; TURNS], took: Duration) -> Run {
+        // One that is not in is not taken for one that failed.
+        let (tx, came) = mpsc::channel();
+        std::mem::forget(tx);
+        Run { id, looked, choice, ticked, turns, began: Instant::now(), took: Some(took), stop: Arc::new(AtomicBool::new(false)), came }
+    }
+
     pub(super) fn poll(&mut self) {
+        self.take();
+        if !self.is_working() {
+            self.took.get_or_insert_with(|| self.began.elapsed());
+        }
+    }
+
+    fn take(&mut self) {
         loop {
             match self.came.try_recv() {
                 // One that was stopped stays so.
@@ -102,6 +104,7 @@ impl Run {
         for turn in self.turns.iter_mut().filter(|t| t.is_open()) {
             *turn = Turn::Stopped;
         }
+        self.took.get_or_insert_with(|| self.began.elapsed());
     }
 }
 
@@ -184,7 +187,6 @@ fn may_go(things: &[Arc<Thing>; 2], picture: Option<&[u8]>, press: Press) -> Res
 impl App {
     /// Make, pressed by a person in the Join window: the one way anything of
     /// a disc goes along.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the window of it calls this"))]
     pub(crate) fn join_make_window(&mut self, asked: Asked) -> Result<u64, AiError> {
         self.join_make(asked, Press::WindowJoin)
     }
@@ -231,7 +233,7 @@ impl App {
             std::thread::Builder::new().name("join".into()).spawn(asks).map_err(|e| AiError::Failed(e.to_string()))?;
         }
         let turns = std::array::from_fn(|_| Turn::Waiting);
-        self.join.run = Some(Run { id, looked, choice, ticked, turns, stop, came });
+        self.join.run = Some(Run { id, looked, choice, ticked, turns, began: Instant::now(), took: None, stop, came });
         Ok(id)
     }
 }

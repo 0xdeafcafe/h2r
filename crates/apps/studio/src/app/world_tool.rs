@@ -25,6 +25,7 @@ pub enum WorldTool {
     Rotate,
     Scale,
     Slice,
+    Join,
     Place,
     Path,
     Volume,
@@ -48,12 +49,13 @@ pub enum WorldTool {
 
 impl WorldTool {
     /// The strip's order.
-    pub const ALL: [WorldTool; 24] = [
+    pub const ALL: [WorldTool; 25] = [
         WorldTool::Select,
         WorldTool::Move,
         WorldTool::Rotate,
         WorldTool::Scale,
         WorldTool::Slice,
+        WorldTool::Join,
         WorldTool::Place,
         WorldTool::Path,
         WorldTool::Volume,
@@ -83,6 +85,7 @@ impl WorldTool {
             WorldTool::Rotate => "rotate",
             WorldTool::Scale => "scale",
             WorldTool::Slice => "slice",
+            WorldTool::Join => "join",
             WorldTool::Place => "place",
             WorldTool::Path => "path",
             WorldTool::Volume => "volume",
@@ -112,7 +115,7 @@ impl WorldTool {
     /// Which group of the strip it stands in; a line goes between two.
     pub const fn group(self) -> u8 {
         match self {
-            WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale | WorldTool::Slice => 0,
+            WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale | WorldTool::Slice | WorldTool::Join => 0,
             WorldTool::Place | WorldTool::Path | WorldTool::Volume => 1,
             WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Fog | WorldTool::Light => 2,
             WorldTool::Geometry | WorldTool::Building => 3,
@@ -380,6 +383,7 @@ impl App {
         match tool {
             WorldTool::Scale => Some("A map variant has no scale"),
             WorldTool::Slice => Some("A map variant holds no structures to slice"),
+            WorldTool::Join => Some("A map variant holds no structures to join"),
             WorldTool::Ground | WorldTool::Paint | WorldTool::Building | WorldTool::Place => Some(super::forge_mode::USE_PANEL),
             WorldTool::Volume => Some(super::forge_mode::VOLUMES),
             WorldTool::Creature => Some("A map variant holds no creatures"),
