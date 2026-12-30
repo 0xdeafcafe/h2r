@@ -74,11 +74,11 @@ pane-package-about/about
     press -> focus_pane: about
 pane-package-about/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, changes-packs, package-about, package-notes, pane-package-about, pane-package-ai-notes, pane-package-packages, pane-packages, status-row, tools-package
-    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the left" -> shows in Popup, changes-packs, package-about, package-notes, pane-package-about, pane-package-ai-notes, pane-package-packages, pane-packages, status-row
+    pick "Dock at the right" -> shows in Popup, package-about, status-row
     pick "Dock at the right, below" -> shows in Popup, package-about, package-notes, pane-package-about, pane-package-ai-notes, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, package-about, package-notes, pane-package-about, pane-package-ai-notes, pane-package-packages, screen-package, splitter-foot, splitter-left, splitter-right, status-row
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, package-about, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, changes-packs, document-tabs, edge-side, package-about, pane-package-about, pane-package-packages, pane-packages, screen-package, splitter-left, splitter-right, status-row, tools-package
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, package-about, pane-package-about, screen-package, splitter-right, status-row, tools-package
     pick "Close" -> shows in Popup, document-tabs, package-about, package-notes, pane-package-about, pane-package-ai-notes, status-row

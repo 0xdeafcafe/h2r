@@ -140,7 +140,8 @@ impl Provider for VrApi {
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         reads(method).then(|| {
-            app.vr_desk.open_here();
+            let data = app.data_root();
+            app.vr_desk.open_here(&data);
             run(app, method, &P(params))
         })
     }

@@ -7,8 +7,8 @@ pane-world-squad/squad
     press -> focus_pane: squad
 pane-world-squad/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-squad, pane-world-level, pane-world-properties, pane-world-squad, squad-form, status-row, tools-world, world-properties-squad
-    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-squad, pane-world-level, pane-world-properties, pane-world-squad, squad-form, status-row, world-properties-squad
+    pick "Dock at the right" -> shows in Popup, squad-form, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-squad, pane-world-properties, pane-world-squad, splitter-below, squad-form, status-row, world-properties-squad
     pick "Dock at the bottom" -> shows in Popup, pane-squad, pane-squads, pane-world-properties, pane-world-squad, pane-world-squads, squad-form, squad-rows, status-row, world-properties-squad
     pick "Resize pane" -> shows in Popup, splitter-right, status-row

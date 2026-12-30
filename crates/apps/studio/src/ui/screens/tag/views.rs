@@ -42,8 +42,9 @@ fn grips(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     if !feedback::empty(cx.ui, "tag-grips", Icon::Headset, "Held in a headset", "Its hands, its muzzle and its scope are set on the VR page", act, cx.room) {
         return;
     }
+    let data = cx.app.data_root();
     let desk = &mut cx.app.vr_desk;
-    desk.open_here();
+    desk.open_here(&data);
     match desk.choose_tag(&t.name) {
         Ok(()) => {
             desk.view = crate::app::vr_desk::View::Weapons;

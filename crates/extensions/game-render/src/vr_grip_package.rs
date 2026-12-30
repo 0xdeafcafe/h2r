@@ -50,21 +50,38 @@ pub fn load_dir(dir: &Path) -> Loaded {
             .map_err(|e| e.to_string())
             .and_then(|text| parse_item(&text));
         match read {
-            Ok((weapon, grip)) => {
-                out.grips.retain(|(w, _)| !w.eq_ignore_ascii_case(&weapon));
-                out.grips.push((weapon, grip));
-            }
+            Ok((weapon, grip)) => out.put(weapon, grip),
             Err(e) => out.problems.push(format!("{}: {e}", path.display())),
         }
     }
     out
 }
 
-/// Makes the package in `dir` the stock of the load, and logs once what it
-/// does not cover: each problem, then the measured weapons it has no item
+impl Loaded {
+    fn put(&mut self, weapon: String, grip: Grip) {
+        self.grips.retain(|(w, _)| !w.eq_ignore_ascii_case(&weapon));
+        self.grips.push((weapon, grip));
+    }
+
+    /// The grips a person changed in `own` ([`content::own_vr`]), over these.
+    fn put_own(&mut self, own: &Path) {
+        for (path, text) in content::own_vr::changed_in(own, content::own_vr::GRIPS) {
+            match parse_item(&text) {
+                Ok((weapon, grip)) => self.put(weapon, grip),
+                Err(e) => self.problems.push(format!("{}: {e}", own.join(path).display())),
+            }
+        }
+    }
+}
+
+/// Makes the package in `dir`, with what a person changed in `own` over it,
+/// the stock of the load, and logs once what it does not cover: each problem, then the measured weapons it has no item
 /// for (their measured grip stays).
-pub fn install(dir: &Path) -> Loaded {
-    let loaded = load_dir(dir);
+pub fn install(dir: &Path, own: Option<&Path>) -> Loaded {
+    let mut loaded = load_dir(dir);
+    if let Some(own) = own {
+        loaded.put_own(own);
+    }
     native_render::hand_pose::set_packaged_grips(loaded.grips.iter().cloned());
     for problem in &loaded.problems {
         logging::gap!((), "vr grip package: {problem}; the measured grips stay");

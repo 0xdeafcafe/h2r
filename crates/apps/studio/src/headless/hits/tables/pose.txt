@@ -34,7 +34,7 @@ pane-rig-properties/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, pane-rig-bones, pane-rig-properties, pane-rig-setting, status-row
     pick "Dock at the right" -> shows in Popup, status-row
-    pick "Dock at the right, below" -> shows in Popup, card-body, pane-rig-properties, pane-rig-setting, splitter-below, status-row
+    pick "Dock at the right, below" -> shows in Popup, pane-rig-properties, pane-rig-setting, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, pane-rig-poses, pane-rig-properties, pane-rig-setting, status-row
     pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, card-body, document-tabs, edge-side, pane-rig-bones, pane-rig-poses, pane-rig-properties, rig-choose, screen-rig, splitter-foot, splitter-left, splitter-right, status-row, strip-rig, tools-rig

@@ -59,7 +59,7 @@ pane-cinematic-properties/properties
     press -> focus_pane: properties
 pane-cinematic-properties/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, cine-rows, cine-side, pane-cine-changes, pane-cinematic, pane-cinematic-cine-changes, pane-cinematic-cinematic, pane-cinematic-properties, status-row, tools-cinematic
+    pick "Dock at the left" -> shows in Popup, cine-rows, cine-side, pane-cine-changes, pane-cinematic, pane-cinematic-cine-changes, pane-cinematic-cinematic, pane-cinematic-properties, status-row
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, cine-side, pane-cine-changes, pane-cinematic-cine-changes, pane-cinematic-properties, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, cine-side, cine-tracks, pane-cine-changes, pane-cinematic-cine-changes, pane-cinematic-properties, pane-cinematic-timeline, pane-timeline, status-row

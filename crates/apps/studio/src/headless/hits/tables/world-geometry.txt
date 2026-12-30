@@ -36,11 +36,11 @@ pane-world-geometry/geometry
     press -> focus_pane: geometry
 pane-world-geometry/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, geometry-pane, level-structure, pane-world-geometry, pane-world-geometry-structure, pane-world-properties, status-row, tools-world, world-properties-seen
+    pick "Dock at the left" -> shows in Popup, geometry-pane, level-structure, pane-world-geometry, pane-world-geometry-structure, pane-world-properties, status-row, world-properties-seen
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, geometry-pane, pane-world-geometry, pane-world-properties, splitter-below, status-row, world-properties-seen
     pick "Dock at the bottom" -> shows in Popup, edge-row, geometry-pane, pane-world-geometry, pane-world-geometry-structure, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-seen
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, geometry-pane, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, geometry-pane, level-structure, pane-world-geometry, pane-world-geometry-structure, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, geometry-pane, pane-world-geometry, screen-world, splitter-right, status-row, tools-world
     pick "Close" -> shows in Popup, document-tabs, geometry-pane, pane-world-geometry, pane-world-properties, status-row, world-properties-seen

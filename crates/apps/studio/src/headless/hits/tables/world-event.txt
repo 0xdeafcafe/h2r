@@ -7,7 +7,7 @@ pane-world-event/event
     press -> focus_pane: event
 pane-world-event/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, level-rows, pane-event, pane-level, pane-properties, pane-world-event, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-placed
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-event, pane-level, pane-properties, pane-world-event, pane-world-level, pane-world-properties, status-row, world-properties-placed
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-event, pane-properties, pane-world-event, pane-world-properties, splitter-below, status-row, world-properties-placed
     pick "Dock at the bottom" -> shows in Popup, pane-event, pane-events, pane-properties, pane-world-event, pane-world-events, pane-world-properties, status-row, world-properties-placed

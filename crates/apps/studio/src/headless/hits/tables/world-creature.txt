@@ -9,7 +9,7 @@ pane-world-flock/flock
     press -> focus_pane: flock
 pane-world-flock/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, flock-next, level-rows, pane-level, pane-properties, pane-world-flock, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-placed
+    pick "Dock at the left" -> shows in Popup, flock-next, level-rows, pane-level, pane-properties, pane-world-flock, pane-world-level, pane-world-properties, status-row, world-properties-placed
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, flock-next, pane-properties, pane-world-flock, pane-world-properties, splitter-below, status-row, world-properties-placed
     pick "Dock at the bottom" -> shows in Popup, flock-next, pane-properties, pane-world-behaviour, pane-world-flock, pane-world-properties, status-row, world-properties-placed

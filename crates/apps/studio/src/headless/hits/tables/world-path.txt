@@ -4,7 +4,7 @@ pane-world-path/path
     press -> focus_pane: path
 pane-world-path/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-path, pane-properties, pane-world-level, pane-world-path, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-path, pane-properties, pane-world-level, pane-world-path, pane-world-properties, status-row, world-properties-level
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-path, pane-properties, pane-world-path, pane-world-properties, splitter-below, status-row, world-properties-level
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-path, pane-properties, pane-world-level, pane-world-path, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level

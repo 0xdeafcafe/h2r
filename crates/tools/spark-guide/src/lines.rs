@@ -65,7 +65,7 @@ pub static HINTS: [Hint; 24] = [
 ];
 
 /// Hello, in his box before anything is asked.
-pub const HELLO: &str = "Press me and ask. I know where everything is, and I have been hoping somebody would check.";
+pub const HELLO: &str = "Go ahead, ask. I know where everything is, and I have been hoping somebody would check.";
 /// What he says of himself the first time ever, over the two places his
 /// answers can come from.
 pub const INTRODUCTION: &str = "343 Guilty Spark, at your service. Ask me how to do anything here. Where should my answers come from?";

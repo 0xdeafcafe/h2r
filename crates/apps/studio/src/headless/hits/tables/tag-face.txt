@@ -40,9 +40,9 @@ pane-face-you/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, document-tabs, face-cameras, face-you, pane-camera, pane-face-camera, pane-face-you, screen-face, splitter-right, status-row, tools-face
     pick "Dock at the right" -> shows in Popup, status-row
-    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, face-you, status-row
     pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, face-you, pane-face-camera, pane-face-you, screen-face, splitter-foot, splitter-left, splitter-right, status-row, tools-face
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, face-you, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, face-cameras, face-you, pane-camera, pane-face-camera, pane-face-you, screen-face, splitter-left, splitter-right, status-row, tools-face
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, face-you, pane-face-you, screen-face, splitter-right, status-row, tools-face
     pick "Close" -> shows in Popup, document-tabs, face-you, pane-face-you, screen-face, splitter-right, status-row, tools-face

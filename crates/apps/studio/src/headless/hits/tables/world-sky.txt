@@ -8,7 +8,7 @@ pane-world-sky/sky-and-weather
     press -> focus_pane: sky
 pane-world-sky/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-sky, pane-world-level, pane-world-properties, pane-world-sky, sky-pane, status-row, tools-world, world-properties-level
+    pick "Dock at the left" -> shows in Popup, level-rows, pane-level, pane-properties, pane-sky, pane-world-level, pane-world-properties, pane-world-sky, sky-pane, status-row, world-properties-level
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-sky, pane-world-properties, pane-world-sky, sky-pane, splitter-below, status-row, world-properties-level
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-sky, pane-world-level, pane-world-properties, pane-world-sky, screen-world, sky-pane, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-level

@@ -6,7 +6,7 @@ pane-picture-library/pane-menu
     pick "Dock at the right" -> shows in Popup, library-tree-here, pane-library, pane-package, pane-picture-library, pane-picture-package, pane-picture-preview, pane-preview, status-row
     pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-layers, pane-library, pane-package, pane-picture-layers, pane-picture-library, pane-picture-package, picture-layers, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-package, pane-picture-layers, pane-picture-library, pane-picture-package, picture-glass, screen-picture, splitter-foot, splitter-left, splitter-right, status-row, strip-picture
-    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, pane-layers, pane-library, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, picture-glass, picture-layers, screen-picture, splitter-below, splitter-left, splitter-right, status-row, strip-picture, tools-picture
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-library, pane-picture-library, picture-glass, screen-picture, splitter-left, status-row, strip-picture, tools-picture
 pane-picture-library/put-it-away
@@ -41,14 +41,14 @@ pane-picture-layers/layers
     press -> focus_pane: layers
 pane-picture-layers/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-layers, pane-library, pane-picture-colour, pane-picture-layers, pane-picture-library, picture-colour, picture-layers, screen-picture, status-row
-    pick "Dock at the right" -> shows in Popup, pane-layers, pane-picture-colour, pane-picture-layers, pane-picture-preview, pane-preview, picture-colour, picture-layers, screen-picture, status-row
-    pick "Dock at the right, below" -> shows in Popup, screen-picture, status-row
+    pick "Dock at the left" -> shows in Popup, library-tree-here, pane-layers, pane-library, pane-picture-colour, pane-picture-layers, pane-picture-library, picture-colour, picture-layers, status-row
+    pick "Dock at the right" -> shows in Popup, pane-layers, pane-picture-colour, pane-picture-layers, pane-picture-preview, pane-preview, picture-colour, picture-layers, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-layers, pane-picture-colour, pane-picture-layers, pane-picture-library, picture-colour, picture-glass, picture-layers, screen-picture, splitter-foot, splitter-left, splitter-right, status-row, strip-picture
-    pick "Resize pane" -> shows in Popup, screen-picture, splitter-below, status-row
+    pick "Resize pane" -> shows in Popup, splitter-below, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, library-tree-here, pane-layers, pane-library, pane-picture-layers, pane-picture-library, pane-picture-preview, pane-preview, picture-glass, picture-layers, screen-picture, splitter-below, splitter-left, splitter-right, status-row, strip-picture, tools-picture
-    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, screen-picture, splitter-below, status-row
-    pick "Close" -> shows in Popup, document-tabs, pane-layers, pane-picture-colour, pane-picture-layers, picture-colour, picture-layers, screen-picture, status-row
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-layers, pane-picture-layers, pane-picture-preview, pane-preview, picture-layers, splitter-below, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-layers, pane-picture-colour, pane-picture-layers, picture-colour, picture-layers, status-row
 pane-picture-layers/close
     press -> shows in document-tabs, pane-layers, pane-picture-colour, pane-picture-layers, picture-colour, picture-layers
 pane-layers/duplicate
@@ -110,8 +110,8 @@ pane-picture-layers/used-by
     press -> shows in pane-layers, pane-picture-layers, pane-picture-used-by, pane-used-by, picture-layers, tag-used-by-rows
 pane-picture-layers/more-panes
     press -> opens Uses | History
-    pick "Uses" -> shows in Popup, pane-layers, pane-picture-layers, pane-picture-uses, pane-uses, picture-layers, status-row
-    pick "History" -> shows in Popup, pane-history, pane-layers, pane-picture-history, pane-picture-layers, picture-layers, status-row
+    pick "Uses" -> shows in Foreground, Popup, pane-layers, pane-picture-layers, pane-picture-uses, pane-uses, picture-layers, status-row
+    pick "History" -> shows in Foreground, Popup, pane-history, pane-layers, pane-picture-history, pane-picture-layers, picture-layers, status-row
 document-tabs/floor-bitmap
     press -> action FocusDoc(Tag(TagId(3774873607)))
     right press, pick "Close" -> action CloseDoc(Tag(TagId(3774873607)))

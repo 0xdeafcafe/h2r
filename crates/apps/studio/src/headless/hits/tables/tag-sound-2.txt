@@ -19,13 +19,13 @@ sound-tree/fixture
 pane-sound-properties/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, sound-properties, sound-tree, splitter-below, status-row
-    pick "Dock at the right" -> shows in Popup, screen-sound, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, splitter-below, status-row
-    pick "Dock at the bottom" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-takes, sound-properties, sound-takes, sound-wave-tracks, splitter-below, status-row
-    pick "Resize pane" -> shows in Popup, sound-wave-tracks, splitter-right, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-takes, sound-properties, sound-takes, splitter-below, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-sound
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
-    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-sound-changes, pane-sound-properties, sound-properties, sound-wave-tracks, splitter-below, status-row
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-sound-changes, pane-sound-properties, sound-properties, splitter-below, status-row
 pane-sound-properties/put-it-away
     press -> shows in document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right
 pane-sound-properties/close
@@ -72,14 +72,14 @@ pane-sound-changes/changes
     press -> focus_pane: changes
 pane-sound-changes/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-sound-list, pane-sound-used-by, pane-used-by, sound-tree, sound-wave-tracks, status-row, tag-used-by-rows
-    pick "Dock at the right" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-used-by, pane-used-by, sound-properties, sound-wave-tracks, status-row, tag-used-by-rows
-    pick "Dock at the right, below" -> shows in Popup, sound-wave-tracks, status-row
-    pick "Dock at the bottom" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-takes, pane-sound-used-by, pane-used-by, sound-takes, sound-wave-tracks, status-row, tag-used-by-rows
+    pick "Dock at the left" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-sound-list, pane-sound-used-by, pane-used-by, sound-tree, status-row, tag-used-by-rows
+    pick "Dock at the right" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-used-by, pane-used-by, sound-properties, status-row, tag-used-by-rows
+    pick "Dock at the right, below" -> shows in Popup, status-row
+    pick "Dock at the bottom" -> shows in Popup, pane-changes, pane-sound-changes, pane-sound-takes, pane-sound-used-by, pane-used-by, sound-takes, status-row, tag-used-by-rows
     pick "Resize pane" -> shows in Popup, splitter-below, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-changes, pane-sound-changes, pane-sound-list, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-properties, sound-takes, sound-tree, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row, tools-sound
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right, status-row
-    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-sound-changes, pane-sound-used-by, pane-used-by, sound-takes, status-row, tag-used-by-rows
+    pick "Close" -> shows in Popup, document-tabs, pane-changes, pane-sound-changes, pane-sound-used-by, pane-used-by, status-row, tag-used-by-rows
 pane-sound-changes/put-it-away
     press -> shows in document-tabs, edge-row, pane-changes, pane-sound-changes, pane-sound-properties, pane-sound-sound-list, pane-sound-takes, screen-sound, sound-takes, sound-wave-tracks, splitter-below, splitter-foot, splitter-left, splitter-right
 pane-sound-changes/close

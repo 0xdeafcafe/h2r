@@ -1487,6 +1487,7 @@ fn an_edit_of_data_another_tag_holds_is_refused_and_changes_nothing() {
     let other = fixture::id(3);
     put(&mut src, w + 8, 1);
     put(&mut src, w + 0xc, META + 0x1200);
+    let source = src.clone();
     let (mut app, _, _) = app_on(&t.0, src);
     let owner = app.tags.tag(other).unwrap().name.clone();
     let before = app.tags.read(other, META + 0x1200, 0xc).unwrap();
@@ -1515,6 +1516,46 @@ fn an_edit_of_data_another_tag_holds_is_refused_and_changes_nothing() {
     let records = app.tag_records(Some(weap_id()), false);
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].owners, [weap_id(), other]);
+
+    // Read back from a package it is there again, with nobody asked twice,
+    // and the next edit by hand is asked about.
+    let lines = crate::app::edit_lines::of_doc(&app.tags);
+    let t2 = Temp::new("shared-block-2");
+    let (mut fresh, _, _) = app_on(&t2.0, source);
+    fresh.sync_tags();
+    let failed: Vec<_> = lines.edits.iter().flat_map(|e| crate::app::edit_target::apply_edit(&mut fresh.tags, e)).collect();
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(fresh.tags.read(other, META + 0x1208, 4).unwrap(), 5u32.to_le_bytes());
+    assert!(!fresh.tags.shares_allowed(weap_id()));
+}
+
+/// A payload once given room of its own (a longer one was tried first) and
+/// saved short enough for the disc's: read back it is the tag's alone, not a
+/// write into what another tag holds.
+#[test]
+fn a_saved_payload_another_tag_holds_is_the_tags_own() {
+    let t = Temp::new("shared-payload");
+    let mut src = map_at_end();
+    let w = META_FILE + 0x1100;
+    put(&mut src, w + 8, 2);
+    put(&mut src, w + 0xc, META + 0x1200);
+    let (mut app, _, _) = app_with_registry(&t.0, src, data_registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.sync_tags();
+    let other = fixture::id(3);
+    let before = app.tags.read(other, META + 0x1200, 4).unwrap();
+    let e = ::workspace::TagEdit {
+        tag: crate::app::edit_lines::tag_ref(&app.tags, weap_id()).unwrap(),
+        was: None,
+        block: Vec::new(),
+        set: vec![::workspace::SetLine::from_json("curve#data", &json!("aabb")).unwrap()],
+    };
+    let failed = crate::app::edit_target::apply_edit(&mut app.tags, &e);
+    assert!(failed.is_empty(), "{failed:?}");
+    let (n, at) = app.tags.pair(weap_id(), WEAP + 8).unwrap();
+    assert_eq!(app.tags.read(weap_id(), at, n).unwrap(), [0xaa, 0xbb]);
+    assert_eq!(app.tags.read(other, META + 0x1200, 4).unwrap(), before);
+    assert!(!app.tags.is_changed(other));
 }
 
 /// A checkpoint holds the tag's draft; restoring it is one undo step, so

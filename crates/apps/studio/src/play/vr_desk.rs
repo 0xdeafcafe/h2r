@@ -79,7 +79,11 @@ impl Play {
         }
         let looked_at = app.vr_desk.looked_at(now);
         if looked_at {
-            app.vr_desk.open_here();
+            let data = app.data_root();
+            app.vr_desk.open_here(&data);
+            if self.bench.root.is_none() {
+                self.bench.root = app.vr_desk.root().map(std::path::Path::to_owned);
+            }
             self.vr.perf.touch(now);
         }
         app.vr_desk.frames.runs.open(&app.data_root().join("studio").join("vr-frames"));

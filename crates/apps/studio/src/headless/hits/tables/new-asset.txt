@@ -11,7 +11,7 @@ pane-new-picture-library/pane-menu
     pick "Dock at the right" -> shows in Popup, library-tree-here, pane-about, pane-library, pane-new-picture-about, pane-new-picture-library, pane-new-picture-package, pane-package, status-row
     pick "Dock at the right, below" -> shows in Popup, library-tree-here, pane-library, pane-new-picture-about, pane-new-picture-library, pane-new-picture-package, pane-package, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, new-picture-start, pane-library, pane-new-picture-about, pane-new-picture-library, pane-new-picture-package, pane-package, screen-new-picture, splitter-foot, splitter-left, splitter-right, status-row, strip-new-picture
-    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, library-tree-here, new-picture-start, pane-about, pane-library, pane-new-picture-about, pane-new-picture-library, screen-new-picture, splitter-left, splitter-right, status-row, strip-new-picture, tools-new-picture
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, library-tree-here, new-picture-start, pane-library, pane-new-picture-library, screen-new-picture, splitter-left, status-row, strip-new-picture, tools-new-picture
 pane-new-picture-library/put-it-away

@@ -8,7 +8,7 @@ pane-generate-lightmaps-library/pane-menu
     pick "Dock at the right" -> shows in Popup, bake-scene, bake-settings, document-tabs, generate-lightmaps, library-tree-here, lq-inspector, pane-generate-lightmaps-library, pane-generate-lightmaps-package, pane-library, pane-package, screen-generate-lightmaps, splitter-right, status-row
     pick "Dock at the right, below" -> shows in Popup, bake-scene, bake-settings, document-tabs, generate-lightmaps, library-tree-here, lq-inspector, pane-generate-lightmaps-library, pane-generate-lightmaps-package, pane-library, pane-package, screen-generate-lightmaps, splitter-right, status-row
     pick "Dock at the bottom" -> shows in Popup, bake-scene, edge-row, generate-lightmaps, library-tree-here, lq-inspector, pane-generate-lightmaps-library, pane-generate-lightmaps-package, pane-library, pane-package, screen-generate-lightmaps, splitter-foot, splitter-left, status-row
-    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, bake-scene, bake-settings, document-tabs, generate-lightmaps, library-tree-here, lq-inspector, pane-generate-lightmaps-library, pane-library, screen-generate-lightmaps, splitter-left, status-row
     pick "Put it away" -> shows in Popup, bake-scene, document-tabs, edge-side, library-tree-here, pane-generate-lightmaps-library, pane-library, screen-generate-lightmaps, splitter-left, status-row
 pane-generate-lightmaps-library/put-it-away

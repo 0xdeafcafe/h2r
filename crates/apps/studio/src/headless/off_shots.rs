@@ -52,7 +52,8 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
 
 /// The menus draw the shared row with their keys and open beside what
 /// opened them: a document tab's menu (Close ⌘W, Close others ⌥⌘W,
-/// Reopen closed tab ⇧⌘T) and a row's of the Level pane.
+/// Reopen closed tab ⇧⌘T). A row's of the Level pane, which is as wide as
+/// the pane, has its corner at the pointer.
 #[test]
 fn the_menus_draw_the_shared_rows_beside_their_item() {
     use crate::app::level_tab::LevelTab;
@@ -95,7 +96,9 @@ fn the_menus_draw_the_shared_rows_beside_their_item() {
     let (row, _) = h.scene.find("pane-world-level>###place:scenery:0").unwrap();
     h.step(&mut app, &Step::Click("pane-world-level>###place:scenery:0".into(), Button::Right)).unwrap();
     h.screenshot(&mut app, 4, &dir.join("menu-outliner-row.png")).unwrap();
-    menu_below(&h, "the row menu", row);
+    let popup = h.scene.windows.iter().rev().find(|w| w.name.starts_with("##Popup")).expect("the row menu is open").rect;
+    let at = [(row[0] + row[2]) * 0.5, (row[1] + row[3]) * 0.5];
+    assert!((popup[0] - at[0]).abs() < 4.0 && (popup[1] - at[1]).abs() < 4.0, "the row menu is at {popup:?}, the pointer at {at:?}");
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
 
     drop(turn);

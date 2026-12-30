@@ -49,6 +49,7 @@ pub mod fog_doc;
 /// The names a new map's package and a campaign's folder use on disk,
 /// shared by the game and the commands that write them.
 pub mod names;
+pub mod own_vr;
 pub mod package;
 pub mod patch;
 pub mod patch_lvl;

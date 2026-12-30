@@ -67,7 +67,7 @@ pane-vr-comfort/comfort
 pane-vr-comfort/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, pane-vr-comfort, pane-vr-headset, pane-vr-placed, status-row, vr-comfort, vr-headset, vr-placed
-    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right" -> shows in Popup, status-row, vr-comfort
     pick "Dock at the right, below" -> shows in Popup, pane-vr-comfort, pane-vr-placed, splitter-below, status-row, vr-comfort, vr-placed
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-vr-comfort, pane-vr-headset, pane-vr-placed, screen-vr, splitter-foot, splitter-left, splitter-right, status-row, vr-comfort, vr-placed
     pick "Resize pane" -> shows in Popup, splitter-right, status-row
@@ -148,8 +148,8 @@ pane-vr-comfort/controls
     press -> shows in pane-controls, pane-vr-comfort, pane-vr-controls, vr-comfort, vr-controls
 pane-vr-comfort/more-panes
     press -> opens Hold | Stream
-    pick "Hold" -> shows in Popup, pane-vr-comfort, pane-vr-hold, status-row, vr-comfort, vr-hold
-    pick "Stream" -> shows in Popup, pane-vr-comfort, pane-vr-stream, status-row, vr-comfort, vr-stream
+    pick "Hold" -> shows in Foreground, Popup, pane-vr-comfort, pane-vr-hold, status-row, vr-comfort, vr-hold
+    pick "Stream" -> shows in Foreground, Popup, pane-vr-comfort, pane-vr-stream, status-row, vr-comfort, vr-stream
 document-tabs/vr
     press -> open_page: key="vr"
     right press, pick "Close" -> close_link_page: page=Vr

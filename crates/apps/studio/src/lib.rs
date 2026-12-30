@@ -308,7 +308,8 @@ mod controls_menu {
 
 #[cfg(feature = "native")]
 fn controls_defaults(app: &mut app::App) -> content::controls::Headset {
-    app.vr_desk.open_here();
+    let data = app.data_root();
+    app.vr_desk.open_here(&data);
     let menu = app.vr_desk.tuning.now.menu;
     content::controls::Headset {
         cursor_deg: menu.cursor_deg,

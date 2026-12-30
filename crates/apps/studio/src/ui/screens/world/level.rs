@@ -536,7 +536,12 @@ impl Tree<'_> {
                 } else if hit.clicked {
                     self.level.seen = all.first().copied();
                     actions.push(Action::SelectMany(all));
+                } else if hit.at.asks_menu(ui) && !selected {
+                    actions.push(Action::SelectMany(all));
                 }
+            }
+            if let Some(_menu) = menu::context(ui, &fold, &hit.at) {
+                self.entry_rows(app, actions, (kind, rows[0]));
             }
             if open {
                 for &i in self.few(&fold, rows) {
@@ -643,7 +648,7 @@ impl Tree<'_> {
         true
     }
 
-    /// The right-click menu of one placement.
+    /// The right-click menu of one placement, or of all those selected with it.
     fn entry_rows(&mut self, app: &App, actions: &mut Vec<Action>, (kind, i): Entry) {
         let ui = self.ui;
         let many = app.session.is_selected((kind, i)) && app.session.selection().len() > 1;

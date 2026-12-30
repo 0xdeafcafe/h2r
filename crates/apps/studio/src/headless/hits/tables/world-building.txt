@@ -7,7 +7,7 @@ pane-world-building/building
     press -> focus_pane: building
 pane-world-building/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, building-pane, level-rows, pane-level, pane-properties, pane-world-building, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the left" -> shows in Popup, building-pane, level-rows, pane-level, pane-properties, pane-world-building, pane-world-level, pane-world-properties, status-row, world-properties-level
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, building-pane, pane-properties, pane-world-building, pane-world-properties, splitter-below, status-row, world-properties-level
     pick "Dock at the bottom" -> shows in Popup, building-pane, pane-buildings, pane-properties, pane-world-building, pane-world-buildings, pane-world-properties, status-row, world-properties-level

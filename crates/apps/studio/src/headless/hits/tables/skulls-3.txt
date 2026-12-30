@@ -9,10 +9,10 @@ pane-skulls-about/properties
 pane-skulls-about/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, document-tabs, pane-sets, pane-skulls-about, pane-skulls-sets, screen-skulls, skull-about, skull-sets, skulls, splitter-right, status-row, tools-skulls
-    pick "Dock at the right" -> shows in Popup, skulls, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, status-row
     pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, pane-skulls-about, pane-skulls-sets, screen-skulls, skull-about, skull-sets, skulls, splitter-foot, splitter-left, splitter-right, status-row, tools-skulls
-    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, skull-about, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, edge-side, pane-sets, pane-skulls-about, pane-skulls-sets, screen-skulls, skull-about, skull-sets, skulls, splitter-left, splitter-right, status-row, tools-skulls
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, pane-skulls-about, screen-skulls, skull-about, skulls, splitter-right, status-row, tools-skulls
     pick "Close" -> shows in Popup, document-tabs, pane-skulls-about, screen-skulls, skull-about, skulls, splitter-right, status-row, tools-skulls

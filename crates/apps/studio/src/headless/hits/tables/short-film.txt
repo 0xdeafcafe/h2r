@@ -8,7 +8,7 @@ pane-short-film-library/pane-menu
     pick "Dock at the right" -> shows in Popup, document-tabs, film-start, film-start-long, film-start-what, library-tree-here, pane-library, pane-package, pane-short-film-library, pane-short-film-package, screen-short-film, splitter-right, status-row
     pick "Dock at the right, below" -> shows in Popup, document-tabs, film-start, film-start-long, film-start-what, library-tree-here, pane-library, pane-package, pane-short-film-library, pane-short-film-package, screen-short-film, splitter-right, status-row
     pick "Dock at the bottom" -> shows in Popup, edge-row, library-tree-here, pane-library, pane-package, pane-short-film-library, pane-short-film-package, screen-short-film, splitter-foot, splitter-left, status-row
-    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, film-start, film-start-long, film-start-what, library-tree-here, pane-library, pane-short-film-library, screen-short-film, splitter-left, status-row
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, film-start, film-start-long, film-start-what, library-tree-here, pane-library, pane-short-film-library, screen-short-film, splitter-left, status-row
 pane-short-film-library/put-it-away

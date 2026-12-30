@@ -46,7 +46,7 @@ pane-skybox-picked/picked
     press -> focus_pane: picked
 pane-skybox-picked/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, pane-layers, pane-picked, pane-skybox-layers, pane-skybox-picked, pane-skybox-sky, skybox-sky, status-row, tools-skybox
+    pick "Dock at the left" -> shows in Popup, pane-layers, pane-picked, pane-skybox-layers, pane-skybox-picked, pane-skybox-sky, skybox-sky, status-row
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-picked, pane-skybox-picked, pane-skybox-sky, skybox-sky, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, pane-picked, pane-pieces, pane-skybox-picked, pane-skybox-pieces, pane-skybox-sky, screen-skybox, sky-library, skybox-sky, splitter-foot, status-row

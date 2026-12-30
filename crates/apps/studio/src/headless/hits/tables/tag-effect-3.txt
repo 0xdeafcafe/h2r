@@ -9,7 +9,7 @@ pane-effect-library/pane-menu
     pick "Dock at the right" -> shows in Popup, level-rows, library-tree-here, pane-effect-level, pane-effect-library, pane-effect-properties, pane-level, pane-library, pane-properties, status-row
     pick "Dock at the right, below" -> shows in Popup, level-rows, library-tree-here, pane-effect-level, pane-effect-library, pane-effect-properties, pane-level, pane-library, splitter-below, status-row
     pick "Dock at the bottom" -> shows in Popup, effect-line-tracks, level-rows, library-tree-here, pane-effect-level, pane-effect-library, pane-effect-timeline, pane-level, pane-library, pane-timeline, status-row
-    pick "Resize pane" -> shows in Popup, library-tree-here, splitter-left, status-row
+    pick "Resize pane" -> shows in Popup, splitter-left, status-row
     pick "Fill the window" -> shows in Popup, document-tabs, effect-facts, effect-line-tracks, library-tree-here, pane-effect-library, pane-effect-properties, pane-effect-timeline, pane-library, pane-properties, pane-timeline, screen-effect, splitter-foot, splitter-left, splitter-right, status-row, tools-effect
     pick "Put it away" -> shows in Popup, document-tabs, edge-side, effect-facts, effect-line-tracks, library-tree-here, pane-effect-library, pane-effect-timeline, pane-library, pane-timeline, screen-effect, splitter-foot, splitter-left, status-row, tools-effect
 pane-effect-properties/particles

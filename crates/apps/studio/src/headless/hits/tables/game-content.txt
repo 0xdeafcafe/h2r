@@ -92,10 +92,10 @@ pane-game-content-about/properties
 pane-game-content-about/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
     pick "Dock at the left" -> shows in Popup, content-types, document-tabs, game-content-cards, pane-about, pane-game-content-about, pane-game-content-types, screen-game-content, splitter-right, status-row, tools-game-content
-    pick "Dock at the right" -> shows in Popup, game-content-cards, status-row
-    pick "Dock at the right, below" -> shows in Popup, game-content-cards, status-row
+    pick "Dock at the right" -> shows in Popup, status-row
+    pick "Dock at the right, below" -> shows in Popup, status-row
     pick "Dock at the bottom" -> shows in Popup, document-tabs, edge-row, game-content-cards, pane-about, pane-game-content-about, pane-game-content-types, screen-game-content, splitter-foot, splitter-left, splitter-right, status-row, tools-game-content
-    pick "Resize pane" -> shows in Popup, game-content-cards, splitter-right, status-row
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
     pick "Fill the window" -> shows in Popup, content-types, document-tabs, edge-side, game-content-cards, pane-about, pane-game-content-about, pane-game-content-types, screen-game-content, splitter-left, splitter-right, status-row, tools-game-content
     pick "Put it away" -> shows in Popup, document-tabs, edge-row, game-content-cards, pane-about, pane-game-content-about, screen-game-content, splitter-right, status-row, tools-game-content
     pick "Close" -> shows in Popup, document-tabs, game-content-cards, pane-about, pane-game-content-about, screen-game-content, splitter-right, status-row, tools-game-content

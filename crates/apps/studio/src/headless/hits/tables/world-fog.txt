@@ -15,7 +15,7 @@ pane-world-fog/fog
     press -> focus_pane: fog
 pane-world-fog/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, fog-pane, level-rows, pane-level, pane-properties, pane-world-fog, pane-world-level, pane-world-properties, status-row, tools-world, world-properties-level
+    pick "Dock at the left" -> shows in Popup, fog-pane, level-rows, pane-level, pane-properties, pane-world-fog, pane-world-level, pane-world-properties, status-row, world-properties-level
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, fog-pane, pane-properties, pane-world-fog, pane-world-properties, splitter-below, status-row, world-properties-level
     pick "Dock at the bottom" -> shows in Popup, fog-pane, pane-fog-day, pane-properties, pane-world-fog, pane-world-fog-day, pane-world-properties, status-row, world-properties-level

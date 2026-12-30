@@ -54,7 +54,7 @@ pane-world-place/place
     press -> focus_pane: place
 pane-world-place/pane-menu
     press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
-    pick "Dock at the left" -> shows in Popup, library-pieces-list, pane-library, pane-properties, pane-world-library, pane-world-place, pane-world-properties, place-pane, status-row, tools-world, world-properties-placed
+    pick "Dock at the left" -> shows in Popup, library-pieces-list, pane-library, pane-properties, pane-world-library, pane-world-place, pane-world-properties, place-pane, status-row, world-properties-placed
     pick "Dock at the right" -> shows in Popup, status-row
     pick "Dock at the right, below" -> shows in Popup, pane-properties, pane-world-place, pane-world-properties, place-pane, splitter-below, status-row, world-properties-placed
     pick "Dock at the bottom" -> shows in Popup, edge-row, pane-properties, pane-world-library, pane-world-place, pane-world-properties, place-pane, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
