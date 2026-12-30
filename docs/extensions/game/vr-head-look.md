@@ -1893,7 +1893,9 @@ The map loader reads `content/vr` from the checkout `h2 play` was built from
 (`vr_grip_package::install`) and makes each item the stock of its weapon
 (`hand_pose::set_packaged_grips`, `hand_pose::stock_grip`), so a Studio Save is
 the stock on the next load, with no rebuild: the watcher builds nothing for
-`content/vr`. A weapon with no item, or a package that is missing or does not
+`content/vr`. Studio started away from a checkout edits a copy in the data
+folder's `vr` (`content::own_vr`), and the game reads the files changed there
+over the package's. A weapon with no item, or a package that is missing or does not
 read, keeps `hand_pose::measured_grip` and is logged once as a gap that names
 the weapons.
 

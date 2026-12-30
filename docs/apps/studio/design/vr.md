@@ -115,7 +115,9 @@ keeps its own lifetime.
 Search the grouped list by weapon name. The Grip pane carries the selected
 weapon's name and marks unsaved grip or sight edits. It draws the first-person
 model from the open level, with its own camera. A weapon has a grip in
-`content/vr/grips`, and may have a scope in `content/vr/sights`.
+`content/vr/grips`, and may have a scope in `content/vr/sights`. Away from a
+checkout the page edits a copy of `content/vr` in the data folder's `vr`, which
+the game reads over its own.
 
 | Seen from | Is |
 |---|---|

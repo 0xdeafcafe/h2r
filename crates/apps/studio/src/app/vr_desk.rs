@@ -11,6 +11,7 @@ pub mod frames;
 pub mod hold;
 pub mod level;
 pub mod runs;
+mod shipped;
 pub mod trial;
 pub mod wear;
 
@@ -336,14 +337,22 @@ impl VrDesk {
     }
 
     /// Open the `content/vr` this was started in or under, the first time.
-    pub fn open_here(&mut self) {
+    /// Without one it is the person's own in `data_root`, which the game
+    /// reads over its own.
+    pub fn open_here(&mut self, data_root: &Path) {
         if std::mem::replace(&mut self.opened, true) {
             return;
         }
         let here = std::env::current_dir().unwrap_or_default();
         match here.ancestors().map(|d| d.join("content/vr")).find(|d| d.join(TUNING).is_file()) {
             Some(root) => self.open(root),
-            None => self.trouble = Some("There is no content/vr here, so no weapon's hold can be edited".into()),
+            None => {
+                let own = content::own_vr::dir(data_root);
+                match content::own_vr::lay_out(&own, shipped::FILES) {
+                    Ok(()) => self.open(own),
+                    Err(e) => self.trouble = Some(format!("No weapon's hold can be edited: {}: {e}", own.display())),
+                }
+            }
         }
     }
 

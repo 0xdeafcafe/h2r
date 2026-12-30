@@ -63,10 +63,17 @@ fn with_pointer(mut tuning: VrTuning, settings: Headset) -> VrTuning {
     tuning
 }
 
-/// Makes the package in `dir` the tuning in force, or the defaults when it
-/// names none, and logs once what did not read.
-pub fn install(dir: &Path) -> Loaded {
-    let loaded = load_dir(dir);
+/// Makes the tuning a person changed in `own` ([`content::own_vr`]) the one in
+/// force, else that of the package in `dir`, or the defaults when it names
+/// none, and logs once what did not read.
+pub fn install(dir: &Path, own: Option<&Path>) -> Loaded {
+    let mut loaded = load_dir(dir);
+    if let Some((own, text)) = own.and_then(|own| Some((own, content::own_vr::changed(own, content::own_vr::TUNING)?))) {
+        match VrTuning::parse(&text) {
+            Ok(tuning) => loaded.tuning = Some(tuning),
+            Err(e) => loaded.problems.push(format!("{}: {e}", own.join(content::own_vr::TUNING).display())),
+        }
+    }
     for problem in &loaded.problems {
         logging::gap!((), "vr tuning package: {problem}; the shipped defaults stay");
     }
@@ -129,7 +136,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("t.yaml"), "format: 1\nhud:\n  distance_m: 3.0\n").unwrap();
-        let loaded = install(&dir);
+        let loaded = install(&dir, None);
         assert_eq!(loaded.problems, Vec::<String>::new());
         assert_eq!(vr_tuning::get().hud.distance_m, 3.0);
         assert_eq!(vr_tuning::get().hud.width_deg, 70.0, "what the item leaves out stays default");
@@ -138,7 +145,7 @@ mod tests {
             "[package]\nformat = 1\nid = \"t\"\nname = \"T\"\n\n[credit]\nauthors = [\"t\"]\n",
         )
         .unwrap();
-        install(&dir);
+        install(&dir, None);
         assert_eq!(vr_tuning::get(), VrTuning::default());
         std::fs::remove_dir_all(&dir).ok();
     }

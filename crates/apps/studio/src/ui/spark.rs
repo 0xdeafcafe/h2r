@@ -619,7 +619,8 @@ impl Studio {
         let w = &mut self.spark;
         w.peeks |= peeks;
         if w.peeks {
-            w.stand = Some(Stand::alone([w.from[0], w.from[1] - OVER]));
+            let inside = ui.io().display_size()[0] - PEEKS * 0.5;
+            w.stand = Some(Stand::alone([w.from[0].min(inside), w.from[1] - OVER]));
             w.size = Some(Size { tall: PEEKS, scale: ui.io().display_framebuffer_scale()[0].max(1.0) });
             // From here he grows, if somebody has him out.
             (w.room, w.tall, w.grows) = (window, PEEKS, true);
@@ -672,6 +673,8 @@ impl Studio {
         } else {
             Tip::new("Bring Guilty Spark out", lines::SPEAKS[0].2)
         };
+        // Looking out he is where a tooltip would be: the status bar says it.
+        let tip = if self.spark.peeks { tip.row() } else { tip };
         let on = bar::seat(ui, mode, "status-spark", icon, &tip);
         let ([l, top], [r, b]) = (on.min, on.max);
         self.spark.place = Some([l, top, r, b]);
