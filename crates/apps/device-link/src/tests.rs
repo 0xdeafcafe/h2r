@@ -330,7 +330,7 @@ fn what_is_coming_is_said_by_its_name() {
     for (of, said) in [
         (
             coming(Set::Disc, "maps/03a_oldmombasa.map", 1_200_000_000, true),
-            "Receiving maps from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB\nThe game starts once Halo 2 is here",
+            "Receiving Halo 2 from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB\nThe game starts once Halo 2 is here",
         ),
         (
             coming(Set::Seed, "h2data/tags/tags/halo1/a.scenario", 0, true),

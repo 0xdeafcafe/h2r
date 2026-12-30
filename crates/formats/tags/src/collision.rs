@@ -990,7 +990,8 @@ impl Bsp {
                     s.first_edge
                 ));
             }
-            if usize::from(s.material) >= materials {
+            // Every level of the disc has surfaces of no material.
+            if s.material != u16::MAX && usize::from(s.material) >= materials {
                 out.push(format!("surface {i}: material {} out of range", s.material));
             }
         }

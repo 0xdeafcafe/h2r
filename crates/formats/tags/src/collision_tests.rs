@@ -334,6 +334,7 @@ fn validation_reports_each_defect() {
         mutate(|b| b.surfaces[0].material = 4),
         "material 4 out of range",
     );
+    assert!(mutate(|b| b.surfaces[0].material = u16::MAX).is_empty(), "a surface may have no material");
     has(
         mutate(|b| b.surfaces[0].first_edge = 9),
         "first edge 9 out of range",

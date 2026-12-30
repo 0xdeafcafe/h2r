@@ -158,10 +158,10 @@ fn a_surface_with_no_material_is_no_problem() {
     let mut polys = cube([-1.0; 3], [1.0; 3]);
     polys[2].material = crate::NO_MATERIAL;
     let bsp = build(&polys).unwrap().bsp;
-    assert!(verify::invalid(&bsp, 1).is_empty());
+    assert!(bsp.validate(1).is_empty());
     polys[2].material = 1;
     let bsp = build(&polys).unwrap().bsp;
-    assert_eq!(verify::invalid(&bsp, 1).len(), 1);
+    assert_eq!(bsp.validate(1).len(), 1);
 }
 
 #[test]
