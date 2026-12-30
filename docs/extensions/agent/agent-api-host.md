@@ -851,7 +851,8 @@ Both are `Act` methods; Studio sends them for a Host change
 the next tick the agent's guest call `OPEN_SCREEN(1, loader)` runs, as a row
 that opens a screen makes it (`game_core::ui_open`; it needs the
 `agent-calls` feature). It opens on the main menu's stack, so it is
-`UNAVAILABLE` while a game runs and for a dialog (which opens over the
+`UNAVAILABLE` while a game runs, at the title screen (nobody is signed in
+yet, and the game would drop it) and for a dialog (which opens over the
 screen beneath it), and `INVALID_PARAMS` for a name with no class built. It
 answers `{screen, loader, queued}`; read `ui.stack` or `game.preview
 {what: "ui"}` for what opened. Use `ui.reload` first for an edited doc.
