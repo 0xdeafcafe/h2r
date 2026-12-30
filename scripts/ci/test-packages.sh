@@ -21,6 +21,9 @@ case $1 in
         ;;
     archive)
         packages "$PACKAGES"
+        # Studio's program holds two tests, which Linux runs. Building it reads
+        # Studio's whole crate a second time, most of an hour on the Mac runner.
+        if [[ $SUITE == apple ]]; then flags+=(--lib --test '*'); fi
         cargo nextest archive --locked --profile xtask --timings "${flags[@]}" \
             --archive-file "$RUNNER_TEMP/tests.tar.zst"
         ;;
