@@ -548,9 +548,11 @@ impl Sheet<'_> {
         let width = size::DIALOG_PREVIEW;
         crate::ui::kit::field::search(ui, "placed-item-find", Tip::new("Find", "Finds a collection or item by name"), "Find", &mut self.item_find, width);
         let query = self.item_find.trim().to_lowercase();
-        let tags: Vec<_> = self.tags().into_iter().filter(|(tag, name)| {
+        let mut tags: Vec<_> = self.tags().into_iter().filter(|(tag, name)| {
             name.to_lowercase().contains(&query) || self.scenario.tag_path(tag.id).is_some_and(|p| p.to_lowercase().contains(&query))
         }).collect();
+        // More of the kind it gives, before a level's walls and awnings.
+        tags.sort_by_key(|(tag, _)| (tag.group != r.group, ITEM_GROUPS.iter().position(|g| *g == tag.group.0)));
         let height = size::dialog_row() * tags.len().clamp(1, 14) as f32;
         let mut picked = None;
         Area::here(ui, [width, height]).scroll(ui, "##placed-item-choices", |col| col.put(|_| {
