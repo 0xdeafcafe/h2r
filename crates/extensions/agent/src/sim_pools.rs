@@ -246,8 +246,8 @@ fn havok_part(m: &dyn GuestMemory, f: &Figures, marks: &Marks) -> Value {
     let entries = |global: u32| w(m, global).filter(|p| *p != 0).and_then(|p| m.i32(p.wrapping_add(0x20)).ok());
     let t = engine::havok_pressure::thresholds(m).ok();
     let c = engine::havok_pressure::counts::read();
-    // The class pool's limit the game runs with (`PhysicsLimits::heap_pages`).
-    let page_limit = engine::havok_pressure::pages().max;
+    // The class pool's limit: the one the heap was reserved at.
+    let page_limit = engine::havok_pressure::heap_pages(m).max;
     json!({
         "pool": pool,
         "pages_used": f.havok_pages,

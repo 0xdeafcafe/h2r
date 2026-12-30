@@ -29,7 +29,7 @@ reports it as `sizes`, and the editor reads it there.
 | Objects | 2,048 | 2,048 | held |
 | Object memory | 1 MiB | 1 MiB | held |
 | Physics parts | 512 | 512 | held |
-| Physics memory | 118 pages | 118 pages | held |
+| Physics memory | 118 pages | 472 pages | a page is 8 KiB. The Covenant's first tick needs more than 118: at the original's size the clean-up deletes the player ([havok-step.md](../sim-havok/havok-step.md#page-limit)) |
 
 A handle's slot is 16 bits, so no pool may pass 65,535. A pool that is full
 answers as the original's does, and slots go out in the original's order:
@@ -123,11 +123,11 @@ export is held to `Row::original`.
 | Pool | What holds it |
 |---|---|
 | Objects, object memory | Both are in the block, whose free bytes nobody has measured, and `0x124700` hands out bytes past its end without a check. Outside, they need about 2.5 MiB more than the region has, the object memory's own state carried as well (it is not a datum array), and `data-salts`' and `lockstep`'s object pool readers, which expect it in the block |
-| Physics parts, physics memory | The memory is the original's system allocator's, and no run has read how full either gets (`sim.pools`, `components` and `havok`) |
+| Physics parts | No run has read how full it gets (`sim.pools`, `components`) |
 | Squad groups, swarms, flocks, lines said, decals | No larger size is chosen |
 
 `sim.pools` on a heavy level answers both questions: `objects.game_state.least_free`
-and the marks of `components` and `havok`.
+and the marks of `components`.
 
 ## Not verified
 

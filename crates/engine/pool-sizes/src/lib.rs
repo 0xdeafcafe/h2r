@@ -81,6 +81,11 @@ const fn raised(pool: Pool, name: &'static str, what: &'static str, original: u3
     Row { pool, name, what, original, here, unit: Unit::Things, drawn, held: None }
 }
 
+/// A raised pool counted in [`Unit::Pages`].
+const fn raised_pages(pool: Pool, name: &'static str, what: &'static str, original: u32, here: u32) -> Row {
+    Row { pool, name, what, original, here, unit: Unit::Pages, drawn: false, held: None }
+}
+
 const fn held(pool: Pool, name: &'static str, what: &'static str, size: u32, unit: Unit, why: &'static str) -> Row {
     Row { pool, name, what, original: size, here: size, unit, drawn: false, held: Some(why) }
 }
@@ -107,7 +112,7 @@ pub const TABLE: [Row; 22] = [
     held(Pool::Objects, "objects", "Objects of every kind", 2048, Unit::Things, "its memory is in the game-state block, whose free room is not measured"),
     held(Pool::ObjectMemory, "object_memory", "Object memory", 0x10_0000, Unit::Bytes, "it is in the game-state block, whose free room is not measured"),
     held(Pool::PhysicsParts, "components", "Physics parts", 512, Unit::Things, "no run has measured how full it gets, or its memory"),
-    held(Pool::PhysicsPages, "havok_pages", "Physics memory", 0x76, Unit::Pages, "no run has measured how full it gets"),
+    raised_pages(Pool::PhysicsPages, "havok_pages", "Physics memory", 0x76, 4 * 0x76),
     held(Pool::Decals, "decals", "Decals", 1024, Unit::Things, "not asked for: no larger size is written"),
 ];
 

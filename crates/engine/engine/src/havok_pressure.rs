@@ -158,8 +158,8 @@ fn pool_level(m: &dyn GuestMemory, at: u32) -> R<i32> {
     Ok(if pool != 0 && (m.u32(pool.wrapping_add(COUNT))? as i32) > 0 { 3 } else { 0 })
 }
 
-/// The class pool's page limit the game runs with
-/// (`sim_objects::limits::PHYSICS_LIMITS`, retail's `0x76`).
+/// Retail's class pool page limit (`sim_objects::limits::PHYSICS_LIMITS`,
+/// `0x76`): what a level is judged at before a heap is made.
 pub fn pages() -> ClassPages {
     ClassPages::new(sim_objects::limits::PHYSICS_LIMITS.heap_pages)
 }
@@ -180,7 +180,7 @@ pub fn scale(bits: u32, pages: ClassPages) -> f32 {
 /// The page limit of the heap in guest memory: the one its usable size
 /// (the word `0x146b30` stores 8 below the base) names, so a raised
 /// reservation the guest refused reads as retail's. With no heap, or no
-/// readable base, the game's ([`pages`]). A size no limit gives is a gap,
+/// readable base, retail's ([`pages`]). A size no limit gives is a gap,
 /// logged once, and retail's.
 pub fn heap_pages(m: &dyn GuestMemory) -> ClassPages {
     let base = m.u32(sim_havok::heap::BASE_GLOBAL).unwrap_or(0);

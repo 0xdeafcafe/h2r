@@ -27,10 +27,9 @@ pub struct PhysicsStore {
 
 impl PhysicsStore {
     /// A store at the game's page limit
-    /// (`sim_physics_components::LIMITS`, as `0x146b30` reserves).
+    /// (`sim_physics_components::running`, as `0x146b30` reserves).
     pub fn new(heap: Heap) -> Self {
-        let limits = crate::sim_physics_components::limits(crate::sim_physics_components::LIMITS);
-        Self::with_limit(heap, ClassPages::new(limits.heap_pages))
+        Self::with_limit(heap, ClassPages::new(crate::sim_physics_components::running().heap_pages))
     }
 
     pub fn with_limit(heap: Heap, limit: ClassPages) -> Self {

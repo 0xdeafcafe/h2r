@@ -154,7 +154,18 @@ fn a_count_past_a_handles_index_stays_retail() {
     assert_eq!(limits(PhysicsLimits::scaled(0x8000)), PhysicsLimits::RETAIL);
     assert_eq!(limits(PhysicsLimits::scaled(0)), PhysicsLimits::RETAIL);
     assert_eq!(limits(PhysicsLimits::scaled(0x800)), PhysicsLimits::scaled(0x800));
-    assert_eq!(LIMITS, PhysicsLimits::RETAIL);
+}
+
+/// The game's own heap is the table's four times retail's, a limit the
+/// heap may have; the component array stays retail's.
+#[test]
+fn the_game_runs_a_heap_four_times_retails() {
+    let here = pool_sizes::Sizes::Here.of(pool_sizes::Pool::PhysicsPages);
+    let asked = PHYSICS_LIMITS.with_heap_pages(here);
+    assert_eq!(here, 4 * PhysicsLimits::RETAIL.heap_pages);
+    assert_eq!(limits(asked), asked);
+    assert_eq!(asked.components, PhysicsLimits::RETAIL.components);
+    assert_eq!(pool_sizes::Sizes::Original.of(pool_sizes::Pool::PhysicsPages), PhysicsLimits::RETAIL.heap_pages);
 }
 
 // ---- the Havok heap's reservation 0x146b30 --------------------------------

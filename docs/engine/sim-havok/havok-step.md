@@ -374,8 +374,15 @@ An MXCSR edit owed to an answered call stays owed to the next guest call.
 
 The heap's size and the class pool's page count are one limit,
 `sim_objects::limits::PhysicsLimits::heap_pages`, read as
-`sim_havok::mem::ClassPages`. The game runs at `RETAIL` (`0x76`), with no
-switch; a raised limit is reached by tests only.
+`sim_havok::mem::ClassPages`. The game runs at
+`pool_sizes::TABLE`'s `0x1d8` (`sim_physics_components::running`), and at
+`RETAIL` (`0x76`) under `H2_POOLS=original`.
+
+A full heap costs more than speed. When an island's collide has to borrow
+memory, `0x278f00` deletes the objects in that island after the step
+(`0xb8540`, from `0x279201`), a player's unit like any other. Halo 3's
+`100_citadel` did this in its first tick at retail's limit: an 80,000 kg
+crashed Pelican, a movable crate of 12 hulls, rests on finely cut ground.
 
 ```text
 heap base B = [0x479888]        class pool P = B + 0x15040

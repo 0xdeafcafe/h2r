@@ -169,7 +169,9 @@ impl Default for PhysicsLimits {
     }
 }
 
-/// The physics limits the game runs with: retail's.
+/// The physics limits a pool is made at when nothing asks for more:
+/// retail's. The game asks for more heap pages
+/// (`sim_bridge::sim_physics_components::running`).
 pub const PHYSICS_LIMITS: PhysicsLimits = PhysicsLimits::RETAIL;
 
 #[cfg(test)]

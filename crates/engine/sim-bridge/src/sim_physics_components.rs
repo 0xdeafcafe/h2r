@@ -2,7 +2,7 @@
 //! `0x1cec30` (docs/engine/sim-havok/havok-runtime.md, "The component
 //! pool"), over `sim_objects::physics_components::initialize`, and the
 //! Havok heap's reservation `0x146b30` (docs/engine/sim-havok/havok-step.md,
-//! "Page limit"), each at the size [`LIMITS`] gives it; and the room check
+//! "Page limit"), each at the size [`running`] gives it; and the room check
 //! `0x1c3930` ([`tag_ready`]), which compares with the array's maximum
 //! where retail compares with `0x200`. The entries never run the lifted
 //! bodies; `0x1c3930` calls nothing.
@@ -34,8 +34,12 @@ pub const LABEL: &str = "pool setup: physics components 1cec30";
 pub const LABEL_HEAP: &str = "pool setup: havok heap 146b30";
 pub const LABEL_TAG_READY: &str = "physics components: room for a tag 1c3930";
 
-/// The sizes the game makes its physics pools at: retail's.
-pub const LIMITS: PhysicsLimits = PHYSICS_LIMITS;
+/// The sizes the game makes its physics pools at: the heap at
+/// `pool_sizes::TABLE`'s pages (retail's under `H2_POOLS=original`), the
+/// component array at retail's.
+pub fn running() -> PhysicsLimits {
+    limits(PHYSICS_LIMITS.with_heap_pages(pool_sizes::sizes().of(pool_sizes::Pool::PhysicsPages)))
+}
 
 /// Bytes below the entry's `ESP` the component entry keeps: retail's two
 /// saved registers and the allocator's argument, rounded up.
@@ -198,7 +202,7 @@ pub const TYPED: crate::typed_entries::TypedEntries =
     crate::typed_entries::TypedEntries { entries: &[], calls: &[pc::GUEST_CALLS, HEAP_CALLS], install };
 
 pub(crate) fn install(b: &mut Builder) {
-    let limits = limits(LIMITS);
+    let limits = running();
     let pages = ClassPages::new(limits.heap_pages);
     b.raw()
         .implement_async(&points::PHYSICS_COMPONENTS_INITIALIZE, LABEL, move |cx| -> EntryFuture {
