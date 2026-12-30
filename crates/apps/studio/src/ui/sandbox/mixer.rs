@@ -429,11 +429,31 @@ pub(super) fn step(app: &mut App, undo: bool) {
     }
 }
 
+/// The name the mix `id` is saved under. A ready mix goes by its own.
+fn saved_as(app: &App, id: &str) -> Option<String> {
+    if PRESETS.iter().any(|preset| preset.0 == id) {
+        return None;
+    }
+    let (name, _) = sandbox_library::list(app).ok()?.into_iter().find(|(_, saved)| saved == id)?;
+    Some(name)
+}
+
 fn sync(app: &mut App) {
     let level = app.session.map_name().map(str::to_owned);
     let setup_id = current(app).sandbox.id().to_owned();
     let changed = app.sandbox_design.mixer.level != level;
+    let was = app.sandbox_design.mixer.setup_id != setup_id || changed;
     app.sandbox_design.mixer.sync(level, setup_id);
+    if was {
+        let id = app.sandbox_design.mixer.edit.as_ref().filter(|edit| edit.saved_name.is_none()).map(Edit::id);
+        if let Some(name) = id.and_then(|id| saved_as(app, &id)) {
+            let mixer = &mut app.sandbox_design.mixer;
+            if let Some(edit) = &mut mixer.edit {
+                edit.saved_name = Some(name);
+            }
+            mixer.shown_name();
+        }
+    }
     app.sandbox_design.mixer.launched = app.pairing.published.as_ref()
         .filter(|p| p["state"] == "connected" && p["matches"] == "same")
         .and_then(|p| p["launched_sandbox"].as_str()).map(str::to_owned);
@@ -489,7 +509,8 @@ pub(crate) fn open_at(
 
 /// Select the mixer draft used for the picture and Try mix.
 pub(crate) fn select(app: &mut App, id: &str) -> Result<(), String> {
-    select_named(app, id, None)
+    let name = saved_as(app, id);
+    select_named(app, id, name)
 }
 
 fn select_named(app: &mut App, id: &str, name: Option<String>) -> Result<(), String> {
@@ -1364,6 +1385,11 @@ fn selection_and_saved_copy_use_the_draft_without_changing_play_setup() {
         sandbox_library::list(&app).unwrap(),
         [("Arena mix".into(), "halo2".into())]
     );
+    // A saved mix has its name whichever way it is chosen.
+    let ring = "mix:hud=halo1,weapons=native,vehicles=native,bipeds=native,gameplay=native,campaign=native";
+    sandbox_library::save(&mut app, "Ring", ring).unwrap();
+    select(&mut app, ring).unwrap();
+    assert_eq!(app.sandbox_design.mixer.title(), "Ring");
     select(&mut app, NATIVE).unwrap();
     app.sandbox_design.mixer.name = "Arena mix".into();
     name_shown(&mut app);

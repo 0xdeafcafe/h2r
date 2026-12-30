@@ -58,11 +58,13 @@ fn channel(name: &str) -> Result<Kind, agent_proto::RpcError> {
     Kind::ALL.into_iter().find(|k| k.name() == name).ok_or_else(|| invalid(format!("channel: {name:?} (rotation, translation or scale)")))
 }
 
-/// Make the graph the call is about the one shown.
+/// Make the graph the call is about the one shown: the one it names, the
+/// one the clip it names is of, or the one in front.
 fn follow(app: &mut App, p: &P) -> Result<(), agent_proto::RpcError> {
-    let tag = match p.get("tag") {
-        Some(_) => anim_tag(app, p)?,
-        None => app.clip_asked().ok_or_else(|| invalid("tag: no animation graph is shown yet"))?,
+    let tag = match (p.get("tag"), p.opt_u64("doc")?) {
+        (Some(_), _) => anim_tag(app, p)?,
+        (None, Some(doc)) if app.clip_asked().is_none() => app.anim_doc_tag(doc).map_err(failed)?,
+        _ => app.clip_asked().ok_or_else(|| invalid("tag: no animation graph is shown yet"))?,
     };
     app.anim_info(tag).map_err(failed)?;
     app.clip_follow(tag);

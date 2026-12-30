@@ -213,6 +213,30 @@ fn a_key_is_set_moved_and_taken_away_by_the_time_of_the_cinematic() {
 }
 
 #[test]
+fn a_shot_with_the_game_s_lens_gets_its_own_from_the_first_key() {
+    let mut line = Timeline::new();
+    let made = line.apply(&[shot(0, 60)]).unwrap();
+    let clip = *made.last().unwrap();
+    let key = |prop: &str, at, value| Change::SetProp {
+        clip,
+        prop: prop.into(),
+        at,
+        value,
+        key: true,
+        ease: None,
+    };
+    line.apply(&[key("fov", 2, vec![80.0]), key("fov", 26, vec![30.0])])
+        .unwrap();
+    let What::Camera(camera) = &line.main.clip(clip).unwrap().what else {
+        panic!("not a shot")
+    };
+    let keys = camera.fov.as_ref().and_then(|f| f.curve()).unwrap().keys();
+    assert_eq!(keys.first().map(|k| k.value), Some(80.0));
+    assert_eq!(keys.last().map(|k| k.value), Some(30.0));
+    assert!(line.apply(&[key("roll", 2, vec![1.0])]).is_err());
+}
+
+#[test]
 fn an_actor_comes_with_tracks_and_takes_them_away() {
     let mut line = Timeline::new();
     let miranda = Actor {

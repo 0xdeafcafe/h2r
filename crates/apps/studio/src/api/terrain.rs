@@ -306,6 +306,11 @@ fn at(app: &mut App, p: &P) -> Reply {
     if !(radius > 0.0 && radius <= ground_edit::brush::MAX_RADIUS) {
         return Err(invalid(format!("radius: above 0, {} at most", ground_edit::brush::MAX_RADIUS)));
     }
+    // A level just opened reads its ground over a few frames: until then it
+    // says so, not that it has none.
+    if app.terrain.sheet().is_none() {
+        app.desk_mut().terrain_ready().map_err(refused)?;
+    }
     let Some(sheet) = app.terrain.sheet() else {
         return Err(refused(no_sheet(app.session.map_name().unwrap_or("This level"))));
     };

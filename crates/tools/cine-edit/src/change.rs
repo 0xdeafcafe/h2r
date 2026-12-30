@@ -371,13 +371,16 @@ impl Timeline {
                 value,
                 key,
                 ease,
-            } => self.on_prop(*clip, prop, |c, p| {
-                let t = c.content(f64::from(*at));
-                match p {
-                    PropMut::Number(v) => set(v, t, value, *key, *ease),
-                    PropMut::Three(v) => set(v, t, value, *key, *ease),
-                }
-            })?,
+            } => {
+                self.own_lens(*clip, prop, value)?;
+                self.on_prop(*clip, prop, |c, p| {
+                    let t = c.content(f64::from(*at));
+                    match p {
+                        PropMut::Number(v) => set(v, t, value, *key, *ease),
+                        PropMut::Three(v) => set(v, t, value, *key, *ease),
+                    }
+                })?;
+            }
             Change::MoveKey {
                 clip,
                 prop,
@@ -561,6 +564,20 @@ impl Timeline {
         }
         self.cast.remove(i);
         Ok(())
+    }
+
+    /// A shot has the game's own lens until one is set: the first that is set
+    /// gives it one of its own.
+    fn own_lens(&mut self, clip: u64, prop: &str, value: &[f64]) -> Result<(), String> {
+        let (true, [degrees]) = (prop == "fov", value) else {
+            return Ok(());
+        };
+        self.edit(MAIN)?.change(clip, |c| {
+            if let What::Camera(camera) = &mut c.what {
+                camera.fov.get_or_insert(Keyed::Fixed(*degrees));
+            }
+            Ok(())
+        })
     }
 
     /// Runs `f` on a clip's property. `f` gets the clip as it was.
