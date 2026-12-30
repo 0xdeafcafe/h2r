@@ -363,7 +363,8 @@ pub unsafe extern "C" fn h2host_link_begin(
 }
 
 /// What to show while the game waits for the computer, or null when it may
-/// start. Ask a few times a second; the words are valid until the next call.
+/// start: a title, the level under way, how much is here and the notes (a line
+/// each), a tab between the four. Ask a few times a second; the words are valid until the next call.
 /// Main thread only.
 #[cfg(target_vendor = "apple")]
 #[unsafe(no_mangle)]
@@ -371,10 +372,10 @@ pub extern "C" fn h2host_link_held() -> *const c_char {
     thread_local! {
         static WORDS: std::cell::RefCell<CString> = std::cell::RefCell::default();
     }
-    match link::held() {
+    match link::held_parts() {
         None => std::ptr::null(),
-        Some(why) => WORDS.with_borrow_mut(|words| {
-            *words = message(&why);
+        Some(parts) => WORDS.with_borrow_mut(|words| {
+            *words = message(&parts);
             words.as_ptr()
         }),
     }

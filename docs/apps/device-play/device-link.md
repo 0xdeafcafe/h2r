@@ -63,7 +63,7 @@ has saved the blocks it received.
   The seed does not change while the game starts, when it is read.
 - A held app shows what it needs (Halo 2, and nothing else), which map is under
   way, how much is here and what follows (`Host::coming`,
-  `h2host::link::held`): iPhone, iPad and Apple TV with a bar, the headset on
+  `h2host::link::held`): iPhone, iPad and Apple TV in `HeldView.swift`, the headset on
   its card. When the computer is lost it says so and waits.
 - tvOS does not tell an app how much room its disk has. The device then
   answers `free` as unknown, and the files are sent.
