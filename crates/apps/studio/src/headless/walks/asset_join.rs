@@ -125,15 +125,23 @@ fn source(w: &mut Walk<'_>, level: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The vehicle's path in the package's own folder.
+fn vehicle(w: &Walk<'_>) -> Result<String> {
+    let path = w.app.own_path(Some(PACKAGE), VEHICLE).map_err(|why| anyhow!(why))?;
+    ensure!(path != VEHICLE && path.ends_with(VEHICLE), "the vehicle is in no folder of its own: {path}");
+    Ok(path)
+}
+
 fn one_car(w: &mut Walk<'_>, kg: f64) -> Result<()> {
     let rows = call(w, m::SCENARIO_LIST, json!({"block": "vehicles"}))?;
     ensure!(rows.as_array().is_some_and(|rows| rows.len() == 1), "expected one vehicle: {rows}");
     let car = call(w, m::SCENARIO_GET, json!({"block": "vehicles", "index": 0}))?;
-    ensure!(car["tag"]["name"] == VEHICLE, "the placement names the wrong vehicle: {car}");
+    let vehicle = vehicle(w)?;
+    ensure!(car["tag"]["name"] == vehicle, "the placement names the wrong vehicle: {car}");
     ensure!(car["position"] == json!(AT), "the car moved from its place: {car}");
     for group in ["vehi", "hlmt", "mode", "coll", "phmo"] {
-        let tag = call(w, m::TAG_READ, json!({"tag": format!("{group}:{VEHICLE}")}))?;
-        ensure!(tag["group"] == group && tag["name"] == VEHICLE, "{group} closure is missing");
+        let tag = call(w, m::TAG_READ, json!({"tag": format!("{group}:{vehicle}")}))?;
+        ensure!(tag["group"] == group && tag["name"] == vehicle, "{group} closure is missing");
         if group == "phmo" {
             let mass = tag["fields"]["rigid_bodies"][0]["mass"].as_f64();
             ensure!(mass.is_some_and(|v| (v - kg).abs() < 0.01), "expected {kg} kg, got {mass:?}");
@@ -146,7 +154,7 @@ fn no_car(w: &mut Walk<'_>) -> Result<()> {
     let rows = call(w, m::SCENARIO_LIST, json!({"block": "vehicles"}))?;
     ensure!(rows == json!([]), "one Undo should take the placement away: {rows}");
     let tags = w.app.tags.tags();
-    ensure!(!tags.iter().any(|tag| tag.name == VEHICLE), "one Undo should take away the compiled tags");
+    ensure!(!tags.iter().any(|tag| tag.name.ends_with(VEHICLE)), "one Undo should take away the compiled tags");
     Ok(())
 }
 
@@ -294,7 +302,8 @@ fn new_asset_offline_box_car() -> Result<()> {
             let state = call(w, "asset.open", json!({"name": NAME, "package": PACKAGE}))?;
             ensure!(state["model"]["triangles"] == 60 && state["asset"]["physics"]["weight"] == 700.0,
                 "the reopened asset lost its model or physics");
-            let vehicle = call(w, m::TAG_READ, json!({"tag": format!("vehi:{VEHICLE}")}))?;
+            let path = vehicle(w)?;
+            let vehicle = call(w, m::TAG_READ, json!({"tag": format!("vehi:{path}")}))?;
             ensure!(vehicle.to_string().contains("effects_0") && vehicle.to_string().contains("sounds_0"),
                 "the reopened vehicle lost the effect or sound link");
             Ok(())
