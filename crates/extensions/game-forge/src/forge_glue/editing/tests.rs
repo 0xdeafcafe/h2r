@@ -2603,6 +2603,21 @@ fn snapshot_blocker_names_edits_and_work_in_flight_only() {
     assert_eq!(e.snapshot_blocker(), Some("a file job, reload or edit in flight"));
 }
 
+/// A session opened by a load reads the lists of saved variants on its first
+/// tick. A game held there takes the answer on no tick at all, and must still
+/// be able to load.
+#[test]
+fn reading_the_lists_blocks_no_snapshot_and_a_save_does() {
+    let mut e = editor();
+    let (_send, waiting) = std::sync::mpsc::sync_channel(1);
+    e.file_job = Some(waiting);
+    assert_eq!(e.snapshot_blocker(), Some("a file job, reload or edit in flight"));
+    e.listing = true;
+    assert_eq!(e.snapshot_blocker(), None, "only a read");
+    e.reloading = true;
+    assert_eq!(e.snapshot_blocker(), Some("a file job, reload or edit in flight"));
+}
+
 #[test]
 fn unavailable_body_offers_only_valid_choices_and_the_local_camera() {
     use forge_doc::bodies::Body;

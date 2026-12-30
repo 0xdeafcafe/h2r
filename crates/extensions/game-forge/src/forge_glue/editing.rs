@@ -119,6 +119,9 @@ pub struct Editor {
     tool: Tool,
     pending: Option<Pending>,
     file_job: Option<mpsc::Receiver<Result<FileResult, String>>>,
+    /// The file job under way only reads the lists of saved variants and
+    /// prefabs.
+    listing: bool,
     data: PathBuf,
     /// The name of the map variant the session was last saved or loaded
     /// as; none for a session opened from Original.
@@ -279,6 +282,7 @@ impl Editor {
             tool,
             pending: None,
             file_job: None,
+            listing: false,
             data: data.into(),
             filename: None,
             selected: 0,
@@ -497,6 +501,7 @@ impl Editor {
         };
         self.pending = None;
         self.file_job = None;
+        self.listing = false;
         self.copy = None;
         self.reloading = false;
         self.area = None;
@@ -1712,17 +1717,23 @@ impl Editor {
 
     /// What a snapshot would lose of this session: edits not saved as a
     /// variant (the log and undo), a file job, an edit or reload under way,
-    /// or a shared session. None for a session nothing has changed.
+    /// or a shared session. None for a session nothing has changed. Reading
+    /// the lists of saved variants is no blocker: a session opened by a load
+    /// reads them again, and a game held on a tick never takes the answer.
     pub fn snapshot_blocker(&self) -> Option<&'static str> {
         if self.is_shared() {
             Some("a shared session")
-        } else if self.busy() {
+        } else if self.busy() && !self.only_listing() {
             Some("a file job, reload or edit in flight")
         } else if self.dirty() {
             Some("a live edit log")
         } else {
             None
         }
+    }
+
+    fn only_listing(&self) -> bool {
+        self.listing && self.pending.is_none() && !self.reloading && self.copy.is_none()
     }
 
     /// Edits since the last save or load.
@@ -1943,6 +1954,7 @@ impl Editor {
             }) {
                 self.notice = Some((reason, tick));
             }
+            self.listing = self.file_job.is_some();
         }
         if self
             .notice
@@ -2182,6 +2194,7 @@ impl Editor {
             Err(mpsc::TryRecvError::Disconnected) => Err("The Forge file worker stopped.".into()),
         };
         self.file_job = None;
+        self.listing = false;
         match result {
             Ok(FileResult::Listed(listed, prefabs, skipped)) => {
                 self.variants = listed;
