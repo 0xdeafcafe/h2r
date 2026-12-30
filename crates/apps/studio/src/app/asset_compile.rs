@@ -56,7 +56,7 @@ impl App {
         if let Some(why) = ::asset_compile::authored_refusal(&asset) {
             return Err(why);
         }
-        let path = package_doc::own_path_of(&loaded.package.manifest, &asset.tag_path())
+        let path = package_doc::own_path(&self.data_root(), package, &asset.tag_path())
             .map_err(|why| Refusal::new("package", why.to_string(), "Make the asset in a package of your own."))?;
         let replace = self.tags.tags().iter().find(|tag| tag.group.0 == *b"vehi" && tag.name.eq_ignore_ascii_case(&path))
             .map(|tag| {

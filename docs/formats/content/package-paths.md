@@ -65,7 +65,8 @@ item that adds a tag outside the folder of its package or of one in `holds`:
 > effects\bang is a new tag outside the package's own folder: it is to be called halo2\user\better-sniper-9f3ac21e\effects\bang
 
 A package with no space may add a tag anywhere but in another's folder. Studio
-makes no new tags in such a package.
+gives it a space with the first tag it makes there. When the package already
+adds tags of its own elsewhere it makes none in it, and says to make a new mod.
 
 ## Levels
 

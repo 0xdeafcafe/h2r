@@ -455,6 +455,7 @@ impl App {
             .unwrap_or_else(|| self.patch_package(None));
         let data = self.data_root();
         let _dir = into_package::package_dir_in(&data, &package)?;
+        let base = if update { String::new() } else { self.own_path(Some(&package), &valid_path(tag)?)? };
         let (loaded, dir) =
             package_doc::loaded_local(&data, &package).map_err(|e| e.to_string())?;
         let before = loaded.package.manifest;
@@ -462,11 +463,6 @@ impl App {
         let material = match target {
             Some(Target::Material { material }) => Some(material.as_str()),
             _ => None,
-        };
-        let base = if update {
-            String::new()
-        } else {
-            package_doc::own_path_of(&before, &valid_path(tag)?).map_err(|e| e.to_string())?
         };
         let mut rows = Vec::new();
         let mut destinations = BTreeSet::new();

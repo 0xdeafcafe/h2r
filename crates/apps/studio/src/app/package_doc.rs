@@ -33,9 +33,9 @@ mod kept;
 pub(super) use files::{Moved, move_files, relock};
 pub(super) use files::{keep_item, put_asset_set, sound_sources, tag_sources};
 pub(super) use files::{add_items, place, warm};
-pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, own_path, own_path_of, package_dir, put_item_file};
+pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, own_path, package_dir, put_item_file};
 use files::Refusal::{Failed, Params, Refused};
-use files::{Res, Wrote, changed, commit, journal_file, known, new_with_item, ordered, set_file};
+use files::{Res, Wrote, changed, commit, give_space, own_path_of, journal_file, known, new_with_item, ordered, set_file};
 
 mod load_set;
 pub use load_set::{TARGET_FILE, edit_target, enable, order, target, target_id};

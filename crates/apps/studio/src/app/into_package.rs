@@ -65,12 +65,9 @@ pub(crate) fn package_dir(data_root: &Path, package: &str) -> Result<PathBuf, Co
 /// Where a new tag called `path` goes in the package in `dir`
 /// (`package_doc::own_path`).
 pub(crate) fn own_path_in(dir: &Path, path: &str) -> Result<String, CopyRefusal> {
-    use CopyRefusal::{Failed, Refused};
-    let file = dir.join(MANIFEST_FILE);
-    let fail = |e: String| Failed(format!("{}: {e}", file.display()));
-    let text = hostfs::read_to_string(&file).map_err(|e| fail(e.to_string()))?;
-    let manifest = Manifest::from_toml(&text).map_err(|e| fail(e.to_string()))?;
-    super::package_doc::own_path_of(&manifest, path).map_err(|e| Refused(e.to_string()))
+    let place = dir.file_name().and_then(|id| id.to_str()).zip(dir.parent().and_then(Path::parent));
+    let (id, data) = place.ok_or_else(|| CopyRefusal::Failed(format!("{} is no package's folder", dir.display())))?;
+    super::package_doc::own_path(data, id, path).map_err(|e| CopyRefusal::Refused(e.to_string()))
 }
 
 /// Runs `importer` on `bytes`, what the file `file` holds, and writes it into

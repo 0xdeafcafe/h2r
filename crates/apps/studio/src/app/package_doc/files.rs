@@ -460,12 +460,27 @@ pub fn new(data: &Path, id: &str, name: &str) -> Res {
 #[track_caller]
 pub fn own_path(data: &Path, id: &str, path: &str) -> Res<String> {
     let k = one(data, id);
-    let (loaded, _) = k.local(id)?;
-    own_path_of(&loaded.package.manifest, path)
+    let (loaded, dir) = k.local(id)?;
+    let mut manifest = loaded.package.manifest.clone();
+    if give_space(&mut manifest)? {
+        commit(data, &dir, &manifest)?;
+    }
+    own_path_of(&manifest, path)
+}
+
+/// Gives the package that `manifest` is of a folder for its new tags, when it
+/// has none and has made no tag yet. Whether it was given one: the manifest is
+/// then to be written.
+pub(super) fn give_space(manifest: &mut Manifest) -> Res<bool> {
+    if manifest.package.space.is_some() || manifest.items.iter().any(|i| i.adds_tag()) {
+        return Ok(false);
+    }
+    manifest.package.space = Some(crate::app::slug::new_space(&manifest.package.name).map_err(Failed)?);
+    Ok(true)
 }
 
 /// [`own_path`] of the package that `manifest` is of.
-pub fn own_path_of(manifest: &Manifest, path: &str) -> Res<String> {
+pub(super) fn own_path_of(manifest: &Manifest, path: &str) -> Res<String> {
     let own = manifest.own_path(path);
     own.ok_or_else(|| Refused(format!("{} has no folder for new tags: make a new mod for this one", manifest.package.name)))
 }
@@ -750,4 +765,25 @@ pub(in crate::app) fn add_items(data: &Path, id: &str, items: &[(Kind, String, O
     }
     commit(data, &dir, &manifest)?;
     journal::diff_manifest(&loaded.package.manifest, &manifest).map_err(Failed)
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use super::*;
+    use crate::play::testing::Temp;
+
+    #[test]
+    fn a_package_made_without_a_folder_gets_one_with_its_first_tag() {
+        let t = Temp::new("package-space");
+        let dir = root(&t.0).join("mine");
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = "[package]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\n";
+        std::fs::write(dir.join(MANIFEST_FILE), old).unwrap();
+        std::fs::write(dir.join(LOCK_FILE), Loaded::from_dir(&dir).unwrap().package.lock.to_toml()).unwrap();
+        let made = r"halo2\user\mine-00000001\effects\bang";
+        assert_eq!(own_path(&t.0, "mine", r"effects\bang").unwrap(), made);
+        let (loaded, _) = loaded_local(&t.0, "mine").unwrap();
+        assert_eq!(loaded.package.manifest.package.space.as_deref(), Some("mine-00000001"));
+        assert_eq!(own_path(&t.0, "mine", made).unwrap(), made, "the second tag goes in the same one");
+    }
 }
