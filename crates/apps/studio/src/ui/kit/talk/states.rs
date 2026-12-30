@@ -13,7 +13,7 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::motion;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, hair, label, line, mid, over, passed_by, text, touch};
+use crate::ui::kit::touch::{Touch, aside, end_at, fill, hair, label, line, mid, over, text, touch};
 use crate::ui::kit::words;
 
 /// The line beside the last steps, how far their words are from the left, and
@@ -238,11 +238,8 @@ impl Chat<'_> {
         let (min, max) = ([x, y], [x + width, y + tall]);
         let lit = over(ui, min, max) || on.focused;
         ui.set_cursor_screen_pos([x + width - dots, y]);
-        let more = {
-            // The menu key opens the same menu, so the ring passes it by.
-            let _passed = passed_by(ui);
-            touch(ui, &label("More", self.more), [dots, tall], &Tip::new("More", "Rename it, or delete it").key(Bound::Own("Menu")))
-        };
+        // The menu key opens the same menu, so the ring passes it by.
+        let more = aside(ui, || touch(ui, &label("More", self.more), [dots, tall], &Tip::new("More", "Rename it, or delete it").key(Bound::Own("Menu"))));
         let layers = theme::Layers::split();
         layers.fills();
         let dl = theme::paint();
