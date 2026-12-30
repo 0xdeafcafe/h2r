@@ -360,7 +360,8 @@ pub(crate) fn over<'ui>(ui: &'ui Ui, id: &str, at: [f32; 2], width: f32) -> Opti
 }
 
 /// The right-click menu of the part just drawn (the menu key and Shift+F10
-/// open it while the part has the ring). Its rows are [`MenuRow`]s.
+/// open it while the part has the ring). It opens at the pointer
+/// ([`popup_anchor::asked_at`]). Its rows are [`MenuRow`]s.
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {
     context_at(ui, id, on.rect(), on.asks_menu(ui))
 }
@@ -369,9 +370,9 @@ pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> O
 pub(crate) fn context_at<'ui>(ui: &'ui Ui, id: &str, rect: Rect, asked: bool) -> Option<AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
     if asked {
-        ui.open_popup(&list);
+        popup_anchor::open_popup_from(ui, &list, popup_anchor::asked_at(ui, rect));
     }
-    popup_anchor::place_next_popup_against(ui, &list, rect);
+    popup_anchor::place_next_popup(ui, &list);
     begin_popup(ui, &list)
 }
 

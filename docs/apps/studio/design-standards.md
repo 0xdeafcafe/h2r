@@ -138,7 +138,7 @@ Its parts are the kit's ([component-kit.md](component-kit.md), "Tag forms").
 | After the field | What a changed value was (a press puts it back), else what a run's numbers are, with how a running game has the change before them |
 | Under the field | Refused input and reversed ranges |
 | Cursor | A 1 pt accent outline marks the row the keys are on. Its description, storage, range and Disc and Saved values stand in the status bar ([Keys](tag-editing.md#keys)) |
-| Row menu | A right-click anywhere on the row, ⌥Enter or the menu key |
+| Row menu | A right-click anywhere on the row, ⌥Enter or the menu key. It opens at the pointer, as wide as its own rows; from a key, under the row's left end |
 
 Each root struct starts with a strip that holds its fold, its name in its
 rail's colour, the count of its fields and [its commands](editor-tags.md#the-form).

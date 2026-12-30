@@ -57,13 +57,17 @@ pub struct Placement {
 /// left-aligned popup would cross its right edge; then x is kept inside
 /// `bounds`. The popup is at least as wide as the anchor. Above, the pivot
 /// holds its bottom edge at the gap, so a popup that shrinks or grows as
-/// it is used stays clear of the anchor.
+/// it is used stays clear of the anchor. An anchor with no size is the
+/// pointer: the popup's corner is at it, and it opens to the right unless
+/// it would cross the edge.
 pub fn place(anchor: Rect, size: [f32; 2], bounds: Rect, gap: f32) -> Placement {
     let w = size[0].max(anchor.w());
     let h = size[1].max(0.0);
+    let pointer = anchor.min == anchor.max;
+    let gap = if pointer { 0.0 } else { gap };
     let mid = (bounds.min[0] + bounds.max[0]) * 0.5;
     let anchor_mid = (anchor.min[0] + anchor.max[0]) * 0.5;
-    let right = anchor_mid > mid || anchor.min[0] + w > bounds.max[0];
+    let right = (anchor_mid > mid && !pointer) || anchor.min[0] + w > bounds.max[0];
     let x = if right { anchor.max[0] - w } else { anchor.min[0] };
     let x = x.min(bounds.max[0] - w).max(bounds.min[0]);
     let below = bounds.max[1] - (anchor.max[1] + gap);
@@ -277,6 +281,19 @@ pub fn place_next_popup(ui: &Ui, id: &str) {
     }
 }
 
+/// Where the right-click menu of what stands in `rect` opens: at the
+/// pointer, with the width of its own rows. Asked for with a key, under
+/// the left end of what has the keyboard.
+pub(crate) fn asked_at(ui: &Ui, rect: Rect) -> Rect {
+    let keys = [Key::Menu, Key::F10, Key::Enter, Key::KeypadEnter];
+    let at = if keys.into_iter().any(|key| ui.is_key_pressed(key)) {
+        [rect.min[0], rect.max[1]]
+    } else {
+        ui.io().mouse_pos()
+    };
+    Rect { min: at, max: at }
+}
+
 /// Place the next window, popup `id`, against `anchor`, whoever opened
 /// it: for a menu that is always its button's (the shared dropdown).
 pub fn place_next_popup_against(ui: &Ui, id: &str, anchor: Rect) {
@@ -369,8 +386,8 @@ thread_local! {
 }
 
 /// The right-click menu of the last item (a tab, a row, a tree item, a
-/// field): opened against that item, never over it
-/// ([`place`]), with the menus' look and padding. Its rows
+/// field): opened where it was asked for
+/// ([`asked_at`]), with the menus' look and padding. Its rows
 /// are [`crate::ui::kit::menu::rich::MenuEntry`]s. `id` names the menu, one per item.
 pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
@@ -382,7 +399,7 @@ pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
         ..crate::ui::kit::touch::Touch::default()
     };
     if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) || on.menu_key(ui) {
-        open_popup_below(ui, &list);
+        open_popup_from(ui, &list, asked_at(ui, last_item_rect(ui)));
     }
     place_next_popup(ui, &list);
     let _style = style(ui);
@@ -447,6 +464,14 @@ mod tests {
         let button = Rect { min: [100.0, 50.0], max: [180.0, 74.0] };
         let at = place(button, [200.0, 120.0], SCREEN, POPUP_GAP);
         assert_eq!(at, Placement { pos: [100.0, 78.0], pivot: [0.0, 0.0], max_h: 722.0 });
+    }
+
+    #[test]
+    fn a_menu_opens_with_its_corner_at_the_pointer() {
+        let at = |x: f32, y: f32| place(Rect { min: [x, y], max: [x, y] }, [200.0, 120.0], SCREEN, POPUP_GAP);
+        assert_eq!(at(700.0, 50.0), Placement { pos: [700.0, 50.0], pivot: [0.0, 0.0], max_h: 750.0 });
+        assert_eq!(at(900.0, 50.0).pos, [700.0, 50.0], "at the edge it opens to the left");
+        assert_eq!(at(700.0, 780.0).pivot, [0.0, 1.0], "and at the foot upwards");
     }
 
     #[test]

@@ -669,7 +669,7 @@ impl<'a> Combo<'a> {
     /// they are on.
     fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         // From border to border, as wide as the field at least.
-        let w = self.width.max(200.0) - 2.0 * BORDER;
+        let w = self.width.max(160.0) - 2.0 * BORDER;
         if !ui.is_popup_open(list) {
             super::popup_anchor::forget(ui, list);
             return None;
@@ -734,7 +734,12 @@ pub(super) fn search_popup<'ui>(
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    search(ui, &format!("{id}-find"), tip, tip.name, typed, width);
+    // It stands clear of the border by the same on every side, and the rows
+    // under it go from border to border.
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::ICON, y]);
+    search(ui, &format!("{id}-find"), tip, tip.name, typed, width - 2.0 * space::ICON);
+    ui.set_cursor_screen_pos([x, ui.item_rect_max()[1] + space::ICON]);
     Some(popup)
 }
 
@@ -1112,6 +1117,9 @@ impl<'a> Search<'a> {
             let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
             let _pad = ui.push_style_var(StyleVar::FramePadding([search_pad(), frame_pad(ui, height)]));
             ui.set_next_item_width(input_w.max(1.0));
+            // The ring goes round the whole box ([`Well::finish`]): Dear
+            // ImGui's own would go round the words and leave the glass out.
+            let _ring = ui.push_style_color(StyleColor::NavCursor, theme::FLAT_BUTTON);
             let changed = bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
                 .callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build());
             paint_idle_input(ui, &dl, a, a[0] + input_w, height, search_pad(), value, self.hint);
