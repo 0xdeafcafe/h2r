@@ -45,7 +45,7 @@ const STEPS: [(&str, &str); 4] = [
 ];
 
 const FACTS: [&str; 3] =
-    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Your packages and the maps you make stay in this browser. Playing the game is in ick for the computer."];
+    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Your packages and the maps you make stay in this browser. Play makes the game from your disc the first time, here too."];
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Home {
