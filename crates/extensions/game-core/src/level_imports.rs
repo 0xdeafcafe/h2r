@@ -224,7 +224,7 @@ impl Imports {
     /// line the player sees.
     pub fn wait_for(&self, game: &str, name: &str, tick: &mut dyn FnMut(Duration, &Level)) -> Result<(), String> {
         let stem = stem_of(game, name).to_ascii_lowercase();
-        let started = std::time::Instant::now();
+        let started = timeline::host_clock::Instant::now();
         let mut q = self.lock();
         let find = |q: &Queue| q.levels.iter().position(|l| l.game == game && l.level == stem);
         let Some(at) = find(&q) else { return Ok(()) };

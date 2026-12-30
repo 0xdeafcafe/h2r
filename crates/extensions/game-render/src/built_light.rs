@@ -404,7 +404,7 @@ fn send(job: Job) {
                     if newest(&job.key) != Some(job.generation) {
                         continue;
                     }
-                    let start = std::time::Instant::now();
+                    let start = timeline::host_clock::Instant::now();
                     let baked = match job.sky {
                         Some(sky) => sky.under(&job.scene, &job.points, job.to_light),
                         None => bake(&job.scene, &job.points, job.lattice, job.to_light),

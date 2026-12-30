@@ -289,7 +289,7 @@ fn mix(
     };
     let mut levels = [0.; 3];
     let mut scene = Scene::default();
-    let mut last = std::time::Instant::now();
+    let mut last = timeline::host_clock::Instant::now();
     loop {
         // A donor load may outlast the encounter. Discard stale cues
         // before opening a stream or spending any time on decode.
@@ -301,7 +301,7 @@ fn mix(
             }
         }
         let elapsed = last.elapsed().as_secs_f32().min(0.1);
-        last = std::time::Instant::now();
+        last = timeline::host_clock::Instant::now();
         scene.gains.clear();
         for (i, level) in levels.iter_mut().enumerate() {
             let handle = Handle::new(1, i as u16);

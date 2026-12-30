@@ -826,7 +826,7 @@ impl GiVolume {
         lights: Vec<PlacedLight>,
         sun: [f32; 3],
     ) -> Option<Self> {
-        let started = std::time::Instant::now();
+        let started = timeline::host_clock::Instant::now();
         let layout = Layout::plan(&interiors);
         if tris.is_empty() || layout.boxes.is_empty() {
             return None;
@@ -887,7 +887,7 @@ impl GiVolume {
         let (scene, layout) = (Arc::clone(&self.scene), self.layout.clone());
         let spawned = std::thread::Builder::new().name("gi-bake".into()).spawn(move || {
             background::lower_current();
-            let started = std::time::Instant::now();
+            let started = timeline::host_clock::Instant::now();
             let probes = bake(&scene, &layout, sun, Want { statics: true, sun: true }, background::workers());
             logging::debug!(
                 target: "native_world",

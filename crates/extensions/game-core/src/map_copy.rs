@@ -192,7 +192,7 @@ pub fn player_waits(ret: u32) -> bool {
 
 /// The source the machine holds for, and since when: one line as the hold
 /// starts and one as it ends.
-static HELD: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+static HELD: std::sync::Mutex<Option<(String, timeline::host_clock::Instant)>> = std::sync::Mutex::new(None);
 
 /// Whether the machine's open of `path` (a guest path, [`SOURCE_PATH`])
 /// should wait a frame: its VFS file is a store level not resolved yet,
@@ -219,7 +219,7 @@ pub fn source_waits(vfs: &std::sync::Mutex<vfs::Vfs>, path: &str, player: bool) 
         (Some((p, _)), true) if p == path => {}
         (_, true) => {
             logging::info!(target: "map_copy", "{path}: the copy opens it once its level is resolved, off the game thread");
-            *held = Some((path.to_owned(), std::time::Instant::now()));
+            *held = Some((path.to_owned(), timeline::host_clock::Instant::now()));
         }
         (Some((p, since)), false) if p == path => {
             logging::info!(target: "map_copy", "{path}: resolved after {} ms; the copy opens it", since.elapsed().as_millis());

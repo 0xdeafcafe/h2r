@@ -21,7 +21,8 @@
 //! drops the answers of the maps it no longer lists ([`catalogue`]).
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 /// A map's question: its list id, its path, and the saved variant (file,
 /// revision) applied, if any.
@@ -250,13 +251,13 @@ impl Cache {
     /// Wait until nothing is queued or being told, at most `limit`: for
     /// tests and tools.
     pub fn settle(&self, limit: Duration) -> bool {
-        let end = std::time::Instant::now() + limit;
+        let end = timeline::host_clock::Instant::now() + limit;
         let mut st = self.lock();
         loop {
             if st.pending.is_empty() || st.worker == Worker::Inline {
                 return true;
             }
-            let left = end.saturating_duration_since(std::time::Instant::now());
+            let left = end.saturating_duration_since(timeline::host_clock::Instant::now());
             if left.is_zero() {
                 return false;
             }

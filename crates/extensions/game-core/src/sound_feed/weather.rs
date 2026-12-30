@@ -9,7 +9,8 @@
 //! on the disc is named once and not heard.
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use guest_layout::GuestMemory;
 use map::{FourCC, TagId, TagQuery};

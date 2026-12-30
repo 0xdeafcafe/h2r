@@ -12,7 +12,8 @@
 //! level's own lights, and says what is heard of it (`sound_feed::weather`).
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use ::level_air::{LevelAir, drift_roofs_of, of_tag, roofs_of};
 use content::air_doc::AirDoc;
