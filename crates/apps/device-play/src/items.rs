@@ -253,10 +253,11 @@ pub fn read(client: &mut Client, hashes: &Hashes, data: &Path, told: Told) -> Re
             items.push(only_here(data, sort, name));
         }
     }
+    let known = status.whole > 0;
     Ok(Store {
         items,
-        free: Some(status.free),
-        whole: Some(status.whole),
+        free: known.then_some(status.free),
+        whole: known.then_some(status.whole),
         reads: false,
         trouble: None,
     })
