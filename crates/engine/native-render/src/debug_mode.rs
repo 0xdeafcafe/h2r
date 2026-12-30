@@ -12,6 +12,7 @@
 //! `models.wgsl`) branch on [`DebugMode::code`] in the frame uniform's
 //! `depth.w`.
 
+#[cfg(feature = "gpu")]
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -161,6 +162,7 @@ impl DebugMode {
 /// triangle from the GPU, where `device` gives it. Without it the wireframe
 /// takes a corner from the vertex's index, which fills most triangles of a
 /// mesh whose triangles share vertices.
+#[cfg(feature = "gpu")]
 pub(crate) fn exact_edges<'a>(device: &wgpu::Device, source: &'a str) -> Cow<'a, str> {
     if device.features().contains(wgpu::Features::SHADER_BARYCENTRICS) {
         Cow::Owned(from_the_gpu(source))
@@ -169,6 +171,7 @@ pub(crate) fn exact_edges<'a>(device: &wgpu::Device, source: &'a str) -> Cow<'a,
     }
 }
 
+#[cfg(any(feature = "gpu", test))]
 fn from_the_gpu(source: &str) -> String {
     source
         .replacen("fn fs_main(v: V", "fn fs_main(v: V, @builtin(barycentric) place: vec3<f32>", 1)
