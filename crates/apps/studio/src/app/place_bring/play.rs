@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ::content::fog_doc::{FogDoc, LevelFog};
-use ::content::plants_doc::{self, PlantsDoc};
+use ::content::plants_doc::{self, Plants, PlantsDoc};
 use ::content::{creatures_doc, creatures_doc::CreaturesDoc, level_doc};
 use ::content::package::{Header, Item, Kind, Lock, Manifest, Maps, PACKAGE_FORMAT, Package};
 use ::content::store::write_atomic;
@@ -294,6 +294,14 @@ impl App {
         out
     }
 
+    /// [`Self::brought_placed`], and the sets of the plants laid: what the
+    /// World's picture needs that the level's map lacks.
+    pub(crate) fn brought_to_see(&self) -> BTreeSet<TagId> {
+        let mut out = self.brought_placed();
+        out.extend(self.sets_to_come(self.session.plants()));
+        out
+    }
+
     /// What is changed in the tags `mesh` was made into: what the packages
     /// have for `map`, then what is not saved yet.
     fn edits_of_mesh(&self, mesh: &Brought, map: &str) -> Vec<TagEdit> {
@@ -362,7 +370,7 @@ impl App {
             Some(level) => self.plants_to_lay(level).map_err(|e| format!("the plants are not in this play copy: {e}"))?,
             None => None,
         };
-        placed.extend(self.sets_to_come(plants.as_ref()));
+        placed.extend(self.sets_to_come(plants.as_ref().map(|d| &d.plants)));
         if placed.is_empty() && lines.is_empty() && flocks.is_none() && plants.is_none() {
             return Ok(None);
         }
@@ -414,10 +422,10 @@ impl App {
     }
 
     /// What the level places that its map lacks, for the World's picture:
-    /// `None` when that is nothing. The flocks and the plants are not in it:
-    /// the picture is told of those itself.
+    /// `None` when that is nothing. The flocks are not in it, nor where the
+    /// plants stand: the picture is told of those itself.
     pub(crate) fn brought_to_draw(&mut self) -> Result<Option<ToDraw>, String> {
-        let (placed, lines) = (self.brought_placed(), self.structure_lines());
+        let (placed, lines) = (self.brought_to_see(), self.structure_lines());
         if placed.is_empty() && lines.is_empty() {
             return Ok(None);
         }
@@ -442,8 +450,8 @@ impl App {
     }
 
     /// The tags to come that `plants` are of.
-    fn sets_to_come(&self, plants: Option<&PlantsDoc>) -> BTreeSet<TagId> {
-        let sets: Vec<&str> = plants.into_iter().flat_map(|d| &d.plants.0).map(|s| s.set.as_str()).collect();
+    fn sets_to_come(&self, plants: Option<&Plants>) -> BTreeSet<TagId> {
+        let sets: Vec<&str> = plants.into_iter().flat_map(|p| &p.0).map(|s| s.set.as_str()).collect();
         let is_laid = |c: &Coming| {
             let set = key_text(&c.key);
             sets.iter().any(|s| s.eq_ignore_ascii_case(&set))
@@ -511,7 +519,7 @@ impl App {
         let rows = level.expected_rows().into_iter().flat_map(|(kind, i)| level.placed_tags(kind, i));
         let mut placed: BTreeSet<TagId> = rows.map(|t| t.id).filter(|id| level.is_expected(*id)).collect();
         let plants = self.plants_to_lay(level)?;
-        placed.extend(self.sets_to_come(plants.as_ref()));
+        placed.extend(self.sets_to_come(plants.as_ref().map(|d| &d.plants)));
         let lights = self.own_lights(&placed);
         let lines = self.structure_lines();
         // A palette may still list one that was given back.
