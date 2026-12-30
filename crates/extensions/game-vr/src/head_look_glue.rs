@@ -120,6 +120,11 @@ impl Feature for HeadLookGlue {
             .after_feature(crate::cheats::FEATURE)
             .after_feature(crate::feature_ids::FORGE)
             .after_feature(crate::hud_kit::FEATURE);
+        // A head that turns the player is host input outside the pad record;
+        // without one the rows write nothing.
+        b.snapshot(hooks::SnapshotPolicy::forbid_while(|| {
+            input::head_look::raw().map(|_| "head look is live (host input outside the pad record)".to_string())
+        }));
         Ok(())
     }
 }

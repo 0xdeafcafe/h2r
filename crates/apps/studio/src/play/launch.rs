@@ -713,6 +713,12 @@ impl Launch {
             // The game is Studio's: it ends when this process goes
             // (docs/apps/studio/game-view.md, "Own mode").
             env.push((agent_proto::editor::PARENT_ENV.to_owned(), std::process::id().to_string()));
+            // A silent game has no device to keep fed, and only sound on the
+            // game's own time can be saved and put back: a cutscene's
+            // playhead moves the game that way.
+            if !self.audio {
+                env.push(("H2_AUDIO_CLOCK".to_owned(), "logical".to_owned()));
+            }
         }
         (self.h2.clone(), args, env)
     }
@@ -1507,6 +1513,9 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         let loud = Launch { audio: true, ..l.clone() };
         assert!(!loud.command().1.contains(&"--no-audio".to_owned()));
         assert!(loud.shell_line().ends_with(" --editor"));
+        // A silent game's sound runs on the game's time, which can be saved.
+        let clock = ("H2_AUDIO_CLOCK".to_owned(), "logical".to_owned());
+        assert!(env.contains(&clock) && !loud.command().2.contains(&clock));
         let l = Launch { variant_file: Some("/scratch/invented.h2variant".into()), ..l };
         assert!(l.command().1.ends_with(&[
             "--game-variant".into(),

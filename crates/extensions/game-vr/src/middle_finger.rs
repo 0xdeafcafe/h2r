@@ -404,6 +404,10 @@ mod glue {
             .after_feature(game_core::coop_probe::ID)
             .after_feature(game_core::coop_probe::LIVE_ID)
             .after_feature(game_core::coop_live::FEATURE);
+            // Actors picked and not yet told are in no saved state.
+            b.snapshot(hooks::SnapshotPolicy::forbid_while(|| {
+                with(|s| !s.pending.is_empty()).then(|| "Covenant are about to react to the gesture".to_string())
+            }));
             Ok(())
         }
     }

@@ -152,6 +152,9 @@ const BSP_SWITCH: &str = agent_proto::sim::method::BSP_SWITCH;
 /// What a start that would not save says: what failed, that nothing
 /// changed, and what to do. A busy game names what held it.
 pub fn start_failed(why: &str) -> String {
+    if why.contains("audio output renders on wall time") {
+        return "the game plays its sound, and a game with sound cannot be put back: turn Game audio off in the Game menu, and seek again. The playhead moves only ick's view".into();
+    }
     format!(
         "the game could not save its state before the seek, so nothing was changed and the playhead moves only ick's view. Seek again; if it keeps failing, Stop the scene and seek again ({why})"
     )
