@@ -96,11 +96,50 @@ pub struct Coming {
     pub after: Vec<String>,
 }
 
+/// What a held game says, in the parts a screen lays out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Said {
+    /// What happens, in a line.
+    pub title: String,
+    /// The level under way, by name.
+    pub level: Option<String>,
+    /// How much is here.
+    pub much: Option<String>,
+    /// What the game waits for and what follows, a line each.
+    pub notes: Vec<String>,
+}
+
+impl Said {
+    /// `words` that are of no file under way: the first line and the rest.
+    pub fn plain(words: &str) -> Self {
+        let mut lines = words.lines().map(|line| line.trim().to_owned());
+        Self { title: lines.next().unwrap_or_default(), notes: lines.collect(), ..Self::default() }
+    }
+
+    /// All of it, a line each.
+    pub fn words(self) -> String {
+        let lines = [self.title].into_iter().chain(self.level).chain(self.much).chain(self.notes);
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
+    /// The parts, a tab between each: the title, the level, how much, and the
+    /// notes a line each.
+    pub fn parts(&self) -> String {
+        let part = |of: &Option<String>| of.clone().unwrap_or_default();
+        format!("{}\t{}\t{}\t{}", self.title, part(&self.level), part(&self.much), self.notes.join("\n"))
+    }
+}
+
 impl Coming {
     /// Up to five short lines: what is coming, which one, how much is here, and
     /// what follows. The headset's card has room for five of 47 letters.
     /// `title` is a level's name from its file's stem.
     pub fn words(&self, title: impl Fn(&str) -> String) -> String {
+        self.said(title).words()
+    }
+
+    /// The same in its parts.
+    pub fn said(&self, title: impl Fn(&str) -> String) -> Said {
         let from = &self.from;
         let path = self.path.to_ascii_lowercase();
         let file = path.rsplit('/').next().unwrap_or_default();
@@ -118,26 +157,26 @@ impl Coming {
         } else {
             format!("{}%", self.came * 100 / self.all.max(1))
         };
-        let mut lines = Vec::new();
+        let mut said = Said::default();
         if whole {
-            lines.push("Everything needed is here. Starting soon.".to_owned());
+            said.title = "Everything needed is here. Starting soon.".to_owned();
         } else if self.goes_on {
-            lines.push(format!("Receiving {what} from {from}"));
-            lines.extend(level);
-            lines.push(much);
+            said.title = format!("Receiving {what} from {from}");
+            said.level = level;
+            said.much = Some(much);
             if self.set != Set::Play {
-                lines.push("The game starts once Halo 2 is here".to_owned());
+                said.notes.push("The game starts once Halo 2 is here".to_owned());
             }
         } else {
-            lines.push(format!("Lost {from}. Waiting for it to go on."));
+            said.title = format!("Lost {from}. Waiting for it to go on.");
             let needed = if self.set == Set::Play { "The level" } else { "Halo 2" };
-            lines.push(format!("{needed} is needed: {much} is here"));
-            lines.push("If ick has stopped too, press Play there again".to_owned());
+            said.notes.push(format!("{needed} is needed: {much} is here"));
+            said.notes.push("If ick has stopped too, press Play there again".to_owned());
         }
         if self.goes_on && !self.after.is_empty() {
-            lines.push(format!("After that: {}", self.after.join(", ")));
+            said.notes.push(format!("After that: {}", self.after.join(", ")));
         }
-        lines.join("\n")
+        said
     }
 }
 

@@ -109,7 +109,7 @@ mod linked {
     use std::sync::OnceLock;
 
     use anyhow::Context;
-    use device_link::host::{App, Host, Next, begin as listen};
+    use device_link::host::{App, Host, Next, Said, begin as listen};
     use device_link::store::Places;
     use device_link::wire::Bots;
 
@@ -173,11 +173,20 @@ mod linked {
 
     /// The words to show while the game waits for the computer.
     pub fn held() -> Option<String> {
+        said().map(Said::words)
+    }
+
+    /// The same in its parts (`Said::parts`).
+    pub fn held_parts() -> Option<String> {
+        said().map(|said| said.parts())
+    }
+
+    fn said() -> Option<Said> {
         let Link { host, at, layout } = link()?;
         match host.next(|| ready(layout, at)) {
             Next::Wait(why) => Some(match host.coming() {
-                Some(coming) => coming.words(live_hle::mods::level_title),
-                None => why,
+                Some(coming) => coming.said(live_hle::mods::level_title),
+                None => Said::plain(&why),
             }),
             Next::Go(_) => None,
         }
@@ -297,6 +306,10 @@ mod linked {
 
     pub fn on() -> bool {
         false
+    }
+
+    pub fn held_parts() -> Option<String> {
+        None
     }
 
     pub fn held() -> Option<String> {

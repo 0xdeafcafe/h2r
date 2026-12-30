@@ -21,7 +21,7 @@ final class GameViewController: GamepadViewController {
     private var link: CADisplayLink?
     private var drawableSize = CGSize.zero
     private let label = UILabel()
-    private let bar = UIProgressView(progressViewStyle: .default)
+    private let coming = HeldView()
     private let actions = UIStackView()
     private let spinner = UIActivityIndicatorView(style: .large)
     private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -64,8 +64,8 @@ final class GameViewController: GamepadViewController {
         actions.addArrangedSubview(choose)
         actions.addArrangedSubview(retry)
         actions.isHidden = true
-        bar.isHidden = true
-        let status = UIStackView(arrangedSubviews: [label, bar, spinner, actions])
+        coming.isHidden = true
+        let status = UIStackView(arrangedSubviews: [label, coming, spinner, actions])
         status.axis = .vertical
         status.alignment = .center
         status.spacing = 20
@@ -82,7 +82,7 @@ final class GameViewController: GamepadViewController {
             status.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
             status.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
             status.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor),
-            bar.widthAnchor.constraint(equalToConstant: 280),
+            coming.widthAnchor.constraint(equalTo: status.widthAnchor),
         ])
         // A tap brings the keyboard back for an open field after the player
         // hid it (hiding it is not a cancel).
@@ -138,17 +138,15 @@ final class GameViewController: GamepadViewController {
             timer.invalidate()
             UIApplication.shared.isIdleTimerDisabled = false
             self.held = nil
-            self.bar.isHidden = true
+            self.coming.isHidden = true
             self.start(self.drawableSize)
         }
     }
 
     /// What the computer sends, and how much of it is here.
     private func showHeld(_ words: UnsafePointer<CChar>) {
-        label.text = String(cString: words)
-        let share = h2host_link_share()
-        bar.isHidden = share < 0
-        bar.progress = max(share, 0)
+        coming.show(String(cString: words), share: h2host_link_share())
+        coming.isHidden = false
     }
 
     private func start(_ size: CGSize) {

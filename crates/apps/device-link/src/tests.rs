@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::client::{Client, NoLink, Stopped};
-use crate::host::{App, Coming, Host, Next, begin};
+use crate::host::{App, Coming, Host, Next, Said, begin};
 use crate::pairing::{HOLD, Kept, Listens, PAIR, STATE, Where, new};
 use crate::store::tests::{Temp, bytes, want};
 use crate::wire::{Bots, Set, Start, State};
@@ -351,6 +351,9 @@ fn what_is_coming_is_said_by_its_name() {
     ] {
         assert_eq!(of.words(|stem| format!("<{stem}>")), said);
     }
+    let level = coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true).said(|_| "Lockout".into());
+    assert_eq!(level.parts(), "Receiving Halo 2 from Desk\tLockout\t1.2 GB of 5.4 GB\tThe game starts once Halo 2 is here");
+    assert_eq!(Said::plain("One.\nTwo.\nThree.").parts(), "One.\t\t\tTwo.\nThree.");
     let mut more = coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true);
     more.after = vec!["Halo 1".into(), "Halo 3".into(), "the Map Pack".into()];
     let said = more.words(|_| "Lockout".into());

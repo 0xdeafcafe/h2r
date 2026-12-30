@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		07FEC5CA59FC0808508B69AE /* ScreenPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E88237B6EF09F77DFF498C9 /* ScreenPreview.swift */; };
 		1228DA40AE3CDB3067CEBDDF /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A42C9F3625FFB4EE2344F765 /* Security.framework */; };
 		1271B107FCEA343DCBC2B2D4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BABF62A82D21C631CB99AF80 /* Assets.xcassets */; };
 		176FBBBC60D04FB80B3FEF1B /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 20BE44FED7B314C2B7E034AC /* CoreAudio.framework */; };
@@ -15,10 +16,10 @@
 		1F1EDBD9E6411CD8C0D641DB /* TouchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8678E4B35E1E524CF1A974FA /* TouchControls.swift */; };
 		23264728485749E772F7941A /* GameViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D4389DB9C34B5479AD68D0F /* GameViewController.swift */; };
 		55F49F9B96C7356D0C0AB9EE /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6CA91300C5B21E34ADCC2B08 /* libc++.tbd */; };
+		61245AC3AB5C28BF18C985EE /* HeldView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8565C196C800309761521EB1 /* HeldView.swift */; };
 		616C2B23B85D9F9C05E0D05A /* CoreHaptics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3C9BF2C88E0C81995C93F83C /* CoreHaptics.framework */; };
 		6FD65FF4A5BCE2BF0F96BA3D /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D100B049AFB6D7FFCE6BE5E3 /* AVFoundation.framework */; };
 		79B5920DCD6AF37C37B57616 /* GameKeyInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05B27FEF6E95741A2B1084A9 /* GameKeyInput.swift */; };
-		07FEC5CA59FC0808508B69AE /* ScreenPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E88237B6EF09F77DFF498C9 /* ScreenPreview.swift */; };
 		8A143CDFB7BA928C5476545A /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7EF5F077390E4BE7211FBBFE /* CoreGraphics.framework */; };
 		A3F7F9EFEEBB998EC6F7424A /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FDEBFD68BD8928AD57CABEF2 /* QuartzCore.framework */; };
 		A85EB8D5AC7189C1209DBB47 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2D443A25B2367A967C96EB47 /* SystemConfiguration.framework */; };
@@ -51,8 +52,8 @@
 		01DBDDFC19A443C4B36599BC /* H2iOS-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "H2iOS-Bridging-Header.h"; sourceTree = "<group>"; };
 		028C23DE186F5B350CA286A9 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
 		05B27FEF6E95741A2B1084A9 /* GameKeyInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameKeyInput.swift; sourceTree = "<group>"; };
-		1E88237B6EF09F77DFF498C9 /* ScreenPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenPreview.swift; sourceTree = "<group>"; };
 		0825463336E1A8F623F61F5F /* libh2host.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libh2host.a; path = build/libh2host.a; sourceTree = "<group>"; };
+		1E88237B6EF09F77DFF498C9 /* ScreenPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenPreview.swift; sourceTree = "<group>"; };
 		20BE44FED7B314C2B7E034AC /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
 		2988EF0E4283C21DDD9BB2C8 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = System/Library/Frameworks/CoreMotion.framework; sourceTree = SDKROOT; };
 		2B6D2650C60BA8FF51864593 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -65,6 +66,7 @@
 		7EF5F077390E4BE7211FBBFE /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		7F630C84C8265F592FBBAE28 /* H2iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = H2iOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7F88E06116F9C867BD931509 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = System/Library/Frameworks/GameController.framework; sourceTree = SDKROOT; };
+		8565C196C800309761521EB1 /* HeldView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeldView.swift; sourceTree = "<group>"; };
 		8678E4B35E1E524CF1A974FA /* TouchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchControls.swift; sourceTree = "<group>"; };
 		9D4389DB9C34B5479AD68D0F /* GameViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViewController.swift; sourceTree = "<group>"; };
 		A42C9F3625FFB4EE2344F765 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
@@ -76,7 +78,7 @@
 		F9BD2EC6E010E6E6A76646C6 /* bootcache */ = {isa = PBXFileReference; lastKnownFileType = folder; name = bootcache; path = build/bootcache; sourceTree = SOURCE_ROOT; };
 		FDC9F8CC10CFD05AC29636FB /* h2host.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = h2host.h; sourceTree = "<group>"; };
 		FDEBFD68BD8928AD57CABEF2 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
-		"TEMP_6431A8FF-AC1B-475F-A307-56906A957A2A" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		"TEMP_DE891C70-BE87-44FA-9BD5-3393A7163146" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -108,8 +110,9 @@
 			isa = PBXGroup;
 			children = (
 				05B27FEF6E95741A2B1084A9 /* GameKeyInput.swift */,
-				1E88237B6EF09F77DFF498C9 /* ScreenPreview.swift */,
 				FDC9F8CC10CFD05AC29636FB /* h2host.h */,
+				8565C196C800309761521EB1 /* HeldView.swift */,
+				1E88237B6EF09F77DFF498C9 /* ScreenPreview.swift */,
 			);
 			path = apple;
 			sourceTree = "<group>";
@@ -187,10 +190,10 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		"TEMP_C86BA7C0-728A-4141-99E8-B6BEF126DBAF" /* ios */ = {
+		"TEMP_855E7A76-B99B-4F78-968B-4C68D0FA295E" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_6431A8FF-AC1B-475F-A307-56906A957A2A" /* Config.xcconfig */,
+				"TEMP_DE891C70-BE87-44FA-9BD5-3393A7163146" /* Config.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -271,10 +274,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				CC2BDC554DEBA008A6BF8C1E /* AppDelegate.swift in Sources */,
-				79B5920DCD6AF37C37B57616 /* GameKeyInput.swift in Sources */,
-				07FEC5CA59FC0808508B69AE /* ScreenPreview.swift in Sources */,
 				BC47C8CE5A5492A1DABC633F /* DiscImport.swift in Sources */,
+				79B5920DCD6AF37C37B57616 /* GameKeyInput.swift in Sources */,
 				23264728485749E772F7941A /* GameViewController.swift in Sources */,
+				61245AC3AB5C28BF18C985EE /* HeldView.swift in Sources */,
+				07FEC5CA59FC0808508B69AE /* ScreenPreview.swift in Sources */,
 				1F1EDBD9E6411CD8C0D641DB /* TouchControls.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -311,7 +315,7 @@
 		};
 		16686B8295AEAD7995B4AA0D /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_6431A8FF-AC1B-475F-A307-56906A957A2A" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_DE891C70-BE87-44FA-9BD5-3393A7163146" /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -374,7 +378,7 @@
 		};
 		4E3365CC6F79AF262D3D2352 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_6431A8FF-AC1B-475F-A307-56906A957A2A" /* Config.xcconfig */;
+			baseConfigurationReference = "TEMP_DE891C70-BE87-44FA-9BD5-3393A7163146" /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
