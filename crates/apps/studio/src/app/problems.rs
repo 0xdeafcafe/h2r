@@ -247,6 +247,8 @@ impl Problems {
             return;
         }
         let rows = gaps.iter().map(|gap| {
+            // The row is cut at its end, so what is wrong comes first.
+            let name = gap.weapon.path.rsplit('\\').next().unwrap_or(&gap.weapon.path).replace('_', " ");
             let result = if gap.panel.is_some() {
                 "The weapon keeps its own panel."
             } else {
@@ -257,7 +259,7 @@ impl Problems {
                 area: WEAPON_PICTURE_AREA.into(),
                 code: WEAPON_PICTURE_AREA.into(),
                 severity: Severity::Warning,
-                message: format!("{} · {}. {result}", gap.weapon, gap.why.trim_end_matches('.')),
+                message: format!("The {name} has no picture of its own on the HUD. {}. {result}", gap.why.trim_end_matches('.')),
                 target: gap.weapon.to_string(),
                 path: None,
                 asset: None,

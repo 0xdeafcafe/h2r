@@ -111,7 +111,7 @@ fn hud_picture_warning_names_its_weapon_and_survives_refresh() {
     let rows = app.problems.of(Some("hud")).collect::<Vec<_>>();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].target, weapon.to_string());
-    assert!(rows[0].message.contains(r"weapons\test gun"));
+    assert!(rows[0].message.starts_with("The test gun has no picture of its own on the HUD. "), "{}", rows[0].message);
     assert_eq!(rows[0].severity, Severity::Warning);
     app.problems.set_weapon_picture_gaps(&[]);
     assert_eq!(app.problems.of(Some("hud")).count(), 0);

@@ -439,7 +439,7 @@ impl FloaterSource for Halo2Floats {
         let from_model = model.and_then(|m| floater(&m, drag));
         if from_model.is_none() {
             logging::log_once!(
-                warn,
+                debug,
                 target: "buoyancy",
                 key: format_args!("{} {:#x}", kind.word(), def.datum),
                 "{} definition {:#x} has no physics model with a mass and a volume: the neutral default (density {})",
