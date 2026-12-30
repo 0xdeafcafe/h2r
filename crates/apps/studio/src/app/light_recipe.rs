@@ -181,7 +181,7 @@ impl RecipeStore for PackageStore {
     }
 
     fn read(&self, map: &str, data: &Path) -> Result<RecipeFile, String> {
-        let map = recipe::bare_map(map);
+        let map = recipe::level_key(map);
         let stack = recipe::stack(&self.checkout()?, data);
         let resolved = recipe::resolve(&stack, &map);
         if let Some(problem) = resolved.problems.first() {
@@ -198,7 +198,7 @@ impl RecipeStore for PackageStore {
                 }
                 let Some(source) = item.source.as_deref() else { continue };
                 let shared = match &item.maps {
-                    Maps::Names(names) => names.iter().any(|n| recipe::bare_map(n) != map),
+                    Maps::Names(names) => names.iter().any(|n| recipe::level_key(n) != map),
                     Maps::Scope(_) => true,
                 };
                 last = Some((dir.join(source), manifest.package.id.clone(), shared));

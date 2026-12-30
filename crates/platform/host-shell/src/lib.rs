@@ -54,6 +54,8 @@ pub use device::{Rgba, device_picture};
 pub use look::{Look, look};
 pub use machine::{Heat, Machine, Memory, Power, Pressure, machine};
 pub use random::random;
+#[cfg(not(any(unix, windows)))]
+pub use random::lend_random;
 
 /// Where the app runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -14,7 +14,7 @@ use crate::app::modeling::ModelAction;
 use crate::app::{Action, ToolKind, package_doc, tag_api};
 
 const PISTOL: &str = r"weap:mine\pistol";
-const MODEL: &str = r"hlmt:mine\pistol";
+const MODEL: &str = r"hlmt:halo2\user\mine-00000001\mine\pistol";
 
 /// A crate a unit each way, but two along Y.
 const CRATE: &str = "o crate
@@ -147,9 +147,9 @@ fn one_brought_in_after_an_undo_has_a_place_of_its_own() {
     take(&mut api, &mut app, &t);
     call(&mut api, &mut app, m::DOC_UNDO, json!({ "doc": "tags" }));
     assert_eq!(take(&mut api, &mut app, &t)["hlmt"], MODEL, "the path is free again");
-    assert_eq!(take(&mut api, &mut app, &t)["hlmt"], r"hlmt:mine\pistol_2", "and now it is not");
+    assert_eq!(take(&mut api, &mut app, &t)["hlmt"], r"hlmt:halo2\user\mine-00000001\mine\pistol_2", "and now it is not");
     let setup = call(&mut api, &mut app, m::MODEL_SETUP_READ, json!({ "tag": PISTOL }));
-    assert_eq!(setup["hlmt"], r"hlmt:mine\pistol_2");
+    assert_eq!(setup["hlmt"], r"hlmt:halo2\user\mine-00000001\mine\pistol_2");
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn a_model_brought_in_is_saved_with_its_file_and_opens_again() {
 
 /// The one part of the pistol's model, opened on Shape, and how tall it is.
 fn part(app: &mut App) -> (Target, f32) {
-    let mode = tag_api::lookup(&app.tags, &json!(r"mode:mine\pistol")).unwrap();
+    let mode = tag_api::lookup(&app.tags, &json!(r"mode:halo2\user\mine-00000001\mine\pistol")).unwrap();
     let parts = app.modeling_targets(Some(mode)).unwrap();
     assert!(parts.len() == 1 && parts[0].local, "it is read from the map with the model in it");
     let part = parts[0].target;

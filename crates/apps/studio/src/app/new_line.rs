@@ -875,6 +875,8 @@ impl App {
             Some(t) => (t.replace('/', "\\"), false),
             None => (becomes.tag(from.as_deref(), &character, &take.text), becomes.replaces.is_some()),
         };
+        // One in place of the game's has the game's path.
+        let tag = if replace { tag } else { self.own_path(Some(&target), &tag)? };
         if let Some(c) = &becomes.class {
             ::workspace::import::class_of(c)?;
         }

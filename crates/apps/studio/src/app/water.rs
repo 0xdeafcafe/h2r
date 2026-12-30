@@ -723,9 +723,9 @@ fn built_in(v: &serde_json::Value) -> Option<BuiltIn> {
     })
 }
 
-/// The map's bare name.
+/// The level's key: its name, with its game when that is not Halo 2.
 pub fn bare(map: &str) -> String {
-    content::package::bare_map(map)
+    content::package::level_key(map)
 }
 
 #[cfg(test)]

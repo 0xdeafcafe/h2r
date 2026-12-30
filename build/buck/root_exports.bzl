@@ -885,6 +885,7 @@ def root_exports():
             "docs/formats/content/maps-sharing.md",
             "docs/formats/content/maps.md",
             "docs/formats/content/notes/2026-11-27-insertion-pod-donors.md",
+            "docs/formats/content/package-paths.md",
             "docs/formats/firefight/firefight.md",
             "docs/formats/firefight/notes/2026-11-23-firefight-kit-headroom.md",
             "docs/formats/firefight/notes/2026-11-26-firefight-class-census.md",

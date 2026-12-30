@@ -219,7 +219,8 @@ impl App {
         }
         let title = title.trim();
         // The build is not given the map that is there, so it replaces none.
-        let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "modes": modes, "replace": false } });
+        let space = super::slug::new_space(title)?;
+        let ask = serde_json::json!({ "new": { "title": title, "space": space, "kind": kind.name(), "template": template, "modes": modes, "replace": false } });
         self.start_build(title, None, &ask, None, Vec::new())?;
         if let Some(r) = &mut self.made_maps.running {
             r.replaces = there.then_some(name);
@@ -238,7 +239,8 @@ impl App {
         if let Some(why) = self.new_map_refusal_for(&template, Kind::Multiplayer) {
             return Err(why);
         }
-        let ask = serde_json::json!({ "mesh": { "title": title, "file": file } });
+        let space = super::slug::new_space(&title)?;
+        let ask = serde_json::json!({ "mesh": { "title": title, "space": space, "file": file } });
         self.start_build(&title, None, &ask, Some((file, bytes)), Vec::new())
     }
 

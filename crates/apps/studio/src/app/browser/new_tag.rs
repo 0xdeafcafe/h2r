@@ -19,7 +19,7 @@ use ::workspace::added_tag;
 use ::workspace::edits::{key_text, parse_key};
 use ::workspace::importer::clean_tag;
 use ::workspace::patches::{Patch, next_id};
-use content::package::Maps;
+use content::package::{Maps, short_path};
 use map::TagId;
 
 use crate::app::assets::camera_track::{self, TRAK};
@@ -132,7 +132,11 @@ impl App {
 
     /// Where a new tag of the package `package` goes, or why it can't.
     pub(crate) fn new_tag_check(&mut self, package: Option<&str>, group: map::FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
-        let key = TagKey::new(group, clean_tag(path).map_err(into_package::refusal)?);
+        let mut path = clean_tag(path).map_err(into_package::refusal)?;
+        if package.is_some() {
+            path = self.own_path(package, &path).map_err(CopyRefusal::Refused)?;
+        }
+        let key = TagKey::new(group, path);
         let named = key_text(&key);
         if tag_api::find_key(&self.tags, &key).is_some() {
             return Err(CopyRefusal::Refused(format!("The level has a {named} already")));
@@ -170,6 +174,7 @@ impl App {
             _ => {}
         }
         let path = clean_tag(&open.text).map_err(|e| into_package::words(into_package::refusal(e)))?;
+        let path = self.own_path_shown(open.package.as_deref(), &path)?;
         let key = TagKey::new(from.group, path);
         if tag_api::find_key(&self.tags, &key).is_some() {
             return Err(format!("The level has a {} already", key_text(&key)));
@@ -244,9 +249,10 @@ impl App {
                 return Ok(());
             }
         };
+        let path = self.own_path(Some(&copy.package), &copy.key.path)?;
         let mut made = None;
-        self.tag_step(format!("new {}", copy.key.path), |app| {
-            made = Some(app.copy_tag_to(like, &copy.key.path)?);
+        self.tag_step(format!("new {}", short_path(&path)), |app| {
+            made = Some(app.copy_tag_to(like, &path)?);
             Ok(())
         })?;
         let id = made.ok_or("nothing was made")?;

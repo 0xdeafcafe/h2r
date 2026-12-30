@@ -397,7 +397,7 @@ fn keep_imports_the_candidate_with_its_provenance_and_the_chat_may_not() {
         m::MAKE_LIKE_KEEP,
         json!({"set": set, "candidate": 0, "package": "mine", "tag": "ui\\made"}),
     );
-    assert_eq!(k["tag"], "tag:bitm:ui\\made");
+    assert_eq!(k["tag"], "tag:bitm:halo2\\user\\mine-00000001\\ui\\made");
     let prov = std::fs::read_to_string(k["provenance"].as_str().unwrap()).unwrap();
     assert!(prov.contains("\"traits\"") && prov.contains("never sent"), "{prov}");
     assert!(t.path("data/packages/mine/bitmaps/made.png").is_file());
@@ -498,7 +498,7 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     // The owner's Keep puts the output, the script and its values in the
     // package: the recipe in the asset's own folder.
     let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": again, "package": "mine", "tag": "ui\\swatch"}));
-    assert_eq!(k["tag"], "tag:bitm:ui\\swatch");
+    assert_eq!(k["tag"], "tag:bitm:halo2\\user\\mine-00000001\\ui\\swatch");
     let recipe = t.path("data/packages/mine/generators/bitmaps/swatch");
     assert!(std::fs::read_to_string(recipe.join("swatch.go")).unwrap().contains("\"again\""));
     assert!(std::fs::read_to_string(recipe.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
@@ -508,7 +508,7 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     // own recipe folder; the first one's files are untouched.
     let first = std::fs::read(recipe.join("swatch.params.json")).unwrap();
     let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": again, "package": "mine", "tag": "ui\\patch"}));
-    assert_eq!(k["tag"], "tag:bitm:ui\\patch");
+    assert_eq!(k["tag"], "tag:bitm:halo2\\user\\mine-00000001\\ui\\patch");
     assert!(t.path("data/packages/mine/generators/bitmaps/patch/swatch.go").is_file());
     assert_eq!(std::fs::read(recipe.join("swatch.params.json")).unwrap(), first);
     // A leftover recipe where a new asset's would go is refused unless replaced.
@@ -616,7 +616,7 @@ fn keep_waits_for_the_preview_of_the_candidates_beside_the_original() {
     assert_eq!(done["sheet_state"], "ready", "{done}");
     assert!(done["sheet"].is_string(), "{done}");
     let k = call(&mut api, &mut app, m::MAKE_LIKE_KEEP, keep);
-    assert_eq!(k["tag"], "tag:bitm:ui\\early");
+    assert_eq!(k["tag"], "tag:bitm:halo2\\user\\mine-00000001\\ui\\early");
 }
 
 #[test]
@@ -635,7 +635,7 @@ fn the_page_keeps_only_the_set_made_like_the_image_it_is_on() {
     assert!(matches!(wrong, Err(crate::app::assets::CopyRefusal::Refused(_))), "{wrong:?}");
     assert!(!t.path("data/packages/mine/bitmaps/wrong.png").exists());
     let k = app.make_like_keep_for(("floor", 0), set, 0, "mine", "ui\\right").unwrap();
-    assert_eq!(k["tag"], "tag:bitm:ui\\right");
+    assert_eq!(k["tag"], "tag:bitm:halo2\\user\\mine-00000001\\ui\\right");
 }
 
 #[test]
@@ -647,7 +647,7 @@ fn a_kind_made_from_a_file_goes_in_the_package_under_its_tag() {
     let png = t.path("swatch.png");
     std::fs::write(&png, bitmap_edit::encode_png(2, 2, &[200u8; 16]).unwrap()).unwrap();
     let said = app.make_import(MakeKind::Bitmap, &png, "mine", "ui\\imported").unwrap();
-    assert!(said.contains("tag:bitm:ui\\imported") && said.contains("mine"), "{said}");
+    assert!(said.contains("tag:bitm:halo2\\user\\mine-00000001\\ui\\imported") && said.contains("mine"), "{said}");
     assert!(t.path("data/packages/mine/bitmaps/imported.png").is_file());
     // No tag given: the file's name makes one, as a dropped file's does.
     let png = t.path("second.png");

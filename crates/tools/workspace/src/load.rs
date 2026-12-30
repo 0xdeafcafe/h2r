@@ -207,7 +207,8 @@ impl fmt::Display for Finding {
 
 /// Everything wrong with one package that needs no map: an item with no
 /// builder, a missing or oversize source, a source its builder refuses, a
-/// `replaces` its builder cannot act on.
+/// `replaces` its builder cannot act on, a new tag outside the
+/// package's own folder.
 pub fn check_package(loaded: &Loaded) -> Vec<Finding> {
     let manifest = &loaded.package.manifest;
     let package = manifest.package.id.clone();
@@ -264,8 +265,47 @@ pub fn check_package(loaded: &Loaded) -> Vec<Finding> {
         if let Err(f) = (builder.check)(&job) {
             out.push(found(f.line, format!("{}: {}", builder.name, f.why)));
         }
+        if let Some(why) = outside_its_folder(manifest, &job) {
+            out.push(found(None, why));
+        }
     }
     out
+}
+
+/// Why the tag that `job`'s item makes may not have the path it has, if it
+/// may not: a package's new tags are in a folder of its own
+/// (docs/formats/content/package-paths.md). What the item changes or brings
+/// in from another level is not new, and keeps the game's path.
+fn outside_its_folder(manifest: &Manifest, job: &Job<'_>) -> Option<String> {
+    if !job.item.adds_tag() {
+        return None;
+    }
+    let key = added_tag(job.item)?;
+    if manifest.may_make(&key.path) || replaces_the_games(job) {
+        return None;
+    }
+    Some(match manifest.own_path(&key.path) {
+        Some(own) => format!("{} is a new tag outside the package's own folder: it is to be called {own}", key.path),
+        None => format!("{} is in the folder of another package's own tags, and this package has no folder", key.path),
+    })
+}
+
+/// Tags of ours that a level has one of, by the name the game looks for in
+/// every level: its clouds and its far world.
+const LEVELS_OWN: [[u8; 4]; 2] = [*b"clds", *b"wrld"];
+
+/// Whether `job`'s item, which names no `replaces`, is still not a new tag:
+/// a level's clouds, one brought from another level, a sound heard in place of
+/// the game's, or the mouths of one.
+fn replaces_the_games(job: &Job<'_>) -> bool {
+    if added_tag(job.item).is_some_and(|key| LEVELS_OWN.contains(&key.group.0)) {
+        return true;
+    }
+    if job.item.kind == Kind::Tag && crate::tagitem::taken(job.source).is_some() {
+        return true;
+    }
+    job.item.kind == Kind::Sound
+        && (crate::sound::doc_of(job).is_ok_and(|doc| doc.replace) || crate::sound::mouths_of(job).is_ok_and(|mouths| mouths.is_some()))
 }
 
 /// Files and folders in `dir` a package may not hold, by name (a package
@@ -387,9 +427,7 @@ fn overlap(a: &Maps, b: &Maps) -> bool {
     match (a, b) {
         (Maps::Scope(All), _) | (_, Maps::Scope(All)) => true,
         (Maps::Scope(x), Maps::Scope(y)) => x == y,
-        (Maps::Names(x), Maps::Names(y)) => x
-            .iter()
-            .any(|x| y.iter().any(|y| x.eq_ignore_ascii_case(y))),
+        (Maps::Names(x), Maps::Names(_)) => x.iter().any(|x| b.takes(x)),
         // A map's name does not say its class: assume it can be.
         _ => true,
     }

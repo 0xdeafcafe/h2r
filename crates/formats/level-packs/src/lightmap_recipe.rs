@@ -235,13 +235,13 @@ pub struct Resolved {
     pub problems: Vec<String>,
 }
 
-pub use content::package::bare_map;
+pub use content::package::level_key;
 
 /// The recipe of `map` over the package folders `stack`, first to load
 /// first: every `lightmap` item whose `maps` take the map, laid over the
 /// defaults in order.
 pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
-    let map = bare_map(map);
+    let map = level_key(map);
     let mut out = Resolved::default();
     for dir in stack {
         let manifest = hostfs::read_to_string(dir.join(MANIFEST_FILE))

@@ -4052,7 +4052,7 @@ mod tests {
         std::fs::create_dir_all(pkg.join("edits")).unwrap();
         std::fs::write(
             pkg.join("package.toml"),
-            "[package]\nformat = 1\nid = \"kit-test\"\nname = \"Kit test\"\n\n[[item]]\nkind = \"edits\"\nsource = \"edits/kit.yaml\"\n",
+            "[package]\nformat = 1\nid = \"kit-test\"\nname = \"Kit test\"\nspace = \"kit-test-00000001\"\n\n[[item]]\nkind = \"edits\"\nsource = \"edits/kit.yaml\"\n",
         )
         .unwrap();
         std::fs::write(
@@ -4242,7 +4242,7 @@ mod tests {
         assert!(app.edits.picker.is_none(), "nothing asks");
         let doc = app.front_doc().unwrap();
         assert!(matches!(doc, crate::app::Doc::SourceAsset(_)));
-        assert_eq!(app.doc_asset(doc).as_deref(), Some("tag:weap:objects\\weapons\\rifle_copy"));
+        assert_eq!(app.doc_asset(doc).as_deref(), Some("tag:weap:halo2\\user\\unsorted-00000001\\objects\\weapons\\rifle_copy"));
         let like = pkg.join("tags/objects/weapons/rifle_copy.weap.yaml");
         assert_eq!(
             std::fs::read_to_string(like).unwrap(),

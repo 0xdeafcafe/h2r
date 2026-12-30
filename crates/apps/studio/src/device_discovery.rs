@@ -433,7 +433,7 @@ pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
         }
         files.push((file.to_owned(), bytes));
     }
-    let map = content::package::bare_map(&manifest.base.map);
+    let map = content::package::level_key(&manifest.base.map);
     let mut lightmaps = Vec::new();
     for folder in names(&data.join("lightmaps"), Path::is_dir) {
         let Some(bsp) = folder.strip_prefix(&map).and_then(|f| f.strip_prefix("-bsp")) else {

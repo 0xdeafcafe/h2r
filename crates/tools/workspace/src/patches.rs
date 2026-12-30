@@ -296,7 +296,7 @@ impl Patch {
         match &self.maps {
             Maps::Scope(MapScope::All) => true,
             Maps::Scope(s) => class.is_none_or(|c| c == *s),
-            Maps::Names(n) => n.iter().any(|n| n.eq_ignore_ascii_case(map)),
+            Maps::Names(_) => self.maps.takes(map),
         }
     }
 

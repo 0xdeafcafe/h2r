@@ -133,7 +133,7 @@ fn lay_with_mesh(
     }
     let built_in: Arc<[_]> = built_in.into();
     *held() = Some(State {
-        map: level_packs::lightmap_recipe::bare_map(map),
+        map: level_packs::lightmap_recipe::level_key(map),
         looks,
         built_in: Arc::clone(&built_in),
         placed: found.doc.surfaces.len() + found.doc.sheets.len(),
@@ -151,7 +151,7 @@ fn lay_with_mesh(
 pub fn none(map: &str) {
     let found = read(map);
     *held() = Some(State {
-        map: level_packs::lightmap_recipe::bare_map(map),
+        map: level_packs::lightmap_recipe::level_key(map),
         looks: Vec::new(),
         built_in: Arc::default(),
         placed: found.doc.surfaces.len() + found.doc.sheets.len(),

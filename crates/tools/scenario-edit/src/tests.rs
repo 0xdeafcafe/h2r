@@ -2571,6 +2571,7 @@ mod packages {
             dir: dir.into(),
             activate: false,
             tool: None,
+            space: Some("lockout-moved-0123abcd".into()),
         }
     }
 
@@ -2672,6 +2673,7 @@ mod packages {
             (f.name.as_str(), f.dir.as_str()),
             ("Lockout Moved", "lockout-moved")
         );
+        assert_eq!(f.space.as_deref(), Some("lockout-moved-0123abcd"));
         // A second edit; opening another package over it is refused.
         ed.apply(Command::set(
             BlockKind::StartingLocations,

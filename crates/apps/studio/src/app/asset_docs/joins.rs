@@ -112,8 +112,15 @@ impl App {
         }).map(|index| (kind, index))
     }
 
+    /// Where the vehicle that document `id` makes goes: in its package's own
+    /// folder.
+    pub(super) fn asset_tag_path(&self, id: u64) -> Result<String, String> {
+        let open = self.asset_docs.get(id)?;
+        self.own_path_shown(Some(&open.package), &open.asset().tag_path())
+    }
+
     pub(crate) fn asset_placed_tag(&self, id: u64) -> Option<TagId> {
-        let path = self.asset_docs.get(id).ok()?.asset().tag_path();
+        let path = self.asset_tag_path(id).ok()?;
         let tag = self.tags.tags().iter().find(|t| t.group.0 == *b"vehi" && t.name.eq_ignore_ascii_case(&path))?;
         self.asset_placement(tag.id).map(|_| tag.id)
     }

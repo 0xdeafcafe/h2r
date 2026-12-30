@@ -100,7 +100,7 @@ impl App {
                         self.info(format!(
                             "added {} to {package} as {}",
                             file.display(),
-                            v["tag"].as_str().unwrap_or("a bitmap")
+                            v["tag"].as_str().map_or_else(|| "a bitmap".to_owned(), content::package::short_tag)
                         ));
                     }
                     Err(e) => self.error(why(e)),

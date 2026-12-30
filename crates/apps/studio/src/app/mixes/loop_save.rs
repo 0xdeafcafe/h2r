@@ -450,7 +450,10 @@ impl App {
         for (n, (slot, wave)) in Slot::of(into).into_iter().zip(waves).enumerate() {
             let had = self.loop_has(&held, slot);
             let to = match &had {
-                Has::None => Has::Own(self.free_path(&package, &held, slot.path(&target.tag))),
+                Has::None => {
+                    let path = self.own_path(Some(&package), &slot.path(&target.tag))?;
+                    Has::Own(self.free_path(&package, &held, path))
+                }
                 had => had.clone(),
             };
             let takes = self.loop_takes(&package, &to)?;

@@ -350,6 +350,26 @@ impl App {
         Ok(pkg)
     }
 
+    /// Where a new tag called `path` goes in the package a save goes to
+    /// ([`Self::save_package`], which makes Unsorted when it is not there).
+    pub fn own_path(&self, package: Option<&str>, path: &str) -> Result<String, String> {
+        let package = self.patch_package(package);
+        if package == SCRATCH && package_doc::ensure_unsorted(&self.data_root()).map_err(|e| e.to_string())? {
+            self.packages_changed();
+        }
+        package_doc::own_path(&self.data_root(), &package, path).map_err(|e| e.to_string())
+    }
+
+    /// [`Self::own_path`] for a preview, which writes nothing: `path` as it
+    /// is where Unsorted is still to be made.
+    pub fn own_path_shown(&self, package: Option<&str>, path: &str) -> Result<String, String> {
+        let package = self.patch_package(package);
+        if package == SCRATCH && package_doc::local_dir(&self.data_root(), &package).is_err() {
+            return Ok(path.to_owned());
+        }
+        package_doc::own_path(&self.data_root(), &package, path).map_err(|e| e.to_string())
+    }
+
     /// [`Self::patch_package`] for the bar's every frame.
     pub fn write_target_name(&self) -> String {
         self.patch_package(None)

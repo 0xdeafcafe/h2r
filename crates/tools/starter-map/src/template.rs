@@ -544,6 +544,9 @@ pub struct Template {
     /// `land` with its materials read ([`Template::prepared`]).
     #[serde(skip)]
     pub laid: Option<crate::ground::Ready>,
+    /// The folder of the map's own tags ([`crate::build::Request::space`]).
+    #[serde(skip)]
+    pub space: Option<String>,
 }
 
 /// What both kinds share: the base, the biped and the scenario path.
@@ -552,11 +555,17 @@ pub struct Common<'a> {
     pub base: &'a str,
     pub biped: &'a str,
     pub scenario: &'a str,
+    /// The folder the level's own tag goes in, over the path of `scenario`.
+    pub space: Option<&'a str>,
 }
 
 impl Common<'_> {
-    /// The scenario path of a map called `name`.
+    /// The scenario path of a map called `name`. A map with a folder of its
+    /// own is in that folder, `halo2\user\<slug>-<id>\<name>`.
     pub fn scenario_path(&self, name: &str) -> String {
+        if let Some(space) = self.space {
+            return content::package::space::place(space, name);
+        }
         self.scenario.replace("{name}", name)
     }
 }
@@ -703,11 +712,13 @@ impl Template {
                 base: &self.multiplayer.base,
                 biped: &self.multiplayer.biped,
                 scenario: &self.multiplayer.scenario,
+                space: self.space.as_deref(),
             },
             Kind::Campaign => Common {
                 base: &self.campaign.base,
                 biped: &self.campaign.biped,
                 scenario: &self.campaign.scenario,
+                space: self.space.as_deref(),
             },
         }
     }

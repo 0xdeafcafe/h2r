@@ -150,7 +150,7 @@ fn a_target_is_set_a_part_at_a_time_and_the_sound_is_saved_there() {
     let v = call(api, app, m::MIX_TARGET, json!({"distance": null}));
     assert!(v["target"].get("distance").is_none(), "{v}");
     let v = call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
-    assert_eq!((&v["tag"], &v["clipped"]), (&json!("sounds\\hum"), &json!(0)));
+    assert_eq!((&v["tag"], &v["clipped"]), (&json!("halo2\\user\\mine-00000001\\sounds\\hum"), &json!(0)));
     assert!(std::path::Path::new(v["file"].as_str().unwrap()).is_file());
     assert_eq!(call(api, app, m::MIX_READ, json!({}))["unsaved"], false);
 }
@@ -245,7 +245,7 @@ fn a_looping_sound_is_saved_a_part_over_each_of_its_sounds() {
     // With no start of its own, what is before the loop is a new sound.
     call(api, app, m::LSND_SET, json!({"tag": tag, "track": 0, "field": "in", "value": null}));
     call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
-    let start = r"snd!:sounds\music\test_loop_start";
+    let start = r"snd!:halo2\user\mine-00000001\sounds\music\test_loop_start";
     let told = |app: &App| app.patches_read("mine").unwrap().iter().flat_map(|p| p.set.clone()).any(|l| l.path == "tracks[0].sound_in" && l.value == start);
     assert!(told(app));
     call(api, app, m::MIX_RANGE, json!({"op": "delete", "from": 0, "to": 38_400}));

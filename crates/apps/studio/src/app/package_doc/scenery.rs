@@ -18,7 +18,7 @@ use workspace::{BlockLine, Mode, Op, SetLine, TagEdit, edits_text};
 
 use super::{
     Failed, Item, Kind, Loaded, MANIFEST_FILE, Maps, Params, Refused, Res, Wrote, commit, json,
-    loaded_local,
+    give_space, loaded_local, own_path_of,
 };
 
 const SCEN: FourCC = FourCC(*b"scen");
@@ -134,7 +134,8 @@ pub(crate) fn place(
             donor
         }
         Collision::None => {
-            let path = format!("studio\\scenery\\{id}\\decor");
+            give_space(&mut manifest)?;
+            let path = own_path_of(&manifest, &format!("studio\\scenery\\{id}\\decor"))?;
             let scen = TagKey::new(SCEN, &path);
             let hlmt = TagKey::new(HLMT, path);
             for (key, document) in [

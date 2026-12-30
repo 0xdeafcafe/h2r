@@ -2,10 +2,10 @@
 
 use crate::app::App;
 
-/// The map's bare name: `ascension` for `maps/Ascension.map`.
+/// The level's key: `ascension` for `maps/Ascension.map`, and `halo3_zanzibar`
+/// for a level of Halo 3.
 pub fn bare(map: &str) -> String {
-    let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
-    file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
+    content::package::level_key(map)
 }
 
 /// The map sets are kept for: the open level, else the paired game's.

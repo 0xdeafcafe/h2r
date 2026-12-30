@@ -196,6 +196,20 @@ fn scope_words_take_their_maps() {
     assert!(Maps::Scope(MapScope::All).takes("anything"));
 }
 
+/// Halo 2 and Halo 3 both have a `zanzibar`, and Halo 1 and Halo 2 a
+/// `beavercreek`: the light of one is not the light of the other.
+#[test]
+fn a_recipe_is_for_the_level_of_its_own_game() {
+    let root = scratch("games");
+    let pkg = package(&root, "mine", "[\"zanzibar\"]", "density: 4\n");
+    let from = |map: &str| resolve(&[pkg.clone()], map).from.len();
+    assert_eq!((from("zanzibar"), from("maps/Zanzibar.map")), (1, 1));
+    for other in ["halo3/zanzibar", "halo3_zanzibar.map"] {
+        assert_eq!(from(other), 0, "{other}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_manifest_refuses_a_bundle_or_a_transport_cache() {
     for file in ["lightmaps/x.h2lm", "transport.h2gi", "lightmaps/x.h2lb"] {

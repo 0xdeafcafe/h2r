@@ -1061,7 +1061,7 @@ fn suggested_path(name: &str, update: bool) -> String {
     if update {
         name.to_owned()
     } else {
-        format!("{name}_made")
+        format!("{}_made", content::package::short_path(name))
     }
 }
 

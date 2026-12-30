@@ -684,6 +684,7 @@ impl Session {
                 dir: dir.to_owned(),
                 activate: false,
                 tool: m.package.tool,
+                space: m.package.space,
             })
         });
         opened.unwrap_or_else(|| PackageForm {

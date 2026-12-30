@@ -33,7 +33,7 @@ use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
 use super::super::art_reads::is_reading;
-use super::super::lsnd::SND;
+use super::super::lsnd::{LSND, SND};
 use super::super::sound_replace::{NewTake, Placing, take_file};
 use super::super::package_doc::Moved;
 use super::super::{App, package_doc};
@@ -131,7 +131,7 @@ impl App {
             None if into.alternate => format!("track{}-alternate", into.track),
             None => format!("track{}", into.track),
         };
-        format!("sources/music/{}/{which}-{}", target.tag.replace('\\', "/"), target.permutation)
+        format!("sources/music/{}/{which}-{}", content::package::short_path(&target.tag).replace('\\', "/"), target.permutation)
     }
 
     /// The document the parts `target` says were last made with, in the
@@ -166,19 +166,26 @@ impl App {
         self.mix_finish(id)?;
         // Whether it goes over a sound of the level's is asked of its tags.
         self.sync_tags();
-        let mix = self.mixes.get_mut(id)?;
-        let target = match &mix.project().target {
-            Some(target) => target.clone(),
-            None => {
-                let new = Target::new(&mix.new_path());
+        let mix = self.mixes.get(id)?;
+        let package = package.map(str::to_owned).or_else(|| mix.package.clone());
+        let given = mix.project().target.clone();
+        let goes = given.clone().unwrap_or_else(|| Target::new(&mix.new_path()));
+        let target = self.mix_goes_into(goes, package.as_deref())?;
+        if given.as_ref() != Some(&target) {
+            let (into, new) = (target.clone(), given.is_none());
+            let mix = self.mixes.get_mut(id)?;
+            if new {
                 mix.step("Goes into", None, |p| {
-                    (p.target, p.taken) = (Some(new.clone()), None);
+                    p.target = Some(into);
+                    p.taken = None;
                     Ok(())
                 })?;
-                new
+            } else {
+                // The person chose it: that it is in the package's own folder
+                // is no step of theirs, so one Undo takes the choice back.
+                mix.place_target(into);
             }
-        };
-        let package = package.map(str::to_owned).or_else(|| mix.package.clone());
+        }
         if target.looping.is_some() {
             return self.mix_save_loop(id, &target, package.as_deref());
         }
@@ -211,6 +218,27 @@ impl App {
         self.mix_write(id, &package, &dir, &path)?;
         self.mix_written(id, &package, &path)?;
         Ok(Saved { package, tag: target.tag, path, duration_ms, clipped: made.clipped })
+    }
+
+    /// `target` as a save to `package` writes it: a new sound goes in the
+    /// package's own folder, and the game's stays where it is.
+    fn mix_goes_into(&mut self, target: Target, package: Option<&str>) -> Result<Target, String> {
+        if self.mix_is_the_games(&target) {
+            return Ok(target);
+        }
+        let (group, what) = if target.looping.is_some() { (LSND, "a looping sound") } else { (SND, "a sound") };
+        self.mix_is_new(group, &target.tag, what)?;
+        let tag = self.own_path(package, &target.tag)?;
+        Ok(Target { tag, ..target })
+    }
+
+    /// Whether the open level has the sound, or the looping sound, that
+    /// `target` is in.
+    fn mix_is_the_games(&self, target: &Target) -> bool {
+        match target.looping {
+            Some(_) => self.loop_tag(&target.tag).is_some(),
+            None => sound_named(self.shown_tags(), &target.tag).is_some(),
+        }
     }
 
     /// Save a batch from one mix render. If a later write fails, put
@@ -334,6 +362,12 @@ impl App {
             && *k == key
         {
             return takes.clone();
+        }
+        let mut target = target;
+        if !self.mix_is_the_games(&target)
+            && let Ok(tag) = self.own_path_shown(Some(&package), &target.tag)
+        {
+            target.tag = tag;
         }
         let takes = match sound_named(self.shown_tags(), &target.tag) {
             _ if target.looping.is_some() => {

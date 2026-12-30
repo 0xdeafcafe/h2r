@@ -39,7 +39,7 @@ pub(super) fn package(dir: &std::path::Path, id: &str) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
         dir.join("package.toml"),
-        format!("[package]\nformat = 1\nid = \"{id}\"\nname = \"{id}\"\n"),
+        format!("[package]\nformat = 1\nid = \"{id}\"\nname = \"{id}\"\nspace = \"{id}-00000001\"\n"),
     )
     .unwrap();
 }
@@ -70,7 +70,7 @@ fn import_copies_the_wav_in_and_the_item_checks_clean() {
         m::IMPORT_SOUND,
         json!({"file": t.path("clip.wav").display().to_string(), "package": "mine", "tag": "sounds/pogo/boing"}),
     );
-    assert_eq!(v["tag"], "tag:snd!:sounds\\pogo\\boing");
+    assert_eq!(v["tag"], "tag:snd!:halo2\\user\\mine-00000001\\sounds\\pogo\\boing");
     assert_eq!(v["source"], "sounds/boing.wav");
     assert_eq!(v["sidecar"], Value::Null);
     assert_eq!(v["item"], 0);
@@ -93,7 +93,7 @@ fn import_copies_the_wav_in_and_the_item_checks_clean() {
     let man = manifest(&t);
     assert_eq!(man.items.len(), 1);
     assert_eq!(man.items[0].kind, ::content::package::Kind::Sound);
-    assert_eq!(man.items[0].tag.as_deref(), Some("sounds\\pogo\\boing"));
+    assert_eq!(man.items[0].tag.as_deref(), Some("halo2\\user\\mine-00000001\\sounds\\pogo\\boing"));
     assert!(std::fs::read_to_string(dir.join("package.lock")).unwrap().contains("sounds/boing.wav"));
     // As `h2 package check` reads it: the item resamples and encodes.
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
@@ -205,7 +205,7 @@ fn a_png_import_copies_it_in_and_the_item_checks_clean() {
         m::IMPORT_BITMAP,
         json!({"file": t.path("pic.png").display().to_string(), "package": "mine", "tag": "ui/pogo/icon"}),
     );
-    assert_eq!(v["tag"], "tag:bitm:ui\\pogo\\icon");
+    assert_eq!(v["tag"], "tag:bitm:halo2\\user\\mine-00000001\\ui\\pogo\\icon");
     assert_eq!(v["source"], "bitmaps/icon.png");
     assert_eq!((v["width"].clone(), v["height"].clone()), (json!(3), json!(2)));
     assert_eq!((v["format"].clone(), v["bytes"].clone()), (json!("argb8888"), json!(128)));
@@ -216,7 +216,7 @@ fn a_png_import_copies_it_in_and_the_item_checks_clean() {
     let man = manifest(&t);
     assert_eq!(man.items.len(), 1);
     assert_eq!(man.items[0].kind, ::content::package::Kind::Bitmap);
-    assert_eq!(man.items[0].tag.as_deref(), Some("ui\\pogo\\icon"));
+    assert_eq!(man.items[0].tag.as_deref(), Some("halo2\\user\\mine-00000001\\ui\\pogo\\icon"));
     assert!(std::fs::read_to_string(dir.join("package.lock")).unwrap().contains("bitmaps/icon.png"));
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     assert_eq!(::workspace::check_package(&loaded), vec![]);
@@ -276,7 +276,7 @@ fn import_model_adds_its_atlas_and_opens_the_model_source() {
         m::IMPORT_MODEL,
         json!({"file": t.path("out/model.yaml"), "package": "mine", "tag": "models/invented/box"}),
     );
-    assert_eq!(v["tag"], "tag:hlmt:models\\invented\\box");
+    assert_eq!(v["tag"], "tag:hlmt:halo2\\user\\mine-00000001\\models\\invented\\box");
     assert_eq!(v["doc"], "item:mine:0");
     let doc = app.front_doc().unwrap();
     assert!(matches!(
@@ -298,19 +298,19 @@ fn a_dropped_source_file_becomes_the_item_of_its_kind() {
     let v = call(&mut api, &mut app, m::ASSET_DROP, json!({"file": file("Boing Loud.wav"), "package": "mine"}));
     assert_eq!((v["kind"].clone(), v["package"].clone()), (json!("sound"), json!("mine")));
     let sound = v["tag"].as_str().unwrap().to_owned();
-    assert!(sound.starts_with("sounds\\"), "{sound}");
+    assert!(sound.starts_with("halo2\\user\\mine-00000001\\sounds\\"), "{sound}");
     // The drop opens the same Sound document as opening the package item.
     assert!(v["front"].as_str().is_some_and(|d| d.starts_with("mix:")), "{v}");
     // With no package the edit target takes it.
     call(&mut api, &mut app, m::PACKAGE_TARGET, json!({"id": "mine"}));
     let v = call(&mut api, &mut app, m::ASSET_DROP, json!({"file": file("pic.png")}));
-    assert_eq!((v["kind"].clone(), v["tag"].clone()), (json!("bitmap"), json!("bitmaps\\pic")));
+    assert_eq!((v["kind"].clone(), v["tag"].clone()), (json!("bitmap"), json!("halo2\\user\\mine-00000001\\bitmaps\\pic")));
     let man = manifest(&t);
     assert_eq!(man.items.len(), 2);
     assert_eq!(man.items[0].kind, ::content::package::Kind::Sound);
     assert_eq!(man.items[0].tag.as_deref(), Some(sound.as_str()));
     assert_eq!(man.items[1].kind, ::content::package::Kind::Bitmap);
-    assert_eq!(man.items[1].tag.as_deref(), Some("bitmaps\\pic"));
+    assert_eq!(man.items[1].tag.as_deref(), Some("halo2\\user\\mine-00000001\\bitmaps\\pic"));
     let loaded = ::workspace::Loaded::from_dir(&t.path("data/packages/mine")).unwrap();
     assert_eq!(::workspace::check_package(&loaded), vec![]);
 }

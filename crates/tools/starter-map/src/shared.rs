@@ -302,7 +302,7 @@ fn bare(stage: &Path, r: &MapRecipe, discs: &Discs, tools: &Tools) -> Result<Vec
         let doc = Document::parse(text).map_err(|e| Error::Structure(format!("{BLOCKOUT_FILE}: {e}")))?;
         template = template.with_structure(doc);
     }
-    let req = Request { name: r.name.clone(), title: r.title.clone(), kind, shared: None };
+    let req = Request { name: r.name.clone(), title: r.title.clone(), kind, shared: None, space: r.space.clone() };
     let mesh = load_mesh(&own, &r.name)?;
     let written = write(&build_with(&template, &req, &disc, mesh.as_ref())?, stage, true)?;
     let Some(placed) = placed else { return package_map(stage, &r.name) };
@@ -479,6 +479,7 @@ pub fn share(data_root: &Path, name: &str, tools: &Tools) -> Result<Shared> {
         texts,
         parts,
         level: None,
+        space: working.manifest.package.space.clone(),
     };
     let stage = Stage::new(data_root, name)?;
     let discs =
@@ -510,6 +511,7 @@ pub fn share(data_root: &Path, name: &str, tools: &Tools) -> Result<Shared> {
     m.package.name.clone_from(&title);
     m.package.author.clone_from(&working.manifest.package.author);
     m.package.description.clone_from(&working.manifest.package.description);
+    m.package.space.clone_from(&working.manifest.package.space);
     // Listed with the maps from others, as on their machines: the working map
     // is the one under Custom Maps.
     m.package.tool = None;

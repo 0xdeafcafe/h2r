@@ -921,7 +921,7 @@ impl App {
             .or_else(|| {
                 self.pairing.engine.cloud_layer.as_ref().and_then(|l| l["map"].as_str()).map(str::to_owned)
             })
-            .map(|m| level_packs::lightmap_recipe::bare_map(&m))
+            .map(|m| level_packs::lightmap_recipe::level_key(&m))
             .filter(|m| !m.is_empty())
     }
 

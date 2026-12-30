@@ -827,7 +827,7 @@ fn beginning(dir: &Temp) -> (App, Headless) {
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
     let mine = dir.0.join("data/packages/mine");
     std::fs::create_dir_all(&mine).unwrap();
-    std::fs::write(mine.join("package.toml"), "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\n").unwrap();
+    std::fs::write(mine.join("package.toml"), "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\nspace = \"mine-00000001\"\n").unwrap();
     app.packages_changed();
     app.new_asset.form.package = "mine".to_owned();
     app.open_tool_page(LinkPage::NewPicture);
@@ -866,7 +866,7 @@ fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
     frames(&mut h, &mut app, 2);
     click(&mut h, &mut app, &format!("{NEW}>new-picture-way-0"));
     frames(&mut h, &mut app, 3);
-    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\temple_moss"));
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:halo2\user\mine-00000001\textures\temple_moss"));
     let doc = app.visible_doc().unwrap();
     assert_eq!(app.doc_title(doc), "temple_moss");
     assert!(!app.link_page_open(LinkPage::NewPicture), "the page has done its work");
@@ -1242,7 +1242,7 @@ fn a_new_picture_begins_from_the_game_s_size_or_from_a_file() {
     let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{FLOOR}")).unwrap();
     click(&mut h, &mut app, &format!("pick-{:x}", tag.0));
     frames(&mut h, &mut app, 3);
-    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\floor"));
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:halo2\user\mine-00000001\textures\floor"));
     let d = app.pixels.doc.as_ref().unwrap();
     assert_eq!((d.width(), d.height()), (4, 4));
     assert_eq!(shown(&app, [0, 0]), [0; 4], "none of the disc's pixels go into a package");
@@ -1254,10 +1254,10 @@ fn a_new_picture_begins_from_the_game_s_size_or_from_a_file() {
     assert!(app.picture_drop(&file));
     frames(&mut h, &mut app, 4);
     assert_eq!(app.new_asset.staged.as_ref().unwrap().file, "Red Rust.png");
-    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\floor"));
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:halo2\user\mine-00000001\textures\floor"));
     click(&mut h, &mut app, "pane-new-picture-about>##staged-keep");
     assert!(app.new_asset.staged.is_none());
-    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\red_rust"));
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:halo2\user\mine-00000001\textures\red_rust"));
     assert_eq!(shown(&app, [1, 0]), PAINT);
 }
 

@@ -111,6 +111,7 @@ pub fn character(id: &str) -> Option<&'static Character> {
 
 /// Who says the dialogue sound `tag`, when its path tells.
 pub fn character_of(tag: &str) -> Option<&'static Character> {
+    let tag = content::package::short_path(tag);
     CHARACTERS.iter().find(|c| Rules::of(c).matches(tag))
 }
 
@@ -121,7 +122,7 @@ pub fn norm(name: &str) -> String {
 
 /// Whether `tag` is a dialogue sound.
 pub fn is_dialogue(tag: &str) -> bool {
-    norm(tag).starts_with(r"sound\dialog\")
+    content::package::short_path(&norm(tag)).starts_with(r"sound\dialog\")
 }
 
 /// The leaf of a tag path.

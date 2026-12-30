@@ -891,7 +891,8 @@ steps from there to a block-out and a play-test.
 `map.new {name, kind?, template?, replace?, discard?}` (`api/new_map.rs`) is the Level choice in File > New > New...
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
-opens the map.
+opens the map. The level's own tags are in a folder of its own,
+`halo2\user\<name>-<id>\...` ([package-paths.md](../../../formats/content/package-paths.md)).
 
 | Param | Value |
 |---|---|

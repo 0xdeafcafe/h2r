@@ -231,7 +231,7 @@ pub mod package_doc {
     pub(crate) use document::{Document, PaneRead};
     pub(super) use sources::{document_place, item_tag, put_after_sounds, put_document, put_sound};
     pub(super) use files::{Moved, add_items, keep_item, move_files, place, put_asset_set, relock, sound_sources, tag_sources};
-    pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
+    pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, own_path, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target, target_id};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};

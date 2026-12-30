@@ -103,6 +103,7 @@ fn write(from: &Source, data: &Path, name: &str, title: &str, plays: Plays) -> R
     manifest.package.name = title.to_owned();
     manifest.package.tool = Some(STUDIO_TOOL.to_owned());
     manifest.package.copy_of = Some(from.served());
+    manifest.package.space = Some(super::slug::new_space(title)?);
     let whole = format!("{name}.map");
     manifest.patches = vec![Layer { file: whole.clone(), sha256: sha }];
     if plays == Plays::Multiplayer {

@@ -62,10 +62,34 @@ pub(crate) fn package_dir(data_root: &Path, package: &str) -> Result<PathBuf, Co
     }
 }
 
+/// Where a new tag called `path` goes in the package in `dir`
+/// (`package_doc::own_path`).
+pub(crate) fn own_path_in(dir: &Path, path: &str) -> Result<String, CopyRefusal> {
+    let place = dir.file_name().and_then(|id| id.to_str()).zip(dir.parent().and_then(Path::parent));
+    let (id, data) = place.ok_or_else(|| CopyRefusal::Failed(format!("{} is no package's folder", dir.display())))?;
+    super::package_doc::own_path(data, id, path).map_err(|e| CopyRefusal::Refused(e.to_string()))
+}
+
 /// Runs `importer` on `bytes`, what the file `file` holds, and writes it into
-/// the local package `package`; the answer is what the build will write, with
-/// the item and the directory.
+/// the local package `package` as a new tag, in the package's own folder; the
+/// answer is what the build will write, with the item and the directory.
 pub(crate) fn import_bytes(
+    importer: &dyn Importer,
+    data_root: &Path,
+    file: &Path,
+    bytes: &[u8],
+    package: &str,
+    options: &Options,
+) -> Result<Value, CopyRefusal> {
+    let dir = package_dir(data_root, package)?;
+    let tag = importer::clean_tag(&options.tag).map_err(refusal)?;
+    let options = Options { tag: own_path_in(&dir, &tag)?, class: options.class.clone() };
+    import_as_named(importer, data_root, file, bytes, package, &options)
+}
+
+/// [`import_bytes`] at the path as it is given: a sound that is to be heard in
+/// place of the game's has the game's path.
+pub(crate) fn import_as_named(
     importer: &dyn Importer,
     data_root: &Path,
     file: &Path,
@@ -123,7 +147,7 @@ pub(super) fn write_tag_item(
             "package {package:?} adds {group}:{path} already"
         )));
     }
-    let source = format!("tags/{}.{group}.yaml", path.replace('\\', "/"));
+    let source = format!("tags/{}.{group}.yaml", content::package::short_path(path).replace('\\', "/"));
     let file = dir.join(&source);
     if file.fs_exists() {
         return Err(Refused(format!("{} exists", file.display())));

@@ -678,6 +678,7 @@ requires = ["core"]                # must be present and load first
 after = ["superbounce"]            # order only, when present
 features = ["pogo"]                # game features the content needs
 # built_from_disc = true           # holds the disc's geometry: it stays on the player's devices
+# space = "better-sniper-9f3ac21e" # the folder of its own new tags; ick makes it (not in ours)
 
 [credit]                           # live_proto::maps::Credit
 authors = ["Alexander Forbes-Reed"]

@@ -181,7 +181,7 @@ fn new_from_writes_a_copy_as_a_new_patch_after_counting_its_closure() {
         json!({"tag": TAG, "path": path, "maps": ["lockout"], "preflight": true}),
     );
     assert_eq!(v["ok"], true, "{v}");
-    assert_eq!(v["patch"]["tag"], "jpt!:invented\\dmg\\a_copy");
+    assert_eq!(v["patch"]["tag"], "jpt!:halo2\\user\\br-00000001\\invented\\dmg\\a_copy");
     assert_eq!(v["closure"][0]["added"], 1);
     assert_eq!(v["wrote"], false);
 
@@ -205,15 +205,9 @@ fn new_from_writes_a_copy_as_a_new_patch_after_counting_its_closure() {
     assert!(again.code == code::REFUSED && again.message.contains("already"), "{}", again.message);
     assert_eq!(call(&mut api, &mut app, m::PATCHES_LIST, json!({}))["patches"].as_array().unwrap().len(), 1);
 
-    // The copy needs a path of its own.
-    let e = api
-        .call(
-            &mut app,
-            m::TAG_NEW_FROM,
-            json!({"tag": TAG, "path": "invented\\dmg\\a", "maps": ["lockout"]}),
-        )
-        .unwrap_err();
-    assert_eq!(e.code, code::REFUSED);
+    // One called what it is a copy of is another tag, in the package's folder.
+    let v = call(&mut api, &mut app, m::TAG_NEW_FROM, json!({"tag": TAG, "path": "invented\\dmg\\a", "maps": ["lockout"]}));
+    assert_eq!(v["patch"]["tag"], "jpt!:halo2\\user\\br-00000001\\invented\\dmg\\a");
 }
 
 /// A converted Halo 3 level `guardian` in the tree: its lift reads a

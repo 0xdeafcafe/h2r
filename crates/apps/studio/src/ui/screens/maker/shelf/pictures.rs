@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ::workspace::{GameSet, added_tag};
-use content::package::{Item, Kind, MANIFEST_FILE, Manifest};
+use content::package::{Item, Kind, MANIFEST_FILE, Manifest, short_path};
 use hostfs::PathExt;
 
 use crate::app::map_pack::Picture;
@@ -141,7 +141,7 @@ fn free_name(app: &App, manifest: &Manifest, dir: &Path, from: &str, kind: &Asse
         let file = format!("bitmaps/{name}.png");
         let occupied = manifest.items.iter().any(|item| {
             item.source.as_deref().is_some_and(|source| source.eq_ignore_ascii_case(&file))
-                || added_tag(item).is_some_and(|key| key.group.0 == *b"bitm" && key.path.eq_ignore_ascii_case(&tag))
+                || added_tag(item).is_some_and(|key| key.group.0 == *b"bitm" && short_path(&key.path).eq_ignore_ascii_case(&tag))
         });
         if !occupied
             && !dir.join(file).fs_exists()

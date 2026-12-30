@@ -956,6 +956,7 @@ mod tests {
             texts: Default::default(),
             parts: Default::default(),
             level: None,
+            space: None,
         };
         let recipe = recipe.encode().unwrap();
         std::fs::write(pkg.join("field.map"), &built).unwrap();

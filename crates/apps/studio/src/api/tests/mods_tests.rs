@@ -274,10 +274,10 @@ fn a_diff_lists_the_changes_per_asset_and_a_fork_shows_for_its_map_only() {
         .map(|a| a["asset"].as_str().unwrap())
         .collect();
     assert!(
-        added.contains(&"tag:weap:objects\\weapons\\kit_new"),
+        added.contains(&"tag:weap:halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new"),
         "{added:?}"
     );
-    assert!(added.contains(&"tag:bitm:ui\\icon"), "{added:?}");
+    assert!(added.contains(&"tag:bitm:halo2\\user\\kit-test-00000001\\ui\\icon"), "{added:?}");
     // The open map is the only level the broad edit reaches.
     assert_eq!(v["levels"], json!(["example"]));
     assert_eq!(v["built"], false);
@@ -326,7 +326,7 @@ fn scoped_patch_diff_resolves_the_tag_on_each_map_and_in_an_earlier_package() {
 
     // Alpha holds the screen on disc. Only beta takes kit-test's new weapon.
     let screen = format!("wgit:{}", fixture::SCREEN_TAG);
-    let kit = "weap:objects\\weapons\\kit_new";
+    let kit = "weap:halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new";
     for (file, tag) in [("screen.yaml", screen.as_str()), ("kit.yaml", kit)] {
         std::fs::write(
             t.path("data/packages/patch").join(file),

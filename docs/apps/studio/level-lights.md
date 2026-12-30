@@ -72,7 +72,8 @@ row can say, and a light tag the rest:
 
 - With `tag`, the light uses that light tag. Only the row is new.
 - Without it, the light has a light tag of its own. It is written to the package the
-  level is saved in, `lights\<map>\<name>`, and a light volume beside it for a beam.
+  level is saved in, `lights\<map>\<name>` in that package's folder
+  ([package-paths.md](../../formats/content/package-paths.md)), and a light volume beside it for a beam.
 - A cone is aimed at a point: the row holds the angles and the point. A
   sphere shines every way and takes none.
 - The game shines a placed cone along the up axis of its turn

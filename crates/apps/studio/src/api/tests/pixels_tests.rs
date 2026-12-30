@@ -216,7 +216,7 @@ fn a_stroke_under_one_block_of_a_compressed_picture_is_refused() {
     app.set_data_root(t.path("data"));
     let mut api = Api::new();
     setup(&mut api, &mut app, &t, m::PIXELS_KEEP);
-    let moss = r"bitm:textures\moss";
+    let moss = r"bitm:halo2\user\mine-00000001\textures\moss";
     let v = call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag": moss}));
     assert_eq!((&v["copies"], &v["copies_kept"], &v["note"]), (&json!(3), &json!(1), &Value::Null));
     let stroke = json!({"tag": moss, "copy": 1, "op": "brush", "points": [[0.5, 0.5]], "size": 1, "color": "#ff0000"});

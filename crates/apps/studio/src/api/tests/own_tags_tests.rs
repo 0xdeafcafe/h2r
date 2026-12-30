@@ -6,15 +6,18 @@ use super::*;
 use crate::app::own_tags;
 
 const RIFLE: &str = r"weap:objects\test\rifle";
-const OWN_RIFLE: &str = r"weap:objects\test\rifle__example";
+const OWN_RIFLE: &str = r"weap:halo2\user\unsorted-00000001\objects\test\rifle__example";
 const GUN: &str = r"hlmt:objects\test\gun";
-const OWN_GUN: &str = r"hlmt:objects\test\gun__example";
+const OWN_GUN: &str = r"hlmt:halo2\user\unsorted-00000001\objects\test\gun__example";
 
 fn open(t: &Temp) -> (Api, App) {
     let map = t.path("example.map");
     std::fs::write(&map, own_tags::tests::level()).unwrap();
     let mut app = App::new();
     app.set_data_root(t.path("data"));
+    // A dry run names what the call makes once Unsorted has its folder.
+    crate::app::package_doc::ensure_unsorted(&app.data_root()).unwrap();
+    app.packages_changed();
     app.dispatch(Action::OpenSource(map));
     app.dispatch(Action::SetAllowGrowth(true));
     assert!(app.session.is_open());
@@ -68,7 +71,7 @@ fn a_dry_run_and_the_call_answer_alike_and_one_undo_takes_it_back() {
     let did = call(&mut api, &mut app, m::TAG_OWN_MAKE, of(false));
     would["dry_run"] = json!(false);
     assert_eq!(did, would);
-    assert_eq!(is(&mut api, &mut app, 0), r"objects\test\rifle__example");
+    assert_eq!(is(&mut api, &mut app, 0), r"halo2\user\unsorted-00000001\objects\test\rifle__example");
     assert_eq!(is(&mut api, &mut app, 1), r"objects\test\rifle");
 
     let own = call(&mut api, &mut app, m::TAG_OWN_LIST, json!({}));
@@ -92,7 +95,7 @@ fn share_says_what_goes_and_gives_the_shared_tag_back() {
     drops.sort_unstable();
     assert_eq!(drops, [OWN_GUN, OWN_RIFLE], "the rifle was copied only to name it");
     assert_eq!((&would["to"], &would["stays"], &would["placed"]), (&json!(GUN), &json!([]), &one(0)));
-    assert_eq!(is(&mut api, &mut app, 0), r"objects\test\rifle__example");
+    assert_eq!(is(&mut api, &mut app, 0), r"halo2\user\unsorted-00000001\objects\test\rifle__example");
     call(&mut api, &mut app, m::TAG_OWN_SHARE, json!({"tag": OWN_GUN}));
     assert_eq!(is(&mut api, &mut app, 0), r"objects\test\rifle");
 }
@@ -112,7 +115,7 @@ fn an_assistant_makes_a_copy_and_edits_it_in_one_change() {
 
     let did = change(&mut api, &mut app, json!({"edits": edits}));
     assert!(did["failed"].is_null() && did["data"]["step"].is_u64(), "{did}");
-    assert_eq!(is(&mut api, &mut app, 0), r"objects\test\rifle__example");
+    assert_eq!(is(&mut api, &mut app, 0), r"halo2\user\unsorted-00000001\objects\test\rifle__example");
     app.dispatch(Action::Undo);
     assert_eq!(is(&mut api, &mut app, 0), r"objects\test\rifle", "one step");
 
@@ -126,7 +129,7 @@ fn an_assistant_gives_a_shared_tag_back() {
     let t = Temp::new("own-tool-back");
     let (mut api, mut app) = open(&t);
     change(&mut api, &mut app, json!({"edits": [{"id": RIFLE, "do": "own", "here": ["weapons[1]"]}]}));
-    assert_eq!(is(&mut api, &mut app, 1), r"objects\test\rifle__example");
+    assert_eq!(is(&mut api, &mut app, 1), r"halo2\user\unsorted-00000001\objects\test\rifle__example");
     let back = change(&mut api, &mut app, json!({"edits": [{"id": OWN_RIFLE, "do": "shared"}]}));
     assert_eq!(back["data"]["rows"][0]["now"], RIFLE, "{back}");
     assert_eq!(is(&mut api, &mut app, 1), r"objects\test\rifle");

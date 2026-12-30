@@ -290,7 +290,8 @@ impl App {
         Ok(preview)
     }
 
-    /// A copy of `like` as new tag `to` (a path), previewed.
+    /// A copy of `like` as new tag `to` (a path in the package's own
+    /// folder), previewed.
     pub fn bring_preview_copy(
         &mut self,
         pkg: &str,
@@ -299,7 +300,8 @@ impl App {
         maps: Maps,
     ) -> Result<Preview, String> {
         let id = patches::next_id(&self.patches_read(pkg)?);
-        let patch = Patch::new_from(&id, &key_text(like), to, maps)?;
+        let to = self.own_path_shown(Some(pkg), to)?;
+        let patch = Patch::new_from(&id, &key_text(like), &to, maps)?;
         self.bring_preview(pkg, patch)
     }
 

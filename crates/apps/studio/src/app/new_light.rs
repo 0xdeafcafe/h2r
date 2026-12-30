@@ -600,7 +600,10 @@ fn check_path(app: &mut App, package: Option<&str>, group: FourCC, path: &str) -
 /// The same, asked of what the page has: the open map and the package.
 #[cfg(not(feature = "native"))]
 fn check_path(app: &mut App, package: Option<&str>, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
-    let path = ::workspace::importer::clean_tag(path).map_err(super::into_package::refusal)?;
+    let mut path = ::workspace::importer::clean_tag(path).map_err(super::into_package::refusal)?;
+    if package.is_some() {
+        path = app.own_path(package, &path).map_err(CopyRefusal::Refused)?;
+    }
     let key = TagKey::new(group, path);
     if app.tags.tags().iter().any(|t| t.group == group && t.name.eq_ignore_ascii_case(&key.path)) {
         return Err(CopyRefusal::Refused(format!("{group}:{} already exists in the open map", key.path)));
@@ -613,14 +616,20 @@ fn check_path(app: &mut App, package: Option<&str>, group: FourCC, path: &str) -
 
 /// The file a package keeps tag `key`'s source in.
 fn source_file(key: &TagKey) -> String {
-    format!("tags/{}.{}.yaml", key.path.replace('\\', "/"), fourcc_text(key.group))
+    format!("tags/{}.{}.yaml", content::package::short_path(&key.path).replace('\\', "/"), fourcc_text(key.group))
 }
 
-/// The light tag's key, `lights\<map>\<name>`. A name that is given is that
+/// The light tag's key, `lights\<map>\<name>` in the folder of the package,
+/// or of the level when it is saved whole. A name that is given is that
 /// one or refused; else the kind's, with the first number no tag has.
 fn free_path(app: &mut App, package: Option<&str>, map: &str, new: &New) -> Result<TagKey, String> {
+    // A level that is saved whole has the tag itself.
+    let level = package.is_none().then(|| app.session.form_defaults().space).flatten();
     let mut check = |name: &str| -> Result<TagKey, CopyRefusal> {
-        let path = format!(r"lights\{map}\{name}");
+        let mut path = format!(r"lights\{map}\{name}");
+        if let Some(space) = &level {
+            path = content::package::space::place(space, &path);
+        }
         if new.spec.beam.is_some() {
             check_path(app, package, MGS2, &path)?;
         }

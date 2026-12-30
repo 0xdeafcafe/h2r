@@ -16,16 +16,18 @@ use crate::app::edit_target::{TagsOf, apply_edit};
 use crate::app::tag_doc::TagDoc;
 use crate::app::{App, edit_lines, tag_api};
 use ::workspace::TagEdit;
+use content::package::{split_made, unmade};
 
 /// A look's name as the end of a path.
 pub(super) fn end_of(look: &str) -> String {
     look.trim().to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
-/// `path` with `end`, and a number when a tag of `group` has that name.
+/// `path` with `end`, and a number when a tag of `group` has that name. It
+/// is outside any package's folder: [`App::copy_tag_to`] puts it in one.
 fn free_path(doc: &TagDoc, group: FourCC, path: &str, end: &str) -> String {
-    let taken = |p: &str| doc.tags().iter().any(|t| t.group == group && t.name.eq_ignore_ascii_case(p));
-    let first = format!("{path}_{end}");
+    let taken = |p: &str| doc.tags().iter().any(|t| t.group == group && unmade(&t.name).eq_ignore_ascii_case(p));
+    let first = format!("{}_{end}", unmade(path));
     let more = (2..).map(|n| format!("{first}_{n}"));
     std::iter::once(first.clone()).chain(more).find(|p| !taken(p)).unwrap_or(first)
 }
@@ -129,8 +131,13 @@ impl App {
         self.copy_tag_to(like, &path)
     }
 
-    /// The same at `path`, which no tag of its class has.
+    /// The same at `path`, which no tag of its class has. A path in no
+    /// package's folder goes in that of the package a save goes to.
     pub(crate) fn copy_tag_to(&mut self, like: TagId, path: &str) -> Result<TagId, String> {
+        if split_made(path).is_none() {
+            let own = self.own_path(None, path)?;
+            return self.copy_tag_to(like, &own);
+        }
         let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
         let name = edit_lines::tag_ref(&self.tags, like).ok_or("the map gives the tag no path, so it can't be copied")?;
         let group = self.tags.tag(like).ok_or("no such tag")?.group;

@@ -435,7 +435,7 @@ fn forge_items_lists_the_disc_items_the_package_items_and_the_block_out_set() {
     };
     // The tree's weapon is a disc item, the package's a custom one.
     assert_eq!(of("objects\\weapons\\rifle")["forge"], json!({"menu": "Weapons", "custom": false, "source": "disc"}));
-    assert_eq!(of("objects\\weapons\\kit_new")["forge"], json!({"menu": "Weapons", "custom": true, "source": "package"}));
+    assert_eq!(of("halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new")["forge"], json!({"menu": "Weapons", "custom": true, "source": "package"}));
     // A bitmap and a scenario are not items.
     assert!(rows.iter().all(|r| r["group"] != "bitm" && r["group"] != "scnr"), "{all}");
     let blockout = forge_shapes::starter().len();
@@ -458,7 +458,7 @@ fn forge_items_lists_the_disc_items_the_package_items_and_the_block_out_set() {
         json!({ "kind": "Forge items", "query": "kit_new" }),
     );
     assert_eq!(kind["total"], 1);
-    assert_eq!(kind["rows"][0]["asset"], "tag:weap:objects\\weapons\\kit_new");
+    assert_eq!(kind["rows"][0]["asset"], "tag:weap:halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new");
     assert_eq!(kind["rows"][0]["kind"], "Forge items");
 }
 

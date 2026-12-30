@@ -92,11 +92,12 @@ impl App {
         }
         let kind = &KINDS[form.kind.min(KINDS.len() - 1)];
         let path = keep_tag(&format!("{}\\picture", kind.folder), &form.name)?;
-        if tag_api::find_tag(self.shown_tags(), &tag_text(&path)).is_some() {
+        let package = self.staged_package();
+        let own = self.own_path_shown(Some(&package), &path)?;
+        if tag_api::find_tag(self.shown_tags(), &tag_text(&own)).is_some() {
             let leaf = tag_tree::leaf(&path);
             return Err(format!("This level has a picture called {leaf} already"));
         }
-        let package = self.staged_package();
         let data = self.data_root();
         // Unsorted can be created on Keep, provided there is no package
         // already using the name or directory.

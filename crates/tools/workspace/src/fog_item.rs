@@ -173,6 +173,8 @@ pub(crate) fn lay_one(
         after: Vec::new(),
         features: Vec::new(),
         built_from_disc: false,
+        space: None,
+        holds: Vec::new(),
     };
     let files = BTreeMap::from([(source, text.into_bytes())]);
     let sums = files.iter().map(|(n, b)| (n.clone(), Sha256::of(b)));

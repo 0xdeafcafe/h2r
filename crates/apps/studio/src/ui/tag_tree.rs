@@ -2,7 +2,11 @@
 //! tags' paths split on `\` and `/` into folders like a file tree, each
 //! folder with the count of the tags under it. Only the rows of expanded
 //! folders are listed (`Tree::rows`), so 24 000 tags cost the rows on view.
+//! A tag made for a package is in the folders of its short path: its tip has
+//! the package's own folder.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use content::package::short_path;
 
 /// One tag the tree holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +60,7 @@ pub fn segments(path: &str) -> Vec<&str> {
 /// The folders above a tag's path, each as its own path: `a`, `a\b` for
 /// `a\b\c`.
 pub fn folders_of(path: &str) -> Vec<String> {
-    let segs = segments(path);
+    let segs = segments(short_path(path));
     (1..segs.len()).map(|n| segs[..n].join("\\")).collect()
 }
 
@@ -72,7 +76,7 @@ impl Tree {
         let mut total = 0;
         for t in tags {
             total += 1;
-            let segs = segments(&t.path);
+            let segs = segments(short_path(&t.path));
             let Some((name, folders)) = segs.split_last() else {
                 continue;
             };
@@ -265,6 +269,17 @@ mod tests {
             Node::Folder { name, count, .. } => format!("{}{name} ({count})", " ".repeat(r.depth)),
             Node::Tag { name, group, .. } => format!("{}{name}.{group}", " ".repeat(r.depth)),
         }
+    }
+
+    /// `effects\bang` of a package is among the effects, and its address is
+    /// still its whole path.
+    #[test]
+    fn a_made_tag_is_in_the_folders_of_its_short_path() {
+        let whole = "halo2\\user\\better-sniper-9f3ac21e\\effects\\bang";
+        let t = Tree::build(&[tag(whole, "effe")]);
+        assert_eq!(t.folders(), HashSet::from(["effects".to_owned()]));
+        assert_eq!(folders_of(whole), ["effects"]);
+        assert!(t.addresses()[0].contains("better-sniper-9f3ac21e"));
     }
 
     #[test]

@@ -206,7 +206,7 @@ impl App {
     /// number when something of a model is there.
     fn mesh_path(&self, tag: TagId) -> Result<String, String> {
         let doc = &self.tags;
-        let own = &doc.tag(tag).ok_or("no such tag")?.name;
+        let own = self.own_path(None, &doc.tag(tag).ok_or("no such tag")?.name)?;
         let taken = |p: &str| {
             let under = format!("{p}\\");
             doc.tags().iter().any(|t| match &t.group.0 {

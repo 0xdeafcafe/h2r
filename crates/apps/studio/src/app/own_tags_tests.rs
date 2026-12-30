@@ -104,7 +104,7 @@ fn hlmt(path: &str) -> String {
 }
 
 fn own(path: &str) -> String {
-    format!("{path}__example")
+    format!(r"halo2\user\mine-00000001\{path}__example")
 }
 
 fn row(index: usize) -> Use {
@@ -171,7 +171,7 @@ fn a_look_says_who_has_a_tag_and_what_a_copy_takes() {
     let plan = look.plan.clone().unwrap();
     assert_eq!(plan.others, [row(0), row(1)]);
     let copies: Vec<&str> = plan.copies.iter().map(|c| c.path.as_str()).collect();
-    assert_eq!(copies, [own(PISTOL), own(GUN)], "from the use down to the tag");
+    assert_eq!(copies, [PISTOL, GUN].map(|path| format!("{path}__example")), "from the use down to the tag");
     let room = look.room.unwrap();
     assert_eq!(room.needs, plan.copies.iter().map(|c| c.bytes).sum::<u32>());
     assert!(room.left > 0 && room.xbox_left.is_some_and(|x| x <= room.left));
@@ -448,7 +448,10 @@ fn a_play_copy_has_the_copies() {
 fn a_copy_is_named_after_the_map_and_knows_what_it_is_of() {
     assert_eq!(own_path(r"objects\a b", "Lockout.map", 1), r"objects\a b__lockout");
     assert_eq!(own_path("x", "my-map", 3), "x__my_map_3");
-    assert_eq!(shared_path(r"a\b__lockout_2"), Some(r"a\b"));
+    assert_eq!(shared_path(r"a\b__lockout_2").as_deref(), Some(r"a\b"));
+    let made = r"halo3\user\mine-00000001\a\b__lockout";
+    assert_eq!(shared_path(made).as_deref(), Some(r"halo3\a\b"));
+    assert_eq!(own_path(made, "midship", 1), r"halo3\a\b__lockout__midship");
     assert_eq!(shared_path("b"), None);
     assert_eq!(shared_path("__lockout"), None);
     assert_eq!(list_of("collision_materials[4].old_shader"), "materials");

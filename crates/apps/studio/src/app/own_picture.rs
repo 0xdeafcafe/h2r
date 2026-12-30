@@ -188,7 +188,7 @@ impl App {
         }
         let from = own.tag.split_once(':').map_or(own.tag.as_str(), |(_, p)| p);
         let to = if name.contains(['\\', '/']) {
-            name.trim().replace('/', "\\")
+            self.own_path(Some(&own.package), name.trim())?
         } else if name.trim().is_empty() {
             return Err("a picture needs a name".into());
         } else {
@@ -208,7 +208,7 @@ impl App {
         {
             self.source_assets[n] = Some(asset);
         }
-        let mut words = format!("It is {} now", done.tag);
+        let mut words = format!("It is {} now", content::package::short_path(&done.tag));
         if !done.named.is_empty() {
             words += &format!(
                 ", and {} that named it follow",
@@ -333,7 +333,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t.0);
         let dir = t.0.join("data/packages/mine");
         std::fs::create_dir_all(&dir).unwrap();
-        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\n";
+        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\nspace = \"mine-00000001\"\n";
         std::fs::write(dir.join("package.toml"), manifest).unwrap();
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
@@ -350,7 +350,7 @@ mod tests {
         app.own_picture_show(doc).unwrap();
         assert_eq!(
             app.pixels.tag.as_deref(),
-            Some(r"bitm:textures\temple_moss")
+            Some(r"bitm:halo2\user\mine-00000001\textures\temple_moss")
         );
         assert!(!app.doc_dirty(doc) && app.pixels.live.is_none());
         let red = [255, 0, 0, 255];
@@ -400,7 +400,7 @@ mod tests {
         let said = app.own_picture_rename(doc, "lichen").unwrap();
         assert!(said.contains(r"textures\lichen"), "{said}");
         let own = app.own_picture(doc).unwrap();
-        assert_eq!(own.tag, r"bitm:textures\lichen");
+        assert_eq!(own.tag, r"bitm:halo2\user\mine-00000001\textures\lichen");
         assert_eq!(own.source, "bitmaps/lichen.png");
         assert_eq!(app.doc_title(doc), "lichen");
         // The page has the same picture in front, with what was painted.

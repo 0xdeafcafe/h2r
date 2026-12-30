@@ -670,7 +670,7 @@ impl App {
     /// The WAV is copied into the package unchanged; the package's build
     /// resamples and encodes it. A sound the game has is replaced, on the
     /// levels that have it, and keeps its class unless `class` is given;
-    /// any other `tag` is a new line, dialogue unless `class` is given. A
+    /// any other `tag` is a new line in the package's own folder, dialogue unless `class` is given. A
     /// path in a dataset or fine-tune is refused first.
     pub fn voice_commit_sound(
         &mut self,
@@ -686,7 +686,8 @@ impl App {
         check_committable(&from)?;
         let levels = self.levels_with_line(&tag.trim().replace('/', "\\")).map_err(VoiceError::Io)?;
         let spoken = class.unwrap_or(super::voice_takes::SPOKEN);
-        let mut kept = super::sound_import::import_sound(&self.data_root(), &from, package, tag, Some(spoken)).map_err(
+        let import = if levels.is_some() { super::sound_import::import_sound_over } else { super::sound_import::import_sound };
+        let mut kept = import(&self.data_root(), &from, package, tag, Some(spoken)).map_err(
             |e| match e {
                 super::assets::CopyRefusal::Params(m) => VoiceError::Invalid(m),
                 super::assets::CopyRefusal::Refused(m) => VoiceError::Setup(m),

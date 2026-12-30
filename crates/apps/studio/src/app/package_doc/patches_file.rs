@@ -68,6 +68,7 @@ pub(in crate::app) fn put_patches_from(
         .items
         .retain(|i| !(pt::is_lowered(&old_list, i) || pt::is_lowered(list, i)));
     manifest.items.extend(lowered.items.iter().cloned());
+    manifest.hold_made();
     let mut changed = manifest != loaded.package.manifest || old_text != text;
     for rel in lowered.files.keys() {
         if !safe_path(rel) {

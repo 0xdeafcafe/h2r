@@ -508,7 +508,8 @@ impl App {
 
     /// Why a new tag cannot be created, writing nothing: the type, the path,
     /// an open map or the tag repository holding it and, once a package is
-    /// chosen, the package holding it.
+    /// chosen, the package holding it. Its path is then in that package's own
+    /// folder.
     pub(crate) fn new_tag_check(
         &mut self,
         package: Option<&str>,
@@ -525,7 +526,11 @@ impl App {
         if !tag_groups().any(|g| g == group) {
             return Err(Refused(format!("{} has no starter tag source", fourcc_text(group))));
         }
-        let key = TagKey::new(group, new_tag_path(path, group).map_err(Params)?);
+        let mut path = new_tag_path(path, group).map_err(Params)?;
+        if package.is_some() {
+            path = self.own_path(package, &path).map_err(Refused)?;
+        }
+        let key = TagKey::new(group, path);
         self.sync_tags();
         let in_map = self.tags.tags().iter().any(|tag| {
             tag.group == key.group && tag.name.eq_ignore_ascii_case(&key.path)
@@ -541,7 +546,7 @@ impl App {
             return Err(Refused(format!("{} already exists in the tag repository", tag_id(&key))));
         }
         if let Some(package) = package {
-            let source = format!("tags/{}.{}.yaml", key.path.replace('\\', "/"), fourcc_text(key.group));
+            let source = format!("tags/{}.{}.yaml", content::package::short_path(&key.path).replace('\\', "/"), fourcc_text(key.group));
             crate::app::new_asset::package_room(&self.data_root(), package, &key, &source)?;
         }
         Ok(key)
@@ -631,11 +636,12 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
         ));
     }
     let dir = sound_import::package_dir(data, package)?;
+    let tag = crate::app::into_package::own_path_in(&dir, &tag)?;
     let png_name = format!("{}.png", source.atlas);
     let png = read(&file.with_file_name(&png_name))?;
     let mut loaded = Loaded::from_dir(&dir).map_err(|e| Failed(e.to_string()))?;
     let mut manifest = loaded.package.manifest;
-    let folder = format!("models/{}", tag.replace('\\', "/"));
+    let folder = format!("models/{}", content::package::short_path(&tag).replace('\\', "/"));
     let model = format!("{folder}/model.yaml");
     let atlas = format!("{folder}/{png_name}");
     let make_item = |kind, source, tag| Item {

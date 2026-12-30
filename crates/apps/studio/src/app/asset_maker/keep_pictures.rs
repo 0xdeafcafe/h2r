@@ -455,6 +455,7 @@ impl App {
             .unwrap_or_else(|| self.patch_package(None));
         let data = self.data_root();
         let _dir = into_package::package_dir_in(&data, &package)?;
+        let base = if update { String::new() } else { self.own_path(Some(&package), &valid_path(tag)?)? };
         let (loaded, dir) =
             package_doc::loaded_local(&data, &package).map_err(|e| e.to_string())?;
         let before = loaded.package.manifest;
@@ -462,11 +463,6 @@ impl App {
         let material = match target {
             Some(Target::Material { material }) => Some(material.as_str()),
             _ => None,
-        };
-        let base = if update {
-            String::new()
-        } else {
-            valid_path(tag)?
         };
         let mut rows = Vec::new();
         let mut destinations = BTreeSet::new();
@@ -628,7 +624,7 @@ mod tests {
             .unwrap();
         assert_eq!(reply["pictures"][0]["format"], "argb8888");
         assert_eq!(reply["pictures"][0]["mips"], 1);
-        assert!(app.picture_made_from_halo(r"ui\icons\matchmaking", 0, Some("mine")));
+        assert!(app.picture_made_from_halo(r"halo2\user\mine-00000001\ui\icons\matchmaking", 0, Some("mine")));
         let change = reply["change"].as_str().unwrap();
         let changes = app.change_list("mine").unwrap();
         assert_eq!(changes.last().unwrap().id, change);
@@ -668,7 +664,7 @@ mod tests {
         let before = app.change_list("mine").unwrap().len();
         let pixels = output(&temp.data(), [2, 4, 8, 255]);
         let target = Target::Bitmap {
-            bitmap: "picture".into(),
+            bitmap: r"halo2\user\mine-00000001\picture".into(),
             image: 0,
             package: Some("mine".into()),
         };

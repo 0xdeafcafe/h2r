@@ -550,6 +550,23 @@ pub fn install_clock() {
     });
 }
 
+/// Make the page's `crypto.getRandomValues` where random bytes come from
+/// (`host_shell::random`): what a new package's folder is named by.
+pub fn install_random() {
+    host_shell::lend_random(|into| {
+        let bytes = Uint8Array::new_with_length(into.len() as u32);
+        let filled = (|| {
+            let crypto = Reflect::get(&js_sys::global(), &"crypto".into()).ok()?;
+            let fill: Function = Reflect::get(&crypto, &"getRandomValues".into()).ok()?.dyn_into().ok()?;
+            fill.call1(&crypto, &bytes).ok()
+        })();
+        if filled.is_some() {
+            bytes.copy_to(into);
+        }
+        filled.is_some()
+    });
+}
+
 /// Show the startup or restore progress, or uncover the canvas.
 pub fn status(message: Option<&str>) {
     start_view(message, None);

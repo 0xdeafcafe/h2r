@@ -66,6 +66,9 @@ fn edit_header(m: &Manifest, path: &str, value: &Value) -> Result<Manifest, Stri
             "a package's {key} is not edited: the id is its folder's name, so make a new package"
         ));
     }
+    if table == "package" && matches!(key, "space" | "holds") {
+        return Err(format!("a package's {key} is not edited: its new tags are named by it, whatever the package is called"));
+    }
     let mut v = serde_json::to_value(m).map_err(|e| e.to_string())?;
     let obj = v
         .get_mut(table)
@@ -185,6 +188,9 @@ pub(in crate::app) fn item_add_as(data: &Path, id: &str, item: &Value, at: Optio
     }
     manifest.items.insert(at, item);
     manifest.package.built_from_disc |= from_disc;
+    if note.moved_from.is_some() {
+        manifest.hold_made();
+    }
     let l = commit(data, &dir, &manifest)?;
     Wrote { note, ..Wrote::manifest(&loaded.package.manifest, &manifest) }.record(id, &dir, Vec::new())?;
     let mut v = changed(id, &l);

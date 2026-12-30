@@ -272,7 +272,7 @@ pub fn reload(params: Value) -> Result<Value, agent_proto::RpcError> {
         serde_json::from_value(params)
             .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("lighting.reload takes {{bsp?, bsps?, pages?}}: {e}")))?
     };
-    let maps: Vec<String> = with(|l| l.bsps.keys().map(|(m, b)| format!("{} BSP {b}", recipe::bare_map(m))).collect());
+    let maps: Vec<String> = with(|l| l.bsps.keys().map(|(m, b)| format!("{} BSP {b}", recipe::level_key(m))).collect());
     if maps.is_empty() {
         return Err(RpcError::new(code::UNAVAILABLE, "no BSP is loaded: start a level first"));
     }

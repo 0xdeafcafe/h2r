@@ -92,7 +92,7 @@ fn kind(app: &App) -> &'static AssetKind {
 
 /// What a bitmap of the game is for, by where it is.
 pub(in crate::ui::screens) fn kind_of(path: &str) -> usize {
-    let path = path.to_ascii_lowercase();
+    let path = content::package::short_path(path).to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| path.contains(w));
     let id = if has(&["ui\\", "hud", "font"]) {
         "icon"
@@ -216,6 +216,7 @@ impl NewPicture {
         let form = &app.new_asset.form;
         let named = Some(form.package.clone()).filter(|p| !p.is_empty());
         let package = app.save_package(named.as_deref())?;
+        let path = app.own_path(Some(&package), &path)?;
         app.own_picture_new(&package, &path, (w, h), rgba)?;
         // The picture is there whatever comes of this.
         if let Some(stored) = self.stored

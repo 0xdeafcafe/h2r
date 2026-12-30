@@ -467,7 +467,9 @@ again, so each changed patch waits (`PatchState::waiting`) and the bar's
 A package travels as a folder, a `.h2pkg` or through Live. The archive
 (`workspace::h2pkg`) is `H2PKG 1` then, per file, `file <bytes> <sha256>
 <path>` and the bytes: the manifest, the lock, `patches.yaml` and the
-files the manifest names. File names inside the package are relative and
+files the manifest names. Its new tags are in a folder of its own
+(`space` in the manifest, [package-paths.md](../../formats/content/package-paths.md)),
+so two packages never make one tag. File names inside the package are relative and
 use `/` on every host. It holds text and our own sources only: a path
 out of the package, a cache map, a `.h2tag`, a `.h2lm` lightmap bundle or
 `.h2gi` transport cache, disc files, model weights or

@@ -179,10 +179,11 @@ fn drop_file(app: &mut App, p: &P) -> Reply {
         other => super::scenario::refused(other),
     })?;
     app.sync_tabs();
+    let tag = kind.tag(&file);
     Ok(serde_json::json!({
         "file": file.display().to_string(),
         "kind": kind.id(),
-        "tag": kind.tag(&file),
+        "tag": app.own_path(Some(&package), &tag).unwrap_or(tag),
         "package": package,
         "front": app.front_doc().map(|d| app.doc_id(d)),
         "log": log,

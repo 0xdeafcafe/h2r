@@ -326,7 +326,7 @@ fn check_finds_two_packages_adding_one_tag() {
     }
     let v = call(&mut api, &mut app, m::PACKAGE_CHECK, json!({"id": "two"}));
     assert!(v["findings"].to_string().contains("adds tag"), "{v}");
-    assert_eq!(v["findings"][0]["kind"], "conflict");
+    assert!(v["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "conflict"), "{v}");
 }
 
 #[test]

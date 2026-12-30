@@ -7,7 +7,7 @@ use std::path::Path;
 
 use ::workspace::journal;
 use ::workspace::patches::{self, Patch};
-use content::package::{Item, Maps, SkyRoute, bare_map};
+use content::package::{Item, Maps, SkyRoute, level_key};
 use hostfs as fs;
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,7 @@ enum For {
 }
 
 fn names(entry: &str, map: &str) -> bool {
-    SkyRoute::parse(entry).map_or_else(|| bare_map(entry) == map, |route| route.takes(Some("h2"), map, None))
+    SkyRoute::parse(entry).map_or_else(|| level_key(entry) == map, |route| route.takes(Some("h2"), map, None))
 }
 
 fn whose(maps: &Maps, map: &str) -> For {

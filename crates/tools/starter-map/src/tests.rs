@@ -461,3 +461,13 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
         timings: Vec::new(),
     }
 }
+
+#[test]
+fn a_level_with_a_folder_of_its_own_has_its_tag_there() {
+    let mut t = Template::named("courtyard").unwrap();
+    assert_eq!(t.common(Kind::Multiplayer).scenario_path("yard"), r"scenarios\multi\yard\yard");
+    t.space = Some("high-yard-0123abcd".into());
+    for kind in Kind::ALL {
+        assert_eq!(t.common(kind).scenario_path("yard"), r"halo2\user\high-yard-0123abcd\yard");
+    }
+}
