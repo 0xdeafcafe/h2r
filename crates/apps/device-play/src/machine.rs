@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::board::{
-    Ask, Board, Code, Crash, Device, Joins, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, Sends, SetUp, Stage,
+    Ask, Board, Code, Crash, Device, Follows, Joins, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, Sends, SetUp, Stage,
     Stands, Store, Trouble,
 };
 use crate::apple::Listed;
-use crate::build::Places;
+use crate::build::{App, Places};
 use crate::content::Hashes;
 use crate::driver::{self, Driver};
 use crate::find::{self, Found};
@@ -118,6 +118,42 @@ struct Going {
     does: JoinHandle<Outcome>,
 }
 
+/// What is sent to a game that plays already ([`run::after`]).
+struct Later {
+    device: String,
+    names: String,
+    progress: Arc<Progress>,
+    does: JoinHandle<Result<(), Option<Trouble>>>,
+}
+
+impl Later {
+    /// As the board has it.
+    fn stands(&self) -> Follows {
+        let run = self.progress.run();
+        let at = run.at();
+        let share = match at.map(|s| &s.stands) {
+            Some(Stands::Now { share, .. }) => *share,
+            _ => None,
+        };
+        Follows {
+            names: self.names.clone(),
+            now: at.map(|s| s.now.clone()).unwrap_or_default(),
+            share,
+        }
+    }
+}
+
+/// `The Map Pack`, `Halo 1 and Halo 3`, `Halo 1, Halo 3 and the Map Pack`.
+fn listed(names: &[String]) -> String {
+    let all = match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    };
+    let mut letters = all.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
 /// A step of a set-up that is under way.
 struct Doing {
     serial: u64,
@@ -152,6 +188,8 @@ pub struct Machine {
     /// The device that was picked to be set up, as Apple's tool calls it.
     picked: Option<String>,
     set_up_at: Instant,
+    /// What is sent to the games that play.
+    follows: Vec<Later>,
     /// Failed runs, until they are tried again or left.
     failed: Vec<Run>,
     /// Devices whose content is being read.
@@ -184,6 +222,7 @@ impl Machine {
             serial: 0,
             picked: None,
             set_up_at: Instant::now(),
+            follows: Vec::new(),
             failed: Vec::new(),
             reads: BTreeSet::new(),
             moving: Vec::new(),
@@ -309,6 +348,9 @@ impl Machine {
                 }
                 let before = self.failed.len();
                 self.failed.retain(|r| r.device != *device);
+                for follows in self.follows.iter().filter(|f| f.device == *device) {
+                    follows.progress.end();
+                }
                 match self.following(device) {
                     Ok(following) => following.quit(),
                     Err(why) if self.failed.len() == before => return Err(why),
@@ -579,6 +621,10 @@ impl Machine {
             following.let_go();
         }
         self.failed.retain(|r| r.device != id);
+        // It is stopped, and what it sent counts. Two would make the same
+        // levels in one folder.
+        let before: Vec<Later> = self.follows.extract_if(.., |f| f.device == id).collect();
+        before.iter().for_each(|f| f.progress.end());
         let progress = Arc::new(Progress::new(&order, &self.inner.memory));
         let (inner, of, to) = (
             Arc::clone(&self.inner),
@@ -588,6 +634,9 @@ impl Machine {
         let does = thread::Builder::new()
             .name("device-play".to_owned())
             .spawn(move || {
+                for later in before {
+                    let _ = later.does.join();
+                }
                 let outcome = goes(&inner, &of, &to);
                 (inner.config.wake)();
                 outcome
@@ -717,6 +766,7 @@ impl Machine {
         }
         self.finish(board);
         self.follow(board);
+        self.follow_after(board);
         self.join();
         board.joins = self.joining.stands();
         board.runs = self.runs.iter().map(|g| g.progress.run()).collect();
@@ -876,7 +926,7 @@ impl Machine {
             }
             News::Said(device, words) => {
                 for live in board.live.iter_mut().filter(|l| l.device == device) {
-                    say(live, words.clone());
+                    say(live, Level::Error, words.clone());
                 }
             }
         }
@@ -896,6 +946,9 @@ impl Machine {
                     self.clean.remove(&id);
                     self.has(&id, board);
                     self.followed(&id, going.order.what.words(), &reached, board);
+                    if !reached.after.is_empty() {
+                        self.sends_after(going.order, &reached);
+                    }
                 }
                 Ok(Outcome::Sent) => {
                     self.clean.remove(&id);
@@ -922,6 +975,54 @@ impl Machine {
                     self.failed.push(run);
                 }
             }
+        }
+    }
+
+    /// Sends what follows while the game plays.
+    fn sends_after(&mut self, order: Order, reached: &Reached) {
+        let progress = Arc::new(Progress::new(&order, &self.inner.memory));
+        let (inner, of, app) = (Arc::clone(&self.inner), Arc::clone(&progress), reached.app.clone());
+        let device = order.device.id.clone();
+        let does = thread::Builder::new()
+            .name("device-after".to_owned())
+            .spawn(move || {
+                let done = follows(&inner, &of, &order, &app);
+                (inner.config.wake)();
+                done
+            });
+        match does {
+            Ok(does) => self.follows.push(Later {
+                device,
+                names: listed(&reached.after),
+                progress,
+                does,
+            }),
+            Err(e) => eprintln!("devices: {e}"),
+        }
+    }
+
+    /// Says how what follows a game gets on, and how it ended.
+    fn follow_after(&mut self, board: &mut Board) {
+        for done in self.follows.extract_if(.., |f| f.does.is_finished()).collect::<Vec<_>>() {
+            let names = done.names;
+            let mut level = Level::Error;
+            let words = match done.does.join() {
+                Ok(Ok(())) => {
+                    level = Level::Info;
+                    format!("{names} got there. The game has the levels from its next start on")
+                }
+                Ok(Err(None)) => continue,
+                Ok(Err(Some(t))) => format!("{names} didn't all get there. {}. {}", t.what, t.todo),
+                Err(_) => format!("{names} didn't all get there: ick stopped in the middle of it. Play again"),
+            };
+            eprintln!("devices: {words}");
+            if let Some(live) = board.live.iter_mut().find(|l| l.device == done.device) {
+                say(live, level, words);
+            }
+        }
+        for live in &mut board.live {
+            let of = self.follows.iter().find(|f| f.device == live.device);
+            live.follows = of.map(Later::stands);
         }
     }
 
@@ -1111,7 +1212,7 @@ impl Machine {
             let live = &mut board.live[at];
             following.fill(live);
             if let Some(words) = following.trouble() {
-                say(live, words);
+                say(live, Level::Error, words);
             }
             let kind = self.found.devices.iter().find(|d| d.id == following.device);
             live.debugger_off = kind.and_then(|d| debugger::off(d.kind));
@@ -1124,8 +1225,10 @@ impl Machine {
 }
 
 impl Drop for Machine {
-    /// No tool waits for a code that nobody can type any more.
+    /// No tool waits for a code that nobody can type any more, and nothing is
+    /// made or sent for nobody.
     fn drop(&mut self) {
+        self.follows.iter().for_each(|f| f.progress.end());
         self.leave_step();
     }
 }
@@ -1143,10 +1246,10 @@ enum Moves {
 }
 
 /// Words of this computer's in the log of the game there.
-fn say(live: &mut Live, words: String) {
+fn say(live: &mut Live, level: Level, words: String) {
     live.log.push(Line {
         at_s: live.for_s,
-        level: Level::Error,
+        level,
         from: "ick".to_owned(),
         words,
     });
@@ -1209,6 +1312,22 @@ fn goes(inner: &Inner, progress: &Progress, order: &Order) -> Outcome {
             },
         ),
     }
+}
+
+/// [`run::after`] with this machine's tools.
+fn follows(inner: &Inner, progress: &Progress, order: &Order, app: &App) -> Result<(), Option<Trouble>> {
+    let config = &inner.config;
+    let Some(driver) = (config.drivers)(order.device.kind) else {
+        return Ok(());
+    };
+    let with = With {
+        tools: &*config.tools,
+        driver: &*driver,
+        places: &config.places,
+        hashes: &inner.hashes,
+        memory: &inner.memory,
+    };
+    run::after(progress, order, &with, app)
 }
 
 /// What plays, by the level it was started with. A game that opened its own

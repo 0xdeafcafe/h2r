@@ -127,6 +127,54 @@ fn discs(job: &Job) -> Result<Discs, Fail> {
     })
 }
 
+impl Discs {
+    /// What a person calls them.
+    fn names(&self) -> Vec<String> {
+        [(&self.halo1, "Halo 1"), (&self.halo3, "Halo 3"), (&self.pack, "the Map Pack")]
+            .into_iter()
+            .filter(|(disc, _)| disc.is_some())
+            .map(|(_, name)| name.to_owned())
+            .collect()
+    }
+}
+
+/// What goes beside Halo 2, by name.
+pub fn names(job: &Job) -> Result<Vec<String>, Fail> {
+    Ok(discs(job)?.names())
+}
+
+/// Whether [`make`] has nothing to do.
+pub fn made(job: &Job) -> Result<bool, Fail> {
+    if job.clean {
+        return Ok(false);
+    }
+    let (discs, all) = (discs(job)?, job.places.work.join("seed"));
+    let is = |dir: &str, of: BTreeMap<String, String>| {
+        Made::read(&all.join(dir)).is_some_and(|m| m.whole && m.of == of)
+    };
+    let of = levels_of(job, &discs)?;
+    let pack = match &discs.pack {
+        Some(pack) => is("pack", BTreeMap::from([("pack".to_owned(), image(pack)?)])),
+        None => true,
+    };
+    Ok(pack && (of.is_empty() || is("levels", of)))
+}
+
+/// The discs the levels of the other games are made of, Halo 2's too; none
+/// when no other game goes.
+fn levels_of(job: &Job, discs: &Discs) -> Result<BTreeMap<String, String>, Fail> {
+    let mut of = BTreeMap::new();
+    for (game, disc) in [("halo1", &discs.halo1), ("halo3", &discs.halo3)] {
+        if let Some(disc) = disc {
+            of.insert(game.to_owned(), image(disc)?);
+        }
+    }
+    if !of.is_empty() {
+        of.insert("halo2".to_owned(), image(&job.iso())?);
+    }
+    Ok(of)
+}
+
 fn said(e: std::io::Error) -> Fail {
     Fail::Said(format!("preparing the maps: {e}"))
 }
@@ -166,14 +214,8 @@ pub fn make(job: &Job) -> Result<Vec<Part>, Fail> {
             names: vec![OFFERS],
         });
     }
-    let mut of = BTreeMap::new();
-    for (game, disc) in [("halo1", &discs.halo1), ("halo3", &discs.halo3)] {
-        if let Some(disc) = disc {
-            of.insert(game.to_owned(), image(disc)?);
-        }
-    }
+    let of = levels_of(job, &discs)?;
     if !of.is_empty() {
-        of.insert("halo2".to_owned(), image(&job.iso())?);
         let dir = all.join("levels");
         let id = key(of.iter().flat_map(|(disc, is)| [disc.as_str(), is]));
         once(job, &dir, of, true, || {

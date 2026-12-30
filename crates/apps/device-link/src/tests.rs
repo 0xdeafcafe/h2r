@@ -66,7 +66,7 @@ fn the_pairing_goes_to_the_apps_own_folder_and_lasts() {
     assert_eq!((status.commit.as_str(), status.agent), ("abc1234", false));
     assert_eq!(status.state, State::Starting);
     assert!(status.whole >= status.free && status.free > 0);
-    assert_eq!(host.next(), Next::Go(Start::default()));
+    assert_eq!(host.next(|| true), Next::Go(Start::default()));
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn a_held_game_takes_its_files_and_then_starts() {
     let temp = Temp::new("held");
     let (host, kept) = paired(&temp, Some("The game's files are not here yet"));
     assert_eq!(
-        host.next(),
+        host.next(|| true),
         Next::Wait("The game's files are not here yet".into())
     );
     let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
@@ -155,7 +155,7 @@ fn a_held_game_takes_its_files_and_then_starts() {
         mission: Some("map = \"lockout\"".into()),
     };
     client.start(how.clone()).unwrap();
-    assert_eq!(host.next(), Next::Go(how.clone()));
+    assert_eq!(host.next(|| true), Next::Go(how.clone()));
     assert_eq!(client.status().unwrap().start, how);
     assert!(client.start(how).is_err(), "it has started");
     assert!(
@@ -197,7 +197,9 @@ fn a_held_game_says_what_is_coming() {
     client
         .put(&a, &a_blocks, &mut Cursor::new(&small), |_, _| true)
         .unwrap();
+    client.after(vec!["Halo 1".into()]).unwrap();
     let coming = host.coming().unwrap();
+    assert_eq!(coming.after, ["Halo 1"]);
     assert_eq!((coming.from.as_str(), coming.set), ("Desk", Set::Disc));
     assert_eq!((coming.path.as_str(), coming.came), ("maps/a.map", a.size));
     assert_eq!(coming.all, a.size + b.size);
@@ -219,7 +221,7 @@ fn a_start_the_computer_asked_to_hold_waits_for_it() {
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::write(shared.join(HOLD), b"").unwrap();
     let (host, _) = paired(&temp, None);
-    assert_eq!(host.next(), Next::Wait("Waiting for Desk".into()));
+    assert_eq!(host.next(|| true), Next::Wait("Waiting for Desk".into()));
     assert!(!shared.join(HOLD).exists(), "only that start");
 }
 
@@ -323,31 +325,38 @@ fn what_is_coming_is_said_by_its_name() {
         came,
         all: 5_400_000_000,
         goes_on,
+        after: Vec::new(),
     };
     for (of, said) in [
         (
             coming(Set::Disc, "maps/03a_oldmombasa.map", 1_200_000_000, true),
-            "Receiving maps from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB",
+            "Receiving maps from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB\nThe game starts once Halo 2 is here",
         ),
         (
             coming(Set::Seed, "h2data/tags/tags/halo1/a.scenario", 0, true),
-            "Receiving Halo 1's maps from Desk\n0.0 GB of 5.4 GB",
+            "Receiving Halo 1's maps from Desk\n0.0 GB of 5.4 GB\nThe game starts once Halo 2 is here",
         ),
         (
             coming(Set::Disc, "default.xbe", 0, true),
-            "Receiving the game's files from Desk\n0.0 GB of 5.4 GB",
+            "Receiving Halo 2 from Desk\n0.0 GB of 5.4 GB\nThe game starts once Halo 2 is here",
         ),
         (
             coming(Set::Disc, "maps/lockout.map", 5_400_000_000, true),
-            "Everything is here. Putting it in place.\n5.4 GB of 5.4 GB",
+            "Everything needed is here. Starting soon.",
         ),
         (
             coming(Set::Disc, "maps/lockout.map", 2_000_000_000, false),
-            "Desk stopped sending. Press Play again in ick.\n2.0 GB of 5.4 GB",
+            "Lost Desk. Waiting for it to go on.\nHalo 2 is needed: 2.0 GB of 5.4 GB is here\nIf ick has stopped too, press Play there again",
         ),
     ] {
         assert_eq!(of.words(|stem| format!("<{stem}>")), said);
     }
+    let mut more = coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true);
+    more.after = vec!["Halo 1".into(), "Halo 3".into(), "the Map Pack".into()];
+    let said = more.words(|_| "Lockout".into());
+    assert!(said.ends_with("\nAfter that: Halo 1, Halo 3, the Map Pack"), "{said}");
+    // What the headset's card has room for.
+    assert!(said.lines().count() <= 5 && said.lines().all(|l| l.len() <= 47), "{said}");
     let level = Coming {
         all: 40_000_000,
         ..coming(Set::Play, "lockout.map", 10_000_000, true)
@@ -356,4 +365,47 @@ fn what_is_coming_is_said_by_its_name() {
         level.words(|stem| format!("<{stem}>")),
         "Receiving the level from Desk\n<lockout>\n25%"
     );
+}
+
+#[test]
+fn what_follows_comes_while_the_game_plays_and_keeps_what_came_before() {
+    let temp = Temp::new("follows");
+    let (host, kept) = paired(&temp, Some("not here"));
+    let connect = || Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let (small, large) = (bytes(1), bytes(3));
+    let (disc, disc_blocks) = want("maps/a.map", &small);
+    let (seed, seed_blocks) = want("h2data/b", &large);
+    // Some of what follows came first, in a copy that was cut off.
+    let mut client = connect();
+    let cut = client.put(&seed, &seed_blocks, &mut Cursor::new(&large), |went, _| went < 2 << 20);
+    assert!(cut.is_err());
+    let mut client = connect();
+    client.put(&disc, &disc_blocks, &mut Cursor::new(&small), |_, _| true).unwrap();
+    client.commit(Set::Disc, std::slice::from_ref(&disc), true).unwrap();
+    client.start(Start::default()).unwrap();
+    let seeds = std::slice::from_ref(&seed);
+    let mut left = 0;
+    client
+        .put(&seed, &seed_blocks, &mut Cursor::new(&large), |_, all| {
+            left = all;
+            true
+        })
+        .unwrap();
+    assert!(left <= large.len() as u64 - (2 << 20), "the disc's files took none of it away: {left}");
+    assert!(client.commit(Set::Seed, seeds, false).is_err(), "it is read while the game starts");
+    host.runs(temp.0.join("none.sock"), String::new());
+    client.commit(Set::Seed, seeds, false).unwrap();
+    assert!(client.commit(Set::Disc, &[disc], true).is_err(), "the disc is open");
+}
+
+#[test]
+fn a_connection_that_ends_is_told_from_a_refusal() {
+    let temp = Temp::new("ends");
+    let (_host, kept) = paired(&temp, None);
+    let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let refused = client.get(Set::Play, "none", &mut Vec::new()).unwrap_err();
+    assert!(!refused.is::<crate::client::Lost>(), "{refused:#}");
+    client.ends().end();
+    let lost = client.status().unwrap_err();
+    assert!(lost.is::<crate::client::Lost>(), "{lost:#}");
 }

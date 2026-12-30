@@ -3,8 +3,8 @@
 //! answers the few calls that are made. Nothing leaves this computer.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -47,7 +47,24 @@ pub struct StandIn {
     pub away: AtomicBool,
     /// The app is open behind another, and its port is shut.
     pub behind: AtomicBool,
+    /// This many of the next connections are lost after a megabyte and a half.
+    pub cuts: AtomicUsize,
     calls: Arc<Mutex<Vec<Value>>>,
+}
+
+/// An address that leads to `port` once, and loses the connection.
+fn cut(port: u16) -> SocketAddr {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let at = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        let Ok((here, _)) = listener.accept() else { return };
+        let there = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let (mut from, mut to) = (there.try_clone().unwrap(), here.try_clone().unwrap());
+        thread::spawn(move || std::io::copy(&mut from, &mut to));
+        let _ = std::io::copy(&mut (&here).take(1_500_000), &mut &there);
+        let _ = (here.shutdown(Shutdown::Both), there.shutdown(Shutdown::Both));
+    });
+    at
 }
 
 impl StandIn {
@@ -68,6 +85,7 @@ impl StandIn {
             ends: AtomicBool::new(false),
             away: AtomicBool::new(false),
             behind: AtomicBool::new(false),
+            cuts: AtomicUsize::new(0),
             calls: Arc::default(),
         })
     }
@@ -248,7 +266,7 @@ impl Driver for Drives {
         let n = self.0.counts.starts.load(Ordering::Relaxed);
         thread::spawn(move || {
             let start = loop {
-                match host.next() {
+                match host.next(|| true) {
                     Next::Go(start) => break start,
                     Next::Wait(_) => thread::sleep(Duration::from_millis(5)),
                 }
@@ -291,6 +309,11 @@ impl Driver for Drives {
             // One that nothing listens on: it was free a moment ago.
             let free = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             return Ok(vec![free.local_addr().unwrap()]);
+        }
+        let left = &self.0.cuts;
+        if left.load(Ordering::Relaxed) > 0 {
+            left.fetch_sub(1, Ordering::Relaxed);
+            return Ok(vec![cut(at.port)]);
         }
         Ok(vec![(Ipv4Addr::LOCALHOST, at.port).into()])
     }

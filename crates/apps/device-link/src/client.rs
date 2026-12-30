@@ -94,13 +94,19 @@ impl Client {
         self.reads.get_ref().set_timeout(after)
     }
 
+    /// How long the device may take none of what is sent.
+    pub fn set_send_timeout(&self, after: Option<Duration>) -> io::Result<()> {
+        self.reads.get_ref().set_send_timeout(after)
+    }
+
     fn call(&mut self, ask: &Ask) -> Result<Answer> {
-        say(&mut self.writes, ask)?;
+        say(&mut self.writes, ask).context(Lost)?;
         self.answer()
     }
 
     fn answer(&mut self) -> Result<Answer> {
-        match hear(&mut self.reads)?.context("the device ended the connection")? {
+        let heard = hear(&mut self.reads).context(Lost)?;
+        match heard.context("the device ended it").context(Lost)? {
             Answer::No { why } => bail!("{why}"),
             answer => Ok(answer),
         }
@@ -176,12 +182,13 @@ impl Client {
                 self.ends.end();
                 bail!("{} changed while it was sent", file.path);
             }
-            self.writes.write_all(&n.to_le_bytes())?;
-            self.writes.write_all(&(bytes.len() as u32).to_le_bytes())?;
-            self.writes.write_all(&bytes)?;
+            let len = (bytes.len() as u32).to_le_bytes();
+            for part in [&n.to_le_bytes()[..], &len, &bytes] {
+                self.writes.write_all(part).context(Lost)?;
+            }
             went += bytes.len() as u64;
         }
-        self.writes.flush()?;
+        self.writes.flush().context(Lost)?;
         told(went, all);
         match self.answer()? {
             Answer::Done => Ok(went),
@@ -213,6 +220,11 @@ impl Client {
         let came = io::copy(&mut (&mut self.reads).take(size), to)?;
         ensure!(came == size, "{path} came cut short");
         Ok(came)
+    }
+
+    /// Names what comes once the game plays.
+    pub fn after(&mut self, names: Vec<String>) -> Result<()> {
+        self.done(&Ask::After { names })
     }
 
     pub fn start(&mut self, how: Start) -> Result<()> {
@@ -248,6 +260,17 @@ impl Client {
                 return Ok(());
             }
         }
+    }
+}
+
+/// The connection ended in the middle of a call. What went over is kept, and a
+/// new connection goes on with it.
+#[derive(Debug)]
+pub struct Lost;
+
+impl std::fmt::Display for Lost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the connection was lost")
     }
 }
 

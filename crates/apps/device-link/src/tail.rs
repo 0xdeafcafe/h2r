@@ -77,6 +77,10 @@ impl Tail {
     /// Takes the app's standard output and error from here on. They still go
     /// where they went, and to `also`.
     pub fn catch(self: &Arc<Self>, also: Option<fn(&str)>) -> io::Result<()> {
+        // Who started the app may have read its output, and be gone. Outside a
+        // Rust program's own start, writing to nobody would end the app.
+        // SAFETY: no handler of this process is taken away but the system's.
+        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
         let mut ends = [0; 2];
         // SAFETY: `ends` has room for the two descriptors `pipe` writes.
         if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {

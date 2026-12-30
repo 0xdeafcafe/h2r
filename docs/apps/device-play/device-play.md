@@ -53,6 +53,21 @@ turns the tools' words into one.
   all again** in Details builds the app and sends every file anew, once; it is
   also what takes in a newer converter's levels.
 
+## When the connection is lost
+
+A write or an answer that fails is a `device_link::client::Lost`. `run.rs`
+then connects again and goes on with the blocks that are missing
+(`Does::carry`), a little later each time, and opens the app again from the
+third try. A run fails after seven tries in a row in which nothing got there.
+
+## What the game waits for
+
+Halo 2 is all it needs. With **Halo 2** picked, the game starts once the module,
+the first analysis and the disc are there. The Map Pack and the levels of Halo 1
+and Halo 3 are made and sent while it plays (`run::after`, `Live::follows`), and
+are in the game from its next start on. Where they are there already, nothing
+follows. Stop, or another Play on that device, ends it, and what was sent counts.
+
 ## What goes over
 
 The app, the game's module and the disc are apart, and a file is sent as 1 MiB
@@ -66,7 +81,7 @@ blocks by their hashes ([device-link.md](device-link.md)).
 | Rust or shell code | the app, with the module in it | the APK, without the module |
 | The module | the app | the module's changed blocks |
 | The first time, one level | the app, the disc's base files, that map and its copy | the same, and the module |
-| The first time, Halo 2 | the app, the whole disc, the map pack and the imported levels | the same, and the module |
+| The first time, Halo 2 | the app and the whole disc, then the map pack and the imported levels | the same, and the module |
 
 Apple's systems run only code that is signed inside the app, so the module
 (about 345 MB) is part of it there. The base files are `content::BASE`: the

@@ -7,7 +7,7 @@ use super::{Devices, PICKS, said};
 use crate::app::device_hub::{Hub, told};
 use crate::app::shell::LinkPage;
 use crate::app::Action;
-use crate::devices::{Ask, Board, Device, Holds, Met, Need, Reach, Stage};
+use crate::devices::{Ask, Board, Device, Holds, Live, Met, Need, Reach, Stage};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::device::{DeviceRow, DeviceRowDetails, Model};
@@ -272,6 +272,9 @@ fn device_row(cx: &Cx<'_, '_>, hub: &Hub, device: &Device, shown: Option<&str>, 
     let ui = cx.ui;
     let (status, progress) = says(hub, device);
     let note = match hub.board.live(&device.id) {
+        Some(Live { follows: Some(follows), plays, .. }) => {
+            format!("{}. {plays}. {}: {}", told::model(device), follows.words(), follows.now)
+        }
         Some(live) => format!("{}. {} · {}", told::model(device), live.plays, told::clock(live.for_s)),
         None => match hub.board.joins(&device.id).and_then(told::joins_help) {
             Some(why) => format!("{}. {why}", told::model(device)),

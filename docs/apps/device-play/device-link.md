@@ -39,6 +39,7 @@ the connection goes on.
 | `files`, `plan` | What a set holds; which of some files it lacks |
 | `put` | One file by its blocks' hashes. The device names those it lacks, and only they follow |
 | `commit`, `remove`, `get` | Makes the files what the set holds; takes some away; reads one back |
+| `after` | Names what the computer sends once the game plays, which a held app shows |
 | `start` | Begins the game that was held: the level, its game type, its bots or its mission, settings of this run (`Start`) |
 | `quit`, `unpair` | Ends the app; ends the pairing, after which nothing listens |
 | `agent` | The connection is the game's agent API from here on |
@@ -58,15 +59,17 @@ has saved the blocks it received.
 
 ## Rules and limits
 
-- The disc, the seed and the module do not change while the game runs: it has
-  them open.
-- While files come, a held app shows what they are, which map is under way and
-  how much is here (`Host::coming`, `h2host::link::held`): iPhone, iPad and
-  Apple TV with a bar, the headset on its card.
+- The disc and the module do not change while the game runs: it has them open.
+  The seed does not change while the game starts, when it is read.
+- A held app shows what it needs (Halo 2, and nothing else), which map is under
+  way, how much is here and what follows (`Host::coming`,
+  `h2host::link::held`): iPhone, iPad and Apple TV with a bar, the headset on
+  its card. When the computer is lost it says so and waits.
 - tvOS does not tell an app how much room its disk has. The device then
   answers `free` as unknown, and the files are sent.
-- A held app that no computer speaks to for 45 s goes on by itself, if it has
-  what it needs to play.
+- A held app that no computer speaks to for 45 s goes on by itself once Halo 2
+  is there (`h2host::link::ready`), and waits for as long as it is not.
+- Half a file in `incoming/` that nobody went on with for a day is taken away.
 - At most 16 connections. A line is at most 4 MiB, the log 20,000 lines.
 - An app without `link`, and one that was never paired, makes no file and
   opens no port.

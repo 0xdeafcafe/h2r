@@ -221,6 +221,60 @@ fn a_copy_that_is_stopped_goes_on() {
 }
 
 #[test]
+fn a_connection_that_is_lost_is_made_again_and_the_copy_goes_on() {
+    let desk = desk("run-cut");
+    desk.device.cuts.store(2, Ordering::Relaxed);
+    let (progress, done) = desk.go(&desk.order(What::Game));
+    done.expect("it plays all the same");
+    assert_eq!(desk.device.cuts.load(Ordering::Relaxed), 0, "both were lost");
+    assert_eq!(desk.count(), [1, 1, 1], "the app stayed open");
+    assert_eq!(fs::metadata(desk.there("disc/maps/coagulation.map")).unwrap().len(), 3_000_000);
+    assert!(progress.run().trouble.is_none());
+}
+
+#[test]
+fn the_game_plays_once_halo_2_is_there_and_the_rest_follows() {
+    let desk = desk("run-after");
+    // The Map Pack, as it was made of its disc before.
+    let iso = desk.places.root.join("disc/mappack.iso");
+    fs::write(&iso, b"a disc").unwrap();
+    let pack = desk.places.work.join("seed/pack");
+    let offer = "disk/Partition1/TDATA/4D530064/$c/offer";
+    fs::create_dir_all(pack.join(offer)).unwrap();
+    fs::write(pack.join(offer).join("a.map"), b"a level").unwrap();
+    let made = json!({ "of": { "pack": crate::build::image(&iso).unwrap() }, "whole": true });
+    fs::write(pack.join("made.json"), made.to_string()).unwrap();
+
+    let order = desk.order(What::Game);
+    let reached = desk.go(&order).1.expect("it plays");
+    assert_eq!(reached.after, ["the Map Pack"]);
+    assert!(desk.device.started.lock().unwrap().is_some());
+    assert!(desk.there("seed/analysis.h2a").is_file());
+    let there = desk.there("seed/h2data").join(offer).join("a.map");
+    assert!(!there.exists(), "the game did not wait for it");
+
+    let progress = Progress::new(&order, &desk.memory);
+    let drives = Drives(Arc::clone(&desk.device));
+    let tools = Acted::default();
+    let with = With {
+        tools: &tools,
+        driver: &drives,
+        places: &desk.places,
+        hashes: &desk.hashes,
+        memory: &desk.memory,
+    };
+    desk.device.cuts.store(1, Ordering::Relaxed);
+    crate::run::after(&progress, &order, &with, &reached.app).expect("it follows");
+    assert_eq!(fs::read(&there).unwrap(), b"a level");
+    assert!(desk.there("seed/analysis.h2a").is_file());
+    assert_eq!(desk.count(), [1, 1, 1], "the game was left alone");
+
+    let again = desk.go(&order).1.expect("it plays again");
+    assert!(again.after.is_empty(), "nothing is missing now");
+    assert!(there.is_file());
+}
+
+#[test]
 fn what_is_wrong_is_said_in_a_sentence_with_what_mends_it() {
     let desk = desk("run-wrong");
     desk.device.locked.store(true, Ordering::Relaxed);

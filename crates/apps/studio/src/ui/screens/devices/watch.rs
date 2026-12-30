@@ -308,6 +308,10 @@ impl Devices {
         } else {
             format!("Running for {}", told::clock(live.for_s))
         };
+        let running = match &live.follows {
+            Some(follows) => format!("{running}. {}", follows.words()),
+            None => running,
+        };
         let active_view = usize::from(self.performance(cx.app, device));
         let views = [("Game", "Shows the game picture (V)"), ("Performance", "Compares frame times with memory use (V)")];
         let mut view = None;

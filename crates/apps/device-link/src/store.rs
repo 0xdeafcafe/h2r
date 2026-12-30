@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,10 @@ impl Places {
         })
     }
 }
+
+/// A file on its way in that nobody went on with for this long is of a copy
+/// nobody goes on with.
+const STALE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What a file was when it was last read, so it is not read again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -270,11 +274,26 @@ impl Store {
             }
         }
         self.keep(set, &index)?;
-        // Halves of other files are of a copy nobody goes on with.
-        if only {
-            let _ = fs::remove_dir_all(self.incoming());
-        }
         Ok(())
+    }
+
+    /// Takes away what is left of copies nobody went on with. One of another
+    /// set may be half here, and goes on after this.
+    pub fn tidy(&self) {
+        self.tidy_older(STALE);
+    }
+
+    fn tidy_older(&self, than: Duration) {
+        let now = SystemTime::now();
+        for entry in fs::read_dir(self.incoming()).into_iter().flatten().flatten() {
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age >= than));
+            if old {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
 
     pub fn remove(&self, set: Set, paths: &[String]) -> Result<()> {

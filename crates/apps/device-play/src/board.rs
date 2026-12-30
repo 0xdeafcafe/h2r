@@ -342,6 +342,28 @@ pub struct Sample {
     pub memory_mb: Option<f32>,
 }
 
+/// What goes to a game that plays already, for its next start.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Follows {
+    /// `Halo 1 and Halo 3`.
+    pub names: String,
+    /// What is happening: `a30.map, 1.2 of 5.4 GB`.
+    pub now: String,
+    /// How much of it is there, when that is known.
+    pub share: Option<f32>,
+}
+
+impl Follows {
+    /// `Halo 3 comes too, 22%`.
+    pub fn words(&self) -> String {
+        let comes = if self.names.contains(" and ") { "come" } else { "comes" };
+        match self.share {
+            Some(share) => format!("{} {comes} too, {}%", self.names, (share * 100.0) as u32),
+            None => format!("{} {comes} too", self.names),
+        }
+    }
+}
+
 /// The game that runs on a device, as long as it answers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Live {
@@ -372,6 +394,8 @@ pub struct Live {
     pub memory_mb: Vec<f32>,
     /// The most memory the device lets the game have, in MB.
     pub memory_most: Option<f32>,
+    /// What is on its way there while it plays.
+    pub follows: Option<Follows>,
     /// It can be paused and stepped from here; else why not.
     pub steps_off: Option<String>,
     /// The debugger can be opened on it; else why not.

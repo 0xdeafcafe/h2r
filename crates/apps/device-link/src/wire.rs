@@ -133,6 +133,11 @@ pub enum Ask {
         set: Set,
         path: String,
     },
+    /// What the computer sends once the game plays, by name: `Halo 1`. A held
+    /// game shows it.
+    After {
+        names: Vec<String>,
+    },
     /// Lets the game that was held begin.
     Start {
         how: Start,
@@ -190,7 +195,6 @@ pub struct Status {
     pub state: State,
     /// Seconds since the app started.
     pub for_s: f32,
-    /// The room on its disk.
     /// The room on its disk, both 0 where the system does not tell it.
     pub free: u64,
     pub whole: u64,
