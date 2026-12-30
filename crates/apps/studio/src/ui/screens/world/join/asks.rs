@@ -108,7 +108,10 @@ fn make(cx: &mut Cx<'_, '_>) {
         Err(why) => return cx.app.info(why),
     };
     let Some(asked) = cx.app.join_asked(picture) else { return };
-    match cx.app.join_make_window(asked) {
+    // Where there is no window a press is a tool's (`shell.press`), not a
+    // person's, and nothing of a disc goes along.
+    let sent = if cx.app.no_window { cx.app.join_make_api(asked) } else { cx.app.join_make_window(asked) };
+    match sent {
         Ok(_) => cx.app.join_made_begun(),
         Err(why) => cx.app.info(why.to_string()),
     }
