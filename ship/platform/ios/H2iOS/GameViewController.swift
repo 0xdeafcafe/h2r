@@ -28,6 +28,7 @@ final class GameViewController: GamepadViewController {
     private var disc: DiscImport { DiscImport(games: documents.appending(path: "Games")) }
     private var waitingForDisc = false
     private var held: Timer?
+    private var begins = false
 
     private let touchControls = TouchControlsView()
     private var overlayShown = false
@@ -125,7 +126,7 @@ final class GameViewController: GamepadViewController {
     /// Starts the game, once a paired computer has sent what it lacks.
     private func startWhenSent() {
         guard host == nil, held == nil else { return }
-        guard let words = h2host_link_held() else { return start(drawableSize) }
+        guard let words = h2host_link_held() else { return begin() }
         showHeld(words)
         // A device that sleeps closes the connection the files come over.
         UIApplication.shared.isIdleTimerDisabled = true
@@ -138,8 +139,7 @@ final class GameViewController: GamepadViewController {
             timer.invalidate()
             UIApplication.shared.isIdleTimerDisabled = false
             self.held = nil
-            self.coming.isHidden = true
-            self.start(self.drawableSize)
+            self.begin()
         }
     }
 
@@ -147,6 +147,20 @@ final class GameViewController: GamepadViewController {
     private func showHeld(_ words: UnsafePointer<CChar>) {
         coming.show(String(cString: words), share: h2host_link_share())
         coming.isHidden = false
+    }
+
+    /// Says that the game starts, and starts it once that is on the screen:
+    /// starting holds this thread, and the first picture comes later still.
+    private func begin() {
+        guard host == nil, !begins else { return }
+        begins = true
+        label.text = nil
+        coming.starts()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.begins = false
+            self.start(self.drawableSize)
+        }
     }
 
     private func start(_ size: CGSize) {
@@ -180,11 +194,13 @@ final class GameViewController: GamepadViewController {
             link?.invalidate()
             link = nil
             detachGame()
+            coming.isHidden = true
             updateOverlay()
             label.text = "Halo 2 stopped.\n\n" + String(cString: h2host_message(host))
             return
         }
         h2host_redraw(host)
+        if !coming.isHidden, h2host_has_picture(host) { coming.isHidden = true }
         keyInput.follow()
         if overlayShown { touchControls.tick() }
     }
@@ -227,6 +243,7 @@ final class GameViewController: GamepadViewController {
 extension GameViewController: UIDocumentPickerDelegate {
     private func showImport(_ message: String) {
         waitingForDisc = true
+        coming.isHidden = true
         controllerUserInteractionEnabled = true
         actions.isHidden = false
         label.text = message
@@ -234,7 +251,7 @@ extension GameViewController: UIDocumentPickerDelegate {
 
     @objc private func retryStart() {
         guard waitingForDisc else { return }
-        start(drawableSize)
+        begin()
     }
 
     @objc private func chooseDisc() {
@@ -259,7 +276,7 @@ extension GameViewController: UIDocumentPickerDelegate {
                 switch result {
                 case .success:
                     if UIApplication.shared.applicationState == .active {
-                        self.start(self.drawableSize)
+                        self.begin()
                     } else {
                         self.showImport("ISO copied. Ready to start Halo 2.")
                     }

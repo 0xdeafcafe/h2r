@@ -27,6 +27,8 @@ void h2host_link_woke(void);
 // After a failed start, copy h2host_message first. True frees the handle
 // (no shell was created) and permits a retry. False leaves the handle live.
 bool h2host_discard_failed_start(H2Host *host);
+// Whether the game has a picture yet. Until then the layer is black.
+bool h2host_has_picture(H2Host *host);
 // Draws the newest game frame; call from a CADisplayLink.
 void h2host_redraw(H2Host *host);
 void h2host_resize(H2Host *host, uint32_t width, uint32_t height);

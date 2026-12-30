@@ -226,6 +226,12 @@ impl Embedded {
         )
     }
 
+    /// Whether the guest has a picture to show yet. Until then the layer is
+    /// black, and the app says what goes on.
+    pub fn has_frame(&self) -> bool {
+        self.source.peek().is_some()
+    }
+
     /// Draws the newest guest frame, letterboxed as `config` says. Call it
     /// from the display link.
     pub fn redraw(&mut self) {

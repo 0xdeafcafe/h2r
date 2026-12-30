@@ -233,6 +233,16 @@ fn a_connection_that_is_lost_is_made_again_and_the_copy_goes_on() {
 }
 
 #[test]
+fn an_install_that_loses_the_device_is_done_again() {
+    let desk = desk("run-drop");
+    desk.device.drops.store(1, Ordering::Relaxed);
+    let (progress, done) = desk.go(&desk.order(What::Game));
+    done.expect("it plays all the same");
+    assert_eq!(desk.count(), [1, 1, 1], "nothing was built twice");
+    assert!(progress.run().trouble.is_none());
+}
+
+#[test]
 fn the_game_plays_once_halo_2_is_there_and_the_rest_follows() {
     let desk = desk("run-after");
     // The Map Pack, as it was made of its disc before.

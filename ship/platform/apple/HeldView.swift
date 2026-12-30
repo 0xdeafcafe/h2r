@@ -69,6 +69,12 @@ final class HeldView: UIView {
         fatalError("not made from a file")
     }
 
+    /// The game starts, and has no picture yet.
+    func starts() {
+        show("Starting Halo 2", share: -1)
+        isHidden = false
+    }
+
     /// `parts` as h2host_link_held gives them; `share` of it is here, below 0
     /// when nothing comes.
     func show(_ parts: String, share: Float) {
