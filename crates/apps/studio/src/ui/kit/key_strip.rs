@@ -51,14 +51,14 @@ pub(crate) fn cap_width(ui: &Ui, letter: &str) -> f32 {
 
 thread_local! {
     /// The frame the last strip was drawn in, and where its top is.
-    static LAST: Cell<(i32, f32)> = const { Cell::new((i32::MIN, 0.0)) };
+    static LAST: Cell<Option<(usize, f32)>> = const { Cell::new(None) };
 }
 
 /// The top of the strip along the picture's foot, when there is one: what
 /// else stands there goes over it.
 pub(crate) fn top(ui: &Ui) -> Option<f32> {
-    let (frame, top) = LAST.get();
-    (ui.frame_count() - 1..=ui.frame_count()).contains(&frame).then_some(top)
+    let (frame, top) = LAST.get()?;
+    (frame + 1 >= ui.frame_count()).then_some(top)
 }
 
 /// The strip, centred along the foot of the picture at `origin`, `size`.
@@ -74,7 +74,7 @@ pub(crate) fn draw(ui: &Ui, origin: [f32; 2], size: [f32; 2], title: Option<&str
     let width = 2.0 * PAD + lead + keys + rules - BETWEEN;
     let a = [(origin[0] + (size[0] - width) * 0.5).round(), origin[1] + size[1] - UP - HEIGHT];
     let b = [a[0] + width, a[1] + HEIGHT];
-    LAST.set((ui.frame_count(), a[1]));
+    LAST.set(Some((ui.frame_count(), a[1])));
     let dl = theme::paint();
     let _clip = dl.clip(origin, [origin[0] + size[0], origin[1] + size[1]]);
     dl.add_rect(a, b, theme::ink(t::POPUP)).filled(true).build();
