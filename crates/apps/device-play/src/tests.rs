@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use device_link::pairing::{Listens, new};
+use device_link::wire::Wishes;
 use serde_json::json;
 
 use crate::board::{
@@ -15,7 +16,7 @@ use crate::board::{
 use crate::build::Places;
 use crate::build::tests::{device, places};
 use crate::content::Hashes;
-use crate::content::tests::disc;
+use crate::content::tests::{disc, noise};
 use crate::kept::Memory;
 use crate::machine::{Config, Machine};
 use crate::run::{Front, Order, Progress, Reached, What, With, go};
@@ -38,7 +39,7 @@ fn desk(name: &str) -> Desk {
     let places = places(&temp);
     fs::create_dir_all(places.root.join("disc")).unwrap();
     fs::write(places.root.join("Cargo.toml"), b"[workspace]").unwrap();
-    let big: Vec<u8> = (0..3_000_000u32).map(|i| (i / 9) as u8).collect();
+    let big = noise(3_000_000);
     let files: &[(&str, &[u8])] = &[
         ("default.xbe", b"XBEH"),
         ("maps/mainmenu.map", b"menu"),
@@ -71,7 +72,7 @@ impl Desk {
     /// The open level, with `edit` in the middle of it.
     fn front(&self, edit: u8) -> What {
         let copy = self.temp.0.join("coagulation.map");
-        let mut bytes: Vec<u8> = (0..3_000_000u32).map(|i| (i / 9) as u8).collect();
+        let mut bytes = noise(3_000_000);
         bytes[1_500_000] = edit;
         fs::write(&copy, bytes).unwrap();
         What::Front(Front {
@@ -95,6 +96,21 @@ impl Desk {
         };
         let done = go(&progress, order, &with);
         (progress, done)
+    }
+
+    /// What follows a game that runs.
+    fn after(&self, order: &Order, reached: &Reached) -> Result<(), Option<crate::board::Trouble>> {
+        let progress = Progress::new(order, &self.memory);
+        let drives = Drives(Arc::clone(&self.device));
+        let tools = Acted::default();
+        let with = With {
+            tools: &tools,
+            driver: &drives,
+            places: &self.places,
+            hashes: &self.hashes,
+            memory: &self.memory,
+        };
+        crate::run::after(&progress, order, &with, &reached.app)
     }
 
     fn count(&self) -> [usize; 3] {
@@ -193,8 +209,15 @@ fn the_first_time_does_all_and_the_second_only_what_changed() {
     desk.go(&desk.order(desk.front(2))).1.expect("it plays");
     assert_eq!(desk.count(), [2, 2, 4]);
 
-    // The game itself brings the rest of the disc.
-    desk.go(&desk.order(What::Game)).1.expect("it plays");
+    // The game itself brings the rest of the disc, while it runs.
+    let order = desk.order(What::Game);
+    let reached = desk.go(&order).1.expect("it plays");
+    assert!(!desk.there("disc/maps/zanzibar.map").exists());
+    assert!(
+        desk.there("disc/maps/coagulation.map").is_file(),
+        "what is there stays"
+    );
+    desk.after(&order, &reached).expect("it follows");
     assert!(desk.there("disc/maps/zanzibar.map").is_file());
     assert_eq!(desk.count(), [2, 2, 5]);
 }
@@ -224,7 +247,7 @@ fn a_copy_that_is_stopped_goes_on() {
 fn a_connection_that_is_lost_is_made_again_and_the_copy_goes_on() {
     let desk = desk("run-cut");
     desk.device.cuts.store(2, Ordering::Relaxed);
-    let (progress, done) = desk.go(&desk.order(What::Game));
+    let (progress, done) = desk.go(&desk.order(desk.front(1)));
     done.expect("it plays all the same");
     assert_eq!(desk.device.cuts.load(Ordering::Relaxed), 0, "both were lost");
     assert_eq!(desk.count(), [1, 1, 1], "the app stayed open");
@@ -257,24 +280,28 @@ fn the_game_plays_once_halo_2_is_there_and_the_rest_follows() {
 
     let order = desk.order(What::Game);
     let reached = desk.go(&order).1.expect("it plays");
-    assert_eq!(reached.after, ["the Map Pack"]);
+    assert_eq!(reached.after, ["the rest of Halo 2", "the Map Pack"]);
+    let (level, start) = (
+        desk.there("disc/maps/coagulation.map"),
+        desk.there("disc/maps/mainmenu.map"),
+    );
+    assert!(
+        start.is_file() && !level.exists(),
+        "the game did not wait for a level"
+    );
+    let following = desk.device.host().following();
+    assert_eq!(following.queue.left, ["coagulation", "zanzibar"]);
+    assert_eq!((following.queue.levels, following.comes), (2, false));
     assert!(desk.device.started.lock().unwrap().is_some());
     assert!(desk.there("seed/analysis.h2a").is_file());
     let there = desk.there("seed/h2data").join(offer).join("a.map");
     assert!(!there.exists(), "the game did not wait for it");
 
-    let progress = Progress::new(&order, &desk.memory);
-    let drives = Drives(Arc::clone(&desk.device));
-    let tools = Acted::default();
-    let with = With {
-        tools: &tools,
-        driver: &drives,
-        places: &desk.places,
-        hashes: &desk.hashes,
-        memory: &desk.memory,
-    };
     desk.device.cuts.store(1, Ordering::Relaxed);
-    crate::run::after(&progress, &order, &with, &reached.app).expect("it follows");
+    desk.after(&order, &reached).expect("it follows");
+    assert_eq!(fs::metadata(level).unwrap().len(), 3_000_000);
+    let following = desk.device.host().following();
+    assert!(following.queue.left.is_empty() && following.comes);
     assert_eq!(fs::read(&there).unwrap(), b"a level");
     assert!(desk.there("seed/analysis.h2a").is_file());
     assert_eq!(desk.count(), [1, 1, 1], "the game was left alone");
@@ -282,6 +309,57 @@ fn the_game_plays_once_halo_2_is_there_and_the_rest_follows() {
     let again = desk.go(&order).1.expect("it plays again");
     assert!(again.after.is_empty(), "nothing is missing now");
     assert!(there.is_file());
+}
+
+#[test]
+fn nothing_goes_while_a_match_is_played_and_a_picked_map_goes_first() {
+    let desk = desk("run-picked");
+    let order = desk.order(What::Game);
+    let reached = desk.go(&order).1.expect("it runs");
+    let host = desk.device.host();
+    let plays = |plays, picked: &[&str]| {
+        host.wishes(Wishes {
+            plays,
+            picked: picked.iter().map(|p| (*p).to_owned()).collect(),
+        });
+    };
+    let maps = ["coagulation", "zanzibar"].map(|m| desk.there(&format!("disc/maps/{m}.map")));
+    plays(true, &[]);
+    std::thread::scope(|scope| {
+        let sends = scope.spawn(|| desk.after(&order, &reached));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(maps.iter().all(|m| !m.exists()), "a match is played");
+        assert!(host.following().comes, "and the game knows that they come");
+        plays(false, &["zanzibar"]);
+        sends.join().unwrap().expect("it goes on");
+    });
+    let [other, picked] = maps.map(|m| fs::metadata(m).unwrap().modified().unwrap());
+    assert!(picked <= other, "the picked one was first");
+}
+
+#[test]
+fn another_disc_takes_the_place_of_the_last_one_before_the_game_runs() {
+    let desk = desk("run-other");
+    let order = desk.order(What::Game);
+    let reached = desk.go(&order).1.expect("it runs");
+    desk.after(&order, &reached).expect("it follows");
+    let files: &[(&str, &[u8])] = &[
+        ("default.xbe", b"XBEH"),
+        ("maps/mainmenu.map", b"menu"),
+        ("maps/zanzibar.map", b"OTHER"),
+    ];
+    fs::write(desk.places.root.join("disc/halo2.iso"), disc(files)).unwrap();
+    let reached = desk.go(&order).1.expect("it runs");
+    assert!(!desk.there("disc/maps/coagulation.map").exists());
+    assert!(
+        !desk.there("disc/maps/zanzibar.map").exists(),
+        "it is another one"
+    );
+    desk.after(&order, &reached).expect("it follows");
+    assert_eq!(
+        fs::read(desk.there("disc/maps/zanzibar.map")).unwrap(),
+        b"OTHER"
+    );
 }
 
 #[test]

@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::parts::{self, BLOCK, Id, cut, of_blocks};
-use crate::wire::{Has, Set, Want};
+use crate::wire::{Has, Queue, Set, Want};
 
 /// The folders of a device's app.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -274,6 +274,40 @@ impl Store {
             }
         }
         self.keep(set, &index)?;
+        Ok(())
+    }
+
+    /// Whether putting `files` in `set` only adds to it: none that is there
+    /// would change.
+    pub fn only_adds(&self, set: Set, files: &[Want]) -> Result<bool> {
+        let dir = self.dir(set)?;
+        let lacks = self.lacks(set, files)?;
+        for path in &lacks {
+            if fs::symlink_metadata(within(&dir, path)?).is_ok() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn queue_file(&self) -> PathBuf {
+        self.places.content.join("queue.json")
+    }
+
+    /// What of the disc is still to come, as the computer said it last.
+    pub fn queue(&self) -> Queue {
+        fs::read(self.queue_file())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn keep_queue(&self, queue: &Queue) -> Result<()> {
+        let path = self.queue_file();
+        fs::create_dir_all(&self.places.content)?;
+        let new = path.with_extension("new");
+        fs::write(&new, serde_json::to_vec(queue)?)?;
+        fs::rename(new, path)?;
         Ok(())
     }
 

@@ -16,38 +16,30 @@ use device_link::parts::{Id, cut, of_blocks};
 use device_link::wire::{Set, Want};
 use serde::{Deserialize, Serialize};
 
-/// The files of the disc the game needs whatever is played: its program, the
-/// menu, what its maps share, the type and the first film.
-const BASE: &[&str] = &[
-    "default.xbe",
-    "maps/mainmenu.map",
-    "maps/shared.map",
-    "maps/single_player_shared.map",
-    "maps/fonts/",
-    "media/",
-    "bink/intro_60.bik",
-];
+use crate::order::{self, Turn};
 
 /// How much of the disc goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Much {
-    /// All of it: any level can be picked in the game's own menu.
-    All,
-    /// What the game needs, and these maps: one level is played now, and the
-    /// rest goes when the game itself is.
+    /// What the game needs to get to its menu ([`order::START`]).
+    Start,
+    /// That, and these maps with what they need.
     Maps(Vec<String>),
+    /// These files and no others, by their paths there.
+    These(Vec<String>),
 }
 
 impl Much {
     fn wants(&self, path: &str) -> bool {
+        let path = path.trim_start_matches('/');
+        let is = |want: &String| want.eq_ignore_ascii_case(path);
         match self {
-            Self::All => true,
+            Self::Start => order::turn(path) == Turn::Start,
             Self::Maps(maps) => {
-                xiso::subset_matches(path, false, BASE)
-                    || maps
-                        .iter()
-                        .any(|m| path.eq_ignore_ascii_case(&format!("/maps/{m}.map")))
+                order::turn(path) == Turn::Start
+                    || maps.iter().flat_map(|m| order::needs(m)).any(|p| is(&p))
             }
+            Self::These(paths) => paths.iter().any(is),
         }
     }
 }
@@ -178,30 +170,16 @@ impl Hashes {
         })
     }
 
-    /// The files of the disc image `iso` that go.
+    /// The files of the disc image `iso` that go, in the order they do.
     pub fn disc(&self, iso: &Path, much: &Much, told: Told) -> Result<Vec<Piece>> {
-        let file = File::open(iso).with_context(|| format!("opening {}", iso.display()))?;
-        let mut image = xiso::Xiso::open(BufReader::new(file))
-            .with_context(|| format!("{} is no Xbox disc image", iso.display()))?;
-        let entries: Vec<_> = image
-            .entries()?
+        let mut files: Vec<_> = listed(iso)?
             .into_iter()
-            .filter(|e| !e.is_dir && much.wants(&e.path))
+            .filter(|f| much.wants(&f.path))
             .collect();
-        ensure!(
-            entries
-                .iter()
-                .any(|e| e.path.eq_ignore_ascii_case("/default.xbe"))
-                && entries
-                    .iter()
-                    .any(|e| e.path.eq_ignore_ascii_case("/maps/mainmenu.map")),
-            "{} is no Halo 2 disc",
-            iso.display()
-        );
-        let files = entries.iter().map(|e| {
-            let (start, size) = image.file_range(e);
-            (iso.to_owned(), start, size, e.path[1..].to_owned())
-        });
+        files.sort_by_cached_key(|f| (order::turn(&f.path), f.path.to_ascii_lowercase()));
+        let files = files
+            .into_iter()
+            .map(|f| (iso.to_owned(), f.start, f.size, f.path));
         self.pieces(files.collect(), told)
     }
 
@@ -267,6 +245,39 @@ impl Hashes {
         self.write().context("keeping the files' hashes")?;
         done.map(|()| out)
     }
+}
+
+/// A file of a disc image: its path there, and where it is in the image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub path: String,
+    pub size: u64,
+    start: u64,
+}
+
+/// The files of the Halo 2 disc image `iso`. None of them is read.
+pub fn listed(iso: &Path) -> Result<Vec<Listed>> {
+    let file = File::open(iso).with_context(|| format!("opening {}", iso.display()))?;
+    let mut image = xiso::Xiso::open(BufReader::new(file))
+        .with_context(|| format!("{} is no Xbox disc image", iso.display()))?;
+    let entries = image.entries()?;
+    let has = |path: &str| entries.iter().any(|e| e.path.eq_ignore_ascii_case(path));
+    ensure!(
+        has("/default.xbe") && has("/maps/mainmenu.map"),
+        "{} is no Halo 2 disc",
+        iso.display()
+    );
+    let files = entries.iter().filter(|e| !e.is_dir);
+    Ok(files
+        .map(|e| {
+            let (start, size) = image.file_range(e);
+            Listed {
+                path: e.path.trim_start_matches('/').to_owned(),
+                size,
+                start,
+            }
+        })
+        .collect())
 }
 
 fn walk(dir: &Path, under: &str, out: &mut Vec<(PathBuf, u64, u64, String)>) -> Result<()> {
@@ -406,6 +417,18 @@ pub(crate) mod tests {
     use super::*;
     use crate::temp::Temp;
 
+    /// Bytes that can't be packed smaller, as most of a map's are.
+    pub fn noise(n: usize) -> Vec<u8> {
+        let mut x = 0x9e37_79b9_u32;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 11) as u8
+        };
+        (0..n).map(|_| next()).collect()
+    }
+
     /// A disc image of a root folder and `maps`, a sector for each folder and
     /// as many as it needs for each file.
     pub fn disc(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -486,14 +509,20 @@ pub(crate) mod tests {
         let paths: Vec<&str> = pieces.iter().map(|p| p.want.path.as_str()).collect();
         assert_eq!(
             paths,
-            ["maps/mainmenu.map", "maps/coagulation.map", "default.xbe"]
+            ["default.xbe", "maps/mainmenu.map", "maps/coagulation.map"]
         );
         assert_eq!(read, 5008);
         let mut bytes = Vec::new();
-        pieces[1].open().unwrap().read_to_end(&mut bytes).unwrap();
+        pieces[2].open().unwrap().read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, map, "read straight out of the image");
-        let all = hashes.disc(&iso, &Much::All, &mut |_, _, _| true).unwrap();
-        assert_eq!(all.len(), 4);
+        let start = hashes
+            .disc(&iso, &Much::Start, &mut |_, _, _| true)
+            .unwrap();
+        assert_eq!(start, pieces[..2], "no level is needed for the menu");
+        let one = Much::These(vec!["maps/zanzibar.map".into()]);
+        let one = hashes.disc(&iso, &one, &mut |_, _, _| true).unwrap();
+        assert_eq!(one[0].want.path, "maps/zanzibar.map");
+        assert_eq!((one.len(), listed(&iso).unwrap().len()), (1, 4));
         // The hashes are known now, by a later start too.
         let hashes = Hashes::open(&temp.0);
         let again = hashes.disc(&iso, &much, &mut |_, _, _| panic!("read again"));
@@ -507,7 +536,7 @@ pub(crate) mod tests {
         fs::write(&iso, disc(&[("default.xbe", b"XBEH")])).unwrap();
         let hashes = Hashes::open(&temp.0);
         let no = |iso: &Path| {
-            let e = hashes.disc(iso, &Much::All, &mut |_, _, _| true);
+            let e = hashes.disc(iso, &Much::Start, &mut |_, _, _| true);
             format!("{:#}", e.unwrap_err())
         };
         assert!(no(&iso).contains("no Halo 2 disc"));

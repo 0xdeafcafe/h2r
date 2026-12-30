@@ -40,6 +40,8 @@ the connection goes on.
 | `put` | One file by its blocks' hashes. The device names those it lacks, and only they follow |
 | `commit`, `remove`, `get` | Makes the files what the set holds; takes some away; reads one back |
 | `after` | Names what the computer sends once the game plays, which a held app shows |
+| `queue` | Names the maps that are not there yet. The device keeps it for its next start (`queue.json`) |
+| `watch` | Whether the game is played, and which maps the person picked. While it is asked, every second or so, the game says that its maps come |
 | `start` | Begins the game that was held: the level, its game type, its bots or its mission, settings of this run (`Start`) |
 | `quit`, `unpair` | Ends the app; ends the pairing, after which nothing listens |
 | `agent` | The connection is the game's agent API from here on. The game runs in the same app, so the two are joined by a pair of connected sockets (`local_socket/inside.rs`, `H2_AGENT=inside:game`): tvOS refuses a socket at a path |
@@ -59,7 +61,9 @@ has saved the blocks it received.
 
 ## Rules and limits
 
-- The disc and the module do not change while the game runs: it has them open.
+- While the game runs, the disc takes new files and nothing else: what is there
+  is open, and neither changes nor goes (`Store::only_adds`). A new file takes
+  its name once it is whole. The module does not change.
   The seed does not change while the game starts, when it is read.
 - A held app shows what it needs (Halo 2, and nothing else), which map is under
   way, how much is here and what follows (`Host::coming`,

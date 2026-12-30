@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use device_link::host::{App as DeviceApp, Next, begin};
+use device_link::host::{App as DeviceApp, Host, Next, begin};
 use device_link::pairing::{Listens, Where};
 use device_link::store::Places as DevicePlaces;
 use device_link::wire::Start;
@@ -39,6 +39,7 @@ pub struct StandIn {
     pub version: AtomicUsize,
     installed: Mutex<String>,
     pub started: Mutex<Option<Start>>,
+    host: Mutex<Option<Host>>,
     /// The device has room for nothing.
     pub locked: AtomicBool,
     /// Its game ends before the first frame.
@@ -83,6 +84,7 @@ impl StandIn {
             version: AtomicUsize::new(1),
             installed: Mutex::default(),
             started: Mutex::default(),
+            host: Mutex::default(),
             locked: AtomicBool::new(false),
             ends: AtomicBool::new(false),
             away: AtomicBool::new(false),
@@ -96,6 +98,15 @@ impl StandIn {
     pub fn asked(&self, method: &str) -> usize {
         let calls = self.calls.lock().unwrap();
         calls.iter().filter(|c| c["method"] == method).count()
+    }
+
+    /// Its end of the link, as of the last start.
+    pub fn host(&self) -> Host {
+        self.host
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("the app was opened")
     }
 
     pub fn path(&self, of: &str) -> PathBuf {
@@ -270,6 +281,7 @@ impl Driver for Drives {
         let host = begin(app, None)
             .map_err(|e| Fail::Said(format!("{e:#}")))?
             .expect("the pairing was given first");
+        *self.0.host.lock().unwrap() = Some(host.clone());
         let of = Arc::clone(&self.0);
         let n = self.0.counts.starts.load(Ordering::Relaxed);
         thread::spawn(move || {

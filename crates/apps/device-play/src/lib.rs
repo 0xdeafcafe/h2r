@@ -38,6 +38,8 @@ pub mod machine;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod made_of;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod order;
+#[cfg(not(target_arch = "wasm32"))]
 mod pace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quest;
@@ -57,6 +59,8 @@ pub mod talk;
 pub mod terminal;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tools;
+#[cfg(not(target_arch = "wasm32"))]
+mod watch;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod xbox;
 

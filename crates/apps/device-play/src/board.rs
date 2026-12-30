@@ -342,7 +342,7 @@ pub struct Sample {
     pub memory_mb: Option<f32>,
 }
 
-/// What goes to a game that plays already, for its next start.
+/// What goes to a game that runs already.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Follows {
     /// `Halo 1 and Halo 3`.

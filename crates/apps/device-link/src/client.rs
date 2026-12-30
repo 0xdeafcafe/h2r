@@ -12,7 +12,7 @@ use crate::SPEAKS;
 use crate::pairing::Kept;
 use crate::parts::{self, Id};
 use crate::store::block;
-use crate::wire::{Answer, Ask, Has, Line, Set, Start, Status, Want, hear, say};
+use crate::wire::{Answer, Ask, Has, Line, Queue, Set, Start, Status, Want, Wishes, hear, say};
 
 /// A connection to the app on a device.
 pub struct Client {
@@ -225,6 +225,19 @@ impl Client {
     /// Names what comes once the game plays.
     pub fn after(&mut self, names: Vec<String>) -> Result<()> {
         self.done(&Ask::After { names })
+    }
+
+    /// Says what of the disc is not there yet.
+    pub fn queue(&mut self, queue: Queue) -> Result<()> {
+        self.done(&Ask::Queue { queue })
+    }
+
+    /// How the game stands beside what is sent to it.
+    pub fn watch(&mut self) -> Result<Wishes> {
+        match self.call(&Ask::Watch)? {
+            Answer::Game(wishes) => Ok(wishes),
+            other => bail!("an answer that does not fit: {other:?}"),
+        }
     }
 
     pub fn start(&mut self, how: Start) -> Result<()> {

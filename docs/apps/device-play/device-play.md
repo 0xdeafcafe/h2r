@@ -66,11 +66,30 @@ five times (`Does::keeps_at`). What is built and sent already counts.
 
 ## What the game waits for
 
-Halo 2 is all it needs. With **Halo 2** picked, the game starts once the module,
-the first analysis and the disc are there. The Map Pack and the levels of Halo 1
-and Halo 3 are made and sent while it plays (`run::after`, `Live::follows`), and
-are in the game from its next start on. Where they are there already, nothing
-follows. Stop, or another Play on that device, ends it, and what was sent counts.
+With **Halo 2** picked, the game starts once the module, the first analysis and
+the start set are there: the program, the menu, the fonts, the menu's sounds and
+the first film, about 135 MB (`order::START`). The first analysis is of the
+program alone, so it waits for no map. The rest goes while the game runs, on
+its own connection (`run::after`, `Live::follows`), in the order of `order.rs`:
+
+| Turn | What | Why there |
+|---|---|---|
+| 1 | `shared.map` | every multiplayer map needs it |
+| 2 | the multiplayer maps, one at a time | the smallest that can be played |
+| 3 | `single_player_shared.map` | every campaign map needs it and `shared.map` |
+| 4 | the campaign maps, in the campaign's order | |
+| 5 | what else is on the disc, and the two long films last | they are never needed |
+| 6 | the Map Pack, and the levels of Halo 1 and Halo 3 | in the game from its next start on |
+
+- A map the person picks in the game goes before the rest, after what it needs
+  (`order::next`). One that was under way is kept as it is and goes on later.
+- Nothing is sent while a match or a level is played. `watch.rs` asks the game
+  every second how it stands (`Ask::Watch`).
+- What is there of another disc goes before the game starts (`Does::drops_old`).
+- With one level picked, that level and what it needs goes, and nothing follows.
+- Stop, or another Play on that device, ends it, and what was sent counts.
+- When ick is closed and opened again it follows the game, and does not send
+  on by itself: Play goes on with what is missing.
 
 ## What goes over
 
@@ -84,12 +103,11 @@ blocks by their hashes ([device-link.md](device-link.md)).
 | A map or a package | its changed blocks | its changed blocks |
 | Rust or shell code | the app, with the module in it | the APK, without the module |
 | The module | the app | the module's changed blocks |
-| The first time, one level | the app, the disc's base files, that map and its copy | the same, and the module |
-| The first time, Halo 2 | the app and the whole disc, then the map pack and the imported levels | the same, and the module |
+| The first time, one level | the app, the start set, that map with what it needs, and its copy | the same, and the module |
+| The first time, Halo 2 | the app and the start set, then the rest while it runs | the same, and the module |
 
 Apple's systems run only code that is signed inside the app, so the module
-(about 345 MB) is part of it there. The base files are `content::BASE`: the
-program, the menu, the two shared maps, the fonts and the menu's films.
+(about 345 MB) is part of it there.
 
 ## The level that is open
 

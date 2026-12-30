@@ -93,6 +93,36 @@ pub struct Start {
     pub mission: Option<String>,
 }
 
+/// The maps of the disc that are still to come to a game that can run without
+/// them, by the names the game has for them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Queue {
+    /// Every one that is not there, in the order they come. What the levels
+    /// have in common (`shared`) is among them.
+    pub left: Vec<String>,
+    /// How many levels a person can pick there are in all.
+    pub levels: usize,
+}
+
+impl Queue {
+    /// Those of `left` that are levels.
+    pub fn levels_left(&self) -> impl Iterator<Item = &String> {
+        let common = |name: &str| ["shared", "single_player_shared"].contains(&name);
+        self.left.iter().filter(move |name| !common(name))
+    }
+}
+
+/// What a game that runs wants of whoever sends to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wishes {
+    /// A match or a level is played: nothing is sent meanwhile.
+    pub plays: bool,
+    /// The maps the person picked that are not there, the last one last.
+    pub picked: Vec<String>,
+}
+
 /// As `h2 play --bots` and `--bot-difficulty` have them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bots {
@@ -138,6 +168,15 @@ pub enum Ask {
     After {
         names: Vec<String>,
     },
+    /// What of the disc is not there yet. The device keeps it, for a start
+    /// without this computer too.
+    Queue {
+        queue: Queue,
+    },
+    /// How the game there stands beside what is sent to it. Whoever sends to
+    /// a game that runs asks it every second or so, and the game says that
+    /// its maps come for as long as it is asked.
+    Watch,
     /// Lets the game that was held begin.
     Start {
         how: Start,
@@ -164,6 +203,7 @@ pub enum Answer {
     Lacks { paths: Vec<String>, free: u64 },
     Needs { blocks: Vec<u32> },
     Sends { size: u64 },
+    Game(Wishes),
     No { why: String },
 }
 

@@ -122,6 +122,8 @@ struct Going {
 struct Later {
     device: String,
     names: String,
+    /// Nothing beside Halo 2 itself is among them.
+    only_disc: bool,
     progress: Arc<Progress>,
     does: JoinHandle<Result<(), Option<Trouble>>>,
 }
@@ -994,6 +996,7 @@ impl Machine {
             Ok(does) => self.follows.push(Later {
                 device,
                 names: listed(&reached.after),
+                only_disc: reached.after.iter().all(|name| name == run::REST),
                 progress,
                 does,
             }),
@@ -1009,7 +1012,14 @@ impl Machine {
             let words = match done.does.join() {
                 Ok(Ok(())) => {
                     level = Level::Info;
-                    format!("{names} got there. The game has the levels from its next start on")
+                    // The disc's own maps are in the game as soon as they are there.
+                    if done.only_disc {
+                        format!("{names} is there")
+                    } else {
+                        format!(
+                            "{names} got there. The game has the levels of other games from its next start on"
+                        )
+                    }
                 }
                 Ok(Err(None)) => continue,
                 Ok(Err(Some(t))) => format!("{names} didn't all get there. {}. {}", t.what, t.todo),

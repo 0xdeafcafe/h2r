@@ -11,7 +11,7 @@ use crate::client::{Client, NoLink, Stopped};
 use crate::host::{App, Coming, Host, Next, Said, begin};
 use crate::pairing::{HOLD, Kept, Listens, PAIR, STATE, Where, new};
 use crate::store::tests::{Temp, bytes, want};
-use crate::wire::{Bots, Set, Start, State};
+use crate::wire::{Bots, Queue, Set, Start, State, Wishes};
 
 fn app(temp: &Temp) -> App {
     App {
@@ -358,15 +358,15 @@ fn what_is_coming_is_said_by_its_name() {
     for (of, said) in [
         (
             coming(Set::Disc, "maps/03a_oldmombasa.map", 1_200_000_000, true),
-            "Receiving Halo 2 from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB\nThe game starts once Halo 2 is here",
+            "Receiving Halo 2 from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB\nThe game starts once this is here",
         ),
         (
             coming(Set::Seed, "h2data/tags/tags/halo1/a.scenario", 0, true),
-            "Receiving Halo 1's maps from Desk\n0.0 GB of 5.4 GB\nThe game starts once Halo 2 is here",
+            "Receiving Halo 1's maps from Desk\n0.0 GB of 5.4 GB\nThe game starts once this is here",
         ),
         (
             coming(Set::Disc, "default.xbe", 0, true),
-            "Receiving Halo 2 from Desk\n0.0 GB of 5.4 GB\nThe game starts once Halo 2 is here",
+            "Receiving Halo 2 from Desk\n0.0 GB of 5.4 GB\nThe game starts once this is here",
         ),
         (
             coming(Set::Disc, "maps/lockout.map", 5_400_000_000, true),
@@ -379,9 +379,16 @@ fn what_is_coming_is_said_by_its_name() {
     ] {
         assert_eq!(of.words(|stem| format!("<{stem}>")), said);
     }
-    let level = coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true).said(|_| "Lockout".into());
-    assert_eq!(level.parts(), "Receiving Halo 2 from Desk\tLockout\t1.2 GB of 5.4 GB\tThe game starts once Halo 2 is here");
-    assert_eq!(Said::plain("One.\nTwo.\nThree.").parts(), "One.\t\t\tTwo.\nThree.");
+    let level =
+        coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true).said(|_| "Lockout".into());
+    assert_eq!(
+        level.parts(),
+        "Receiving Halo 2 from Desk\tLockout\t1.2 GB of 5.4 GB\tThe game starts once this is here"
+    );
+    assert_eq!(
+        Said::plain("One.\nTwo.\nThree.").parts(),
+        "One.\t\t\tTwo.\nThree."
+    );
     let mut more = coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true);
     more.after = vec!["Halo 1".into(), "Halo 3".into(), "the Map Pack".into()];
     let said = more.words(|_| "Lockout".into());
@@ -427,6 +434,78 @@ fn what_follows_comes_while_the_game_plays_and_keeps_what_came_before() {
     host.runs(temp.0.join("none.sock"), String::new());
     client.commit(Set::Seed, seeds, false).unwrap();
     assert!(client.commit(Set::Disc, &[disc], true).is_err(), "the disc is open");
+}
+
+#[test]
+fn a_game_that_runs_takes_new_maps_and_keeps_the_ones_it_has() {
+    let temp = Temp::new("new-maps");
+    let (host, kept) = paired(&temp, Some("not here"));
+    let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let (menu, map) = (bytes(1), bytes(2));
+    let (has, has_blocks) = want("maps/mainmenu.map", &menu);
+    let (new, new_blocks) = want("maps/lockout.map", &map);
+    let (other, other_blocks) = want("maps/mainmenu.map", &map);
+    client
+        .put(&has, &has_blocks, &mut Cursor::new(&menu), |_, _| true)
+        .unwrap();
+    client
+        .commit(Set::Disc, std::slice::from_ref(&has), false)
+        .unwrap();
+    let queue = Queue {
+        left: vec!["shared".into(), "lockout".into()],
+        levels: 24,
+    };
+    client.queue(queue.clone()).unwrap();
+    client.start(Start::default()).unwrap();
+    host.runs(temp.0.join("none.sock"), String::new());
+
+    let following = host.following();
+    assert_eq!(following.queue, queue);
+    assert!(!following.comes, "nobody sends");
+    assert_eq!(client.watch().unwrap(), Wishes::default());
+    assert!(host.following().comes);
+    let wishes = Wishes {
+        plays: true,
+        picked: vec!["lockout".into()],
+    };
+    host.wishes(wishes.clone());
+    assert_eq!(client.watch().unwrap(), wishes);
+
+    let maps = temp.places().content.join("disc/maps");
+    client.plan(Set::Disc, std::slice::from_ref(&new)).unwrap();
+    client
+        .put(&new, &new_blocks, &mut Cursor::new(&map), |went, _| {
+            assert!(!maps.join("lockout.map").exists(), "not until it is whole");
+            went < u64::MAX
+        })
+        .unwrap();
+    client
+        .commit(Set::Disc, std::slice::from_ref(&new), false)
+        .unwrap();
+    assert_eq!(std::fs::read(maps.join("lockout.map")).unwrap(), map);
+    let following = host.following();
+    assert_eq!(following.queue.left, ["shared"]);
+    assert_eq!(following.now, None);
+
+    client
+        .put(&other, &other_blocks, &mut Cursor::new(&map), |_, _| true)
+        .unwrap();
+    for (files, only) in [(&other, false), (&new, true)] {
+        let refused = client
+            .commit(Set::Disc, std::slice::from_ref(files), only)
+            .unwrap_err();
+        assert!(refused.to_string().contains("runs"), "{refused:#}");
+    }
+    assert!(
+        client
+            .remove(Set::Disc, vec!["maps/lockout.map".into()])
+            .is_err()
+    );
+    assert_eq!(std::fs::read(maps.join("mainmenu.map")).unwrap(), menu);
+
+    // Another start without the computer still knows what is not there.
+    let again = crate::store::Store::new(temp.places());
+    assert_eq!(again.queue().left, ["shared"]);
 }
 
 #[test]

@@ -22,7 +22,7 @@ use paired_link::{AUTH, Key, challenge, duplex, read_array, tls};
 use crate::pairing::{HOLD, Listens, PAIR, Pair, STATE, UNPAIR, Where};
 use crate::store::{Places, Store};
 use crate::tail::Tail;
-use crate::wire::{Answer, Ask, Set, Start, State, Status, Want, hear, say};
+use crate::wire::{Answer, Ask, Queue, Set, Start, State, Status, Want, Wishes, hear, say};
 use crate::{PORT, SPEAKS, parts};
 
 /// How many connections there are at once: a computer has a copy, the log
@@ -32,6 +32,13 @@ const MOST: usize = 16;
 /// A held start goes on by itself when no computer has been there this long:
 /// the person opened the app, and does not wait for a cable.
 const ALONE: Duration = Duration::from_secs(45);
+
+/// Whoever sends to a game that runs asks how it stands this often at least,
+/// or nobody sends.
+const WATCHED: Duration = Duration::from_secs(12);
+
+/// Why a file the game has open is not touched.
+const OPEN: &str = "the game runs: it has to end before its own files change";
 
 /// Where the app is, and what it is.
 #[derive(Clone, Debug)]
@@ -77,6 +84,11 @@ struct Now {
     coming: Option<Coming>,
     /// What it sends after the start, by name.
     after: Vec<String>,
+    /// The maps that are still to come.
+    queue: Queue,
+    /// What the game wants of whoever sends them, and when that was asked.
+    wishes: Wishes,
+    watched: Option<Instant>,
     /// The open connections, to end them with the pairing.
     ends: Vec<(usize, Ends)>,
 }
@@ -95,6 +107,19 @@ pub struct Coming {
     pub goes_on: bool,
     /// What it sends once the game plays, by name.
     pub after: Vec<String>,
+}
+
+/// What follows a game that runs, for the game to show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Following {
+    /// The computer's name.
+    pub from: String,
+    /// It is there, and sends when the game lets it.
+    pub comes: bool,
+    pub queue: Queue,
+    /// The file that is under way: its path, how much of it is here, and its
+    /// size.
+    pub now: Option<(String, u64, u64)>,
 }
 
 /// What a held game says, in the parts a screen lays out.
@@ -166,7 +191,8 @@ impl Coming {
             said.level = level;
             said.much = Some(much);
             if self.set != Set::Play {
-                said.notes.push("The game starts once Halo 2 is here".to_owned());
+                said.notes
+                    .push("The game starts once this is here".to_owned());
             }
         } else {
             said.title = format!("Lost {from}. Waiting for it to go on.");
@@ -239,8 +265,10 @@ pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
         },
         None => State::Starting,
     };
+    let store = Store::new(app.places.clone());
+    let queue = store.queue();
     let host = Host(Arc::new(Inner {
-        store: Store::new(app.places.clone()),
+        store,
         key: pair.key()?,
         pair,
         app,
@@ -254,6 +282,9 @@ pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
             module: String::new(),
             coming: None,
             after: Vec::new(),
+            queue,
+            wishes: Wishes::default(),
+            watched: None,
             ends: Vec::new(),
         }),
         open: AtomicUsize::new(0),
@@ -345,6 +376,26 @@ impl Host {
         coming.goes_on = self.0.open.load(Ordering::Relaxed) > 0;
         coming.after.clone_from(&now.after);
         Some(coming)
+    }
+
+    /// What follows the game that runs.
+    pub fn following(&self) -> Following {
+        let now = self.now();
+        let under_way = now
+            .coming
+            .as_ref()
+            .filter(|c| c.set == Set::Disc && c.came < c.all);
+        Following {
+            from: self.0.pair.computer.clone(),
+            comes: now.watched.is_some_and(|at| at.elapsed() < WATCHED),
+            queue: now.queue.clone(),
+            now: under_way.map(|c| (c.path.clone(), c.came, c.all)),
+        }
+    }
+
+    /// What the game that runs wants of whoever sends to it.
+    pub fn wishes(&self, wishes: Wishes) {
+        self.now().wishes = wishes;
     }
 
     /// The game can't start: `why`, until the computer has sent what lacks.
@@ -599,25 +650,43 @@ impl Host {
                 free: room(&self.0.app.places.content).map_or(u64::MAX, |(free, _)| free),
             },
             Ask::Commit { set, files, only } => {
-                // The game has the disc's files open and reads on in them. The
-                // seed it reads only while it starts.
+                // The game has the disc's files open and reads on in them. It
+                // takes new ones, each of them whole. The seed it reads only
+                // while it starts.
                 let state = self.now().state.clone();
-                let reads = match set {
-                    Set::Disc | Set::Module => matches!(state, State::Starting | State::Runs),
+                let runs = matches!(state, State::Starting | State::Runs);
+                let refused = match set {
+                    Set::Disc => runs && (only || !store.only_adds(set, &files)?),
+                    Set::Module => runs,
                     Set::Seed => state == State::Starting,
                     _ => false,
                 };
-                ensure!(!reads, "the game runs: it has to end before its own files change");
+                ensure!(!refused, OPEN);
                 store.commit(set, &files, only)?;
+                if set == Set::Disc {
+                    self.came(&files)?;
+                }
                 Answer::Done
             }
             Ask::Remove { set, paths } => {
+                let runs = matches!(self.now().state, State::Starting | State::Runs);
+                ensure!(!runs || !matches!(set, Set::Disc | Set::Module), OPEN);
                 store.remove(set, &paths)?;
                 Answer::Done
             }
             Ask::After { names } => {
                 self.now().after = names;
                 Answer::Done
+            }
+            Ask::Queue { queue } => {
+                store.keep_queue(&queue)?;
+                self.now().queue = queue;
+                Answer::Done
+            }
+            Ask::Watch => {
+                let mut now = self.now();
+                now.watched = Some(Instant::now());
+                Answer::Game(now.wishes.clone())
             }
             Ask::Start { how } => {
                 let mut now = self.now();
@@ -638,6 +707,23 @@ impl Host {
                 unreachable!("answered where the connection is")
             }
         })
+    }
+
+    /// These files of the disc are there now.
+    fn came(&self, files: &[Want]) -> Result<()> {
+        let queue = {
+            let mut now = self.now();
+            let left = now.queue.left.len();
+            now.queue.left.retain(|name| {
+                let path = format!("maps/{name}.map");
+                !files.iter().any(|f| f.path.eq_ignore_ascii_case(&path))
+            });
+            if now.queue.left.len() == left {
+                return Ok(());
+            }
+            now.queue.clone()
+        };
+        self.0.store.keep_queue(&queue)
     }
 
     fn log(&self, mut from: u64, writes: &mut Writes) -> Result<()> {
