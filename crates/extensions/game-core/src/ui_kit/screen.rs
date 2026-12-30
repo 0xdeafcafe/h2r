@@ -31,6 +31,7 @@ use crate::list_class::{
 };
 use crate::ui::{Chosen, LABEL_SLOT, VALUE_SLOT};
 use crate::ui_kit::animation::TransitionStyle;
+use crate::ui_kit::data::{self, ScreenDoc};
 use crate::ui_kit::dialog::{DialogBase, DialogSpec};
 use crate::ui_kit::ids::{self, Family};
 use crate::ui_kit::input::{Glyph, Input, OpenerGuard, Prompt};
@@ -1019,6 +1020,40 @@ impl KitScreen {
     fn shown(&self) -> Vec<usize> {
         (0..self.rows.len()).filter(|&i| self.rows[i].drawn()).collect()
     }
+    /// The screen's own doc and the one put in its place since
+    /// (`ui.reload`), when there is one.
+    fn edited(&self) -> Option<(Arc<ScreenDoc>, Arc<ScreenDoc>)> {
+        let (own, now) = (data::baked(self.name)?, data::screen(self.name)?);
+        (!Arc::ptr_eq(&own, &now)).then_some((own, now))
+    }
+
+    /// The title as the edited doc has it. One the feature made itself is
+    /// not the doc's, and stays; so do its rows' words and its legend.
+    fn title_now(&self) -> String {
+        self.edited()
+            .filter(|(own, _)| own.text("title", &[]).is_ok_and(|t| t == self.title))
+            .and_then(|(_, now)| now.text("title", &[]).ok())
+            .unwrap_or_else(|| self.title.clone())
+    }
+
+    fn prompts_now(&self) -> Vec<Prompt> {
+        self.edited()
+            .filter(|(own, _)| own.prompts("legend").is_ok_and(|p| p == self.prompts))
+            .and_then(|(_, now)| now.prompts("legend").ok())
+            .unwrap_or_else(|| self.prompts.clone())
+    }
+
+    /// Row `i` (in [`KitScreen::row`]'s order) with the edited doc's label.
+    fn row_now(&self, i: usize, mut row: RowSpec) -> RowSpec {
+        if let Some((own, now)) = self.edited()
+            && own.row_text(i) == Some(row.label.as_str())
+            && let Some(label) = now.row_text(i)
+        {
+            row.label = label.to_owned();
+        }
+        row
+    }
+
     /// The drawn row `row` (the list's index): its index among all the
     /// rows, and the row.
     fn at(&self, row: i16) -> Option<(usize, &Row)> {
@@ -1345,7 +1380,14 @@ impl KitScreen {
 
 impl Rows for KitScreen {
     fn title(&self) -> u32 {
-        self.texts.set(0, &self.title)
+        // The class was made with the footer's string id: an edited legend
+        // goes in the slot it names.
+        if self.edited().is_some()
+            && let Some(text) = self.spec().footer_text()
+        {
+            self.texts.set(self.footer_slot(), &text);
+        }
+        self.texts.set(0, &self.title_now())
     }
     fn count(&self) -> usize {
         self.shown().len()
@@ -1357,7 +1399,7 @@ impl Rows for KitScreen {
         let Some((i, r)) = self.at(row) else {
             return Vec::new();
         };
-        let (label, value) = r.spec().cells(self.style);
+        let (label, value) = self.row_now(i, r.spec()).cells(self.style);
         let mut v = vec![(LABEL_SLOT, self.texts.set(Self::label_slot(i), &label))];
         if self.style.has_column() {
             let value = value.unwrap_or_default();
@@ -1541,17 +1583,17 @@ impl Rows for KitScreen {
 
 impl Describe for KitScreen {
     fn spec(&self) -> ScreenSpec {
-        let mut s = ScreenSpec::new(self.name, &self.title);
+        let mut s = ScreenSpec::new(self.name, &self.title_now());
         s.animation = self.animation;
         s.list = ListPlace::from(self.layout);
         s.style = self.style;
         let shown = self.shown();
-        for (i, row) in shown.iter().map(|&r| &self.rows[r]).enumerate() {
-            let (row, loaded) = row.spec_with_source();
+        for (i, &r) in shown.iter().enumerate() {
+            let (row, loaded) = self.rows[r].spec_with_source();
             if !loaded {
                 s.content.unavailable_values.push(format!("row.{i}.value"));
             }
-            s.rows.push(row);
+            s.rows.push(self.row_now(r, row));
         }
         s.description = self.description_block().map(spec::DescriptionBlock::from);
         if s.description.is_none() {
@@ -1580,7 +1622,7 @@ impl Describe for KitScreen {
             })
             .collect();
         s.help = self.live_help.as_ref().map(|help| (help.get)());
-        s.prompts = self.prompts.clone();
+        s.prompts = self.prompts_now();
         s.inputs = vec![
             Input::Up,
             Input::Down,
@@ -2175,6 +2217,34 @@ mod tests {
         assert_eq!(spec.rows[0].label, "Doc Label");
         assert_eq!(spec.rows[0].description.as_deref(), Some("Doc help."));
         assert_eq!(spec.rows[1].label, "Second", "a row the doc doesn't have keeps its label");
+    }
+
+    /// A screen made at start shows the words of a doc reloaded since; the
+    /// words its feature gave it in place of the doc's stay.
+    #[test]
+    fn a_reloaded_docs_words_show_on_a_screen_already_made() {
+        let own = data::baked("kit.example").unwrap();
+        let of_the_doc = KitScreen::from_doc("t", "kit.example", IDS, &own)
+            .unwrap()
+            .row(Row::action("Rust", || Then::Close))
+            .row(Row::action("Rust", || Then::Close));
+        let mut of_its_own = KitScreen::bare("t", "kit.example", IDS, "Made up");
+        of_its_own = of_its_own.row(Row::action("Made up too", || Then::Close));
+        assert_eq!((of_the_doc.spec().title.as_str(), of_the_doc.spec().rows[1].label.as_str()), ("Example", "Status"));
+
+        let mut now = (*own).clone();
+        now.widgets["title"].text = Some("Example One".into());
+        now.rows["row.1"].text = "State".into();
+        now.widgets["legend"].prompts.as_mut().unwrap()[0].1 = "LEAVE".into();
+        data::with_screens(&std::iter::once(("kit.example".to_owned(), now)).collect(), || {
+            let spec = of_the_doc.spec();
+            assert_eq!(spec.title, "Example One");
+            assert_eq!((spec.rows[0].label.as_str(), spec.rows[1].label.as_str()), ("Grunts", "State"));
+            assert_eq!(spec.prompts[0].text, "LEAVE");
+            let spec = of_its_own.spec();
+            assert_eq!((spec.title.as_str(), spec.rows[0].label.as_str()), ("Made up", "Made up too"));
+        });
+        assert_eq!(of_the_doc.spec().title, "Example");
     }
 
     /// A dialog's description on its base's help block is the base's: the

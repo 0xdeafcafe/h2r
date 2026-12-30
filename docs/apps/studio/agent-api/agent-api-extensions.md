@@ -376,7 +376,8 @@ the window and the API stay one path.
   `ui.save` writes it. A link that no file holds, and a screen the game
   can't open from there, are `REFUSED` with the reason. `flow.open {screen}`
   opens a screen on the main menu of the paired game with its file as it is
-  edited here (the game's `ui.reload`, then `ui.open`) and answers `asked`;
+  edited here (the game's `ui.reload`, then `ui.open`; its title, legend and
+  row labels are the edited ones) and answers `asked`;
   without `screen` it says how the last one went: `open`, or `refused` with
   `why`.
 - **Menus and HUD.** `api/menus.rs`: the page as a whole

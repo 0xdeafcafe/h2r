@@ -85,8 +85,8 @@ const WIDTHS: [u32; 6] = fastmem::WIDTHS;
 
 #[test]
 fn the_layouts_are_the_runtimes() {
-    // One dirty bit a page of the guest's 96 MiB, 64 to a word.
-    const WORDS: u32 = 384;
+    // One dirty bit a page of the guest's RAM, 64 to a word.
+    const WORDS: u32 = map::arena::RAM / 0x1000 / 64;
     assert_eq!(fastmem::DIRTY_WORDS, WORDS);
     // The wasm32 runtime's, as the wasm tier's contract states them.
     let w = Layout::WASM32;
