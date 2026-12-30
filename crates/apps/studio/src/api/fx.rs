@@ -132,11 +132,11 @@ fn render(app: &mut App, gpu: &mut Option<Result<Gpu, String>>, p: &P) -> Reply 
     };
     // A tag made here is in the document and not yet in the map.
     let shown = app.fx_render_is_shown(map_name.as_deref());
-    let read = |map: &mut crate::app::tag_browse::AnyMap, id: map::TagId| match fx::read(app.shown_tags(), id) {
-        Ok(read @ (fx::Read::Effect(_) | fx::Read::Particle(_))) if shown => Ok(read),
+    let read_of = |map: &mut crate::app::tag_browse::AnyMap, id: map::TagId| match fx::read(app.shown_tags(), id) {
+        Ok(found @ (fx::Read::Effect(_) | fx::Read::Particle(_))) if shown => Ok(found),
         _ => pic::read_tag(map, id).map_err(failed),
     };
-    let subject = match read(&mut opened.map, tag)? {
+    let subject = match read_of(&mut opened.map, tag)? {
         fx::Read::Effect(e) => {
             if effect_param.is_some() {
                 return Err(err(code::INVALID_PARAMS, "effect is for a prt3: this tag is the effect"));
@@ -145,7 +145,7 @@ fn render(app: &mut App, gpu: &mut Option<Result<Gpu, String>>, p: &P) -> Reply 
         }
         fx::Read::Particle(read) => {
             let within = match effect_id {
-                Some(id) => match read(&mut opened.map, id)? {
+                Some(id) => match read_of(&mut opened.map, id)? {
                     fx::Read::Effect(e) => Some((id, e)),
                     _ => return Err(err(code::INVALID_PARAMS, "effect: not an effe")),
                 },
@@ -156,11 +156,11 @@ fn render(app: &mut App, gpu: &mut Option<Result<Gpu, String>>, p: &P) -> Reply 
         _ => unreachable!("only an effe and a prt3 are read"),
     };
     let plan = pic::plan(&subject, time, orbit, size);
-    let name = |id: map::TagId| match app.shown_tags().tag(id).filter(|_| shown) {
+    let name = |map: &crate::app::tag_browse::AnyMap, id: map::TagId| match app.shown_tags().tag(id).filter(|_| shown) {
         Some(t) => format!("{}:{}", tags::defs::fourcc_text(t.group), t.name),
-        None => pic::label(&opened.map, id),
+        None => pic::label(map, id),
     };
-    let label = name(tag);
+    let label = name(&opened.map, tag);
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
         None => {
@@ -219,7 +219,7 @@ fn render(app: &mut App, gpu: &mut Option<Result<Gpu, String>>, p: &P) -> Reply 
         .collect();
     let (kind, effect) = match &subject {
         Subject::Effect(_) => ("effect", Value::Null),
-        Subject::Particle { within, .. } => ("particle", within.as_ref().map_or(Value::Null, |(id, _)| json!(name(*id)))),
+        Subject::Particle { within, .. } => ("particle", within.as_ref().map_or(Value::Null, |(id, _)| json!(name(&opened.map, *id)))),
     };
     Ok(json!({
         "png": png,
