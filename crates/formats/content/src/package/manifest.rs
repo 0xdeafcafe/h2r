@@ -350,9 +350,39 @@ impl MapScope {
     }
 }
 
-/// The map's bare name: `ascension` for `maps/Ascension.map`, or for
-/// `maps\ascension`.
-pub fn bare_map(map: &str) -> String {
+/// The key of a level, one for every way its name is written: `ascension`
+/// for `maps/Ascension.map` or `halo2/ascension`. A level of another game
+/// carries its game, `halo3_zanzibar` for `halo3/zanzibar` or
+/// `halo3_zanzibar.map`, so it is never the level of Halo 2 that has the same
+/// name (docs/formats/content/package-paths.md, "Levels").
+pub fn level_key(map: &str) -> String {
+    let map = map.trim().to_ascii_lowercase();
+    let mut parts = map.rsplit(['/', '\\']);
+    let file = parts.next().unwrap_or_default();
+    let name = file.strip_suffix(".map").unwrap_or(file);
+    let folder = parts.next().filter(|folder| other_game(folder));
+    match folder {
+        Some(game) if !name.is_empty() && level_name(name) == name => format!("{game}_{name}"),
+        _ => name.to_owned(),
+    }
+}
+
+/// A level's name in its own game: `zanzibar` of the key `halo3_zanzibar`.
+fn level_name(key: &str) -> &str {
+    match key.split_once('_') {
+        Some((game, name)) if other_game(game) && !name.is_empty() => name,
+        _ => key,
+    }
+}
+
+/// Whether `word` names a game other than Halo 2.
+fn other_game(word: &str) -> bool {
+    word != super::space::GAME && super::space::GAMES.contains(&word)
+}
+
+/// A map's name without its folder, for a sky route, which names the game
+/// apart.
+fn bare_map(map: &str) -> String {
     let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }
@@ -365,7 +395,7 @@ pub const SKY_GAMES: [&str; 3] = ["h1", "h2", "h3"];
 /// `07a_highcharity#10,15`). The game is `h1`, `h2` or `h3`; the slot is the
 /// scenario's sky index (an element of its `skies` block, which a cluster's
 /// `sky_index` names). A bare map name (`coagulation`) is every game and
-/// every slot, which is what the entries of every other item kind are.
+/// every slot. The entries of every other item kind are a [`level_key`] each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkyRoute {
     pub game: Option<String>,
@@ -416,17 +446,18 @@ impl SkyRoute {
 }
 
 impl Maps {
-    /// Whether these `maps` take `map`, a bare map name (`ascension`,
-    /// `03a_oldmombasa`): a scope word by the map's kind (campaign levels
-    /// start with their number), a list by name in any case.
+    /// Whether these `maps` take the level `map`: a scope word by the
+    /// level's kind (campaign levels start with their number), a list by its
+    /// [`level_key`], so `zanzibar` is Halo 2's alone and `halo3_zanzibar`
+    /// Halo 3's.
     pub fn takes(&self, map: &str) -> bool {
-        let map = bare_map(map);
+        let map = level_key(map);
         match self {
             Self::Scope(MapScope::All) => true,
-            Self::Scope(s) => *s == MapScope::of(&map),
+            Self::Scope(s) => *s == MapScope::of(level_name(&map)),
             Self::Names(names) => names
                 .iter()
-                .any(|n| bare_map(n) == map),
+                .any(|n| level_key(n) == map),
         }
     }
 }

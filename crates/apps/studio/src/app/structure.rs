@@ -105,7 +105,7 @@ fn written_map(w: &super::new_map::Written) -> String {
     std::fs::read_to_string(w.dir.join(content::manifest::MANIFEST_FILE))
         .ok()
         .and_then(|text| content::Manifest::from_toml(&text).ok())
-        .map(|m| level_packs::lightmap_recipe::bare_map(&m.base.map))
+        .map(|m| level_packs::lightmap_recipe::level_key(&m.base.map))
         .filter(|m| !m.is_empty())
         .unwrap_or_else(|| w.name.clone())
 }

@@ -65,7 +65,7 @@ pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
 
 /// The verdict on `map` from the packages under `maps_dir`.
 pub fn verdict(maps_dir: &Path, map: &str) -> Verdict {
-    let map = level_packs::lightmap_recipe::bare_map(map);
+    let map = level_packs::lightmap_recipe::level_key(map);
     if map.trim().is_empty() {
         return Err("no level to bake: open a level or name one".into());
     }
@@ -91,7 +91,7 @@ pub fn custom_maps(maps_dir: &Path) -> Vec<String> {
         .packages()
         .iter()
         .filter(|p| custom_manifest(&p.manifest).is_ok())
-        .map(|p| level_packs::lightmap_recipe::bare_map(&p.manifest.base.map))
+        .map(|p| level_packs::lightmap_recipe::level_key(&p.manifest.base.map))
         .collect();
     maps.sort_by_key(|m| m.to_ascii_lowercase());
     maps.dedup_by(|a, b| a.eq_ignore_ascii_case(b));

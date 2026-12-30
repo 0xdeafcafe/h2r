@@ -151,7 +151,7 @@ fn map_files(dir: &Path, name: &str) -> Result<(Vec<String>, String)> {
         );
         files.push(file.to_owned());
     }
-    Ok((files, content::package::bare_map(&manifest.base.map)))
+    Ok((files, content::package::level_key(&manifest.base.map)))
 }
 
 /// The newest baked light of each part of `map` here.

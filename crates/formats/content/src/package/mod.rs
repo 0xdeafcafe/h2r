@@ -33,7 +33,7 @@ mod tests;
 pub use id::{IdError, Lock, PackageId};
 pub use manifest::{
     Credit, Item, ItemScope, Kind, MANIFEST_FILE, Manifest, ManifestError, MapScope, Maps,
-    PACKAGE_FORMAT, Package as Header, SKY_GAMES, SkyRoute, bare_map, valid_slug,
+    PACKAGE_FORMAT, Package as Header, SKY_GAMES, SkyRoute, level_key, valid_slug,
 };
 pub use space::{short_path, short_tag, slug_of, space_of, split_made, unmade, valid_space};
 pub use set::{ALWAYS_ON, Package, PackageError, Problem, Refusal, Set, SetError, SetFile};

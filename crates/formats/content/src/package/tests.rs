@@ -768,3 +768,25 @@ fn a_package_built_from_the_disc_says_so_and_no_other_changes() {
         PackageId::of(&plain, &pogo_lock()).unwrap()
     );
 }
+
+/// Halo 2's `zanzibar` and Halo 3's, and the two `beavercreek`s, are levels
+/// of their own, however their names are written.
+#[test]
+fn a_level_s_key_carries_its_game() {
+    for name in ["zanzibar", "maps/Zanzibar.map", r"maps\zanzibar", "halo2/zanzibar", "Zanzibar.MAP"] {
+        assert_eq!(level_key(name), "zanzibar", "{name}");
+    }
+    for name in ["halo3/zanzibar", r"Halo3\Zanzibar", "halo3_zanzibar.map", "maps/halo3_zanzibar.map", "halo3/halo3_zanzibar.map"] {
+        assert_eq!(level_key(name), "halo3_zanzibar", "{name}");
+    }
+    assert_eq!((level_key("halo3/"), level_key("")), (String::new(), String::new()));
+
+    let halo2 = Maps::Names(vec!["BeaverCreek".into()]);
+    let halo1 = Maps::Names(vec!["halo1_beavercreek".into()]);
+    assert!(halo2.takes("beavercreek") && !halo2.takes("halo1/beavercreek") && !halo2.takes("halo1_beavercreek"));
+    assert!(halo1.takes("halo1/beavercreek") && !halo1.takes("beavercreek"));
+    // A level's kind goes by its name in its own game.
+    let campaign = Maps::Scope(MapScope::Campaign);
+    assert!(campaign.takes("03a_oldmombasa") && campaign.takes("halo3_010_jungle") && campaign.takes("halo3/010_jungle"));
+    assert!(!campaign.takes("halo3_zanzibar"));
+}

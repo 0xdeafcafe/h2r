@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use content::package::bare_map;
+use content::package::level_key;
 use ground_edit::brush::{MAX_BY, MAX_RADIUS};
 use ground_edit::cave::partner;
 use ground_edit::sheet::{BlockId, CELLS};
@@ -1212,7 +1212,7 @@ impl DeskMut<'_> {
         if !self.session.is_open() {
             return Err("Open a level first".into());
         }
-        let map = self.loaded_map.or_else(|| self.session.map_name()).map(bare_map).filter(|m| !m.is_empty());
+        let map = self.loaded_map.or_else(|| self.session.map_name()).map(level_key).filter(|m| !m.is_empty());
         let map = map.ok_or("This level has no name to keep its ground under: save it first")?;
         Ok((self.store.ground_home(), map))
     }

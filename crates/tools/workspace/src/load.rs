@@ -427,9 +427,7 @@ fn overlap(a: &Maps, b: &Maps) -> bool {
     match (a, b) {
         (Maps::Scope(All), _) | (_, Maps::Scope(All)) => true,
         (Maps::Scope(x), Maps::Scope(y)) => x == y,
-        (Maps::Names(x), Maps::Names(y)) => x
-            .iter()
-            .any(|x| y.iter().any(|y| x.eq_ignore_ascii_case(y))),
+        (Maps::Names(x), Maps::Names(_)) => x.iter().any(|x| b.takes(x)),
         // A map's name does not say its class: assume it can be.
         _ => true,
     }

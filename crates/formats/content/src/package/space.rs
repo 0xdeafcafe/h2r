@@ -12,7 +12,7 @@ pub const USER: &str = "user";
 /// The game a made tag is of when what it is made from says no other.
 pub const GAME: &str = "halo2";
 /// The games whose tags have a folder of their own.
-const GAMES: [&str; 3] = ["halo1", "halo2", "halo3"];
+pub(super) const GAMES: [&str; 3] = ["halo1", "halo2", "halo3"];
 /// How many hex digits the id has.
 const ID: usize = 8;
 /// The longest slug of a name.

@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use content::package::{Kind, MANIFEST_FILE, Manifest, bare_map};
+use content::package::{Kind, MANIFEST_FILE, Manifest, level_key};
 use serde::{Deserialize, Serialize};
 pub use water_shore::ShoreKind;
 
@@ -49,7 +49,7 @@ pub const UV_PER_UNIT: f32 = 0.5;
 
 /// The file of `map`'s water in a package: `water/<map>.water.yaml`.
 pub fn file_for(map: &str) -> String {
-    format!("{DIR}/{}{SUFFIX}", bare_map(map))
+    format!("{DIR}/{}{SUFFIX}", level_key(map))
 }
 
 /// One placed surface.
@@ -312,7 +312,7 @@ pub struct Resolved {
 /// The water of `map` over the package folders `stack`, first to load
 /// first: each `water` item whose `maps` take the map.
 pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
-    let map = bare_map(map);
+    let map = level_key(map);
     let mut out = Resolved::default();
     for dir in stack {
         let manifest = hostfs::read_to_string(dir.join(MANIFEST_FILE))
@@ -552,6 +552,8 @@ mod tests {
         assert_eq!((got.doc.clone(), got.from.clone(), got.problems.clone()), (doc, vec!["pond:water/coagulation.water.yaml".to_owned()], Vec::new()));
         assert_eq!(resolve(std::slice::from_ref(&dir), "lockout").doc, Doc::default(), "another map takes none");
         assert_eq!(file_for("maps\\Coagulation.map"), "water/coagulation.water.yaml");
+        assert_eq!(resolve(std::slice::from_ref(&dir), "halo1/coagulation").doc, Doc::default(), "another game's level of the name takes none");
+        assert_eq!(file_for("halo3/zanzibar"), "water/halo3_zanzibar.water.yaml");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

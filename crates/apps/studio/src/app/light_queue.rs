@@ -486,7 +486,7 @@ impl App {
                     .iter()
                     .filter(|e| matches!(e.what, What::Open(_) | What::Package(_)) && !e.stem.is_empty())
                     .filter_map(|e| {
-                        let key = level_packs::lightmap_recipe::bare_map(&e.stem).to_ascii_lowercase();
+                        let key = level_packs::lightmap_recipe::level_key(&e.stem).to_ascii_lowercase();
                         let name = custom.get(&key)?;
                         seen.insert(key).then(|| (name.clone(), e.title.clone()))
                     })
@@ -528,7 +528,7 @@ impl App {
         plan.maps = plan
             .maps
             .iter()
-            .map(|m| level_packs::lightmap_recipe::bare_map(m))
+            .map(|m| level_packs::lightmap_recipe::level_key(m))
             .filter(|m| !m.trim().is_empty() && seen.insert(m.to_ascii_lowercase()))
             .collect();
         if plan.maps.is_empty() {
