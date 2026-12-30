@@ -464,7 +464,7 @@ impl App {
         if self.new_map_running().is_none() {
             self.ground_put_back();
         }
-        self.follow_join();
+        self.follow_try();
         self.build_structures();
     }
 

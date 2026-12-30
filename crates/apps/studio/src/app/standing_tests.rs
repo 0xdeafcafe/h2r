@@ -737,7 +737,7 @@ fn an_open_edge_with_nothing_near_is_filled() {
     app.next_join().unwrap();
     assert_eq!(app.standing.joining().map(Joining::name), Some("Fill"));
     app.pick_structure(Some(1));
-    app.follow_join();
+    app.follow_try();
     assert!(app.standing.joining().is_none(), "it is of what is selected");
 }
 

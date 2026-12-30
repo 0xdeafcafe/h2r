@@ -235,7 +235,7 @@ impl App {
     }
 
     /// A try is of what is selected, as it stood when it began.
-    pub(super) fn follow_join(&mut self) {
+    pub(super) fn follow_try(&mut self) {
         let picked = self.session.selected_stood().map(|s| s.id);
         if self.standing.joining.as_ref().is_some_and(|j| Some(j.from.0) != picked) {
             self.drop_join();
