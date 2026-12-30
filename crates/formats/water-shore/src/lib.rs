@@ -72,9 +72,9 @@ const BEACH: f32 = 0.35;
 /// the share [`THIN`], and to all of it at the second. Bungie's painted map of
 /// Last Resort's sea, against the depth its corners say: 0.73 of it shows 0.35
 /// deep, 0.83 at 0.45 and 0.94 at 0.55.
-const BANK: f32 = 0.15;
+pub const BANK: f32 = 0.15;
 pub const FADE: f32 = 0.7;
-const THIN: f64 = 0.55;
+pub const THIN: f64 = 0.55;
 /// How deep water is that has nothing under it.
 pub const DEEP: f32 = 4.0;
 /// The depth foam lies in as wide as it is asked to. Where the bank is steeper
