@@ -7,9 +7,12 @@ use std::path::PathBuf;
 use dear_imgui_rs::{Key, MouseButton};
 
 use crate::app::assistants::WorksIn;
+use crate::assistant::Talk;
+use crate::assistant::broke::Broke;
 use crate::assistant::conversation::Choice;
 use crate::assistant::labels::Label as Seen;
 use crate::assistant::steps;
+use crate::assistant::wire::Wants;
 use crate::ui::kit::button::{Tool, ToolHit};
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::feedback::{self, Level};
@@ -17,7 +20,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Column, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::Row;
+use crate::ui::kit::talk::states;
 use crate::ui::kit::talk::{self, Go, Label, Say};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -27,8 +30,12 @@ use crate::ui::shell::Cx;
 use super::Assistant;
 
 const HINT: &str = "Ask, or say what to change";
-/// While it works, what is typed waits for the answer.
+/// While it works, what is typed waits for the answer. While it tries to
+/// reach the program again, it goes with what waits already.
 const MORE: &str = "Add something while it works";
+const TRIES_AGAIN: &str = "Add something while it tries";
+/// What is typed answers the question over the box.
+const ANSWERS: &str = "Or say it in your own words";
 const LIVE: &str = "This draft only";
 /// Round the box and the line of usage under it, with the point the pane's
 /// own edge has where it is drawn, and the room round the labels and the row
@@ -38,6 +45,8 @@ const EDGE: f32 = 1.0;
 const LABELS: Pad = Pad { left: 6.0, top: 6.0, right: 6.0, bottom: 0.0 };
 const ROW: Pad = Pad { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 };
 const ROW_GAP: f32 = 2.0;
+/// Under each message that waits.
+const WAITS_APART: f32 = 4.0;
 /// Beside the seconds, as beside the words of a choice.
 const SECS_PAD: f32 = 6.0;
 const NO_DIALOGS: &str = "File pickers open in the window only";
@@ -77,9 +86,9 @@ impl Foot {
         }
     }
 
-    fn say(width: f32, take: bool, works: bool) -> Say<'static> {
+    fn say(width: f32, take: bool, hint: &'static str) -> Say<'static> {
         let tip = Tip::new("Your message", "Goes to the assistant, with what the labels above it say").key(Bound::Panel("Send what is written"));
-        Say { id: "assistant-say", tip, hint: if works { MORE } else { HINT }, width, take }
+        Say { id: "assistant-say", tip, hint, width, take }
     }
 
     /// How tall it is within the pane's area.
@@ -87,7 +96,21 @@ impl Foot {
         let alone = ROUND.top + ROUND.bottom + 2.0 * EDGE + LABELS.top + size::BUTTON + ROW.top + size::QUIET_CHOICE + ROW.bottom + usage::TALL;
         let rest = if self.rest > 0.0 { self.rest } else { alone };
         let width = room.pad(ROUND).pad(Pad::all(EDGE)).width();
-        rest + Self::say(width, false, false).height(cx.ui, &cx.app.assistant.draft.text)
+        rest + Self::say(width, false, HINT).height(cx.ui, &cx.app.assistant.draft.text)
+    }
+}
+
+/// What the empty box says in a conversation that stands as `talk` does.
+fn hint(talk: Option<&Talk>) -> &'static str {
+    let Some(talk) = talk else { return HINT };
+    if talk.asks.iter().any(|open| matches!(open.ask.wants, Wants::Answers(_))) {
+        ANSWERS
+    } else if talk.working() {
+        MORE
+    } else if matches!(talk.broke, Some(Broke::Lost { again: Some(_), .. })) {
+        TRIES_AGAIN
+    } else {
+        HINT
     }
 }
 
@@ -197,16 +220,17 @@ impl Assistant {
 
     fn composer(&mut self, cx: &mut Cx<'_, '_>, id: Option<&str>, body: &mut Column<'_>) -> f32 {
         let ui = cx.ui;
-        body.gap(space::EDGE);
         if !self.wrong.is_empty() {
             body.put(|width| feedback::explain(ui, Level::Error, &self.wrong, width));
+            body.space(space::EDGE);
         }
         self.waiting(cx, id, body);
         let works = id.is_some_and(|id| cx.app.assistant.working(id));
+        let hint = hint(id.and_then(|id| cx.app.assistant.talk(id)));
         let (send, sent, height) = body.put(|width| talk::composer(ui, width, works, |width| layout::column_wide(ui, width, |inside| {
             inside.inset(LABELS, |labels| labels.put(|width| self.along(cx, width)));
             let (sent, height) = inside.put(|width| {
-                let say = Foot::say(width, self.say.asks(), works);
+                let say = Foot::say(width, self.say.asks(), hint);
                 let height = say.height(ui, &cx.app.assistant.draft.text);
                 let was = cx.app.assistant.draft.text.len();
                 let hit = say.show(ui, &mut cx.app.assistant.draft.text, &mut self.say.end);
@@ -226,7 +250,6 @@ impl Assistant {
             });
             (inside.inset(ROW, |row| row.put(|width| self.acts(cx, id, width))), sent, height)
         })));
-        body.gap(0.0);
         let (choice, _) = who(cx, id);
         let cost = id.and_then(|id| cx.app.assistant.get(id)).and_then(|c| c.whole_cost().words());
         let cost = cost.map(|cost| format!("This chat: {cost}")).unwrap_or_default();
@@ -234,7 +257,8 @@ impl Assistant {
             self.choose(cx, id, to);
         }
         if send || (sent && !cx.app.assistant.draft.is_empty()) {
-            self.wrong = cx.app.assistant_send_draft().err().unwrap_or_default();
+            let answered = id.and_then(|id| cx.app.assistant_answer_in_words(id));
+            self.wrong = answered.unwrap_or_else(|| cx.app.assistant_send_draft()).err().unwrap_or_default();
             self.said.to_end();
             self.say.take();
         }
@@ -247,17 +271,14 @@ impl Assistant {
         let Some(id) = id else { return };
         let queue: Vec<String> = cx.app.assistant.talk(id).map(|t| t.queue.iter().map(|m| m.text.lines().next().unwrap_or("A picture").to_owned()).collect()).unwrap_or_default();
         let mut back = None;
-        if !queue.is_empty() {
-            body.put(|width| layout::column_wide(ui, width, |rows| {
-                for (n, words) in queue.iter().enumerate() {
-                    let key = format!("assistant-waits-{n}");
-                    let hit = rows.put(|width| Row::new(&key, words).list().icon(Icon::Clock).note("Waits")
-                        .does("Is sent when the answer under way is done. Press it to change it").show_width(ui, width));
-                    if hit.clicked {
-                        back = Some(n);
-                    }
-                }
-            }));
+        for (n, words) in queue.iter().enumerate() {
+            let key = format!("assistant-waits-{n}");
+            let does = "Goes when what is under way is done. Press it to change it";
+            let note = if n == 0 { "Next" } else { "Then" };
+            if body.put(|width| states::waits(ui, &key, words, note, does, width)) {
+                back = Some(n);
+            }
+            body.space(WAITS_APART);
         }
         if let Some(n) = back {
             if cx.app.assistant.draft.is_empty() {
@@ -273,9 +294,9 @@ impl Assistant {
     fn along(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
         let a = &cx.app.assistant;
-        let mut all: Vec<Goes> = a.labels_left(cx.app.assistant_labels()).into_iter().map(Goes::Seen).collect();
+        let mut all: Vec<Goes> = a.draft.pictures.iter().cloned().map(Goes::Picture).collect();
+        all.extend(a.labels_left(cx.app.assistant_labels()).into_iter().map(Goes::Seen));
         all.extend(a.draft.about.iter().cloned().map(Goes::Pointed));
-        all.extend(a.draft.pictures.iter().cloned().map(Goes::Picture));
         all.extend(a.draft.files.iter().cloned().map(Goes::File));
         let words: Vec<(String, String)> = all.iter().map(Goes::words).collect();
         let ids: Vec<String> = (0..all.len()).map(|n| format!("assistant-label-{n}")).collect();
@@ -289,6 +310,10 @@ impl Assistant {
                 icon: goes.icon(),
                 words: short,
                 tip: Tip::new(goes.kind(), long).note("Press to leave it out"),
+                picture: match goes {
+                    Goes::Picture(path) => Some(self.pictures.on(cx.studio, cx.gpu, path)),
+                    _ => None,
+                },
             };
             if goes.in_menu() {
                 more.push((n, label));

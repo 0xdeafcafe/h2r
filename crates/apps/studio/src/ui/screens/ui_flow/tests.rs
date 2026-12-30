@@ -107,7 +107,7 @@ fn flow_lists_one_campaign_button_and_pressing_it_opens_campaign_home() {
     h.step(&mut app, &Step::Click("tools-menus>##menus-view-0".into(), Button::Left)).unwrap();
     let graph = app.ui_flow();
     let menu = graph.screens[graph.at("game:6").unwrap()].front().unwrap();
-    app.dispatch(Action::Menus(MenusAction::Pick(menu)));
+    app.dispatch(Action::Menus(MenusAction::Pick(menu.clone())));
     frames(&mut h, &mut app);
     assert!(h.scene.items.iter().any(|i| i.label.starts_with("Main menu###menu-flow-node-")));
     for issue in crate::layout_check::check(&h.scene.items, &h.scene.windows, size) {
@@ -125,6 +125,18 @@ fn flow_lists_one_campaign_button_and_pressing_it_opens_campaign_home() {
     frames(&mut h, &mut app);
     assert_eq!(app.menus_picked(), Some(Front::Ours("campaign-home".into())));
     assert!(h.scene.items.iter().any(|i| i.label.starts_with("Campaign home###menu-flow-node-")));
+    // The right button asks for the menu of what is under the pointer, not
+    // of the sheet behind it: a screen's, then one of its buttons'.
+    app.dispatch(Action::Menus(MenusAction::Pick(menu)));
+    frames(&mut h, &mut app);
+    for (on, row) in [("Main menu###menu-flow-node-", "###menu-flow-design"), ("Campaign###menu-flow-button-", "###menu-flow-send")] {
+        h.step(&mut app, &Step::Click(on.into(), Button::Right)).unwrap();
+        frames(&mut h, &mut app);
+        let has = |row: &str| h.scene.items.iter().any(|i| i.label.ends_with(row));
+        assert!(has(row) && !has("###menu-flow-unfold-all"), "{on}");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        frames(&mut h, &mut app);
+    }
 }
 
 #[test]

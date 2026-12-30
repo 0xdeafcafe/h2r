@@ -213,13 +213,12 @@ pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const GROUND_LINE: [f32; 4] = [LINK[0], LINK[1], LINK[2], 0.3];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
 
-/// A conversation: a message of the owner's, and the ground of a card, a
-/// question and a suggestion.
-pub(crate) const MESSAGE: [f32; 4] = rgb(58, 58, 65);
+/// A conversation: a message of the person's, blue as it is at the right, and
+/// the ground of a card, a question and a suggestion.
+pub(crate) const MESSAGE: [f32; 4] = rgb(14, 74, 114);
 pub(crate) const TALK_CARD: [f32; 4] = rgb(47, 47, 52);
-/// The steps of the assistant: a bar for one that is done, the line beside
-/// them, the dot of each, and the request of one as it was sent.
-pub(crate) const STEP_BAR: [f32; 4] = rgb(91, 127, 158);
+/// The steps of the assistant: the line beside them, the dot of each, and the
+/// request of one as it was sent.
 pub(crate) const STEP_RAIL: [f32; 4] = rgb(74, 74, 80);
 pub(crate) const STEP_DOT: [f32; 4] = rgb(138, 138, 144);
 pub(crate) const STEP_ASKED: [f32; 4] = rgb(184, 184, 189);

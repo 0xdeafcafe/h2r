@@ -36,8 +36,8 @@ game-text (View › Show: Game text)
 review (View › Show: Review)
     menu -> open_tool_page: page=History
 assistant (View › Show: Assistant)
-    menu -> takes the keyboard
-    key Shift+Cmd+J -> takes the keyboard
+    menu -> shows in assistant-nobody, document-tabs, edge-row, pane-assistant, pane-properties, pane-world-assistant, pane-world-properties, screen-world, splitter-right, status-row, tools-world, world-properties-placed
+    key Shift+Cmd+J -> shows in assistant-nobody, document-tabs, edge-row, pane-assistant, pane-properties, pane-world-assistant, pane-world-properties, screen-world, splitter-right, tools-world, world-properties-placed
 fold-panes (View › Layout: Fold the panes away)
     menu -> shows in document-tabs, edge-row, edge-side, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, strip-world, tools-world, world-properties-placed
     key F11 -> shows in document-tabs, edge-row, edge-side, level-rows, pane-level, pane-properties, pane-world-level, pane-world-properties, screen-world, splitter-left, splitter-right, strip-world, tools-world, world-properties-placed

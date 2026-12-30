@@ -102,6 +102,8 @@ pub(super) struct Claude {
     signed_out: bool,
     /// What it said in place of an answer, which the turn's end says again.
     refused: Option<String>,
+    /// That is that the plan is used up for now.
+    used_up: bool,
     halted: bool,
     /// Where the pictures of tools go.
     pub pictures: PathBuf,
@@ -144,6 +146,7 @@ impl Claude {
         // A limit that is reached and its like come as a message of their
         // own and as the reason the turn ended. The reason is what shows.
         if line["error"].as_str().is_some_and(|e| e != "max_output_tokens") {
+            self.used_up = line["error"] == "rate_limit";
             self.refused = Some(texts(&message["content"])).filter(|t| !t.is_empty());
             return Vec::new();
         }
@@ -220,6 +223,7 @@ impl Claude {
 
     fn result(&mut self, line: &Value) -> Event {
         let refused = self.refused.take();
+        let used_up = std::mem::take(&mut self.used_up);
         let silent = line["result"].as_str().unwrap_or_default().is_empty();
         let said = if silent { refused.clone().unwrap_or_default() } else { texts(&line["result"]) };
         let said = said.as_str();
@@ -232,7 +236,7 @@ impl Claude {
             if super::connect::sign_in_error(said) || errors.iter().any(|e| super::connect::sign_in_error(e)) {
                 return Event::Ended(End::SignedOut("Check your Claude connection".into()));
             }
-            End::Failed(match (said.is_empty(), errors.is_empty()) {
+            let why = match (said.is_empty(), errors.is_empty()) {
                 (false, _) => said.to_owned(),
                 (_, false) => errors.join(". "),
                 _ => match line["subtype"].as_str() {
@@ -240,7 +244,8 @@ impl Claude {
                     Some(other) => format!("It ended with {other}"),
                     None => "It ended with no reason given".to_owned(),
                 },
-            })
+            };
+            if used_up { End::UsedUp(why) } else { End::failed(why) }
         } else {
             End::Done
         })
@@ -412,10 +417,10 @@ mod tests {
         let mut w = Claude::default();
         assert!(read(&mut w, message.clone()).is_empty());
         let end = json!({"type": "result", "subtype": "success", "is_error": true, "result": limit});
-        assert_eq!(read(&mut w, end), [Event::Ended(End::Failed(limit.into()))]);
+        assert_eq!(read(&mut w, end), [Event::Ended(End::UsedUp(limit.into()))]);
         // An end that does not say why has the message's own words.
         assert!(read(&mut w, message).is_empty());
-        assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": ""})), [Event::Ended(End::Failed(limit.into()))]);
+        assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": ""})), [Event::Ended(End::UsedUp(limit.into()))]);
         // The next turn has none of it.
         assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done"})), [Event::Ended(End::Done)]);
     }
@@ -431,6 +436,8 @@ mod tests {
         assert_eq!(read(&mut w, json!({"type": "result", "subtype": "error_during_execution", "is_error": true})), [Event::Ended(End::Stopped)]);
         let busy = json!({"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "error": "overloaded"});
         assert_eq!(read(&mut w, busy), [Event::Note("Claude is busy. Trying again, 2 of 10".into())]);
+        let gone = "API Error: Connection error.";
+        assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": true, "result": gone})), [Event::Ended(End::Lost(gone.into()))]);
     }
 
     #[test]

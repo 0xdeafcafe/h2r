@@ -412,6 +412,11 @@ impl Links {
         }
     }
 
+    /// The plan of `choice` as one that is used up until `at`, for a picture.
+    pub(crate) fn used_up_stand_in(&mut self, choice: Choice, at: u64) {
+        self.usage.used_up_stand_in(choice, at);
+    }
+
     /// How `choice` stands, asked for again when that is old.
     pub fn standing(&mut self, choice: Choice, keyed: bool, model: Option<&str>) -> Standing {
         let lasts = |s: &Standing| match s.ready() {

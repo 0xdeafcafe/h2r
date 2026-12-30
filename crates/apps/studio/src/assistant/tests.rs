@@ -260,10 +260,104 @@ fn signed_out_the_message_waits_for_the_sign_in() {
     let out = json!({"type": "assistant", "error": "authentication_failed", "message": {"content": [{"type": "text", "text": "Please run /login"}]}});
     b.says(&[init("s"), out, json!({"type": "result", "subtype": "success", "is_error": true, "result": "Please run /login"})]);
     let talk = b.app.assistant.talk(&id).unwrap();
-    assert_eq!((talk.signed_out.as_deref(), talk.queue.len()), (Some("Check your Claude connection"), 1));
-    assert!(b.entries(&id).is_empty());
+    assert_eq!((talk.signed_out(), talk.queue.len()), (Some("Check your Claude connection"), 0));
+    assert!(matches!(&b.entries(&id)[..], [Entry::You { message, .. }] if message.text == "one"), "it stands in the conversation");
+    b.app.poll_assistant();
+    assert_eq!(b.told().len(), 1, "nothing goes before they sign in");
+    b.app.assistant_sign_in_for(&id).unwrap();
+    b.app.assistant_send(&id, Message::text("two")).unwrap();
+    assert_eq!(b.app.assistant.talk(&id).unwrap().queue.len(), 1, "the next one is behind it");
     b.app.assistant_go_on(&id);
     assert_eq!(b.told().len(), 2);
+    assert_eq!(sent_text(&b.told()[1]), "one");
+    assert_eq!(b.entries(&id).len(), 1, "it is there once");
+}
+
+/// The end of a turn that failed with `why`.
+fn failed(why: &str) -> Value {
+    json!({"type": "result", "subtype": "success", "is_error": true, "result": why})
+}
+
+const GONE: &str = "API Error: Connection error.";
+
+#[test]
+fn a_lost_connection_keeps_the_message_and_is_tried_again_by_itself() {
+    let mut b = Bench::new();
+    let id = b.asks("one");
+    for n in 1..=broke::TRIES {
+        b.says(&[init("s"), failed(GONE)]);
+        let talk = b.app.assistant.talk(&id).unwrap();
+        assert!(matches!(&talk.broke, Some(Broke::Lost { again: Some(again), .. }) if again.n == n), "try {n}");
+        assert!(matches!(&b.entries(&id)[..], [Entry::You { message, .. }] if message.text == "one"));
+        // As its time comes, and as Try now does it.
+        b.app.assistant_go_on(&id);
+        assert_eq!(sent_text(b.told().last().unwrap()), "one");
+    }
+    b.says(&[failed(GONE)]);
+    let talk = b.app.assistant.talk(&id).unwrap();
+    assert!(matches!(&talk.broke, Some(Broke::Lost { again: None, .. })), "it gives up");
+    assert_eq!(talk.tries, broke::TRIES + 1);
+    // The next message has the first one go before it.
+    b.app.assistant_send(&id, Message::text("two")).unwrap();
+    assert_eq!(sent_text(b.told().last().unwrap()), "one");
+    b.says(&[init("s"), text("a", "Yes"), done()]);
+    assert_eq!(sent_text(b.told().last().unwrap()), "two");
+    assert_eq!(b.app.assistant.talk(&id).unwrap().tries, 0, "an answer starts the count again");
+}
+
+#[test]
+fn an_answer_the_connection_broke_off_is_gone_on_with() {
+    let mut b = Bench::new();
+    let id = b.asks("one");
+    b.says(&[init("s"), text("a", "Half"), failed(GONE)]);
+    b.app.assistant_stop_trying(&id);
+    assert!(!b.app.assistant.talk(&id).unwrap().broke.as_ref().unwrap().by_itself());
+    b.app.assistant_go_on(&id);
+    assert_eq!(sent_text(b.told().last().unwrap()), "Go on from where you stopped.");
+    b.says(&[text("b", "Whole"), done()]);
+    assert_eq!(b.entries(&id).len(), 3, "the words that had it go on are not shown: {:?}", b.entries(&id));
+}
+
+#[test]
+fn a_refusal_is_never_sent_again_by_itself() {
+    let mut b = Bench::new();
+    let id = b.asks("one");
+    b.says(&[init("s"), failed("Credit balance is too low")]);
+    assert!(matches!(b.app.assistant.talk(&id).unwrap().broke, Some(Broke::Failed)));
+    assert!(matches!(b.entries(&id).last(), Some(Entry::Note { bad: true, .. })));
+}
+
+#[test]
+fn used_up_nothing_changes_program_without_a_press() {
+    let mut b = Bench::new();
+    let id = b.asks("one");
+    let limit = "You have reached your limit";
+    let refusal = json!({"type": "assistant", "parent_tool_use_id": null, "error": "rate_limit", "message": {"id": "m", "content": [{"type": "text", "text": limit}]}});
+    b.says(&[init("s"), refusal, failed(limit)]);
+    assert!(matches!(&b.app.assistant.talk(&id).unwrap().broke, Some(Broke::UsedUp { said, sends: None }) if said == limit));
+    b.app.poll_assistant();
+    assert_eq!((b.told().len(), b.app.assistant.get(&id).unwrap().choice), (1, Choice::ALL[0]));
+    b.app.assistant_go_on_with(&id, Choice::ALL[1]).unwrap();
+    assert_eq!(b.app.assistant.get(&id).unwrap().choice, Choice::ALL[1]);
+    assert!(b.app.assistant.working(&id) && b.started().last().unwrap().args.contains(&"app-server".to_owned()));
+}
+
+#[test]
+fn a_stopped_answer_goes_on_and_an_answer_is_asked_for_again() {
+    let mut b = Bench::new();
+    let id = b.asks("one");
+    b.says(&[init("s"), text("a", "Half")]);
+    b.app.assistant_stop(&id);
+    b.says(&[done()]);
+    assert!(b.app.assistant.get(&id).unwrap().stopped());
+    assert_eq!(b.app.assistant_keeps(&id, 0), Some("This answer changed nothing"));
+    b.app.assistant_go_on(&id);
+    assert_eq!(sent_text(b.told().last().unwrap()), "Go on from where you stopped.");
+    b.says(&[init("s"), text("b", "Whole"), done()]);
+    b.app.assistant_ask_again(&id, 0).unwrap();
+    assert_eq!(sent_text(b.told().last().unwrap()).lines().next(), Some("one"), "what is in front now goes along again");
+    assert!(b.app.assistant_ask_again(&id, 1).is_err(), "an answer is not a question");
+    assert_eq!(b.entries(&id).iter().filter(|e| matches!(e, Entry::You { .. })).count(), 2, "nothing said since is lost");
 }
 
 #[test]
@@ -305,6 +399,20 @@ fn a_question_is_answered_with_what_was_picked() {
     assert_eq!(reply["updatedInput"]["answers"], json!({"Which sky?": "Night", "Which maps?": ["A", "B"]}));
     assert_eq!(reply["updatedInput"]["questions"], input["questions"]);
     assert_eq!(reply_to(&input, &wants, &Answer::No)["behavior"], "deny");
+}
+
+#[test]
+fn what_is_typed_answers_the_question_that_waits() {
+    let mut b = Bench::new();
+    let id = b.asks("harder");
+    b.app.assistant.draft.text = "the roof, and only that ".into();
+    assert!(b.app.assistant_answer_in_words(&id).is_none(), "nothing is asked");
+    let ask = json!({"questions": [{"question": "Which way in?", "header": "", "multiSelect": false, "options": [{"label": "The door", "description": ""}]}]});
+    b.app.assistant_ask(&id, "AskUserQuestion", ask, Some("q1")).unwrap();
+    b.app.assistant_answer_in_words(&id).expect("a question waits").unwrap();
+    assert!(b.app.assistant.talk(&id).unwrap().asks.is_empty() && b.app.assistant.draft.is_empty());
+    let reply = b.app.assistant.answers.values().next().expect("the program hears it");
+    assert_eq!(reply["updatedInput"]["answers"], json!({"Which way in?": "the roof, and only that"}));
 }
 
 #[test]

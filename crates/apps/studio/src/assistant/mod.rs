@@ -15,13 +15,16 @@
 //!   h2studio mcp --asks ------------- the assistant's socket (api/tools, api/assistant.rs)
 //! ```
 
+pub(crate) mod broke;
 mod claude;
 mod codex;
 pub(crate) mod comparison;
 pub mod connect;
 pub mod conversation;
 pub mod extras;
+mod going_on;
 pub(crate) mod labels;
+pub(crate) mod list;
 pub mod ollama;
 pub(crate) mod once;
 pub(crate) mod pictures;
@@ -44,6 +47,7 @@ use serde_json::{Value, json};
 use crate::app::kept::Kept;
 use crate::app::rush_session::{Harness, is_uuid, new_session_id};
 use crate::app::{App, dates};
+use broke::Broke;
 use connect::{Links, Machine, Standing};
 use conversation::{About, Changed, Choice, Conversation, Entry, Row, Store, Way, Went, Yours};
 use labels::Label;
@@ -262,8 +266,13 @@ pub struct Talk {
     comparison: Option<(u64, conversation::Comparison)>,
     /// It said something the owner has not seen.
     pub news: bool,
-    /// The program needs a sign-in: what it said.
-    pub signed_out: Option<String>,
+    /// Its program was started for the message under way, and has not said a
+    /// thing yet.
+    pub starting: bool,
+    /// Why the last answer did not come, until it goes on.
+    pub(crate) broke: Option<Broke>,
+    /// How often the connection went, one time after another.
+    pub(crate) tries: u8,
 }
 
 impl Talk {
@@ -304,6 +313,9 @@ pub struct Assistant {
     keys: u64,
     /// What the panel folds open when it is next drawn, by the ids it has.
     pub(crate) opens: Vec<String>,
+    /// The conversation shown is read from its top when it is next drawn, with
+    /// so many of its answers read already.
+    pub(crate) reads_up: Option<usize>,
     /// The labels of a picture of the panel, in place of what is open.
     pub(crate) stand_in_labels: Option<Vec<Label>>,
     pub(crate) errands: Vec<Errand>,
@@ -638,7 +650,9 @@ impl App {
         }
         c.model = model.clone();
         if let Some(talk) = self.assistant.talks.get_mut(id) {
-            (talk.run, talk.signed_out) = (None, None);
+            talk.run = None;
+            // Whatever it was, another one answers now: they say when.
+            talk.broke = talk.broke.take().map(|_| Broke::Failed);
         }
         self.assistant_settings(|s| {
             (s.choice, s.picked) = (choice, true);
@@ -663,12 +677,18 @@ impl App {
         let mut message = Message::text(words);
         message.about = self.assistant_goes_along();
         self.assistant_send(&id, message)?;
-        if let Some(talk) = self.assistant.talks.get_mut(&id).filter(|t| t.held) {
+        if let Some(talk) = self.assistant.talks.get_mut(&id).filter(|t| t.held && !t.broke.as_ref().is_some_and(Broke::by_itself)) {
             // The button says why, and can be pressed again.
-            talk.queue.pop();
-            let why = self.assistant.get(&id).and_then(|c| match c.entries.last() {
-                Some(Entry::Note { text, .. }) => Some(text.clone()),
-                _ => None,
+            let why = self.assistant.list.iter_mut().find(|c| c.id == id).and_then(|c| {
+                let why = match c.entries.last() {
+                    Some(Entry::Note { text, .. }) => Some(text.clone()),
+                    _ => None,
+                };
+                if talk.queue.pop().is_none() {
+                    c.unsent();
+                    (talk.broke, talk.held) = (None, false);
+                }
+                why
             });
             return Err(why.unwrap_or_else(|| "The assistant does not answer: see its panel".to_owned()));
         }
@@ -681,27 +701,26 @@ impl App {
     }
 
     /// Sends `message` in conversation `id`, or puts it behind the answer
-    /// under way.
+    /// under way or the message that goes by itself in a while.
     pub fn assistant_send(&mut self, id: &str, message: Message) -> Result<(), String> {
         if message.is_empty() {
             return Err("There is nothing to send".to_owned());
         }
-        if self.assistant.get(id).is_none() {
-            return Err(gone(id));
-        }
+        let Some(c) = self.assistant.list.iter_mut().find(|c| c.id == id) else { return Err(gone(id)) };
         let talk = self.assistant.talks.entry(id.to_owned()).or_default();
         talk.queue.push(message);
-        talk.held = false;
+        if talk.broke.as_ref().is_some_and(Broke::by_itself) {
+            return Ok(());
+        }
+        // Guilty Spark's question was given up on when he answered it himself.
+        if talk.broke.take().is_some_and(|b| b.keeps_message()) && !c.spark
+            && let Some(first) = c.resumption()
+        {
+            talk.queue.insert(0, first);
+        }
+        (talk.held, talk.tries) = (false, 0);
         self.assistant_go(id);
         Ok(())
-    }
-
-    /// Sends what waits, when an answer did not come (Try again).
-    pub fn assistant_go_on(&mut self, id: &str) {
-        if let Some(talk) = self.assistant.talks.get_mut(id) {
-            (talk.held, talk.signed_out) = (false, None);
-        }
-        self.assistant_go(id);
     }
 
     /// Takes message `n` of those that wait back into the box.
@@ -723,7 +742,7 @@ impl App {
         let message = c.back_before(at).ok_or("That is not a message of yours")?;
         self.assistant.draft = again(message);
         if let Some(talk) = self.assistant.talks.get_mut(id) {
-            talk.run = None;
+            (talk.run, talk.broke) = (None, None);
         }
         self.assistant.save(id)
     }
@@ -1027,14 +1046,22 @@ impl App {
             Some(run) if quick || !run.quick => Ok(run),
             _ => self.assistant_start(id),
         };
-        if let Err(why) = run.and_then(|run| self.assistant_say(id, run)) {
-            if let Some(talk) = self.assistant.talks.get_mut(id) {
-                talk.held = true;
-            }
-            if let Some(c) = self.assistant.get_mut(id) {
-                c.note(why, true);
+        let Err(why) = run.and_then(|run| self.assistant_say(id, run)) else { return };
+        let Some(c) = self.assistant.list.iter_mut().find(|c| c.id == id) else { return };
+        let Some(talk) = self.assistant.talks.get_mut(id) else { return };
+        // It was sent, and only the file of the conversation was not written.
+        if talk.working() {
+            return c.note(why, true);
+        }
+        // It stays in the conversation, with why under it.
+        if !talk.queue.is_empty() {
+            let message = talk.queue.remove(0);
+            if !message.goes_on {
+                c.entries.push(Entry::You { message, turn: None });
             }
         }
+        c.note(why, true);
+        (talk.held, talk.broke) = (true, Some(Broke::Failed));
     }
 
     fn assistant_say(&mut self, id: &str, mut run: Run) -> Result<(), String> {
@@ -1062,8 +1089,11 @@ impl App {
         talk.draft = draft;
         c.tell = false;
         c.used = dates::now();
-        c.entries.push(Entry::You { message, turn: None });
-        (talk.run, talk.since, talk.stopping, talk.signed_out) = (Some(run), Some(Instant::now()), false, None);
+        if !message.goes_on {
+            c.entries.push(Entry::You { message, turn: None });
+        }
+        talk.starting = !run.heard;
+        (talk.run, talk.since, talk.stopping, talk.broke) = (Some(run), Some(Instant::now()), false, None);
         self.assistant.save(id)
     }
 
@@ -1083,6 +1113,7 @@ impl App {
         for id in ids {
             self.assistant_read(&id);
         }
+        self.assistant_goes_on();
         // One that is done and out of sight needs no program: it goes on
         // from the program's own record.
         let shown = self.assistant.shown.clone();
@@ -1123,15 +1154,15 @@ impl App {
                     }
                 }
                 Some(Came::End(said)) => {
-                    let lost = run.resumed && !run.heard;
+                    let forgot = run.resumed && !run.heard;
                     talk.run = None;
                     if talk.working() {
                         let end = match (talk.stopping, said.is_empty()) {
                             (true, _) => End::Stopped,
                             (_, true) => End::Failed("The program ended before it answered".to_owned()),
-                            (_, false) => End::Failed(said),
+                            (_, false) => End::failed(said),
                         };
-                        self.assistant_over(id, end, lost);
+                        self.assistant_over(id, end, forgot);
                     }
                     return;
                 }
@@ -1142,6 +1173,10 @@ impl App {
     fn assistant_event(&mut self, id: &str, event: Event) {
         let Some(c) = self.assistant.list.iter_mut().find(|c| c.id == id) else { return };
         let Some(talk) = self.assistant.talks.get_mut(id) else { return };
+        talk.starting = false;
+        if matches!(event, Event::More { .. } | Event::Said { .. } | Event::Uses { .. }) {
+            talk.tries = 0;
+        }
         match event {
             Event::Session(session) => {
                 if let Some(run) = &mut talk.run {
@@ -1175,13 +1210,13 @@ impl App {
 
     fn assistant_ended(&mut self, id: &str, end: End) {
         let run = self.assistant.talks.get(id).and_then(|t| t.run.as_ref());
-        let lost = run.is_some_and(|r| r.resumed && !r.heard);
-        self.assistant_over(id, end, lost);
+        let forgot = run.is_some_and(|r| r.resumed && !r.heard);
+        self.assistant_over(id, end, forgot);
     }
 
-    /// A turn is over. `lost` when the program did not know the conversation
+    /// A turn is over. `forgot` when the program did not know the conversation
     /// it was to go on with.
-    fn assistant_over(&mut self, id: &str, end: End, lost: bool) {
+    fn assistant_over(&mut self, id: &str, end: End, forgot: bool) {
         self.assistant_drop_asks(id);
         let Some(c) = self.assistant.list.iter_mut().find(|c| c.id == id) else { return };
         let Some(talk) = self.assistant.talks.get_mut(id) else { return };
@@ -1190,34 +1225,42 @@ impl App {
         c.settle();
         c.used = dates::now();
         self.assistant.links.usage.moved(c.choice);
-        (talk.since, talk.stopping) = (None, false);
+        (talk.since, talk.stopping, talk.starting) = (None, false, false);
         talk.news |= self.assistant.shown.as_deref() != Some(id);
         match end {
-            End::Done => {}
+            End::Done => talk.tries = 0,
             End::Stopped => {
-                c.note("Stopped", false);
+                c.note(conversation::STOPPED, false);
                 talk.held = !talk.queue.is_empty();
                 // An interrupted Claude ends: the next message starts it again.
                 if c.choice.runs == Harness::Claude {
                     talk.run = None;
                 }
             }
-            End::Failed(_) if lost => {
+            End::Failed(_) if forgot => {
                 talk.queue.splice(0..0, c.unsent());
                 c.begin_again();
                 c.note("The program no longer had this conversation, so it begins again and is told what was said", false);
                 talk.run = None;
             }
+            // He answers from the guide in the meantime, so nothing goes later.
+            End::Lost(why) | End::UsedUp(why) if c.spark => {
+                c.note(why, true);
+                (talk.broke, talk.held, talk.run) = (Some(Broke::Failed), true, None);
+            }
             End::Failed(why) => {
                 c.note(why, true);
-                talk.held = true;
+                (talk.broke, talk.held) = (Some(Broke::Failed), true);
             }
-            End::SignedOut(why) => {
-                talk.queue.splice(0..0, c.unsent());
-                if !c.entries.iter().any(|e| matches!(e, Entry::Said { .. })) {
-                    c.begin_again();
-                }
-                (talk.signed_out, talk.held, talk.run) = (Some(why), true, None);
+            End::Lost(why) => {
+                talk.lost(why);
+                (talk.held, talk.run) = (true, None);
+            }
+            End::UsedUp(said) => {
+                (talk.broke, talk.held) = (Some(Broke::UsedUp { said, sends: None }), true);
+            }
+            End::SignedOut(said) => {
+                (talk.broke, talk.held, talk.run) = (Some(Broke::SignedOut { said, opened: None }), true, None);
                 self.assistant.links.look_again();
             }
         }

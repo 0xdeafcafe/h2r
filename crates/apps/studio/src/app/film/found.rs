@@ -81,9 +81,14 @@ impl Body {
     }
 
     /// The first of its moves with every word of one of `wants`, those
-    /// before better.
+    /// before better: one done on his feet where he has it, since a driver's
+    /// idle lies down in the air, and a step into another move is over at
+    /// once.
     fn pick(&self, wants: &[&[&str]]) -> Option<Animation> {
-        let name = wants.iter().find_map(|words| self.moves.iter().find(|m| words.iter().all(|w| m.name.split([':', '_', ' ']).any(|part| part == *w))))?;
+        let says = |m: &Move, words: &[&str]| words.iter().all(|w| m.name.split([':', '_', ' ']).any(|part| part == *w));
+        let on_his_feet = |m: &Move| matches!(m.name.split(':').next(), Some("combat" | "patrol")) && !m.name.contains(":2:");
+        let of = |fits: &dyn Fn(&Move) -> bool| wants.iter().find_map(|words| self.moves.iter().find(|m| fits(m) && says(m, words)));
+        let name = of(&on_his_feet).or_else(|| of(&|_| true))?;
         Some(Animation::Clip { graph: self.graph.clone(), name: name.name.clone(), looped: true })
     }
 
@@ -662,5 +667,12 @@ mod tests {
         };
         let cast = body.cast();
         assert_eq!([name(cast.idle), name(cast.walk), name(cast.dance)], ["combat:pistol:idle", "combat:pistol:move_front", "combat:any:cheer"]);
+        // A driver's seat and a step into another move come before his own.
+        let moves = ["banshee_d:unarmed:idle", "combat:unarmed:idle", "combat:unarmed:idle:2:combat:move_front", "combat:unarmed:move_front"];
+        let body = Body { moves: moves.map(|name| Move { name: name.to_owned(), seconds: 1.0 }).into(), ..body };
+        let cast = body.cast();
+        assert_eq!([name(cast.idle), name(cast.walk)], ["combat:unarmed:idle", "combat:unarmed:move_front"]);
+        let body = Body { moves: [Move { name: "flight:idle".into(), seconds: 1.0 }].into(), ..body };
+        assert_eq!(name(body.cast().idle), "flight:idle", "one that never stands does what it has");
     }
 }

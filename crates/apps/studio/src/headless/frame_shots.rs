@@ -1895,7 +1895,7 @@ fn assistant_scope_and_refusals_stay_with_the_draft() {
     assert!(it.app.assistant_keep(&id, "t1").is_err());
     assert!(!it.has("###assistant-keep-t1") && !it.has("###assistant-undo-t1"));
     let y = |part: &str| it.h.scene.items.iter().find(|i| i.label.contains(part)).unwrap().rect[1];
-    assert!(y("###assistant-you-0") > y("##assistant-list") + 100.0, "a short thread sits by the box");
+    assert!(y("###assistant-you-0") < y("##assistant-list") + 100.0, "a short thread begins at the top");
     assert!(y("###assistant-you-0") < y("##assistant-say"));
 
     // The test map's blaster has a real, editable speed. Use the same
@@ -1982,7 +1982,8 @@ fn signed_out_the_panel_opens_the_programs_own_sign_in() {
     it.frames(4);
     let out = json!({"type": "assistant", "error": "authentication_failed", "message": {"content": [{"type": "text", "text": "Not signed in"}]}});
     it.says(&[init("s"), out, json!({"type": "result", "subtype": "success", "is_error": true, "result": "Not signed in"})]);
-    assert!(it.has("###assistant-sign-in") && it.has("###assistant-waits-0"));
+    assert!(it.has("###assistant-sign-in") && it.has("###assistant-other"));
+    assert!(it.has("###assistant-you-0") && !it.has("###assistant-waits-0"), "the message stays where it was said");
     it.shot("09-signed-out");
     it.step(Step::Click("###assistant-sign-in".into(), Button::Left));
     let dir = it.app.data_root().join("studio").join("assistant");
@@ -1991,7 +1992,7 @@ fn signed_out_the_panel_opens_the_programs_own_sign_in() {
         .expect("Sign in starts Claude's own sign-in");
     assert!(std::fs::read_to_string(sign_in).unwrap().contains("auth login"));
     it.step(Step::Click("###assistant-again".into(), Button::Left));
-    assert_eq!(it.fake.sent().len(), 2, "Try again sends it again");
+    assert_eq!(it.fake.sent().len(), 2, "Try now sends it again");
     it.step(Step::Click("##assistant-connect".into(), Button::Left));
     it.frames(4);
     assert!(it.app.assistant.connect, "Connections opens from the toolbar");
