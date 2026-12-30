@@ -713,6 +713,20 @@ impl Phantoms {
         result
     }
 
+    /// A starting game waits for no phantom (§5.1, "Phantoms in the game"),
+    /// whichever way they came in. Its own call, beside the game's network
+    /// step: while a start waits, the main loop leaves out the items after
+    /// that step, [`Phantoms::tick`]'s among them. Returns a line for the
+    /// log when it changed what the start waits for.
+    pub fn unwait(m: &mut dyn GuestMemory) -> Result<Option<String>, MemFault> {
+        Ok(session::unwait_phantoms(m)?.map(|(was, now)| {
+            format!(
+                "bots: phantoms: the game's start waits for real consoles only \
+                 (machines {was:#06x} -> {now:#06x})"
+            )
+        }))
+    }
+
     pub fn maintenance(&self) -> Maintenance {
         self.lock().maintenance
     }
@@ -720,14 +734,6 @@ impl Phantoms {
     /// `wrote`: set when this frame wrote the session's membership.
     fn maintain(&self, m: &mut dyn GuestMemory, wrote: &mut bool) -> Result<Vec<String>, MemFault> {
         let mut log = Vec::new();
-        // A starting game waits for no phantom (§5.1, "Phantoms in the
-        // game"), whichever way they came in.
-        if let Some((was, now)) = session::unwait_phantoms(m)? {
-            log.push(format!(
-                "bots: phantoms: the game's start waits for real consoles only \
-                 (machines {was:#06x} -> {now:#06x})"
-            ));
-        }
         let mut b = self.lock();
         let live = session::live_session(&*m);
         b.retiring.retain(|&(s, incarnation)| {

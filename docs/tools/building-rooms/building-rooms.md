@@ -62,6 +62,10 @@ A room's `ways_in` and the building's `broken` share weigh doorways and
 broken pieces. A piece stays inside its room's box, and an edge nothing fits
 stays open: no cap is made up.
 
+At the end `tidy` takes back what did not help. A piece and all that was put
+on from it go together, unless the open edges are longer without them. The
+tops of walls round a room under the sky do not count as open.
+
 With `sides: mirrored` a piece put on one side is put on the other too, when
 its module may be mirrored. It holds for pieces put from then on.
 

@@ -84,6 +84,14 @@ The presets are `sea`, `lake`, `river`, `marsh`, `ice melt`, `shallows`, `plain`
 `halo 3 water`. A map has up to 32 of its own, and one with a preset's name
 takes its place.
 
+In the game a sheet mirrors the sky that is over it: the level's document, once
+the game has it. On a level that keeps its own it is a painted day sky, or
+Last Resort's for `halo 3 water`. The
+mirror is the mean of 12 degrees of sky a texel, and the same under the horizon
+as over it, so calm water shows no outlines (`level_sky::mirrored`). It is
+written again whenever the sky or the water changes, also when a build opens
+the level again first (`level_docs::Owed`).
+
 `halo 3 water` is the game's `halo3` water style
 ([water.md](../../engine/native-render/water.md#presets)) in these numbers. A
 sheet draws through that style, so its waves, foam on crests, colour, depth and

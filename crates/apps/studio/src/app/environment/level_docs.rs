@@ -59,6 +59,25 @@ enum Home {
     Edits(String),
 }
 
+/// The levels whose water the game has an older copy of.
+#[derive(Debug, Default)]
+pub struct Owed(Vec<Key>);
+
+impl Owed {
+    fn add(&mut self, key: Key) {
+        if !self.0.contains(&key) {
+            self.0.push(key);
+        }
+    }
+
+    /// Whether `key` was one of them; it is no more.
+    fn take(&mut self, key: &Key) -> bool {
+        let had = self.0.len();
+        self.0.retain(|owed| owed != key);
+        self.0.len() < had
+    }
+}
+
 /// Whose documents are held.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Key {
@@ -417,9 +436,14 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
         return if key.is_some() { Ok(()) } else { Err(NO_LEVEL.to_owned()) };
     }
     flush(app);
-    let in_front = app.pairing.environment.own.in_front;
-    app.pairing.environment.history.forget_level_docs();
-    app.pairing.environment.own = Own { in_front, key: key.clone(), ..Own::default() };
+    let environment = &mut app.pairing.environment;
+    let in_front = environment.own.in_front;
+    environment.history.forget_level_docs();
+    if let Some(left) = environment.own.key.take().filter(|_| environment.own.to_game) {
+        environment.owed.add(left);
+    }
+    let to_game = key.as_ref().is_some_and(|key| environment.owed.take(key));
+    environment.own = Own { in_front, key: key.clone(), to_game, ..Own::default() };
     let Some(key) = key else { return Err(NO_LEVEL.to_owned()) };
     // The light the sky sets goes over what is saved for this map.
     super::ensure(app)?;
@@ -655,7 +679,10 @@ fn write(app: &mut App) -> Result<(), String> {
         let at = sources.join(starter_map::sky::FILE);
         let given = match home {
             Home::Edits(package) if !own.sky_tags.is_empty() => {
+                let had = own.given;
                 let given = give_level(&data, &package, &map, &sources, own);
+                // The water mirrors it from here on, or no more.
+                own.to_game |= own.given != had;
                 app.packages_changed();
                 given
             }
@@ -881,7 +908,10 @@ fn give_game(app: &mut App) -> Result<(), String> {
     let own = &app.pairing.environment.own;
     let Some(key) = &own.key else { return Ok(()) };
     let map = key.map.clone();
-    let doc = own.water_drawn.made.as_ref().map(|w| w.doc(own.sky_drawn.made.as_ref())).unwrap_or_default();
+    // Water mirrors the sky the game has over it: a disc level's own, until
+    // the document's is given to it.
+    let sky = own.sky_drawn.made.as_ref().filter(|_| own.given || matches!(key.home, Home::Map(_)));
+    let doc = own.water_drawn.made.as_ref().map(|w| w.doc(sky)).unwrap_or_default();
     let text = if doc.sheets.is_empty() {
         String::new()
     } else {

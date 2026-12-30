@@ -71,6 +71,13 @@ pub(crate) fn lay(
             }
             Err(why) => done.skipped.push(format!("the sky the water reflects: {why}")),
         }
+    } else if doc.sheets.iter().all(|s| s.look.style.is_none())
+        && let Some(t) = textures.iter_mut().find(|t| t.key == base.maps[map::ENVIRONMENT].key)
+    {
+        // Last Resort's own cube has empty texels in it, which its choppy sea
+        // hides and calm water shows as black holes: the painted one has none.
+        // Water that is asked to be Halo 3's keeps its own.
+        *t = h3_water::stand_in::sky().texture(t.key);
     }
     let key = first + map::SHAPE as u64;
     base.maps[map::SHAPE] = MapRef { key, layout: Layout::Flat, layers: 1, clamp: true };

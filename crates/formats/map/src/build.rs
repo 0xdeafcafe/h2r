@@ -1849,6 +1849,11 @@ impl<'a> Builder<'a> {
                 _ => std::cmp::Reverse(0),
             });
         }
+        // The reader anchors the region on slot 0, so slot 0 has the first
+        // choice of the space at the start.
+        if pin.is_some() {
+            order.sort_by_key(|&i| i != 0);
+        }
         for i in order {
             let Some(t) = &set.slots[i].tag else { continue };
             if let TagPayload::Built(root) = &t.payload {
@@ -1891,6 +1896,26 @@ impl<'a> Builder<'a> {
                     append = meta.cursor;
                 }
                 tag_layout[i] = (addr, size as u32);
+                // It outgrew that space, or its old bytes stay for another
+                // tag's pointers: its root block alone goes to the start,
+                // over the old one, and points at the rest where it is.
+                let is_free = || {
+                    let end = u64::from(metadata_base) + root.bytes.len() as u64;
+                    let pinned = |s: &Slot| matches!(&s.tag, Some(TagEntry { payload: TagPayload::Pinned { address, .. }, .. }) if u64::from(*address) < end);
+                    !set.slots.iter().any(pinned)
+                };
+                if i == 0 && pin.is_some() && addr != metadata_base && is_free() {
+                    let (from, len) = ((addr - metadata_base) as usize, root.bytes.len());
+                    meta.bytes.copy_within(from..from + len, 0);
+                    let inside = meta.deferred.iter().filter(|(pos, ..)| (from..from + len).contains(pos));
+                    let moved: Vec<_> = inside.map(|&(pos, tag, offset)| (pos - from, tag, offset)).collect();
+                    meta.deferred.extend(moved);
+                    for hole in &mut holes {
+                        hole.0 = hole.0.max(len);
+                    }
+                    holes.retain(|(lo, hi)| lo < hi);
+                    tag_layout[0] = (metadata_base, len as u32);
+                }
             }
         }
         for (at, bytes) in &set.bsp_patches {

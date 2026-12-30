@@ -2025,7 +2025,7 @@ mod in_game {
     }
 
     #[test]
-    fn the_tick_says_the_start_no_longer_waits() {
+    fn unwaiting_says_once_that_the_start_no_longer_waits() {
         let ph = Phantoms::default();
         let h = ph
             .add(
@@ -2038,17 +2038,11 @@ mod in_game {
             )
             .unwrap();
         let mut g = starting([machine_id(h), REAL]);
-        let log = ph.tick(&mut g, 0).unwrap();
         assert_eq!(
-            log[0],
-            "bots: phantoms: the game's start waits for real consoles only (machines 0x0007 -> 0x0005)"
+            Phantoms::unwait(&mut g).unwrap().as_deref(),
+            Some("bots: phantoms: the game's start waits for real consoles only (machines 0x0007 -> 0x0005)")
         );
-        assert!(
-            !ph.tick(&mut g, 1)
-                .unwrap()
-                .iter()
-                .any(|l| l.contains("start waits"))
-        );
+        assert_eq!(Phantoms::unwait(&mut g).unwrap(), None);
     }
 
     #[test]

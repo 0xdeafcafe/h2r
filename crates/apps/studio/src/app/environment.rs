@@ -272,6 +272,9 @@ pub struct EnvState {
     pub tag_sun: Option<((u64, u64), Option<([f32; 3], [f32; 3])>)>,
     /// The sky and the water the level has of its own.
     pub own: level_docs::Own,
+    /// The levels that were closed, or opened again by a build, before the
+    /// game was given the water as it is.
+    pub(super) owed: level_docs::Owed,
 }
 
 /// What of the sky a click in the viewport picked.

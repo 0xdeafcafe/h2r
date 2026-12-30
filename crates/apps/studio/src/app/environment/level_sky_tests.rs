@@ -231,3 +231,20 @@ fn the_pictures_of_a_sky_are_drawn_beside_the_window() {
     let asked = app.inline(|app| app.sky_outside(size, false)).unwrap();
     assert_ne!(asked.camera, was.camera);
 }
+
+/// Calm water draws a texel over metres of a lake: no speck of cloud and no
+/// line at the horizon may stand out in what it mirrors.
+#[test]
+fn what_water_mirrors_is_smooth_and_the_same_under_the_horizon() {
+    let side = 16;
+    // A grey sky with one bright speck, over brown ground.
+    let speck = |to: [f32; 3]| to[2] > 0.0 && to[0] > 0.0 && (to[1] / to[2]).abs() < 0.07 && (to[0] / to[2] - 1.0).abs() < 0.07;
+    let sky = |to: [f32; 3]| if speck(to) { [1.0; 3] } else if to[2] > 0.0 { [0.2; 3] } else { [0.4, 0.2, 0.0] };
+    let (ways, seen) = (faces(side, |to| to), mirrored(side, sky));
+    assert_eq!(seen.len(), ways.len());
+    assert!(seen.iter().all(|c| c[0] == c[2] && (0.19..0.6).contains(&c[0])), "no ground, and no bare speck");
+    for (way, colour) in ways.iter().zip(&seen) {
+        let over = ways.iter().position(|w| (w[0] - way[0]).abs() + (w[1] - way[1]).abs() + (w[2] + way[2]).abs() < 1e-4);
+        assert_eq!(seen[over.expect("the way as far over the horizon")], *colour, "{way:?}");
+    }
+}

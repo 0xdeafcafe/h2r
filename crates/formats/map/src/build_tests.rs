@@ -357,6 +357,38 @@ fn the_group_table_is_written_sorted_for_the_engines_binary_search() {
     assert_eq!(thng.parent, Some(cc(b"base")));
 }
 
+/// Slot 0 is where the reader finds the metadata, also when what it holds no
+/// longer fits its old place, or its old bytes stay for another tag.
+#[test]
+fn a_rebuilt_first_tag_keeps_its_place_whatever_it_holds() {
+    let first = tiny().set.build().unwrap().0;
+    for (rest, stays) in [(4, false), (0x400, false), (4, true), (0x400, true)] {
+        let t = tiny();
+        let mut map = read(first.clone());
+        let old = map.tag(t.globals).unwrap().location.unwrap();
+        let bytes = map.read_tag_bytes(t.globals).unwrap();
+        let mut set = TagSet::from_map(&mut map).unwrap();
+        if stays {
+            set.pinned.as_mut().unwrap().unowned.push((old.address, bytes.clone()));
+        }
+        let mut root = Block::new(bytes);
+        root.put_u32(0, 0x8765_4321).data(0x20, Block::new(vec![7; rest]));
+        set.tag_mut(t.globals).unwrap().payload = TagPayload::Built(root);
+        let (bytes, layout) = set.build().unwrap();
+        let mut map = read(bytes);
+        map.validate_checksum().unwrap();
+        let now = map.tag(t.globals).unwrap().location.unwrap();
+        assert_eq!((now.address, layout.metadata_base), (old.address, old.address), "{rest}, {stays}");
+        let b = map.read_tag_bytes(t.globals).unwrap();
+        assert_eq!((word(&b, 0), word(&b, 0x20)), (0x8765_4321, rest as u32));
+        let child = now.space.translate(word(&b, 0x24), rest as u32).unwrap();
+        assert_eq!(map.read_file_range(child, rest as u64).unwrap(), vec![7; rest]);
+        // It is read and laid out again as any map is.
+        let again = TagSet::from_map(&mut map).unwrap().build().unwrap().0;
+        assert_eq!(read(again).read_tag_bytes(t.globals).unwrap(), b);
+    }
+}
+
 #[test]
 fn building_is_deterministic() {
     let a = tiny().set.build().unwrap().0;

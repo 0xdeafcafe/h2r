@@ -1510,6 +1510,8 @@ fn the_scene_thread_runs_the_views_and_render_frames_chain_holds_only_the_frame_
     };
     use hooks::Kind::{ObserveAfter, ObserveBefore};
     assert!(at("LOOP_RUMBLE", ObserveAfter, "bots", "phantom pads"));
+    // A waiting start runs nothing of the loop after its network step.
+    assert!(at("NETWORK_PRE_UPDATE", ObserveBefore, "bots", "a game's start waits for no phantom"));
     assert!(at("SOUND_UPDATE", ObserveBefore, "return-to-menu", "hand back to the main menu's frames"));
     assert!(at("SOUND_UPDATE", ObserveAfter, "map-slots", "drop outdated map slots"));
     // The seal is the last row at the frame step's exit, after the stores' leave rows.

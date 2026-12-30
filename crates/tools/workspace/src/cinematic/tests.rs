@@ -593,7 +593,7 @@ fn titles_and_subtitles_are_words_of_the_map() {
     for row in titles.bytes.chunks_exact(0x24) {
         // Fades in over half a second, starts to go at two, for one more.
         assert_eq!(floats::<3>(row, 0x18), [0.5f32, 2.0, 1.0]);
-        assert_eq!(row[4..12], [0; 8], "the game's own place");
+        assert_eq!([4, 6, 8, 10].map(|at| i16::from_le_bytes([row[at], row[at + 1]])), [422, 0, 480, 590], "where the campaign has its own");
         assert_eq!((row[0xc], row[0xe]), (1, 9));
     }
     let list = |at: u32| {

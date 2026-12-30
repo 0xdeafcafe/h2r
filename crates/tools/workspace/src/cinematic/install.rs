@@ -386,9 +386,13 @@ impl Level {
         }
     }
 
-    /// Adds a title as the game's own chapter titles are: at the right of the
-    /// place the game keeps for them, in white subtitle letters.
+    /// Adds a title as the campaign's own chapter titles are: at the right of
+    /// the bottom bar, in white subtitle letters.
     fn title(&mut self, id: &str, title: &Title) {
+        /// Top, left, bottom and right, as every campaign level writes them.
+        /// Bounds of no size mean the HUD globals' own place, which the
+        /// multiplayer maps leave empty: nothing would be drawn.
+        const BOUNDS: [u16; 4] = [422, 0, 480, 590];
         const RIGHT: u16 = 1;
         const SUBTITLE_FONT: u16 = 9;
         const WHITE: u32 = 0x00ff_ffff;
@@ -398,9 +402,11 @@ impl Level {
         }
         let [come, stay, go] = title.seconds;
         let mut row = Block::zeroed(TITLES.stride);
-        // Bounds of no size are the game's own place for a title.
-        row.string_id(0, id)
-            .put_u16(0xc, RIGHT)
+        row.string_id(0, id);
+        for (at, side) in (4..).step_by(2).zip(BOUNDS) {
+            row.put_u16(at, side);
+        }
+        row.put_u16(0xc, RIGHT)
             .put_u16(0xe, SUBTITLE_FONT)
             .put_u32(0x10, WHITE);
         // The game counts to the fade out from the title's start.

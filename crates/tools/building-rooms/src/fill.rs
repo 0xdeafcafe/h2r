@@ -1,9 +1,9 @@
 //! Filling: the open edges closed one after the other. What it puts there is
 //! marked, so that another seed replaces it and what a person put stays. A
-//! piece that ends up with more of its edges open than closed goes again, so
-//! filling never leaves more open than it found.
+//! piece goes again, with all that was put on from it, where the building has
+//! less open without them, so filling never leaves more open than it found.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use building_kit::fit::{Ask, fit};
 use building_kit::geom::Vec3;
@@ -12,7 +12,7 @@ use building_kit::{Grade, Library, Module, Role};
 use crate::clash::is_blocked;
 use crate::doc::{Building, Light, Room, outside};
 use crate::offer::Way;
-use crate::put::{put, take};
+use crate::put::put;
 use crate::stood::{EdgeKey, OpenEdge, Stood, faces, place_of};
 use crate::{Error, Result};
 
@@ -32,7 +32,7 @@ const TRIM: f32 = 0.5;
 /// What a piece costs whose other edges would all be open: one that closes
 /// two or three edges at once comes before one that opens as many.
 const OPENS: f32 = 2.5;
-/// A piece may have this much more open than closed, in units: a crack.
+/// Pieces may leave this much more open than they close, in units: a crack.
 const SLACK: f32 = 0.3;
 
 /// SplitMix64: the same draws on every machine.
@@ -55,6 +55,8 @@ pub struct Filling {
     stood: Stood,
     /// Edges nothing was found for.
     left: BTreeSet<EdgeKey>,
+    /// The piece each was put on from.
+    from: BTreeMap<u32, u32>,
     luck: Luck,
     is_tidying: bool,
     pub put: usize,
@@ -67,7 +69,7 @@ pub enum Step {
     Put,
     /// Nothing fits that edge, and it stays open.
     Left,
-    /// It took a piece away again that opened more than it closed.
+    /// It took pieces away again that opened more than they closed.
     Took,
     Done,
 }
@@ -86,6 +88,7 @@ impl Filling {
             stood: Stood::new(&building, library)?,
             building,
             left: BTreeSet::new(),
+            from: BTreeMap::new(),
             luck: Luck(seed),
             is_tidying: false,
             put: 0,
@@ -97,24 +100,55 @@ impl Filling {
         self.stood.open(&self.building).len()
     }
 
-    /// Takes away the filled piece with the most open beyond what it closes.
-    fn tidy(&mut self, library: &Library) -> bool {
-        let filled = |id: u32| self.building.piece(id).is_ok_and(|p| p.filled);
-        let over = self.stood.stands.iter().filter(|s| filled(s.id)).map(|s| {
-            let [open, closed] = s.open_and_closed();
-            (open - closed, s.id)
-        });
-        let worst = over.filter(|(more, _)| *more > SLACK).max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, id)) = worst else { return false };
-        self.is_tidying = true;
-        if take(&mut self.building, id).is_err() {
-            return false;
+    /// What filling put on from a piece, with the piece itself and, while the
+    /// sides match, their mirror images.
+    fn on_from(&self, id: u32) -> BTreeSet<u32> {
+        let has_twins = self.building.mirror().is_some();
+        let (mut out, mut next) = (BTreeSet::new(), vec![id]);
+        while let Some(id) = next.pop() {
+            if !out.insert(id) {
+                continue;
+            }
+            next.extend(self.from.iter().filter(|(_, from)| **from == id).map(|(own, _)| *own));
+            next.extend(self.building.piece(id).ok().and_then(|p| p.twin).filter(|_| has_twins));
         }
+        out
+    }
+
+    /// Takes away the filled pieces without which the least is open: one with
+    /// all that was put on from it, or all of them.
+    fn tidy(&mut self, library: &Library) -> bool {
+        let filled = self.building.pieces.iter().filter(|p| p.filled).map(|p| p.id);
+        let filled: BTreeSet<u32> = filled.collect();
+        let mut groups: Vec<BTreeSet<u32>> = filled.iter().map(|id| self.on_from(*id)).collect();
+        groups.push(filled);
+        let held = self.stood.held();
+        // Such a room has no roof, so the tops of its walls stay open.
+        let is_under_sky = |of: usize| {
+            let room = self.stood.stands[of].room.and_then(|id| self.building.room(id).ok());
+            room.is_some_and(|r| r.light == Light::Sky)
+        };
+        let less_open = |group: &BTreeSet<u32>| -> f32 {
+            let goes: Vec<bool> = self.stood.stands.iter().map(|s| group.contains(&s.id)).collect();
+            let of = held.iter().map(|h| match (goes[h.of], h.by.is_empty()) {
+                (true, true) if h.is_top && is_under_sky(h.of) => 0.0,
+                (true, true) => h.length,
+                (false, false) if h.by.iter().all(|i| goes[*i]) => -h.length,
+                _ => 0.0,
+            });
+            of.sum()
+        };
+        let less = groups.into_iter().map(|g| (less_open(&g), g));
+        let best = less.filter(|(less, _)| *less > SLACK).max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, group)) = best else { return false };
+        self.is_tidying = true;
+        self.building.pieces.retain(|p| !group.contains(&p.id));
+        self.building.forget_twins();
         match Stood::new(&self.building, library) {
             Ok(stood) => self.stood = stood,
             Err(_) => return false,
         }
-        self.put = self.put.saturating_sub(1);
+        self.put = self.put.saturating_sub(group.len());
         true
     }
 
@@ -133,7 +167,8 @@ impl Filling {
         };
         for way in self.ways(library, edge) {
             let put = put(&mut self.building, &mut self.stood, library, &way, edge.room, true);
-            if put.is_ok() {
+            if let Ok(put) = put {
+                self.from.extend(put.into_iter().map(|id| (id, edge.key.piece)));
                 self.put += 1;
                 return Step::Put;
             }
@@ -290,14 +325,44 @@ mod tests {
                 building.rooms[0].size = size;
                 let done = filled(&building, &library, seed);
                 let (before, after) = (open(&building, &library), open(&done, &library));
-                assert!(after <= before + 0.01, "{size:?}, {seed}: {after} of {before}");
-                let stood = Stood::new(&done, &library).unwrap();
-                for s in stood.stands.iter().filter(|s| done.piece(s.id).unwrap().filled) {
-                    let [open, closed] = s.open_and_closed();
-                    assert!(open <= closed + SLACK, "{size:?}, {seed}: a piece hangs loose");
-                }
+                assert!(after <= before + SLACK, "{size:?}, {seed}: {after} of {before}");
             }
         }
+    }
+
+    /// Pieces that close one another and nothing of the person's go together,
+    /// though each has more closed than open.
+    #[test]
+    fn a_row_that_only_closes_itself_goes_as_one() {
+        let library = library();
+        let mut building = begun(&library);
+        // Four walls and a roof, as filling puts them, far from the floor
+        // they were put on from.
+        let whole = filled(&building, &library, 7);
+        assert!(whole.pieces.len() > 3, "the room closes");
+        let mut filling = Filling::new(&building, &library, 7).unwrap();
+        let first = building.pieces[0].id;
+        let away = whole.pieces.iter().filter(|p| p.filled).cloned().map(|mut p| {
+            p.at.offset[0] += 50.0;
+            p
+        });
+        filling.building.pieces.extend(away.clone());
+        filling.stood = Stood::new(&filling.building, &library).unwrap();
+        let ids: Vec<u32> = away.map(|p| p.id).collect();
+        filling.from = ids.iter().map(|id| (*id, if *id == ids[0] { first } else { ids[0] })).collect();
+        filling.is_tidying = true;
+        assert_eq!(filling.step(&library), Step::Took);
+        assert_eq!(filling.building.pieces, building.pieces, "all of it went at once");
+    }
+
+    /// The tops of its walls are no reason to take them away.
+    #[test]
+    fn walls_stay_round_a_room_under_the_sky() {
+        let library = library();
+        let mut building = begun(&library);
+        building.rooms[0].light = Light::Sky;
+        let done = filled(&building, &library, 7);
+        assert!(done.pieces.len() >= 5, "{} pieces", done.pieces.len());
     }
 
     #[test]

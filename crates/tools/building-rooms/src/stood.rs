@@ -117,7 +117,20 @@ struct Edge {
     /// Places along it nothing closes: which segment, where, and its share
     /// of the segment's length.
     open: Vec<(usize, Vec3, f32)>,
+    /// All of those places, closed or not.
+    places: Vec<(usize, Vec3, f32)>,
     bounds: [Vec3; 2],
+}
+
+/// A place along a piece's edge, and which pieces close it.
+pub(crate) struct Held {
+    /// Into [`Stood::stands`], as `by` is.
+    pub of: usize,
+    pub length: f32,
+    /// What would go on there stands on top, as over a wall.
+    pub is_top: bool,
+    /// None: it is open.
+    pub by: Vec<usize>,
 }
 
 /// One piece where it stands.
@@ -179,6 +192,7 @@ impl Edge {
             }
         }
         Edge {
+            places: open.clone(),
             open,
             bounds: around(segments.iter().flat_map(|s| s.ends)),
             segments,
@@ -296,6 +310,34 @@ impl Stood {
         self.stands.iter().for_each(|s| new.close(s));
         let [open, closed] = new.open_and_closed();
         if open + closed > 0.0 { open / (open + closed) } else { 0.0 }
+    }
+
+    /// Every place along the edges, with what closes it.
+    pub(crate) fn held(&self) -> Vec<Held> {
+        let mut out = Vec::new();
+        for (of, stand) in self.stands.iter().enumerate() {
+            let near = |s: &Stand| is_near(&stand.bounds, &s.bounds, NEAR);
+            let others = self.stands.iter().enumerate().filter(|(i, s)| *i != of && near(s));
+            let others: Vec<(usize, &Stand)> = others.collect();
+            for edge in &stand.edges {
+                for (i, place, share) in &edge.places {
+                    let [a, b] = edge.segments[*i].ends;
+                    let way = normalize(sub(b, a));
+                    let is_by = |s: &Stand| {
+                        let near = s.edges.iter().filter(|e| is_near(&edge.bounds, &e.bounds, NEAR));
+                        near.flat_map(|e| &e.segments).any(|s| closes(s, *place, way))
+                    };
+                    let by = others.iter().filter(|(_, s)| is_by(s)).map(|(i, _)| *i);
+                    out.push(Held {
+                        of,
+                        length: length(sub(b, a)) * share,
+                        is_top: Side::of(edge.segments[*i].facing()) == Side::Roof,
+                        by: by.collect(),
+                    });
+                }
+            }
+        }
+        out
     }
 
     pub fn stand(&self, id: u32) -> Option<&Stand> {

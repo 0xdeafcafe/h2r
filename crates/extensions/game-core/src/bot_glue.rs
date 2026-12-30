@@ -253,6 +253,22 @@ impl hooks::Feature for Bots {
             .after_feature(crate::coop_probe::ID)
             .after_feature(crate::coop_probe::LIVE_ID);
 
+        // A start stops waiting for the phantoms. On the network step: while
+        // the start waits the main loop runs nothing after it.
+        let phantoms = self.phantoms.clone();
+        b.raw().observe_before(
+            &points::NETWORK_PRE_UPDATE,
+            "a game's start waits for no phantom",
+            move |c| {
+                if phantoms.is_empty() {
+                    return;
+                }
+                if let Ok(Some(line)) = bots::phantom::Phantoms::unwait(&mut *c.runtime.memory()) {
+                    eprintln!("{line}");
+                }
+            },
+        );
+
         // Each frame: the phantoms' pads and the lobby they join.
         let (phantoms, frame, map) = (
             self.phantoms.clone(),

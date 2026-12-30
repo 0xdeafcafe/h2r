@@ -1357,7 +1357,8 @@ impl Play {
             editor: true,
             variant_file,
             sandbox: override_sandbox.then_some(selected.sandbox),
-            bots: self.bots,
+            // They play multiplayer maps; the choice stands for the next one.
+            bots: self.bots.filter(|_| !Self::walkthrough_available(app)),
             sim_speed: 1,
             forge: false,
             map_variant_file: None,

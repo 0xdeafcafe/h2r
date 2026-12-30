@@ -102,7 +102,7 @@ pub(super) fn draw(
     let hour = sky.day.hour(0.0);
     let now = sky.drawn(hour, 0.0, loaded.pictures()).map_err(|e| e.to_string())?;
     let light = now.light();
-    let mirror = Mirror::new(MIRROR, &faces(MIRROR, |to| now.colour_without_sun(to)), light.casts().map(|l| l.way))?;
+    let mirror = Mirror::new(MIRROR, &mirrored(MIRROR, |to| now.colour_without_sun(to)), light.casts().map(|l| l.way))?;
     let on_level = light.on([0.0, 0.0, 1.0]);
     let rows = if fine { ROWS_AT_REST } else { ROWS_DRAGGED };
     let (picture, air, key, mut notes) = match eye {
@@ -141,6 +141,34 @@ pub(super) fn draw(
 
 /// The six faces of a cube, +x -x +y -y +z -z, rows from the top, as the
 /// game's cube maps have them.
+/// How wide a piece of the sky a texel of a [`mirrored`] cube is the mean of:
+/// the cosine of 12 degrees.
+const SEEN_AT_ONCE: f32 = 0.978;
+
+/// The sky as water mirrors it. Calm water draws a few texels over all of a
+/// lake, so a cloud's one bright texel would be an outline on it: each texel is
+/// the mean of the sky round it. Under the horizon is what is as far over it,
+/// for a wave that leans away shows the next wave with the sky in it, and with
+/// no step between the two there is no line where they meet.
+fn mirrored(side: u32, colour: impl Fn([f32; 3]) -> [f32; 3]) -> Vec<[f32; 3]> {
+    let ways = faces(side, |to| to);
+    // The last of the horizon's haze is no colour of the sky's.
+    let sky: Vec<_> = ways.iter().filter(|to| to[2] > 0.03).map(|&to| (to, colour(to))).collect();
+    let texel = |to: &[f32; 3]| {
+        let over = [to[0], to[1], to[2].abs()];
+        let (mut sum, mut whole) = ([0.0f32; 3], 0.0f32);
+        for (way, colour) in &sky {
+            let near = over[0] * way[0] + over[1] * way[1] + over[2] * way[2] - SEEN_AT_ONCE;
+            if near > 0.0 {
+                whole += near;
+                sum = std::array::from_fn(|i| sum[i] + near * colour[i]);
+            }
+        }
+        sum.map(|v| v / whole.max(f32::EPSILON))
+    };
+    ways.iter().map(texel).collect()
+}
+
 fn faces(side: u32, colour: impl Fn([f32; 3]) -> [f32; 3]) -> Vec<[f32; 3]> {
     let at = |i: u32| 2.0 * (i as f32 + 0.5) / side as f32 - 1.0;
     let mut out = Vec::with_capacity(6 * (side * side) as usize);

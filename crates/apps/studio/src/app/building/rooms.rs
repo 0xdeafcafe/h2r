@@ -754,6 +754,9 @@ impl App {
         for one in all {
             match one {
                 Came::Filled(Ok(hand)) => {
+                    if !hand.open.is_empty() && hand.building.pieces.iter().all(|p| !p.filled) {
+                        self.info("Fill open edges put nothing there: every piece that fits opens more than it closes. Put another piece there first, or try another seed".to_owned());
+                    }
                     self.building.take(Kept::Pieces(Arc::from(hand)), None);
                     let next = self.building.rooms().and_then(|h| h.open.first()).map(|e| Picked::Edge(e.key));
                     self.rooms_look(next);

@@ -11,7 +11,7 @@ use crate::build::{Cx, Failure};
 /// every cached build is stale ([`crate::cache_key`]). Bumped too when a
 /// builder takes a source it failed on: a level keeps which packages were off
 /// for it, and why.
-pub const BUILDERS_VERSION: u32 = 20;
+pub const BUILDERS_VERSION: u32 = 21;
 
 /// One item to build: the manifest's entry, its source file's bytes
 /// (empty for an item with no source) and the package's files by path, for a

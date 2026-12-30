@@ -514,7 +514,7 @@ map's own scripts teach it the rest.
 | A light (`cinematic/lamps.rs`, `cine_edit::lamp`) | a lamp for each look it has: a `ligh` that shines every way without a shadow, a `scen` without a model it is attached to, both at `cinematics\<script>\light`, and a placement by the name `<script>_light`. The script makes the lamp, puts it at its place or ties it to its actor's marker, and takes it away. A place that moves is followed every 5 ticks. A colour, brightness, reach or fade that changes goes in up to 16 steps of brightness, a lamp a step. A map takes 640 named objects, and a cinematic whose lamps go past that is refused |
 | The script and its end script | nodes, strings and script rows added to the map's own |
 | A mix (`<mix>.mix.yaml`) | the stretch each clip plays, as a `snd!` at `cinematics\<script>\<mix>` (`cinematic/mixes.rs`), 44,100 Hz stereo |
-| A title with words | a row of the scenario's titles, set as the game's own chapter titles are, and a string `<script>_<title>` in its title list |
+| A title with words | a row of the scenario's titles, at the right of the bottom bar as the campaign's chapter titles are (bounds 422, 0, 480, 590: a multiplayer map's HUD has no place of its own for one), and a string `<script>_<title>` in its title list |
 | A subtitle | a string `<script>_line_<n>` in the scenario's subtitle list |
 | An actor's way along a path | an animation of its own, `walk` in a `jmad` at `cinematics\<script>\<actor>_walk` ([below](#an-actor-on-its-way)) |
 | The mouth of a Face clip | the same kind of animation, with the shapes in its poses, for as long as the Body track plays under it ([below](#a-mouth-on-the-timeline)) |

@@ -544,3 +544,29 @@ fn a_new_sky_has_the_game_given_the_water_again_even_before_it_is_drawn() {
     draw_all(&mut app);
     assert!(!app.pairing.environment.own.to_game, "it was given");
 }
+
+/// A build opens the level again, sooner than its water is drawn under a sky
+/// just changed: the game kept the water with the sky from before.
+#[test]
+fn a_level_opened_again_before_the_game_had_its_water_still_gives_it() {
+    let t = Temp::new("owed");
+    let mut app = app(&t);
+    made(&t, &mut app, "other");
+    made(&t, &mut app, "mine");
+    follow(&mut app).unwrap();
+    app.level_sky_start(Some("storm")).unwrap();
+    assert!(app.pairing.environment.own.to_game);
+    app.opened_package = Some("other".into());
+    follow(&mut app).unwrap();
+    assert!(!app.pairing.environment.own.to_game, "it is the other one's");
+    app.opened_package = Some("mine".into());
+    follow(&mut app).unwrap();
+    assert!(app.pairing.environment.own.to_game);
+    draw_all(&mut app);
+    assert!(!app.pairing.environment.own.to_game);
+    app.opened_package = Some("other".into());
+    follow(&mut app).unwrap();
+    app.opened_package = Some("mine".into());
+    follow(&mut app).unwrap();
+    assert!(!app.pairing.environment.own.to_game, "once is enough");
+}

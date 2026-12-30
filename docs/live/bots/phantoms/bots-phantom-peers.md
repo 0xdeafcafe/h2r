@@ -413,13 +413,16 @@ no run yet).
   joined view, or until the timeout `[0x4ced4c]` (a run-time value) has
   passed, and only then moves to state 4 (`0x6b2a0`). The machine set is
   the session's peers (`0x83f00`), phantoms included, and no phantom ever
-  has a view: every game start waited the whole timeout. **Fix:** each
-  frame `Phantoms::tick` first clears the phantoms' bits from the wait
+  has a view: every game start waited the whole timeout
+  (60,000 ms). **Fix:** before each network step (`NETWORK_PRE_UPDATE`,
+  `0x8df50`) `Phantoms::unwait` clears the phantoms' bits from the wait
   mask of a starting server world (mode 2 or 4, state 3;
   `session::unwait_phantoms`, machine `i` is the set's id at `+0x24 +
   6i`), once per start: `bots: phantoms: the game's start waits for real
   consoles only (machines 0x0007 -> 0x0005)`. Real consoles are still
-  waited for.
+  waited for. It has to be the network step: while a start waits, the
+  main loop runs nothing after it, so an observer on `LOOP_RUMBLE`,
+  where `Phantoms::tick` sits, does not run until the wait is over.
 - **Actions.** Unchanged: a spawned phantom's unit takes the action the
   bots write in its simulation slot (step 5 above). Until now no phantom
   had a unit, so none of it was seen. Input starts when the phantom has
