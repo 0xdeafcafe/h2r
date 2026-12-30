@@ -448,9 +448,26 @@ pub(super) fn changed(id: &str, loaded: &Loaded) -> Value {
     })
 }
 
-/// `package.new`: an empty package folder with its manifest and lock.
+/// `package.new`: an empty package folder with its manifest and lock. It
+/// gets the folder its own new tags are in here (`content::package::space`).
 pub fn new(data: &Path, id: &str, name: &str) -> Res {
     new_with_item(data, id, name, None)
+}
+
+/// Where a new tag called `path` goes in the local package `id`: under the
+/// package's own folder (`content::package::space`). Every maker of a tag
+/// asks here, so nobody types the folder.
+#[track_caller]
+pub fn own_path(data: &Path, id: &str, path: &str) -> Res<String> {
+    let k = one(data, id);
+    let (loaded, _) = k.local(id)?;
+    own_path_of(&loaded.package.manifest, path)
+}
+
+/// [`own_path`] of the package that `manifest` is of.
+pub fn own_path_of(manifest: &Manifest, path: &str) -> Res<String> {
+    let own = manifest.own_path(path);
+    own.ok_or_else(|| Refused(format!("{} has no folder for new tags: make a new mod for this one", manifest.package.name)))
 }
 
 /// Make Unsorted (the local package `scratch`, `patch_store::SCRATCH`)
@@ -480,6 +497,7 @@ pub(super) fn new_with_item(data: &Path, id: &str, name: &str, first: Option<(It
     if known(data).get(id).is_some() || dir.fs_exists() {
         return Err(Refused(format!("package {id:?} exists")));
     }
+    let space = crate::app::slug::new_space(name).map_err(Failed)?;
     let manifest = Manifest {
         package: Header {
             format: PACKAGE_FORMAT,
@@ -491,6 +509,8 @@ pub(super) fn new_with_item(data: &Path, id: &str, name: &str, first: Option<(It
             after: Vec::new(),
             features: Vec::new(),
             built_from_disc: false,
+            space: Some(space),
+            holds: Vec::new(),
         },
         credit: Credit::default(),
         items: first.iter().map(|(item, _)| item.clone()).collect(),

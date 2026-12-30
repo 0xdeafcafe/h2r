@@ -266,6 +266,8 @@ fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
         after: Vec::new(),
         features: Vec::new(),
         built_from_disc: false,
+        space: None,
+        holds: Vec::new(),
     };
     let lock = Lock::new(files.iter().map(|(n, b)| (n.clone(), Sha256::of(b))).collect());
     let package = Package::new(Manifest { package: info, credit: Default::default(), items }, lock).map_err(|e| e.to_string())?;

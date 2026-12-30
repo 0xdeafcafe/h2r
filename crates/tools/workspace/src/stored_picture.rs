@@ -68,9 +68,10 @@ struct Read {
 }
 
 /// Whether the bitmap at `path` is the interface's: drawn a pixel for a
-/// pixel, and never far away.
+/// pixel, and never far away. The folder of the package that made it says nothing
+/// of it.
 pub fn is_interface(path: &str) -> bool {
-    let path = path.to_ascii_lowercase().replace('/', "\\");
+    let path = content::package::short_path(path).to_ascii_lowercase().replace('/', "\\");
     path.starts_with("ui\\")
         || path.contains("\\ui\\")
         || path.contains("hud")

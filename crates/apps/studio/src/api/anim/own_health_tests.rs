@@ -15,8 +15,8 @@ use crate::app::{Action, ToolKind, edit_lines, tag_api};
 
 const BIPED: &str = r"bipd:invented\stickman";
 const MODEL: &str = r"hlmt:invented\stickman";
-const OWN: &str = r"bipd:invented\stickman_default";
-const OWN_MODEL: &str = r"hlmt:invented\stickman_default";
+const OWN: &str = r"bipd:halo2\user\unsorted-00000001\invented\stickman_default";
+const OWN_MODEL: &str = r"hlmt:halo2\user\unsorted-00000001\invented\stickman_default";
 
 struct Temp(PathBuf);
 impl Temp {

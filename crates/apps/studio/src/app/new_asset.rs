@@ -269,6 +269,7 @@ impl App {
             (o.fitted.clone(), o.generator.clone(), o.sent_prompt.clone(), o.revised_prompt.clone())
         };
         let tag = tag.map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&made.tag).to_owned();
+        let tag = self.own_path(Some(package), &tag).map_err(CopyRefusal::Refused)?;
         let mut out = import_bitmap(&self.data_root(), &fitted, package, &tag)?;
         let record = json!({
             "kind": "h2recomp made asset",

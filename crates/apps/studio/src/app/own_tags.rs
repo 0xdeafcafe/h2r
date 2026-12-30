@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use map::{CacheTarget, FourCC, TagId};
+use content::package::unmade;
 use scenario_edit::edit::{Command, Op, SetField};
 use scenario_edit::{BlockKind, FieldType, Role, Scenario, TagRef, Value, layout};
 use serde_json::json;
@@ -40,17 +41,19 @@ const OF: &str = "__";
 const FACES: [&str; 2] = ["materials", "collision_materials"];
 const SBSP: [u8; 4] = *b"sbsp";
 
-/// The path of copy `n` (from 1) of the tag at `like`, for `map`.
+/// The path of copy `n` (from 1) of the tag at `like`, for `map`. It is
+/// outside any package's folder: `App::copy_tag_to` puts it in one.
 pub fn own_path(like: &str, map: &str, n: u32) -> String {
     let clean = |c: char| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' };
+    let like = unmade(like);
     let map: String = map.trim_end_matches(".map").chars().map(clean).collect();
     if n < 2 { format!("{like}{OF}{map}") } else { format!("{like}{OF}{map}_{n}") }
 }
 
 /// The path of the tag that the one at `path` was copied from, going by its
 /// name.
-fn shared_path(path: &str) -> Option<&str> {
-    path.rsplit_once(OF).map(|(like, _)| like).filter(|like| !like.is_empty())
+fn shared_path(path: &str) -> Option<String> {
+    unmade(path).rsplit_once(OF).map(|(like, _)| like.to_owned()).filter(|like| !like.is_empty())
 }
 
 /// The shared tag that `id` is the map's own copy of. A map that was built
@@ -64,7 +67,7 @@ pub(crate) fn shared_of(doc: &TagDoc, id: TagId) -> Option<TagId> {
     }
     let tag = doc.tag(id)?;
     let like = shared_path(&tag.name)?;
-    doc.tags().iter().find(|t| t.group == tag.group && t.name.eq_ignore_ascii_case(like)).map(|t| t.id)
+    doc.tags().iter().find(|t| t.group == tag.group && unmade(&t.name).eq_ignore_ascii_case(&like)).map(|t| t.id)
 }
 
 /// One thing of the open map that has a tag, itself or through others.
@@ -308,7 +311,7 @@ impl<'a> Reader<'a> {
             let like = shared_of(self.doc, at).and_then(|s| self.doc.tag(s)).map_or(t.name.as_str(), |s| s.name.as_str());
             let free = |p: &String| {
                 !taken.contains(&(t.group, p.to_ascii_lowercase()))
-                    && !self.doc.tags().iter().any(|o| o.group == t.group && o.name.eq_ignore_ascii_case(p))
+                    && !self.doc.tags().iter().any(|o| o.group == t.group && unmade(&o.name).eq_ignore_ascii_case(p))
             };
             let path = (1..).map(|n| own_path(like, map, n)).find(free).ok_or("no free name")?;
             taken.insert((t.group, path.to_ascii_lowercase()));

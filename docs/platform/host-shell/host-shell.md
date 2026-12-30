@@ -24,7 +24,7 @@ or `can(offer)` for a service, and one of the platform files answers.
 | `thread::stand()`: a worker behind the window, or behind everything | a quality of service, utility or background | thread priority, lowest or idle | `nice` 15 for both: a thread may not go back | none |
 | `files::room()`: bytes free on a folder's disk | `statvfs` | `GetDiskFreeSpaceExW` | `statvfs` | none |
 | `program`: a program by name | `NAME` | `NAME.exe`, then `NAME.cmd` | `NAME` | none |
-| `random` | `/dev/urandom` | `BCryptGenRandom` | `/dev/urandom` | none |
+| `random` | `/dev/urandom` | `BCryptGenRandom` | `/dev/urandom` | what the page lends it (`lend_random`: `crypto.getRandomValues`) |
 | `clock`: the local date, time and zone | `localtime_r` | `localtime_s` | `localtime_r` | `Date` |
 | `words` | Finder, Cmd, Option, this Mac | Explorer, Ctrl, Alt, this PC | file manager, Ctrl, Alt, this computer | the visitor's keys, this computer |
 

@@ -798,7 +798,8 @@ pub fn thumb(set: &GameSet, id: &AssetId, out: &Path) -> Result<Value, ThumbRefu
 
 /// `asset.copy`: a new `tag` item in a local package, `like:` the tag, so
 /// the package holds none of the source's bytes. The new path is `to`, or
-/// the source's path with `_copy` added.
+/// the source's path with `_copy` added, in the package's
+/// own folder.
 pub fn copy(
     tags_root: &Path,
     set: &GameSet,
@@ -838,6 +839,7 @@ pub fn copy(
     {
         return Err(Params(format!("{new_path:?} is not a tag path")));
     }
+    let new_path = super::into_package::own_path_in(&dir, &new_path)?;
     let group = fourcc_text(key.group);
     if repo
         .path_of(&TagKey::new(key.group, new_path.clone()), None)

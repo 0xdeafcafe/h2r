@@ -493,7 +493,8 @@ impl App {
         }
         self.asset_save(id)?;
         let open = self.asset_docs.get(id)?;
-        let (package, name, path) = (open.package.clone(), open.asset().name.clone(), open.asset().tag_path());
+        let (package, name) = (open.package.clone(), open.asset().name.clone());
+        let path = self.asset_tag_path(id)?;
         let tag = self.asset_compiled(&package, &name, &path, at)?;
         self.bring_world_forward();
         self.frame_selection();

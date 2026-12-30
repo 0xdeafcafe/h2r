@@ -1278,8 +1278,12 @@ fn import_cmd(args: &[String]) -> Result<()> {
         .and_then(|s| s.to_str())
         .map(|s| importer::file_stem(s, "import"))
         .unwrap_or_else(|| "import".into());
+    let manifest = std::fs::read_to_string(dir.join(content::package::MANIFEST_FILE))?;
+    let manifest = content::package::Manifest::from_toml(&manifest)?;
+    // A package made in Studio has a folder of its own for new tags.
+    let tag = importer::clean_tag(&tag.unwrap_or_else(|| importer.default_tag(&stem)))?;
     let options = Options {
-        tag: tag.unwrap_or_else(|| importer.default_tag(&stem)),
+        tag: manifest.own_path(&tag).unwrap_or(tag),
         class,
     };
     let bytes = std::fs::read(&file).with_context(|| file.display().to_string())?;

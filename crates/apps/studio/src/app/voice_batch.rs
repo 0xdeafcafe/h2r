@@ -442,6 +442,12 @@ impl App {
         out
     }
 
+    /// Whether `package` has the sound `tag`, new or in place of the game's.
+    fn keeps_sound(&self, package: &str, tag: &str) -> bool {
+        super::package_doc::sound_sources(&self.data_root(), package)
+            .is_ok_and(|(_, sounds)| sounds.iter().any(|(has, _)| has.eq_ignore_ascii_case(tag)))
+    }
+
     /// Keeps the line said in `file` as the sound `tag` of `package`, or
     /// with no tag as its WAV `clip`. In place of a sound of the game it
     /// keeps that sound's class, on the levels that have it; any other is a
@@ -452,6 +458,10 @@ impl App {
         let levels = match &tag {
             Some(tag) => self.levels_with_line(tag)?,
             None => None,
+        };
+        let tag = match tag {
+            Some(tag) if levels.is_none() && !self.keeps_sound(package, &tag) => Some(self.own_path(Some(package), &tag)?),
+            tag => tag,
         };
         // The mouth is heard before anything is written.
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;

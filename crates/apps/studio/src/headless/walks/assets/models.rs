@@ -11,7 +11,8 @@ const FIELDS: &str = "pane-model-properties";
 fn cart(w: &mut Walk<'_>) -> Result<TagId> {
     let like = w.app.tags.tags().iter().find(|t| t.group == FourCC(*b"vehi") && t.name == WARTHOG).context("no Warthog")?.id;
     let id = w.app.copy_tag_to(like, CART).map_err(anyhow::Error::msg)?;
-    let none = json!({"tag": format!("vehi:{CART}"), "path": "model", "value": null});
+    let path = w.app.tags.tag(id).context("no copy")?.name.clone();
+    let none = json!({"tag": format!("vehi:{path}"), "path": "model", "value": null});
     w.h.api.call(&mut w.app, m::TAG_SET, none).map_err(|why| anyhow!("{}", why.message))?;
     w.app.dispatch(Action::OpenDoc(Doc::Tag(id)));
     w.until("the ways to start a model", |w| w.h.scene.find("###model-start-build").is_ok())?;

@@ -9,6 +9,7 @@
 //! - [`Set`]: the packages of one game in load order, from `requires`,
 //!   `after` and the user's `set.toml` ([`SetFile`]); [`Refusal`]: a package
 //!   one level leaves out, and why.
+//! - [`space`]: the folder a package's own new tags are in.
 //! - [`local::data_files`]: the text files local packages carry as `data` items.
 //!
 //! These are map packages' neighbours, not their replacement: a `map` item
@@ -25,6 +26,7 @@ pub mod local;
 mod manifest;
 mod over;
 mod set;
+pub mod space;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +35,7 @@ pub use manifest::{
     Credit, Item, ItemScope, Kind, MANIFEST_FILE, Manifest, ManifestError, MapScope, Maps,
     PACKAGE_FORMAT, Package as Header, SKY_GAMES, SkyRoute, bare_map, valid_slug,
 };
+pub use space::{short_path, short_tag, slug_of, space_of, split_made, unmade, valid_space};
 pub use set::{ALWAYS_ON, Package, PackageError, Problem, Refusal, Set, SetError, SetFile};
 
 /// The lock's file name, beside the manifest.

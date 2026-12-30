@@ -125,7 +125,7 @@ fn path_of<'a>(job: &Job<'a>) -> Option<&'a str> {
 
 /// The item's sidecar (`<source>.sound.yaml`, a `data` item of the
 /// package): its class and its edit list; empty with none.
-fn doc_of(job: &Job<'_>) -> Result<sound_edit::SoundDoc, String> {
+pub(crate) fn doc_of(job: &Job<'_>) -> Result<sound_edit::SoundDoc, String> {
     let Some(source) = job.item.source.as_deref() else {
         return Ok(Default::default());
     };
@@ -138,7 +138,7 @@ fn doc_of(job: &Job<'_>) -> Result<sound_edit::SoundDoc, String> {
 }
 
 /// The mouths a `.mouth.yaml` source gives, or none for a clip.
-fn mouths_of(job: &Job<'_>) -> Result<Option<sound_edit::Mouths>, String> {
+pub(crate) fn mouths_of(job: &Job<'_>) -> Result<Option<sound_edit::Mouths>, String> {
     let named = job.item.source.as_deref().is_some_and(|s| s.ends_with(sound_edit::mouths::EXTENSION));
     if !named {
         return Ok(None);

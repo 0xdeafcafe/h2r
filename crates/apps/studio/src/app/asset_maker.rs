@@ -388,6 +388,7 @@ impl App {
             let o = j.outcome().ok_or_else(|| refused(format!("candidate {candidate} has no picture ({})", j.state_name())))?;
             (o.fitted.clone(), o.generator.clone(), o.sent_prompt.clone(), o.revised_prompt.clone())
         };
+        let tag = &self.own_path(Some(package), tag).map_err(CopyRefusal::Refused)?;
         let mut out = import_bitmap(&self.data_root(), &fitted, package, tag)?;
         let record = json!({
             "kind": "h2recomp made like an existing asset",
@@ -1004,7 +1005,7 @@ impl App {
             DropKind::Sound => self.create_asset(CreateAsset::Sound { file, tag, class: None }, &package).map_err(words)?,
             DropKind::Model => self.create_asset(CreateAsset::Model { file, tag }, &package).map_err(words)?,
         };
-        Ok(format!("Imported as {} in {package}", reply["tag"].as_str().unwrap_or("an item")))
+        Ok(format!("Imported as {} in {package}", reply["tag"].as_str().map_or_else(|| "an item".to_owned(), content::package::short_tag)))
     }
 
     /// File > New, **Block-out materials**: block-out mode on

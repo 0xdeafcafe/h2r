@@ -34,7 +34,7 @@ pub(super) fn import_with(
 }
 
 /// Add the WAV at `file` to the local package `package` as a `sound` item
-/// that writes the `snd!` `tag`, in `class` (a name or number; the
+/// that writes the `snd!` `tag` (in the package's own folder), in `class` (a name or number; the
 /// default class when `None`).
 pub fn import_sound(
     data_root: &Path,
@@ -48,4 +48,13 @@ pub fn import_sound(
         class: class.map(str::to_owned),
     };
     import_with(&WavImporter, data_root, file, package, &options)
+}
+
+/// [`import_sound`] at the path of a sound the game has, which it is to be
+/// heard in place of.
+pub(super) fn import_sound_over(data_root: &Path, file: &Path, package: &str, tag: &str, class: Option<&str>) -> Result<Value, CopyRefusal> {
+    let options = Options { tag: tag.to_owned(), class: class.map(str::to_owned) };
+    package_dir(data_root, package)?;
+    let bytes = std::fs::read(file).map_err(|e| CopyRefusal::Failed(format!("{}: {e}", file.display())))?;
+    super::into_package::import_as_named(&WavImporter, data_root, file, &bytes, package, &options)
 }

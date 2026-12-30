@@ -188,7 +188,7 @@ impl App {
         }
         let from = own.tag.split_once(':').map_or(own.tag.as_str(), |(_, p)| p);
         let to = if name.contains(['\\', '/']) {
-            name.trim().replace('/', "\\")
+            self.own_path(Some(&own.package), name.trim())?
         } else if name.trim().is_empty() {
             return Err("a picture needs a name".into());
         } else {

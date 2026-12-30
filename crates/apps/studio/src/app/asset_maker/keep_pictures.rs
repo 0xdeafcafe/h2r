@@ -466,7 +466,7 @@ impl App {
         let base = if update {
             String::new()
         } else {
-            valid_path(tag)?
+            package_doc::own_path_of(&before, &valid_path(tag)?).map_err(|e| e.to_string())?
         };
         let mut rows = Vec::new();
         let mut destinations = BTreeSet::new();

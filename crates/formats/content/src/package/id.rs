@@ -21,6 +21,8 @@ use content_hash::Sha256;
 ///  "requires":[..]}
 /// ```
 ///
+/// `space` and `holds`, where the package has them, are in it too.
+///
 /// `requires`, `after` and `features` are sets: sorted and deduplicated.
 /// Items keep their order (a later one wins), and map names are lowercased
 /// and sorted. A `replaces` or `was` an item carries is in its entry, as the
@@ -173,6 +175,12 @@ impl PackageId {
         });
         if p.built_from_disc {
             value["built_from_disc"] = json!(true);
+        }
+        if let Some(space) = &p.space {
+            value["space"] = json!(space);
+        }
+        if !p.holds.is_empty() {
+            value["holds"] = json!(set(&p.holds));
         }
         Ok(crate::canonical::canonicalize(&value).expect("identity holds no floats"))
     }

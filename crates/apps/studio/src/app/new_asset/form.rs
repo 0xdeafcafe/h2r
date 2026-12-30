@@ -7,14 +7,14 @@ use std::time::Duration;
 
 use ::tags::repo::TagKey;
 use ::workspace::importer::{clean_tag, file_stem};
-use content::package::{MANIFEST_FILE, Manifest};
+use content::package::{MANIFEST_FILE, Manifest, short_path};
 use hostfs::PathExt;
 use timeline::host_clock::Instant;
 
 #[cfg(feature = "native")]
 use super::Pending;
 use crate::app::App;
-use crate::app::into_package::{CopyRefusal, package_dir, refusal};
+use crate::app::into_package::{CopyRefusal, own_path_in, package_dir, refusal};
 #[cfg(feature = "native")]
 use crate::imagegen::Alpha;
 
@@ -140,9 +140,11 @@ pub(crate) fn package_room(data_root: &Path, package: &str, key: &TagKey, file: 
 }
 
 /// Checks `tag` against local package `package` as Keep will, writing
-/// nothing: the tag path, the package and [`package_room`].
+/// nothing: the tag path (in the package's own folder), the package and [`package_room`].
 pub fn check_target(data_root: &Path, package: &str, made: Made, tag: &str) -> Result<Target, String> {
     let tag = clean_tag(tag).map_err(|e| keep_words(&refusal(e)))?;
+    let dir = package_dir(data_root, package).map_err(|e| keep_words(&e))?;
+    let tag = own_path_in(&dir, &tag).map_err(|e| keep_words(&e))?;
     let (group, folder, ext) = match made {
         Made::Bitmap => (*b"bitm", "bitmap", "png"),
         Made::Sound => (*b"snd!", "sound", "wav"),
@@ -150,7 +152,7 @@ pub fn check_target(data_root: &Path, package: &str, made: Made, tag: &str) -> R
     let key = TagKey::new(map::FourCC(group), tag.clone());
     let file = format!("{folder}s/{}.{ext}", file_stem(&tag, folder));
     let dir = package_room(data_root, package, &key, &file).map_err(|e| keep_words(&e))?;
-    Ok(Target { tag: format!("{} {tag}", key.group), file, dir })
+    Ok(Target { tag: format!("{} {}", key.group, short_path(&tag)), file, dir })
 }
 
 /// How long a [`check_target`] answer is shown before the disk is read again.

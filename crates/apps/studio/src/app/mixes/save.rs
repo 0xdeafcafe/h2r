@@ -166,19 +166,21 @@ impl App {
         self.mix_finish(id)?;
         // Whether it goes over a sound of the level's is asked of its tags.
         self.sync_tags();
-        let mix = self.mixes.get_mut(id)?;
-        let target = match &mix.project().target {
-            Some(target) => target.clone(),
-            None => {
-                let new = Target::new(&mix.new_path());
-                mix.step("Goes into", None, |p| {
-                    (p.target, p.taken) = (Some(new.clone()), None);
-                    Ok(())
-                })?;
-                new
-            }
-        };
+        let mix = self.mixes.get(id)?;
         let package = package.map(str::to_owned).or_else(|| mix.package.clone());
+        let given = mix.project().target.clone();
+        let goes = given.clone().unwrap_or_else(|| Target::new(&mix.new_path()));
+        let target = self.mix_goes_into(goes, package.as_deref())?;
+        if given.as_ref() != Some(&target) {
+            let (into, new) = (target.clone(), given.is_none());
+            self.mixes.get_mut(id)?.step("Goes into", None, |p| {
+                p.target = Some(into);
+                if new {
+                    p.taken = None;
+                }
+                Ok(())
+            })?;
+        }
         if target.looping.is_some() {
             return self.mix_save_loop(id, &target, package.as_deref());
         }
@@ -211,6 +213,25 @@ impl App {
         self.mix_write(id, &package, &dir, &path)?;
         self.mix_written(id, &package, &path)?;
         Ok(Saved { package, tag: target.tag, path, duration_ms, clipped: made.clipped })
+    }
+
+    /// `target` as a save to `package` writes it: a new sound goes in the
+    /// package's own folder, and the game's stays where it is.
+    fn mix_goes_into(&self, target: Target, package: Option<&str>) -> Result<Target, String> {
+        if self.mix_is_the_games(&target) {
+            return Ok(target);
+        }
+        let tag = self.own_path(package, &target.tag)?;
+        Ok(Target { tag, ..target })
+    }
+
+    /// Whether the open level has the sound, or the looping sound, that
+    /// `target` is in.
+    fn mix_is_the_games(&self, target: &Target) -> bool {
+        match target.looping {
+            Some(_) => self.loop_tag(&target.tag).is_some(),
+            None => sound_named(self.shown_tags(), &target.tag).is_some(),
+        }
     }
 
     /// Save a batch from one mix render. If a later write fails, put
@@ -334,6 +355,12 @@ impl App {
             && *k == key
         {
             return takes.clone();
+        }
+        let mut target = target;
+        if !self.mix_is_the_games(&target)
+            && let Ok(tag) = self.own_path_shown(Some(&package), &target.tag)
+        {
+            target.tag = tag;
         }
         let takes = match sound_named(self.shown_tags(), &target.tag) {
             _ if target.looping.is_some() => {

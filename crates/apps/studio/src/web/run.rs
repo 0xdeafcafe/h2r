@@ -357,6 +357,7 @@ pub fn start() {
         page::start_failed(&message);
     }));
     page::install_clock();
+    page::install_random();
     // Before the window is made, which has our menus' icons listed from its
     // first moment. Files that do not read are told on the pages of screens.
     #[cfg(feature = "web-screens")]

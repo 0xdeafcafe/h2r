@@ -3,6 +3,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::space::{place, split_made, valid_space};
+
 /// The manifest format this build reads.
 pub const PACKAGE_FORMAT: u32 = 1;
 /// The manifest's file name inside a package directory.
@@ -51,6 +53,14 @@ pub struct Package {
     /// their devices ([`crate::disc_mark`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub built_from_disc: bool,
+    /// The folder its own new tags are in ([`super::space`]). Made with the
+    /// package; a new name leaves it as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
+    /// The spaces of the packages it was given made tags of: a tag that moves
+    /// here keeps its path, as levels and other tags name it by that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<String>,
 }
 
 /// The `[credit]` table: the original authors, as the release credits them.
@@ -121,6 +131,13 @@ impl Item {
             .as_deref()
             .into_iter()
             .chain(self.inputs.iter().map(String::as_str))
+    }
+
+    /// Whether it adds the tag it names, by the manifest alone. (A sound may
+    /// still say in its settings that it is heard in place of the game's, and
+    /// a tag that it is brought from another level.)
+    pub fn adds_tag(&self) -> bool {
+        matches!(self.kind, Kind::Tag | Kind::Model | Kind::Bitmap | Kind::Sound) && self.replaces.is_none() && self.like.is_none()
     }
 
     /// Whether a `replaces` on an item of this kind means anything: the
@@ -474,6 +491,8 @@ pub enum ManifestError {
     Id(String),
     #[error("package name is empty")]
     EmptyName,
+    #[error("package {package:?}: {space:?} is not the folder of a package's own tags (a name, '-' and 8 hex digits)")]
+    Space { package: String, space: String },
     #[error("package {package:?}: {field} names {name:?}, which is not a package id")]
     BadReference {
         package: String,
@@ -591,6 +610,40 @@ impl Manifest {
             .chain(self.package.image.as_deref())
     }
 
+    /// The path of a new tag of this package called `path`; `None` for a
+    /// package with no folder of its own (ours, which ship with the game). A tag
+    /// it was given by another package keeps its path.
+    pub fn own_path(&self, path: &str) -> Option<String> {
+        if split_made(path).is_some() && self.may_make(path) {
+            return Some(path.to_owned());
+        }
+        self.package.space.as_deref().map(|space| place(space, path))
+    }
+
+    /// Whether a tag this package makes may have the path `path`: it is in the
+    /// package's own folder, or in one of a package it was given tags of. A
+    /// package with no folder may use any path but another's.
+    pub fn may_make(&self, path: &str) -> bool {
+        match split_made(path) {
+            Some((space, _)) => self.package.space.iter().chain(&self.package.holds).any(|s| s == space),
+            None => self.package.space.is_none(),
+        }
+    }
+
+    /// Notes the folders of the made tags that its items add and other
+    /// packages made: what a move brings.
+    pub fn hold_made(&mut self) {
+        let made = self.items.iter().filter(|i| i.adds_tag()).filter_map(|i| i.tag.as_deref());
+        let made = made.filter_map(|tag| split_made(tag.split_once(':').map_or(tag, |(_, path)| path)));
+        let others: Vec<String> = made.map(|(space, _)| space.to_owned()).collect();
+        for space in others {
+            if self.package.space.as_ref() != Some(&space) && !self.package.holds.contains(&space) {
+                self.package.holds.push(space);
+            }
+        }
+        self.package.holds.sort_unstable();
+    }
+
     pub fn validate(&self) -> Result<(), ManifestError> {
         let p = &self.package;
         if p.format != PACKAGE_FORMAT {
@@ -601,6 +654,9 @@ impl Manifest {
         }
         if p.name.trim().is_empty() {
             return Err(ManifestError::EmptyName);
+        }
+        if let Some(space) = p.space.iter().chain(&p.holds).find(|s| !valid_space(s)) {
+            return Err(ManifestError::Space { package: p.id.clone(), space: space.clone() });
         }
         for (field, list) in [("requires", &p.requires), ("after", &p.after)] {
             for (i, name) in list.iter().enumerate() {

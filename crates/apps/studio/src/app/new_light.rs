@@ -600,7 +600,10 @@ fn check_path(app: &mut App, package: Option<&str>, group: FourCC, path: &str) -
 /// The same, asked of what the page has: the open map and the package.
 #[cfg(not(feature = "native"))]
 fn check_path(app: &mut App, package: Option<&str>, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
-    let path = ::workspace::importer::clean_tag(path).map_err(super::into_package::refusal)?;
+    let mut path = ::workspace::importer::clean_tag(path).map_err(super::into_package::refusal)?;
+    if package.is_some() {
+        path = app.own_path(package, &path).map_err(CopyRefusal::Refused)?;
+    }
     let key = TagKey::new(group, path);
     if app.tags.tags().iter().any(|t| t.group == group && t.name.eq_ignore_ascii_case(&key.path)) {
         return Err(CopyRefusal::Refused(format!("{group}:{} already exists in the open map", key.path)));

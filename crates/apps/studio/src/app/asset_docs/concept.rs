@@ -317,7 +317,7 @@ impl App {
     pub(crate) fn asset_draw_concept(&mut self, id: u64) -> Result<(String, PathBuf), String> {
         let open = self.asset_docs.get(id)?;
         let package = open.package.clone();
-        let path = format!(r"concepts\{}\drawing", open.asset().name);
+        let path = self.own_path(Some(&package), &format!(r"concepts\{}\drawing", open.asset().name))?;
         let (loaded, dir) = super::super::package_doc::loaded_local(&self.data_root(), &package)
             .map_err(|why| why.to_string())?;
         let item = loaded.package.manifest.items.iter().position(|item| {

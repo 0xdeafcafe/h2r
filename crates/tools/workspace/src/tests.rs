@@ -1143,3 +1143,51 @@ fn edits_text_reads_back_to_the_same_entries() {
     assert_eq!(back[1].0.set[0].path, "name");
     assert_eq!(edits_text(&[]).unwrap(), "");
 }
+
+// ------------------------------------------------- a package's own folder
+
+const FOLDER: &str = "better-sniper-9f3ac21e";
+
+/// `package` whose own folder is `space`.
+fn in_folder(package: Loaded, space: &str) -> Loaded {
+    let mut manifest = package.package.manifest.clone();
+    manifest.package.space = Some(space.to_owned());
+    let lock = package.package.lock.clone();
+    Loaded { package: Package::new(manifest, lock).unwrap(), files: package.files }
+}
+
+fn makes(tag: &str, body: &[u8]) -> Loaded {
+    pkg("p", &[], &[("tag", "x.jpt!.yaml", Some(tag), "all")], &[("x.jpt!.yaml", body)])
+}
+
+#[test]
+fn a_new_tag_outside_the_packages_folder_is_refused() {
+    let made = r"halo2\user\better-sniper-9f3ac21e\effects\bang";
+    let found = check_package(&in_folder(makes(r"effects\bang", b"fields: {}"), FOLDER));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].what.contains(made), "{}", found[0]);
+    assert_eq!(check_package(&in_folder(makes(made, b"fields: {}"), FOLDER)), vec![]);
+    // Another package's, by hand.
+    let theirs = r"halo2\user\other-00000001\effects\bang";
+    assert_eq!(check_package(&in_folder(makes(theirs, b"fields: {}"), FOLDER)).len(), 1);
+    assert_eq!(check_package(&makes(theirs, b"fields: {}")).len(), 1);
+    // One it was given.
+    let mut given = in_folder(makes(theirs, b"fields: {}"), FOLDER);
+    given.package.manifest.hold_made();
+    assert_eq!(given.package.manifest.package.holds, ["other-00000001"]);
+    assert_eq!(check_package(&given), vec![]);
+}
+
+#[test]
+fn a_tag_brought_from_another_level_keeps_the_games_path() {
+    assert_eq!(check_package(&in_folder(makes(r"effects\bang", b"take: 'lockout'\n"), FOLDER)), vec![]);
+}
+
+#[test]
+fn two_packages_with_one_made_path_are_still_refused_together() {
+    let made = r"halo2\user\better-sniper-9f3ac21e\effects\bang";
+    let a = in_folder(makes(made, b"fields: {}"), FOLDER);
+    let mut b = in_folder(makes(made, b"fields: {}"), FOLDER);
+    b.package.manifest.package.id = "q".to_owned();
+    assert_eq!(check_set(&[a, b]).len(), 1);
+}
