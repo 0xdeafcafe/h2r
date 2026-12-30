@@ -92,6 +92,12 @@ impl Reads {
     pub fn set_timeout(&self, after: Option<std::time::Duration>) -> io::Result<()> {
         self.tcp.set_read_timeout(after)
     }
+
+    /// A write of which nothing went for this long fails, and the connection
+    /// with it.
+    pub fn set_send_timeout(&self, after: Option<std::time::Duration>) -> io::Result<()> {
+        self.tcp.set_write_timeout(after)
+    }
 }
 
 impl Read for Reads {

@@ -413,7 +413,9 @@ pub fn live_json(of: &Live) -> Value {
         View::Stills { .. } => ("stills", None, None),
         View::Live { per_s, .. } => ("live", None, Some(*per_s)),
     };
+    let follows = of.follows.as_ref().map(|f| json!({ "names": f.names, "now": f.now, "share": f.share }));
     json!({
+        "follows": follows,
         "plays": of.plays, "seconds": of.for_s, "paused": of.paused, "edits": of.edits,
         "picture": view, "picture_off": why, "pictures_a_second": per_s, "size": of.shot.size,
         "frame_ms": of.frame_ms, "memory_mb": of.memory_mb, "memory_most_mb": of.memory_most,

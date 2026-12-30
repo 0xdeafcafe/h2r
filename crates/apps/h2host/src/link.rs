@@ -54,6 +54,20 @@ impl Where {
     }
 }
 
+/// What an app that a computer's Play made says before the game's files are
+/// there, on its own or while it waits.
+pub const NOT_SENT: &str = "Halo 2 is not here yet: the game needs it.\n\
+     Press Play on this device in ick to send it.\n\
+     The game starts once it is here.";
+
+/// Whether `layout` with what was sent has enough to play: Halo 2, sent or
+/// copied by hand. Halo 1's and Halo 3's levels can follow.
+pub fn ready(layout: &Layout, at: &Where) -> bool {
+    let by_hand = layout.external_games.as_ref();
+    by_hand.is_some_and(|games| games.join("Incoming/ready").is_file())
+        || with_sent(layout.clone(), at).missing().is_empty()
+}
+
 /// `layout` with what the computer sent in place of what the app came with.
 pub fn with_sent(mut layout: Layout, at: &Where) -> Layout {
     let disc = at.content.join("disc");
@@ -99,11 +113,13 @@ mod linked {
     use device_link::store::Places;
     use device_link::wire::Bots;
 
-    use super::{Layout, OsString, Where, with_sent};
+    use super::{Layout, OsString, Where, ready, with_sent};
 
     struct Link {
         host: Host,
         at: Where,
+        /// Where the app would find the game without the link.
+        layout: Layout,
     }
 
     static LINK: OnceLock<Option<Link>> = OnceLock::new();
@@ -117,7 +133,12 @@ mod linked {
     /// to `also`. `layout` is where the app would find the game without it.
     pub fn begin(at: Where, layout: &Layout, also: Option<fn(&str)>) {
         LINK.get_or_init(|| {
-            let missing = !with_sent(layout.clone(), &at).missing().is_empty();
+            let missing = !ready(layout, &at);
+            // The folder a person can copy the disc to by hand is there while
+            // the app waits.
+            if missing && let Err(e) = layout.prepare_import() {
+                eprintln!("device link: {e:#}");
+            }
             let app = App {
                 shared: at.shared.clone(),
                 private: at.private.clone(),
@@ -128,16 +149,13 @@ mod linked {
                 },
                 commit: app::BuildInfo::baked().sha.to_owned(),
             };
-            let held = missing.then(|| {
-                "The game's files are not here yet. Play on this device from your computer."
-                    .to_owned()
-            });
+            let held = missing.then(|| super::NOT_SENT.to_owned());
             match listen(app, held) {
                 Ok(host) => host.map(|host| {
                     if let Err(e) = host.tail().catch(also) {
                         eprintln!("device link: no log for the computer: {e}");
                     }
-                    Link { host, at }
+                    Link { host, at, layout: layout.clone() }
                 }),
                 // The game plays without a computer.
                 Err(e) => {
@@ -155,8 +173,8 @@ mod linked {
 
     /// The words to show while the game waits for the computer.
     pub fn held() -> Option<String> {
-        let host = &link()?.host;
-        match host.next() {
+        let Link { host, at, layout } = link()?;
+        match host.next(|| ready(layout, at)) {
             Next::Wait(why) => Some(match host.coming() {
                 Some(coming) => coming.words(live_hle::mods::level_title),
                 None => why,
@@ -183,7 +201,7 @@ mod linked {
         let Some(link) = link() else {
             return Vec::new();
         };
-        let Next::Go(start) = link.host.next() else {
+        let Next::Go(start) = link.host.next(|| false) else {
             return Vec::new();
         };
         super::start_environment(&link.at, start.level.as_deref(), start.play)
@@ -191,7 +209,7 @@ mod linked {
 
     /// The settings of this run only.
     pub fn flags() -> Vec<settings::Flag> {
-        let Some(Next::Go(start)) = link().map(|l| l.host.next()) else {
+        let Some(Next::Go(start)) = link().map(|l| l.host.next(|| false)) else {
             return Vec::new();
         };
         start
@@ -208,7 +226,7 @@ mod linked {
     /// The level of this start with its game type, its bots and its
     /// mission. Nothing where the environment says all there is to it.
     pub fn level(layout: &Layout) -> anyhow::Result<Option<boot::level_boot::Request>> {
-        let Some(Next::Go(start)) = link().map(|l| l.host.next()) else {
+        let Some(Next::Go(start)) = link().map(|l| l.host.next(|| false)) else {
             return Ok(None);
         };
         let Some(level) = start.level else {

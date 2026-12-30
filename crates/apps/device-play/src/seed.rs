@@ -45,6 +45,44 @@ fn discs(job: &Job) -> Result<Discs, Fail> {
     })
 }
 
+impl Discs {
+    /// What a person calls them.
+    fn names(&self) -> Vec<String> {
+        [(&self.halo1, "Halo 1"), (&self.halo3, "Halo 3"), (&self.pack, "the Map Pack")]
+            .into_iter()
+            .filter(|(disc, _)| disc.is_some())
+            .map(|(_, name)| name.to_owned())
+            .collect()
+    }
+}
+
+/// What goes beside Halo 2, by name.
+pub fn names(job: &Job) -> Result<Vec<String>, Fail> {
+    Ok(discs(job)?.names())
+}
+
+/// Whether [`make`] has nothing to do.
+pub fn made(job: &Job) -> Result<bool, Fail> {
+    let discs = discs(job)?;
+    if discs.names().is_empty() {
+        return Ok(true);
+    }
+    Ok(!job.clean && job.places.work.join("seed").join(id(job, &discs)?).is_dir())
+}
+
+/// What is made of `discs` is known by them.
+fn id(job: &Job, discs: &Discs) -> Result<String, Fail> {
+    let mut parts = Vec::new();
+    for disc in [&discs.pack, &discs.halo1, &discs.halo3] {
+        parts.push(match disc {
+            Some(disc) => image(disc)?,
+            None => String::new(),
+        });
+    }
+    parts.push(image(&job.iso())?);
+    Ok(key(parts.iter().map(String::as_str))[..16].to_owned())
+}
+
 fn said(e: std::io::Error) -> Fail {
     Fail::Said(format!("preparing the maps: {e}"))
 }
@@ -86,18 +124,10 @@ fn has_level(dir: &Path) -> bool {
 /// makes it anew.
 pub fn make(job: &Job) -> Result<Option<PathBuf>, Fail> {
     let discs = discs(job)?;
-    let mut parts = Vec::new();
-    for disc in [&discs.pack, &discs.halo1, &discs.halo3] {
-        parts.push(match disc {
-            Some(disc) => image(disc)?,
-            None => String::new(),
-        });
-    }
-    if parts.iter().all(String::is_empty) {
+    if discs.names().is_empty() {
         return Ok(None);
     }
-    parts.push(image(&job.iso())?);
-    let id = &key(parts.iter().map(String::as_str))[..16];
+    let id = &id(job, &discs)?[..];
     let all = job.places.work.join("seed");
     let done = all.join(id);
     if done.is_dir() && !job.clean {

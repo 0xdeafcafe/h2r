@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use device_link::client::{Client, NoLink, Stopped};
+use device_link::client::{Client, Lost, NoLink, Stopped};
 use device_link::pairing::{HOLD, PAIR, STATE, Where};
 pub use device_link::wire::Bots;
 use device_link::wire::{Set, Start, State, Status};
@@ -120,12 +120,26 @@ pub struct With<'a> {
     pub memory: &'a Memory,
 }
 
+/// How long the device may take none of what is sent to it before the
+/// connection counts as lost.
+const STUCK: Duration = Duration::from_secs(30);
+/// A lost connection is made again this often without a byte more getting
+/// there, each time a little later. The app is opened again from the third.
+const TRIES: u32 = 7;
+/// What follows while the game plays has longer: the person may have left the
+/// game for a while.
+const TRIES_AFTER: u32 = 40;
+/// How often it may be lost in one copy at all.
+const LOSSES: u32 = 60;
+
 /// A game that answers.
 #[derive(Clone, Debug)]
 pub struct Reached {
     pub way: Way,
     pub app: App,
     pub status: Status,
+    /// What is still to be sent while it plays, by name ([`after`]).
+    pub after: Vec<String>,
 }
 
 struct Shown {
@@ -304,6 +318,14 @@ impl Progress {
     }
 }
 
+/// Whether a tool says that the device went away while it was at work.
+fn dropped(said: &str) -> bool {
+    let said = said.to_lowercase();
+    ["broken pipe", "connection reset", "connection was", "connection interrupted", "timed out"]
+        .iter()
+        .any(|n| said.contains(n))
+}
+
 /// Waits a moment, unless it is stopped.
 fn moment(stop: &Stop) -> Result<(), Fail> {
     if stop.stopped() {
@@ -339,10 +361,53 @@ pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Op
         Ok(with.driver.build(&job)?)
     })?;
     let new = progress.stage(order, memory, Stage::Install, || does.install(&app))?;
-    let (way, runs) = progress.stage(order, memory, Stage::Content, || does.content(&app, new))?;
+    let Sent { way, runs, after } =
+        progress.stage(order, memory, Stage::Content, || does.content(&app, new))?;
     let status = progress.stage(order, memory, Stage::Start, || does.start(&way, runs))?;
     progress.stage(order, memory, Stage::Connect, || does.connect(&way))?;
-    Ok(Reached { way, app, status })
+    Ok(Reached { way, app, status, after })
+}
+
+/// Makes and sends what follows Halo 2, while the game there plays. Its
+/// levels are in the game from its next start on. Nothing is opened or ended
+/// there, and what was sent when it ends counts the next time.
+pub fn after(progress: &Progress, order: &Order, with: &With, app: &App) -> Result<(), Option<Trouble>> {
+    let told = |words: &str, share: Option<f32>| progress.tell(words, share);
+    let job = Job {
+        tools: with.tools,
+        stop: &progress.stop,
+        places: with.places,
+        hashes: with.hashes,
+        device: &order.device,
+        sends: &order.sends,
+        clean: order.clean,
+        told: &told,
+        log: &|line| progress.log(line),
+    };
+    let does = Does {
+        progress,
+        order,
+        with,
+        job: &job,
+    };
+    progress.stands(
+        Stage::Content,
+        Stands::Now {
+            since_s: 0.0,
+            share: None,
+        },
+    );
+    does.follows(app).map_err(|wrong| match wrong {
+        _ if progress.stop.stopped() => None,
+        Wrong::Fail(Fail::Stopped) => None,
+        Wrong::Trouble(trouble) => Some(trouble),
+        Wrong::Fail(fail) => Some(trouble(
+            order.device.kind,
+            &order.device.name,
+            Stage::Content,
+            &fail,
+        )),
+    })
 }
 
 /// A way to the app there without playing anything: the one that is open, or
@@ -397,6 +462,14 @@ enum Runs {
     Held,
     /// It opens this file of [`Set::Play`].
     Opens(String),
+}
+
+/// Everything the game needs is there.
+struct Sent {
+    way: Way,
+    runs: Runs,
+    /// What is not, by name.
+    after: Vec<String>,
 }
 
 struct Does<'a> {
@@ -481,8 +554,97 @@ impl Does<'_> {
         let client = way.connect()?;
         client
             .set_timeout(Some(ANSWERS))
+            .and_then(|()| client.set_send_timeout(Some(STUCK)))
             .map_err(|e| (NoLink::Silent, e.to_string()))?;
         Ok(client)
+    }
+
+    /// Waits `long`, unless it is stopped.
+    fn rests(&self, long: Duration) -> Result<(), Fail> {
+        let began = Instant::now();
+        while began.elapsed() < long {
+            moment(self.job.stop)?;
+        }
+        Ok(())
+    }
+
+    /// The app after the connection to it was lost, and `why`. `opens` lets
+    /// it be opened again: a game that plays is left alone.
+    fn again(
+        &self,
+        app: &App,
+        tries: &mut u32,
+        opens: bool,
+        mut why: String,
+    ) -> Result<(Way, Client), Wrong> {
+        let name = self.name();
+        let most = if opens { TRIES } else { TRIES_AFTER };
+        loop {
+            *tries += 1;
+            if *tries > most {
+                return Err(Wrong::Trouble(Trouble {
+                    what: format!("The connection to {name} was lost, and didn't come back"),
+                    todo: format!(
+                        "Wake {name} and see that it is on this computer's network, then try again. It goes on where it was"
+                    ),
+                    mend: Some(Mend::Again),
+                    said: why,
+                }));
+            }
+            eprintln!("devices: {name}: {why}. Try {tries} of {most}");
+            self.progress
+                .tell(&format!("Lost the connection to {name}. Trying again"), None);
+            self.rests(Duration::from_secs(1 << (*tries - 1).min(4)))?;
+            let found = match self.there(app) {
+                Ok(Some((way, client, status))) => match status.state {
+                    State::Held { .. } => return Ok((way, client)),
+                    // The seed can't change while the game reads it.
+                    State::Starting if !opens => Err(Fail::Said("the game starts".into()).into()),
+                    _ if !opens => return Ok((way, client)),
+                    _ => self.open(app),
+                },
+                Ok(None) if opens && *tries >= 3 => self.open(app),
+                Ok(None) => continue,
+                Err(e) => Err(e),
+            };
+            why = match found {
+                Ok(found) => return Ok(found),
+                Err(Wrong::Fail(Fail::Stopped)) => return Err(Fail::Stopped.into()),
+                Err(Wrong::Trouble(t)) if t.mend == Some(Mend::Link) => return Err(t.into()),
+                Err(Wrong::Trouble(t)) => format!("{}: {}", t.what, t.said),
+                Err(Wrong::Fail(fail)) => fail.said(),
+            };
+        }
+    }
+
+    /// Sends `parcels`. Where the connection is lost another is made, and goes
+    /// on with what is missing.
+    fn carry(
+        &self,
+        app: &App,
+        (mut way, mut client): (Way, Client),
+        parcels: &[Parcel],
+        opens: bool,
+    ) -> Result<(Way, Client), Wrong> {
+        let mut tries = 0;
+        for _ in 0..LOSSES {
+            let mut first = None;
+            let mut went = 0;
+            let sent = self.send(&mut client, parcels, &mut |n| {
+                went = n - *first.get_or_insert(n);
+            });
+            let e = match sent {
+                Ok(()) => return Ok((way, client)),
+                Err(e) if e.is::<Lost>() && !self.stopped() => e,
+                Err(e) => return Err(e.into()),
+            };
+            drop(client);
+            if went > 0 {
+                tries = 0;
+            }
+            (way, client) = self.again(app, &mut tries, opens, format!("{e:#}"))?;
+        }
+        Err(Fail::Said("the connection was lost again and again".into()).into())
     }
 
     /// The app that is open there, if it is and answers.
@@ -531,16 +693,41 @@ impl Does<'_> {
         Err(no_link(device, why).into())
     }
 
+    /// Tells how much of a long read is done.
+    fn reads(&self, doing: &'static str) -> impl FnMut(u64, u64, &str) -> bool {
+        move |n, all, _| {
+            self.progress.tell(&way_words(doing, n, all), None);
+            !self.stopped()
+        }
+    }
+
+    /// All that is put in the game's folders at its next start: the first
+    /// analysis, and what is made of the other discs.
+    fn seed(&self, app: &App) -> Result<Parcel, Wrong> {
+        let hashes = self.with.hashes;
+        let mut seed = hashes.folder(&app.cache, &mut self.reads("Reading the first analysis"))?;
+        if let Some(made) = crate::seed::make(self.job)? {
+            seed.extend(hashes.folder_in(&made, "h2data", &mut self.reads("Reading the maps"))?);
+        }
+        Ok(Parcel::new(Set::Seed, seed, true))
+    }
+
+    /// Sends what [`Self::seed`] has, to a game that plays.
+    fn follows(&self, app: &App) -> Result<(), Wrong> {
+        let seed = self.seed(app)?;
+        let there = match self.there(app)? {
+            Some((way, client, status)) if status.state != State::Starting => (way, client),
+            _ => self.again(app, &mut 0, false, "it does not answer".into())?,
+        };
+        self.carry(app, there, &[seed], false)?;
+        Ok(())
+    }
+
     /// The files to send, read here. The level itself is apart: it goes to a
     /// game that runs too.
     fn parcels(&self, app: &App) -> Result<(Vec<Parcel>, Option<Parcel>), Wrong> {
         let hashes = self.with.hashes;
-        let told = |doing: &'static str| {
-            move |n: u64, all: u64, _: &str| {
-                self.progress.tell(&way_words(doing, n, all), None);
-                !self.stopped()
-            }
-        };
+        let told = |doing: &'static str| self.reads(doing);
         let mut out = Vec::new();
         let whole = self.order.what == What::Game;
         if let Some((module, stamp)) = &app.module {
@@ -551,11 +738,14 @@ impl Does<'_> {
             }
             out.push(Parcel::new(Set::Module, pieces, true));
         }
-        let mut seed = hashes.folder(&app.cache, &mut told("Reading the first analysis"))?;
-        if whole && let Some(imports) = crate::seed::make(self.job)? {
-            seed.extend(hashes.folder_in(&imports, "h2data", &mut told("Reading the maps"))?);
+        // What is made of other discs may take long, and the game plays
+        // without it.
+        if whole && crate::seed::made(self.job)? {
+            out.push(self.seed(app)?);
+        } else {
+            let seed = hashes.folder(&app.cache, &mut told("Reading the first analysis"))?;
+            out.push(Parcel::new(Set::Seed, seed, false));
         }
-        out.push(Parcel::new(Set::Seed, seed, whole));
         let (much, copy) = match &self.order.what {
             What::Game => (Much::All, None),
             What::Front(front) => (Much::Maps(vec![front.level.clone()]), Some(front)),
@@ -595,7 +785,37 @@ impl Does<'_> {
         Ok((out, play))
     }
 
-    fn content(&self, app: &App, new: bool) -> Result<(Way, Runs), Wrong> {
+    /// Opens the app, once more when its system's tool lost it on the way.
+    fn opened(&self, app: &App) -> Result<(Way, Client), Wrong> {
+        match self.open(app) {
+            Err(Wrong::Fail(Fail::Said(why))) if dropped(&why) => self.again(app, &mut 0, true, why),
+            opened => opened,
+        }
+    }
+
+    /// What of `parcels` waits until the game plays, by name. It is left out
+    /// of them: only what the game needs keeps a person waiting.
+    fn later(&self, client: &mut Client, app: &App, parcels: &mut [Parcel]) -> Result<Vec<String>, Wrong> {
+        if self.order.what != What::Game {
+            return Ok(Vec::new());
+        }
+        let names = crate::seed::names(self.job)?;
+        let Some(seed) = parcels.iter_mut().find(|p| p.set == Set::Seed) else {
+            return Ok(Vec::new());
+        };
+        if names.is_empty() || seed.only && has(client, std::slice::from_ref(seed))? {
+            return Ok(Vec::new());
+        }
+        if seed.only {
+            let mut told = self.reads("Reading the first analysis");
+            let pieces = self.with.hashes.folder(&app.cache, &mut told)?;
+            *seed = Parcel::new(Set::Seed, pieces, false);
+        }
+        client.after(names.clone())?;
+        Ok(names)
+    }
+
+    fn content(&self, app: &App, new: bool) -> Result<Sent, Wrong> {
         let (mut parcels, play) = self.parcels(app)?;
         let there = if new || self.order.clean {
             None
@@ -608,14 +828,14 @@ impl Does<'_> {
                 State::Runs if self.goes_on(&way, &mut client, &parcels)? => {
                     if let Some(mut play) = play {
                         let opens = beside(&mut client, &mut play)?;
-                        self.send(&mut client, &[play])?;
-                        return Ok((way, Runs::Opens(opens)));
+                        self.send(&mut client, &[play], &mut |_| ())?;
+                        return Ok(Sent { way, runs: Runs::Opens(opens), after: Vec::new() });
                     }
-                    self.open(app)?
+                    self.opened(app)?
                 }
-                _ => self.open(app)?,
+                _ => self.opened(app)?,
             },
-            None => self.open(app)?,
+            None => self.opened(app)?,
         };
         if self.order.clean {
             for set in [Set::Module, Set::Seed, Set::Disc, Set::Play] {
@@ -626,9 +846,10 @@ impl Does<'_> {
                 client.remove(set, files.into_iter().map(|f| f.path).collect())?;
             }
         }
+        let after = self.later(&mut client, app, &mut parcels)?;
         parcels.extend(play);
-        self.send(&mut client, &parcels)?;
-        Ok((way, Runs::Held))
+        let (way, _) = self.carry(app, (way, client), &parcels, true)?;
+        Ok(Sent { way, runs: Runs::Held, after })
     }
 
     /// Whether the game that runs there only needs the level: it plays the
@@ -646,8 +867,15 @@ impl Does<'_> {
             && has(client, parcels)?)
     }
 
-    fn send(&self, client: &mut Client, parcels: &[Parcel]) -> Result<(), Wrong> {
+    /// `counts` hears how many bytes are there.
+    fn send(
+        &self,
+        client: &mut Client,
+        parcels: &[Parcel],
+        counts: &mut dyn FnMut(u64),
+    ) -> anyhow::Result<()> {
         let went = send(client, parcels, &mut |n, all, name| {
+            counts(n);
             let share = if all == 0 { 1.0 } else { n as f32 / all as f32 };
             self.progress.tell(&way_words(name, n, all), Some(share));
             !self.stopped()
@@ -688,7 +916,14 @@ impl Does<'_> {
             return Ok(status);
         }
         self.progress.tell("Starting the game", None);
-        self.client(way).map_err(link)?.start(self.how())?;
+        let begins = || -> Result<(), Wrong> {
+            match self.client(way).map_err(link)?.start(self.how()) {
+                // Whether it was heard shows below.
+                Err(e) if e.is::<Lost>() => Ok(()),
+                done => Ok(done?),
+            }
+        };
+        begins()?;
         let began = Instant::now();
         let mut missed = 0;
         loop {
@@ -701,7 +936,8 @@ impl Does<'_> {
                     match &status.state {
                         State::Runs => return Ok(status),
                         State::Ended { why } => return Err(self.ended(why).into()),
-                        State::Held { .. } | State::Starting => {}
+                        State::Starting => {}
+                        State::Held { .. } => begins()?,
                     }
                 }
                 // One connection may be lost. An app that ended is gone.

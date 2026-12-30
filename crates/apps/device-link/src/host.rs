@@ -74,6 +74,8 @@ struct Now {
     module: String,
     /// What the computer sends.
     coming: Option<Coming>,
+    /// What it sends after the start, by name.
+    after: Vec<String>,
     /// The open connections, to end them with the pairing.
     ends: Vec<(usize, Ends)>,
 }
@@ -90,12 +92,14 @@ pub struct Coming {
     pub all: u64,
     /// The computer is still there.
     pub goes_on: bool,
+    /// What it sends once the game plays, by name.
+    pub after: Vec<String>,
 }
 
 impl Coming {
-    /// Three short lines: what is coming, which one, and how much is here.
-    /// The headset's card has room for five of 47 letters. `title` is a
-    /// level's name from its file's stem.
+    /// Up to five short lines: what is coming, which one, how much is here, and
+    /// what follows. The headset's card has room for five of 47 letters.
+    /// `title` is a level's name from its file's stem.
     pub fn words(&self, title: impl Fn(&str) -> String) -> String {
         let from = &self.from;
         let path = self.path.to_ascii_lowercase();
@@ -103,28 +107,37 @@ impl Coming {
         let level = file.strip_suffix(".map").map(title);
         let what = match (&level, self.set) {
             (Some(_), Set::Play) => "the level",
-            (Some(_), _) => "maps",
             _ if path.contains("/halo1/") => "Halo 1's maps",
             _ if path.contains("/halo3/") => "Halo 3's maps",
-            _ => "the game's files",
+            _ => "Halo 2",
         };
-        let first = if !self.goes_on {
-            format!("{from} stopped sending. Press Play again in ick.")
-        } else if self.came >= self.all {
-            "Everything is here. Putting it in place.".to_owned()
-        } else {
-            format!("Receiving {what} from {from}")
-        };
+        let whole = self.came >= self.all;
         let size = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
         let much = if self.all >= 100_000_000 {
             format!("{} of {}", size(self.came), size(self.all))
         } else {
             format!("{}%", self.came * 100 / self.all.max(1))
         };
-        match level.filter(|_| self.goes_on && self.came < self.all) {
-            Some(level) => format!("{first}\n{level}\n{much}"),
-            None => format!("{first}\n{much}"),
+        let mut lines = Vec::new();
+        if whole {
+            lines.push("Everything needed is here. Starting soon.".to_owned());
+        } else if self.goes_on {
+            lines.push(format!("Receiving {what} from {from}"));
+            lines.extend(level);
+            lines.push(much);
+            if self.set != Set::Play {
+                lines.push("The game starts once Halo 2 is here".to_owned());
+            }
+        } else {
+            lines.push(format!("Lost {from}. Waiting for it to go on."));
+            let needed = if self.set == Set::Play { "The level" } else { "Halo 2" };
+            lines.push(format!("{needed} is needed: {much} is here"));
+            lines.push("If ick has stopped too, press Play there again".to_owned());
         }
+        if self.goes_on && !self.after.is_empty() {
+            lines.push(format!("After that: {}", self.after.join(", ")));
+        }
+        lines.join("\n")
     }
 }
 
@@ -200,6 +213,7 @@ pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
             agent: None,
             module: String::new(),
             coming: None,
+            after: Vec::new(),
             ends: Vec::new(),
         }),
         open: AtomicUsize::new(0),
@@ -207,6 +221,7 @@ pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
         renew: AtomicBool::new(false),
         unpaired: AtomicBool::new(false),
     }));
+    host.0.store.tidy();
     let listener = host.listen()?;
     let of = host.clone();
     thread::Builder::new()
@@ -259,15 +274,17 @@ impl Host {
         &self.0.tail
     }
 
-    /// Whether the game is held, and how it starts when it is not.
-    pub fn next(&self) -> Next {
+    /// Whether the game is held, and how it starts when it is not. `ready` is
+    /// asked once no computer has been there for a while: whether there is
+    /// enough to play. The game waits on for as long as there is not.
+    pub fn next(&self, ready: impl FnOnce() -> bool) -> Next {
         let mut now = self.now();
         if self.0.open.load(Ordering::Relaxed) > 0 {
             now.seen = Instant::now();
         }
         match &now.state {
             State::Held { why } => {
-                if now.seen.elapsed() < ALONE {
+                if now.seen.elapsed() < ALONE || !ready() {
                     return Next::Wait(why.clone());
                 }
                 now.state = State::Starting;
@@ -286,6 +303,7 @@ impl Host {
         }
         let mut coming = now.coming.clone()?;
         coming.goes_on = self.0.open.load(Ordering::Relaxed) > 0;
+        coming.after.clone_from(&now.after);
         Some(coming)
     }
 
@@ -475,6 +493,7 @@ impl Host {
                                 came: before + file.size.saturating_sub(left),
                                 all,
                                 goes_on: true,
+                                after: Vec::new(),
                             });
                         })?;
                         if set.is_some() {
@@ -540,17 +559,24 @@ impl Host {
                 free: room(&self.0.app.places.content).map_or(u64::MAX, |(free, _)| free),
             },
             Ask::Commit { set, files, only } => {
-                // The game has the disc's files open and reads on in them.
-                ensure!(
-                    !matches!(set, Set::Disc | Set::Seed | Set::Module)
-                        || !matches!(self.now().state, State::Starting | State::Runs),
-                    "the game runs: it has to end before its own files change"
-                );
+                // The game has the disc's files open and reads on in them. The
+                // seed it reads only while it starts.
+                let state = self.now().state.clone();
+                let reads = match set {
+                    Set::Disc | Set::Module => matches!(state, State::Starting | State::Runs),
+                    Set::Seed => state == State::Starting,
+                    _ => false,
+                };
+                ensure!(!reads, "the game runs: it has to end before its own files change");
                 store.commit(set, &files, only)?;
                 Answer::Done
             }
             Ask::Remove { set, paths } => {
                 store.remove(set, &paths)?;
+                Answer::Done
+            }
+            Ask::After { names } => {
+                self.now().after = names;
                 Answer::Done
             }
             Ask::Start { how } => {

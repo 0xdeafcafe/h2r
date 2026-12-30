@@ -314,7 +314,8 @@ pub fn has(client: &mut Client, parcels: &[Parcel]) -> Result<bool> {
     Ok(true)
 }
 
-/// Sends the files the device lacks, and of each only the blocks it lacks.
+/// Sends the files the device lacks, and of each only the blocks it lacks. A
+/// lost connection is a [`device_link::client::Lost`]: another one goes on.
 pub fn send(client: &mut Client, parcels: &[Parcel], told: Told) -> Result<Went> {
     let mut lacking = Vec::with_capacity(parcels.len());
     let mut room = u64::MAX;
