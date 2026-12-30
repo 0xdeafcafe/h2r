@@ -174,7 +174,7 @@ fn water_has_the_light_and_the_mirror_of_the_level_s_own_sky() {
     assert!(worn.sky.is_some(), "the picture has the new one");
 
     // A level made here has its sky in it.
-    let dir = content::store::maps_dir(&t.path("data")).join("mine");
+    let dir = ::content::store::maps_dir(&t.path("data")).join("mine");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("report.json"), r#"{"kind": "multiplayer", "template": "courtyard"}"#).unwrap();
     app.opened_package = Some("mine".into());
