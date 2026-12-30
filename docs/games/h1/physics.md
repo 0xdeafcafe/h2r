@@ -333,13 +333,17 @@ query is asked with objects excluded.
 
 Halo 1 fits the biped to the ground in its own structure walk.
 `Halo1Movement::needs_biped_ground` opts out of the host's extra standing
-contacts and support velocity queries. What the walk cannot see is an
+contacts. What the walk cannot see is an
 object under the feet, so before the step the host casts down from the
 pill's lower sphere, as far as the biped falls in the tick, and lends the
 step the object it finds (`step_host::footing`, `StepHost::footing`): a
 crate, a machine, a vehicle or another biped. `Structure::footing` is one
 more surface for the move to meet, so a biped on a crate walks, jumps and
-lands as on the level. Its sides stay the host's. The host still builds the biped's
+lands as on the level. Its sides stay the host's.
+
+A machine under the feet takes the biped along before the step
+(`step_host::stand_on`): by the support velocity, and up when its surface
+rose into the pill. A crate or a vehicle does not. The host still builds the biped's
 pill and clips the placed move against solid objects in
 `sim-objects/src/biped/step_host.rs`. For that second pass,
 `sim-bridge/src/sim_biped.rs` queries the cluster object lists without
@@ -401,7 +405,7 @@ palette or a referenced row without a mapped type raises a named gap.
 | Two Halo 1 vehicles with positive `phys` radii | `Halo1Vehicles` rejects the contact. Neither vehicle runs the object pair pass. |
 | Other vehicle pairs, vehicle against crate, scenery or biped | Havok contacts on the converted `phmo` body |
 | Havok contact of a vehicle with `phys` against the structure (a body with no owner, the fixed island) | refused: `h1_sim::contact_filter::Halo1Vehicles` on `sim-havok`'s contact filter seam, which the contact listener answers by rejecting the contact before the solver ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md), "Keeping a body off the structure"); the body stays dynamic, on its own layer |
-| Biped against vehicle, crate, scenery, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps with the objects made solid (the ground probe's query rejects an object whose body state bit 22 is clear, and a vehicle or a crate has none, as retail's: the host drops that test and names biped, vehicle, scenery, crate and creature, `BipedHost::step_solid_objects`), and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
+| Biped against vehicle, machine, control, crate, scenery, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps with the objects made solid (the ground probe's query rejects an object whose body state bit 22 is clear, and a vehicle or a crate has none, as retail's: the host drops that test and names biped, vehicle, scenery, machine, control, crate and creature, `BipedHost::step_solid_objects`), and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
 | Gravity on a vehicle with `phys` | the Halo 1 step applies gravity and reconciles the body's motion with the host on the next tick |
 
 The filter uses the same selection as `vehicle::update`: the match's physics

@@ -238,11 +238,11 @@ pub struct BipedCalls {
 /// like carry it, a vehicle or a crate does not.
 const ONLY_IN_WORLD: u32 = 1 << 18;
 /// The object types a placed biped is stopped by, as the query's type bits
-/// (`1 << (4 + type)`): biped 0, vehicle 1, scenery 6, crate 11, creature
-/// 12. Scenery has no Havok body and the step's move is over the structure
+/// (`1 << (4 + type)`): biped 0, vehicle 1, scenery 6, machine 7, control 8,
+/// crate 11, creature 12. Scenery has no Havok body and the step's move is over the structure
 /// alone, so a tree or a rock the level's collision does not hold is met
 /// here, by its own collision model (as Halo 1's biped is stopped by it).
-const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16);
+const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 15) | (1 << 16);
 
 /// Both the ray (1697c0) and volume (16a440) search the base BSP with
 /// bit 0, its instances with bit 2 and object lists with bit 3.
@@ -1421,8 +1421,10 @@ mod solid_type_tests {
     }
 
     #[test]
-    fn a_placed_biped_is_stopped_by_bipeds_vehicles_scenery_crates_and_creatures() {
-        for (name, ty) in [("biped", 0), ("vehicle", 1), ("scenery", 6), ("crate", 11), ("creature", 12)] {
+    fn a_placed_biped_is_stopped_by_every_solid_type_of_object() {
+        for (name, ty) in
+            [("biped", 0), ("vehicle", 1), ("scenery", 6), ("machine", 7), ("control", 8), ("crate", 11), ("creature", 12)]
+        {
             assert_ne!(SOLID_TYPES & bit(ty), 0, "{name} is solid");
             assert_ne!(movement_flags(0, true) & bit(ty), 0, "{name} is named whatever the probe asked");
         }

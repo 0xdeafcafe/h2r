@@ -608,6 +608,38 @@ pub async fn footing<H: BipedHost>(host: &mut H, pill: &Pill, velocity: [f32; 3]
     found
 }
 
+/// The most a rising machine lifts a biped in a tick.
+const RAISE_LIMIT: f32 = 0.25;
+
+/// The [`footing`] of a placed biped, which a machine under it first takes
+/// along: with the ground's velocity ([`BipedHost::step_ground_velocity`]),
+/// and up out of a surface that rose into the pill. Halo 1 fixes the biped to
+/// a machine it rides (`0x4c707`), and Halo 2's character physics, which
+/// moves its own bipeds with their ground, does not run for a placed one. The
+/// level's structure stops the ride.
+async fn stand_on<H: BipedHost>(host: &mut H, object: u32, pill: &mut Pill) -> Option<Footing> {
+    let ground = scale(host.step_ground_velocity(object).await.unwrap_or([0.0; 3]), TICK);
+    let mut velocity = core(host, object, ObjectCore::VELOCITY);
+    // A machine moves before the bipeds: a sinking one is already lower.
+    let sinks = ground[2].min(0.0);
+    velocity[2] += sinks / TICK;
+    let found = footing(host, pill, velocity).await?;
+    if !host.step_is_machine(found.object) {
+        return Some(found);
+    }
+    let depth = pill.radius - dot(sub(pill.bottom, found.point), found.normal);
+    let rise = if depth > TOUCH { (depth / found.normal[2]).min(RAISE_LIMIT) } else { 0.0 };
+    let ride = [ground[0], ground[1], sinks + rise];
+    if length(ride) > 1e-6 {
+        let (moved, _) = slide_over(host, None, pill, ride).await;
+        let travelled = sub(moved.pill.bottom, pill.bottom);
+        let position = core(host, object, ObjectCore::POSITION);
+        set_core(host, object, ObjectCore::POSITION, add(position, travelled));
+        *pill = moved.pill;
+    }
+    Some(found)
+}
+
 /// The kept ground normal: the object's contact normal word of the biped
 /// part (Halo 2's post update writes the contact's second vector there,
 /// normalised), when it is a unit vector.
@@ -630,7 +662,7 @@ async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool)
     let bipd = host.step_biped(object);
     let position = core(host, object, ObjectCore::POSITION);
     let crouch = unit(host, object, UnitPart::CROUCH);
-    let pill = bipd.as_deref().map(|b| pill_of(b, position, crouch));
+    let mut pill = bipd.as_deref().map(|b| pill_of(b, position, crouch));
     // A placed move still needs the pill for object_clip even if the
     // step does all its ground fitting through the borrowed structure.
     let contacts = match pill.as_ref().filter(|_| ground) {
@@ -644,11 +676,8 @@ async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool)
         }
         None => None,
     };
-    let footing = match pill.as_ref().filter(|_| !ground) {
-        Some(p) => {
-            let velocity = core(host, object, ObjectCore::VELOCITY);
-            footing(host, p, velocity).await
-        }
+    let footing = match pill.as_mut().filter(|_| !ground) {
+        Some(p) => stand_on(host, object, p).await,
         None => None,
     };
     // A host that reads no animation walks the biped at `WALK_SPEED` times
@@ -2415,6 +2444,28 @@ mod tests {
         assert_eq!(on(false, pill::SKIN, [0.0; 3]), None, "the structure is the step's own to find");
         assert_eq!(on(true, 0.3, [0.0; 3]), None, "above it, not falling");
         assert!(on(true, 0.3, [0.0, 0.0, -15.0]).is_some(), "a fall that reaches it this tick");
+    }
+
+    #[test]
+    fn a_placed_biped_rides_a_machine_and_not_a_crate() {
+        let ride = |machine: bool, top: f32, ground: [f32; 3]| {
+            let (mut f, o) = standing(0.0);
+            f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, top])]);
+            (f.objects, f.machine, f.ground) = (true, machine, Some(ground));
+            f.floor = Some(top);
+            let prepared = block_on(prepare_for_step(&mut f, o, false)).unwrap();
+            assert!(prepared.footing.is_some());
+            let p = core(&f, o, ObjectCore::POSITION);
+            near(prepared.pill.unwrap().bottom[2] - RADIUS, p[2], 1e-5);
+            p
+        };
+        let p = ride(true, 0.04, [0.3, 0.0, 1.2]);
+        near(p[0], 0.01, 1e-4);
+        near(p[2], 0.04, 5e-3);
+        // Going down it is already lower, and the biped goes with it.
+        let p = ride(true, -0.04, [0.0, 0.0, -1.2]);
+        near(p[2], -0.04, 5e-3);
+        assert_eq!(ride(false, 0.04, [0.3, 0.0, 1.2]), [0.0; 3]);
     }
 
     #[test]

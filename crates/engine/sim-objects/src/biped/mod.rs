@@ -89,6 +89,9 @@ pub(crate) fn set_unit<T: Field>(h: &mut (impl BipedHost + ?Sized), object: u32,
 /// The "no object" handle.
 pub const NONE: u32 = u32::MAX;
 
+/// The type byte of a machine (`mach`).
+const MACHINE: u8 = 7;
+
 /// What the biped systems need of the guest: its memory and the guest
 /// functions they call.
 #[allow(async_fn_in_trait)]
@@ -400,6 +403,11 @@ pub trait BipedHost {
         None
     }
 
+    /// Whether `object` is a machine: a lift, a door, a wheel.
+    fn step_is_machine(&self, object: u32) -> bool {
+        self.table().at_slot_of(object).is_some_and(|(_, r)| r.kind == MACHINE)
+    }
+
     /// `object`'s crouch request changed: its physics body's shape is built
     /// again (`1c3770`).
     async fn step_shape_changed(&mut self, object: u32) {
@@ -414,7 +422,7 @@ pub trait BipedHost {
     }
 
     /// Whether the collision queries meet the objects a placed biped must
-    /// not pass: vehicles, crates, bipeds and creatures, whether or not
+    /// not pass: vehicles, machines, crates, bipeds and creatures, whether or not
     /// their body state carries the in-world bit (bit 22) the retail ground
     /// probe asks for, which a vehicle and a crate lack. [`step_host::object_clip`]
     /// holds it for its queries only. The default has nothing to switch.
@@ -558,6 +566,8 @@ pub(crate) mod fake {
         /// The tick the fake's clock reads.
         pub(crate) tick: Option<u32>,
         pub(crate) placed: Vec<(u32, [f32; 3])>,
+        /// Whether the object under the feet is a machine.
+        pub(crate) machine: bool,
         /// How often a step asked for the body's shape again.
         pub(crate) reshaped: usize,
         /// The requests a step asked the fake to carry out, each with the
@@ -932,6 +942,9 @@ pub(crate) mod fake {
         }
         async fn step_place(&mut self, object: u32, position: [f32; 3], _: [f32; 3], _: [f32; 3]) {
             self.placed.push((object, position));
+        }
+        fn step_is_machine(&self, _: u32) -> bool {
+            self.machine
         }
         async fn step_shape_changed(&mut self, _: u32) {
             self.reshaped += 1;
