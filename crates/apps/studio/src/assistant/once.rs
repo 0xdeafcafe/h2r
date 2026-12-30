@@ -121,7 +121,7 @@ impl Once {
                     }
                     Event::Ended(End::Done) => return Ok(heard.answer()),
                     Event::Ended(End::Stopped) => return Err(Over::Stopped),
-                    Event::Ended(End::Failed(why)) => return Err(self.failed(&why)),
+                    Event::Ended(End::Failed(why) | End::Lost(why) | End::UsedUp(why)) => return Err(self.failed(&why)),
                     Event::Ended(End::SignedOut(_)) => {
                         return Err(Over::Failed(format!("{} is signed out. See Connections", self.choice.label())));
                     }

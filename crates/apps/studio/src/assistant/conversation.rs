@@ -3,6 +3,7 @@
 //! only and never in the package it is about
 //! (docs/apps/studio/assistant.md, "Conversations").
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use hostfs as fs;
@@ -17,6 +18,11 @@ const TOOL_TEXT: usize = 20_000;
 /// The longest account of what was said before that is given to a program
 /// that has not heard it.
 const TOLD_BEFORE: usize = 40_000;
+/// The note of an answer the person stopped.
+pub(crate) const STOPPED: &str = "Stopped";
+/// What a program is told to go on with an answer that broke off. It is not
+/// shown: the person pressed for it.
+const GO_ON: &str = "Go on from where you stopped.";
 
 /// How the assistant is reached.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -314,6 +320,51 @@ pub struct Conversation {
     pub entries: Vec<Entry>,
 }
 
+/// A change that was made ([`Conversation::changes`]).
+pub(crate) struct Made<'a> {
+    pub used: &'a str,
+    /// "Added 3 rocks".
+    pub done: String,
+    pub change: &'a Changed,
+}
+
+/// What is there after a stop: the card's title and the words that take it back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Stands {
+    pub title: String,
+    pub back: String,
+}
+
+impl Stands {
+    /// `done` is what stands, a change each ("Added 1 rock").
+    pub(crate) fn of(done: &[String]) -> Self {
+        let say = |what: String, back: &str| Self { title: format!("Stopped. {what}"), back: back.to_owned() };
+        match done {
+            [] => say("Nothing was changed".to_owned(), "Take it back"),
+            [one] => match placed(one) {
+                Some((1, thing)) => say(format!("One {thing} is in the level"), &format!("Take the {thing} back")),
+                Some((n, things)) => say(format!("{n} {things} are in the level"), "Take them back"),
+                None => say("One change stands".to_owned(), "Take it back"),
+            },
+            all => say(format!("{} changes stand", all.len()), "Take them back"),
+        }
+    }
+}
+
+/// "Added 3 rocks" is three rocks. None for any other change.
+fn placed(done: &str) -> Option<(usize, &str)> {
+    let rest = ["Added ", "Placed "].iter().find_map(|verb| done.strip_prefix(verb))?;
+    let (count, thing) = rest.split_once(' ')?;
+    let n = match count {
+        "a" | "an" | "one" => 1,
+        "two" => 2,
+        "three" => 3,
+        n => n.parse().ok().filter(|n| *n > 0)?,
+    };
+    // "3 rocks by the base" is more than a card's title holds.
+    (!thing.contains(' ')).then_some((n, thing))
+}
+
 impl Conversation {
     pub fn name(&self) -> String {
         if !self.title.is_empty() {
@@ -459,6 +510,61 @@ impl Conversation {
         let message = message.clone();
         self.entries.truncate(at);
         Some(message)
+    }
+
+    /// Whether the last answer was stopped, and nothing was said since.
+    pub(crate) fn stopped(&self) -> bool {
+        matches!(self.entries.last(), Some(Entry::Note { text, bad: false }) if text == STOPPED)
+    }
+
+    /// Whether nothing answered the last message.
+    pub(crate) fn unanswered(&self) -> bool {
+        matches!(self.entries.iter().rfind(|e| !matches!(e, Entry::Note { .. })), Some(Entry::You { .. }))
+    }
+
+    /// What has the last answer come after all. A message nothing answered is
+    /// taken out and sent again as it was; an answer that broke off half way is
+    /// gone on with, by words the conversation does not show. None when
+    /// nothing was asked.
+    pub(crate) fn resumption(&mut self) -> Option<Message> {
+        if self.said_nothing() {
+            return None;
+        }
+        if let Some(message) = self.unsent() {
+            // The program may hold nothing of it: it starts afresh.
+            if !self.entries.iter().any(|e| matches!(e, Entry::Said { .. })) {
+                self.begin_again();
+            }
+            return Some(message);
+        }
+        if self.stopped() {
+            self.entries.pop();
+        }
+        Some(Message { goes_on: true, ..Message::text(GO_ON) })
+    }
+
+    /// Where the last message is.
+    pub(crate) fn last_message(&self) -> Option<usize> {
+        self.entries.iter().rposition(|e| matches!(e, Entry::You { .. }))
+    }
+
+    /// The entries of the turn that message `at` began, with it.
+    pub(crate) fn turn(&self, at: usize) -> Range<usize> {
+        let next = self.entries.iter().skip(at + 1).position(|e| matches!(e, Entry::You { .. }));
+        at..next.map_or(self.entries.len(), |n| at + 1 + n)
+    }
+
+    /// The changes that turn made, each with its use and in plain words. One
+    /// that was refused or put up for review made none.
+    pub(crate) fn changes(&self, at: usize) -> Vec<Made<'_>> {
+        let turn = self.entries.get(self.turn(at)).unwrap_or_default();
+        let made = turn.iter().filter_map(|e| match e {
+            Entry::Used { id, tool, with, changed: Some(change), .. } if change.reason().is_none() && change.review.is_none() => {
+                Some(Made { used: id, done: super::says::told(tool, with).done, change })
+            }
+            _ => None,
+        });
+        made.collect()
     }
 
     /// The next message goes to a new conversation of the program's.
@@ -663,6 +769,62 @@ mod tests {
         let store = Store(dir.path().join("assistant"));
         store.save(&c).unwrap();
         assert_eq!(store.all()[0].whole_cost(), c.whole_cost());
+    }
+
+    fn did(id: &str, label: &str, change: Changed) -> Entry {
+        Entry::Used {
+            id: id.into(),
+            tool: "mcp__studio__change".into(),
+            with: json!({"label": label}),
+            went: Went::Well,
+            text: String::new(),
+            pictures: Vec::new(),
+            changed: Some(change),
+            yours: None,
+            began: 0,
+            ended: 0,
+        }
+    }
+
+    #[test]
+    fn a_message_that_was_not_answered_goes_again_as_it_was() {
+        let mut c = Conversation { id: ID.into(), known: true, session: Some("s".into()), ..Conversation::default() };
+        assert!(c.resumption().is_none(), "nothing was asked");
+        c.entries = vec![you("one", None)];
+        c.note("Claude did not answer. Trying again, 2 of 10", false);
+        assert!(c.unanswered());
+        let again = c.resumption().unwrap();
+        assert_eq!((again.text.as_str(), again.goes_on), ("one", false));
+        assert!(c.entries.is_empty() && !c.known && !c.tell, "it is sent as if for the first time");
+    }
+
+    #[test]
+    fn an_answer_that_broke_off_is_gone_on_with() {
+        let mut c = Conversation { id: ID.into(), known: true, ..Conversation::default() };
+        c.entries = vec![you("one", None), Entry::Said { id: "a".into(), text: "Half".into() }];
+        c.note(STOPPED, false);
+        assert!(c.stopped() && !c.unanswered());
+        let on = c.resumption().unwrap();
+        assert!(on.goes_on && on.words() == GO_ON);
+        assert!(c.known && !c.stopped());
+        assert_eq!(c.entries.len(), 2, "what it said stays");
+    }
+
+    #[test]
+    fn what_stands_after_a_stop_is_said_of_that_answer_alone() {
+        let made = Changed { step: Some(4), ..Changed::default() };
+        let refused = Changed { refused: Some("no".into()), ..Changed::default() };
+        let mut c = Conversation::default();
+        c.entries = vec![you("one", None), did("t1", "add 3 rocks", made.clone()), you("two", None), did("t2", "add 1 rock", made.clone()), did("t3", "move the flag", refused)];
+        assert_eq!((c.turn(0), c.turn(2), c.last_message()), (0..2, 2..5, Some(2)));
+        let made_in = |c: &Conversation, at| c.changes(at).iter().map(|m| m.used.to_owned()).collect::<Vec<_>>();
+        assert_eq!((made_in(&c, 0), made_in(&c, 2)), (vec!["t1".to_owned()], vec!["t2".to_owned()]));
+        let title = |done: &[&str]| Stands::of(&done.iter().map(|d| (*d).to_owned()).collect::<Vec<_>>());
+        assert_eq!(title(&["Added 1 rock"]), Stands { title: "Stopped. One rock is in the level".into(), back: "Take the rock back".into() });
+        assert_eq!(title(&["Added 3 rocks"]).title, "Stopped. 3 rocks are in the level");
+        assert_eq!(title(&["Moved the flag"]), Stands { title: "Stopped. One change stands".into(), back: "Take it back".into() });
+        assert_eq!(title(&["Moved the flag", "Added 1 rock"]), Stands { title: "Stopped. 2 changes stand".into(), back: "Take them back".into() });
+        assert_eq!(title(&[]).title, "Stopped. Nothing was changed");
     }
 
     #[test]

@@ -179,7 +179,7 @@ fn read(app: &mut App, p: &P) -> Reply {
         "entries": entries,
         "queue": talk.into_iter().flat_map(|t| &t.queue).map(|m| &m.text).collect::<Vec<_>>(),
         "asks": asks,
-        "signed_out": talk.and_then(|t| t.signed_out.as_ref()),
+        "signed_out": talk.and_then(|t| t.signed_out()),
     }))
 }
 

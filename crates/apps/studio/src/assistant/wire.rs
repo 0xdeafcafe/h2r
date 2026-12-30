@@ -37,6 +37,10 @@ pub struct Message {
     /// others than last time. Not kept either.
     #[serde(skip)]
     pub fits: Vec<String>,
+    /// It only has the program go on with an answer that broke off. It is not
+    /// something the person said, so the conversation does not show it.
+    #[serde(skip)]
+    pub goes_on: bool,
 }
 
 impl Message {
@@ -75,8 +79,20 @@ pub enum End {
     Done,
     Stopped,
     Failed(String),
+    /// The connection to the one that answers went: what was said of it.
+    Lost(String),
+    /// The plan is used up for now, in the program's own words.
+    UsedUp(String),
     /// It needs a sign-in, or a key: what the program said.
     SignedOut(String),
+}
+
+impl End {
+    /// It failed with `why`: by the connection, or by anything else.
+    pub(super) fn failed(why: impl Into<String>) -> Self {
+        let why = why.into();
+        if super::broke::lost_error(&why) { Self::Lost(why) } else { Self::Failed(why) }
+    }
 }
 
 /// A question of the program's.

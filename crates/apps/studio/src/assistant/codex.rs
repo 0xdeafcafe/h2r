@@ -42,11 +42,23 @@ fn signed_out(error: &Value) -> bool {
         || error["message"].as_str().is_some_and(super::connect::sign_in_error)
 }
 
+/// What kind of failure Codex says it is: `codexErrorInfo`, a word or an
+/// object with that word for its key.
+fn kind(error: &Value) -> Option<&str> {
+    [&error["codexErrorInfo"], &error["data"]["codexErrorInfo"]]
+        .into_iter()
+        .find_map(|info| info.as_str().or_else(|| info.as_object()?.keys().next().map(String::as_str)))
+}
+
 fn failure(error: &Value) -> End {
     if signed_out(error) {
-        End::SignedOut("Check your Codex connection".into())
-    } else {
-        End::Failed(error["message"].as_str().unwrap_or("Codex could not answer").to_owned())
+        return End::SignedOut("Check your Codex connection".into());
+    }
+    let why = error["message"].as_str().unwrap_or("Codex could not answer").to_owned();
+    match kind(error) {
+        Some("usageLimitExceeded") => End::UsedUp(why),
+        Some("httpConnectionFailed" | "responseStreamConnectionFailed" | "responseStreamDisconnected" | "responseTooManyFailedAttempts") => End::Lost(why),
+        _ => End::failed(why),
     }
 }
 
@@ -584,6 +596,11 @@ mod tests {
         assert_eq!(told("turn/completed", ended("completed", Value::Null)), [Event::Ended(End::Done)]);
         assert_eq!(told("turn/completed", ended("interrupted", Value::Null)), [Event::Ended(End::Stopped)]);
         assert_eq!(told("turn/completed", ended("failed", json!({"message": "No", "codexErrorInfo": "unauthorized"}))), [Event::Ended(End::SignedOut("Check your Codex connection".into()))]);
+        let limit = ended("failed", json!({"message": "Limit reached", "codexErrorInfo": "usageLimitExceeded"}));
+        assert_eq!(told("turn/completed", limit), [Event::Ended(End::UsedUp("Limit reached".into()))]);
+        let gone = ended("failed", json!({"message": "No answer", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}}));
+        assert_eq!(told("turn/completed", gone), [Event::Ended(End::Lost("No answer".into()))]);
+        assert_eq!(told("turn/completed", ended("failed", json!({"message": "Not that", "codexErrorInfo": "other"}))), [Event::Ended(End::Failed("Not that".into()))]);
     }
 
     #[test]
