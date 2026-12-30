@@ -1465,7 +1465,7 @@ pub struct App {
     #[cfg(feature = "native")]
     pub(crate) whole_levels: whole_levels::WholeLevels,
     #[cfg(feature = "native")]
-    pub(crate) join: join::JoinDesk,
+    pub(crate) join: Box<join::JoinDesk>,
     /// The open level's picture as the game lists it.
     pub(crate) map_picture: map_picture::MapPicture,
     pub(crate) object_thumbnails: object_pictures::ObjectPictures,

@@ -40,6 +40,10 @@ slice-tool (Level › Arrange: Slice)
     menu -> action TakeTool(Slice)
     key Shift+S -> take_world_tool: tool=Slice
     key Shift+S -> show_pane: slice
+join-tool (Level › Arrange: Join)
+    menu -> action TakeTool(Join)
+    key Shift+J -> take_world_tool: tool=Join
+    key Shift+J -> show_pane: join
 local-axes (Level › Arrange: Along its own axes)
     menu -> shows in tools-world
     key Alt+X -> shows in tools-world

@@ -80,7 +80,7 @@ impl Canvas {
         });
     }
 
-    fn rgba(self) -> Vec<u8> {
+    fn pixels(self) -> Vec<u8> {
         self.ink.iter().flat_map(|ink| [ink[0], ink[1], ink[2], 1.0].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect()
     }
 }
@@ -107,7 +107,7 @@ pub(crate) fn picture(looked: &Looked, made: &Made) -> Picture {
     for face in &made.faces {
         canvas.solid(face.corners.map(|c| c.position), MADE);
     }
-    Picture { width: PIXELS[0], height: PIXELS[1], rgba: canvas.rgba() }
+    Picture { width: PIXELS[0], height: PIXELS[1], rgba: canvas.pixels() }
 }
 
 /// Paints the two sides over a picture that `camera` took, each in its ink.

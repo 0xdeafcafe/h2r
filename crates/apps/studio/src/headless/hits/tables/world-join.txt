@@ -1,0 +1,28 @@
+Join
+
+pane-world-join/join
+    press -> focus_pane: join
+pane-world-join/pane-menu
+    press -> opens Dock at the left | Dock at the right | Dock at the right, below | Dock at the bottom | Resize pane | Fill the window | Put it away | Close
+    pick "Dock at the left" -> shows in Popup, join-pane, level-rows, pane-level, pane-properties, pane-world-join, pane-world-level, pane-world-properties, status-row, world-properties-placed
+    pick "Dock at the right" -> shows in Popup, join-pane, status-row
+    pick "Dock at the right, below" -> shows in Popup, join-pane, pane-properties, pane-world-join, pane-world-properties, splitter-below, status-row, world-properties-placed
+    pick "Dock at the bottom" -> shows in Popup, edge-row, join-pane, pane-properties, pane-world-join, pane-world-level, pane-world-properties, screen-world, splitter-foot, splitter-left, splitter-right, status-row, strip-world, world-properties-placed
+    pick "Resize pane" -> shows in Popup, splitter-right, status-row
+    pick "Fill the window" -> shows in Popup, document-tabs, edge-side, join-pane, level-rows, pane-level, pane-world-join, pane-world-level, screen-world, splitter-left, splitter-right, status-row, strip-world, tools-world
+    pick "Put it away" -> shows in Popup, document-tabs, edge-row, join-pane, pane-world-join, screen-world, splitter-right, status-row, tools-world
+    pick "Close" -> shows in Popup, document-tabs, join-pane, pane-properties, pane-world-join, pane-world-properties, status-row, world-properties-placed
+pane-world-join/put-it-away
+    press -> shows in document-tabs, edge-row, join-pane, pane-world-join, screen-world, splitter-right, tools-world
+pane-world-join/close
+    press -> shows in document-tabs, join-pane, pane-properties, pane-world-join, pane-world-properties, world-properties-placed
+join-pane/join
+    press -> shows in join-pane
+join-pane/first-area
+    press -> nothing
+join-pane/second-area
+    press -> nothing
+pane-world-join/join-2
+    press -> nothing
+pane-world-join/properties
+    press -> shows in document-tabs, join-pane, pane-properties, pane-world-join, pane-world-properties, world-properties-placed
