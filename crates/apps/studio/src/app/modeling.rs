@@ -516,8 +516,7 @@ impl App {
         let was = edit.source.level.bsp.surfaces.len();
         self.set_level_collision(structure, Some(edit));
         self.info(format!(
-            "{:#010x}: added a collision box ({} surfaces, {was} in the file)",
-            structure.0, surfaces
+            "Added a collision box to the level: {surfaces} surfaces, {was} in the file"
         ));
         Ok(())
     }

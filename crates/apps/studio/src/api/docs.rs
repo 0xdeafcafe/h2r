@@ -543,8 +543,17 @@ fn save(app: &mut App, t: ToolKind, replace: bool) -> Reply {
                     use crate::app::modeling::UNVERIFIED_REFUSAL;
                     let mut said = json!({"saved": true, "edit_target": id, "package": id, "log": log});
                     // The rest was saved, and that waits for a person.
-                    if app.bsp_save_refusal().as_deref() == Some(UNVERIFIED_REFUSAL) {
-                        said["not_saved"] = json!([format!("the level geometry ({UNVERIFIED_REFUSAL})")]);
+                    let waits = [
+                        (app.bsp_save_refusal(), "the level geometry"),
+                        (app.geometry_save_refusal(), "the models' geometry"),
+                    ];
+                    let not_saved: Vec<String> = waits
+                        .into_iter()
+                        .filter(|(why, _)| why.as_deref() == Some(UNVERIFIED_REFUSAL))
+                        .map(|(_, what)| format!("{what} ({UNVERIFIED_REFUSAL})"))
+                        .collect();
+                    if !not_saved.is_empty() {
+                        said["not_saved"] = json!(not_saved);
                     }
                     Ok(said)
                 }
