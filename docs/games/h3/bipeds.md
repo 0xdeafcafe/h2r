@@ -404,6 +404,7 @@ dd360 (Halo 2 update)
   facing: Halo 2's unless the step owns it (MovementStep::owns_facing)
   look, animation: Halo 2's, always
   registered step under halo3, outside a phantom force?
+    crouch request follows the crouch control (head room to stand up)
     prepare: bipd, pill, ground contacts (hulls + rays)
     motion:  body fields -> Motion
     step:    MovementStep::step(kind, object, StepHost)

@@ -87,7 +87,8 @@ check.
 
 A player action is judged the same way. Each `probe.move` row carries
 `moved_by` and `moved_tick`, and only a stamp of the row's own tick
-counts. The action fails when another game's step moved the player on any
+counts: that tick or the one before it, since the game counts its tick up
+after the objects moved. The action fails when another game's step moved the player on any
 tick, or when no tick was stamped.
 
 ## Reports and Studio

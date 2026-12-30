@@ -400,6 +400,12 @@ pub trait BipedHost {
         None
     }
 
+    /// `object`'s crouch request changed: its physics body's shape is built
+    /// again (`1c3770`).
+    async fn step_shape_changed(&mut self, object: u32) {
+        let _ = object;
+    }
+
     /// Whether [`Self::step_surface_near`] answers: the host can sweep a
     /// sphere against the level's structure and objects. A host that cannot
     /// leaves the move on [`Self::step_ray`] alone.
@@ -552,6 +558,8 @@ pub(crate) mod fake {
         /// The tick the fake's clock reads.
         pub(crate) tick: Option<u32>,
         pub(crate) placed: Vec<(u32, [f32; 3])>,
+        /// How often a step asked for the body's shape again.
+        pub(crate) reshaped: usize,
         /// The requests a step asked the fake to carry out, each with the
         /// number of places made before it.
         pub(crate) requested: Vec<(u32, crate::steps::Request, usize)>,
@@ -924,6 +932,9 @@ pub(crate) mod fake {
         }
         async fn step_place(&mut self, object: u32, position: [f32; 3], _: [f32; 3], _: [f32; 3]) {
             self.placed.push((object, position));
+        }
+        async fn step_shape_changed(&mut self, _: u32) {
+            self.reshaped += 1;
         }
         async fn step_request(&mut self, object: u32, request: crate::steps::Request) {
             self.requested.push((object, request, self.placed.len()));

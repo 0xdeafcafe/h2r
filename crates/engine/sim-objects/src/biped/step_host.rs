@@ -9,7 +9,7 @@
 //!
 //! | Order | Where | What |
 //! |---|---|---|
-//! | 1 | [`prepare`] | the biped's `bipd`, the pill built from it, the contacts at rest and support velocity if requested, the root motion and the world's gravity |
+//! | 1 | [`prepare`] | after the crouch request took up the crouch control: the biped's `bipd`, the pill built from it, the contacts at rest and support velocity if requested, the root motion and the world's gravity |
 //! | 2 | [`motion`] | the [`Motion`] read from the body: velocity, forward, up, crouch, the control flags, the kept ground normal, the landing the last move left |
 //! | 3 | the step | the game's maths on the motion and the contacts |
 //! | 4 | [`finish`] | the new velocity, crouch and ground normal written back; the pill slid by one tick of the velocity; the position and the landing it left written |
@@ -35,6 +35,7 @@ use sim_collision::hulls::Hull;
 use sim_collision::pill::{self, Hit, Pill};
 use sim_tags::generated::Bipd;
 
+use super::post::crouch_forced;
 use super::{BipedHost, NONE, core, part, set_core, set_part, set_unit, unit};
 use crate::kinds::biped::tail;
 use crate::movement::{Kind, MovementModel};
@@ -50,6 +51,8 @@ pub const TICK: f32 = 1.0 / 30.0;
 /// move landed on; a steeper one is a wall.
 pub const FLOOR: f32 = 0.866_025_4;
 
+/// The control flags' crouch, while the stick or button is held (`e24f0`).
+const CROUCH_CONTROL: u32 = 1 << 0;
 /// The control flags' jump request (`e4680`).
 const JUMP_REQUEST: u32 = 1 << 1;
 /// `e0241` and `e055b` use control bit 3 to override the tag's idle turn threshold.
@@ -1206,6 +1209,37 @@ async fn undo_lift<H: BipedHost>(host: &mut H, object: u32) {
     }
 }
 
+/// The unit's crouch request follows the crouch control, as the head of
+/// Halo 2's movement (`e24f0`) has it, which a registered step replaces:
+/// taken up at once, let go once the biped has room to stand. State 4 and a
+/// forced crouch leave it alone. The body's shape is built again when it
+/// changes.
+async fn crouch_request<H: BipedHost>(host: &mut H, object: u32) {
+    if part(host, object, BipedPart::STATE) == 4 || crouch_forced(host, object) {
+        return;
+    }
+    let flags = unit(host, object, UnitPart::FLAGS);
+    let wanted = unit(host, object, UnitPart::CONTROL_FLAGS) & CROUCH_CONTROL != 0;
+    if wanted == (flags & CROUCH_REQUEST != 0) || !wanted && !can_stand(host, object).await {
+        return;
+    }
+    set_unit(host, object, UnitPart::FLAGS, flags ^ CROUCH_REQUEST);
+    host.step_shape_changed(object).await;
+}
+
+/// Whether nothing is in the way of the pill's top as the biped stands up
+/// from the crouch it is in.
+async fn can_stand<H: BipedHost>(host: &mut H, object: u32) -> bool {
+    let crouch = unit(host, object, UnitPart::CROUCH);
+    let Some(bipd) = host.step_biped(object) else { return true };
+    let position = core(host, object, ObjectCore::POSITION);
+    let (from, to) = (pill_of(&bipd, position, crouch), pill_of(&bipd, position, 0.0));
+    host.step_solid_objects(true);
+    let met = sweep_sphere(host, from.top, sub(to.top, from.top), from.radius).await;
+    host.step_solid_objects(false);
+    met.is_none()
+}
+
 /// One tick of `object` through the registered step of `model`; `true` when
 /// it ran (the object is moved and Halo 2's movement does not run), `false`
 /// when the step is unported (a named gap, logged) and Halo 2's runs.
@@ -1221,6 +1255,7 @@ pub(crate) async fn run<H: BipedHost>(
         undo_lift(host, object).await;
         keep_velocity(host, object);
     }
+    crouch_request(host, object).await;
     let ground = steps.for_model(model).is_none_or(|step| step.needs_biped_ground());
     let mut prepared = prepare_for_step(host, object, ground).await;
     if let Some(p) = prepared.as_mut() {
@@ -1939,6 +1974,27 @@ mod tests {
         let after = Motion { ground_normal: None, ..before };
         block_on(finish(&mut f, o, &prepared, &before, &after));
         assert_eq!(part(&f, o, BipedPart::CONTACT_NORMAL), [0; 3]);
+    }
+
+    #[test]
+    fn the_crouch_request_follows_the_control_and_waits_for_head_room() {
+        let (mut f, o) = standing(0.0);
+        let held = |f: &Fake| motion(f, o, &Prepared::default()).crouch_held;
+        block_on(crouch_request(&mut f, o));
+        assert_eq!((held(&f), f.reshaped), (false, 0));
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, CROUCH_CONTROL);
+        block_on(crouch_request(&mut f, o));
+        block_on(crouch_request(&mut f, o));
+        assert_eq!((held(&f), f.reshaped), (true, 1), "the shape is built once");
+        // Let go under a ceiling lower than the biped stands: it stays down.
+        set_unit(&mut f, o, UnitPart::CROUCH, 1.0);
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 0);
+        f.boxes = Some(vec![([-5.0, -5.0, 1.2], [5.0, 5.0, 3.0])]);
+        block_on(crouch_request(&mut f, o));
+        assert!(held(&f), "no room to stand");
+        f.boxes = Some(Vec::new());
+        block_on(crouch_request(&mut f, o));
+        assert_eq!((held(&f), f.reshaped), (false, 2));
     }
 
     #[test]

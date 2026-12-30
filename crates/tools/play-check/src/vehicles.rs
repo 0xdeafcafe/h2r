@@ -588,8 +588,7 @@ fn read_mover<E>(run: &mut Checks<'_, E>, id: &str) -> Result<Option<(Game, u64)
 fn stamped_mover(report: &Value) -> Option<(Game, u64)> {
     let drive = &report["object"]["drive"];
     let mover = Game::parse(drive["moved_by"].as_str()?)?;
-    let tick = drive["moved_tick"].as_u64()?;
-    (report["at"]["tick"].as_u64() == Some(tick)).then_some((mover, tick))
+    Some((mover, crate::checks::moved_now(&drive["moved_tick"], &report["at"]["tick"])?))
 }
 
 fn sample<E>(run: &mut Checks<'_, E>, id: &str) -> Result<Sample, Fault> {
@@ -640,7 +639,7 @@ mod tests {
     #[test]
     fn an_old_update_does_not_count_as_running_the_step() {
         let state =
-            json!({"at":{"tick":43},"object":{"drive":{"moved_by":"halo1","moved_tick":42}}});
+            json!({"at":{"tick":44},"object":{"drive":{"moved_by":"halo1","moved_tick":42}}});
         let row = CheckResult::new(GROUP, "forward", Status::Passed, "The vehicle moved.");
         assert_eq!(
             observed(row, Some(Game::Halo1), stamped_mover(&state), true).status,

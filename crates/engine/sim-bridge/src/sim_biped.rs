@@ -161,6 +161,8 @@ const AI_HOOK: u32 = 0x001e_c500;
 const DAMAGE_APPLY: u32 = 0x000d_66d0;
 const DAMAGE_SEND: u32 = 0x000d_7b80;
 const CLAMP_VELOCITY: u32 = 0x001c_4b00;
+/// `1c3770 (object, 0)`: the object's physics body is built again.
+const SHAPE_REBUILD: u32 = 0x001c_3770;
 const COMPONENT_UPDATE: u32 = 0x001d_1c10;
 const PHYSICS_STEP: u32 = 0x001e_5a60;
 const SHAPE_FIND: u32 = 0x001e_fb40;
@@ -1029,6 +1031,10 @@ impl BipedHost for BipedCalls {
             return None;
         }
         Some([0, 4, 8].map(|o| f32::from_bits(self.read32(s.at(o)))))
+    }
+
+    async fn step_shape_changed(&mut self, object: u32) {
+        self.go("biped shape 1c3770", GuestCall::new(SHAPE_REBUILD).args([object, 0])).await;
     }
 
     async fn step_place(&mut self, object: u32, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) {

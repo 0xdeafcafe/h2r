@@ -588,7 +588,7 @@ fn movement<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
                 None,
             );
             let physics = &v["object"]["physics"];
-            if physics["moved_tick"].as_u64() == v["at"]["tick"].as_u64()
+            if moved_now(&physics["moved_tick"], &v["at"]["tick"]).is_some()
                 && let Some(mover) = physics["moved_by"].as_str().and_then(Game::parse)
             {
                 credit(&mut row, mover, run.physics);
@@ -642,7 +642,16 @@ pub(crate) fn observed(
 
 /// The engine that moved the biped on this row's own tick.
 fn stamped(row: &Value) -> Option<Game> {
-    (row["moved_tick"].as_u64()? == row["tick"].as_u64()?).then(|| Game::parse(row["moved_by"].as_str()?))?
+    moved_now(&row["moved_tick"], &row["tick"])?;
+    Game::parse(row["moved_by"].as_str()?)
+}
+
+/// The tick of a move, when it is the one an answer given at `tick` tells
+/// of. The game counts its tick up after the objects moved, so an answer
+/// given between two ticks reads one more than the move it shows.
+pub(crate) fn moved_now(moved: &Value, tick: &Value) -> Option<u64> {
+    let (moved, tick) = (moved.as_u64()?, tick.as_u64()?);
+    (moved == tick || moved + 1 == tick).then_some(moved)
 }
 
 /// Names the engine that moved the biped, and fails a row another moved.

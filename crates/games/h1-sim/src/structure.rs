@@ -483,10 +483,11 @@ impl<G: GuestRead> World for Structure<'_, G> {
     }
 
     /// The structure holds no objects (they are Havok's), so no record it
-    /// answers names an owner. Asked for one anyway, the query is the gap
+    /// answers names an owner but the [`Structure::footing`], which is ground
+    /// and neither ridden nor bumped. Asked for another, the query is the gap
     /// [`NO_OBJECTS`] and answers none.
     fn object(&self, owner: u32) -> Option<ObjectInfo> {
-        if owner == u32::MAX {
+        if owner == u32::MAX || self.footing.is_some_and(|f| f.object == owner) {
             return None;
         }
         self.fail(Error::Gap(NO_OBJECTS))
@@ -609,6 +610,7 @@ mod tests {
         let (hit, crate_top) = world.sweep_feature(origin, down).unwrap();
         assert!((hit.point[2] - 3.15).abs() < 1e-5);
         assert_eq!((crate_top.owner, crate_top.surface), (9, u32::MAX));
+        assert!(world.object(9).is_none() && world.take_error().is_none(), "standing on it is no gap");
         assert!(world.sweep_feature(origin, [0., 0., 0.5]).is_none(), "a jump leaves it");
         // With no structure near at all it still holds.
         let high = [0., 0., 9.];

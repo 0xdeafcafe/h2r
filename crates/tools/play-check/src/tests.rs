@@ -143,8 +143,10 @@ fn a_walk_is_credited_to_the_engine_that_stamped_its_own_ticks() {
     };
     assert_eq!(verdict(json!([row("halo1", 4, 4), row("halo1", 5, 5)])), (Some(Game::Halo1), Status::Passed));
     assert_eq!(verdict(json!([row("halo1", 4, 4), row("halo2", 5, 5)])), (Some(Game::Halo2), Status::Failed));
+    // The game's tick is one past the move it shows.
+    assert_eq!(verdict(json!([row("halo1", 3, 4)])), (Some(Game::Halo1), Status::Passed));
     // An old stamp names nobody.
-    assert_eq!(verdict(json!([row("halo1", 3, 4)])), (None, Status::Passed));
+    assert_eq!(verdict(json!([row("halo1", 2, 4)])), (None, Status::Passed));
 }
 
 #[test]
