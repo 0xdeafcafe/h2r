@@ -313,7 +313,7 @@ fn plural(n: usize) -> &'static str {
 
 /// Whether `action` leaves the open map: the arms of `Action::discards`
 /// that drop the map's edits.
-pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
+pub(crate) fn leaves_map(app: &App, action: &Action) -> bool {
     match action {
         Action::InLevelPanel(inner) => leaves_map(app, inner),
         Action::OpenSource(_) | Action::OpenContent { .. } | Action::OpenStoreLevel { .. } | Action::OpenOwnShape => true,

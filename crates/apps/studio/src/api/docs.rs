@@ -14,6 +14,7 @@ use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::map_cards::MapEntry;
+use crate::app::pending_edits::leaves_map;
 use crate::app::edit_owner::EditOwner;
 use crate::app::shell::Page;
 use crate::app::step_names::LISTED;
@@ -362,6 +363,16 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
 }
 
+/// [`run`] for an action that opens a level. The level that is open already
+/// stays open as it is, so one told to drop its edits is closed first.
+fn open_level(app: &mut App, a: Action, discard: bool) -> Result<Vec<String>, RpcError> {
+    let edited = [ToolKind::Scenario, ToolKind::Tags].into_iter().any(|t| app.tool_dirty(t));
+    if discard && edited && !leaves_map(app, &a) {
+        run(app, Action::CloseDoc(Doc::Map), true)?;
+    }
+    run(app, a, discard)
+}
+
 fn open(app: &mut App, p: &P) -> Reply {
     let discard = p.bool("discard")?;
     let given: Vec<&str> = ["map", "path", "package", "playlists", "level"]
@@ -385,7 +396,7 @@ fn open(app: &mut App, p: &P) -> Reply {
             }
             (
                 ToolKind::Scenario,
-                run(app, Action::SelectMap(name.to_owned()), discard)?,
+                open_level(app, Action::SelectMap(name.to_owned()), discard)?,
             )
         }
         "level" => {
@@ -403,7 +414,7 @@ fn open(app: &mut App, p: &P) -> Reply {
             let key = p.str("package")?;
             (
                 ToolKind::Scenario,
-                run(app, Action::OpenPackageEntry(key.to_owned()), discard)?,
+                open_level(app, Action::OpenPackageEntry(key.to_owned()), discard)?,
             )
         }
         "playlists" => {

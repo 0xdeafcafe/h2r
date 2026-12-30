@@ -150,3 +150,24 @@ fn the_grip_tools_draft_says_what_it_lacks_before_it_draws() {
     assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, ask)), code::NO_DOCUMENT);
     assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, json!({"view": "draft", "tool": "grip"}))), code::INVALID_PARAMS);
 }
+
+/// The open level told to open again without its edits opens as it was saved,
+/// and one that is not told to keeps them.
+#[test]
+fn the_open_level_opened_again_with_discard_has_lost_its_edits() {
+    let t = Temp::new("open-again");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let row = json!({"block": "netgame_flags", "index": 0});
+    let at = |api: &mut Api, app: &mut App| call(api, app, m::SCENARIO_GET, row.clone())["fields"]["position"].clone();
+    let was = at(&mut api, &mut app);
+    call(&mut api, &mut app, m::SCENARIO_MOVE, json!({"block": "netgame_flags", "index": 0, "position": [1, 2, 3]}));
+    let moved = at(&mut api, &mut app);
+    assert_ne!(moved, was);
+
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"map": "example"}));
+    assert_eq!(at(&mut api, &mut app), moved, "the open level is only shown");
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"map": "example", "discard": true}));
+    assert_eq!(at(&mut api, &mut app), was);
+    assert!(!app.tool_dirty(ToolKind::Scenario));
+}
