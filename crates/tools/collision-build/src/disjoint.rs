@@ -27,6 +27,7 @@
 use std::collections::BTreeSet;
 
 use crate::geom::{self, V3};
+use crate::near::Near;
 use crate::prep::Welder;
 use crate::tree2d::{self, LINE_EPS, P2};
 use crate::{Polygon, TWO_SIDED, WELDED};
@@ -87,6 +88,14 @@ impl Shape {
 
     fn area(&self) -> f64 {
         geom::area(&self.points)
+    }
+
+    /// How far it reaches along the longest side of the box round it.
+    fn span(&self) -> f64 {
+        (0..3).fold(0.0, |most: f64, axis| {
+            let (lo, hi) = self.points.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[axis]), hi.max(p[axis])));
+            most.max(hi - lo)
+        })
     }
 
     /// The axes of this shape's projection: the two other than its
@@ -201,6 +210,12 @@ pub fn disjoint_welded(polygons: &[Polygon], weld: f32) -> Disjoint {
 
 /// `polygons` with every overlap on one plane cut apart.
 pub fn disjoint(polygons: &[Polygon]) -> Disjoint {
+    disjoint_of(polygons, false)
+}
+
+/// The same, with every kept polygon asked about every other when `all`,
+/// which the test holds the short way to.
+pub(crate) fn disjoint_of(polygons: &[Polygon], all: bool) -> Disjoint {
     let shapes: Vec<Option<Shape>> = polygons.iter().map(Shape::of).collect();
     let mut order: Vec<usize> = (0..polygons.len())
         .filter(|&i| shapes[i].is_some())
@@ -214,11 +229,13 @@ pub fn disjoint(polygons: &[Polygon]) -> Disjoint {
     // Per input: `None` untouched, else its surviving pieces.
     let mut pieces: Vec<Option<Vec<Vec<V3>>>> = vec![None; polygons.len()];
     let mut kept: Vec<Shape> = Vec::new();
+    let mut near = Near::new(shapes.iter().flatten().map(Shape::span));
     for i in order {
         let Some(shape) = &shapes[i] else { continue };
         let mut frags = vec![shape.points.clone()];
         let mut touched = false;
-        for k in &kept {
+        let by = if all { (0..kept.len() as u32).collect() } else { near.of(&shape.points) };
+        for k in by.iter().map(|&k| &kept[k as usize]) {
             // Most kept polygons lie on another plane: no piece of this
             // input conflicts with one its first corner is off the plane of.
             if !facing(shape, k) || (geom::dot(k.n, shape.points[0]) - k.d).abs() > PLANAR {
@@ -245,6 +262,7 @@ pub fn disjoint(polygons: &[Polygon]) -> Disjoint {
             }
         }
         for f in &frags {
+            near.add(f);
             kept.push(Shape {
                 points: f.clone(),
                 ..shape.clone()

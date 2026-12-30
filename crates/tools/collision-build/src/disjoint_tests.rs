@@ -1,6 +1,6 @@
 //! Overlaps on one plane cut apart.
 
-use crate::disjoint::{Shape, conflict};
+use crate::disjoint::{Shape, conflict, disjoint_of};
 use crate::fixtures::cube;
 use crate::geom;
 use crate::{Compiled, DEFAULT_WELD, Error, Options, Polygon, WELDED, build, build_with, disjoint, disjoint_welded};
@@ -210,4 +210,26 @@ fn two_floors_laid_through_each_other_a_hair_out_of_true_compile() {
     // The second floor's overlap with the first is 4.9 by 4.9.
     let covers = 64.0 + 7.3 * 7.3 - 4.9 * 4.9;
     assert!((total(&d.polygons) - covers).abs() < 0.1, "{}", total(&d.polygons));
+}
+
+#[test]
+fn asking_only_those_near_cuts_the_same() {
+    let mut seed = 7u32;
+    let mut out = |most: f32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as f32 / 65_535.0 * most
+    };
+    // Tiles of every size on a few floors, a sheet under them all, and walls.
+    let mut input = vec![rect(-50.0, -50.0, 90.0, 90.0, 1.0)];
+    for n in 0..400 {
+        let (x, y, w, h) = (out(40.0), out(40.0), 0.1 + out(3.0), 0.1 + out(3.0));
+        let mut p = rect(x, y, x + w, y + h, (n % 3) as f32);
+        if n % 5 == 0 {
+            p.points.iter_mut().for_each(|c| *c = [c[0], c[2], c[1]]);
+        }
+        input.push(p);
+    }
+    let (short, all) = (disjoint_of(&input, false), disjoint_of(&input, true));
+    assert_eq!(short, all);
+    assert!(!short.cut.is_empty() && !short.covered.is_empty());
 }

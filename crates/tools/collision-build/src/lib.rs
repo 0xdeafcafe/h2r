@@ -66,6 +66,7 @@ pub mod from_render;
 mod geom;
 pub mod level;
 pub mod merge;
+mod near;
 mod prep;
 pub mod query;
 pub mod rebuild;
