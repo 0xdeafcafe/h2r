@@ -291,6 +291,9 @@ fn new_asset_offline_box_car() -> Result<()> {
         w.step("save-level", |w| {
             let saved = call(w, m::DOC_SAVE, json!({"doc": "map"}))?;
             ensure!(saved["saved"] == true, "the level did not save: {saved}");
+            // What the game does with the package as it starts.
+            let found = call(w, m::PACKAGE_CHECK, json!({"id": PACKAGE}))?.to_string();
+            ensure!(!found.contains("belongs at"), "the package's own folder is refused: {found}");
             Ok(())
         });
         drop(w);

@@ -97,7 +97,8 @@ fn check_vehicle_source(job: &Job<'_>, take: &Take, path: &str) -> Result<(), St
     if take.bones.is_some() {
         return Err(VEHICLE_BONES.into());
     }
-    if !path.eq_ignore_ascii_case(&asset.tag_path()) {
+    // In its package's own folder, whose name says nothing of the vehicle.
+    if !content::package::short_path(path).eq_ignore_ascii_case(&asset.tag_path()) {
         return Err(format!("model.path: this vehicle belongs at {}. Use that path in the patch", asset.tag_path()));
     }
     Ok(())
