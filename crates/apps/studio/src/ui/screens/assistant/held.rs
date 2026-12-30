@@ -10,6 +10,7 @@ use dear_imgui_rs::Ui;
 use crate::app::{App, dates};
 use crate::assistant::broke::{Again, Broke, TRIES};
 use crate::assistant::conversation::{Choice, Conversation, Stands};
+use crate::assistant::wire::clip;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Column};
@@ -24,6 +25,8 @@ use super::said::TITLE_UNDER;
 const SIGN_IN: &str = "Opens the program's own sign-in. ick sees no password and no key";
 const CONNECTIONS: &str = "Shows who can answer here, and how each of them stands";
 const OTHERS: &str = "##assistant-others";
+/// The longest a program's own reason is in a card.
+const SAID: usize = 120;
 
 /// Whether conversation `id` stands still and needs a word on why.
 pub(super) fn any(app: &App, id: &str) -> bool {
@@ -37,7 +40,7 @@ pub(super) fn any(app: &App, id: &str) -> bool {
 /// What of it is shown, with nothing borrowed of the app.
 enum Why {
     Lost { detail: String, trying: bool },
-    UsedUp { sends: bool },
+    UsedUp { said: String, sends: bool },
     SignedOut { opened: bool },
     Stopped,
     Failed { answered: bool },
@@ -47,19 +50,26 @@ fn why(app: &App, id: &str) -> Option<Why> {
     let c = app.assistant.get(id)?;
     let talk = app.assistant.talk(id);
     Some(match talk.and_then(|t| t.broke.as_ref()) {
-        Some(Broke::Lost { again, .. }) => Why::Lost { detail: lost(again.as_ref(), Instant::now()), trying: again.is_some() },
-        Some(Broke::UsedUp { sends, .. }) => Why::UsedUp { sends: sends.is_some() },
+        Some(Broke::Lost { why, again }) => Why::Lost { detail: lost(again.as_ref(), why, Instant::now()), trying: again.is_some() },
+        Some(Broke::UsedUp { said, sends }) => Why::UsedUp { said: said.clone(), sends: sends.is_some() },
         Some(Broke::SignedOut { opened, .. }) => Why::SignedOut { opened: opened.is_some() },
         Some(Broke::Failed) | None if c.stopped() => Why::Stopped,
         Some(Broke::Failed) | None => Why::Failed { answered: !c.unanswered() },
     })
 }
 
-/// What happens to a message whose connection went.
-fn lost(again: Option<&Again>, now: Instant) -> String {
+/// The words of a program as a sentence, with room for one after it.
+fn sentence(said: &str) -> String {
+    let said = clip(said.lines().next().unwrap_or_default().trim().trim_end_matches('.'), SAID);
+    if said.is_empty() { said } else { format!("{said}. ") }
+}
+
+/// What happens to a message whose connection went. Once nothing goes by
+/// itself it has the program's reason, `why`.
+fn lost(again: Option<&Again>, why: &str, now: Instant) -> String {
     match again {
         Some(again) => format!("Your message is kept. Trying again in {} s, {} of {TRIES}.", again.left(now), again.n),
-        None => "Your message is kept. It goes when you try again.".to_owned(),
+        None => format!("{}Your message is kept.", sentence(why)),
     }
 }
 
@@ -85,7 +95,7 @@ pub(super) fn card(cx: &mut Cx<'_, '_>, id: &str, width: f32) -> Result<(), Stri
             column.gap(TITLE_UNDER);
             match why {
                 Why::Lost { detail, trying } => no_connection(cx, id, column, &detail, trying),
-                Why::UsedUp { sends } => return no_plan(cx, id, column, sends),
+                Why::UsedUp { said, sends } => return no_plan(cx, id, column, &said, sends),
                 Why::SignedOut { opened } => return no_sign_in(cx, id, column, opened),
                 Why::Stopped => return stopped(cx, id, column),
                 Why::Failed { answered } => failed(cx, id, column, answered),
@@ -127,7 +137,7 @@ fn no_connection(cx: &mut Cx<'_, '_>, id: &str, column: &mut Column<'_>, detail:
     }
 }
 
-fn no_plan(cx: &mut Cx<'_, '_>, id: &str, column: &mut Column<'_>, sends: bool) -> Result<(), String> {
+fn no_plan(cx: &mut Cx<'_, '_>, id: &str, column: &mut Column<'_>, said: &str, sends: bool) -> Result<(), String> {
     let ui = cx.ui;
     let who = cx.app.assistant.get(id).map_or("", |c| c.choice.label());
     let back = cx.app.assistant_back(id);
@@ -138,7 +148,9 @@ fn no_plan(cx: &mut Cx<'_, '_>, id: &str, column: &mut Column<'_>, sends: bool) 
         Some(other) => format!("{} is signed in, and gets all that was said here.", other.label()),
         None => "Another one can go on with all that was said here, once it is connected.".to_owned(),
     };
-    says(ui, column, &title, &detail);
+    // The program may say when it is back, where ick does not know.
+    let said = if back.is_none() { sentence(said) } else { String::new() };
+    says(ui, column, &title, &format!("{said}{detail}"));
     let on = other.map(|other| format!("Go on with {}", other.label()));
     let first = match &on {
         Some(words) => Button::new("assistant-goes-with", words, "Has it answer here from now on, and sends it your message").tone(Tone::Primary),
@@ -270,8 +282,9 @@ mod tests {
     #[test]
     fn a_lost_connection_says_when_it_is_tried_again_and_how_often() {
         let now = Instant::now();
-        assert_eq!(lost(Some(&Again::posed(2, 8)), now), "Your message is kept. Trying again in 8 s, 2 of 5.");
-        assert!(!lost(None, now).contains("Trying"), "nothing goes by itself after Stop trying");
+        assert_eq!(lost(Some(&Again::posed(2, 8)), "fetch failed", now), "Your message is kept. Trying again in 8 s, 2 of 5.");
+        assert_eq!(lost(None, "Connection error.\nat line 4", now), "Connection error. Your message is kept.");
+        assert_eq!(lost(None, "", now), "Your message is kept.");
     }
 
     #[test]

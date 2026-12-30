@@ -296,7 +296,7 @@ fn a_lost_connection_keeps_the_message_and_is_tried_again_by_itself() {
     b.says(&[failed(GONE)]);
     let talk = b.app.assistant.talk(&id).unwrap();
     assert!(matches!(&talk.broke, Some(Broke::Lost { again: None, .. })), "it gives up");
-    assert_eq!(talk.tried(), broke::TRIES);
+    assert_eq!(talk.tries, broke::TRIES + 1);
     // The next message has the first one go before it.
     b.app.assistant_send(&id, Message::text("two")).unwrap();
     assert_eq!(sent_text(b.told().last().unwrap()), "one");
@@ -399,6 +399,20 @@ fn a_question_is_answered_with_what_was_picked() {
     assert_eq!(reply["updatedInput"]["answers"], json!({"Which sky?": "Night", "Which maps?": ["A", "B"]}));
     assert_eq!(reply["updatedInput"]["questions"], input["questions"]);
     assert_eq!(reply_to(&input, &wants, &Answer::No)["behavior"], "deny");
+}
+
+#[test]
+fn what_is_typed_answers_the_question_that_waits() {
+    let mut b = Bench::new();
+    let id = b.asks("harder");
+    b.app.assistant.draft.text = "the roof, and only that ".into();
+    assert!(b.app.assistant_answer_in_words(&id).is_none(), "nothing is asked");
+    let ask = json!({"questions": [{"question": "Which way in?", "header": "", "multiSelect": false, "options": [{"label": "The door", "description": ""}]}]});
+    b.app.assistant_ask(&id, "AskUserQuestion", ask, Some("q1")).unwrap();
+    b.app.assistant_answer_in_words(&id).expect("a question waits").unwrap();
+    assert!(b.app.assistant.talk(&id).unwrap().asks.is_empty() && b.app.assistant.draft.is_empty());
+    let reply = b.app.assistant.answers.values().next().expect("the program hears it");
+    assert_eq!(reply["updatedInput"]["answers"], json!({"Which way in?": "the roof, and only that"}));
 }
 
 #[test]

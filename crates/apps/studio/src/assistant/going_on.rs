@@ -31,11 +31,6 @@ impl Talk {
         self.tries = self.tries.saturating_add(1);
         self.broke = Some(Broke::Lost { why, again: Again::after(self.tries) });
     }
-
-    /// How often it was tried again.
-    pub(crate) fn tried(&self) -> u8 {
-        self.tries.saturating_sub(1)
-    }
 }
 
 impl App {
@@ -48,8 +43,12 @@ impl App {
         if talk.working() {
             return;
         }
-        let broke = talk.broke.take().is_some();
-        if (broke || talk.queue.is_empty())
+        let broke = talk.broke.take();
+        if matches!(broke, Some(Broke::Lost { again: None, .. })) {
+            // The person asks for it: the count starts again.
+            talk.tries = 0;
+        }
+        if (broke.is_some() || talk.queue.is_empty())
             && let Some(message) = c.resumption()
         {
             talk.queue.insert(0, message);
