@@ -228,7 +228,7 @@ impl Host {
 
     pub fn status(&self) -> Status {
         let now = self.now();
-        let (free, whole) = room(&self.0.app.places.content);
+        let (free, whole) = room(&self.0.app.places.content).unwrap_or_default();
         Status {
             commit: self.0.app.commit.clone(),
             play: self.0.app.places.content.join("play"),
@@ -409,7 +409,7 @@ impl Host {
             },
             Ask::Plan { set, files } => Answer::Lacks {
                 paths: store.lacks(set, &files)?,
-                free: room(&self.0.app.places.content).0,
+                free: room(&self.0.app.places.content).map_or(u64::MAX, |(free, _)| free),
             },
             Ask::Commit { set, files, only } => {
                 use crate::wire::Set;
@@ -542,23 +542,23 @@ fn both(
     Ok(())
 }
 
-/// The free room and the size of the disk `at` is on.
-fn room(at: &Path) -> (u64, u64) {
+/// The free room and the size of the disk `at` is on, where the system tells
+/// it: tvOS refuses apps the question.
+fn room(at: &Path) -> Option<(u64, u64)> {
     let there = at
         .ancestors()
         .find(|p| p.exists())
         .unwrap_or(Path::new("/"));
-    let Ok(path) = std::ffi::CString::new(there.as_os_str().as_encoded_bytes()) else {
-        return (0, 0);
-    };
+    let path = std::ffi::CString::new(there.as_os_str().as_encoded_bytes()).ok()?;
     // SAFETY: all zeroes is a `statvfs`, which the call fills in.
     let mut disk: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: a C string and a record that live through the call.
     if unsafe { libc::statvfs(path.as_ptr(), &mut disk) } != 0 {
-        return (0, 0);
+        return None;
     }
     let block = disk.f_frsize as u64;
-    (disk.f_bavail as u64 * block, disk.f_blocks as u64 * block)
+    let whole = disk.f_blocks as u64 * block;
+    (whole > 0).then_some((disk.f_bavail as u64 * block, whole))
 }
 
 /// This device's addresses: those of a network first, then the ones only its

@@ -155,6 +155,7 @@ pub enum Answer {
     Done,
     Status(Box<Status>),
     Files { files: Vec<Has> },
+    /// `free` is `u64::MAX` where the system does not tell it.
     Lacks { paths: Vec<String>, free: u64 },
     Needs { blocks: Vec<u32> },
     Sends { size: u64 },
@@ -190,6 +191,7 @@ pub struct Status {
     /// Seconds since the app started.
     pub for_s: f32,
     /// The room on its disk.
+    /// The room on its disk, both 0 where the system does not tell it.
     pub free: u64,
     pub whole: u64,
     /// The number the next line of the log gets.
