@@ -175,6 +175,7 @@ impl Client {
         let heard = hear(&mut self.reads).context(Lost)?;
         match heard.context("the device ended it").context(Lost)? {
             Answer::No { why } => bail!("{why}"),
+            Answer::Full { held } => bail!(Full { held }),
             answer => Ok(answer),
         }
     }
@@ -255,6 +256,14 @@ impl Client {
                     self.ends.end();
                     bail!(Stopped);
                 }
+                if self.has_answered().context(Lost)? {
+                    // It says why it takes no more, and reads on until this
+                    // end is done.
+                    let why = self.answer().map(|_| "it stopped in the middle of a file");
+                    let _ = self.writes.finish_sending();
+                    self.ends.end();
+                    bail!(why?);
+                }
                 let block = block.inspect_err(|_| self.ends.end())?;
                 self.sent += block.write(&mut self.writes).context(Lost)?;
                 went += block.len;
@@ -267,6 +276,20 @@ impl Client {
             Answer::Done => Ok(went),
             other => bail!("an answer that does not fit: {other:?}"),
         }
+    }
+
+    /// Whether the device has said something already. Between two blocks it
+    /// has nothing to say but that it takes no more.
+    fn has_answered(&mut self) -> io::Result<bool> {
+        const SOON: Duration = Duration::from_millis(1);
+        let after = self.reads.get_ref().timeout()?;
+        self.set_timeout(Some(SOON))?;
+        let heard = self.reads.fill_buf().map(|_| true);
+        self.set_timeout(after)?;
+        heard.or_else(|e| match e.kind() {
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => Ok(false),
+            _ => Err(e),
+        })
     }
 
     /// Where the device answered.
@@ -369,6 +392,21 @@ impl std::fmt::Display for Lost {
         f.write_str("the connection was lost")
     }
 }
+
+/// The device's disk has no room for more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Full {
+    /// How many bytes of files are on it.
+    pub held: u64,
+}
+
+impl std::fmt::Display for Full {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not enough storage: it holds {} bytes", self.held)
+    }
+}
+
+impl std::error::Error for Full {}
 
 /// The person stopped a copy.
 #[derive(Debug)]

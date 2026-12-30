@@ -113,6 +113,8 @@ Zanzibar, 41%
 
 - It counts the levels that can be played: one that is there and lacks
   `shared.map` does not count (`maps_coming::Coming::ready`).
+- On a device with no room it says "This device is full" and "It stopped at
+  2.1 GB".
 - With no computer that sends, it says "Some maps are not here yet" and "Press
   Play in ick to go on".
 - It is on the main menu alone: not under a dialog, not on a loading screen and
@@ -140,6 +142,20 @@ blocks by their hashes ([device-link.md](device-link.md)).
 
 Apple's systems run only code that is signed inside the app, so the module
 (about 345 MB) is part of it there.
+
+### A device that is full
+
+tvOS does not say how much room there is, so the first sign is a write that fails.
+Where a system does say it, a file that does not fit is not begun. Either way
+sending ends, what is whole stays, and the game plays on with it (`Does::full`):
+
+| Where | Says |
+|---|---|
+| The device's row, its tip and the game's log on the Devices page | "Living Room is full. It stopped at 2.1 GB. It has Lockout, Midship and 2 levels of the campaign. Take something off it, then Play again" |
+| The game's main menu | "This device is full", and how many maps are there |
+| The app, when the game has not started | "This device is full at 2.1 GB" |
+
+Play tries again, and goes on with what is missing.
 
 ### Which way it goes
 

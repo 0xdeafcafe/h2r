@@ -255,6 +255,36 @@ fn a_connection_that_is_lost_is_made_again_and_the_copy_goes_on() {
     assert!(progress.run().trouble.is_none());
 }
 
+#[test]
+fn a_full_device_keeps_what_came_and_says_which_maps_it_has() {
+    let desk = desk("run-full");
+    let order = desk.order(What::Game);
+    let reached = desk.go(&order).1.expect("it runs");
+    let host = desk.device.host();
+    // The menu is there; coagulation.map is three megabytes.
+    host.takes_at_most(1 << 20);
+    let trouble = desk.after(&order, &reached).unwrap_err().unwrap();
+    assert!(
+        trouble.what.contains("is full. It stopped at"),
+        "{trouble:?}"
+    );
+    assert!(
+        trouble.todo.starts_with("No map got there. "),
+        "{trouble:?}"
+    );
+    assert_eq!(trouble.mend, Some(Mend::MakeRoom));
+    assert!(!desk.there("disc/maps/coagulation.map").exists());
+    let queue = host.following().queue;
+    assert!(queue.full.is_some());
+    assert_eq!(queue.ready(), 0);
+
+    host.takes_at_most(u64::MAX);
+    desk.after(&order, &reached).expect("somebody made room");
+    assert!(desk.there("disc/maps/coagulation.map").is_file());
+    assert_eq!(host.following().queue.full, None);
+    assert_eq!(desk.count(), [1, 1, 1], "the game was left alone");
+}
+
 /// A disc whose first map is much, so that the ways to the device are tried.
 fn much(desk: &Desk) -> Vec<u8> {
     let menu = noise(12 << 20);

@@ -190,7 +190,10 @@ mod linked {
         match host.next(|| ready(layout, at)) {
             Next::Wait(why) => Some(match host.coming() {
                 Some(coming) => coming.said(live_hle::mods::level_title),
-                None => Said::plain(&why),
+                None => match host.following().queue.full {
+                    Some(held) => Said::full(held),
+                    None => Said::plain(&why),
+                },
             }),
             Next::Go(_) => None,
         }
@@ -337,6 +340,7 @@ mod linked {
         maps_coming::Coming {
             comes: following.comes,
             left: following.queue.left,
+            full: following.queue.full,
             levels: levels.collect(),
             now: following.now.map(|(path, came, all)| {
                 let file = path

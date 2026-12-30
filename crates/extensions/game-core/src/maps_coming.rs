@@ -57,6 +57,8 @@ pub struct Coming {
     pub left: Vec<String>,
     /// Every level a person can pick, here or not.
     pub levels: Vec<Level>,
+    /// The device has no room for the rest: how many bytes of files it holds.
+    pub full: Option<u64>,
     pub now: Option<Now>,
 }
 
@@ -78,6 +80,14 @@ impl Coming {
     }
 }
 
+/// `41 MB`, `7.2 GB`.
+fn size_words(bytes: u64) -> String {
+    if bytes < 1_000_000_000 {
+        return format!("{} MB", bytes / 1_000_000);
+    }
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
 /// What the main menu says of the maps that are still to come.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -92,6 +102,14 @@ pub struct Panel {
 impl Coming {
     fn panel(&self) -> Panel {
         let count = format!("{} of {} maps are here", self.ready(), self.levels.len());
+        if let Some(held) = self.full {
+            return Panel {
+                title: "This device is full",
+                now: format!("It stopped at {}", size_words(held)),
+                share: None,
+                count,
+            };
+        }
         if !self.comes {
             return Panel {
                 title: "Some maps are not here yet",
@@ -215,6 +233,7 @@ pub fn answer() -> agent_proto::game_load::Coming {
     out.ready = coming.ready();
     out.levels = coming.levels.len();
     out.left.clone_from(&coming.left);
+    out.full = coming.full;
     out.now = coming.now.as_ref().map(|now| agent_proto::game_load::Now {
         name: now.name.clone(),
         came: now.came,
@@ -367,6 +386,7 @@ pub(crate) mod tests {
                 level("zanzibar", &["shared"]),
                 level("03a_oldmombasa", &["shared", "single_player_shared"]),
             ],
+            full: None,
             now: None,
         }
     }
@@ -413,8 +433,15 @@ pub(crate) mod tests {
         assert_eq!(panel(), None, "not over a match");
         plays(false);
         of.comes = false;
-        tell(of);
+        tell(of.clone());
         assert_eq!(panel().unwrap().now, "Press Play in ick to go on");
+        of.full = Some(2_140_000_000);
+        tell(of);
+        let said = panel().unwrap();
+        assert_eq!(said.title, "This device is full");
+        assert_eq!(said.now, "It stopped at 2.1 GB");
+        assert_eq!(said.count, "1 of 3 maps are here");
+        assert_eq!(answer().full, Some(2_140_000_000));
         tell(coming(&[]));
         assert_eq!(panel(), None, "all of them are here");
     }

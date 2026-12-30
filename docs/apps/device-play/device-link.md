@@ -70,6 +70,12 @@ The computer reads and packs a few blocks ahead on a thread of its own
 | index | 4 | which block of the file |
 | length | 4 | of what follows; the top bit says that it is packed |
 
+When a write fails for lack of room, the device answers `Full` at once, with how
+many bytes of files it holds, and takes the half file away: the game needs room
+too. It reads on without keeping anything until the computer hears that and stops
+(`Client::put` looks for an answer between two blocks). What is whole stays, and
+the queue says `full` until a computer sends a new one.
+
 `SPEAKS` names the version of all of this in the TLS handshake. An app and a
 computer of different versions do not connect: the computer hears
 `NoLink::Version`, and the Devices page says that the app is from another version
@@ -80,8 +86,8 @@ of ick, and that Play puts this one's there.
 `h2host::link::tick` joins the two ends a few times a second, inside the app:
 
 ```text
-computer ─ queue, watch ─> Host ─ following ─> boot::maps_coming ─> lobby, copy machine, panel
-computer <─ plays, picked ─ Host <─ wishes ─── boot::maps_coming <─ the copy machine's hook
+computer ─ queue, watch ─> Host ─ following ─> game::maps_coming ─> lobby, copy machine, panel
+computer <─ plays, picked ─ Host <─ wishes ─── game::maps_coming <─ the copy machine's hook
 ```
 
 ## Rules and limits

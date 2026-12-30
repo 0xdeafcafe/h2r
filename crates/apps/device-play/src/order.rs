@@ -64,6 +64,15 @@ pub fn map(path: &str) -> Option<String> {
     (!name.contains('/')).then(|| name.to_owned())
 }
 
+/// The map `name` in words: `Burial Mounds`.
+pub fn title(name: &str) -> String {
+    let words = name.split('_').map(|word| {
+        let (first, rest) = word.split_at_checked(1).unwrap_or((word, ""));
+        first.to_uppercase() + rest
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// The path of the map `name` on the disc.
 pub fn path(name: &str) -> String {
     format!("maps/{name}.map")
@@ -128,6 +137,13 @@ pub fn next<'a>(left: &'a [String], picked: &[String]) -> Option<&'a String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_is_named_in_words() {
+        assert_eq!(title("lockout"), "Lockout");
+        assert_eq!(title("burial_mounds"), "Burial Mounds");
+        assert_eq!(title("_a"), " A");
+    }
 
     fn arranged(paths: &[&str]) -> Vec<String> {
         let mut paths: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();

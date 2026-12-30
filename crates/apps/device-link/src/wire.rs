@@ -103,6 +103,8 @@ pub struct Queue {
     pub left: Vec<String>,
     /// Every level a person can pick, there or not.
     pub levels: Vec<Level>,
+    /// The device has no room for the rest: how many bytes of files it holds.
+    pub full: Option<u64>,
 }
 
 /// A level and the maps it can't open without, itself among them.
@@ -111,6 +113,16 @@ pub struct Queue {
 pub struct Level {
     pub name: String,
     pub needs: Vec<String>,
+}
+
+/// `41 MB`, `7.2 GB`: as the systems of the devices say it, in thousands.
+pub fn size_words(bytes: u64) -> String {
+    match bytes {
+        0..1_000 => format!("{bytes} bytes"),
+        1_000..1_000_000 => format!("{} kB", bytes / 1_000),
+        1_000_000..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
+        _ => format!("{:.1} GB", bytes as f64 / 1e9),
+    }
 }
 
 impl Queue {
@@ -224,6 +236,11 @@ pub enum Answer {
     Sends { size: u64 },
     Game(Wishes),
     No { why: String },
+    /// Its disk is full, with `held` bytes of files on it. What came whole
+    /// stays, and the rest of what is sent is not kept.
+    Full {
+        held: u64,
+    },
 }
 
 /// What the app on the device is doing.

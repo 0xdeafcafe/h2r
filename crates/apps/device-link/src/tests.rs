@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::client::{Client, NoLink, Stopped};
+use crate::client::{Client, Full, NoLink, Stopped};
 use crate::host::{App, Coming, Host, Next, Said, begin};
 use crate::pairing::{HOLD, Kept, Listens, PAIR, STATE, Where, new};
 use crate::store::tests::{Temp, bytes, want};
@@ -463,6 +463,7 @@ fn a_game_that_runs_takes_new_maps_and_keeps_the_ones_it_has() {
                 needs: vec!["ascension".into()],
             },
         ],
+        full: None,
     };
     assert_eq!(queue.ready(), 1);
     assert!(queue.lacks("Lockout") && !queue.lacks("ascension") && !queue.lacks("shared"));
@@ -549,6 +550,53 @@ fn blocks_go_packed_and_arrive_as_they_were() {
         .unwrap();
     let there = temp.places().content.join("disc/maps/a.map");
     assert_eq!(std::fs::read(there).unwrap(), map);
+}
+
+#[test]
+fn a_full_disk_stops_a_file_and_keeps_the_whole_ones() {
+    let temp = Temp::new("full");
+    let (host, kept) = paired(&temp, None);
+    let connect = || Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let mut client = connect();
+    let one = bytes(1);
+    let (small, small_blocks) = want("maps/a.map", &one);
+    client
+        .put(&small, &small_blocks, &mut Cursor::new(&one), |_, _| true)
+        .unwrap();
+    client
+        .commit(Set::Disc, std::slice::from_ref(&small), false)
+        .unwrap();
+    host.takes_at_most(2 << 20);
+    let many = bytes(40);
+    let (large, large_blocks) = want("maps/b.map", &many);
+    let mut went = 0;
+    let stopped = client.put(&large, &large_blocks, &mut Cursor::new(&many), |n, _| {
+        went = n;
+        // The device answers while the computer still sends.
+        thread::sleep(Duration::from_millis(5));
+        true
+    });
+    let held = one.len() as u64;
+    assert_eq!(
+        stopped.unwrap_err().downcast_ref::<Full>(),
+        Some(&Full { held })
+    );
+    assert!(went < many.len() as u64, "not all of it went: {went}");
+    assert_eq!(host.following().queue.full, Some(held));
+    let incoming = temp.places().content.join("incoming");
+    let parts = std::fs::read_dir(incoming).unwrap().count();
+    assert_eq!(parts, 0, "half a file is of no use");
+    let there = temp.places().content.join("disc/maps/a.map");
+    assert_eq!(std::fs::read(there).unwrap(), one);
+
+    // Somebody makes room, and a computer sends again.
+    host.takes_at_most(u64::MAX);
+    let mut client = connect();
+    client.queue(Queue::default()).unwrap();
+    assert_eq!(host.following().queue.full, None);
+    client
+        .put(&large, &large_blocks, &mut Cursor::new(&many), |_, _| true)
+        .unwrap();
 }
 
 #[test]

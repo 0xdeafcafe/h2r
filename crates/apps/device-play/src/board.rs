@@ -396,6 +396,9 @@ pub struct Live {
     pub memory_most: Option<f32>,
     /// What is on its way there while it plays.
     pub follows: Option<Follows>,
+    /// Why the rest of it did not get there, and what mends that, until more
+    /// is sent.
+    pub stopped: Option<Trouble>,
     /// It can be paused and stepped from here; else why not.
     pub steps_off: Option<String>,
     /// The debugger can be opened on it; else why not.

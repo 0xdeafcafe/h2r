@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use device_link::client::{Client, Lost, NoLink, Stopped};
+use device_link::client::{Client, Full, Lost, NoLink, Stopped};
 use device_link::pairing::{HOLD, PAIR, STATE, Where};
 pub use device_link::wire::Bots;
 use device_link::wire::{Level, Queue, Set, Start, State, Status};
@@ -341,6 +341,27 @@ impl Progress {
         self.shown().run.trouble = Some(trouble.clone());
         Err(Some(trouble))
     }
+}
+
+/// Which levels of `queue` are there, in a sentence: `It has Lockout, Burial
+/// Mounds and 2 levels of the campaign. `.
+fn has_words(queue: &Queue) -> String {
+    let ready = queue.levels.iter().filter(|l| !queue.lacks(&l.name));
+    let (campaign, maps): (Vec<_>, Vec<_>) =
+        ready.partition(|l| matches!(order::turn(&order::path(&l.name)), Turn::Campaign(_)));
+    let mut names: Vec<String> = maps.iter().map(|l| order::title(&l.name)).collect();
+    match campaign.len() {
+        0 => {}
+        1 => names.push("1 level of the campaign".into()),
+        n => names.push(format!("{n} levels of the campaign")),
+    }
+    let Some(last) = names.pop() else {
+        return "No map got there. ".into();
+    };
+    if names.is_empty() {
+        return format!("It has {last}. ");
+    }
+    format!("It has {} and {last}. ", names.join(", "))
 }
 
 /// How much of `parcels` is not there. One that does not answer is found out
@@ -895,7 +916,11 @@ impl Does<'_> {
                 Err(e) if self.stopped() => return Err(e.into()),
                 Err(e) if e.is::<Stopped>() => return Ok(Carried::Held(way)),
                 Err(e) if e.is::<Lost>() => e,
-                Err(e) => return Err(e.into()),
+                Err(e) => {
+                    let full = e.downcast_ref::<Full>().copied();
+                    let full = full.map(|full| self.full(app, full.held, format!("{e:#}")));
+                    return Err(full.map_or_else(|| e.into(), Wrong::Trouble));
+                }
             };
             drop(client);
             self.routes.broke(at);
@@ -1083,6 +1108,35 @@ impl Does<'_> {
 
     /// Tells the game which maps are not there.
     fn queue(&self, client: &mut Client, left: &[Listed]) -> Result<(), Wrong> {
+        client.queue(self.queue_of(left)?)?;
+        Ok(())
+    }
+
+    /// There is no room on the device for more than the `held` bytes that are
+    /// there: which maps those are. The game says it too.
+    fn full(&self, app: &App, held: u64, said: String) -> Trouble {
+        let name = self.name();
+        let has = || -> Result<String, Wrong> {
+            let Some((_, mut client, _)) = self.there(app)? else {
+                return Ok(String::new());
+            };
+            let left = self.left(&mut client)?;
+            let mut queue = self.queue_of(&left)?;
+            queue.full = Some(held);
+            let words = has_words(&queue);
+            client.queue(queue)?;
+            Ok(words)
+        };
+        let has = has().unwrap_or_default();
+        Trouble {
+            what: format!("{name} is full. It stopped at {}", size_words(held)),
+            todo: format!("{has}Take something off it, then Play again. It goes on where it was"),
+            mend: Some(Mend::MakeRoom),
+            said,
+        }
+    }
+
+    fn queue_of(&self, left: &[Listed]) -> Result<Queue, Wrong> {
         let all = listed(&self.job.iso())?;
         let maps = all.iter().filter_map(|f| order::map(&f.path));
         let levels = maps.filter(|m| order::is_level(m)).map(|name| Level {
@@ -1092,11 +1146,11 @@ impl Does<'_> {
                 .collect(),
             name,
         });
-        client.queue(Queue {
+        Ok(Queue {
             left: left.iter().filter_map(|f| order::map(&f.path)).collect(),
             levels: levels.collect(),
-        })?;
-        Ok(())
+            full: None,
+        })
     }
 
     /// Takes away what is there of another disc: a game that runs takes what

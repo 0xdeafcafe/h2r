@@ -20,9 +20,11 @@ use paired_link::duplex::{Ends, Reads, Writes};
 use paired_link::{AUTH, Key, challenge, duplex, read_array, tls};
 
 use crate::pairing::{HOLD, Listens, PAIR, Pair, STATE, UNPAIR, Where};
-use crate::store::{Places, Store};
+use crate::store::{Places, Store, is_full};
 use crate::tail::Tail;
-use crate::wire::{Answer, Ask, Queue, Set, Start, State, Status, Want, Wishes, hear, say};
+use crate::wire::{
+    Answer, Ask, Queue, Set, Start, State, Status, Want, Wishes, hear, say, size_words,
+};
 use crate::{PORT, SPEAKS, parts};
 
 /// How many connections there are at once: a computer has a copy, the log
@@ -153,6 +155,15 @@ impl Said {
     pub fn parts(&self) -> String {
         let part = |of: &Option<String>| of.clone().unwrap_or_default();
         format!("{}\t{}\t{}\t{}", self.title, part(&self.level), part(&self.much), self.notes.join("\n"))
+    }
+
+    /// The device has no room for more than `held` bytes.
+    pub fn full(held: u64) -> Self {
+        Self {
+            title: format!("This device is full at {}", size_words(held)),
+            notes: vec!["Make room on it, then press Play in ick again".to_owned()],
+            ..Self::default()
+        }
     }
 }
 
@@ -571,11 +582,12 @@ impl Host {
                     return self.log(from, &mut writes);
                 }
                 Ask::Put { file, blocks } => match self.0.store.begin(&file, blocks) {
-                    Err(e) => say(&mut writes, &no(&e))?,
+                    Err(e) => say(&mut writes, &self.refuses(&e))?,
                     Ok(part) => {
                         let set = lot.begins(&file);
                         let (before, all) = (lot.done, lot.all);
-                        take(part, &mut reads, &mut writes, |left| {
+                        let refuses = |e: &anyhow::Error| self.refuses(e);
+                        take(part, &mut reads, &mut writes, refuses, |left| {
                             let Some(set) = set else { return };
                             self.now().coming = Some(Coming {
                                 from: self.0.pair.computer.clone(),
@@ -630,7 +642,7 @@ impl Host {
                     return Ok(());
                 }
                 ask => {
-                    let answer = self.at_once(ask).unwrap_or_else(|e| no(&e));
+                    let answer = self.at_once(ask).unwrap_or_else(|e| self.refuses(&e));
                     say(&mut writes, &answer)?;
                 }
             }
@@ -679,8 +691,8 @@ impl Host {
                 Answer::Done
             }
             Ask::Queue { queue } => {
+                self.now().queue = queue.clone();
                 store.keep_queue(&queue)?;
-                self.now().queue = queue;
                 Answer::Done
             }
             Ask::Watch => {
@@ -707,6 +719,26 @@ impl Host {
                 unreachable!("answered where the connection is")
             }
         })
+    }
+
+    /// The answer to what went wrong. A disk with no room is kept in mind, for
+    /// the game to say until a computer sends again.
+    fn refuses(&self, e: &anyhow::Error) -> Answer {
+        if !is_full(e) {
+            return no(e);
+        }
+        let held = self.0.store.held();
+        eprintln!("device link: no room for more than the {held} bytes that are here");
+        let mut now = self.now();
+        now.queue.full = Some(held);
+        now.coming = None;
+        Answer::Full { held }
+    }
+
+    /// Nothing is written after `bytes` more, as on a full disk.
+    #[doc(hidden)]
+    pub fn takes_at_most(&self, bytes: u64) {
+        self.0.store.takes_at_most(bytes);
     }
 
     /// These files of the disc are there now.
@@ -749,14 +781,18 @@ fn no(e: &anyhow::Error) -> Answer {
     }
 }
 
-/// The blocks of one file. `left` hears how many bytes are still to come.
+/// The blocks of one file. `left` hears how many bytes are still to come. A
+/// disk with no room is answered at once: the computer stops when it hears it,
+/// and what it sent until then is read and not kept.
 fn take(
     mut part: crate::store::Part,
     reads: &mut impl BufRead,
     writes: &mut Writes,
+    refuses: impl Fn(&anyhow::Error) -> Answer,
     left: impl Fn(u64),
 ) -> Result<()> {
     let needs = part.needs.clone();
+    let made_in = part.at().to_owned();
     left(part.to_come());
     say(
         writes,
@@ -768,6 +804,7 @@ fn take(
     // A block that is refused does not stop the others from being read, or
     // what follows them would be taken for a line.
     let mut wrong = None;
+    let mut full = false;
     for _ in &needs {
         // A sender can stop at a block boundary and leave the partial file.
         if reads.fill_buf()?.is_empty() {
@@ -779,19 +816,39 @@ fn take(
         ensure!(u64::from(len) <= parts::BLOCK, "a block that is too long");
         bytes.resize(len as usize, 0);
         reads.read_exact(&mut bytes)?;
+        if full {
+            continue;
+        }
         let took = if packed {
             let block = parts::unpack(&bytes).context("a block came damaged");
             block.and_then(|block| part.take(n, &block))
         } else {
             part.take(n, &bytes)
         };
-        if let Err(e) = took {
-            wrong.get_or_insert(e);
+        match took {
+            Err(e) if is_full(&e) => {
+                full = true;
+                // A part of a file is of no use, and the game needs room.
+                let _ = fs::remove_file(&made_in);
+                say(writes, &refuses(&e))?;
+                continue;
+            }
+            Err(e) => _ = wrong.get_or_insert(e),
+            Ok(()) => {}
         }
         left(part.to_come());
     }
+    if full {
+        return Ok(());
+    }
     let done = wrong.map_or_else(|| part.finish(), Err);
-    say(writes, &done.map_or_else(|e| no(&e), |()| Answer::Done))
+    if done.as_ref().is_err_and(is_full) {
+        let _ = fs::remove_file(&made_in);
+    }
+    say(
+        writes,
+        &done.map_or_else(|e| refuses(&e), |()| Answer::Done),
+    )
 }
 
 fn send(file: File, size: u64, writes: &mut Writes) -> Result<()> {

@@ -11,8 +11,9 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result, ensure};
-use device_link::client::{Client, Stopped};
+use device_link::client::{Client, Full, Stopped};
 use device_link::parts::{Id, cut, of_blocks};
+pub use device_link::wire::size_words;
 use device_link::wire::{Set, Want};
 use serde::{Deserialize, Serialize};
 
@@ -348,6 +349,15 @@ pub fn send(client: &mut Client, parcels: &[Parcel], told: Told) -> Result<Went>
     send_told(client, parcels, &mut |at| told(at.done, at.all, at.name))
 }
 
+/// How many bytes of files are on the device.
+fn held(client: &mut Client) -> u64 {
+    // One without a folder of its own there has nothing in it.
+    let sets = Set::ALL
+        .into_iter()
+        .filter_map(|set| client.files(set).ok());
+    sets.flatten().map(|f| f.size).sum()
+}
+
 /// How far [`send_told`] is.
 #[derive(Clone, Copy, Debug)]
 pub struct At<'a> {
@@ -382,12 +392,11 @@ pub fn send_told(
     };
     let all: u64 = parcels.iter().zip(&lacking).map(|(p, l)| of(p, l)).sum();
     // A new version is whole beside the old one until it takes its place.
-    ensure!(
-        all <= room,
-        "not enough storage: {} to send, {} free",
-        size_words(all),
-        size_words(room)
-    );
+    if all > room {
+        let held = held(client);
+        let words = format!("{} to send, {} free", size_words(all), size_words(room));
+        return Err(anyhow::Error::new(Full { held }).context(words));
+    }
     let mut went = Went::default();
     let mut before = 0;
     for (parcel, lacks) in parcels.iter().zip(&lacking) {
@@ -415,16 +424,6 @@ pub fn send_told(
         }
     }
     Ok(went)
-}
-
-/// `41 MB`, `7.2 GB`: as the systems of the devices say it, in thousands.
-pub fn size_words(bytes: u64) -> String {
-    match bytes {
-        0..1_000 => format!("{bytes} bytes"),
-        1_000..1_000_000 => format!("{} kB", bytes / 1_000),
-        1_000_000..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
-        _ => format!("{:.1} GB", bytes as f64 / 1e9),
-    }
 }
 
 /// `Coagulation, 41 of 180 MB`.

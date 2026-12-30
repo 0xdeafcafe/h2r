@@ -28,6 +28,9 @@ pub struct Coming {
     pub levels: usize,
     /// The maps that are not here, in the order they come.
     pub left: Vec<String>,
+    /// The device has no room for the rest: how many bytes of files it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full: Option<u64>,
     /// The file on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now: Option<Now>,

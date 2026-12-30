@@ -226,6 +226,7 @@ person's device ([device-play.md](../../apps/device-play/device-play.md#what-the
 | `comes` | that computer is there |
 | `ready`, `levels` | how many levels can be played, of how many |
 | `left` | the maps that are not there, in the order they come |
+| `full` | the device has no room for the rest: how many bytes of files it holds; absent otherwise |
 | `now` | the file on its way: `{name, came, all}` in bytes |
 | `plays` | a match or a level is played, and nothing goes over |
 | `picked` | the levels the person waits for, the last one last |
