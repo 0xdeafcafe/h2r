@@ -274,7 +274,7 @@ documentation. It exercises path selection and the Live gate with
 `scripts/tests/ci.sh`. [CI](../../.github/workflows/ci.yml) checks types
 and builds each [test suite](build-speed.md#5-the-gate) once. Linux runs
 ten workspace parts and four Studio parts. Mac runners cover GPU and
-Apple code. Windows runs three Studio parts and the desktop checks.
+Apple code. Studio's tests on a Mac run in four parts. Windows runs three Studio parts and the desktop checks.
 CI calls [linux.yml](../../.github/workflows/linux.yml) to run clippy over the
 workspace and its tests on Linux on every push. Clippy reports warnings
 without failing on them.

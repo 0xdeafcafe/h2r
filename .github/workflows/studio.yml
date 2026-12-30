@@ -81,7 +81,7 @@ jobs:
       matrix:
         include:
           - {suite: studio, parts: 4}
-          - {suite: apple, parts: 1}
+          - {suite: apple, parts: 4}
           - {suite: upscale-linux, parts: 1}
           - {suite: upscale-apple, parts: 1}
     uses: ./.github/workflows/tests.yml
