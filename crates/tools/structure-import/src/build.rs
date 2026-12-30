@@ -1900,8 +1900,12 @@ struct Joins {
 ///    parting.
 /// 2. While there are more than [`MAX_ROOMS`]: the room of least load
 ///    joins its portal neighbour of least load whose joint load is at most
-///    [`ROOM_CAP`]; a room with none is passed over. It stops when no room
-///    can join.
+///    [`ROOM_CAP`]; a room with none is passed over.
+/// 3. When none has such a neighbour, the room of least load joins one
+///    apart from it that fits, of least load, those a room away first; one
+///    with nothing drawn joins its neighbour of least load, however heavy.
+///    The joined room has the portals of both, so nothing seen from either
+///    goes missing. It stops when no two fit.
 ///
 /// Rooms are then numbered densely in order, and `face`, `leaves` and
 /// `map` follow; a portal whose ends are now one room goes, and so does a
@@ -1972,7 +1976,21 @@ fn join_rooms(found: &mut Rooms, load: &[(usize, usize)], inputs: usize) -> Join
                 .min_by_key(|&b| (weight(set[b]), b))
                 .map(|b| (r, b))
         });
-        let Some((a, b)) = pick else { break };
+        let Some((a, b)) = pick.or_else(|| {
+            let &light = roots.first()?;
+            let beside = next.get(&light).map_or(&[][..], Vec::as_slice);
+            let least = |of: &mut dyn Iterator<Item = usize>| of.min_by_key(|&b| (weight(set[b]), b));
+            if weight(set[light]) == 0
+                && let Some(b) = least(&mut beside.iter().copied())
+            {
+                return Some((light, b));
+            }
+            let fits = |b: &usize| *b != light && weight(both(set[light], set[*b])) <= ROOM_CAP;
+            let near = beside.iter().filter_map(|b| next.get(b)).flatten().copied();
+            least(&mut near.filter(fits)).or_else(|| least(&mut roots.iter().copied().filter(fits))).map(|b| (light, b))
+        }) else {
+            break;
+        };
         union(&mut parent[..], &mut set[..], a, b);
         joins.over += 1;
         count -= 1;
@@ -2151,7 +2169,7 @@ fn zone(
                 "the automatic planes cut every room they cross; `+portal` faces that part the largest rooms take their place"
             };
             return Err(Error::Build(format!(
-                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds, with no two neighbours left that fit one room ({}{}): {advice}",
+                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds, with no two left that fit one room ({}{}): {advice}",
                 found.count,
                 facts.describe(),
                 first_idle.map(|f| format!("; {f}")).unwrap_or_default()

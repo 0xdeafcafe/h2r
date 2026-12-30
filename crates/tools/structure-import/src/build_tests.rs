@@ -1215,6 +1215,24 @@ fn past_512_rooms_the_lightest_join_first_and_never_pass_the_cap() {
 }
 
 #[test]
+fn past_512_rooms_a_light_one_between_heavy_ones_joins_one_apart_from_it() {
+    // Light and full rooms in turn: no neighbour of a light one fits.
+    const N: usize = 600;
+    let portals: Vec<(usize, [u16; 2])> = (0..N - 1).map(|i| (i, [i as u16, i as u16 + 1])).collect();
+    let mut load: Vec<(usize, usize)> = (0..N).map(|i| if i % 2 == 0 { (3, 3) } else { (ROOM_CAP, ROOM_CAP) }).collect();
+    // One with nothing drawn, beside a full one.
+    load[10] = (0, 0);
+    let mut found = bare_rooms(N, &portals);
+    let joins = join_rooms(&mut found, &load, N);
+    assert_eq!(joins, Joins { auto: 0, over: N - MAX_ROOMS });
+    assert_eq!(found.count, MAX_ROOMS);
+    assert_eq!(found.map[10], found.map[9]);
+    // The next lightest took the one across a full room.
+    assert_eq!(found.map[0], found.map[2]);
+    assert_ne!(found.map[0], found.map[1]);
+}
+
+#[test]
 fn rooms_past_512_with_no_neighbour_that_fits_stay() {
     let mut found = bare_rooms(MAX_ROOMS + 2, &[(0, [0, 1])]);
     let heavy = vec![(ROOM_CAP, ROOM_CAP); MAX_ROOMS + 2];
