@@ -101,6 +101,28 @@ fn a_map_name_shared_by_two_packages_requires_the_scenario_path() {
 }
 
 #[test]
+fn a_bare_name_is_the_disc_s_own_map_when_another_game_has_one_too() {
+    let map = |id, path: &str| Map {
+        id,
+        name: "Lockout".into(),
+        path: path.into(),
+        sort: 0,
+        custom: false,
+        community: false,
+    };
+    let maps = Catalogue::new([
+        map(1300, r"halo3\levels\multi\lockout\lockout"),
+        map(50, r"scenarios\multi\lockout\lockout"),
+    ]);
+    let open = |name: &str| {
+        let p = OpenParams { synchronous: false, map: name.into(), variant: None, max_players: 2, live: false };
+        Config::parse(p, &maps, &Variants::default(), false).unwrap().map
+    };
+    assert_eq!(open("lockout"), 50);
+    assert_eq!(open(r"halo3\levels\multi\lockout\lockout"), 1300);
+}
+
+#[test]
 fn variant_free_setup_is_opt_in_and_system_link_only() {
     let params = OpenParams {
         map: "lockout".into(),
