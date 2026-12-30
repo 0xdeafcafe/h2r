@@ -1,7 +1,7 @@
 # The assistant
 
 Status: Built. A conversation with the owner's own Claude, Codex or Ollama, in a pane of the editor. Skills and MCP servers of the owner's own are added in Settings.
-Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `ollama.rs`, `pipe.rs`, `connect.rs`, `usage.rs` how much of each plan is used, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `steps.rs`, `pictures.rs`), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs`, `ui/kit/motion.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, the captures in `headless/frame_shots.rs` and the layout in `headless/assistant_layout.rs`.
+Code: `crates/apps/studio/src/assistant/` (`mod.rs` the conversations and what is under way, `wire.rs` what the panel and a program say to each other, `claude.rs`, `codex.rs`, `ollama.rs`, `pipe.rs`, `connect.rs`, `usage.rs` how much of each plan is used, `conversation.rs`, `extras.rs` skills and servers of tools, `serve.rs` how a server is started and tested, `labels.rs`, `requests.rs`, `says.rs`, `steps.rs`, `pictures.rs`, `broke.rs` and `going_on.rs` what an answer that did not come does next, `list.rs` what the list says of each), `crates/apps/studio/src/ui/screens/assistant/` (the pane), `ui/kit/talk.rs`, `ui/kit/talk/states.rs`, `ui/kit/motion.rs` and `ui/kit/markdown.rs` (its parts), `ui/screens/settings/assistant.rs` (Settings), `ui/palette/ask.rs` (the command pane's row), `ui/console/ask.rs` (Ask Agent), `ui/screens/script/ask.rs` (Ask AI), `app/agent_edit.rs` (Agent requests), `api/assistant.rs` (`assistant.*`), `api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`), `api/server.rs` (`Listener::chat`). Tests: `assistant/tests.rs` and those in each file, `app/agent_edit_tests.rs`, `api/tests/chat_scope_tests.rs`, the captures in `headless/frame_shots.rs` and the layout in `headless/assistant_layout.rs`.
 Switch: none.
 
 ```text
@@ -33,14 +33,16 @@ the list until **Show Guilty Spark's chats** at its foot is pressed.
 | Part | What it does |
 |---|---|
 | Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`), its last letters still fading in. Right-click the last part of a reply for **Copy the answer**. |
-| The end | Short conversations sit against the input. A longer one follows the newest reply until the reader scrolls up. **Newest** resumes following. |
+| The end | A conversation begins at the top of the pane and grows down. Once it is taller than the pane it follows its end, until the reader scrolls up. A button at the foot then says **Newest**, or how much came since (**2 new answers**), and goes back to the end. |
 | What it does on the way | One line for all of it: [its steps](#its-steps). |
 | A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
 | A change | A card with one picture and a line across it: **After** at its left, **Before** at its right. Drag the line, or move it with Left and Right. Press a side to see it large. A new card's line sweeps across once. **3 changes** lists the values. **Keep** and **Take back** settle it; kept, the card says so for two seconds and folds to one line, which opens it again. A proposal has only **Pick in Review**. A refusal says why nothing changed. Its head folds open to the request. |
 | A step only the owner takes | The card gives the reason and the action. Picture generation stays in its editor, where the owner picks the references and presses **Make**. |
-| A question, or a permission | A card with a gold edge: the choices and a field, or what it asks to do with a yes in that word (**Start**, **Run**, else **Allow**), **Not now** and, where the program offers it, **Always allow**. **The request** shows exactly what it would send. |
-| The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
-| The box | The labels, the words, who answers, what it may touch, and Send, all in one frame. `Return` sends and `Shift+Return` begins a line. While it works five dots run along the frame's top edge and Send is **Stop**, with the seconds beside it. Messages sent meanwhile wait above the box. Press one to take it back. The composer scrolls when the queue or draft needs more room. |
+| A permission | A card with a gold edge: what it asks to do with a yes in that word (**Start**, **Run**, else **Allow**), **Not now** and, where the program offers it, **Always allow**. **The request** shows exactly what it would send. |
+| A question | A card with a gold edge, and a row for each answer with its number. A press picks one, and so does the key of its number while nothing is typed in. **Answer** sends what is picked and **You choose** leaves it to the program. What is typed in the box answers it too, in the person's own words (`App::assistant_answer_in_words`). |
+| Under an answer | **Copy**, **Ask again**, which sends the same message once more at the end and keeps this answer, and **Take back**, which takes back all that this answer changed, the newest first (`App::assistant_take_back`). Where nothing can be taken back it is off and says why (`App::assistant_keeps`). |
+| The owner's message | Blue, at the right. Pressed, it has **Edit and send again** and **Copy**. |
+| The box | The labels, the words, who answers, what it may touch, and Send, all in one frame. `Return` sends and `Shift+Return` begins a line. While it works five dots run along the frame's top edge and Send is **Stop**, with the seconds beside it. Messages sent meanwhile wait over the box, the first marked **Next**. Press one to take it back. The composer scrolls when the queue or draft needs more room. |
 | The line under the box | How much of the plan is used that answers, and what this chat came to. Pressed, it lists every limit of each connected account ([Usage](#usage)). Used up, it says when it is back and offers the other agent, where that one is connected. |
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
@@ -79,7 +81,8 @@ wrote always stand alone.
 
 | State | What shows |
 |---|---|
-| At work | The turning ring, what it does now in plain words, how many steps, and a small bar for each: gold for one that did not work |
+| Just sent | The turning ring and what it waits for: **Starting Claude** while its program starts, **Waiting for Claude** until it says something of this message (`said::waits_for`), and the seconds |
+| At work | The turning ring, what it does now in plain words and the seconds. Under it the last three steps before that, each with what came of it: gold for one that did not work (`said::live`) |
 | Done | A tick, one sentence that counts them by kind (`steps::sentence`: "Looked at 3 things, tried 2 places"), how long they took, and a fold arrow |
 | Open | Each step in the past tense with what came of it, on a rail. Press one for its request and its answer as they were sent. Left and Right fold and unfold |
 
@@ -102,17 +105,50 @@ A conversation with nothing in it asks what to change, over three things to
 ask about what is open: a level, a tag, or nothing (`labels::first_things`).
 Pressed, one goes into the box and is not sent. While nothing else wants him,
 [Guilty Spark](spark.md#a-visit) hovers over the question and it is in his
-words; else the panel asks it plainly and keeps no room for him. Where the
-program that answers is missing or signed out, the panel says that first.
+words; else the panel asks it plainly and keeps no room for him. The question
+goes once something is typed.
+
+Where the program that is to answer cannot, the page is **Who should answer?**
+and there is no box: Guilty Spark's guide, Codex, Claude and Ollama, each with
+how it stands and the one thing that gets it ready (`first::stands`): **Use
+it**, **Sign in**, **Get it**, **Download** or **Look again**. None comes
+before another for any other reason than its place in the list. An agent
+through Rush is there only when it can answer.
 
 ### Held to its drawing
 
 `headless/assistant_layout.rs` lays the panel out 396 points wide in each
-state of the tour (`working`, `answered`, `opened`, `asking`, `failed` and
-`empty` of [`tour.stand_in`](agent-api/agent-api-workspace.md#isolated-tour-stand-ins))
-and holds every part to the drawing's numbers within a point. The line of usage
-has a drawing of its own, and all else stands that much higher. Change a
-number there and in `ui/kit/talk.rs` together.
+state of the tour (`Moment` in `api/tour_state/assistant/moments.rs`, shown by
+[`tour.stand_in`](agent-api/agent-api-workspace.md#isolated-tour-stand-ins))
+and holds every part to the drawing's numbers within a point. A conversation
+counts from the top of its room and the box from the panel's foot. Change a
+number there and in `ui/kit/talk.rs` or `ui/kit/talk/states.rs` together.
+
+## When an answer does not come
+
+The message stays in the conversation, on disk too, and a card under it says
+what stands in the way (`assistant/broke.rs`, `assistant/going_on.rs`,
+`screens/assistant/held.rs`). ick changes neither the account nor the program
+without a press.
+
+| What happened | What goes on by itself | What can be pressed |
+|---|---|---|
+| The connection went (`wire::End::Lost`) | It is tried again after 4, 8, 16, 30 and 60 seconds, which the card counts down. After five tries it stops | **Try now**, **Stop trying** |
+| The plan is used up (`End::UsedUp`) | Nothing, until **Send it at 14:30** is pressed: then it goes once the plan is back, while ick is open | **Go on with** another that is connected and has some of its plan left, which is told all that was said; **Send it at** the time it is back |
+| Signed out (`End::SignedOut`) | Once **Sign in** is pressed the message goes as soon as the program says it is signed in | **Sign in**, the program's own; **Use another** |
+| It was stopped | Nothing | **Go on**, and a button that takes back what it changed. The card says what stands (`Stands::of`: "One rock is in the level") |
+| Anything else, a refusal among it | Nothing | **Try again**, **Connections** |
+
+Only a fault of the connection is tried again (`broke::lost_error`). A refusal,
+a limit and an error of the program never are, as the same message would get
+the same answer. The seconds count on a thread that wakes the window twice a
+second, so the panel asks for no frames in between.
+
+**Go on** and **Try again** send the message once more when nothing answered
+it. When the answer broke off half way the program is told to go on from there,
+in words the conversation does not show (`Conversation::resumption`). What the
+person sends while something goes by itself waits behind it. A question of
+[Guilty Spark](spark.md)'s is never tried again: he answers from the guide.
 
 ## Conversations
 
@@ -121,9 +157,21 @@ machine only and never in a package. `About` holds its package, map and tag as
 three fields, so that another grouping needs no new file.
 
 The list shows the conversations of the open package first, or of the open map
-for one with no package, and **All** adds the rest. Opening another map or
-package lists its own conversations in place of the one shown, unless that one
-is at work or something is typed in the box (`App::assistant_follow`).
+for one with no package, and those of **Other levels** under them. The field
+over it finds words in the names and in what was said, and shows the line they
+were said in (`assistant/list.rs`).
+
+| In a row | What it says |
+|---|---|
+| A gold dot | It waits for the person: a question, a permission, a sign-in |
+| A blue dot | It ended, and was not read |
+| A turning ring | It works |
+| The second line | What it waits for, what it does now, or what it did last (`list::line`) |
+| The dots at its right, a right click or the menu key | **Rename** (`F2`) and **Delete** |
+
+Opening another map or package lists its own conversations in place of the
+one shown, unless that one is at work or something is typed in the box
+(`App::assistant_follow`).
 
 The working folder is the package's own, or an empty one,
 `<data>/studio/assistant/empty`. **Work on ick itself** on the connections page
@@ -135,7 +183,8 @@ The labels above the box show the map, the tag in front and the selection.
 Right-click the attachment button or press Down while it has focus to see
 the package, camera and page in front (`labels.rs`). Press a label or menu
 entry to leave that context out until it would say something else.
-**Put labels back** in the menu restores it.
+**Put labels back** in the menu restores it. A picture shows itself, small,
+before the labels.
 Tags, things of the level and structures dropped on the pane go along as lines
 that name them. Files and pictures come from the button, or from the Finder
 while the pane has the keyboard.
