@@ -705,7 +705,7 @@ features = [
   { name = "Movement as a screen opens", is = "Keys over time for each piece", at = "Menus and HUD > Animation", keys = "Space", browser = "yes", api = "menus.track, menus.motion, ui.animate" },
   { name = "Play the menu", is = "Goes through it as a player does, with a controller or the keys", at = "Menus and HUD > a screen", keys = "P, Backspace, Escape", browser = "yes", api = "menus.press, ui.press" },
   { name = "Where a button leads", is = "A map of all the screens. Send a button to another, or find the way from one to the next", at = "Menus and HUD > Flow", keys = "Left, Right", browser = "yes", api = "flow.graph, flow.link, flow.open, flow.path, flow.check" },
-  { name = "New screen and parts", is = "A screen of your own out of ready parts, or parts you made", at = "Menus and HUD > New", browser = "yes", api = "ui.screen.new, menus.use, menus.part, menus.parts" },
+  { name = "New screen and parts", is = "A screen of your own out of ready parts, or parts you made. The game opens only the menus it has", at = "Menus and HUD > New", browser = "yes", api = "ui.screen.new, menus.use, menus.part, menus.parts" },
   { name = "All sizes", is = "A screen for one, two or four players, wide and square, side by side", at = "Menus and HUD > a screen", keys = "A, 1, 2, 3, 4, G", browser = "yes", api = "menus.set, ui.sheet" },
   { name = "Checks of a screen", is = "Words that don't fit, pieces off the edge, buttons to nowhere, with a button to mend each", at = "Menus and HUD > Checks", browser = "yes", api = "menus.checks, menus.mend, ui.check, ui.rule.fix" },
   { name = "The main menu's scene", is = "The place and the camera behind the main menu", at = "Menus and HUD > a screen > Scene", browser = "no", api = "menu.scene" },

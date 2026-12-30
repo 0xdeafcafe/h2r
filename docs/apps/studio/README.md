@@ -507,7 +507,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Movement as a screen opens | Keys over time for each piece | Menus and HUD > Animation | `Space` | Yes | Yes | `menus.track`, `menus.motion`, `ui.animate` |
 | Play the menu | Goes through it as a player does, with a controller or the keys | Menus and HUD > a screen | `P`, `Backspace`, `Escape` | Yes | Yes | `menus.press`, `ui.press` |
 | Where a button leads | A map of all the screens. Send a button to another, or find the way from one to the next | Menus and HUD > Flow | `Left`, `Right` | Yes | Yes | `flow.graph`, `flow.link`, `flow.open`, `flow.path`, `flow.check` |
-| New screen and parts | A screen of your own out of ready parts, or parts you made | Menus and HUD > New |  | Yes | Yes | `ui.screen.new`, `menus.use`, `menus.part`, `menus.parts` |
+| New screen and parts | A screen of your own out of ready parts, or parts you made. The game opens only the menus it has | Menus and HUD > New |  | Yes | Yes | `ui.screen.new`, `menus.use`, `menus.part`, `menus.parts` |
 | All sizes | A screen for one, two or four players, wide and square, side by side | Menus and HUD > a screen | `A`, `1`, `2`, `3`, `4`, `G` | Yes | Yes | `menus.set`, `ui.sheet` |
 | Checks of a screen | Words that don't fit, pieces off the edge, buttons to nowhere, with a button to mend each | Menus and HUD > Checks |  | Yes | Yes | `menus.checks`, `menus.mend`, `ui.check`, `ui.rule.fix` |
 | The main menu's scene | The place and the camera behind the main menu | Menus and HUD > a screen > Scene |  | Yes | No | `menu.scene` |
