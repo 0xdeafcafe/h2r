@@ -1059,7 +1059,8 @@ impl Ray {
 
 /// The nearest marker glyph the ray hits, with its distance along the ray.
 /// Glyphs are enlarged with distance from the ray's origin as they are
-/// drawn ([`glyph_scale`]).
+/// drawn ([`glyph_scale`]). One the ray starts inside is passed over: the
+/// eye stands in it, and it would take every click.
 pub fn pick_glyph<'a>(
     markers: impl IntoIterator<Item = &'a Marker>,
     ray: &Ray,
@@ -1070,6 +1071,10 @@ pub fn pick_glyph<'a>(
             let (lift, r) = glyph_bounds(glyph_of(m.block));
             let s = glyph_scale(ray.origin, m.position);
             let c = add(m.position, [0.0, 0.0, lift * s]);
+            let off = sub(ray.origin, c);
+            if dot(off, off) < (r * s) * (r * s) {
+                return None;
+            }
             ray.sphere(c, r * s).map(|t| (t, m))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))

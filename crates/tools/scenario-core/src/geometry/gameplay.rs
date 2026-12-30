@@ -183,6 +183,17 @@ mod tests {
         }
     }
 
+    /// A level opens with the camera at a player's start.
+    #[test]
+    fn a_marker_the_eye_stands_in_leaves_the_click_to_what_is_ahead() {
+        let mut ahead = marker(BlockKind::StartingLocations, 1);
+        let here = marker(BlockKind::StartingLocations, 0);
+        ahead.position = add(here.position, [12.0, 0.0, 0.0]);
+        let ray = Ray { origin: add(here.position, [0.0, 0.0, 0.1]), dir: [1.0, 0.0, 0.0] };
+        assert_eq!(pick(&[here, ahead], &ray), Some((BlockKind::StartingLocations, 1)));
+        assert_eq!(pick(&[here], &ray), None);
+    }
+
     #[test]
     fn flag_type_changes_the_pennant_and_an_unknown_one_keeps_it() {
         let flag = marker(BlockKind::NetgameFlags, 2);
