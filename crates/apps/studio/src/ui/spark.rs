@@ -619,7 +619,7 @@ impl Studio {
         let w = &mut self.spark;
         w.peeks |= peeks;
         if w.peeks {
-            w.stand = Some(Stand { at: [w.from[0], w.from[1] - OVER], words: None, clear: true, pick: 0 });
+            w.stand = Some(Stand::alone([w.from[0], w.from[1] - OVER]));
             w.size = Some(Size { tall: PEEKS, scale: ui.io().display_framebuffer_scale()[0].max(1.0) });
             // From here he grows, if somebody has him out.
             (w.room, w.tall, w.grows) = (window, PEEKS, true);

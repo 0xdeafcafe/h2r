@@ -265,15 +265,15 @@ network stream. **Stop stream** ends an active stream.
 | Parts of the HUD that stay behind the head | The whole HUD goes with it |
 | Moving the left hand, stock, muzzle or turn in the running game | Only the right hand's contact has a live call |
 | A scope tried in the running game, or a weapon's first scope | The renderer has the sights built in |
-| The arms in Look | They are lines, not the player's arms. Weapons has the arms |
+| Hands that let go of the gun in Look | They stay on it as the original holds it, wherever the stand-in's own hands are |
 | Frames skipped in the renderer, its passes for the eyes, the tick beside an eye frame | The renderer does not say them |
 
 The browser has no such page: what draws the level for it and the files it
 writes are the desktop's. On Windows it is the same page, and has not been tried
 there.
 
-In Look the gun is the one that lies on the ground, whose root may not be where
-the first person's is. The hold is judged in Weapons.
+In Look the gun and the hands on it are the first person's models, posed as the
+original holds them. **K** takes the hands away and leaves the gun.
 
 ## What the engine must give
 

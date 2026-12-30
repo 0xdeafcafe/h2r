@@ -34,6 +34,11 @@ pub struct Stand {
 }
 
 impl Stand {
+    /// Him at `at` with nothing to say.
+    pub fn alone(at: [f32; 2]) -> Self {
+        Self { at, words: None, clear: true, pick: 0 }
+    }
+
     /// Whether he, at `at` on the way to his place, is over his box: it
     /// comes once he is past it. In his place he never is, unless the room
     /// is too small to have them side by side.

@@ -201,9 +201,16 @@ impl HostLoader {
         }
     }
 
-    /// Loads render model `mode` by itself.
-    fn add_bare(&mut self, mode: TagId, gpu: (&wgpu::Device, &wgpu::Queue)) {
-        match load_bare(&mut self.o, &mut self.loaded, gpu, mode) {
+    /// Whether `tag` is a render model, which [`Self::add_bare`] loads.
+    pub fn is_bare(&self, tag: TagId) -> bool {
+        self.group(tag) == Some(MODE)
+    }
+
+    /// Loads render model `mode` by itself. Why it does not load is a gap of
+    /// [`Self::objects`] too.
+    pub fn add_bare(&mut self, mode: TagId, gpu: (&wgpu::Device, &wgpu::Queue)) -> Result<(), String> {
+        let loaded = load_bare(&mut self.o, &mut self.loaded, gpu, mode);
+        match &loaded {
             Ok(()) => {
                 self.index.insert(mode.0, mode);
                 self.shadow.insert(mode.0, ShadowTags::ALONE);
@@ -211,6 +218,7 @@ impl HostLoader {
             }
             Err(why) => self.gaps.push(format!("render model {:#010x}: {why}", mode.0)),
         }
+        loaded
     }
 
     /// Notes the names the shaders of `definition` read, from the shaders its
@@ -311,7 +319,8 @@ impl HostObjects {
                 let _ = loader.add(HostRead { definition, resolved, model }, (device, queue));
             }
             for mode in bare {
-                loader.add_bare(mode, (device, queue));
+                // Why not is among the gaps.
+                let _ = loader.add_bare(mode, (device, queue));
             }
             let used = loader.o.decoder.used().clone();
             match ahead {

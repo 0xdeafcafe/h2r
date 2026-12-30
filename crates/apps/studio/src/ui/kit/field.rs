@@ -739,7 +739,11 @@ pub(super) fn search_popup<'ui>(
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::ICON, y]);
     search(ui, &format!("{id}-find"), tip, tip.name, typed, width - 2.0 * space::ICON);
-    ui.set_cursor_screen_pos([x, ui.item_rect_max()[1] + space::ICON]);
+    // The room under it is an item: a list with no rows ends there.
+    let foot = ui.item_rect_max()[1];
+    ui.set_cursor_screen_pos([x, foot]);
+    ui.dummy([width, space::ICON]);
+    ui.set_cursor_screen_pos([x, foot + space::ICON]);
     Some(popup)
 }
 

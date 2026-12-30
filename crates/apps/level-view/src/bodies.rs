@@ -171,9 +171,15 @@ fn read_on(ctx: &gfx::GfxContext, open: &OpenParams, wanted: &mpsc::Receiver<Tag
     let (_, tables, _) = read::tables(open);
     let mut loader = tables.loader(scene::files(&source)?)?;
     for tag in wanted {
-        let read = loader.read(tag);
-        loader.release();
-        let one = match loader.add(read, (&ctx.device, &ctx.queue)) {
+        let gpu = (&ctx.device, &ctx.queue);
+        let added = if loader.is_bare(tag) {
+            loader.add_bare(tag, gpu).map(|()| true)
+        } else {
+            let read = loader.read(tag);
+            loader.release();
+            loader.add(read, gpu)
+        };
+        let one = match added {
             Ok(true) => {
                 let objects = loader.objects();
                 let there = HostPlacement {
