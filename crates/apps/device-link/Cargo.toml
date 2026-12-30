@@ -18,6 +18,8 @@ content-hash.workspace = true
 paired-link = { path = "../../platform/paired-link" }
 serde.workspace = true
 serde_json.workspace = true
+# Each block of a file goes over packed where that is smaller.
+zstd = { package = "zstd-any", path = "../../formats/zstd-any" }
 
 [target.'cfg(unix)'.dependencies]
 # The device's end: its own addresses, its log's pipe, how much room it has.

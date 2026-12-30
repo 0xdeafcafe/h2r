@@ -59,6 +59,22 @@ most the block under way. When the computer stops a transfer, it finishes sendin
 at a block boundary and waits for the device to close the connection after it
 has saved the blocks it received.
 
+A block is packed with zstd where that makes it smaller, and goes as it is where
+it does not (`parts::pack`): a film gains nothing, the menu's map loses more than
+half. Its hash is of the block itself, and the device checks it after unpacking.
+The computer reads and packs a few blocks ahead on a thread of its own
+(`Client::put`), so the network does not wait for either.
+
+| Before each block | Bytes | Is |
+|---|---|---|
+| index | 4 | which block of the file |
+| length | 4 | of what follows; the top bit says that it is packed |
+
+`SPEAKS` names the version of all of this in the TLS handshake. An app and a
+computer of different versions do not connect: the computer hears
+`NoLink::Version`, and the Devices page says that the app is from another version
+of ick, and that Play puts this one's there.
+
 ## The game that runs
 
 `h2host::link::tick` joins the two ends a few times a second, inside the app:

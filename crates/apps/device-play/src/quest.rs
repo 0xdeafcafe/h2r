@@ -3,7 +3,7 @@
 //! which alone reads it.
 
 use std::fs;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 use device_link::pairing::{Listens, Where};
@@ -14,6 +14,7 @@ use crate::build::{
 };
 use crate::driver::{Awake, Driver};
 use crate::made_of;
+use crate::route::{By, Route};
 use crate::tools::{Call, Fail, Stop, Tools};
 
 pub const BUNDLE: &str = "com.h2recomp.quest.game";
@@ -709,7 +710,7 @@ impl Driver for Quest {
         open(job)
     }
 
-    fn reach(&self, job: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail> {
+    fn reach(&self, job: &Job, at: &Where) -> Result<Vec<Route>, Fail> {
         // One that is there is used again, or each start would leave one.
         let there = format!("tcp:{}", at.port);
         let list = job.text(&adb(job.tools).args(["forward", "--list"]))?;
@@ -725,7 +726,10 @@ impl Driver for Quest {
         let port = port
             .parse()
             .map_err(|_| Fail::Said(format!("adb forward: {port}")))?;
-        Ok(vec![(Ipv4Addr::LOCALHOST, port).into()])
+        Ok(vec![Route {
+            at: (Ipv4Addr::LOCALHOST, port).into(),
+            by: By::Adb,
+        }])
     }
 }
 

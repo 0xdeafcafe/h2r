@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use crate::build::{App, Job};
 use crate::board::Reach;
 use crate::driver::{Awake, Driver};
+use crate::route::{By, Route};
 use crate::temp::Temp;
 use crate::tools::Fail;
 
@@ -50,6 +51,13 @@ pub struct StandIn {
     pub behind: AtomicBool,
     /// This many of the next connections are lost after a megabyte and a half.
     pub cuts: AtomicUsize,
+    /// It is reached by a tunnel as well, which takes this many bytes in a
+    /// hundredth of a second; nothing for none.
+    pub tunnel: AtomicUsize,
+    /// This many bytes went through the tunnel.
+    pub tunnelled: Arc<AtomicUsize>,
+    /// Its own address is not to be reached from here.
+    pub walled: AtomicBool,
     /// This many of the next installs lose the device on the way.
     pub drops: AtomicUsize,
     calls: Arc<Mutex<Vec<Value>>>,
@@ -66,6 +74,40 @@ fn cut(port: u16) -> SocketAddr {
         thread::spawn(move || std::io::copy(&mut from, &mut to));
         let _ = std::io::copy(&mut (&here).take(1_500_000), &mut &there);
         let _ = (here.shutdown(Shutdown::Both), there.shutdown(Shutdown::Both));
+    });
+    at
+}
+
+/// An address that leads to `port` and takes no more than `most` bytes in a
+/// hundredth of a second.
+fn slow(port: u16, most: usize, went: Arc<AtomicUsize>) -> SocketAddr {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let at = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for here in listener.incoming() {
+            let (Ok(mut here), went) = (here, Arc::clone(&went)) else {
+                return;
+            };
+            let Ok(mut there) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) else {
+                return;
+            };
+            let (mut from, mut to) = (there.try_clone().unwrap(), here.try_clone().unwrap());
+            thread::spawn(move || {
+                let _ = std::io::copy(&mut from, &mut to);
+                let _ = to.shutdown(Shutdown::Both);
+            });
+            thread::spawn(move || {
+                let mut bytes = vec![0; most];
+                while let Ok(n @ 1..) = here.read(&mut bytes) {
+                    if there.write_all(&bytes[..n]).is_err() {
+                        break;
+                    }
+                    went.fetch_add(n, Ordering::Relaxed);
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let _ = there.shutdown(Shutdown::Write);
+            });
+        }
     });
     at
 }
@@ -90,6 +132,9 @@ impl StandIn {
             away: AtomicBool::new(false),
             behind: AtomicBool::new(false),
             cuts: AtomicUsize::new(0),
+            tunnel: AtomicUsize::new(0),
+            tunnelled: Arc::default(),
+            walled: AtomicBool::new(false),
             drops: AtomicUsize::new(0),
             calls: Arc::default(),
         })
@@ -324,17 +369,30 @@ impl Driver for Drives {
         Ok(())
     }
 
-    fn reach(&self, _: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail> {
+    fn reach(&self, _: &Job, at: &Where) -> Result<Vec<Route>, Fail> {
+        let own = |at: SocketAddr| Route {
+            at,
+            by: By::Network,
+        };
         if self.0.behind.load(Ordering::Relaxed) {
             // One that nothing listens on: it was free a moment ago.
             let free = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-            return Ok(vec![free.local_addr().unwrap()]);
+            return Ok(vec![own(free.local_addr().unwrap())]);
         }
         let left = &self.0.cuts;
         if left.load(Ordering::Relaxed) > 0 {
             left.fetch_sub(1, Ordering::Relaxed);
-            return Ok(vec![cut(at.port)]);
+            return Ok(vec![own(cut(at.port))]);
         }
-        Ok(vec![(Ipv4Addr::LOCALHOST, at.port).into()])
+        let mut out = Vec::new();
+        let most = self.0.tunnel.load(Ordering::Relaxed);
+        if most > 0 {
+            let at = slow(at.port, most, Arc::clone(&self.0.tunnelled));
+            out.push(Route { at, by: By::Tunnel });
+        }
+        if !self.0.walled.load(Ordering::Relaxed) {
+            out.push(own((Ipv4Addr::LOCALHOST, at.port).into()));
+        }
+        Ok(out)
     }
 }

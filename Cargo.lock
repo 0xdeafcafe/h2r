@@ -3991,6 +3991,7 @@ dependencies = [
  "paired-link",
  "serde",
  "serde_json",
+ "zstd-any",
 ]
 
 [[package]]

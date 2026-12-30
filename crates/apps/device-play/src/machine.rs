@@ -124,6 +124,8 @@ struct Later {
     names: String,
     /// Nothing beside Halo 2 itself is among them.
     only_disc: bool,
+    /// What the game's log has of how it goes.
+    said: Option<String>,
     progress: Arc<Progress>,
     does: JoinHandle<Result<(), Option<Trouble>>>,
 }
@@ -997,6 +999,7 @@ impl Machine {
                 device,
                 names: listed(&reached.after),
                 only_disc: reached.after.iter().all(|name| name == run::REST),
+                said: None,
                 progress,
                 does,
             }),
@@ -1033,6 +1036,17 @@ impl Machine {
         for live in &mut board.live {
             let of = self.follows.iter().find(|f| f.device == live.device);
             live.follows = of.map(Later::stands);
+        }
+        for of in &mut self.follows {
+            let route = of.progress.route();
+            if route == of.said {
+                continue;
+            }
+            let Some(live) = board.live.iter_mut().find(|l| l.device == of.device) else {
+                continue;
+            };
+            of.said.clone_from(&route);
+            say(live, Level::Info, route.unwrap_or_default());
         }
     }
 

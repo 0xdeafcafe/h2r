@@ -54,6 +54,9 @@ workspace_library(
         ],
         "DEFAULT": [],
     }),
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )
 
 workspace_test(
@@ -82,4 +85,7 @@ workspace_test(
         ],
         "DEFAULT": [],
     }),
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )

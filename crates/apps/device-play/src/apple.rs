@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 
 use device_link::pairing::{Listens, Where};
@@ -17,6 +17,7 @@ use crate::build::{
 use crate::driver::{Awake, Driver};
 use crate::kept;
 use crate::made_of;
+use crate::route::{By, Route};
 use crate::tools::{Call, Fail, Stop, Tools};
 
 /// Where the app keeps what a computer reaches, in its container.
@@ -822,11 +823,11 @@ impl Driver for Apple {
         .map(|_| ())
     }
 
-    fn reach(&self, job: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail> {
+    fn reach(&self, job: &Job, at: &Where) -> Result<Vec<Route>, Fail> {
         let answer = devicectl(job.tools, job.stop, &job.places.work, |c| {
             c.args(["list", "devices"])
         })?;
-        let mut out: Vec<SocketAddr> = listed(&answer)
+        let mut out: Vec<Route> = listed(&answer)
             .into_iter()
             .filter(|l| l.device.id == job.device.id)
             .flat_map(|l| l.hosts().to_vec())
@@ -836,10 +837,16 @@ impl Driver for Apple {
                     .into_iter()
                     .flatten()
             })
+            .map(|at| Route { at, by: By::Tunnel })
             .collect();
-        out.extend(at.addresses());
+        let own = at.addresses().into_iter();
+        out.extend(own.map(|at| Route {
+            at,
+            by: By::Network,
+        }));
+        // The app lists its end of the tunnel among its own addresses.
         let mut seen = BTreeMap::new();
-        out.retain(|a| seen.insert(*a, ()).is_none());
+        out.retain(|r| seen.insert(r.at, ()).is_none());
         Ok(out)
     }
 }

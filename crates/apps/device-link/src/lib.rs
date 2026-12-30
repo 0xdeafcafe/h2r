@@ -32,7 +32,7 @@ use paired_link::tls::Speaks;
 /// that an older end would misread: the app and Studio are built from one
 /// tree, so a mismatch means that the app is to be built again.
 pub const SPEAKS: Speaks = Speaks {
-    alpn: b"h2dev/1",
+    alpn: b"h2dev/2",
     other: "device",
 };
 

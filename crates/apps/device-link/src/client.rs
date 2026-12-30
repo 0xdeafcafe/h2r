@@ -2,6 +2,8 @@
 
 use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::net::SocketAddr;
+use std::sync::mpsc::sync_channel;
+use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -19,6 +21,49 @@ pub struct Client {
     reads: BufReader<Reads>,
     writes: Writes,
     ends: Ends,
+    at: SocketAddr,
+    sent: u64,
+}
+
+/// This many blocks are read and packed ahead of the one that goes over.
+const AHEAD: usize = 6;
+
+/// A block as it goes over.
+struct Ready {
+    n: u32,
+    /// How long the block itself is.
+    len: u64,
+    packed: bool,
+    bytes: Vec<u8>,
+}
+
+impl Ready {
+    fn read(from: &mut (impl Read + Seek), file: &Want, blocks: &[Id], n: u32) -> Result<Self> {
+        let bytes = block(from, file.size, n).with_context(|| format!("reading {}", file.path))?;
+        ensure!(
+            Some(&Id::of(&bytes)) == blocks.get(n as usize),
+            "{} changed while it was sent",
+            file.path
+        );
+        let len = bytes.len() as u64;
+        let packed = parts::pack(&bytes);
+        Ok(Self {
+            n,
+            len,
+            packed: packed.is_some(),
+            bytes: packed.unwrap_or(bytes),
+        })
+    }
+
+    /// Writes it, and says how much that was.
+    fn write(&self, to: &mut impl Write) -> io::Result<u64> {
+        let packed = if self.packed { parts::PACKED } else { 0 };
+        let len = self.bytes.len() as u32 | packed;
+        to.write_all(&self.n.to_le_bytes())?;
+        to.write_all(&len.to_le_bytes())?;
+        to.write_all(&self.bytes)?;
+        Ok(8 + self.bytes.len() as u64)
+    }
 }
 
 /// Why there is no connection.
@@ -32,6 +77,19 @@ pub enum NoLink {
     /// Something answers and is not this pairing's device, or the device has
     /// another pairing by now.
     Strange,
+    /// The app there is of a version that this one does not speak with.
+    Version,
+}
+
+impl NoLink {
+    /// Whether it is kept over what another address said.
+    fn over(self, last: Self) -> bool {
+        match last {
+            Self::Version => false,
+            Self::Silent => true,
+            Self::Refused | Self::Strange => matches!(self, Self::Strange | Self::Version),
+        }
+    }
 }
 
 impl Client {
@@ -42,21 +100,28 @@ impl Client {
             "it has not said where it listens".to_owned(),
         );
         for addr in at {
-            match Self::connect_to(*addr, pairing) {
+            match Self::connect_to(SPEAKS, *addr, pairing) {
                 Ok(client) => return Ok(client),
                 // The one that says the most is kept.
-                Err(new) if why.0 == NoLink::Silent || new.0 == NoLink::Strange => why = new,
+                Err(new) if new.0.over(why.0) => why = new,
                 Err(_) => {}
             }
         }
         Err(why)
     }
 
-    fn connect_to(addr: SocketAddr, pairing: &Kept) -> Result<Self, (NoLink, String)> {
+    pub(crate) fn connect_to(
+        speaks: tls::Speaks,
+        addr: SocketAddr,
+        pairing: &Kept,
+    ) -> Result<Self, (NoLink, String)> {
         let strange = |e: anyhow::Error| (NoLink::Strange, format!("{e:#}"));
         let pin = pairing.pin().map_err(strange)?;
         let key = pairing.key().map_err(strange)?;
-        let (mut stream, _) = tls::connect(SPEAKS, addr, vec![pin]).map_err(|e| {
+        let (mut stream, _) = tls::connect(speaks, addr, vec![pin]).map_err(|e| {
+            if e.is::<tls::OtherVersion>() {
+                return (NoLink::Version, format!("{e:#}"));
+            }
             // Below the handshake is a socket nothing answered on.
             let why = match e.downcast_ref::<io::Error>().map(io::Error::kind) {
                 Some(io::ErrorKind::ConnectionRefused) => NoLink::Refused,
@@ -79,6 +144,8 @@ impl Client {
                 reads: BufReader::with_capacity(1 << 16, reads),
                 writes,
                 ends,
+                at: addr,
+                sent: 0,
             })
         };
         open().map_err(|e| (NoLink::Silent, e.to_string()))
@@ -151,7 +218,7 @@ impl Client {
         &mut self,
         file: &Want,
         blocks: &[Id],
-        from: &mut (impl Read + Seek),
+        from: &mut (impl Read + Seek + Send),
         mut told: impl FnMut(u64, u64) -> bool,
     ) -> Result<u64> {
         let needs = match self.call(&Ask::Put {
@@ -166,34 +233,50 @@ impl Client {
             .map(|n| parts::len(file.size, u64::from(*n)))
             .sum();
         let mut went = 0;
-        for n in needs {
-            if !told(went, all) {
-                // The device closes after saving the blocks it has read.
-                // Wait for that close before the caller can try again.
-                if self.writes.finish_sending().is_ok() {
-                    let _ = io::copy(&mut self.reads, &mut io::sink());
+        thread::scope(|scope| -> Result<()> {
+            // It ends with this scope: what is ready then has nobody to go to.
+            let (to, ready) = sync_channel(AHEAD);
+            scope.spawn(move || {
+                for n in needs {
+                    let made = Ready::read(from, file, blocks, n);
+                    let failed = made.is_err();
+                    if to.send(made).is_err() || failed {
+                        return;
+                    }
                 }
-                self.ends.end();
-                bail!(Stopped);
+            });
+            for block in ready {
+                if !told(went, all) {
+                    // The device closes after saving the blocks it has read.
+                    // Wait for that close before the caller can try again.
+                    if self.writes.finish_sending().is_ok() {
+                        let _ = io::copy(&mut self.reads, &mut io::sink());
+                    }
+                    self.ends.end();
+                    bail!(Stopped);
+                }
+                let block = block.inspect_err(|_| self.ends.end())?;
+                self.sent += block.write(&mut self.writes).context(Lost)?;
+                went += block.len;
             }
-            let bytes =
-                block(from, file.size, n).with_context(|| format!("reading {}", file.path))?;
-            if Some(&Id::of(&bytes)) != blocks.get(n as usize) {
-                self.ends.end();
-                bail!("{} changed while it was sent", file.path);
-            }
-            let len = (bytes.len() as u32).to_le_bytes();
-            for part in [&n.to_le_bytes()[..], &len, &bytes] {
-                self.writes.write_all(part).context(Lost)?;
-            }
-            went += bytes.len() as u64;
-        }
+            Ok(())
+        })?;
         self.writes.flush().context(Lost)?;
         told(went, all);
         match self.answer()? {
             Answer::Done => Ok(went),
             other => bail!("an answer that does not fit: {other:?}"),
         }
+    }
+
+    /// Where the device answered.
+    pub fn at(&self) -> SocketAddr {
+        self.at
+    }
+
+    /// How many bytes of files went over this connection, as they went.
+    pub fn sent(&self) -> u64 {
+        self.sent
     }
 
     pub fn commit(&mut self, set: Set, files: &[Want], only: bool) -> Result<()> {

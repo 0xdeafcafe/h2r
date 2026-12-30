@@ -255,6 +255,58 @@ fn a_connection_that_is_lost_is_made_again_and_the_copy_goes_on() {
     assert!(progress.run().trouble.is_none());
 }
 
+/// A disc whose first map is much, so that the ways to the device are tried.
+fn much(desk: &Desk) -> Vec<u8> {
+    let menu = noise(12 << 20);
+    let files: &[(&str, &[u8])] = &[("default.xbe", b"XBEH"), ("maps/mainmenu.map", &menu)];
+    fs::write(desk.places.root.join("disc/halo2.iso"), disc(files)).unwrap();
+    menu
+}
+
+#[test]
+fn the_quicker_way_to_the_device_takes_the_files() {
+    let desk = desk("run-routes");
+    let menu = much(&desk);
+    // 6 MB a second.
+    desk.device.tunnel.store(60_000, Ordering::Relaxed);
+    let (progress, done) = desk.go(&desk.order(What::Game));
+    done.expect("it plays");
+    assert_eq!(
+        fs::read(desk.there("disc/maps/mainmenu.map")).unwrap(),
+        menu
+    );
+    let tunnelled = desk.device.tunnelled.load(Ordering::Relaxed);
+    assert!(
+        (1 << 20..6 << 20).contains(&tunnelled),
+        "a little to try it, and no more: {tunnelled}"
+    );
+    let route = progress.route().expect("both were tried");
+    assert!(route.contains("Apple's developer tunnel took"), "{route}");
+    assert!(route.ends_with("The files go over the network"), "{route}");
+    let log = &progress.run().log;
+    assert!(log.iter().any(|l| **l == *route));
+    assert!(
+        log.iter().any(|l| l.contains("B/s over the network")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn the_tunnel_takes_them_where_nothing_else_gets_there() {
+    let desk = desk("run-walled");
+    let menu = much(&desk);
+    desk.device.tunnel.store(400_000, Ordering::Relaxed);
+    desk.device.walled.store(true, Ordering::Relaxed);
+    let (progress, done) = desk.go(&desk.order(What::Game));
+    done.expect("it plays");
+    assert_eq!(
+        fs::read(desk.there("disc/maps/mainmenu.map")).unwrap(),
+        menu
+    );
+    assert_eq!(progress.route(), None, "there was one way");
+    assert!(desk.device.tunnelled.load(Ordering::Relaxed) > 12 << 20);
+}
+
 #[test]
 fn an_install_that_loses_the_device_is_done_again() {
     let desk = desk("run-drop");

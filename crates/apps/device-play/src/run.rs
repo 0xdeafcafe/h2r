@@ -3,9 +3,9 @@
 //! stopped at any point and goes on from there when it is asked again.
 
 use std::fmt::Display;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,11 +17,12 @@ use serde_json::json;
 
 use crate::board::{Device, Joins, Kind, Mend, Need, Reach, Run, Sends, Stage, Stands, Step, Trouble};
 use crate::build::{App, Job, Places};
-use crate::content::{Hashes, Listed, Much, Parcel, has, listed, send, size_words, way_words};
+use crate::content::{Hashes, Listed, Much, Parcel, has, listed, send_told, size_words, way_words};
 use crate::driver::Driver;
 use crate::kept::{Memory, Put, now};
 use crate::order::{self, Turn};
 use crate::remedy::trouble;
+use crate::route::{self, Pace, Route, Routes};
 use crate::talk::Way;
 use crate::tools::{Fail, Stop, Tools};
 use crate::watch::Watch;
@@ -38,6 +39,8 @@ const ANSWERS: Duration = Duration::from_secs(180);
 const ASKED: Duration = Duration::from_secs(20);
 /// Between two looks at a device that is not ready.
 const LOOKS: Duration = Duration::from_millis(300);
+/// How long the other addresses of a device may take to answer.
+const OTHERS: Duration = Duration::from_secs(3);
 
 /// What is left to do to a copy before it goes, on the run's own thread.
 #[derive(Clone)]
@@ -157,6 +160,7 @@ struct Shown {
     since: Instant,
     /// It said what it does, so there was something to do.
     said: bool,
+    route: Option<String>,
 }
 
 /// A run as it is seen from outside, while another thread does it.
@@ -214,6 +218,7 @@ impl Progress {
                 },
                 since: Instant::now(),
                 said: false,
+                route: None,
             }),
             stop: Stop::default(),
         }
@@ -250,6 +255,17 @@ impl Progress {
                 words.clone_into(&mut step.now);
             }
         }
+    }
+
+    /// How the files go, once that was found out: a line for the log of the
+    /// game as well.
+    pub fn route(&self) -> Option<String> {
+        self.shown().route.clone()
+    }
+
+    fn goes_by(&self, words: String) {
+        self.log(&words);
+        self.shown().route = Some(words);
     }
 
     /// A line a tool said. The oldest go when there are very many.
@@ -327,6 +343,47 @@ impl Progress {
     }
 }
 
+/// How much of `parcels` is not there. One that does not answer is found out
+/// by what is sent to it next.
+fn lacks(client: &mut Client, parcels: &[Parcel]) -> u64 {
+    let of = |client: &mut Client, parcel: &Parcel| -> anyhow::Result<u64> {
+        let (paths, _) = client.plan(parcel.set, &parcel.wants())?;
+        let pieces = parcel.pieces.iter();
+        let going = pieces.filter(|p| paths.contains(&p.want.path));
+        Ok(going.map(|p| p.want.size).sum())
+    };
+    let each = parcels.iter().map(|parcel| of(client, parcel));
+    each.sum::<anyhow::Result<u64>>().unwrap_or(0)
+}
+
+/// Those of `routes` that answer soon, each with a connection. One that
+/// nothing answers on takes longer than the copy would gain by it.
+fn answering(way: &Way, routes: Vec<Route>) -> Vec<(Route, Client)> {
+    let (to, opened) = mpsc::channel();
+    for route in routes {
+        let (to, pairing) = (to.clone(), way.pairing.clone());
+        let asks = move || {
+            let client = Way::connect_by(&[route], &pairing).and_then(Does::timed);
+            if let Ok(client) = client {
+                let _ = to.send((route, client));
+            }
+        };
+        let asks = thread::Builder::new()
+            .name("device-route".to_owned())
+            .spawn(asks);
+        if let Err(e) = asks {
+            eprintln!("devices: {e}");
+        }
+    }
+    drop(to);
+    let until = Instant::now() + OTHERS;
+    let mut out = Vec::new();
+    while let Ok(found) = opened.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        out.push(found);
+    }
+    out
+}
+
 /// Whether a tool says that the device went away while it was at work.
 fn dropped(said: &str) -> bool {
     let said = said.to_lowercase();
@@ -371,6 +428,7 @@ pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Op
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     let memory = with.memory;
     progress.stage(order, memory, Stage::Check, || does.check())?;
@@ -408,6 +466,7 @@ pub fn after(progress: &Progress, order: &Order, with: &With, app: &App) -> Resu
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     progress.stands(
         Stage::Content,
@@ -449,6 +508,7 @@ pub fn visit(progress: &Progress, order: &Order, with: &With, opens: bool) -> Re
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     let device = &order.device;
     let find = || -> Result<Way, Wrong> {
@@ -522,6 +582,7 @@ pub fn join(progress: &Progress, order: &Order, with: &With, opens: bool) -> Cam
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     let found = does.join(awake.tunnel, opens).unwrap_or_else(|wrong| {
         There::Not(match wrong {
@@ -586,6 +647,7 @@ struct Does<'a> {
     order: &'a Order,
     with: &'a With<'a>,
     job: &'a Job<'a>,
+    routes: Routes,
 }
 
 impl Does<'_> {
@@ -670,14 +732,16 @@ impl Does<'_> {
             .of(&device.id)
             .pairing
             .ok_or_else(|| Wrong::Trouble(unlinked(device)))?;
-        Ok(Way {
-            at: self.with.driver.reach(self.job, at)?,
-            pairing,
-        })
+        let mut at = self.with.driver.reach(self.job, at)?;
+        self.routes.arrange(&mut at);
+        Ok(Way { at, pairing })
     }
 
     fn client(&self, way: &Way) -> Result<Client, (NoLink, String)> {
-        let client = way.connect()?;
+        Self::timed(way.connect()?)
+    }
+
+    fn timed(client: Client) -> Result<Client, (NoLink, String)> {
         client
             .set_timeout(Some(ANSWERS))
             .and_then(|()| client.set_send_timeout(Some(STUCK)))
@@ -743,6 +807,68 @@ impl Does<'_> {
         }
     }
 
+    /// The connection to send `parcels` by. Where the device has more than one
+    /// address and much is to go, some of it goes by each, and the one that
+    /// took the most is used from then on.
+    fn quickest(
+        &self,
+        (mut way, mut client): (Way, Client),
+        parcels: &[Parcel],
+        how: &How,
+    ) -> Result<(Way, Client), (NoLink, String)> {
+        let used = client.at();
+        let others = self.routes.to_try(used);
+        let Some(by) = self.routes.by(used).filter(|_| self.routes.untried()) else {
+            return Ok((way, client));
+        };
+        if others.is_empty() || lacks(&mut client, parcels) < route::WORTH {
+            return Ok((way, client));
+        }
+        self.progress.tell(
+            &format!("Finding the quickest way to {}", self.name()),
+            None,
+        );
+        let mut open = vec![(Route { at: used, by }, client)];
+        open.extend(answering(&way, others));
+        let mut rates = Vec::with_capacity(open.len());
+        if open.len() == 1 {
+            self.routes.found(&rates);
+            return Ok((way, open.remove(0).1));
+        }
+        for (route, mut client) in open {
+            rates.push((route, self.tries(&mut client, parcels, how)));
+            if self.stopped() || !(how.goes_on)() {
+                return Ok((way.clone(), self.client(&way)?));
+            }
+        }
+        self.routes.found(&rates);
+        self.routes.arrange(&mut way.at);
+        let client = self.client(&way)?;
+        if let Some(by) = self.routes.by(client.at()) {
+            self.progress.goes_by(route::found_words(&rates, by));
+        }
+        Ok((way, client))
+    }
+
+    /// Sends some of `parcels` by one address: how many bytes a second it
+    /// took, and none when it broke. The connection is over after it.
+    fn tries(&self, client: &mut Client, parcels: &[Parcel], how: &How) -> f64 {
+        let mut began = None;
+        let sent = send_told(client, parcels, &mut |at| {
+            let began: &mut Instant = began.get_or_insert_with(Instant::now);
+            at.went < route::TRIED
+                && began.elapsed() < route::TRIED_FOR
+                && !self.stopped()
+                && (how.goes_on)()
+        });
+        let broke = sent.is_err_and(|e| !e.is::<Stopped>());
+        let took = began.map_or(0.0, |b| b.elapsed().as_secs_f64());
+        if broke || took <= 0.0 {
+            return 0.0;
+        }
+        client.sent() as f64 / took
+    }
+
     /// Sends `parcels`. Where the connection is lost another is made, and goes
     /// on with what is missing.
     fn carry(
@@ -754,6 +880,11 @@ impl Does<'_> {
     ) -> Result<Carried, Wrong> {
         let mut tries = 0;
         for _ in 0..LOSSES {
+            (way, client) = match self.quickest((way, client), parcels, how) {
+                Ok(there) => there,
+                Err((_, why)) => self.again(app, &mut tries, how.opens, why)?,
+            };
+            let at = client.at();
             let mut first = None;
             let mut went = 0;
             let sent = self.send(&mut client, parcels, how, &mut |n| {
@@ -767,6 +898,7 @@ impl Does<'_> {
                 Err(e) => return Err(e.into()),
             };
             drop(client);
+            self.routes.broke(at);
             if went > 0 {
                 tries = 0;
             }
@@ -838,13 +970,17 @@ impl Does<'_> {
             return Ok(Err(None));
         };
         let way = self.way(&at)?;
-        let first = way.at.first().filter(|a| Some(a.ip()) == tunnel).copied();
-        let connect = |at: &[SocketAddr]| Client::connect(at, &way.pairing);
+        let first = way
+            .at
+            .first()
+            .filter(|r| Some(r.at.ip()) == tunnel)
+            .copied();
+        let connect = |at: &[Route]| Way::connect_by(at, &way.pairing);
         let client = match first {
             // It is this device for certain, so what it refuses there it
             // refuses at every address, and each may take seconds.
             Some(first) => connect(&[first]).or_else(|e| match e.0 {
-                NoLink::Refused => Err(e),
+                NoLink::Refused | NoLink::Version => Err(e),
                 _ => connect(&way.at[1..]),
             }),
             None => connect(&way.at),
@@ -900,6 +1036,7 @@ impl Does<'_> {
                 let way = self.way(&at)?;
                 match self.client(&way) {
                     Ok(client) => return Ok((way, client)),
+                    Err(e) if e.0 == NoLink::Version => return Err(no_link(device, e).into()),
                     Err(e) => why = e,
                 }
             }
@@ -1262,25 +1399,42 @@ impl Does<'_> {
         how: &How,
         counts: &mut dyn FnMut(u64),
     ) -> anyhow::Result<()> {
-        let went = send(client, parcels, &mut |n, all, name| {
-            counts(n);
-            let (before, of) = how.of.unwrap_or((0, all));
+        let by = self.routes.by(client.at());
+        let goes = |per_s: f64| {
+            let by = by.map_or("the network", route::By::words);
+            format!("{} over {by}", route::speed_words(per_s))
+        };
+        let began = Instant::now();
+        let mut pace = Pace::default();
+        let went = send_told(client, parcels, &mut |at| {
+            counts(at.done);
+            let (before, of) = how.of.unwrap_or((0, at.all));
             let share = if of == 0 {
                 1.0
             } else {
-                (before + n) as f32 / of as f32
+                (before + at.done) as f32 / of as f32
             };
-            self.progress.tell(&way_words(name, n, all), Some(share));
+            pace.add(Instant::now(), at.went);
+            let mut words = way_words(at.name, at.done, at.all);
+            if let Some(per_s) = pace.per_s() {
+                words = format!("{words}, {}", goes(per_s));
+            }
+            self.progress.tell(&words, Some(share));
             !self.stopped() && (how.goes_on)()
         })?;
-        if went.files > 0 {
-            eprintln!(
-                "devices: {} files, {}, to {}",
-                went.files,
-                size_words(went.bytes),
-                self.name()
-            );
+        if went.files == 0 {
+            return Ok(());
         }
+        let per_s = went.bytes as f64 / began.elapsed().as_secs_f64().max(0.001);
+        let words = format!(
+            "{} files, {}, to {}, {}",
+            went.files,
+            size_words(went.bytes),
+            self.name(),
+            goes(per_s)
+        );
+        eprintln!("devices: {words}");
+        self.progress.log(&words);
         Ok(())
     }
 
@@ -1473,6 +1627,12 @@ pub fn no_link(device: &Device, (why, said): (NoLink, String)) -> Trouble {
             what: format!("{name} is linked with another computer by now"),
             todo: "Link it with this one again".into(),
             mend: Some(Mend::Link),
+            said,
+        },
+        NoLink::Version => Trouble {
+            what: format!("The app on {name} is from another version of ick"),
+            todo: "Play on it, which puts the app of this one there".into(),
+            mend: Some(Mend::Again),
             said,
         },
         NoLink::Refused => Trouble {

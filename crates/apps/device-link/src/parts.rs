@@ -12,6 +12,23 @@ pub use content_hash::Sha256 as Id;
 /// file is named in a few thousand of them.
 pub const BLOCK: u64 = 1 << 20;
 
+/// Set in the length that is sent before a block whose bytes are packed.
+pub const PACKED: u32 = 1 << 31;
+
+/// How hard a block is packed: quicker than any network it goes over.
+const LEVEL: i32 = 3;
+
+/// `bytes` packed, unless that saves nothing: a film is packed already.
+pub fn pack(bytes: &[u8]) -> Option<Vec<u8>> {
+    let packed = zstd::bulk::compress(bytes, LEVEL).ok()?;
+    (packed.len() < bytes.len()).then_some(packed)
+}
+
+/// The block that `bytes` were packed from.
+pub fn unpack(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    zstd::bulk::decompress(bytes, BLOCK as usize)
+}
+
 /// A file's id: its size and its blocks' hashes, hashed. It is known without
 /// reading the file again once the blocks are.
 pub fn of_blocks(size: u64, blocks: &[Id]) -> Id {
@@ -81,6 +98,23 @@ mod tests {
         assert_eq!(blocks[2], Id::of(&bytes[BLOCK as usize * 2..]));
         assert_eq!(count(0), 0);
         assert!(cut(&bytes[..], |_| false).is_err(), "it can be stopped");
+    }
+
+    #[test]
+    fn a_block_is_packed_only_where_that_is_smaller() {
+        let tags: Vec<u8> = (0..BLOCK as usize).map(|i| (i / 900) as u8).collect();
+        let packed = pack(&tags).expect("tags repeat themselves");
+        assert!(packed.len() < tags.len() / 10);
+        assert_eq!(unpack(&packed).unwrap(), tags);
+        let mut film = Vec::new();
+        while film.len() < BLOCK as usize {
+            let more = Id::of(&film.len().to_le_bytes());
+            film.extend_from_slice(&more.0);
+        }
+        assert_eq!(pack(&film), None);
+        assert!(unpack(&film).is_err());
+        let long = zstd::bulk::compress(&vec![0; BLOCK as usize + 1], LEVEL).unwrap();
+        assert!(unpack(&long).is_err(), "no block is longer");
     }
 
     #[test]

@@ -161,7 +161,8 @@ pub enum Ask {
         files: Vec<Want>,
     },
     /// One file, by its blocks. It answers with those it needs; they follow
-    /// as `index, length, bytes` (little-endian `u32`s), and it answers again.
+    /// as `index, length, bytes` (little-endian `u32`s; the top bit of the
+    /// length says that the bytes are packed), and it answers again.
     Put {
         file: Want,
         blocks: Vec<Id>,

@@ -757,8 +757,7 @@ fn take(
     left: impl Fn(u64),
 ) -> Result<()> {
     let needs = part.needs.clone();
-    let mut to_come = part.to_come();
-    left(to_come);
+    left(part.to_come());
     say(
         writes,
         &Answer::Needs {
@@ -775,14 +774,21 @@ fn take(
             return Ok(());
         }
         let [n, len] = [read_array::<4>(reads)?, read_array::<4>(reads)?].map(u32::from_le_bytes);
+        let packed = len & parts::PACKED != 0;
+        let len = len & !parts::PACKED;
         ensure!(u64::from(len) <= parts::BLOCK, "a block that is too long");
         bytes.resize(len as usize, 0);
         reads.read_exact(&mut bytes)?;
-        if let Err(e) = part.take(n, &bytes) {
+        let took = if packed {
+            let block = parts::unpack(&bytes).context("a block came damaged");
+            block.and_then(|block| part.take(n, &block))
+        } else {
+            part.take(n, &bytes)
+        };
+        if let Err(e) = took {
             wrong.get_or_insert(e);
         }
-        to_come = to_come.saturating_sub(u64::from(len));
-        left(to_come);
+        left(part.to_come());
     }
     let done = wrong.map_or_else(|| part.finish(), Err);
     say(writes, &done.map_or_else(|e| no(&e), |()| Answer::Done))

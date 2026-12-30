@@ -524,6 +524,47 @@ fn a_game_that_runs_takes_new_maps_and_keeps_the_ones_it_has() {
 }
 
 #[test]
+fn blocks_go_packed_and_arrive_as_they_were() {
+    let temp = Temp::new("packed");
+    let (_host, kept) = paired(&temp, Some("It waits"));
+    let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    // The first block repeats itself, and the last two do not.
+    let mut map = vec![7; 1 << 20];
+    while map.len() < 3 << 20 {
+        let more = crate::parts::Id::of(&map.len().to_le_bytes());
+        map.extend_from_slice(&more.0);
+    }
+    let (file, blocks) = want("maps/a.map", &map);
+    let went = client
+        .put(&file, &blocks, &mut Cursor::new(&map), |_, all| {
+            assert_eq!(all, map.len() as u64, "what is told is of the file");
+            true
+        })
+        .unwrap();
+    assert_eq!(went, map.len() as u64);
+    let sent = client.sent();
+    assert!((2 << 20..(2 << 20) + 5000).contains(&sent), "{sent}");
+    client
+        .commit(Set::Disc, std::slice::from_ref(&file), true)
+        .unwrap();
+    let there = temp.places().content.join("disc/maps/a.map");
+    assert_eq!(std::fs::read(there).unwrap(), map);
+}
+
+#[test]
+fn an_app_of_another_version_is_known_for_one() {
+    let temp = Temp::new("version");
+    let (_host, kept) = paired(&temp, None);
+    let old = paired_link::tls::Speaks {
+        alpn: b"h2dev/1",
+        ..crate::SPEAKS
+    };
+    let (why, said) = Client::connect_to(old, at(&temp)[0], &kept).err().unwrap();
+    assert_eq!(why, NoLink::Version);
+    assert!(said.contains("another version"), "{said}");
+}
+
+#[test]
 fn a_connection_that_ends_is_told_from_a_refusal() {
     let temp = Temp::new("ends");
     let (_host, kept) = paired(&temp, None);

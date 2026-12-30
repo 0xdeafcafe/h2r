@@ -117,6 +117,23 @@ blocks by their hashes ([device-link.md](device-link.md)).
 Apple's systems run only code that is signed inside the app, so the module
 (about 345 MB) is part of it there.
 
+### Which way it goes
+
+An Apple device is reached by the developer tunnel and by its own address on the
+network. Which takes more differs from home to home, so with 32 MB or more to
+send, 8 MiB or three seconds of it go over each, and the one that took the most
+is used from then on (`Does::quickest`, `route.rs`). The device keeps what came
+either way, so nothing goes twice.
+
+- The other addresses get three seconds to answer. One that does not is left out.
+- When the way in use breaks, the next connection takes whichever answers, and
+  the two are tried again. One that broke twice is used last.
+- The run's log and the game's log have what each took: "Apple's developer tunnel
+  took 3.0 MB/s, the network took 9.4 MB/s. The files go over the network".
+- The Devices page has the speed of the last seconds beside the file under way:
+  "shared.map, 41 of 183 MB, 9.1 MB/s over the network". It counts the files'
+  own bytes, not the packed ones.
+
 ## The level that is open
 
 `play/for_device.rs` in Studio writes the copy Play starts here: with the

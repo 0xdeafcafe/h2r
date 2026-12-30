@@ -54,8 +54,8 @@ pub struct Piece {
     start: u64,
 }
 
-pub trait Reads: Read + Seek {}
-impl<T: Read + Seek> Reads for T {}
+pub trait Reads: Read + Seek + Send {}
+impl<T: Read + Seek + Send> Reads for T {}
 
 impl Piece {
     pub fn open(&self) -> io::Result<Box<dyn Reads>> {
@@ -345,6 +345,27 @@ pub fn has(client: &mut Client, parcels: &[Parcel]) -> Result<bool> {
 /// Sends the files the device lacks, and of each only the blocks it lacks. A
 /// lost connection is a [`device_link::client::Lost`]: another one goes on.
 pub fn send(client: &mut Client, parcels: &[Parcel], told: Told) -> Result<Went> {
+    send_told(client, parcels, &mut |at| told(at.done, at.all, at.name))
+}
+
+/// How far [`send_told`] is.
+#[derive(Clone, Copy, Debug)]
+pub struct At<'a> {
+    /// What is there of the files it sends, and what they are in all.
+    pub done: u64,
+    pub all: u64,
+    /// The file under way.
+    pub name: &'a str,
+    /// What went over: `done` without the blocks that were there before.
+    pub went: u64,
+}
+
+/// [`send`], with more to tell.
+pub fn send_told(
+    client: &mut Client,
+    parcels: &[Parcel],
+    told: &mut dyn FnMut(&At) -> bool,
+) -> Result<Went> {
     let mut lacking = Vec::with_capacity(parcels.len());
     let mut room = u64::MAX;
     for parcel in parcels {
@@ -376,9 +397,15 @@ pub fn send(client: &mut Client, parcels: &[Parcel], told: Told) -> Result<Went>
             }
             let mut from = piece.open()?;
             let name = piece.want.path.rsplit('/').next().unwrap_or_default();
+            let over = went.bytes;
             went.bytes += client.put(&piece.want, &piece.blocks, &mut from, |n, of| {
-                // The blocks it has count as sent.
-                told(before + piece.want.size - of + n, all, name)
+                told(&At {
+                    // The blocks it has count as sent.
+                    done: before + piece.want.size - of + n,
+                    all,
+                    name,
+                    went: over + n,
+                })
             })?;
             went.files += 1;
             before += piece.want.size;
