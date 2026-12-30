@@ -167,6 +167,21 @@ fn water_has_the_light_and_the_mirror_of_the_level_s_own_sky() {
     let plain = given(&t).sheets[0].look.colour;
     call(&mut api, &mut app, m::LEVEL_SKY_START, json!({"preset": "night under the ring"}));
     settle(&mut app);
+    let kept = given(&t);
+    assert_eq!(kept.sheets[0].look.colour, plain, "the game still has this level's first sky over it");
+    assert!(kept.sky.is_none());
+    let worn = app.pairing.environment.own.dressing().0.expect("water");
+    assert!(worn.sky.is_some(), "the picture has the new one");
+
+    // A level made here has its sky in it.
+    let dir = content::store::maps_dir(&t.path("data")).join("mine");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind": "multiplayer", "template": "courtyard"}"#).unwrap();
+    app.opened_package = Some("mine".into());
+    level_docs::tick(&mut app, Instant::now());
+    call(&mut api, &mut app, m::LEVEL_WATER_DO, json!({"ops": [pool(1.5)]}));
+    call(&mut api, &mut app, m::LEVEL_SKY_START, json!({"preset": "night under the ring"}));
+    settle(&mut app);
     let night = given(&t);
     assert!(
         night.sheets[0].look.colour[1] < plain[1] / 2.0,
