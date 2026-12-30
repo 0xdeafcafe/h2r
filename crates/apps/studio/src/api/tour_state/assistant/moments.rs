@@ -344,7 +344,7 @@ pub(crate) fn moment(app: &mut App, at: Moment, step: Option<u64>) -> Result<(As
     assistant.show_tour_conversation(chat, asks(at));
     let label = |kind, short: &str, long: &str| Label { kind, short: short.into(), long: long.into() };
     assistant.stand_in_labels = Some(vec![
-        label("Map", "coagulation", "Map open: coagulation"),
+        label("Map", "Coagulation", "Map open: Coagulation"),
         label("Selection", "Red base", "Selected in the level: Red base"),
     ]);
     let ago = |secs| Instant::now().checked_sub(Duration::from_secs(secs));

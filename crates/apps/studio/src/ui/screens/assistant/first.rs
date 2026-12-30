@@ -150,7 +150,7 @@ impl Assistant {
         room.scroll(ui, "##assistant-nobody", |column| {
             column.inset(ROUND, |body| {
                 body.space(OVER_WHO);
-                body.put(|width| talk::welcome(ui, "Who should answer?", "", 1.0, width));
+                body.put(|width| talk::heading(ui, "Who should answer?", width));
                 body.gap(APART);
                 body.put(|width| {
                     let use_it = Button::new("assistant-by-guide", "Use it", "Guilty Spark answers from the guide. Nothing leaves this computer");
