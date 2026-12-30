@@ -464,6 +464,7 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
     crate::sandbox::record(
         "a30",
         Some(crate::sandbox::Built {
+            image: String::new(),
             sandbox: "native".into(),
             health: "halo1".into(),
             hud: "halo1".into(),

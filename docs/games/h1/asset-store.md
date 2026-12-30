@@ -545,6 +545,7 @@ No level is built, opened or checked on the thread that asks the backend for it 
 | the game | takes a ready level as a `StoreFile::reader` over its skeleton, or waits for that one level |
 
 The bytes served are the image's either way: a caller never gets another file while a level resolves.
+What a level was built for (its rules, physics, HUD and tag formats) follows the image the game opened (`ActiveSandbox::opened`), not the newest resolve of that level (`game_core::sandbox::loaded`).
 
 | Held | Bound |
 |---|---|

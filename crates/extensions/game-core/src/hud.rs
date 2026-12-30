@@ -225,6 +225,7 @@ mod tests {
 
     fn built(hud: &str) -> crate::sandbox::Built {
         crate::sandbox::Built {
+            image: String::new(),
             sandbox: hud.into(),
             health: if hud == "halo1" { "halo1" } else { "halo2" }.into(),
             hud: hud.into(),

@@ -68,6 +68,9 @@ pub struct ActiveSandbox(Arc<Mutex<InForce>>);
 struct InForce {
     id: String,
     unserved: Vec<Unserved>,
+    /// The image each level was last opened from, by [`plain_name`]; empty
+    /// for its own file.
+    opened: HashMap<String, String>,
 }
 
 /// A level whose open was refused.
@@ -91,6 +94,7 @@ impl Default for ActiveSandbox {
         Self(Arc::new(Mutex::new(InForce {
             id: NATIVE.to_owned(),
             unserved: Vec::new(),
+            opened: HashMap::new(),
         })))
     }
 }
@@ -114,6 +118,19 @@ impl ActiveSandbox {
         }
         now.id = id.to_owned();
         now.unserved.clear();
+    }
+
+    /// The `LevelId` of the image the level `name` was last opened from,
+    /// empty for its own file; `None` for one not opened. The level may be
+    /// resolved for other sandboxes since, ahead of its next load.
+    pub fn opened(&self, name: &str) -> Option<String> {
+        self.lock().opened.get(&plain_name(name)).cloned()
+    }
+
+    /// `level` was opened from the image `id`. The level backend notes
+    /// each open.
+    pub fn note_opened(&self, level: &str, id: Option<&str>) {
+        self.lock().opened.insert(plain_name(level), id.unwrap_or_default().to_owned());
     }
 
     /// Why `name`, a level or its map file's stem, was refused at its last
@@ -940,6 +957,7 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         }
         if let Some(h) = self.held.get_mut(&key) {
             h.opens += 1;
+            self.active.note_opened(&key, h.id.as_deref());
         }
         if self.is_native(&key) {
             self.inner.opened(path);

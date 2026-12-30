@@ -249,6 +249,7 @@ mod tests {
         crate::sandbox::record(
             "fmt_riverworld",
             Some(crate::sandbox::Built {
+                image: String::new(),
                 sandbox: "halo3".into(),
                 health: "halo2".into(),
                 hud: "halo3".into(),

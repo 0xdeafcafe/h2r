@@ -235,6 +235,7 @@ fn level_map_serves_native_from_the_disc_and_a_sandbox_from_its_image() {
     assert_eq!(r.read(built.len()), built);
     assert_eq!(r.backend.level_of("level"), Some("aaaa"));
     assert_eq!(r.backend.sandbox_of("level"), Some("halo1"));
+    assert_eq!(r.active.opened("level.map").as_deref(), r.backend.level_of("level"));
     let listed = r.backend.read_directory("maps").unwrap();
     assert_eq!(listed[0].metadata.end_of_file, built.len() as u64);
 }

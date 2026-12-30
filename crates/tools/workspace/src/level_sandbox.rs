@@ -1479,13 +1479,15 @@ fn report_to(served: &crate::Served, on_served: Option<&OnServed>, level: &str, 
         crate::served::merge(served, &name, record);
     }
     if let Some(f) = on_served {
-        f(level, a.entry.as_ref());
+        f(level, &a.id.to_string(), a.entry.as_ref());
     }
 }
 
-/// Told each level the backend loads: its file name, and the entry of the
-/// image it serves (`None` when it serves the inner backend's file).
-pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
+/// Told each level the backend resolves: its file name, the `LevelId` of
+/// the image it serves and that image's entry (empty and `None` when it
+/// serves the inner backend's file). A level is also resolved ahead, for a
+/// sandbox the game did not open it under.
+pub type OnServed = Arc<dyn Fn(&str, &str, Option<&ImageEntry>) + Send + Sync>;
 
 /// The levels of the store under every sandbox, for
 /// [`vfs::level_map::LevelMapBackend`].
@@ -1650,9 +1652,10 @@ impl SandboxLevels {
             .map(|e| e.stem))
     }
 
-    fn told(&self, name: &str, entry: Option<&ImageEntry>) {
+    /// `name` is served from the inner backend's file.
+    fn told_native(&self, name: &str) {
         if let Some(f) = &self.on_served {
-            f(name, entry);
+            f(name, "", None);
         }
     }
 
@@ -1676,7 +1679,7 @@ impl SandboxLevels {
     /// the inner backend's file is served.
     fn assembled(&mut self, level: &str, sandbox: &str) -> Result<Option<Assembled>, String> {
         let Some(stem) = self.built_stem(level, sandbox)? else {
-            self.told(level, None);
+            self.told_native(level);
             return Ok(None);
         };
         let req = Request {
@@ -1775,7 +1778,7 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
         sandbox: &str,
     ) -> Result<Option<vfs::level_map::ImageJob>, String> {
         let Some(stem) = self.built_stem(level, sandbox)? else {
-            self.told(level, None);
+            self.told_native(level);
             return Ok(Some(Box::new(|| Ok(None))));
         };
         let (store, images) = (self.store.clone(), self.images.clone());

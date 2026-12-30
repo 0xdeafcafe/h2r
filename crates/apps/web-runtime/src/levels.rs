@@ -422,8 +422,9 @@ pub fn serve(data: &Path, set: &crate::content::Packages) -> Result<vfs::level_m
     log(&format!("Store sandboxes: {offered:?}"));
     game::sandbox::set_offered(offered);
     let levels = levels.package_reports(set.strict.clone(), Default::default());
-    let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
+    let levels = levels.on_served(std::sync::Arc::new(|name, image, entry| {
         let built = entry.map(|e| game::sandbox::Built {
+            image: image.to_owned(),
             sandbox: e.sandbox.clone(),
             health: e.health.clone(),
             hud: e.hud.clone(),

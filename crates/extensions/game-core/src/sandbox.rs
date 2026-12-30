@@ -22,9 +22,15 @@ use vfs::level_map::{ActiveSandbox, LevelPaths, SandboxOffer};
 
 static ACTIVE: LazyLock<ActiveSandbox> = LazyLock::new(ActiveSandbox::default);
 static PATHS: LazyLock<LevelPaths> = LazyLock::new(LevelPaths::default);
+/// Each physics and one more: a level's resolves past this drop the oldest.
+const RESOLVES_KEPT: usize = 4;
+
 #[derive(Default)]
 struct Served {
-    images: HashMap<String, Built>,
+    // Each level's resolves, newest last, `None` for one served from its
+    // own file: the vfs resolves a level ahead for sandboxes other than
+    // the one the game opened it under.
+    images: HashMap<String, Vec<(String, Option<Built>)>>,
     // The cache header keeps the short name, even when the slot opened
     // a qualified file. Select by the active slot, never the last VFS read.
     active: Option<(String, String)>,
@@ -39,10 +45,24 @@ impl Served {
         });
     }
 
-    fn find(&self, name: &str) -> Option<&Built> {
+    /// What the level the header names `name` was built for, by the image
+    /// it was opened from (`opened`), else by its newest resolve.
+    fn find(&self, name: &str, opened: impl Fn(&str) -> Option<String>) -> Option<&Built> {
         let key = self.active.as_ref().filter(|(bare, _)| bare == name)
             .map_or(name, |(_, qualified)| qualified.as_str());
-        self.images.get(key)
+        let resolves = self.images.get(key)?;
+        let from = opened(key).and_then(|id| resolves.iter().find(|(image, _)| *image == id));
+        from.or(resolves.last())?.1.as_ref()
+    }
+
+    fn record(&mut self, name: String, built: Option<Built>) {
+        let image = built.as_ref().map(|b| b.image.clone()).unwrap_or_default();
+        let resolves = self.images.entry(name).or_default();
+        resolves.retain(|(id, _)| *id != image);
+        if resolves.len() == RESOLVES_KEPT {
+            resolves.remove(0);
+        }
+        resolves.push((image, built));
     }
 }
 
@@ -392,6 +412,9 @@ pub fn install(store: &std::sync::Arc<settings::Store>) {
 /// games the engine registers (`game_registry`), never read as a game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Built {
+    /// The image's `LevelId`; what the vfs says it opened
+    /// (`ActiveSandbox::opened`).
+    pub image: String,
     /// The sandbox id.
     pub sandbox: String,
     /// Its `health` model word: the model the match runs
@@ -417,19 +440,11 @@ pub struct Built {
     pub formats: tags::repo::FormatTable,
 }
 
-/// Records that the level `name` (the map's name, any case) is served from
-/// an image built as `built`, or from its own file (`None`).
+/// Records that the level `name` (the map's name, any case) resolved to an
+/// image built as `built`, or to its own file (`None`).
 pub fn record(name: &str, built: Option<Built>) {
-    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     let key = name.trim().to_ascii_lowercase();
-    match built {
-        Some(b) => {
-            loaded.images.insert(key, b);
-        }
-        None => {
-            loaded.images.remove(&key);
-        }
-    }
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).record(key, built);
 }
 
 /// The game the loaded level `name` is of, as the word a sky preset routes by
@@ -465,7 +480,7 @@ pub fn loaded(name: &str) -> Option<Built> {
     LOADED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .find(&name.trim().to_ascii_lowercase())
+        .find(&name.trim().to_ascii_lowercase(), |level| ACTIVE.opened(level))
         .cloned()
 }
 
@@ -624,6 +639,7 @@ mod tests {
         register_stores();
         assert_eq!(level_store::key::Game::from_dir("halo1").map(|g| g.map_name("a10")), Some("halo1_a10".into()));
         let built = |health: &str, rules: &str| Built {
+            image: String::new(),
             sandbox: "x".into(),
             health: health.into(),
             hud: "halo2".into(),
@@ -649,6 +665,7 @@ mod tests {
     fn the_active_slot_selects_the_sandbox_for_a_shared_header_name() {
         let mut served = Served::default();
         let built = |id: &str| Built {
+            image: format!("image {id}"),
             sandbox: id.into(),
             health: "halo2".into(),
             hud: id.into(),
@@ -657,17 +674,41 @@ mod tests {
             game: if id == "halo3" { "halo3".into() } else { String::new() },
             formats: Default::default(),
         };
-        served.images.insert("zanzibar".into(), built("halo2"));
+        let find = |served: &Served| served.find("zanzibar", |_| None).cloned();
+        served.record("zanzibar".into(), Some(built("halo2")));
         served.activate(Some(r"\Device\CdRom0\maps\HALO3_ZANZIBAR.MAP"));
-        assert!(served.find("zanzibar").is_none());
-        served.images.insert("halo3/zanzibar".into(), built("halo3"));
-        assert_eq!(served.find("zanzibar"), Some(&built("halo3")));
+        assert!(find(&served).is_none());
+        served.record("halo3/zanzibar".into(), Some(built("halo3")));
+        assert_eq!(find(&served), Some(built("halo3")));
         served.activate(Some(r"\Device\CdRom0\maps\zanzibar.map"));
-        assert_eq!(served.find("zanzibar"), Some(&built("halo2")));
+        assert_eq!(find(&served), Some(built("halo2")));
         served.activate(Some(r"t:\$C\1234\halo3_zanzibar.map"));
-        assert_eq!(served.find("zanzibar"), Some(&built("halo3")));
+        assert_eq!(find(&served), Some(built("halo3")));
         served.activate(None);
-        assert_eq!(served.find("zanzibar"), Some(&built("halo2")));
+        assert_eq!(find(&served), Some(built("halo2")));
+    }
+
+    #[test]
+    fn a_level_resolved_ahead_for_another_sandbox_does_not_change_the_loaded_one() {
+        let built = |physics: &str| Built {
+            image: format!("image {physics}"),
+            sandbox: format!("mix:physics={physics}"),
+            health: String::new(),
+            hud: String::new(),
+            rules: String::new(),
+            movement: physics.into(),
+            game: "halo3".into(),
+            formats: Default::default(),
+        };
+        let mut served = Served::default();
+        served.record("050_floodvoi".into(), Some(built("halo1")));
+        served.record("050_floodvoi".into(), Some(built("halo2")));
+        let moves = |served: &Served, opened: &str| served.find("050_floodvoi", |_| Some(opened.into())).map(|b| b.movement.clone());
+        assert_eq!(moves(&served, "image halo1").as_deref(), Some("halo1"));
+        served.record("050_floodvoi".into(), None);
+        assert_eq!(moves(&served, "image halo1").as_deref(), Some("halo1"));
+        assert_eq!(moves(&served, ""), None, "opened from its own file");
+        assert_eq!(moves(&served, "a preview"), None, "an image nobody recorded is the newest resolve's");
     }
 
     #[test]
@@ -678,6 +719,7 @@ mod tests {
         assert_eq!(active().get(), "halo2", "the VFS's handle sees it");
         set(NATIVE);
         let b = Built {
+            image: String::new(),
             sandbox: "halo1".into(),
             health: "halo1".into(),
             hud: "halo1".into(),

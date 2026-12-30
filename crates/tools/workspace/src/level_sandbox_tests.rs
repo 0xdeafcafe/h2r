@@ -1710,7 +1710,7 @@ fn level_sandbox_a_build_job_makes_the_image_the_open_hits() {
         fx.set.clone(),
         Vec::<crate::Loaded>::new(),
     )
-    .on_served(Arc::new(move |name, _| log.lock().unwrap().push(name.to_owned())));
+    .on_served(Arc::new(move |name, _, _| log.lock().unwrap().push(name.to_owned())));
     assert!(levels.build_job("mainmenu", "bb").unwrap().is_none());
     let job = levels.build_job("a10", "bb").unwrap().expect("a store level");
     let id = levels.id("a10", "bb").unwrap().unwrap();
@@ -1753,7 +1753,7 @@ fn level_sandbox_the_vfs_builds_serve_store_levels_by_file_name() {
         fx.set.clone(),
         Vec::<crate::Loaded>::new(),
     )
-    .on_served(Arc::new(move |name, entry| {
+    .on_served(Arc::new(move |name, _, entry| {
         log.lock()
             .unwrap()
             .push((name.to_owned(), entry.map(|e| e.sandbox.clone())));
@@ -2320,7 +2320,7 @@ fn level_sandbox_multiplayer_variant_pins_the_cast_without_changing_the_base() {
     let told = Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = Arc::clone(&told);
     let mut levels = SandboxLevels::new(fx.root.clone(), fx.images.clone(), set, vec![package])
-        .on_served(Arc::new(move |name, e| {
+        .on_served(Arc::new(move |name, _, e| {
             log.lock()
                 .unwrap()
                 .push((name.to_owned(), e.unwrap().clone()));
