@@ -16,6 +16,7 @@ final class GameViewController: GamepadViewController {
     private var link: CADisplayLink?
     private var drawableSize = CGSize.zero
     private let label = UILabel()
+    private let bar = UIProgressView(progressViewStyle: .default)
     private var waitingForDisc = false
     private var held: Timer?
 
@@ -32,12 +33,19 @@ final class GameViewController: GamepadViewController {
         label.textColor = .white
         label.numberOfLines = 0
         label.font = .systemFont(ofSize: 28)
+        label.textAlignment = .center
+        bar.isHidden = true
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
         label.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(label)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 80),
             label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -80),
             label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            bar.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 32),
+            bar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            bar.widthAnchor.constraint(equalToConstant: 640),
         ])
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
@@ -63,20 +71,29 @@ final class GameViewController: GamepadViewController {
     private func startWhenSent() {
         guard tv == nil, held == nil else { return }
         guard let words = h2host_link_held() else { return start(drawableSize) }
-        label.text = String(cString: words)
+        showHeld(words)
         // A device that sleeps closes the connection the files come over.
         UIApplication.shared.isIdleTimerDisabled = true
         held = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             guard let self else { return timer.invalidate() }
             if let words = h2host_link_held() {
-                self.label.text = String(cString: words)
+                self.showHeld(words)
                 return
             }
             timer.invalidate()
             UIApplication.shared.isIdleTimerDisabled = false
             self.held = nil
+            self.bar.isHidden = true
             self.start(self.drawableSize)
         }
+    }
+
+    /// What the computer sends, and how much of it is here.
+    private func showHeld(_ words: UnsafePointer<CChar>) {
+        label.text = String(cString: words)
+        let share = h2host_link_share()
+        bar.isHidden = share < 0
+        bar.progress = max(share, 0)
     }
 
     private func start(_ size: CGSize) {

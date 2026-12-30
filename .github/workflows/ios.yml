@@ -5,7 +5,8 @@ name: iOS
 #
 #   - h2host, the Rust runtime, as libh2host.a for aarch64-apple-ios, built
 #     as ship/platform/apple/build.sh builds it (-Zbuild-std on the pinned
-#     compiler);
+#     compiler), with the person's own computer beside it (`link`), as
+#     h2-device builds it;
 #   - the app's Swift sources, type-checked against the iOS SDK and the C
 #     header the Rust library exports.
 #
@@ -76,7 +77,7 @@ jobs:
           RUSTC_BOOTSTRAP: "1"
         run: >-
           cargo build --locked -Zbuild-std=std,panic_abort
-          --target aarch64-apple-ios --release -p h2host
+          --target aarch64-apple-ios --release -p h2host --features link
       - name: Check the library exists
         if: matrix.target == 'runtime'
         run: ls -l target/aarch64-apple-ios/release/libh2host.a

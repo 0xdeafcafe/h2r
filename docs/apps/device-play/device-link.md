@@ -60,6 +60,11 @@ has saved the blocks it received.
 
 - The disc, the seed and the module do not change while the game runs: it has
   them open.
+- While files come, a held app shows what they are, which map is under way and
+  how much is here (`Host::coming`, `h2host::link::held`): iPhone, iPad and
+  Apple TV with a bar, the headset on its card.
+- tvOS does not tell an app how much room its disk has. The device then
+  answers `free` as unknown, and the files are sent.
 - A held app that no computer speaks to for 45 s goes on by itself, if it has
   what it needs to play.
 - At most 16 connections. A line is at most 4 MiB, the log 20,000 lines.
