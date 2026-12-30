@@ -180,6 +180,29 @@ mod tests {
         assert_eq!(s.editor().said.iter().filter(|(tone, line)| *tone == Tone::Bad && line.contains("/maps/missing.map")).count(), 1);
     }
 
+    /// The browser keeps no disc: a person picks it again, and the level they
+    /// had open is there.
+    #[test]
+    fn the_last_level_opens_once_its_disc_is_picked_again() {
+        let maps = vec![disc_map("/maps/other.map"), disc_map("/maps/tiny.map")];
+        let disc = super::start::Disc { name: "halo2.iso".into(), maps: maps.clone(), ..Default::default() };
+        let saved = super::restart::Session {
+            map: Some(super::restart::MapRecord::from_disc(&disc, &maps[1], true)),
+            ..Default::default()
+        };
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::Kept { path: super::restart::RELOAD.into(), bytes: saved.encode().unwrap() });
+        s.incoming(Incoming::StartupFinished);
+        assert_eq!(s.take_requests(), [Request::WorkspaceRestored]);
+        let said = &s.editor().said;
+        assert!(said.iter().any(|(tone, line)| *tone == Tone::Info && line == "Open halo2.iso again to go on with tiny.map"), "{said:?}");
+        s.input();
+        s.incoming(Incoming::Disc { name: "another.iso".into(), maps: vec![disc_map("/maps/a.map"), disc_map("/maps/b.map")], executable: 0, fonts: vec![] });
+        assert!(s.take_requests().is_empty(), "another disc has no such level");
+        s.incoming(Incoming::Disc { name: disc.name, maps, executable: 0, fonts: vec![] });
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
+    }
+
     #[cfg(feature = "native")]
     #[test]
     fn a_level_is_read_after_its_tags_and_goes_before_the_next_map() {

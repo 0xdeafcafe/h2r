@@ -587,6 +587,9 @@ struct Restart {
     saved_at: Option<timeline::host_clock::Instant>,
     needs_save: bool,
     write_failed: bool,
+    /// The level open on the last visit, whose disc is not there: it opens
+    /// once that disc is.
+    waits: Option<MapRecord>,
 }
 
 impl Default for WebStudio {
@@ -738,9 +741,11 @@ impl WebStudio {
             Incoming::StartupFinished => {
                 self.restart.host_ready = true;
                 if !self.restart.opening {
-                    if let Some(map) = self.restart.pending.as_ref().and_then(|state| state.map.as_ref()) {
-                        let why = format!("Workspace: {} needs the last disc or game folder", map.path);
-                        self.refuse_workspace_map(why);
+                    if let Some(map) = self.restart.pending.as_ref().and_then(|state| state.map.clone()) {
+                        let file = map.path.rsplit('/').next().unwrap_or(&map.path);
+                        self.say(Tone::Info, format!("Open {} again to go on with {file}", map.disc));
+                        self.restart.waits = Some(map);
+                        self.leave_workspace_map();
                     } else {
                         self.finish_workspace();
                     }
@@ -805,6 +810,11 @@ impl WebStudio {
 
     fn refuse_workspace_map(&mut self, why: String) {
         self.say(Tone::Bad, why);
+        self.leave_workspace_map();
+    }
+
+    /// Brings the last visit's pages back without its level's.
+    fn leave_workspace_map(&mut self) {
         self.restart.blocked = !self.restart.touched;
         if let Some(state) = self.restart.pending.as_mut() {
             state.workspace.drop_map_pages();
@@ -900,7 +910,12 @@ impl WebStudio {
             return;
         }
         self.editor.show_home();
-        if let Some(path) = only {
+        let disc = self.editor.start().disc.as_ref();
+        if let Some(map) = self.restart.waits.take_if(|map| disc.is_some_and(|disc| map.matches(disc)))
+            && self.map.is_none()
+        {
+            self.ask_map_with(&map.path, map.saved_geometry);
+        } else if let Some(path) = only {
             self.ask_map(&path);
         }
     }

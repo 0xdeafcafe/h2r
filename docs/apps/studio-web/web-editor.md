@@ -666,7 +666,9 @@ Studio checkpoints the workspace in the browser's IndexedDB file store
 It reuses the saved level, ordered pages, front page, pane and preview state
 when the document still matches the source. Placement keys are resolved
 against the opened level. The console records a missing document or an
-incompatible record. A disc that needs permission is offered for reopening.
+incompatible record. A disc that needs permission is offered for reopening. When
+the disc has to be picked again, the console says which one, and the level
+opens once that disc is there.
 
 Strings drafts travel with their undo and redo stacks. Other pending edits
 use the browser's page-leave confirmation. Screen bounds and full-screen
