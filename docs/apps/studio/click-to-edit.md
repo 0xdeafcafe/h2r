@@ -150,7 +150,8 @@ A use is one of these (`app/own_tags.rs`, `Use`):
 and it, since each of those has to name the copy below it. Everything else
 the chain names stays shared. A copy is named after the map,
 `objects\weapons\rifle\battle_rifle\battle_rifle__coagulation`, with `_2` and
-on for the next. A copy that the use has already is not made again, and with
+on for the next, in the folder of the package it is saved to
+([package-paths.md](../../formats/content/package-paths.md)). A copy that the use has already is not made again, and with
 one use only there is nothing to copy: the edits are the map's. It is one
 undo step.
 
