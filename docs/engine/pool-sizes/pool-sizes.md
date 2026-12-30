@@ -29,7 +29,7 @@ reports it as `sizes`, and the editor reads it there.
 | Objects | 2,048 | 2,048 | held |
 | Object memory | 1 MiB | 1 MiB | held |
 | Physics parts | 512 | 512 | held |
-| Physics memory | 118 pages | 472 pages | a page is 8 KiB. The Covenant's first tick needs more than 118: at the original's size the clean-up deletes the player ([havok-step.md](../sim-havok/havok-step.md#page-limit)) |
+| Physics memory | 118 pages | 472 pages | a page is 8 KiB. The Covenant's first tick needs more than 118: at the original's size the clean-up deletes the player ([havok-step.md](../sim-havok/havok-step.md#page-limit)). The game commits them all at boot, so guest RAM is larger by `map::arena::HEAP_ROOM` for the extra ones |
 
 A handle's slot is 16 bits, so no pool may pass 65,535. A pool that is full
 answers as the original's does, and slots go out in the original's order:

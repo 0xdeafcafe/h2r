@@ -116,6 +116,16 @@ pub const TABLE: [Row; 22] = [
     held(Pool::Decals, "decals", "Decals", 1024, Unit::Things, "not asked for: no larger size is written"),
 ];
 
+/// Bytes of a physics memory page.
+const PHYSICS_PAGE: u32 = 0x2000;
+
+// The game commits the physics heap whole at boot from the memory after the
+// arena: its extra pages need their own room there, or live tag edits lose it.
+const _: () = {
+    let row = Pool::PhysicsPages.row();
+    assert!((row.here - row.original) * PHYSICS_PAGE <= map::arena::HEAP_ROOM);
+};
+
 impl Pool {
     /// The pool's row in [`TABLE`].
     pub const fn row(self) -> &'static Row {
