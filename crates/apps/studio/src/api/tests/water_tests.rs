@@ -558,6 +558,21 @@ fn a_level_whose_water_is_not_all_known_says_why() {
     assert!(app.water.built_in.is_empty());
 }
 
+/// A Halo 3 level without water has the packs of its import, and no water
+/// pack among them.
+#[test]
+fn an_imported_level_with_no_water_lists_none_and_is_short_of_none() {
+    use level_packs::texture_pack::{self, Pack};
+    let t = Temp::new("water-own-dry");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    Pack { structure_checksum: 0xaf, textures: Vec::new() }.write(&texture_pack::path_for(&t.path("data"), "example", 0)).unwrap();
+    let in_packs = vec![scenario_edit::water::InPack { index: 0, checksum: 0xaf }];
+    app.session.set_water_for_tests(Ok(scenario_edit::water::LevelWater { in_packs, ..Default::default() }));
+    call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    assert!(app.water.listed() && app.water.short().is_none() && app.water.built_in.is_empty());
+}
+
 /// New rectangles are whose water was picked last, on this level or another,
 /// and Halo 3's before.
 #[test]

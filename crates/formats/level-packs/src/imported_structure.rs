@@ -44,6 +44,14 @@ pub fn water(
         })
 }
 
+/// Whether an import wrote the packs of this exact structure. It always
+/// writes a texture pack, and a water pack only where there is water.
+pub fn is_written(root: &Path, bsp: u16, checksum: u32) -> bool {
+    candidates(root, bsp, texture_pack::FILE)
+        .iter()
+        .any(|path| texture_pack::Index::open(path).is_ok_and(|index| index.structure_checksum() == checksum))
+}
+
 /// The first readable texture pack for this exact structure. A CPU reader
 /// can select only the pixel data it uses while keeping the same pack order
 /// and checking the other entries' raw files.

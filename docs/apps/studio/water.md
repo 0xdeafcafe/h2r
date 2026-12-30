@@ -87,7 +87,7 @@ Water the level came with can be picked and styled, not moved, resized or remove
 
 | | No game | A running game |
 |---|---|---|
-| Listed from | the level's tags, every structure (`scenario_core::water::Body`). A Halo 3 level's is in the packs its import wrote to the data folder (`level_packs::imported_structure`) | `water.state`: the structure the game is in. Answers for other maps are dropped |
+| Listed from | the level's tags, every structure (`scenario_core::water::Body`). A Halo 3 level's structure, known by its tag's name, has none: its import puts the water in a pack in the data folder (`level_packs::imported_structure`), and writes no water pack where there is no water | `water.state`: the structure the game is in. Answers for other maps are dropped |
 | A click that hits no placed surface | meets the nearest body that the level does not hide (`LevelWater::hit`) | goes to the game as a ray (`Water::pick_ray`) |
 | Its style shows | in the World, drawn by the level view ([level-view.md](level-view.md#the-levels-own-water)) | in the game too, once it has loaded the world again |
 

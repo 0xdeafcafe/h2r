@@ -98,7 +98,8 @@ impl Water {
     }
 
     /// Reads the water an import wrote for the BSPs `wanted` under the data
-    /// folder `data`. Answers whether each has its pack.
+    /// folder `data`. Answers whether what each has is known: one without
+    /// water has the import's other packs.
     fn take_packs(&mut self, wanted: &[InPack], data: &Path) -> bool {
         let mut all = true;
         for bsp in wanted {
@@ -108,6 +109,9 @@ impl Water {
             });
             if let Some((_, pack)) = pack {
                 self.own_packed.bodies.extend(packed(&pack));
+                continue;
+            }
+            if why.is_none() && imported_structure::is_written(data, bsp.index, bsp.checksum) {
                 continue;
             }
             all = false;
