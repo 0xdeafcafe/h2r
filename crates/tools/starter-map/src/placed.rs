@@ -92,7 +92,7 @@ impl Pack {
         };
         let words = disc_mark::open(&file).map_err(|e| unread(&at, e))?;
         let index = Index::decode(words).map_err(|e| {
-            let why = format!("{e}; `h2 structures pack` builds it again from your disc");
+            let why = format!("{e}; ick makes it again from your disc in the background, and `h2 structures pack` makes it at once");
             unread(&at, why)
         })?;
         Ok(Pack { dir, index })

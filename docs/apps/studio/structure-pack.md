@@ -409,7 +409,7 @@ A structure is kept on its own: its middle at the origin, the ground at height
 | Run | What it does |
 |---|---|
 | With no level or key | Builds the whole pack, and removes what the recipe file no longer has |
-| With levels, or `--only` | Builds those and leaves the rest as it is. Refused on a pack an older build cut |
+| With levels, or `--only` | Builds those and leaves the rest as it is. A pack an older build cut is started again, with those alone |
 
 A structure that a level of the player's own uses is built too, when it is not
 in the recipe file: the level brings its recipe. The same disc and recipes
@@ -419,8 +419,8 @@ closed and left, joints, materials with no picture, and what is wrong with its
 collision. A folder inside a Git checkout is refused.
 
 A pack or a building that an older build kept without something it needs, such
-as `cut_out`, says so and is not drawn (`pack::FORMAT`). `h2 structures pack`
-cuts the pack again. A building is made again when it is next placed with the
+as `cut_out`, says so and is not drawn (`pack::FORMAT`). ick
+cuts the pack again from the disc in the background, or `h2 structures pack` at once. A building is made again when it is next placed with the
 Building tool.
 
 ## In Studio's Library

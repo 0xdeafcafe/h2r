@@ -443,9 +443,9 @@ impl App {
                 let had = self.modeling.session.collision_boxes().contains_key(&structure);
                 self.set_level_collision(structure, None);
                 self.info(if had {
-                    format!("{:#010x}: level collision as the file holds it", structure.0)
+                    "The solid boxes added to the level are gone"
                 } else {
-                    format!("{:#010x}: no level collision edit to clear", structure.0)
+                    "No solid box was added to the level"
                 });
                 Ok(())
             }

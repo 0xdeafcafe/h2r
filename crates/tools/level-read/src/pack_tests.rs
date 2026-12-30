@@ -147,9 +147,14 @@ fn a_pack_that_does_not_read_is_never_written_over() {
         structures: vec![row("kept")],
     };
     write_atomic(&t.path().join(INDEX), &disc_mark::seal(&old.encode())).unwrap();
+    assert_eq!(had(t.path()).unwrap(), Index::default(), "an older build's is cut again");
+    let newer = Index {
+        format: structure_pack::pack::FORMAT + 1,
+        structures: vec![row("kept")],
+    };
+    write_atomic(&t.path().join(INDEX), &disc_mark::seal(&newer.encode())).unwrap();
     let why = format!("{:#}", had(t.path()).unwrap_err());
-    assert!(why.contains("an older build cut it"), "{why}");
-    assert!(why.contains("h2 structures pack"), "{why}");
+    assert!(why.contains("a newer build cut it"), "{why}");
 }
 
 #[test]

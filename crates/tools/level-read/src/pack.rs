@@ -21,7 +21,7 @@ use content::package::{LOCK_FILE, Lock, MANIFEST_FILE};
 use content::store::write_atomic;
 use content_hash::Sha256;
 use editor_core::MapSource;
-use structure_pack::pack::{Drawn, FOLDER, INDEX, Row, file_of, picture_of};
+use structure_pack::pack::{Drawn, FOLDER, INDEX, Row, Unreadable, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Kind, Level, Packed, Placements, Proposal, Recipes, Taken, Words, placed};
 
@@ -451,8 +451,9 @@ fn marked(png: &[u8]) -> Result<Vec<u8>> {
     disc_mark::seal_png(png).context("a picture was not written as a PNG")
 }
 
-/// The list of the pack that is there: empty with none, an error for one
-/// that does not read.
+/// The list of the pack that is there: empty with none, and with one an
+/// older build cut, which this build reads nothing of and cuts again. An
+/// error for one that does not read.
 pub fn had(dir: &Path) -> Result<Index> {
     let at = dir.join(INDEX);
     let file = match hostfs::read(&at) {
@@ -467,7 +468,10 @@ pub fn had(dir: &Path) -> Result<Index> {
         )
     };
     let list = disc_mark::open(&file).map_err(|e| unread(e.to_string()))?;
-    Index::decode(list).map_err(|e| unread(e.to_string()))
+    match Index::decode(list) {
+        Err(Unreadable::Format(n)) if n < structure_pack::pack::FORMAT => Ok(Index::default()),
+        read => read.map_err(|e| unread(e.to_string())),
+    }
 }
 
 /// In the recipe file's order, then by key, however the pack was built.
