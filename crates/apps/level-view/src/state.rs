@@ -1375,7 +1375,6 @@ mod tests {
             blocks: blocks.to_vec(),
             cells: cells.iter().map(|x| [*x, 0]).collect(),
             rock: None,
-            stood: Arc::default(),
         };
         assert!(s.ground(&params(2, &[], &[])).is_err(), "another open");
         let many: Vec<_> = (0..17).map(|x| block(x, 0)).collect();
