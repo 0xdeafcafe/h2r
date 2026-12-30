@@ -335,14 +335,14 @@ fn a_new_sound_is_one_of_the_package_and_a_bad_place_is_refused() {
     let on = Some(On::Range(Selection { from: 0, to: 100, tracks }));
     edit(&mut app, id, Edit::Change { on, change: Change::Reverse });
     let saved = app.mix_save(id, None).unwrap();
-    assert_eq!(saved.tag, r"sounds\door-slam");
+    assert_eq!(saved.tag, own(r"sounds\door-slam"));
     assert_eq!(app.doc_title(Doc::Sound(id)), "door-slam");
     let wav = saved.path.to_string_lossy().replace(".mix.yaml", ".wav");
     assert_eq!(Wave::from_wav(&std::fs::read(wav).unwrap()).unwrap().frames(), 2205);
     // A third take before the second is nowhere to go, a new sound has one
     // pitch range, and a game's own sound needs its level.
-    let own = Target::new(r"sounds\door-slam");
-    for target in [Target { permutation: 2, ..own.clone() }, Target { range: 1, ..own }, Target::new(r"sound\weapons\rifle")] {
+    let slam = Target::new(&own(r"sounds\door-slam"));
+    for target in [Target { permutation: 2, ..slam.clone() }, Target { range: 1, ..slam }, Target::new(r"sound\weapons\rifle")] {
         edit(&mut app, id, Edit::Target(Some(target)));
         assert!(app.mix_save(id, None).is_err());
         assert!(app.doc_dirty(Doc::Sound(id)));
@@ -357,7 +357,7 @@ fn a_new_sound_is_given_more_takes_and_each_is_saved_by_itself() {
         let path = file(&t, "a.wav", 1000, frames);
         let id = open(app, &path);
         let class = class.map(str::to_owned);
-        edit(app, id, Edit::Target(Some(Target { permutation, class, ..Target::new(r"sounds\knock") })));
+        edit(app, id, Edit::Target(Some(Target { permutation, class, ..Target::new(&own(r"sounds\knock")) })));
         (id, app.mix_save(id, None))
     };
     let (id, first) = to(&mut app, 0, Some("ambient_machinery"), 300);
@@ -462,10 +462,15 @@ fn a_sound_of_the_level_is_given_a_take_more_and_the_rest_stay() {
     assert_eq!(mix(&app, again).path.as_ref(), Some(&path));
 }
 
+/// The whole path of the sound Unsorted made as `path`.
+fn own(path: &str) -> String {
+    format!(r"halo2\user\unsorted-00000001\{path}")
+}
+
 /// What package Unsorted has of looping sound `path`: its file.
 fn loop_file(app: &App, path: &str) -> ::workspace::loop_file::LoopFile {
     let (dir, tags) = crate::app::package_doc::tag_sources(&app.data_root(), "scratch", content::package::Kind::Tag).unwrap();
-    let source = &tags.iter().find(|t| t.0 == path).unwrap().1;
+    let source = &tags.iter().find(|t| t.0 == own(path)).unwrap().1;
     ::workspace::loop_file::LoopFile::parse(&std::fs::read_to_string(dir.join(source)).unwrap()).unwrap()
 }
 
@@ -474,7 +479,7 @@ fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
     let t = Temp::new("new-loop");
     let mut app = app_on(&t, sound_map());
     let into = |track, alternate| Some(Looping::track(track, alternate));
-    let hum = Target { looping: into(0, false), ..Target::new(r"sounds\hum") };
+    let hum = Target { looping: into(0, false), ..Target::new(&own(r"sounds\hum")) };
     let make = |app: &mut App, target: Target, name: &str, marked: Option<Loop>| {
         let path = file(&t, name, 1000, 6400);
         let id = open(app, &path);
@@ -495,10 +500,10 @@ fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
     assert!(saved.path.ends_with("sources/music/sounds/hum/track0-0.mix.yaml"), "{}", saved.path.display());
     let made = loop_file(&app, r"sounds\hum");
     let named = |made: &::workspace::loop_file::LoopFile, field: &str| made.sound(&format!("tracks[0].{field}")).map(str::to_owned);
-    assert_eq!(["sound_in", "sound_loop", "sound_out"].map(|f| named(&made, f)), ["start", "loop", "end"].map(|p| Some(format!(r"sounds\hum_{p}"))));
+    assert_eq!(["sound_in", "sound_loop", "sound_out"].map(|f| named(&made, f)), ["start", "loop", "end"].map(|p| Some(own(&format!(r"sounds\hum_{p}")))));
     let lengths = |app: &App, path: &str| {
         let (dir, sounds) = crate::app::package_doc::sound_sources(&app.data_root(), "scratch").unwrap();
-        let source = &sounds.iter().find(|s| s.0 == path).unwrap().1;
+        let source = &sounds.iter().find(|s| s.0 == own(path)).unwrap().1;
         Wave::from_wav(&std::fs::read(dir.join(source)).unwrap()).unwrap().frames()
     };
     assert_eq!([r"sounds\hum_start", r"sounds\hum_loop", r"sounds\hum_end"].map(|p| lengths(&app, p)), [640, 2560, 3200]);
@@ -517,7 +522,7 @@ fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
     let made = loop_file(&app, r"sounds\hum");
     assert_eq!(made.rows("tracks"), 2);
     assert_eq!(["sound_in", "sound_loop", "sound_out", "sound_alternate_loop"].map(|f| named(&made, f).is_some()), [false, true, false, true]);
-    assert_eq!(made.sound("tracks[1].sound_loop"), Some(r"sounds\hum_track2_loop"));
+    assert_eq!(made.sound("tracks[1].sound_loop"), Some(own(r"sounds\hum_track2_loop").as_str()));
     let (id, second) = make(&mut app, Target { permutation: 1, ..hum.clone() }, "e.wav", whole);
     second.unwrap();
     assert_eq!(app.mix_takes(id).count, 2);
@@ -529,9 +534,9 @@ fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
     let place = |kind: content::package::Kind| items.iter().rposition(|i| i.kind == kind).unwrap();
     assert!(place(content::package::Kind::Tag) > place(content::package::Kind::Sound));
     app.dispatch(Action::CloseDoc(Doc::Sound(id)));
-    let again = app.mix_open_new_loop(r"sounds\hum", Looping::track(0, true), 0).unwrap();
+    let again = app.mix_open_new_loop(&own(r"sounds\hum"), Looping::track(0, true), 0).unwrap();
     assert_eq!(mix(&app, again).title(), "hum alternate");
-    assert!(app.mix_open_new_loop(r"sounds\hum", Looping::track(2, false), 0).unwrap_err().contains("no looping sound"));
+    assert!(app.mix_open_new_loop(&own(r"sounds\hum"), Looping::track(2, false), 0).unwrap_err().contains("no looping sound"));
 }
 
 /// A sound of `marked` made and saved into `target`, and its document.
@@ -551,7 +556,7 @@ const WHOLE: Option<Loop> = Some(Loop { from: 0, to: 6400 });
 fn a_detail_and_a_way_out_are_one_sound_each_and_are_taken_out_again() {
     let t = Temp::new("loop-detail");
     let mut app = app_on(&t, sound_map());
-    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sounds\hum") };
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(&own(r"sounds\hum")) };
     let drip = Target { every: Some([2.0, 4.0]), when: Some(When::Usual), ..into(Looping::detail(0)) };
     let why = save_into(&mut app, &t, drip.clone(), None).1.unwrap_err();
     assert!(why.contains("a track of it is saved first"), "{why}");
@@ -567,8 +572,8 @@ fn a_detail_and_a_way_out_are_one_sound_each_and_are_taken_out_again() {
     let path = path.unwrap();
     assert!(path.ends_with("sources/music/sounds/hum/detail0-0.mix.yaml"), "{}", path.display());
     let made = loop_file(&app, r"sounds\hum");
-    assert_eq!(made.sound("tracks[0].sound_alternate_transition_out"), Some(r"sounds\hum_alternate_out"));
-    assert_eq!((made.rows("detail_sounds"), made.sound("detail_sounds[0].sound")), (1, Some(r"sounds\hum_detail1")));
+    assert_eq!(made.sound("tracks[0].sound_alternate_transition_out"), Some(own(r"sounds\hum_alternate_out").as_str()));
+    assert_eq!((made.rows("detail_sounds"), made.sound("detail_sounds[0].sound")), (1, Some(own(r"sounds\hum_detail1").as_str())));
     assert_eq!(made.pair("detail_sounds[0].random_period_bounds"), Some([2.0, 4.0]));
     assert_eq!(made.get("detail_sounds[0].flags").and_then(|v| v.as_u64()), Some(1));
     let takes = app.mix_takes(id);
@@ -704,7 +709,7 @@ fn a_take_added_to_a_sound_of_the_level_is_taken_out_and_the_next_moves_up() {
 fn a_take_of_a_new_sound_is_taken_out_and_its_first_is_not() {
     let t = Temp::new("new-take-out");
     let mut app = app_with(&t);
-    let to = |permutation: usize| Target { permutation, ..Target::new(r"sounds\knock") };
+    let to = |permutation: usize| Target { permutation, ..Target::new(&own(r"sounds\knock")) };
     let [(first, path), (second, _), (third, last)] = [0, 1, 2].map(|n| {
         let (id, saved) = save_into(&mut app, &t, to(n), None);
         (id, saved.unwrap())
@@ -729,7 +734,7 @@ fn a_take_of_a_new_sound_is_taken_out_and_its_first_is_not() {
 fn a_track_added_to_a_looping_sound_is_taken_out_and_the_next_moves_up() {
     let t = Temp::new("track-out");
     let mut app = app_on(&t, sound_map());
-    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sounds\hum") };
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(&own(r"sounds\hum")) };
     let goes = |app: &App, id: u64| mix(app, id).project().target.as_ref().and_then(|t| t.looping);
     let (first, saved) = save_into(&mut app, &t, into(Looping::track(0, false)), WHOLE);
     saved.unwrap();
@@ -747,8 +752,8 @@ fn a_track_added_to_a_looping_sound_is_taken_out_and_the_next_moves_up() {
     app.mix_loop_out(second).unwrap();
     let made = loop_file(&app, r"sounds\hum");
     assert_eq!(made.rows("tracks"), 2);
-    assert_eq!(made.sound("tracks[1].sound_loop"), Some(r"sounds\hum_track3_loop"));
-    assert_eq!(made.sound("tracks[1].sound_alternate_loop"), Some(r"sounds\hum_track3_alternate_loop"));
+    assert_eq!(made.sound("tracks[1].sound_loop"), Some(own(r"sounds\hum_track3_loop").as_str()));
+    assert_eq!(made.sound("tracks[1].sound_alternate_loop"), Some(own(r"sounds\hum_track3_alternate_loop").as_str()));
     assert_eq!(made.fields().filter(|(path, _)| path.starts_with("tracks[2]")).count(), 0);
     assert_eq!((goes(&app, second), goes(&app, third), goes(&app, alternate)), (None, Some(Looping::track(1, false)), Some(Looping::track(1, true))));
     assert_eq!((mix(&app, third).path.as_ref(), goes_into(&path).and_then(|t| t.looping)), (Some(&path), Some(Looping::track(1, false))));
@@ -757,7 +762,7 @@ fn a_track_added_to_a_looping_sound_is_taken_out_and_the_next_moves_up() {
 
     // A third again has a sound of its own, for the second plays the old one.
     save_into(&mut app, &t, into(Looping::track(2, false)), WHOLE).1.unwrap();
-    assert_eq!(loop_file(&app, r"sounds\hum").sound("tracks[2].sound_loop"), Some(r"sounds\hum_track3_loop_2"));
+    assert_eq!(loop_file(&app, r"sounds\hum").sound("tracks[2].sound_loop"), Some(own(r"sounds\hum_track3_loop_2").as_str()));
 
     // An alternate goes with the way out of it.
     let (back, saved) = save_into(&mut app, &t, into(Looping::way_out(1)), None);
@@ -774,17 +779,17 @@ fn a_track_added_to_a_looping_sound_is_taken_out_and_the_next_moves_up() {
 fn a_take_of_a_loop_goes_with_that_of_its_start_and_its_end() {
     let t = Temp::new("loop-take-out");
     let mut app = app_on(&t, sound_map());
-    let into = |permutation: usize| Target { permutation, looping: Some(Looping::track(0, false)), ..Target::new(r"sounds\hum") };
+    let into = |permutation: usize| Target { permutation, looping: Some(Looping::track(0, false)), ..Target::new(&own(r"sounds\hum")) };
     let middle = Some(Loop { from: 640, to: 3200 });
     let [_, second, third] = [0, 1, 2].map(|n| {
         let (id, saved) = save_into(&mut app, &t, into(n), middle);
         saved.unwrap();
         id
     });
-    let parts = [r"sounds\hum_start", r"sounds\hum_loop", r"sounds\hum_end"];
-    assert_eq!(parts.map(|p| app.new_sound_takes("scratch", p)), [3, 3, 3]);
+    let parts = [r"sounds\hum_start", r"sounds\hum_loop", r"sounds\hum_end"].map(own);
+    assert_eq!(parts.each_ref().map(|p| app.new_sound_takes("scratch", p)), [3, 3, 3]);
     app.mix_take_out(second).unwrap();
-    assert_eq!(parts.map(|p| app.new_sound_takes("scratch", p)), [2, 2, 2]);
+    assert_eq!(parts.each_ref().map(|p| app.new_sound_takes("scratch", p)), [2, 2, 2]);
     assert_eq!(mix(&app, third).project().target, Some(into(1)));
     assert!(mix(&app, third).path.as_ref().unwrap().ends_with("track0-1.mix.yaml"));
 }
@@ -873,7 +878,7 @@ fn undo_puts_a_take_back_with_its_files_and_the_numbers_and_redo_takes_it_out_ag
 fn a_take_is_not_put_back_over_what_was_saved_since() {
     let t = Temp::new("take-out-since");
     let mut app = app_with(&t);
-    let to = |permutation: usize| Target { permutation, ..Target::new(r"sounds\knock") };
+    let to = |permutation: usize| Target { permutation, ..Target::new(&own(r"sounds\knock")) };
     let [_, second, third] = [0, 1, 2].map(|n| {
         let (id, saved) = save_into(&mut app, &t, to(n), None);
         saved.unwrap();
@@ -894,7 +899,7 @@ fn a_take_is_not_put_back_over_what_was_saved_since() {
 fn undo_puts_a_track_and_an_alternate_back_and_redo_takes_them_out_again() {
     let t = Temp::new("track-out-undo");
     let mut app = app_with(&t);
-    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sounds\hum") };
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(&own(r"sounds\hum")) };
     let parts = [Looping::track(0, false), Looping::track(1, false), Looping::track(1, true), Looping::track(2, false), Looping::track(2, true)];
     let all = parts.map(|part| {
         let (id, saved) = save_into(&mut app, &t, into(part), WHOLE);
@@ -1038,7 +1043,7 @@ fn a_save_asked_for_while_the_tags_are_read_is_done_when_they_are() {
     app.invalidate_index();
     app.poll_mix_saves();
     let saved = app.mix_saved_later(id).unwrap().unwrap();
-    assert_eq!(saved.tag, r"sounds\run\my_tone");
+    assert_eq!(saved.tag, own(r"sounds\run\my_tone"));
     assert!(saved.path.is_file() && !mix(&app, id).is_changed() && !app.mix_is_saving(id));
 
     // With nothing read and nothing being read, it says what to do.

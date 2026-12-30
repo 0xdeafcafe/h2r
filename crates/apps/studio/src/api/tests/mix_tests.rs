@@ -150,7 +150,7 @@ fn a_target_is_set_a_part_at_a_time_and_the_sound_is_saved_there() {
     let v = call(api, app, m::MIX_TARGET, json!({"distance": null}));
     assert!(v["target"].get("distance").is_none(), "{v}");
     let v = call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
-    assert_eq!((&v["tag"], &v["clipped"]), (&json!("sounds\\hum"), &json!(0)));
+    assert_eq!((&v["tag"], &v["clipped"]), (&json!("halo2\\user\\mine-00000001\\sounds\\hum"), &json!(0)));
     assert!(std::path::Path::new(v["file"].as_str().unwrap()).is_file());
     assert_eq!(call(api, app, m::MIX_READ, json!({}))["unsaved"], false);
 }

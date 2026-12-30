@@ -33,7 +33,7 @@ use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
 use super::super::art_reads::is_reading;
-use super::super::lsnd::SND;
+use super::super::lsnd::{LSND, SND};
 use super::super::sound_replace::{NewTake, Placing, take_file};
 use super::super::package_doc::Moved;
 use super::super::{App, package_doc};
@@ -131,7 +131,7 @@ impl App {
             None if into.alternate => format!("track{}-alternate", into.track),
             None => format!("track{}", into.track),
         };
-        format!("sources/music/{}/{which}-{}", target.tag.replace('\\', "/"), target.permutation)
+        format!("sources/music/{}/{which}-{}", content::package::short_path(&target.tag).replace('\\', "/"), target.permutation)
     }
 
     /// The document the parts `target` says were last made with, in the
@@ -217,10 +217,12 @@ impl App {
 
     /// `target` as a save to `package` writes it: a new sound goes in the
     /// package's own folder, and the game's stays where it is.
-    fn mix_goes_into(&self, target: Target, package: Option<&str>) -> Result<Target, String> {
+    fn mix_goes_into(&mut self, target: Target, package: Option<&str>) -> Result<Target, String> {
         if self.mix_is_the_games(&target) {
             return Ok(target);
         }
+        let (group, what) = if target.looping.is_some() { (LSND, "a looping sound") } else { (SND, "a sound") };
+        self.mix_is_new(group, &target.tag, what)?;
         let tag = self.own_path(package, &target.tag)?;
         Ok(Target { tag, ..target })
     }
