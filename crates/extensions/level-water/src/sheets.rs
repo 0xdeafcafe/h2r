@@ -228,7 +228,9 @@ fn texel_of(d: [f32; 3], side: u32) -> usize {
 /// The sky under the horizon, where its model has none: a wave's far side
 /// mirrors downwards, and what is there is the next wave with the sky in it,
 /// so it takes the colour from as far over the horizon. What a sky without a
-/// floor holds there is one flat colour, the one straight down.
+/// floor holds there is one flat colour, the one straight down, and a texel or
+/// so of both where the two meet: left as it is, that draws a brown line round
+/// every wave that leans away.
 fn fill_below(side: u32, bytes: &mut [u8]) {
     let colour = |bytes: &[u8], at: usize| [bytes[at * 3], bytes[at * 3 + 1], bytes[at * 3 + 2]];
     let none = colour(bytes, texel_of([0.0, 0.0, -1.0], side));
@@ -238,11 +240,13 @@ fn fill_below(side: u32, bytes: &mut [u8]) {
         return;
     }
     let was = bytes.to_vec();
+    // Nothing of the sky's own: the flat colour, or that a texel and a half on.
+    let is_floor = |at: usize, d: [f32; 3]| colour(&was, at) == none || colour(&was, texel_of([d[0], d[1], d[2] - 3.0 / side as f32], side)) == none;
     for face in 0..6usize {
         for i in 0..side * side {
             let at = face * (side * side) as usize + i as usize;
             let d = direction(face, i);
-            if d[2] >= 0.0 || colour(&was, at) != none {
+            if d[2] >= 0.0 || !is_floor(at, d) {
                 continue;
             }
             let over = (0..side).map(|step| texel_of([d[0], d[1], -d[2] + step as f32 / side as f32], side)).find(|&over| colour(&was, over) != none);
@@ -556,6 +560,25 @@ mod tests {
         let mut whole = sky([1, 2, 3]);
         fill_below(side, &mut whole);
         assert_eq!(whole, sky([1, 2, 3]));
+    }
+
+    /// A picture of a sky has a row of both colours where it ends, which is
+    /// no floor either.
+    #[test]
+    fn the_blended_row_under_the_horizon_is_mirrored_too() {
+        let side = 32;
+        let mut open: Vec<u8> = (0..6 * side * side)
+            .flat_map(|at| {
+                let d = styles::cube_direction((at / (side * side)) as usize, at % (side * side) % side, at % (side * side) / side, side);
+                match d[2] {
+                    z if z > 0.0 => [10, 20, 200],
+                    z if z > -1.5 / side as f32 => [54, 57, 144],
+                    _ => [98, 94, 89],
+                }
+            })
+            .collect();
+        fill_below(side, &mut open);
+        assert!(open.chunks(3).all(|c| c == [10, 20, 200]));
     }
 
     #[test]

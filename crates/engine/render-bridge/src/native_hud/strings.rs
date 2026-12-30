@@ -146,6 +146,9 @@ pub struct StringRun {
     /// The line is the user's prompt ("Hold X to pick up ...", [`is_prompt`]):
     /// the headset draw stands it where it is read.
     pub prompt: bool,
+    /// The cinematic overlays draw the line ([`is_cinematic`]): it stands
+    /// over their letterbox bars.
+    pub cinematic: bool,
 }
 
 impl StringRun {
@@ -313,7 +316,7 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
         dest: read(mem.u32(BLEND_DEST).ok())?,
         equation: read(mem.u32(BLEND_EQUATION).ok())?,
     };
-    Ok(StringRun { font, quads, origin: [f32::from(wl), f32::from(wt)], clip, shadowed: shadow.is_some(), blend, prompt: is_prompt(mem, call) })
+    Ok(StringRun { font, quads, origin: [f32::from(wl), f32::from(wt)], clip, shadowed: shadow.is_some(), blend, prompt: is_prompt(mem, call), cinematic: is_cinematic(call) })
 }
 
 /// The wrapper `0x0001fa30` (a plain string at the default scale) and its
@@ -347,6 +350,17 @@ const HELP_GATE: u32 = 1;
 /// prompt.
 pub fn is_prompt(mem: &dyn GuestMemory, call: &StringCall) -> bool {
     call.caller == FIRST_LINE && prompt_is_first(mem).unwrap_or(false)
+}
+
+/// The cinematic overlays `0x0013c780` (the letterbox bars, then the chapter
+/// titles) and the subtitles `0x0013cf00` they end with.
+const CINEMATIC_OVERLAYS: std::ops::Range<u32> = 0x0013_c780..0x0013_ca80;
+const SUBTITLES: std::ops::Range<u32> = 0x0013_cf00..0x0013_d170;
+
+/// Whether the line is a chapter title or a subtitle: the game draws both
+/// after the letterbox bars, so they show on them.
+pub fn is_cinematic(call: &StringCall) -> bool {
+    CINEMATIC_OVERLAYS.contains(&call.site) || SUBTITLES.contains(&call.site)
 }
 
 fn prompt_is_first(mem: &dyn GuestMemory) -> Option<bool> {
@@ -502,6 +516,17 @@ mod tests {
         // A text widget's own wait (`0x00253ba6`) stays the game's.
         m.put_u32(ESP, 0x0025_3bab);
         assert_eq!(title_waits(&m, ESP), None);
+    }
+
+    /// A chapter title and a subtitle are the cinematic overlays'; a line of
+    /// the HUD's is not.
+    #[test]
+    fn titles_and_subtitles_are_the_cinematic_overlays() {
+        for (site, cinematic) in [(0x0013_ca30, true), (0x0013_d100, true), (0x0013_c77f, false), (0x0013_ccf0, false), (SITE, false)] {
+            let mut m = plain();
+            m.put_u32(ESP + PLAIN_RETURN_FROM_ESP, site);
+            assert_eq!(lay_out(&m, &call(&m), &Cells).unwrap().cinematic, cinematic, "{site:#x}");
+        }
     }
 
     /// A plain string "hi" from `0x0001fa50`, in white with a black

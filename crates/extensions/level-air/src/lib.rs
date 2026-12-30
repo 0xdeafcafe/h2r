@@ -8,14 +8,29 @@ use content::air_doc::{self, AirDoc, Area, at};
 use native_render::falling::{Cover, Fall, Haze, Kind, Level, Roofs, Weather, Wind};
 use native_render::lightning::Storm;
 use native_render::mist::Lamp;
-use native_render::world::World;
+use native_render::world::{Owner, World};
 /// The bytes of a `weat` tag's root and of one of its sheets.
 pub use weather_plates::{ELEMENT, ROOT};
 
 /// The roofs of a built level: the highest of its opaque triangles over each
 /// place. Things that move and what is seen through are none.
 pub fn roofs_of(world: &World) -> Option<Roofs> {
-    let draws = world.draws.iter().filter_map(|d| {
+    roofs(world, |_| true)
+}
+
+/// The roofs for a level's own snow or ash, which the wind takes in under an
+/// overhang: the walls of a room it falls in (`falls_in`, by the room's
+/// index) are no roof, however far over it they lean. The rooms it stays out
+/// of and the pieces placed in the level are.
+pub fn drift_roofs_of(world: &World, falls_in: &[bool]) -> Option<Roofs> {
+    roofs(world, |owner| match owner {
+        Owner::Cluster(n) => !falls_in.get(n as usize).copied().unwrap_or(false),
+        Owner::Instance(_) => true,
+    })
+}
+
+fn roofs(world: &World, is_roof: impl Fn(Owner) -> bool + Clone) -> Option<Roofs> {
+    let draws = world.draws.iter().filter(move |d| is_roof(d.owner)).filter_map(|d| {
         let start = d.first_index as usize;
         world.indices.get(start..start.checked_add(d.index_count as usize)?)
     });
@@ -295,5 +310,34 @@ mod tests {
         let snow = of_tag("lockout", &root, &sheet, &system).unwrap();
         assert_eq!((snow.snow.amount, snow.rain.amount), (0.5, 0.0));
         assert_eq!(of_tag("light_rain", &root, &sheet, &system).unwrap().snow.amount, 0.0);
+    }
+
+    /// Lockout's whole playing area is one room under a cliff that leans over
+    /// it, and it snows there.
+    #[test]
+    fn a_level_s_own_snow_falls_under_the_overhang_of_a_room_it_snows_in() {
+        use native_render::world::{Aabb, WorldDraw, WorldVertex};
+        let floor = |z: f32| [[0.0, 0.0, z], [8.0, 0.0, z], [0.0, 8.0, z]];
+        let mut world = World::default();
+        for (n, (owner, z)) in [(Owner::Cluster(0), 40.0), (Owner::Cluster(1), 6.0), (Owner::Instance(0), 3.0)].into_iter().enumerate() {
+            world.vertices.extend(floor(z).map(|position| WorldVertex { position, ..Default::default() }));
+            world.indices.extend((0..3).map(|i| (3 * n + i) as u32));
+            world.draws.push(WorldDraw {
+                owner,
+                part: 0,
+                material: 0,
+                lightmap: None,
+                first_index: 3 * n as u32,
+                index_count: 3,
+                bounds: Aabb { min: [0.0; 3], max: [8.0; 3] },
+                batch: 0,
+                inputs: 0,
+            });
+        }
+        let highest = |roofs: Option<Roofs>| roofs.map(|r| r.heights.iter().copied().fold(f32::MIN, f32::max));
+        assert_eq!(highest(roofs_of(&world)), Some(40.0));
+        assert_eq!(highest(drift_roofs_of(&world, &[true, false])), Some(6.0), "a dry room is a roof");
+        assert_eq!(highest(drift_roofs_of(&world, &[true, true])), Some(3.0), "and so is what is placed");
+        assert_eq!(highest(drift_roofs_of(&world, &[])), Some(40.0));
     }
 }

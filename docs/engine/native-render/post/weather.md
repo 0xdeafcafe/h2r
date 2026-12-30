@@ -44,6 +44,7 @@ it, are drawn by a gamma of 2.2, which shows the same light far brighter.
 | At night under one | by the exposure alone. Mists made for a night have the brightness they were made with |
 | Between the two | by how bright the light from above is: none of it at a luma of 0.03, all of it from 0.1 (`own_light::by_day`). A rainy noon has 0.18 and a sun on the horizon 0.1 |
 | The hour's light, on any other level | by the exposure alone |
+| Snow that is the level's own (its `weat` tag's) | white by the sky's curve whatever the hour, as the original's flakes are (`falling::Level::lit`) |
 | Lamps, lightning, embers, a mist's glow | by the exposure alone, on every level |
 
 | At 13:00 | Snow, of 255 | Rain | Mist, the sun behind the eye | The sky over the horizon |
@@ -85,6 +86,7 @@ through a door from inside.
 |---|---|
 | A dry place of the document | a roof at its ceiling over its outline, so what is under it is dry too |
 | Things that move, scenery, glass and leaves | no roof |
+| A level's own snow or ash, in a room its BSP gives a weather | the walls of that room are no roof, so it falls under a cliff that leans over (`level_air::drift_roofs_of`); the rooms with none and the pieces placed in the level are |
 | Two floors open to the side | dry: only the highest thing counts |
 | A picture in Studio | the drawn surfaces of the level's collision |
 

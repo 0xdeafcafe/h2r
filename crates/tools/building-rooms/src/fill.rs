@@ -1,5 +1,7 @@
 //! Filling: the open edges closed one after the other. What it puts there is
-//! marked, so that another seed replaces it and what a person put stays.
+//! marked, so that another seed replaces it and what a person put stays. A
+//! piece that ends up with more of its edges open than closed goes again, so
+//! filling never leaves more open than it found.
 
 use std::collections::BTreeSet;
 
@@ -10,8 +12,8 @@ use building_kit::{Grade, Library, Module, Role};
 use crate::clash::is_blocked;
 use crate::doc::{Building, Light, Room, outside};
 use crate::offer::Way;
-use crate::put::put;
-use crate::stood::{EdgeKey, OpenEdge, Stood, faces};
+use crate::put::{put, take};
+use crate::stood::{EdgeKey, OpenEdge, Stood, faces, place_of};
 use crate::{Error, Result};
 
 /// How far a piece may stand out of its room, in units.
@@ -27,6 +29,11 @@ const LUCK: f32 = 0.35;
 const WANTED: f32 = 1.5;
 /// What a piece that needs trim costs.
 const TRIM: f32 = 0.5;
+/// What a piece costs whose other edges would all be open: one that closes
+/// two or three edges at once comes before one that opens as many.
+const OPENS: f32 = 2.5;
+/// A piece may have this much more open than closed, in units: a crack.
+const SLACK: f32 = 0.3;
 
 /// SplitMix64: the same draws on every machine.
 struct Luck(u64);
@@ -49,6 +56,7 @@ pub struct Filling {
     /// Edges nothing was found for.
     left: BTreeSet<EdgeKey>,
     luck: Luck,
+    is_tidying: bool,
     pub put: usize,
 }
 
@@ -59,6 +67,8 @@ pub enum Step {
     Put,
     /// Nothing fits that edge, and it stays open.
     Left,
+    /// It took a piece away again that opened more than it closed.
+    Took,
     Done,
 }
 
@@ -77,6 +87,7 @@ impl Filling {
             building,
             left: BTreeSet::new(),
             luck: Luck(seed),
+            is_tidying: false,
             put: 0,
         })
     }
@@ -86,16 +97,39 @@ impl Filling {
         self.stood.open(&self.building).len()
     }
 
-    /// Closes the next edge, or finds that nothing does.
+    /// Takes away the filled piece with the most open beyond what it closes.
+    fn tidy(&mut self, library: &Library) -> bool {
+        let filled = |id: u32| self.building.piece(id).is_ok_and(|p| p.filled);
+        let over = self.stood.stands.iter().filter(|s| filled(s.id)).map(|s| {
+            let [open, closed] = s.open_and_closed();
+            (open - closed, s.id)
+        });
+        let worst = over.filter(|(more, _)| *more > SLACK).max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, id)) = worst else { return false };
+        self.is_tidying = true;
+        if take(&mut self.building, id).is_err() {
+            return false;
+        }
+        match Stood::new(&self.building, library) {
+            Ok(stood) => self.stood = stood,
+            Err(_) => return false,
+        }
+        self.put = self.put.saturating_sub(1);
+        true
+    }
+
+    /// Closes the next edge, or finds that nothing does. With no edge left to
+    /// try, takes away what only opened more.
     pub fn step(&mut self, library: &Library) -> Step {
         let open = self.stood.open(&self.building);
-        let next = open.iter().filter(|e| !self.left.contains(&e.key));
+        // Once it takes away, it puts nothing more there: it would go round.
+        let next = open.iter().filter(|e| !self.is_tidying && !self.left.contains(&e.key));
         // From the ground up, so that walls stand before their roof.
         let next = next.min_by(|a, b| {
             a.middle[2].total_cmp(&b.middle[2]).then(a.key.cmp(&b.key))
         });
         let Some(edge) = next.filter(|_| self.building.pieces.len() < MOST) else {
-            return Step::Done;
+            return if self.tidy(library) { Step::Took } else { Step::Done };
         };
         for way in self.ways(library, edge) {
             let put = put(&mut self.building, &mut self.stood, library, &way, edge.room, true);
@@ -150,7 +184,15 @@ impl Filling {
         };
         let own = found.into_iter().filter(|(_, module, way)| stays(module, way));
         let clear = own.take(TRIED).filter(|(_, module, way)| !is_blocked(&self.stood, module, &way.at));
-        clear.map(|(_, _, way)| way).collect()
+        let mut tried: Vec<(f32, Way)> = clear
+            .map(|(score, _, way)| {
+                let place = place_of(library, &way.module);
+                let opens = place.map_or(1.0, |i| self.stood.would_leave(library, i, &way.at));
+                (score + OPENS * opens, way)
+            })
+            .collect();
+        tried.sort_by(|a, b| a.0.total_cmp(&b.0));
+        tried.into_iter().map(|(_, way)| way).collect()
     }
 
     fn doorways(&self, library: &Library, room: u32) -> usize {
@@ -231,6 +273,31 @@ mod tests {
         assert_eq!(done.pieces[0], building.pieces[0]);
         assert!(done.pieces[1..].iter().all(|p| p.filled && p.grade.is_some()));
         assert_eq!(done, filled(&building, &library, 7), "one seed, one building");
+    }
+
+    /// How much is open, by length.
+    fn open(building: &Building, library: &Library) -> f32 {
+        let stood = Stood::new(building, library).unwrap();
+        stood.stands.iter().map(|s| s.open_and_closed()[0]).sum()
+    }
+
+    #[test]
+    fn filling_leaves_no_more_open_than_it_found() {
+        let library = library();
+        for size in [[9.0, 7.0, 5.0], [9.0, 4.0, 5.0], [5.0, 7.0, 5.0], [9.0, 7.0, 3.0]] {
+            for seed in 0..8 {
+                let mut building = begun(&library);
+                building.rooms[0].size = size;
+                let done = filled(&building, &library, seed);
+                let (before, after) = (open(&building, &library), open(&done, &library));
+                assert!(after <= before + 0.01, "{size:?}, {seed}: {after} of {before}");
+                let stood = Stood::new(&done, &library).unwrap();
+                for s in stood.stands.iter().filter(|s| done.piece(s.id).unwrap().filled) {
+                    let [open, closed] = s.open_and_closed();
+                    assert!(open <= closed + SLACK, "{size:?}, {seed}: a piece hangs loose");
+                }
+            }
+        }
     }
 
     #[test]

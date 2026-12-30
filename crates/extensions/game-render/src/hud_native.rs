@@ -529,7 +529,10 @@ pub fn draw_string(
     let Some(overlay) = build_string(run, FRAME, ClipRect::full(FRAME)) else {
         unimplemented!("strings: font {}'s runs do not fit one overlay", run.font)
     };
-    if let Err(why) = crate::hud_overlay::place_string(mem, overlay, frame_scene::ViewSlot::Hud) {
+    // A chapter title and a subtitle draw after the letterbox bars, which
+    // are the interface slot's: in the HUD's the bars would cover them.
+    let slot = if run.cinematic { frame_scene::ViewSlot::Ui } else { frame_scene::ViewSlot::Hud };
+    if let Err(why) = crate::hud_overlay::place_string(mem, overlay, slot) {
         unimplemented!("strings: font {}: {why}", run.font)
     }
     true
@@ -777,7 +780,7 @@ mod text_tests {
     #[test]
     fn a_plain_strings_runs_are_its_glyph_quads_place_glyph_and_colour() {
         let t = text();
-        let run = StringRun { font: 8, quads: t.quads.clone(), origin: t.origin, clip: [0.0, 0.0, 540.0, 480.0], shadowed: false, blend: frame_scene::OverlayBlend::ALPHA, prompt: false };
+        let run = StringRun { font: 8, quads: t.quads.clone(), origin: t.origin, clip: [0.0, 0.0, 540.0, 480.0], shadowed: false, blend: frame_scene::OverlayBlend::ALPHA, prompt: false, cinematic: false };
         let clip = ClipRect { x: 0, y: 0, width: 640, height: 480 };
         let overlay = build_string(&run, [640, 480], clip).unwrap();
         let mut drawn = Vec::new();
@@ -821,6 +824,7 @@ mod text_tests {
             shadowed: true,
             blend: frame_scene::OverlayBlend::ALPHA,
             prompt: false,
+            cinematic: false,
         };
         let overlay = build_string(&run, [640, 480], ClipRect::full([640, 480])).unwrap();
         let clips: Vec<ClipRect> = overlay.items.iter().map(|i| i.clip).collect();

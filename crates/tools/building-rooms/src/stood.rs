@@ -205,16 +205,25 @@ impl Edge {
 
 impl Stand {
     fn new(library: &Library, module: usize, placed: &Placed) -> Stand {
-        let own = &library.modules[module];
-        let faces = faces(own, &placed.at);
         Stand {
             id: placed.id,
             room: placed.room,
-            at: placed.at,
+            ..Stand::of(library, module, &placed.at)
+        }
+    }
+
+    /// The piece by itself, in no building yet.
+    fn of(library: &Library, module: usize, at: &Transform) -> Stand {
+        let own = &library.modules[module];
+        let faces = faces(own, at);
+        Stand {
+            id: 0,
+            room: None,
+            at: *at,
             module,
             bounds: around(faces.iter().flatten().copied()),
             faces,
-            edges: own.joins.iter().map(|j| Edge::new(j, &placed.at)).collect(),
+            edges: own.joins.iter().map(|j| Edge::new(j, at)).collect(),
         }
     }
 
@@ -228,6 +237,18 @@ impl Stand {
                 edge.close(&other.segments);
             }
         }
+    }
+
+    /// How much of its edges is open, and how much of them is closed, by
+    /// length.
+    pub fn open_and_closed(&self) -> [f32; 2] {
+        let (mut open, mut whole) = (0.0, 0.0);
+        for edge in &self.edges {
+            let long = |i: usize| length(sub(edge.segments[i].ends[1], edge.segments[i].ends[0]));
+            open += edge.open.iter().map(|(i, _, share)| long(*i) * share).sum::<f32>();
+            whole += (0..edge.segments.len()).map(long).sum::<f32>();
+        }
+        [open, (whole - open).max(0.0)]
     }
 
     pub fn middle(&self) -> Vec3 {
@@ -267,6 +288,14 @@ impl Stood {
         }
         self.stands.push(new);
         Ok(())
+    }
+
+    /// The share of its edges a piece would leave open there, from 0 to 1.
+    pub(crate) fn would_leave(&self, library: &Library, module: usize, at: &Transform) -> f32 {
+        let mut new = Stand::of(library, module, at);
+        self.stands.iter().for_each(|s| new.close(s));
+        let [open, closed] = new.open_and_closed();
+        if open + closed > 0.0 { open / (open + closed) } else { 0.0 }
     }
 
     pub fn stand(&self, id: u32) -> Option<&Stand> {

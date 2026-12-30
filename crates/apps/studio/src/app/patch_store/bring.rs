@@ -327,6 +327,16 @@ impl App {
         let mut guard = self.guard_for(true);
         let resolution = patches::resolve_after(&patch, &world, &patches::Made::default(), &mut *guard)?;
         drop(guard);
+        // Two items that make one tag turn the whole package off for a map.
+        let made = self.patches_read(pkg)?;
+        let makes = |m: &String| {
+            made.iter().any(|p| {
+                p.on && (p.new.is_some() || p.take.is_some()) && p.tag.eq_ignore_ascii_case(&patch.tag) && p.maps.takes(m)
+            })
+        };
+        if let Some(map) = resolution.applying().iter().find(|m| makes(m)) {
+            return Err(format!("the package makes {} for {map} already: change that one, or give this another path", patch.tag));
+        }
         let root = self.tags_root();
         let key = patch.key()?;
         // A take from a converted level: the level read once, its fault

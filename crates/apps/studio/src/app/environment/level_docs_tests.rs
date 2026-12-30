@@ -528,3 +528,19 @@ fn a_failed_water_write_keeps_the_water_and_sky_for_the_next_save() {
     assert!(sources.join("sky.json").is_file());
     assert!(!app.pairing.environment.own.unwritten());
 }
+
+/// A sky changed right after a level opens, before its water is drawn: the
+/// game's copy of the water still has the sky from before.
+#[test]
+fn a_new_sky_has_the_game_given_the_water_again_even_before_it_is_drawn() {
+    let t = Temp::new("sky-first");
+    let mut app = app(&t);
+    made(&t, &mut app, "mine");
+    follow(&mut app).unwrap();
+    app.pairing.environment.own.water.put(Some(water_edit::Waters::default()));
+    assert!(!app.pairing.environment.own.to_game && app.pairing.environment.own.water_drawn.made.is_none());
+    app.level_sky_start(Some("storm")).unwrap();
+    assert!(app.pairing.environment.own.to_game);
+    draw_all(&mut app);
+    assert!(!app.pairing.environment.own.to_game, "it was given");
+}

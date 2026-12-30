@@ -200,6 +200,11 @@ fn new_from_writes_a_copy_as_a_new_patch_after_counting_its_closure() {
     let run = call(&mut api, &mut app, m::CHECK_RUN, json!({"asset": "item:br:0"}));
     assert_eq!(run["counts"]["total"], 0, "{run}");
 
+    // A second of the same path would turn the package off for the map.
+    let again = api.call(&mut app, m::TAG_NEW_FROM, json!({"tag": TAG, "path": "Invented\\dmg\\a_copy", "maps": ["lockout"]})).unwrap_err();
+    assert!(again.code == code::REFUSED && again.message.contains("already"), "{}", again.message);
+    assert_eq!(call(&mut api, &mut app, m::PATCHES_LIST, json!({}))["patches"].as_array().unwrap().len(), 1);
+
     // The copy needs a path of its own.
     let e = api
         .call(

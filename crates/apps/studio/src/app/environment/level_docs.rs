@@ -367,8 +367,9 @@ impl Own {
     }
 
     pub(super) fn sky_moved(&mut self) {
-        // The water mirrors it, and has its light.
-        self.to_game |= self.water_drawn.made.is_some();
+        // The water mirrors it, and has its light. Its own water may not be
+        // drawn yet, just after the level opened.
+        self.to_game = true;
     }
 
     pub(super) fn water_moved(&mut self) {
@@ -797,7 +798,8 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
         new = true;
     }
 
-    let busy = own.drawing();
+    // The ground may have water of its own, once it is whole.
+    let busy = own.drawing() || app.terrain.opening().is_some();
     if new {
         let sky = own.look_drawn().or(own.sky_drawn.made.as_ref());
         own.dressing = dress(sky, own.water_drawn.made.as_ref(), &own.placed, &tags);

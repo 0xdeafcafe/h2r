@@ -187,3 +187,16 @@ fn a_strike_lights_the_air_and_softened_it_lights_it_less() {
     let dark = Params::new(&Level::default(), &seen(&eye, Struck::default()));
     assert_eq!((dark.flash, dark.strike), ([0.0; 4], [0.0; 4]));
 }
+
+/// A flake of a level's own snow is pale whatever the hour's light is; a
+/// document's snow and a level's own rain take the hour's.
+#[test]
+fn a_level_s_own_snow_is_pale_under_a_dim_sky() {
+    let dim = Light { sky: [0.05; 3], ..Light::default() };
+    let flakes = Weather { snow: Fall { amount: 0.5, speed: 0.4, size: 0.01, taken: 0.9 }, ..Weather::default() };
+    let own = Level::new(flakes.clone(), None, []).by_place();
+    let lit = own.lit(dim);
+    assert_eq!((lit.sky, lit.ground, lit.light, lit.day), (OWN_SNOW, OWN_SNOW, [0.0; 3], 1.0));
+    assert_eq!(Level::new(flakes, None, []).lit(dim), dim);
+    assert_eq!(Level::new(rain(1.0), None, []).by_place().lit(dim), dim);
+}

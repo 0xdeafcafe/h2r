@@ -191,6 +191,17 @@ impl Level {
         Self { seconds: Some(seconds), ..self }
     }
 
+    /// The light `light` of the view as its things have it. No light shines on
+    /// the flakes of a level's own snow in the original, which are white; ours
+    /// are as bright, or the hour's dim sky makes dark specks of them before
+    /// the level's bright one.
+    fn lit(&self, light: Light) -> Light {
+        if !self.by_place || !self.weather.snow.falls() {
+            return light;
+        }
+        Light { light: [0.0; 3], sky: OWN_SNOW, ground: OWN_SNOW, day: 1.0, ..light }
+    }
+
     /// The clock its lightning goes by: the game's tick, the same for everyone
     /// in a game.
     fn clock(&self) -> f64 {
@@ -230,6 +241,10 @@ impl Struck {
         self.0.iter().flatten().copied().max_by(|a, b| a.1.total_cmp(&b.1))
     }
 }
+
+/// The even light on a level's own snow, linear: a flake of it is shown at
+/// three quarters of white and more.
+const OWN_SNOW: [f32; 3] = [0.6; 3];
 
 static LEVEL: Mutex<Option<Level>> = Mutex::new(None);
 static STANDS_IN: AtomicBool = AtomicBool::new(false);
@@ -841,7 +856,7 @@ impl Falling {
         let seen = Seen {
             camera: view.camera,
             rect,
-            light: *light,
+            light: level.lit(*light),
             moved,
             seconds,
             struck,

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ::level_air::{LevelAir, of_tag, roofs_of};
+use ::level_air::{LevelAir, drift_roofs_of, of_tag, roofs_of};
 use content::air_doc::AirDoc;
 use guest_layout::memory::GuestMemory;
 use native_render::falling::{self, Roofs, Weather};
@@ -115,9 +115,9 @@ mod sbsp {
     pub const HEADER: usize = 0xa4;
 }
 
-/// The weather most of a BSP's clusters have, from its tag. `None` with none,
-/// and for a kind that is not drawn.
-fn own_weather(map: &mut crate::native_map::NativeMap, bsp: map::TagId) -> Result<Option<Weather>, String> {
+/// The weather most of a BSP's clusters have, from its tag, and which clusters
+/// have any. `None` with none, and for a kind that is not drawn.
+fn own_weather(map: &mut crate::native_map::NativeMap, bsp: map::TagId) -> Result<Option<(Weather, Vec<bool>)>, String> {
     let fail = |e: &dyn std::fmt::Display| e.to_string();
     let Some(location) = map.tag(bsp).map_err(|e| fail(&e))?.location.clone() else { return Ok(None) };
     let bytes = map.read_tag_bytes(bsp).map_err(|e| fail(&e))?;
@@ -128,9 +128,12 @@ fn own_weather(map: &mut crate::native_map::NativeMap, bsp: map::TagId) -> Resul
         return Ok(None);
     }
     let mut had = vec![0usize; palette.len()];
+    let mut falls_in = Vec::new();
     for cluster in view.block(header, sbsp::CLUSTERS, sbsp::CLUSTER).map_err(|e| fail(&e))? {
         let entry = i16::from_le_bytes([cluster[sbsp::WEATHER], cluster[sbsp::WEATHER + 1]]);
-        if let Some(n) = usize::try_from(entry).ok().and_then(|i| had.get_mut(i)) {
+        let n = usize::try_from(entry).ok().and_then(|i| had.get_mut(i));
+        falls_in.push(n.is_some());
+        if let Some(n) = n {
             *n += 1;
         }
     }
@@ -148,7 +151,7 @@ fn own_weather(map: &mut crate::native_map::NativeMap, bsp: map::TagId) -> Resul
     let sheets = view.block(root, 0x8, ::level_air::ELEMENT).map_err(|e| fail(&e))?.concat();
     let particles = view.block(root, 0x0, ::level_air::PARTICLES).map_err(|e| fail(&e))?.concat();
     let name = tag.name.as_deref().ok_or("its weather tag has no name")?;
-    Ok(of_tag(name, root, &sheets, &particles))
+    Ok(of_tag(name, root, &sheets, &particles).map(|weather| (weather, falls_in)))
 }
 
 /// The document as the map carries it, in a tag of our own
@@ -194,7 +197,14 @@ pub fn built(name: &str, generation: u64, map: &mut crate::native_map::NativeMap
             None
         })
     };
-    let roofs = (written || own.is_some()).then(|| roofs_of(world)).flatten().map(Arc::new);
+    let roofs = match &own {
+        // Rain comes straight down; snow and ash get in under a cliff.
+        Some((weather, falls_in)) if weather.rain.amount <= 0.0 => drift_roofs_of(world, falls_in),
+        Some(_) => roofs_of(world),
+        None => written.then(|| roofs_of(world)).flatten(),
+    }
+    .map(Arc::new);
+    let own = own.map(|(weather, _)| weather);
     let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     *lock(&BUILT) = Some(Built { map: name.to_owned(), generation, number, roofs, own });
 }
