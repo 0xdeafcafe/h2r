@@ -391,6 +391,7 @@ fn the_model_follows_the_sandbox_the_image_was_built_for() {
     use crate::sandbox::{Built, record};
     let _l = model_lock();
     let built = |health: bool| Built {
+        image: String::new(),
         sandbox: if health { "halo1" } else { "halo2" }.into(),
         health: if health { "halo1" } else { "halo2" }.into(),
         hud: if health { "halo1" } else { "halo2" }.into(),
@@ -495,6 +496,7 @@ fn the_health_word_picks_the_model_whatever_the_hud() {
     use crate::sandbox::Built;
     let _l = model_lock();
     let built = |health: &str, hud: &str| Built {
+        image: String::new(),
         sandbox: format!("{health}+{hud}"),
         health: health.into(),
         hud: hud.into(),
