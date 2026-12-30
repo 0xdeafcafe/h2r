@@ -138,6 +138,7 @@ pub(crate) fn live(device: &str, view: View) -> Live {
         samples,
         memory_most: Some(2850.0),
         follows: None,
+        stopped: None,
         steps_off: None,
         debugger_off: None,
     }

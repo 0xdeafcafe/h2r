@@ -122,6 +122,10 @@ struct Going {
 struct Later {
     device: String,
     names: String,
+    /// Nothing beside Halo 2 itself is among them.
+    only_disc: bool,
+    /// What the game's log has of how it goes.
+    said: Option<String>,
     progress: Arc<Progress>,
     does: JoinHandle<Result<(), Option<Trouble>>>,
 }
@@ -994,6 +998,8 @@ impl Machine {
             Ok(does) => self.follows.push(Later {
                 device,
                 names: listed(&reached.after),
+                only_disc: reached.after.iter().all(|name| name == run::REST),
+                said: None,
                 progress,
                 does,
             }),
@@ -1006,23 +1012,50 @@ impl Machine {
         for done in self.follows.extract_if(.., |f| f.does.is_finished()).collect::<Vec<_>>() {
             let names = done.names;
             let mut level = Level::Error;
+            let mut stopped = None;
             let words = match done.does.join() {
                 Ok(Ok(())) => {
                     level = Level::Info;
-                    format!("{names} got there. The game has the levels from its next start on")
+                    // The disc's own maps are in the game as soon as they are there.
+                    if done.only_disc {
+                        format!("{names} is there")
+                    } else {
+                        format!(
+                            "{names} got there. The game has the levels of other games from its next start on"
+                        )
+                    }
                 }
                 Ok(Err(None)) => continue,
-                Ok(Err(Some(t))) => format!("{names} didn't all get there. {}. {}", t.what, t.todo),
+                Ok(Err(Some(t))) => {
+                    let words = format!("{names} didn't all get there. {}. {}", t.what, t.todo);
+                    stopped = Some(t);
+                    words
+                }
                 Err(_) => format!("{names} didn't all get there: ick stopped in the middle of it. Play again"),
             };
             eprintln!("devices: {words}");
             if let Some(live) = board.live.iter_mut().find(|l| l.device == done.device) {
                 say(live, level, words);
+                live.stopped = stopped;
             }
         }
         for live in &mut board.live {
             let of = self.follows.iter().find(|f| f.device == live.device);
             live.follows = of.map(Later::stands);
+            if live.follows.is_some() {
+                live.stopped = None;
+            }
+        }
+        for of in &mut self.follows {
+            let route = of.progress.route();
+            if route == of.said {
+                continue;
+            }
+            let Some(live) = board.live.iter_mut().find(|l| l.device == of.device) else {
+                continue;
+            };
+            of.said.clone_from(&route);
+            say(live, Level::Info, route.unwrap_or_default());
         }
     }
 

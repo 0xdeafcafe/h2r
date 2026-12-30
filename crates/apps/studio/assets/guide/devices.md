@@ -16,7 +16,7 @@ next: playing = try it on this Mac first; headset = how it feels in a headset; p
 
 ## Things people do first
 1. *Set one up*: Press *Add a device* (`A`) and pick what it is. Each step ticks itself off when it is seen to be done.
-2. *Play on it*: Pick the device and press *Play on* (`P`). The first time takes longest. Later ones send only what changed.
+2. *Play on it*: Pick the device and press *Play on* (`P`). The first time takes longest. The game starts once its menu is there, and the maps come while it runs. Its menu says which are still downloading, and nothing is sent during a match. Later ones send only what changed. The line under the device has how fast the files go, and over what.
 3. *Play what is open*: Pick the device in the box beside *Play*. From then on *Play* and `F5` go there.
 4. *See what is wrong*: Pick *Warnings* over the log, or type a word to find.
 5. *Hold the game*: Press *Pause* (`K`), then *Step* (`.`) for one tick at a time.
@@ -24,6 +24,9 @@ next: playing = try it on this Mac first; headset = how it feels in a headset; p
 
 ## When it stops on the way
 The line of stages shows where it stopped, and under it is what to do. The button there does it. What was built and sent is kept, so trying again is quicker.
+
+## When the device is full
+Sending stops, and the game plays on with the maps that came. The line under the device has where it stopped and which maps are there. Take something off the device, then press *Play on* again.
 
 ## What Cmd+S keeps
 Nothing here is saved with `Cmd+S`. Where Play goes, your disc and who signs the game are kept when you pick them.

@@ -750,6 +750,17 @@ fn level_refusal(sandbox: &vfs::level_map::ActiveSandbox, name: Option<&str>) ->
     sandbox.unserved(name?).map(|_| Reason::LevelRefused)
 }
 
+/// The lobby's map `name`, or what it needs, is still to come to this device
+/// ([`crate::maps_coming`]). It goes before the others from now on.
+fn coming_refusal(name: Option<&str>) -> Option<Reason> {
+    let comes = crate::maps_coming::refused(name?)?;
+    Some(if comes {
+        Reason::MapComing
+    } else {
+        Reason::MapNotSent
+    })
+}
+
 /// Why the lobby now refuses Start Game besides the start gate
 /// ([`refusal`]); `None` outside a lobby (the level boot's game).
 pub fn start_refusal(m: &dyn GuestMemory) -> Option<Reason> {
@@ -759,6 +770,9 @@ pub fn start_refusal(m: &dyn GuestMemory) -> Option<Reason> {
     }
     let map = m.u32(crate::h1_options_row::LOBBY_MAP).ok().and_then(crate::map_select::short_name_of);
     if let Some(reason) = level_refusal(&crate::sandbox::active(), map.as_deref()) {
+        return Some(reason);
+    }
+    if let Some(reason) = coming_refusal(map.as_deref()) {
         return Some(reason);
     }
     let variant = crate::pause_change_map::lobby_variant(m);

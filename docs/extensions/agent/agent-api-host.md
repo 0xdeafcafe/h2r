@@ -186,6 +186,11 @@ level backend printed (`ActiveSandbox::unserved` in
 does not start, and its status line says so
 (`lobby_tabs::Reason::LevelRefused`).
 
+On a device that ick still sends maps to, a level that is not there, or lacks a
+shared map, is `UNAVAILABLE` with whether it is on its way, and is sent before the
+others from then on (`maps_coming::refused`). `game.levels` lists the maps that are
+there at that moment.
+
 Refusals: an unknown level is `INVALID_PARAMS` listing the disc's
 levels; so are a `difficulty` for a multiplayer map, a `variant` for a
 campaign mission, an unknown difficulty or game type, `firefight` on a map
@@ -209,6 +214,23 @@ h2 agent wait '{"map":"03a_oldmombasa","phase":"gameplay","map_ticks":30}' 12000
 h2 agent game.load '{"scenario":"lockout","variant":"ctf"}'
 h2 agent game.load '{"scenario":"firefight-coagulation","set":"holdout"}'
 ```
+
+## Maps still to come
+
+`game.coming` (read, no params) is what a computer still sends to the game on a
+person's device ([device-play.md](../../apps/device-play/device-play.md#what-the-menu-says)).
+
+| Field | Is |
+|---|---|
+| `linked` | the game is in an app that a computer may send to; `false` everywhere else, with the rest empty |
+| `comes` | that computer is there |
+| `ready`, `levels` | how many levels can be played, of how many |
+| `left` | the maps that are not there, in the order they come |
+| `full` | the device has no room for the rest: how many bytes of files it holds; absent otherwise |
+| `now` | the file on its way: `{name, came, all}` in bytes |
+| `plays` | a match or a level is played, and nothing goes over |
+| `picked` | the levels the person waits for, the last one last |
+| `shown` | the last frame had the panel in the main menu |
 
 ## Live session links
 

@@ -8,13 +8,15 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::parts::{self, BLOCK, Id, cut, of_blocks};
-use crate::wire::{Has, Set, Want};
+use crate::wire::{Has, Queue, Set, Want};
 
 /// The folders of a device's app.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,11 +63,36 @@ type Index = BTreeMap<String, Known>;
 
 pub struct Store {
     pub places: Places,
+    /// How many bytes may still be written: all there are, but in a test of a
+    /// full disk.
+    room: Arc<AtomicU64>,
+}
+
+/// Whether `e` is that the disk has no room.
+pub fn is_full(e: &anyhow::Error) -> bool {
+    use io::ErrorKind::{QuotaExceeded, StorageFull};
+    e.chain()
+        .filter_map(|e| e.downcast_ref::<io::Error>())
+        .any(|e| matches!(e.kind(), StorageFull | QuotaExceeded))
 }
 
 impl Store {
     pub fn new(places: Places) -> Self {
-        Self { places }
+        Self {
+            places,
+            room: Arc::new(AtomicU64::new(u64::MAX)),
+        }
+    }
+
+    /// Nothing is written after `bytes` more, as on a full disk.
+    pub fn takes_at_most(&self, bytes: u64) {
+        self.room.store(bytes, Ordering::Relaxed);
+    }
+
+    /// The size of all that is here whole.
+    pub fn held(&self) -> u64 {
+        let all = Set::ALL.into_iter().flat_map(|set| self.index(set));
+        all.map(|(_, known)| known.size).sum()
     }
 
     fn dir(&self, set: Set) -> Result<PathBuf> {
@@ -162,6 +189,7 @@ impl Store {
                 size: file.size,
                 blocks,
                 needs: Vec::new(),
+                room: Arc::clone(&self.room),
             });
         }
         let path = dir.join(format!("{}.part", file.id));
@@ -191,6 +219,7 @@ impl Store {
             size: file.size,
             blocks,
             needs,
+            room: Arc::clone(&self.room),
         })
     }
 
@@ -244,9 +273,7 @@ impl Store {
                 .iter()
                 .any(|w| w.id == want.id && lacks.contains(&w.path))
             {
-                let beside = to.with_added_extension("new");
-                fs::copy(&whole, &beside)?;
-                fs::rename(&beside, &to)?;
+                copy_to(&whole, &to)?;
             } else {
                 // The game's folder can be on another disk than `incoming`.
                 move_to(&whole, &to)?;
@@ -274,6 +301,40 @@ impl Store {
             }
         }
         self.keep(set, &index)?;
+        Ok(())
+    }
+
+    /// Whether putting `files` in `set` only adds to it: none that is there
+    /// would change.
+    pub fn only_adds(&self, set: Set, files: &[Want]) -> Result<bool> {
+        let dir = self.dir(set)?;
+        let lacks = self.lacks(set, files)?;
+        for path in &lacks {
+            if fs::symlink_metadata(within(&dir, path)?).is_ok() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn queue_file(&self) -> PathBuf {
+        self.places.content.join("queue.json")
+    }
+
+    /// What of the disc is still to come, as the computer said it last.
+    pub fn queue(&self) -> Queue {
+        fs::read(self.queue_file())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn keep_queue(&self, queue: &Queue) -> Result<()> {
+        let path = self.queue_file();
+        fs::create_dir_all(&self.places.content)?;
+        let new = path.with_extension("new");
+        fs::write(&new, serde_json::to_vec(queue)?)?;
+        fs::rename(new, path)?;
         Ok(())
     }
 
@@ -358,9 +419,26 @@ pub struct Part {
     blocks: Vec<Id>,
     /// The blocks that are to come, in order.
     pub needs: Vec<u32>,
+    room: Arc<AtomicU64>,
 }
 
 impl Part {
+    /// The file it is made in, for whoever gives it up.
+    pub fn at(&self) -> &Path {
+        &self.path
+    }
+
+    fn takes_room(&self, bytes: u64) -> io::Result<()> {
+        let left = self.room.load(Ordering::Relaxed);
+        if left < bytes {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        if left != u64::MAX {
+            self.room.store(left - bytes, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
     /// The bytes that are to come.
     pub fn to_come(&self) -> u64 {
         let needs = self.needs.iter();
@@ -377,6 +455,7 @@ impl Part {
             bytes.len() as u64 == parts::len(self.size, u64::from(n)) && Id::of(bytes) == *want,
             "a block came damaged"
         );
+        self.takes_room(bytes.len() as u64)?;
         let file = self.file.as_mut().context("the file is whole")?;
         file.seek(SeekFrom::Start(u64::from(n) * BLOCK))?;
         file.write_all(bytes)?;
@@ -437,11 +516,19 @@ fn move_to(from: &Path, to: &Path) -> Result<()> {
     if fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    let beside = to.with_added_extension("new");
-    fs::copy(from, &beside)?;
-    fs::rename(&beside, to)?;
+    copy_to(from, to)?;
     fs::remove_file(from)?;
     Ok(())
+}
+
+/// `to` is `from` or as it was: a copy with no room leaves nothing.
+fn copy_to(from: &Path, to: &Path) -> io::Result<()> {
+    let beside = to.with_added_extension("new");
+    let done = fs::copy(from, &beside).and_then(|_| fs::rename(&beside, to));
+    if done.is_err() {
+        let _ = fs::remove_file(&beside);
+    }
+    done
 }
 
 /// Every file below `dir`, with its path there. A folder that is not there

@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::client::{Client, NoLink, Stopped};
+use crate::client::{Client, Full, NoLink, Stopped};
 use crate::host::{App, Coming, Host, Next, Said, begin};
 use crate::pairing::{HOLD, Kept, Listens, PAIR, STATE, Where, new};
 use crate::store::tests::{Temp, bytes, want};
-use crate::wire::{Bots, Set, Start, State};
+use crate::wire::{Bots, Level, Queue, Set, Start, State, Wishes};
 
 fn app(temp: &Temp) -> App {
     App {
@@ -358,15 +358,15 @@ fn what_is_coming_is_said_by_its_name() {
     for (of, said) in [
         (
             coming(Set::Disc, "maps/03a_oldmombasa.map", 1_200_000_000, true),
-            "Receiving Halo 2 from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB\nThe game starts once Halo 2 is here",
+            "Receiving Halo 2 from Desk\n<03a_oldmombasa>\n1.2 GB of 5.4 GB\nThe game starts once this is here",
         ),
         (
             coming(Set::Seed, "h2data/tags/tags/halo1/a.scenario", 0, true),
-            "Receiving Halo 1's maps from Desk\n0.0 GB of 5.4 GB\nThe game starts once Halo 2 is here",
+            "Receiving Halo 1's maps from Desk\n0.0 GB of 5.4 GB\nThe game starts once this is here",
         ),
         (
             coming(Set::Disc, "default.xbe", 0, true),
-            "Receiving Halo 2 from Desk\n0.0 GB of 5.4 GB\nThe game starts once Halo 2 is here",
+            "Receiving Halo 2 from Desk\n0.0 GB of 5.4 GB\nThe game starts once this is here",
         ),
         (
             coming(Set::Disc, "maps/lockout.map", 5_400_000_000, true),
@@ -379,9 +379,16 @@ fn what_is_coming_is_said_by_its_name() {
     ] {
         assert_eq!(of.words(|stem| format!("<{stem}>")), said);
     }
-    let level = coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true).said(|_| "Lockout".into());
-    assert_eq!(level.parts(), "Receiving Halo 2 from Desk\tLockout\t1.2 GB of 5.4 GB\tThe game starts once Halo 2 is here");
-    assert_eq!(Said::plain("One.\nTwo.\nThree.").parts(), "One.\t\t\tTwo.\nThree.");
+    let level =
+        coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true).said(|_| "Lockout".into());
+    assert_eq!(
+        level.parts(),
+        "Receiving Halo 2 from Desk\tLockout\t1.2 GB of 5.4 GB\tThe game starts once this is here"
+    );
+    assert_eq!(
+        Said::plain("One.\nTwo.\nThree.").parts(),
+        "One.\t\t\tTwo.\nThree."
+    );
     let mut more = coming(Set::Disc, "maps/lockout.map", 1_200_000_000, true);
     more.after = vec!["Halo 1".into(), "Halo 3".into(), "the Map Pack".into()];
     let said = more.words(|_| "Lockout".into());
@@ -427,6 +434,188 @@ fn what_follows_comes_while_the_game_plays_and_keeps_what_came_before() {
     host.runs(temp.0.join("none.sock"), String::new());
     client.commit(Set::Seed, seeds, false).unwrap();
     assert!(client.commit(Set::Disc, &[disc], true).is_err(), "the disc is open");
+}
+
+#[test]
+fn a_game_that_runs_takes_new_maps_and_keeps_the_ones_it_has() {
+    let temp = Temp::new("new-maps");
+    let (host, kept) = paired(&temp, Some("not here"));
+    let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let (menu, map) = (bytes(1), bytes(2));
+    let (has, has_blocks) = want("maps/mainmenu.map", &menu);
+    let (new, new_blocks) = want("maps/lockout.map", &map);
+    let (other, other_blocks) = want("maps/mainmenu.map", &map);
+    client
+        .put(&has, &has_blocks, &mut Cursor::new(&menu), |_, _| true)
+        .unwrap();
+    client
+        .commit(Set::Disc, std::slice::from_ref(&has), false)
+        .unwrap();
+    let queue = Queue {
+        left: vec!["shared".into(), "lockout".into()],
+        levels: vec![
+            Level {
+                name: "lockout".into(),
+                needs: vec!["shared".into(), "lockout".into()],
+            },
+            Level {
+                name: "ascension".into(),
+                needs: vec!["ascension".into()],
+            },
+        ],
+        full: None,
+    };
+    assert_eq!(queue.ready(), 1);
+    assert!(queue.lacks("Lockout") && !queue.lacks("ascension") && !queue.lacks("shared"));
+    client.queue(queue.clone()).unwrap();
+    client.start(Start::default()).unwrap();
+    host.runs(temp.0.join("none.sock"), String::new());
+
+    let following = host.following();
+    assert_eq!(following.queue, queue);
+    assert!(!following.comes, "nobody sends");
+    assert_eq!(client.watch().unwrap(), Wishes::default());
+    assert!(host.following().comes);
+    let wishes = Wishes {
+        plays: true,
+        picked: vec!["lockout".into()],
+    };
+    host.wishes(wishes.clone());
+    assert_eq!(client.watch().unwrap(), wishes);
+
+    let maps = temp.places().content.join("disc/maps");
+    client.plan(Set::Disc, std::slice::from_ref(&new)).unwrap();
+    client
+        .put(&new, &new_blocks, &mut Cursor::new(&map), |went, _| {
+            assert!(!maps.join("lockout.map").exists(), "not until it is whole");
+            went < u64::MAX
+        })
+        .unwrap();
+    client
+        .commit(Set::Disc, std::slice::from_ref(&new), false)
+        .unwrap();
+    assert_eq!(std::fs::read(maps.join("lockout.map")).unwrap(), map);
+    let following = host.following();
+    assert_eq!(following.queue.left, ["shared"]);
+    assert!(
+        following.queue.lacks("lockout"),
+        "what it needs is not there"
+    );
+    assert_eq!(following.now, None);
+
+    client
+        .put(&other, &other_blocks, &mut Cursor::new(&map), |_, _| true)
+        .unwrap();
+    for (files, only) in [(&other, false), (&new, true)] {
+        let refused = client
+            .commit(Set::Disc, std::slice::from_ref(files), only)
+            .unwrap_err();
+        assert!(refused.to_string().contains("runs"), "{refused:#}");
+    }
+    assert!(
+        client
+            .remove(Set::Disc, vec!["maps/lockout.map".into()])
+            .is_err()
+    );
+    assert_eq!(std::fs::read(maps.join("mainmenu.map")).unwrap(), menu);
+
+    // Another start without the computer still knows what is not there.
+    let again = crate::store::Store::new(temp.places());
+    assert_eq!(again.queue().left, ["shared"]);
+}
+
+#[test]
+fn blocks_go_packed_and_arrive_as_they_were() {
+    let temp = Temp::new("packed");
+    let (_host, kept) = paired(&temp, Some("It waits"));
+    let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    // The first block repeats itself, and the last two do not.
+    let mut map = vec![7; 1 << 20];
+    while map.len() < 3 << 20 {
+        let more = crate::parts::Id::of(&map.len().to_le_bytes());
+        map.extend_from_slice(&more.0);
+    }
+    let (file, blocks) = want("maps/a.map", &map);
+    let went = client
+        .put(&file, &blocks, &mut Cursor::new(&map), |_, all| {
+            assert_eq!(all, map.len() as u64, "what is told is of the file");
+            true
+        })
+        .unwrap();
+    assert_eq!(went, map.len() as u64);
+    let sent = client.sent();
+    assert!((2 << 20..(2 << 20) + 5000).contains(&sent), "{sent}");
+    client
+        .commit(Set::Disc, std::slice::from_ref(&file), true)
+        .unwrap();
+    let there = temp.places().content.join("disc/maps/a.map");
+    assert_eq!(std::fs::read(there).unwrap(), map);
+}
+
+#[test]
+fn a_full_disk_stops_a_file_and_keeps_the_whole_ones() {
+    let temp = Temp::new("full");
+    let (host, kept) = paired(&temp, None);
+    let connect = || Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
+    let mut client = connect();
+    let one = bytes(1);
+    let (small, small_blocks) = want("maps/a.map", &one);
+    client
+        .put(&small, &small_blocks, &mut Cursor::new(&one), |_, _| true)
+        .unwrap();
+    client
+        .commit(Set::Disc, std::slice::from_ref(&small), false)
+        .unwrap();
+    host.takes_at_most(2 << 20);
+    let many = bytes(40);
+    let (large, large_blocks) = want("maps/b.map", &many);
+    let mut went = 0;
+    let stopped = client.put(&large, &large_blocks, &mut Cursor::new(&many), |n, _| {
+        went = n;
+        // The device answers while the computer still sends.
+        thread::sleep(Duration::from_millis(5));
+        true
+    });
+    let held = one.len() as u64;
+    assert_eq!(
+        stopped.unwrap_err().downcast_ref::<Full>(),
+        Some(&Full { held })
+    );
+    assert!(went < many.len() as u64, "not all of it went: {went}");
+    assert_eq!(host.following().queue.full, Some(held));
+    let said = Said::full(held).words();
+    assert!(said.starts_with("This device is full at 1"), "{said}");
+    assert!(
+        said.lines().all(|l| l.len() <= 47),
+        "the headset's card has no more room"
+    );
+    let incoming = temp.places().content.join("incoming");
+    let parts = std::fs::read_dir(incoming).unwrap().count();
+    assert_eq!(parts, 0, "half a file is of no use");
+    let there = temp.places().content.join("disc/maps/a.map");
+    assert_eq!(std::fs::read(there).unwrap(), one);
+
+    // Somebody makes room, and a computer sends again.
+    host.takes_at_most(u64::MAX);
+    let mut client = connect();
+    client.queue(Queue::default()).unwrap();
+    assert_eq!(host.following().queue.full, None);
+    client
+        .put(&large, &large_blocks, &mut Cursor::new(&many), |_, _| true)
+        .unwrap();
+}
+
+#[test]
+fn an_app_of_another_version_is_known_for_one() {
+    let temp = Temp::new("version");
+    let (_host, kept) = paired(&temp, None);
+    let old = paired_link::tls::Speaks {
+        alpn: b"h2dev/1",
+        ..crate::SPEAKS
+    };
+    let (why, said) = Client::connect_to(old, at(&temp)[0], &kept).err().unwrap();
+    assert_eq!(why, NoLink::Version);
+    assert!(said.contains("another version"), "{said}");
 }
 
 #[test]

@@ -93,6 +93,66 @@ pub struct Start {
     pub mission: Option<String>,
 }
 
+/// The maps of the disc that are still to come to a game that can run without
+/// them, by the names the game has for them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Queue {
+    /// Every one that is not there, in the order they come. What the levels
+    /// have in common (`shared`) is among them.
+    pub left: Vec<String>,
+    /// Every level a person can pick, there or not.
+    pub levels: Vec<Level>,
+    /// The device has no room for the rest: how many bytes of files it holds.
+    pub full: Option<u64>,
+}
+
+/// A level and the maps it can't open without, itself among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Level {
+    pub name: String,
+    pub needs: Vec<String>,
+}
+
+/// `41 MB`, `7.2 GB`: as the systems of the devices say it, in thousands.
+pub fn size_words(bytes: u64) -> String {
+    match bytes {
+        0..1_000 => format!("{bytes} bytes"),
+        1_000..1_000_000 => format!("{} kB", bytes / 1_000),
+        1_000_000..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
+        _ => format!("{:.1} GB", bytes as f64 / 1e9),
+    }
+}
+
+impl Queue {
+    /// Whether `name` is a level that lacks something yet.
+    pub fn lacks(&self, name: &str) -> bool {
+        self.levels
+            .iter()
+            .any(|l| l.name.eq_ignore_ascii_case(name) && self.waits(l))
+    }
+
+    fn waits(&self, level: &Level) -> bool {
+        level.needs.iter().any(|n| self.left.contains(n))
+    }
+
+    /// How many levels can be played.
+    pub fn ready(&self) -> usize {
+        self.levels.iter().filter(|l| !self.waits(l)).count()
+    }
+}
+
+/// What a game that runs wants of whoever sends to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wishes {
+    /// A match or a level is played: nothing is sent meanwhile.
+    pub plays: bool,
+    /// The maps the person picked that are not there, the last one last.
+    pub picked: Vec<String>,
+}
+
 /// As `h2 play --bots` and `--bot-difficulty` have them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bots {
@@ -113,7 +173,8 @@ pub enum Ask {
         files: Vec<Want>,
     },
     /// One file, by its blocks. It answers with those it needs; they follow
-    /// as `index, length, bytes` (little-endian `u32`s), and it answers again.
+    /// as `index, length, bytes` (little-endian `u32`s; the top bit of the
+    /// length says that the bytes are packed), and it answers again.
     Put {
         file: Want,
         blocks: Vec<Id>,
@@ -138,6 +199,15 @@ pub enum Ask {
     After {
         names: Vec<String>,
     },
+    /// What of the disc is not there yet. The device keeps it, for a start
+    /// without this computer too.
+    Queue {
+        queue: Queue,
+    },
+    /// How the game there stands beside what is sent to it. Whoever sends to
+    /// a game that runs asks it every second or so, and the game says that
+    /// its maps come for as long as it is asked.
+    Watch,
     /// Lets the game that was held begin.
     Start {
         how: Start,
@@ -164,7 +234,13 @@ pub enum Answer {
     Lacks { paths: Vec<String>, free: u64 },
     Needs { blocks: Vec<u32> },
     Sends { size: u64 },
+    Game(Wishes),
     No { why: String },
+    /// Its disk is full, with `held` bytes of files on it. What came whole
+    /// stays, and the rest of what is sent is not kept.
+    Full {
+        held: u64,
+    },
 }
 
 /// What the app on the device is doing.

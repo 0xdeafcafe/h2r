@@ -3,26 +3,29 @@
 //! stopped at any point and goes on from there when it is asked again.
 
 use std::fmt::Display;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use device_link::client::{Client, Lost, NoLink, Stopped};
+use device_link::client::{Client, Full, Lost, NoLink, Stopped};
 use device_link::pairing::{HOLD, PAIR, STATE, Where};
 pub use device_link::wire::Bots;
-use device_link::wire::{Set, Start, State, Status};
+use device_link::wire::{Level, Queue, Set, Start, State, Status};
 use serde_json::json;
 
 use crate::board::{Device, Joins, Kind, Mend, Need, Reach, Run, Sends, Stage, Stands, Step, Trouble};
 use crate::build::{App, Job, Places};
-use crate::content::{Hashes, Much, Parcel, has, send, size_words, way_words};
+use crate::content::{Hashes, Listed, Much, Parcel, has, listed, send_told, size_words, way_words};
 use crate::driver::Driver;
 use crate::kept::{Memory, Put, now};
+use crate::order::{self, Turn};
 use crate::remedy::trouble;
+use crate::route::{self, Pace, Route, Routes};
 use crate::talk::Way;
 use crate::tools::{Fail, Stop, Tools};
+use crate::watch::Watch;
 
 /// How long an app may take to listen after it was opened.
 const OPENS: Duration = Duration::from_secs(45);
@@ -36,6 +39,8 @@ const ANSWERS: Duration = Duration::from_secs(180);
 const ASKED: Duration = Duration::from_secs(20);
 /// Between two looks at a device that is not ready.
 const LOOKS: Duration = Duration::from_millis(300);
+/// How long the other addresses of a device may take to answer.
+const OTHERS: Duration = Duration::from_secs(3);
 
 /// What is left to do to a copy before it goes, on the run's own thread.
 #[derive(Clone)]
@@ -91,7 +96,8 @@ const MARK: &str = "studio-package-map";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum What {
     Front(Front),
-    /// The game from its own start, with everything of the disc.
+    /// The game from its own start. The rest of the disc follows while it
+    /// runs.
     Game,
 }
 
@@ -154,6 +160,7 @@ struct Shown {
     since: Instant,
     /// It said what it does, so there was something to do.
     said: bool,
+    route: Option<String>,
 }
 
 /// A run as it is seen from outside, while another thread does it.
@@ -211,6 +218,7 @@ impl Progress {
                 },
                 since: Instant::now(),
                 said: false,
+                route: None,
             }),
             stop: Stop::default(),
         }
@@ -247,6 +255,17 @@ impl Progress {
                 words.clone_into(&mut step.now);
             }
         }
+    }
+
+    /// How the files go, once that was found out: a line for the log of the
+    /// game as well.
+    pub fn route(&self) -> Option<String> {
+        self.shown().route.clone()
+    }
+
+    fn goes_by(&self, words: String) {
+        self.log(&words);
+        self.shown().route = Some(words);
     }
 
     /// A line a tool said. The oldest go when there are very many.
@@ -324,6 +343,68 @@ impl Progress {
     }
 }
 
+/// Which levels of `queue` are there, in a sentence: `It has Lockout, Burial
+/// Mounds and 2 levels of the campaign. `.
+fn has_words(queue: &Queue) -> String {
+    let ready = queue.levels.iter().filter(|l| !queue.lacks(&l.name));
+    let (campaign, maps): (Vec<_>, Vec<_>) =
+        ready.partition(|l| matches!(order::turn(&order::path(&l.name)), Turn::Campaign(_)));
+    let mut names: Vec<String> = maps.iter().map(|l| order::title(&l.name)).collect();
+    match campaign.len() {
+        0 => {}
+        1 => names.push("1 level of the campaign".into()),
+        n => names.push(format!("{n} levels of the campaign")),
+    }
+    let Some(last) = names.pop() else {
+        return "No map got there. ".into();
+    };
+    if names.is_empty() {
+        return format!("It has {last}. ");
+    }
+    format!("It has {} and {last}. ", names.join(", "))
+}
+
+/// How much of `parcels` is not there. One that does not answer is found out
+/// by what is sent to it next.
+fn lacks(client: &mut Client, parcels: &[Parcel]) -> u64 {
+    let of = |client: &mut Client, parcel: &Parcel| -> anyhow::Result<u64> {
+        let (paths, _) = client.plan(parcel.set, &parcel.wants())?;
+        let pieces = parcel.pieces.iter();
+        let going = pieces.filter(|p| paths.contains(&p.want.path));
+        Ok(going.map(|p| p.want.size).sum())
+    };
+    let each = parcels.iter().map(|parcel| of(client, parcel));
+    each.sum::<anyhow::Result<u64>>().unwrap_or(0)
+}
+
+/// Those of `routes` that answer soon, each with a connection. One that
+/// nothing answers on takes longer than the copy would gain by it.
+fn answering(way: &Way, routes: Vec<Route>) -> Vec<(Route, Client)> {
+    let (to, opened) = mpsc::channel();
+    for route in routes {
+        let (to, pairing) = (to.clone(), way.pairing.clone());
+        let asks = move || {
+            let client = Way::connect_by(&[route], &pairing).and_then(Does::timed);
+            if let Ok(client) = client {
+                let _ = to.send((route, client));
+            }
+        };
+        let asks = thread::Builder::new()
+            .name("device-route".to_owned())
+            .spawn(asks);
+        if let Err(e) = asks {
+            eprintln!("devices: {e}");
+        }
+    }
+    drop(to);
+    let until = Instant::now() + OTHERS;
+    let mut out = Vec::new();
+    while let Ok(found) = opened.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        out.push(found);
+    }
+    out
+}
+
 /// Whether a tool says that the device went away while it was at work.
 fn dropped(said: &str) -> bool {
     let said = said.to_lowercase();
@@ -368,6 +449,7 @@ pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Op
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     let memory = with.memory;
     progress.stage(order, memory, Stage::Check, || does.check())?;
@@ -383,8 +465,9 @@ pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Op
     Ok(Reached { way, app, status, after })
 }
 
-/// Makes and sends what follows Halo 2, while the game there plays. Its
-/// levels are in the game from its next start on. Nothing is opened or ended
+/// Sends the rest of Halo 2 while the game there runs, which has each map as
+/// soon as it is there, and makes and sends what goes beside it, whose levels
+/// are in the game from its next start on. Nothing is opened or ended
 /// there, and what was sent when it ends counts the next time.
 pub fn after(progress: &Progress, order: &Order, with: &With, app: &App) -> Result<(), Option<Trouble>> {
     let told = |words: &str, share: Option<f32>| progress.tell(words, share);
@@ -404,6 +487,7 @@ pub fn after(progress: &Progress, order: &Order, with: &With, app: &App) -> Resu
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     progress.stands(
         Stage::Content,
@@ -445,6 +529,7 @@ pub fn visit(progress: &Progress, order: &Order, with: &With, opens: bool) -> Re
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     let device = &order.device;
     let find = || -> Result<Way, Wrong> {
@@ -518,6 +603,7 @@ pub fn join(progress: &Progress, order: &Order, with: &With, opens: bool) -> Cam
         order,
         with,
         job: &job,
+        routes: Routes::default(),
     };
     let found = does.join(awake.tunnel, opens).unwrap_or_else(|wrong| {
         There::Not(match wrong {
@@ -541,6 +627,34 @@ enum Runs {
     Opens(String),
 }
 
+/// What follows of the disc itself, by name.
+pub const REST: &str = "the rest of Halo 2";
+
+/// How far a copy came.
+enum Carried {
+    All(Way, Client),
+    /// The game is played, or wants another file first. What went is kept.
+    Held(Way),
+}
+
+/// How one copy goes.
+struct How<'a> {
+    /// The app may be opened again: a game that plays is left alone.
+    opens: bool,
+    goes_on: &'a dyn Fn() -> bool,
+    /// The copy is a part of a longer one: the bytes before it, and all.
+    of: Option<(u64, u64)>,
+}
+
+impl How<'_> {
+    /// All of it at once, to an app that waits for it.
+    const HELD: How<'static> = How {
+        opens: true,
+        goes_on: &|| true,
+        of: None,
+    };
+}
+
 /// Everything the game needs is there.
 struct Sent {
     way: Way,
@@ -554,6 +668,7 @@ struct Does<'a> {
     order: &'a Order,
     with: &'a With<'a>,
     job: &'a Job<'a>,
+    routes: Routes,
 }
 
 impl Does<'_> {
@@ -638,14 +753,16 @@ impl Does<'_> {
             .of(&device.id)
             .pairing
             .ok_or_else(|| Wrong::Trouble(unlinked(device)))?;
-        Ok(Way {
-            at: self.with.driver.reach(self.job, at)?,
-            pairing,
-        })
+        let mut at = self.with.driver.reach(self.job, at)?;
+        self.routes.arrange(&mut at);
+        Ok(Way { at, pairing })
     }
 
     fn client(&self, way: &Way) -> Result<Client, (NoLink, String)> {
-        let client = way.connect()?;
+        Self::timed(way.connect()?)
+    }
+
+    fn timed(client: Client) -> Result<Client, (NoLink, String)> {
         client
             .set_timeout(Some(ANSWERS))
             .and_then(|()| client.set_send_timeout(Some(STUCK)))
@@ -711,6 +828,68 @@ impl Does<'_> {
         }
     }
 
+    /// The connection to send `parcels` by. Where the device has more than one
+    /// address and much is to go, some of it goes by each, and the one that
+    /// took the most is used from then on.
+    fn quickest(
+        &self,
+        (mut way, mut client): (Way, Client),
+        parcels: &[Parcel],
+        how: &How,
+    ) -> Result<(Way, Client), (NoLink, String)> {
+        let used = client.at();
+        let others = self.routes.to_try(used);
+        let Some(by) = self.routes.by(used).filter(|_| self.routes.untried()) else {
+            return Ok((way, client));
+        };
+        if others.is_empty() || lacks(&mut client, parcels) < route::WORTH {
+            return Ok((way, client));
+        }
+        self.progress.tell(
+            &format!("Finding the quickest way to {}", self.name()),
+            None,
+        );
+        let mut open = vec![(Route { at: used, by }, client)];
+        open.extend(answering(&way, others));
+        let mut rates = Vec::with_capacity(open.len());
+        if open.len() == 1 {
+            self.routes.found(&rates);
+            return Ok((way, open.remove(0).1));
+        }
+        for (route, mut client) in open {
+            rates.push((route, self.tries(&mut client, parcels, how)));
+            if self.stopped() || !(how.goes_on)() {
+                return Ok((way.clone(), self.client(&way)?));
+            }
+        }
+        self.routes.found(&rates);
+        self.routes.arrange(&mut way.at);
+        let client = self.client(&way)?;
+        if let Some(by) = self.routes.by(client.at()) {
+            self.progress.goes_by(route::found_words(&rates, by));
+        }
+        Ok((way, client))
+    }
+
+    /// Sends some of `parcels` by one address: how many bytes a second it
+    /// took, and none when it broke. The connection is over after it.
+    fn tries(&self, client: &mut Client, parcels: &[Parcel], how: &How) -> f64 {
+        let mut began = None;
+        let sent = send_told(client, parcels, &mut |at| {
+            let began: &mut Instant = began.get_or_insert_with(Instant::now);
+            at.went < route::TRIED
+                && began.elapsed() < route::TRIED_FOR
+                && !self.stopped()
+                && (how.goes_on)()
+        });
+        let broke = sent.is_err_and(|e| !e.is::<Stopped>());
+        let took = began.map_or(0.0, |b| b.elapsed().as_secs_f64());
+        if broke || took <= 0.0 {
+            return 0.0;
+        }
+        client.sent() as f64 / took
+    }
+
     /// Sends `parcels`. Where the connection is lost another is made, and goes
     /// on with what is missing.
     fn carry(
@@ -718,25 +897,37 @@ impl Does<'_> {
         app: &App,
         (mut way, mut client): (Way, Client),
         parcels: &[Parcel],
-        opens: bool,
-    ) -> Result<(Way, Client), Wrong> {
+        how: &How,
+    ) -> Result<Carried, Wrong> {
         let mut tries = 0;
         for _ in 0..LOSSES {
+            (way, client) = match self.quickest((way, client), parcels, how) {
+                Ok(there) => there,
+                Err((_, why)) => self.again(app, &mut tries, how.opens, why)?,
+            };
+            let at = client.at();
             let mut first = None;
             let mut went = 0;
-            let sent = self.send(&mut client, parcels, &mut |n| {
+            let sent = self.send(&mut client, parcels, how, &mut |n| {
                 went = n - *first.get_or_insert(n);
             });
             let e = match sent {
-                Ok(()) => return Ok((way, client)),
-                Err(e) if e.is::<Lost>() && !self.stopped() => e,
-                Err(e) => return Err(e.into()),
+                Ok(()) => return Ok(Carried::All(way, client)),
+                Err(e) if self.stopped() => return Err(e.into()),
+                Err(e) if e.is::<Stopped>() => return Ok(Carried::Held(way)),
+                Err(e) if e.is::<Lost>() => e,
+                Err(e) => {
+                    let full = e.downcast_ref::<Full>().copied();
+                    let full = full.map(|full| self.full(app, full.held, format!("{e:#}")));
+                    return Err(full.map_or_else(|| e.into(), Wrong::Trouble));
+                }
             };
             drop(client);
+            self.routes.broke(at);
             if went > 0 {
                 tries = 0;
             }
-            (way, client) = self.again(app, &mut tries, opens, format!("{e:#}"))?;
+            (way, client) = self.again(app, &mut tries, how.opens, format!("{e:#}"))?;
         }
         Err(Fail::Said("it went away again and again".into()).into())
     }
@@ -804,13 +995,17 @@ impl Does<'_> {
             return Ok(Err(None));
         };
         let way = self.way(&at)?;
-        let first = way.at.first().filter(|a| Some(a.ip()) == tunnel).copied();
-        let connect = |at: &[SocketAddr]| Client::connect(at, &way.pairing);
+        let first = way
+            .at
+            .first()
+            .filter(|r| Some(r.at.ip()) == tunnel)
+            .copied();
+        let connect = |at: &[Route]| Way::connect_by(at, &way.pairing);
         let client = match first {
             // It is this device for certain, so what it refuses there it
             // refuses at every address, and each may take seconds.
             Some(first) => connect(&[first]).or_else(|e| match e.0 {
-                NoLink::Refused => Err(e),
+                NoLink::Refused | NoLink::Version => Err(e),
                 _ => connect(&way.at[1..]),
             }),
             None => connect(&way.at),
@@ -866,6 +1061,7 @@ impl Does<'_> {
                 let way = self.way(&at)?;
                 match self.client(&way) {
                     Ok(client) => return Ok((way, client)),
+                    Err(e) if e.0 == NoLink::Version => return Err(no_link(device, e).into()),
                     Err(e) => why = e,
                 }
             }
@@ -894,15 +1090,202 @@ impl Does<'_> {
         Ok(Parcel::new(Set::Seed, seed, true))
     }
 
-    /// Sends what [`Self::seed`] has, to a game that plays.
+    /// The files of the disc that are not there and that the game starts
+    /// without, in the order they go.
+    fn left(&self, client: &mut Client) -> Result<Vec<Listed>, Wrong> {
+        let there = client.files(Set::Disc)?;
+        let is_there = |file: &Listed| {
+            let mut same = there
+                .iter()
+                .filter(|h| h.path.eq_ignore_ascii_case(&file.path));
+            same.any(|h| h.size == file.size)
+        };
+        let mut left = listed(&self.job.iso())?;
+        left.retain(|f| order::turn(&f.path) != Turn::Start && !is_there(f));
+        left.sort_by_cached_key(|f| (order::turn(&f.path), f.path.to_ascii_lowercase()));
+        Ok(left)
+    }
+
+    /// Tells the game which maps are not there.
+    fn queue(&self, client: &mut Client, left: &[Listed]) -> Result<(), Wrong> {
+        client.queue(self.queue_of(left)?)?;
+        Ok(())
+    }
+
+    /// There is no room on the device for more than the `held` bytes that are
+    /// there: which maps those are. The game says it too.
+    fn full(&self, app: &App, held: u64, said: String) -> Trouble {
+        let name = self.name();
+        let has = || -> Result<String, Wrong> {
+            let Some((_, mut client, _)) = self.there(app)? else {
+                return Ok(String::new());
+            };
+            let left = self.left(&mut client)?;
+            let mut queue = self.queue_of(&left)?;
+            queue.full = Some(held);
+            let words = has_words(&queue);
+            client.queue(queue)?;
+            Ok(words)
+        };
+        let has = has().unwrap_or_default();
+        Trouble {
+            what: format!("{name} is full. It stopped at {}", size_words(held)),
+            todo: format!("{has}Take something off it, then Play again. It goes on where it was"),
+            mend: Some(Mend::MakeRoom),
+            said,
+        }
+    }
+
+    fn queue_of(&self, left: &[Listed]) -> Result<Queue, Wrong> {
+        let all = listed(&self.job.iso())?;
+        let maps = all.iter().filter_map(|f| order::map(&f.path));
+        let levels = maps.filter(|m| order::is_level(m)).map(|name| Level {
+            needs: order::needs(&name)
+                .iter()
+                .filter_map(|p| order::map(p))
+                .collect(),
+            name,
+        });
+        Ok(Queue {
+            left: left.iter().filter_map(|f| order::map(&f.path)).collect(),
+            levels: levels.collect(),
+            full: None,
+        })
+    }
+
+    /// Takes away what is there of another disc: a game that runs takes what
+    /// is new, and nothing in place of what it has.
+    fn drops_old(&self, client: &mut Client) -> Result<(), Wrong> {
+        let there = client.files(Set::Disc)?;
+        let follows = there.iter().filter(|f| order::turn(&f.path) != Turn::Start);
+        let mut gone: Vec<String> = follows.map(|f| f.path.clone()).collect();
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let much = Much::These(gone.clone());
+        let told = &mut self.reads("Reading the disc");
+        let same = Parcel::new(
+            Set::Disc,
+            self.with.hashes.disc(&self.job.iso(), &much, told)?,
+            false,
+        );
+        let wants = same.wants();
+        let (lacks, _) = client.plan(Set::Disc, &wants)?;
+        gone.retain(|path| lacks.contains(path) || !wants.iter().any(|w| w.path == *path));
+        if !gone.is_empty() {
+            client.remove(Set::Disc, gone)?;
+        }
+        Ok(())
+    }
+
+    /// Sends the rest of the disc and then what [`Self::seed`] has, to a game
+    /// that runs. It waits while the game is played.
     fn follows(&self, app: &App) -> Result<(), Wrong> {
-        let seed = self.seed(app)?;
-        let there = match self.there(app)? {
+        let mut there = match self.there(app)? {
             Some((way, client, status)) if status.state != State::Starting => (way, client),
             _ => self.again(app, &mut 0, false, "it does not answer".into())?,
         };
-        self.carry(app, there, &[seed], false)?;
+        let watch = Watch::new(there.0.clone(), there.1.watch()?);
+        thread::scope(|scope| {
+            let _ends = watch.ends();
+            scope.spawn(|| watch.looks());
+            let way = self.rest(app, there, &watch)?;
+            let seed = self.seed(app)?;
+            let how = How {
+                opens: false,
+                goes_on: &|| !watch.seen().plays,
+                of: None,
+            };
+            self.carries(app, way, &seed, &how, &watch)
+        })
+    }
+
+    /// Waits while the game is played.
+    fn waits(&self, watch: &Watch) -> Result<(), Fail> {
+        while watch.seen().plays {
+            self.progress.tell(
+                &format!("Goes on once nobody plays on {}", self.name()),
+                None,
+            );
+            moment(self.job.stop)?;
+        }
         Ok(())
+    }
+
+    fn anew(&self, app: &App, way: Way) -> Result<(Way, Client), Wrong> {
+        match self.client(&way) {
+            Ok(client) => Ok((way, client)),
+            Err((_, why)) => self.again(app, &mut 0, false, why),
+        }
+    }
+
+    /// Sends all of `parcel`, however often it is held.
+    fn carries(
+        &self,
+        app: &App,
+        mut way: Way,
+        parcel: &Parcel,
+        how: &How,
+        watch: &Watch,
+    ) -> Result<(), Wrong> {
+        loop {
+            self.waits(watch)?;
+            let there = self.anew(app, way)?;
+            watch.by(&there.0);
+            match self.carry(app, there, std::slice::from_ref(parcel), how)? {
+                Carried::All(..) => return Ok(()),
+                Carried::Held(at) => way = at,
+            }
+        }
+    }
+
+    /// Sends the rest of the disc, a file at a time. A map that the person
+    /// picks in the game goes before the others.
+    fn rest(
+        &self,
+        app: &App,
+        (mut way, mut client): (Way, Client),
+        watch: &Watch,
+    ) -> Result<Way, Wrong> {
+        let mut left = self.left(&mut client)?;
+        self.queue(&mut client, &left)?;
+        let mut there = Some(client);
+        let all: u64 = left.iter().map(|f| f.size).sum();
+        let mut before = 0;
+        loop {
+            self.waits(watch)?;
+            let paths: Vec<String> = left.iter().map(|f| f.path.clone()).collect();
+            let next = || order::next(&paths, &watch.seen().picked).cloned();
+            let Some(path) = next() else {
+                return Ok(way);
+            };
+            let much = Much::These(vec![path.clone()]);
+            let told = &mut self.reads("Reading the disc");
+            let pieces = self.with.hashes.disc(&self.job.iso(), &much, told)?;
+            let parcel = Parcel::new(Set::Disc, pieces, false);
+            let how = How {
+                opens: false,
+                goes_on: &|| !watch.seen().plays && next().as_deref() == Some(path.as_str()),
+                of: Some((before, all)),
+            };
+            let link = match there.take() {
+                Some(client) => (way, client),
+                None => self.anew(app, way)?,
+            };
+            watch.by(&link.0);
+            match self.carry(app, link, &[parcel], &how)? {
+                Carried::All(at, client) => {
+                    (way, there) = (at, Some(client));
+                    left.retain(|f| {
+                        f.path != path || {
+                            before += f.size;
+                            false
+                        }
+                    });
+                }
+                Carried::Held(at) => way = at,
+            }
+        }
     }
 
     /// The files to send, read here. The level itself is apart: it goes to a
@@ -911,7 +1294,6 @@ impl Does<'_> {
         let hashes = self.with.hashes;
         let told = |doing: &'static str| self.reads(doing);
         let mut out = Vec::new();
-        let whole = self.order.what == What::Game;
         if let Some((module, stamp)) = &app.module {
             let mut pieces = Vec::new();
             for path in [module, stamp] {
@@ -920,16 +1302,10 @@ impl Does<'_> {
             }
             out.push(Parcel::new(Set::Module, pieces, true));
         }
-        // What is made of other discs may take long, and the game plays
-        // without it.
-        if whole && crate::seed::made(self.job)? {
-            out.push(self.seed(app)?);
-        } else {
-            let seed = hashes.folder(&app.cache, &mut told("Reading the first analysis"))?;
-            out.push(Parcel::new(Set::Seed, seed, false));
-        }
+        let seed = hashes.folder(&app.cache, &mut told("Reading the first analysis"))?;
+        out.push(Parcel::new(Set::Seed, seed, false));
         let (much, copy) = match &self.order.what {
-            What::Game => (Much::All, None),
+            What::Game => (Much::Start, None),
             What::Front(front) => (Much::Maps(vec![front.level.clone()]), Some(front)),
         };
         let disc = hashes.disc(&self.job.iso(), &much, &mut told("Reading the disc"));
@@ -940,7 +1316,7 @@ impl Does<'_> {
                 Wrong::Trouble(no_disc(format!("{e:#}")))
             }
         })?;
-        out.push(Parcel::new(Set::Disc, disc, whole));
+        out.push(Parcel::new(Set::Disc, disc, false));
         let play = match copy.and_then(|f| Some((f, f.copy.as_ref()?))) {
             Some((front, copy)) => {
                 if let Some(left) = &front.left {
@@ -975,23 +1351,35 @@ impl Does<'_> {
         }
     }
 
-    /// What of `parcels` waits until the game plays, by name. It is left out
-    /// of them: only what the game needs keeps a person waiting.
-    fn later(&self, client: &mut Client, app: &App, parcels: &mut [Parcel]) -> Result<Vec<String>, Wrong> {
+    /// Whether what goes beside Halo 2 is there.
+    fn seeded(&self, client: &mut Client, app: &App) -> Result<bool, Wrong> {
+        if !crate::seed::made(self.job)? {
+            return Ok(false);
+        }
+        // Reading all of it here takes long the first time.
+        if !client
+            .files(Set::Seed)?
+            .iter()
+            .any(|f| f.path.starts_with("h2data/"))
+        {
+            return Ok(false);
+        }
+        Ok(has(client, &[self.seed(app)?])?)
+    }
+
+    /// What waits until the game plays, by name: only what it needs to start
+    /// keeps a person waiting.
+    fn later(&self, client: &mut Client, app: &App) -> Result<Vec<String>, Wrong> {
+        let mut names = Vec::new();
         if self.order.what != What::Game {
-            return Ok(Vec::new());
+            return Ok(names);
         }
-        let names = crate::seed::names(self.job)?;
-        let Some(seed) = parcels.iter_mut().find(|p| p.set == Set::Seed) else {
-            return Ok(Vec::new());
-        };
-        if names.is_empty() || seed.only && has(client, std::slice::from_ref(seed))? {
-            return Ok(Vec::new());
+        if !self.left(client)?.is_empty() {
+            names.push(REST.to_owned());
         }
-        if seed.only {
-            let mut told = self.reads("Reading the first analysis");
-            let pieces = self.with.hashes.folder(&app.cache, &mut told)?;
-            *seed = Parcel::new(Set::Seed, pieces, false);
+        let beside = crate::seed::names(self.job)?;
+        if !beside.is_empty() && !self.seeded(client, app)? {
+            names.extend(beside);
         }
         client.after(names.clone())?;
         Ok(names)
@@ -1010,7 +1398,7 @@ impl Does<'_> {
                 State::Runs if self.goes_on(&way, &mut client, &parcels)? => {
                     if let Some(mut play) = play {
                         let opens = beside(&mut client, &mut play)?;
-                        self.send(&mut client, &[play], &mut |_| ())?;
+                        self.send(&mut client, &[play], &How::HELD, &mut |_| ())?;
                         return Ok(Sent { way, runs: Runs::Opens(opens), after: Vec::new() });
                     }
                     self.opened(app)?
@@ -1028,9 +1416,17 @@ impl Does<'_> {
                 client.remove(set, files.into_iter().map(|f| f.path).collect())?;
             }
         }
-        let after = self.later(&mut client, app, &mut parcels)?;
+        if self.order.what == What::Game {
+            self.drops_old(&mut client)?;
+        }
+        let after = self.later(&mut client, app)?;
         parcels.extend(play);
-        let (way, _) = self.carry(app, (way, client), &parcels, true)?;
+        let (way, mut client) = match self.carry(app, (way, client), &parcels, &How::HELD)? {
+            Carried::All(way, client) => (way, client),
+            Carried::Held(way) => self.anew(app, way)?,
+        };
+        let left = self.left(&mut client)?;
+        self.queue(&mut client, &left)?;
         Ok(Sent { way, runs: Runs::Held, after })
     }
 
@@ -1054,22 +1450,45 @@ impl Does<'_> {
         &self,
         client: &mut Client,
         parcels: &[Parcel],
+        how: &How,
         counts: &mut dyn FnMut(u64),
     ) -> anyhow::Result<()> {
-        let went = send(client, parcels, &mut |n, all, name| {
-            counts(n);
-            let share = if all == 0 { 1.0 } else { n as f32 / all as f32 };
-            self.progress.tell(&way_words(name, n, all), Some(share));
-            !self.stopped()
+        let by = self.routes.by(client.at());
+        let goes = |per_s: f64| {
+            let by = by.map_or("the network", route::By::words);
+            format!("{} over {by}", route::speed_words(per_s))
+        };
+        let began = Instant::now();
+        let mut pace = Pace::default();
+        let went = send_told(client, parcels, &mut |at| {
+            counts(at.done);
+            let (before, of) = how.of.unwrap_or((0, at.all));
+            let share = if of == 0 {
+                1.0
+            } else {
+                (before + at.done) as f32 / of as f32
+            };
+            pace.add(Instant::now(), at.went);
+            let mut words = way_words(at.name, at.done, at.all);
+            if let Some(per_s) = pace.per_s() {
+                words = format!("{words}, {}", goes(per_s));
+            }
+            self.progress.tell(&words, Some(share));
+            !self.stopped() && (how.goes_on)()
         })?;
-        if went.files > 0 {
-            eprintln!(
-                "devices: {} files, {}, to {}",
-                went.files,
-                size_words(went.bytes),
-                self.name()
-            );
+        if went.files == 0 {
+            return Ok(());
         }
+        let per_s = went.bytes as f64 / began.elapsed().as_secs_f64().max(0.001);
+        let words = format!(
+            "{} files, {}, to {}, {}",
+            went.files,
+            size_words(went.bytes),
+            self.name(),
+            goes(per_s)
+        );
+        eprintln!("devices: {words}");
+        self.progress.log(&words);
         Ok(())
     }
 
@@ -1262,6 +1681,12 @@ pub fn no_link(device: &Device, (why, said): (NoLink, String)) -> Trouble {
             what: format!("{name} is linked with another computer by now"),
             todo: "Link it with this one again".into(),
             mend: Some(Mend::Link),
+            said,
+        },
+        NoLink::Version => Trouble {
+            what: format!("The app on {name} is from another version of ick"),
+            todo: "Play on it, which puts the app of this one there".into(),
+            mend: Some(Mend::Again),
             said,
         },
         NoLink::Refused => Trouble {

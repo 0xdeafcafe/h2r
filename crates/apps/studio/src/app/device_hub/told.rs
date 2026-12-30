@@ -469,6 +469,7 @@ pub fn live_json(of: &Live) -> Value {
     let follows = of.follows.as_ref().map(|f| json!({ "names": f.names, "now": f.now, "share": f.share }));
     json!({
         "follows": follows,
+        "stopped": of.stopped.as_ref().map(|t| format!("{}. {}", t.what, t.todo)),
         "plays": of.plays, "seconds": of.for_s, "paused": of.paused, "edits": of.edits,
         "picture": view, "picture_off": why, "pictures_a_second": per_s, "size": of.shot.size,
         "frame_ms": of.frame_ms, "memory_mb": of.memory_mb, "memory_most_mb": of.memory_most,

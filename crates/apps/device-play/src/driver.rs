@@ -2,12 +2,13 @@
 //! install and start the app, and the folder both ends reach before the app
 //! listens.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 
 use device_link::pairing::{Listens, Where};
 
 use crate::board::{Kind, Reach};
 use crate::build::{App, Job};
+use crate::route::Route;
 use crate::tools::Fail;
 
 /// A device that answers its tool.
@@ -65,7 +66,7 @@ pub trait Driver: Send + Sync {
     fn bring(&self, job: &Job, app: &App) -> Result<(), Fail>;
 
     /// Where the port the app says it listens on is reached from here.
-    fn reach(&self, job: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail>;
+    fn reach(&self, job: &Job, at: &Where) -> Result<Vec<Route>, Fail>;
 }
 
 /// The Xbox has none: its recipe is one step (`crate::xbox`).

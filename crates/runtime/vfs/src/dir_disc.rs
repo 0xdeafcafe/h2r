@@ -3,8 +3,10 @@
 //!
 //! The tvOS app bundles a trimmed copy of the disc this way, since a 7 GB
 //! image does not fit (docs/apps/h2host/tvos.md). Names match without regard to case,
-//! as on the disc; the directory is indexed once, when opened, so files
-//! added later are not seen.
+//! as on the disc. The directory is indexed when it is opened; a name that is not
+//! in the index is looked for once more when its folder has changed since, so a
+//! map that a computer sends while the game runs is there from then on
+//! (docs/apps/device-play/device-link.md). What is indexed stays as it is.
 
 use crate::{
     ATTR_DIRECTORY, ATTR_READONLY, BasicInfo, DirectoryEntry, Error, HostFile, Metadata, Result,
@@ -15,7 +17,11 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
+
+/// The end of the name of a file that is still being written.
+const PART: &str = ".new";
 
 struct Node {
     /// The name as the directory spells it.
@@ -23,6 +29,24 @@ struct Node {
     host: PathBuf,
     is_dir: bool,
     size: u64,
+    /// When what a folder holds last changed, as it was indexed.
+    changed: Option<SystemTime>,
+}
+
+impl Node {
+    /// The file or folder `name` at `host`. Links are followed, as the bundle
+    /// copy may use them.
+    fn read(name: String, host: PathBuf) -> std::io::Result<Self> {
+        let meta = std::fs::metadata(&host)?;
+        let is_dir = meta.is_dir();
+        Ok(Self {
+            name,
+            host,
+            is_dir,
+            size: if is_dir { 0 } else { meta.len() },
+            changed: is_dir.then(|| meta.modified().ok()).flatten(),
+        })
+    }
 }
 
 /// See the module docs.
@@ -31,6 +55,8 @@ pub struct DirDiscBackend {
     /// Lower-case backslash path from the root (no leading separator).
     entries: BTreeMap<String, Node>,
     volume_bytes: u64,
+    /// When what the root holds last changed, as it was indexed.
+    changed: Option<SystemTime>,
     /// The last file read, kept open: the game streams maps in many reads.
     open: Option<(String, File, Option<crate::disc::MappedDisc>)>,
     mmap: bool,
@@ -42,13 +68,26 @@ impl DirDiscBackend {
     }
 
     fn open_with_mapping(root: impl AsRef<Path>, mmap: bool) -> Result<Self> {
-        let root = root.as_ref().to_path_buf();
-        if !std::fs::metadata(&root)?.is_dir() {
+        let root = Node::read(String::new(), root.as_ref().to_path_buf())?;
+        if !root.is_dir {
             return Err(Error::ObjectPathNotFound);
         }
-        let mut entries = BTreeMap::new();
-        let mut volume_bytes = 0;
-        let mut stack = vec![(root.clone(), String::new())];
+        let mut disc = Self {
+            root: root.host.clone(),
+            entries: BTreeMap::new(),
+            volume_bytes: 0,
+            changed: root.changed,
+            open: None,
+            mmap,
+        };
+        disc.index(root.host, String::new())?;
+        Ok(disc)
+    }
+
+    /// Takes in what `dir`, the folder `prefix`, holds that is not in the
+    /// index yet.
+    fn index(&mut self, dir: PathBuf, prefix: String) -> Result<()> {
+        let mut stack = vec![(dir, prefix)];
         while let Some((dir, prefix)) = stack.pop() {
             for e in std::fs::read_dir(&dir)? {
                 let e = e?;
@@ -60,35 +99,59 @@ impl DirDiscBackend {
                 } else {
                     format!("{prefix}\\{name}")
                 };
-                if components(&path).is_err() {
+                let key = path.to_ascii_lowercase();
+                if key.ends_with(PART)
+                    || self.entries.contains_key(&key)
+                    || components(&path).is_err()
+                {
                     continue;
                 }
-                // Follow links, as the bundle copy may use them.
-                let meta = std::fs::metadata(e.path())?;
-                let is_dir = meta.is_dir();
-                let size = if is_dir { 0 } else { meta.len() };
-                volume_bytes += size;
-                if is_dir {
-                    stack.push((e.path(), path.clone()));
+                let node = Node::read(name, e.path())?;
+                self.volume_bytes += node.size;
+                if node.is_dir {
+                    stack.push((e.path(), path));
                 }
-                entries.insert(
-                    path.to_ascii_lowercase(),
-                    Node {
-                        name,
-                        host: e.path(),
-                        is_dir,
-                        size,
-                    },
-                );
+                self.entries.insert(key, node);
             }
         }
-        Ok(Self {
-            root,
-            entries,
-            volume_bytes,
-            open: None,
-            mmap,
-        })
+        Ok(())
+    }
+
+    /// Looks once more for `path` when it is not in the index: in the nearest
+    /// folder there is, if that changed.
+    fn look_for(&mut self, path: &str) {
+        let mut key = path.to_ascii_lowercase();
+        if self.entries.contains_key(&key) || components(path).is_err() {
+            return;
+        }
+        while !key.is_empty() {
+            key.truncate(key.rfind('\\').unwrap_or(0));
+            if self.entries.contains_key(&key) {
+                break;
+            }
+        }
+        self.look_in(key);
+    }
+
+    /// Takes in what is new in the folder `key` since it was indexed. One that
+    /// can't be read is as it was.
+    fn look_in(&mut self, key: String) {
+        let (dir, before) = match self.entries.get(&key) {
+            Some(node) if node.is_dir => (node.host.clone(), node.changed),
+            None if key.is_empty() => (self.root.clone(), self.changed),
+            _ => return,
+        };
+        // Asked first: what is added while it is read counts the next time.
+        let Ok(now) = std::fs::metadata(&dir).and_then(|m| m.modified()) else {
+            return;
+        };
+        if Some(now) == before || self.index(dir, key.clone()).is_err() {
+            return;
+        }
+        match self.entries.get_mut(&key) {
+            Some(node) => node.changed = Some(now),
+            None => self.changed = Some(now),
+        }
     }
 
     /// The directory served.
@@ -133,6 +196,7 @@ impl Backend for DirDiscBackend {
         true
     }
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
+        self.look_for(path);
         let key = path.to_ascii_lowercase();
         let file = match &self.open {
             Some((opened, file, _)) if *opened == key => file.try_clone()?,
@@ -145,6 +209,7 @@ impl Backend for DirDiscBackend {
         }))
     }
     fn host_file(&mut self, path: &str) -> Option<HostFile> {
+        self.look_for(path);
         let e = self.entry(path).ok().filter(|e| !e.is_dir)?;
         Some(HostFile {
             generation: None,
@@ -154,6 +219,7 @@ impl Backend for DirDiscBackend {
         })
     }
     fn stat(&mut self, path: &str) -> Result<Metadata> {
+        self.look_for(path);
         Ok(Self::metadata(if path.is_empty() {
             None
         } else {
@@ -164,6 +230,7 @@ impl Backend for DirDiscBackend {
         if !self.stat(path)?.is_directory() {
             return Err(Error::InvalidParameter);
         }
+        self.look_in(path.to_ascii_lowercase());
         let base = if path.is_empty() {
             String::new()
         } else {
@@ -188,6 +255,7 @@ impl Backend for DirDiscBackend {
         if path.is_empty() {
             return Err(Error::FileIsADirectory);
         }
+        self.look_for(path);
         let node = self.entry(path)?;
         if node.is_dir {
             return Err(Error::FileIsADirectory);
@@ -421,6 +489,38 @@ mod tests {
             d.stat("default.xbe\\x"),
             Err(Error::ObjectPathNotFound)
         ));
+    }
+
+    #[test]
+    fn a_map_that_comes_while_the_disc_is_open_is_there() {
+        let t = tree();
+        let mut d = DirDiscBackend::open(&t.0).unwrap();
+        let mut buf = [0u8; 4];
+        assert!(d.stat("maps\\zanzibar.map").is_err());
+        // One that is still being written is none.
+        std::fs::write(t.0.join("maps/lockout.map.new"), b"half").unwrap();
+        assert!(d.stat("maps\\lockout.map.new").is_err());
+        assert!(d.stat("maps\\lockout.map").is_err());
+        std::fs::rename(
+            t.0.join("maps/lockout.map.new"),
+            t.0.join("maps/lockout.map"),
+        )
+        .unwrap();
+        std::fs::write(t.0.join("maps/Zanzibar.map"), b"whole").unwrap();
+        assert_eq!(d.stat("Maps\\zanzibar.MAP").unwrap().end_of_file, 5);
+        assert_eq!(d.read_at("maps\\lockout.map", 0, &mut buf).unwrap(), 4);
+        assert_eq!(&buf, b"half");
+        // A folder that comes brings its files, and a list has what is new.
+        std::fs::create_dir_all(t.0.join("bink")).unwrap();
+        std::fs::write(t.0.join("bink/credits_60.bik"), b"BIKi").unwrap();
+        assert_eq!(d.host_file("bink\\credits_60.bik").unwrap().len, 4);
+        std::fs::write(t.0.join("maps/ascension.map"), b"new").unwrap();
+        let names = d.read_directory("maps").unwrap();
+        assert_eq!(
+            names.iter().filter(|e| e.name == "ascension.map").count(),
+            1
+        );
+        assert_eq!(names.len(), 5);
     }
 
     #[test]

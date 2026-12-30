@@ -16,8 +16,8 @@ use rustls::pki_types::{
 use rustls::server::AlwaysResolvesServerRawPublicKeys;
 use rustls::sign::CertifiedKey;
 use rustls::{
-    ClientConfig, ClientConnection, DigitallySignedStruct, ServerConfig, ServerConnection,
-    SignatureScheme, StreamOwned, version,
+    AlertDescription, ClientConfig, ClientConnection, DigitallySignedStruct, ServerConfig,
+    ServerConnection, SignatureScheme, StreamOwned, version,
 };
 
 use super::{Key, fingerprint};
@@ -28,6 +28,32 @@ pub struct Speaks {
     pub alpn: &'static [u8],
     /// `lab host`, `device`.
     pub other: &'static str,
+}
+
+/// The other end is there, and what it speaks inside is of another version.
+#[derive(Debug)]
+pub struct OtherVersion {
+    other: &'static str,
+}
+
+impl std::fmt::Display for OtherVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the {} speaks another version", self.other)
+    }
+}
+
+impl std::error::Error for OtherVersion {}
+
+/// Whether a handshake failed because the listener has none of the protocols
+/// it was asked for.
+fn no_common_protocol(e: &io::Error) -> bool {
+    let why = e.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>());
+    matches!(
+        why,
+        Some(rustls::Error::AlertReceived(
+            AlertDescription::NoApplicationProtocol
+        ))
+    )
 }
 
 /// What a listener shows of itself, for each connection it accepts.
@@ -98,14 +124,20 @@ pub fn connect(speaks: Speaks, addr: SocketAddr, pins: Vec<Key>) -> Result<(Clie
     let socket = TcpStream::connect_timeout(&addr, AUTH_TIMEOUT)
         .with_context(|| format!("connecting to the {other} at {addr}"))?;
     let mut stream = StreamOwned::new(conn, Socket::new(socket)?);
-    stream
-        .conn
-        .complete_io(&mut stream.sock)
-        .with_context(|| format!("verifying the {other}'s pinned TLS key"))?;
-    ensure!(
-        stream.conn.alpn_protocol() == Some(speaks.alpn),
-        "the {other} speaks another version"
-    );
+    let done = stream.conn.complete_io(&mut stream.sock);
+    let greeted = stream.conn.negotiated_cipher_suite().is_some();
+    match done {
+        // An older one hangs up after its greeting with no word of why.
+        Err(e)
+            if no_common_protocol(&e) || (greeted && e.kind() == io::ErrorKind::UnexpectedEof) =>
+        {
+            return Err(OtherVersion { other }.into());
+        }
+        done => done.with_context(|| format!("verifying the {other}'s pinned TLS key"))?,
+    };
+    if stream.conn.alpn_protocol() != Some(speaks.alpn) {
+        return Err(OtherVersion { other }.into());
+    }
     let key = stream
         .conn
         .peer_certificates()
@@ -221,6 +253,15 @@ impl Write for Socket {
             self.tcp.set_write_timeout(Some(self.remaining()?))?;
         }
         self.tcp.write(bytes)
+    }
+
+    // A refusal follows the greeting in a record of its own, and what is
+    // written last has one go: both go at once.
+    fn write_vectored(&mut self, bytes: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        if self.deadline.is_some() {
+            self.tcp.set_write_timeout(Some(self.remaining()?))?;
+        }
+        self.tcp.write_vectored(bytes)
     }
 
     fn flush(&mut self) -> io::Result<()> {

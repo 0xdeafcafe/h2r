@@ -40,6 +40,8 @@ the connection goes on.
 | `put` | One file by its blocks' hashes. The device names those it lacks, and only they follow |
 | `commit`, `remove`, `get` | Makes the files what the set holds; takes some away; reads one back |
 | `after` | Names what the computer sends once the game plays, which a held app shows |
+| `queue` | Names the maps that are not there yet. The device keeps it for its next start (`queue.json`) |
+| `watch` | Whether the game is played, and which maps the person picked. While it is asked, every second or so, the game says that its maps come |
 | `start` | Begins the game that was held: the level, its game type, its bots or its mission, settings of this run (`Start`) |
 | `quit`, `unpair` | Ends the app; ends the pairing, after which nothing listens |
 | `agent` | The connection is the game's agent API from here on. The game runs in the same app, so the two are joined by a pair of connected sockets (`local_socket/inside.rs`, `H2_AGENT=inside:game`): tvOS refuses a socket at a path |
@@ -57,9 +59,42 @@ most the block under way. When the computer stops a transfer, it finishes sendin
 at a block boundary and waits for the device to close the connection after it
 has saved the blocks it received.
 
+A block is packed with zstd where that makes it smaller, and goes as it is where
+it does not (`parts::pack`): a film gains nothing, the menu's map loses more than
+half. Its hash is of the block itself, and the device checks it after unpacking.
+The computer reads and packs a few blocks ahead on a thread of its own
+(`Client::put`), so the network does not wait for either.
+
+| Before each block | Bytes | Is |
+|---|---|---|
+| index | 4 | which block of the file |
+| length | 4 | of what follows; the top bit says that it is packed |
+
+When a write fails for lack of room, the device answers `Full` at once, with how
+many bytes of files it holds, and takes the half file away: the game needs room
+too. It reads on without keeping anything until the computer hears that and stops
+(`Client::put` looks for an answer between two blocks). What is whole stays, and
+the queue says `full` until a computer sends a new one.
+
+`SPEAKS` names the version of all of this in the TLS handshake. An app and a
+computer of different versions do not connect: the computer hears
+`NoLink::Version`, and the Devices page says that the app is from another version
+of ick, and that Play puts this one's there.
+
+## The game that runs
+
+`h2host::link::tick` joins the two ends a few times a second, inside the app:
+
+```text
+computer ─ queue, watch ─> Host ─ following ─> game::maps_coming ─> lobby, copy machine, panel
+computer <─ plays, picked ─ Host <─ wishes ─── game::maps_coming <─ the copy machine's hook
+```
+
 ## Rules and limits
 
-- The disc and the module do not change while the game runs: it has them open.
+- While the game runs, the disc takes new files and nothing else: what is there
+  is open, and neither changes nor goes (`Store::only_adds`). A new file takes
+  its name once it is whole. The module does not change.
   The seed does not change while the game starts, when it is read.
 - A held app shows what it needs (Halo 2, and nothing else), which map is under
   way, how much is here and what follows (`Host::coming`,

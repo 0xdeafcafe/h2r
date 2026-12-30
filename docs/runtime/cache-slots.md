@@ -660,6 +660,31 @@ cannot be made ready off the VFS lock, is never held. Each hold logs one
 
 Tests: `map_copy::ready_tests`.
 
+### A level that is still to come
+
+On a phone, an Apple TV or a headset that ick plays on, the disc's maps come
+while the game runs
+([device-play.md](../apps/device-play/device-play.md#what-the-game-waits-for)).
+`maps_coming.rs` has which of them are not there; no other game has any.
+
+| The machine opens | It is not there | Because |
+|---|---|---|
+| A level that lacks something | the step is skipped, from the main loop and the loading screen, and once more before each step of a batch | the menu's loading widget and the loading screen draw on and call again. A request of the same or a higher priority still takes the machine: `0x214990` moves it on from state 1 |
+| `shared.map`, `single_player_shared.map` | it fails, as retail's open does | the main loop asks for them ahead at priority 5 and 3, and a held one would keep every level out |
+
+After three failed copies the status `0x213f10` answers 4 for a map and nobody
+asks for it again: eight of `0x108` bytes at `0x55acac`, the path first, the
+count at `+0x104` (`0x214100` adds one, `0x2141d0` tests it).
+`maps_coming::arrived` clears the entry of a map that came, as retail's
+`0x2141b0` does after a good copy, so the next ask copies it.
+
+A level asked for at priority 1 (a screen waits for it) or 2 (the loading
+screen) is what the person picked, and goes to the front of what is sent. One
+at 0 is the game's own guess.
+
+Tests: `maps_coming::tests`,
+`map_copy::tests::a_level_that_is_still_to_come_waits_and_the_sending_goes_on`.
+
 ## The status poll
 
 A static read of the 1.0 XBE, and a memo of its answer, always on

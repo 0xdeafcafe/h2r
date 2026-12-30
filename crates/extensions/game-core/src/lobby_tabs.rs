@@ -298,6 +298,10 @@ pub enum Reason {
     MapNoSiege,
     OneSeat,
     LevelRefused,
+    /// `crate::maps_coming`: it is on its way.
+    MapComing,
+    /// `crate::maps_coming`: nobody sends it now.
+    MapNotSent,
 }
 
 /// The first reason's string id.
@@ -309,7 +313,7 @@ pub const CHANGE_MODE_TEXT: &str = "\u{e102} Change Game Mode";
 
 impl Reason {
     /// Every reason, for the string table.
-    pub const ALL: [Reason; 20] = [
+    pub const ALL: [Reason; 22] = [
         Reason::MatchmakingNeedsLive,
         Reason::NoPlaylists,
         Reason::CoOpNotOnSystemLink,
@@ -330,6 +334,8 @@ impl Reason {
         Reason::MapNoSiege,
         Reason::OneSeat,
         Reason::LevelRefused,
+        Reason::MapComing,
+        Reason::MapNotSent,
     ];
 
     /// The status line's sentence.
@@ -355,6 +361,8 @@ impl Reason {
             Reason::MapNoSiege => "This map has no Siege sites or flag stand. Pick one that supports Siege.",
             Reason::OneSeat => "This campaign's mission is for one player. Pick another, or sign out the second player.",
             Reason::LevelRefused => "This level could not be built, so it cannot be loaded. Pick another.",
+            Reason::MapComing => "This map is still downloading. It comes before the others now.",
+            Reason::MapNotSent => "This map is not here yet. Press Play in ick to send it.",
         }
     }
 

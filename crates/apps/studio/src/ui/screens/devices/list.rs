@@ -275,6 +275,18 @@ fn device_row(cx: &Cx<'_, '_>, hub: &Hub, device: &Device, shown: Option<&str>, 
         Some(Live { follows: Some(follows), plays, .. }) => {
             format!("{}. {plays}. {}: {}", told::model(device), follows.words(), follows.now)
         }
+        Some(Live {
+            stopped: Some(why),
+            plays,
+            ..
+        }) => {
+            format!(
+                "{}. {plays}. {}. {}",
+                told::model(device),
+                why.what,
+                why.todo
+            )
+        }
         Some(live) => format!("{}. {} · {}", told::model(device), live.plays, told::clock(live.for_s)),
         None => match hub.board.joins(&device.id).and_then(told::joins_help) {
             Some(why) => format!("{}. {why}", told::model(device)),

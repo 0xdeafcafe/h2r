@@ -540,6 +540,24 @@ fn a_level_that_could_not_be_built_does_not_start() {
     assert_eq!(level_refusal(&sandbox, Some("lockout")), None, "another sandbox builds it again");
 }
 
+/// A map that is still to come does not start, and the line says whether
+/// anybody sends it.
+#[test]
+fn a_map_that_is_not_here_does_not_start() {
+    use crate::maps_coming::{Coming, tell, tests};
+    let _alone = tests::alone();
+    assert_eq!(coming_refusal(Some("zanzibar")), None);
+    tell(tests::coming(&["zanzibar"]));
+    assert_eq!(coming_refusal(Some("zanzibar")), Some(Reason::MapComing));
+    assert_eq!(coming_refusal(Some("lockout")), None);
+    assert_eq!(coming_refusal(None), None);
+    tell(Coming {
+        comes: false,
+        ..tests::coming(&["shared"])
+    });
+    assert_eq!(coming_refusal(Some("lockout")), Some(Reason::MapNotSent));
+}
+
 /// Two players on one console pass the game's own co-op check, so a
 /// mission with one seat is held here. Over Live the co-op lobby's limit
 /// holds it, with its own line.

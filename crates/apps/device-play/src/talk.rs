@@ -1,7 +1,6 @@
 //! The app on a device, and the game's agent API in it, over the pairing.
 
 use std::io::{self, BufRead, Write};
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use agent_proto::picture::{self, OpenParams, StreamFrame, Transport};
@@ -10,16 +9,24 @@ use device_link::client::{Client, NoLink};
 use device_link::pairing::Kept as Pairing;
 use serde_json::Value;
 
+use crate::route::Route;
+
 /// How the app on one device is reached. Each connection is a new one.
 #[derive(Clone, Debug)]
 pub struct Way {
-    pub at: Vec<SocketAddr>,
+    pub at: Vec<Route>,
     pub pairing: Pairing,
 }
 
 impl Way {
     pub fn connect(&self) -> Result<Client, (NoLink, String)> {
-        Client::connect(&self.at, &self.pairing)
+        Self::connect_by(&self.at, &self.pairing)
+    }
+
+    /// Connects by the first of `at` that leads there.
+    pub fn connect_by(at: &[Route], pairing: &Pairing) -> Result<Client, (NoLink, String)> {
+        let at: Vec<_> = at.iter().map(|route| route.at).collect();
+        Client::connect(&at, pairing)
     }
 
     /// One call of the game's agent API, on a connection of its own.

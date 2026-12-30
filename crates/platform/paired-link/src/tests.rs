@@ -60,7 +60,7 @@ fn another_protocol_is_refused() {
         other: "device",
     };
     let asked = tls::connect(other, addr, vec![pin]).and_then(|(mut s, _)| ask(&mut s, &[1; 32]));
-    assert!(asked.is_err());
+    assert!(asked.unwrap_err().is::<tls::OtherVersion>());
     assert!(task.join().unwrap().is_err());
 }
 

@@ -243,28 +243,51 @@ fn load_refusal(sandbox: &vfs::level_map::ActiveSandbox, name: &str) -> Option<S
     Some(format!("{name} cannot be loaded: {why}"))
 }
 
-/// Registers `game.load` and `game.levels` on `agent`. `calls` is the
+/// Why `scenario`, a level's name or path, cannot be loaded while it is still
+/// to come to this device. It goes before the others from now on.
+fn coming_refusal(scenario: &str) -> Option<String> {
+    let name = scenario
+        .rsplit(['/', '\\'])
+        .next()?
+        .trim_end_matches(".map");
+    let comes = crate::maps_coming::refused(name)?;
+    Some(if comes {
+        format!("{name} is still downloading to this device. It comes before the others now")
+    } else {
+        format!("{name} is not on this device yet, and no computer sends it: press Play in ick")
+    })
+}
+
+/// Registers `game.load`, `game.levels` and `game.coming` on `agent`. `calls` is the
 /// agent's guest-call queue; without it `game.load` answers unavailable.
 pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_root: &Path) {
     let disc: Arc<PathBuf> = Arc::new(disc.to_owned());
     let data_root: Arc<PathBuf> = Arc::new(data_root.to_owned());
 
-    // The disc doesn't change while the game runs: read it once.
+    // The disc doesn't change while the game runs, so it is read once. A
+    // device that a computer still sends maps to gets more of them.
     let cache: Arc<OnceLock<Result<Levels, String>>> = Arc::default();
     let d = Arc::clone(&disc);
     agent.add_method(method::LEVELS, Access::Read, move |_| {
-        cache
-            .get_or_init(|| {
-                level_boot::disc_levels(&d)
-                    .map(|l| levels(&l))
-                    .map_err(|e| format!("{e:#}"))
-            })
-            .clone()
-            .map(|mut l| {
-                l.firefight = kit_levels();
-                serde_json::to_value(l).expect("serialises")
-            })
-            .map_err(unavailable)
+        let read = || {
+            level_boot::disc_levels(&d)
+                .map(|l| levels(&l))
+                .map_err(|e| format!("{e:#}"))
+        };
+        let here = if crate::maps_coming::linked() {
+            read()
+        } else {
+            cache.get_or_init(read).clone()
+        };
+        here.map(|mut l| {
+            l.firefight = kit_levels();
+            serde_json::to_value(l).expect("serialises")
+        })
+        .map_err(unavailable)
+    });
+
+    agent.add_method(method::COMING, Access::Read, |_| {
+        Ok(serde_json::to_value(crate::maps_coming::answer()).expect("serialises"))
     });
 
     agent.add_game_method(method::LOAD, Access::Act, move |v, ctx| {
@@ -285,6 +308,9 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
                  installed",
             )
         })?;
+        if let Some(why) = coming_refusal(&p.scenario) {
+            return Err(unavailable(why));
+        }
         let Plan { req, game_type, set } = plan(&p, level_boot::kit, |name, difficulty| {
             level_boot::resolve_in(disc.as_path(), Some(data_root.as_path()), name, difficulty)
         })?;
@@ -341,6 +367,18 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_level_still_to_come_is_refused_and_goes_first() {
+        use crate::maps_coming::{tell, tests, wants};
+        let _alone = tests::alone();
+        assert_eq!(coming_refusal("zanzibar"), None);
+        tell(tests::coming(&["zanzibar"]));
+        assert_eq!(coming_refusal("lockout"), None);
+        let why = coming_refusal("scenarios\\multi\\zanzibar\\zanzibar").unwrap();
+        assert!(why.starts_with("zanzibar is still downloading"), "{why}");
+        assert_eq!(wants().picked, ["zanzibar"]);
+    }
 
     fn lockout() -> Request {
         Request {

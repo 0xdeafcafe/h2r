@@ -192,6 +192,7 @@ pub mod lockstep_glue;
 pub mod map_bases;
 pub mod map_copy;
 pub mod map_copy_direct;
+pub mod maps_coming;
 pub mod map_override;
 pub mod map_modes;
 pub mod map_select;

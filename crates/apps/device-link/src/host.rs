@@ -20,9 +20,11 @@ use paired_link::duplex::{Ends, Reads, Writes};
 use paired_link::{AUTH, Key, challenge, duplex, read_array, tls};
 
 use crate::pairing::{HOLD, Listens, PAIR, Pair, STATE, UNPAIR, Where};
-use crate::store::{Places, Store};
+use crate::store::{Places, Store, is_full};
 use crate::tail::Tail;
-use crate::wire::{Answer, Ask, Set, Start, State, Status, Want, hear, say};
+use crate::wire::{
+    Answer, Ask, Queue, Set, Start, State, Status, Want, Wishes, hear, say, size_words,
+};
 use crate::{PORT, SPEAKS, parts};
 
 /// How many connections there are at once: a computer has a copy, the log
@@ -32,6 +34,13 @@ const MOST: usize = 16;
 /// A held start goes on by itself when no computer has been there this long:
 /// the person opened the app, and does not wait for a cable.
 const ALONE: Duration = Duration::from_secs(45);
+
+/// Whoever sends to a game that runs asks how it stands this often at least,
+/// or nobody sends.
+const WATCHED: Duration = Duration::from_secs(12);
+
+/// Why a file the game has open is not touched.
+const OPEN: &str = "the game runs: it has to end before its own files change";
 
 /// Where the app is, and what it is.
 #[derive(Clone, Debug)]
@@ -77,6 +86,11 @@ struct Now {
     coming: Option<Coming>,
     /// What it sends after the start, by name.
     after: Vec<String>,
+    /// The maps that are still to come.
+    queue: Queue,
+    /// What the game wants of whoever sends them, and when that was asked.
+    wishes: Wishes,
+    watched: Option<Instant>,
     /// The open connections, to end them with the pairing.
     ends: Vec<(usize, Ends)>,
 }
@@ -95,6 +109,19 @@ pub struct Coming {
     pub goes_on: bool,
     /// What it sends once the game plays, by name.
     pub after: Vec<String>,
+}
+
+/// What follows a game that runs, for the game to show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Following {
+    /// The computer's name.
+    pub from: String,
+    /// It is there, and sends when the game lets it.
+    pub comes: bool,
+    pub queue: Queue,
+    /// The file that is under way: its path, how much of it is here, and its
+    /// size.
+    pub now: Option<(String, u64, u64)>,
 }
 
 /// What a held game says, in the parts a screen lays out.
@@ -128,6 +155,15 @@ impl Said {
     pub fn parts(&self) -> String {
         let part = |of: &Option<String>| of.clone().unwrap_or_default();
         format!("{}\t{}\t{}\t{}", self.title, part(&self.level), part(&self.much), self.notes.join("\n"))
+    }
+
+    /// The device has no room for more than `held` bytes.
+    pub fn full(held: u64) -> Self {
+        Self {
+            title: format!("This device is full at {}", size_words(held)),
+            notes: vec!["Make room on it, then press Play in ick again".to_owned()],
+            ..Self::default()
+        }
     }
 }
 
@@ -166,7 +202,8 @@ impl Coming {
             said.level = level;
             said.much = Some(much);
             if self.set != Set::Play {
-                said.notes.push("The game starts once Halo 2 is here".to_owned());
+                said.notes
+                    .push("The game starts once this is here".to_owned());
             }
         } else {
             said.title = format!("Lost {from}. Waiting for it to go on.");
@@ -239,8 +276,10 @@ pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
         },
         None => State::Starting,
     };
+    let store = Store::new(app.places.clone());
+    let queue = store.queue();
     let host = Host(Arc::new(Inner {
-        store: Store::new(app.places.clone()),
+        store,
         key: pair.key()?,
         pair,
         app,
@@ -254,6 +293,9 @@ pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
             module: String::new(),
             coming: None,
             after: Vec::new(),
+            queue,
+            wishes: Wishes::default(),
+            watched: None,
             ends: Vec::new(),
         }),
         open: AtomicUsize::new(0),
@@ -345,6 +387,26 @@ impl Host {
         coming.goes_on = self.0.open.load(Ordering::Relaxed) > 0;
         coming.after.clone_from(&now.after);
         Some(coming)
+    }
+
+    /// What follows the game that runs.
+    pub fn following(&self) -> Following {
+        let now = self.now();
+        let under_way = now
+            .coming
+            .as_ref()
+            .filter(|c| c.set == Set::Disc && c.came < c.all);
+        Following {
+            from: self.0.pair.computer.clone(),
+            comes: now.watched.is_some_and(|at| at.elapsed() < WATCHED),
+            queue: now.queue.clone(),
+            now: under_way.map(|c| (c.path.clone(), c.came, c.all)),
+        }
+    }
+
+    /// What the game that runs wants of whoever sends to it.
+    pub fn wishes(&self, wishes: Wishes) {
+        self.now().wishes = wishes;
     }
 
     /// The game can't start: `why`, until the computer has sent what lacks.
@@ -520,11 +582,12 @@ impl Host {
                     return self.log(from, &mut writes);
                 }
                 Ask::Put { file, blocks } => match self.0.store.begin(&file, blocks) {
-                    Err(e) => say(&mut writes, &no(&e))?,
+                    Err(e) => say(&mut writes, &self.refuses(&e))?,
                     Ok(part) => {
                         let set = lot.begins(&file);
                         let (before, all) = (lot.done, lot.all);
-                        take(part, &mut reads, &mut writes, |left| {
+                        let refuses = |e: &anyhow::Error| self.refuses(e);
+                        take(part, &mut reads, &mut writes, refuses, |left| {
                             let Some(set) = set else { return };
                             self.now().coming = Some(Coming {
                                 from: self.0.pair.computer.clone(),
@@ -579,7 +642,7 @@ impl Host {
                     return Ok(());
                 }
                 ask => {
-                    let answer = self.at_once(ask).unwrap_or_else(|e| no(&e));
+                    let answer = self.at_once(ask).unwrap_or_else(|e| self.refuses(&e));
                     say(&mut writes, &answer)?;
                 }
             }
@@ -599,25 +662,43 @@ impl Host {
                 free: room(&self.0.app.places.content).map_or(u64::MAX, |(free, _)| free),
             },
             Ask::Commit { set, files, only } => {
-                // The game has the disc's files open and reads on in them. The
-                // seed it reads only while it starts.
+                // The game has the disc's files open and reads on in them. It
+                // takes new ones, each of them whole. The seed it reads only
+                // while it starts.
                 let state = self.now().state.clone();
-                let reads = match set {
-                    Set::Disc | Set::Module => matches!(state, State::Starting | State::Runs),
+                let runs = matches!(state, State::Starting | State::Runs);
+                let refused = match set {
+                    Set::Disc => runs && (only || !store.only_adds(set, &files)?),
+                    Set::Module => runs,
                     Set::Seed => state == State::Starting,
                     _ => false,
                 };
-                ensure!(!reads, "the game runs: it has to end before its own files change");
+                ensure!(!refused, OPEN);
                 store.commit(set, &files, only)?;
+                if set == Set::Disc {
+                    self.came(&files)?;
+                }
                 Answer::Done
             }
             Ask::Remove { set, paths } => {
+                let runs = matches!(self.now().state, State::Starting | State::Runs);
+                ensure!(!runs || !matches!(set, Set::Disc | Set::Module), OPEN);
                 store.remove(set, &paths)?;
                 Answer::Done
             }
             Ask::After { names } => {
                 self.now().after = names;
                 Answer::Done
+            }
+            Ask::Queue { queue } => {
+                self.now().queue = queue.clone();
+                store.keep_queue(&queue)?;
+                Answer::Done
+            }
+            Ask::Watch => {
+                let mut now = self.now();
+                now.watched = Some(Instant::now());
+                Answer::Game(now.wishes.clone())
             }
             Ask::Start { how } => {
                 let mut now = self.now();
@@ -638,6 +719,43 @@ impl Host {
                 unreachable!("answered where the connection is")
             }
         })
+    }
+
+    /// The answer to what went wrong. A disk with no room is kept in mind, for
+    /// the game to say until a computer sends again.
+    fn refuses(&self, e: &anyhow::Error) -> Answer {
+        if !is_full(e) {
+            return no(e);
+        }
+        let held = self.0.store.held();
+        eprintln!("device link: no room for more than the {held} bytes that are here");
+        let mut now = self.now();
+        now.queue.full = Some(held);
+        now.coming = None;
+        Answer::Full { held }
+    }
+
+    /// Nothing is written after `bytes` more, as on a full disk.
+    #[doc(hidden)]
+    pub fn takes_at_most(&self, bytes: u64) {
+        self.0.store.takes_at_most(bytes);
+    }
+
+    /// These files of the disc are there now.
+    fn came(&self, files: &[Want]) -> Result<()> {
+        let queue = {
+            let mut now = self.now();
+            let left = now.queue.left.len();
+            now.queue.left.retain(|name| {
+                let path = format!("maps/{name}.map");
+                !files.iter().any(|f| f.path.eq_ignore_ascii_case(&path))
+            });
+            if now.queue.left.len() == left {
+                return Ok(());
+            }
+            now.queue.clone()
+        };
+        self.0.store.keep_queue(&queue)
     }
 
     fn log(&self, mut from: u64, writes: &mut Writes) -> Result<()> {
@@ -663,16 +781,19 @@ fn no(e: &anyhow::Error) -> Answer {
     }
 }
 
-/// The blocks of one file. `left` hears how many bytes are still to come.
+/// The blocks of one file. `left` hears how many bytes are still to come. A
+/// disk with no room is answered at once: the computer stops when it hears it,
+/// and what it sent until then is read and not kept.
 fn take(
     mut part: crate::store::Part,
     reads: &mut impl BufRead,
     writes: &mut Writes,
+    refuses: impl Fn(&anyhow::Error) -> Answer,
     left: impl Fn(u64),
 ) -> Result<()> {
     let needs = part.needs.clone();
-    let mut to_come = part.to_come();
-    left(to_come);
+    let made_in = part.at().to_owned();
+    left(part.to_come());
     say(
         writes,
         &Answer::Needs {
@@ -683,23 +804,51 @@ fn take(
     // A block that is refused does not stop the others from being read, or
     // what follows them would be taken for a line.
     let mut wrong = None;
+    let mut full = false;
     for _ in &needs {
         // A sender can stop at a block boundary and leave the partial file.
         if reads.fill_buf()?.is_empty() {
             return Ok(());
         }
         let [n, len] = [read_array::<4>(reads)?, read_array::<4>(reads)?].map(u32::from_le_bytes);
+        let packed = len & parts::PACKED != 0;
+        let len = len & !parts::PACKED;
         ensure!(u64::from(len) <= parts::BLOCK, "a block that is too long");
         bytes.resize(len as usize, 0);
         reads.read_exact(&mut bytes)?;
-        if let Err(e) = part.take(n, &bytes) {
-            wrong.get_or_insert(e);
+        if full {
+            continue;
         }
-        to_come = to_come.saturating_sub(u64::from(len));
-        left(to_come);
+        let took = if packed {
+            let block = parts::unpack(&bytes).context("a block came damaged");
+            block.and_then(|block| part.take(n, &block))
+        } else {
+            part.take(n, &bytes)
+        };
+        match took {
+            Err(e) if is_full(&e) => {
+                full = true;
+                // A part of a file is of no use, and the game needs room.
+                let _ = fs::remove_file(&made_in);
+                say(writes, &refuses(&e))?;
+                continue;
+            }
+            Err(e) => _ = wrong.get_or_insert(e),
+            Ok(()) => {}
+        }
+        left(part.to_come());
+    }
+    if full {
+        return Ok(());
     }
     let done = wrong.map_or_else(|| part.finish(), Err);
-    say(writes, &done.map_or_else(|e| no(&e), |()| Answer::Done))
+    if done.as_ref().is_err_and(is_full) {
+        let _ = fs::remove_file(&made_in);
+    }
+    say(
+        writes,
+        &done.map_or_else(|e| refuses(&e), |()| Answer::Done),
+    )
 }
 
 fn send(file: File, size: u64, writes: &mut Writes) -> Result<()> {

@@ -66,11 +66,67 @@ five times (`Does::keeps_at`). What is built and sent already counts.
 
 ## What the game waits for
 
-Halo 2 is all it needs. With **Halo 2** picked, the game starts once the module,
-the first analysis and the disc are there. The Map Pack and the levels of Halo 1
-and Halo 3 are made and sent while it plays (`run::after`, `Live::follows`), and
-are in the game from its next start on. Where they are there already, nothing
-follows. Stop, or another Play on that device, ends it, and what was sent counts.
+With **Halo 2** picked, the game starts once the module, the first analysis and
+the start set are there: the program, the menu, the fonts, the menu's sounds and
+the first film, about 135 MB (`order::START`). The first analysis is of the
+program alone, so it waits for no map. The rest goes while the game runs, on
+its own connection (`run::after`, `Live::follows`), in the order of `order.rs`:
+
+| Turn | What | Why there |
+|---|---|---|
+| 1 | `shared.map` | every multiplayer map needs it |
+| 2 | the multiplayer maps, one at a time | the smallest that can be played |
+| 3 | `single_player_shared.map` | every campaign map needs it and `shared.map` |
+| 4 | the campaign maps, in the campaign's order | |
+| 5 | what else is on the disc, and the two long films last | they are never needed |
+| 6 | the Map Pack, and the levels of Halo 1 and Halo 3 | in the game from its next start on |
+
+- A map the person picks in the game goes before the rest, after what it needs
+  (`order::next`). One that was under way is kept as it is and goes on later.
+- Nothing is sent while a match or a level is played. `watch.rs` asks the game
+  every second how it stands (`Ask::Watch`).
+- A map that comes is in the game at once: `vfs::DirDiscBackend` looks again in
+  a folder that changed, and the map cache tries it anew
+  ([cache-slots.md](../../runtime/cache-slots.md#a-level-that-is-still-to-come)).
+- A level that is not there does not start. The lobby's status line says
+  "This map is still downloading", or that nobody sends it
+  (`lobby_tabs::Reason::MapComing`, `MapNotSent`); a campaign level waits behind
+  the menu's loading widget, and one that starts another way on the loading
+  screen. Each asks for that level first. `game.load` answers `UNAVAILABLE`.
+- An Apple TV, an iPhone and a Quest do all of this with the same code: the link is
+  in `h2host`. The app's own screen before the game starts (`HeldView.swift`, the
+  headset's card) has the progress of the start set alone.
+- What is there of another disc goes before the game starts (`Does::drops_old`).
+- With one level picked, that level and what it needs goes, and nothing follows.
+- Stop, or another Play on that device, ends it, and what was sent counts.
+- When ick is closed and opened again it follows the game, and does not send
+  on by itself: Play goes on with what is missing.
+
+### What the menu says
+
+While a map is still to come, the game's main menu has a small panel at the lower
+left (`hud_overlay/maps_coming.rs` in `game-render`), in the menu's font:
+
+```text
+These maps are still downloading
+Zanzibar, 41%
+[=======          ]
+3 of 22 maps are here
+```
+
+- It counts the levels that can be played: one that is there and lacks
+  `shared.map` does not count (`maps_coming::Coming::ready`).
+- On a device with no room it says "This device is full" and "It stopped at
+  2.1 GB".
+- With no computer that sends, it says "Some maps are not here yet" and "Press
+  Play in ick to go on".
+- It is on the main menu alone: not under a dialog, not on a loading screen and
+  never over a match or a level (`ui_watch::shows_main_menu`). It goes when the
+  last map is there; the films that follow are not counted.
+- A game that no computer sends to has none: the panel's words come from
+  `h2host::link::tick`, in the same process, and nothing calls it elsewhere.
+- `game.coming` of the agent API has the same state, and whether the panel was
+  drawn ([agent-api-host.md](../../extensions/agent/agent-api-host.md#maps-still-to-come)).
 
 ## What goes over
 
@@ -84,12 +140,42 @@ blocks by their hashes ([device-link.md](device-link.md)).
 | A map or a package | its changed blocks | its changed blocks |
 | Rust or shell code | the app, with the module in it | the APK, without the module |
 | The module | the app | the module's changed blocks |
-| The first time, one level | the app, the disc's base files, that map and its copy | the same, and the module |
-| The first time, Halo 2 | the app and the whole disc, then the map pack and the imported levels | the same, and the module |
+| The first time, one level | the app, the start set, that map with what it needs, and its copy | the same, and the module |
+| The first time, Halo 2 | the app and the start set, then the rest while it runs | the same, and the module |
 
 Apple's systems run only code that is signed inside the app, so the module
-(about 345 MB) is part of it there. The base files are `content::BASE`: the
-program, the menu, the two shared maps, the fonts and the menu's films.
+(about 345 MB) is part of it there.
+
+### A device that is full
+
+tvOS does not say how much room there is, so the first sign is a write that fails.
+Where a system does say it, a file that does not fit is not begun. Either way
+sending ends, what is whole stays, and the game plays on with it (`Does::full`):
+
+| Where | Says |
+|---|---|
+| The device's row, its tip and the game's log on the Devices page | "Living Room is full. It stopped at 2.1 GB. It has Lockout, Midship and 2 levels of the campaign. Take something off it, then Play again" |
+| The game's main menu | "This device is full", and how many maps are there |
+| The app, when the game has not started | "This device is full at 2.1 GB" |
+
+Play tries again, and goes on with what is missing.
+
+### Which way it goes
+
+An Apple device is reached by the developer tunnel and by its own address on the
+network. Which takes more differs from home to home, so with 32 MB or more to
+send, 8 MiB or three seconds of it go over each, and the one that took the most
+is used from then on (`Does::quickest`, `route.rs`). The device keeps what came
+either way, so nothing goes twice.
+
+- The other addresses get three seconds to answer. One that does not is left out.
+- When the way in use breaks, the next connection takes whichever answers, and
+  the two are tried again. One that broke twice is used last.
+- The run's log and the game's log have what each took: "Apple's developer tunnel
+  took 3.0 MB/s, the network took 9.4 MB/s. The files go over the network".
+- The Devices page has the speed of the last seconds beside the file under way:
+  "shared.map, 41 of 183 MB, 9.1 MB/s over the network". It counts the files'
+  own bytes, not the packed ones.
 
 ## The level that is open
 
