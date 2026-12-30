@@ -80,7 +80,7 @@ fn changing_destination_switches_pictures_and_opening_preserves_the_draft() {
     assert!(h.scene.find(RETICLE).is_err());
     press(&mut h, &mut app, MOSS, Button::Left);
     let pic = app.front_doc().and_then(|doc| app.own_picture(doc)).unwrap();
-    assert_eq!(pic.tag, r"bitm:textures\moss");
+    assert_eq!(pic.tag, r"bitm:halo2\user\my-pictures-00000001\textures\moss");
     assert_eq!(pic.package, "mine");
     make(&mut app);
 
@@ -98,7 +98,7 @@ fn changing_destination_switches_pictures_and_opening_preserves_the_draft() {
     press(&mut h, &mut app, OPEN, Button::Left);
     let pic = app.front_doc().and_then(|doc| app.own_picture(doc)).unwrap();
     assert_eq!(pic.package, "other");
-    assert_eq!(pic.tag, r"bitm:ui\icons\reticle");
+    assert_eq!(pic.tag, r"bitm:halo2\user\other-pictures-00000001\ui\icons\reticle");
 
     make(&mut app);
     frames(&mut h, &mut app);
@@ -134,7 +134,7 @@ fn use_size_and_type_writes_a_blank_only_when_the_menu_action_is_picked() {
     press(&mut h, &mut app, BLANK, Button::Left);
     let blank = app.front_doc().and_then(|doc| app.own_picture(doc)).unwrap();
     assert_eq!(blank.package, "other");
-    assert_eq!(blank.tag, r"bitm:ui\icons\reticle_blank_2");
+    assert_eq!(blank.tag, r"bitm:halo2\user\other-pictures-00000001\ui\icons\reticle_blank_2");
     let image = ::workspace::decode_png(&fs::read(dir.join(blank.source)).unwrap()).unwrap();
     assert_eq!((image.width, image.height), (32, 16));
     assert!(image.rgba.iter().all(|&channel| channel == 0));

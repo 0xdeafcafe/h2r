@@ -35,6 +35,7 @@ pub(super) fn package(dir: &Path) {
 format = 1
 id = "track-test"
 name = "Track test"
+space = "track-test-00000001"
 
 [[item]]
 kind = "tag"
@@ -133,7 +134,7 @@ fn a_new_track_from_a_falling_one_is_flipped_so_its_pitch_rises() {
         json!({"path": "camera\\mine", "package": "track-test", "from": "item:track-test:1"}),
     );
     assert_eq!(v["seed"]["flipped"], true);
-    assert_eq!(v["track"], "trak:camera\\mine");
+    assert_eq!(v["track"], "trak:halo2\\user\\track-test-00000001\\camera\\mine");
     let asset = v["asset"].as_str().unwrap().to_owned();
     let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({"track": asset}));
     assert_eq!(read["check"]["ok"], true, "{}", read["check"]);

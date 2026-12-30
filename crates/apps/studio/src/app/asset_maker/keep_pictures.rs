@@ -628,7 +628,7 @@ mod tests {
             .unwrap();
         assert_eq!(reply["pictures"][0]["format"], "argb8888");
         assert_eq!(reply["pictures"][0]["mips"], 1);
-        assert!(app.picture_made_from_halo(r"ui\icons\matchmaking", 0, Some("mine")));
+        assert!(app.picture_made_from_halo(r"halo2\user\mine-00000001\ui\icons\matchmaking", 0, Some("mine")));
         let change = reply["change"].as_str().unwrap();
         let changes = app.change_list("mine").unwrap();
         assert_eq!(changes.last().unwrap().id, change);
@@ -668,7 +668,7 @@ mod tests {
         let before = app.change_list("mine").unwrap().len();
         let pixels = output(&temp.data(), [2, 4, 8, 255]);
         let target = Target::Bitmap {
-            bitmap: "picture".into(),
+            bitmap: r"halo2\user\mine-00000001\picture".into(),
             image: 0,
             package: Some("mine".into()),
         };

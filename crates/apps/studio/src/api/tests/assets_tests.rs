@@ -65,11 +65,12 @@ pub(super) fn package(dir: &std::path::Path) {
 format = 1
 id = "kit-test"
 name = "Kit test"
+space = "kit-test-00000001"
 
 [[item]]
 kind = "tag"
 source = "tags/kit_new.weap.yaml"
-tag = "objects\\weapons\\kit_new"
+tag = "halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new"
 maps = ["beta"]
 
 [[item]]
@@ -79,7 +80,7 @@ source = "edits/kit.yaml"
 [[item]]
 kind = "bitmap"
 source = "art/icon.png"
-tag = "ui\\icon"
+tag = "halo2\\user\\kit-test-00000001\\ui\\icon"
 "#,
     )
     .unwrap();
@@ -245,9 +246,9 @@ fn new_tag_refuses_a_duplicate_an_unsupported_type_and_a_bad_package_or_path() {
         Err(CopyRefusal::Failed(why)) => panic!("failed, not refused: {why}"),
         Ok(_) => panic!("written, not refused: {words}"),
     };
-    // Duplicates: the package's own item and a tag of the repository.
+    // A duplicate: the package's own item. One of the repository is not in
+    // the package's folder, so its name is free.
     refused(app.submit_new_tag(&all, "kit-test", weap, "objects/weapons/kit_new").map(|_| ()), "already");
-    refused(app.submit_new_tag(&all, "kit-test", weap, "objects/weapons/rifle").map(|_| ()), "already exists in the tag repository");
     // Unsupported types: a payload, a level's own, one the scope lacks, none.
     refused(app.submit_new_tag(&all, "kit-test", FourCC(*b"bitm"), "art/blank").map(|_| ()), "imported payload");
     refused(app.submit_new_tag(&all, "kit-test", FourCC(*b"scnr"), "scenarios/gamma").map(|_| ()), "no starter tag source");
@@ -299,7 +300,7 @@ fn new_tag_opens_through_go_and_one_that_does_not_open_stays_written() {
     let doc = app.front_doc().unwrap();
     assert!(matches!(doc, Doc::SourceAsset(_)));
     assert_eq!(app.front_page(), Page::Doc(doc));
-    assert_eq!(app.doc_asset(doc).as_deref(), Some("tag:ligh:levels\\alpha\\lamp"));
+    assert_eq!(app.doc_asset(doc).as_deref(), Some("tag:ligh:halo2\\user\\kit-test-00000001\\levels\\alpha\\lamp"));
     assert_eq!(made.reply["doc"], json!(format!("item:kit-test:{}", made.reply["item"])));
 
     // Written, then the route refuses: the tag stays in the package, the
@@ -314,11 +315,11 @@ fn new_tag_opens_through_go_and_one_that_does_not_open_stays_written() {
     assert!(made.reply["doc"].is_null());
     // New tag shows where it went, to open again or reveal.
     let written = made.written("kit-test").expect("written, not opened");
-    assert_eq!(written.tag, "tag:ligh:levels\\unopened");
+    assert_eq!(written.tag, "tag:ligh:halo2\\user\\kit-test-00000001\\levels\\unopened");
     assert_eq!(written.item, format!("item:kit-test:{}", made.reply["item"]));
     assert!(written.file.ends_with("tags/levels/unopened.ligh.yaml"), "{}", written.file.display());
     assert!(written.file.is_file());
-    assert!(kit_tags(&t).contains(&"levels\\unopened".to_owned()));
+    assert!(kit_tags(&t).contains(&"halo2\\user\\kit-test-00000001\\levels\\unopened".to_owned()));
     assert_eq!(app.front_doc(), Some(doc));
     let again = app.submit_new_tag(&NewTagScope::Repository, "kit-test", FourCC(*b"ligh"), "levels/unopened");
     assert!(again.is_err());
@@ -382,7 +383,7 @@ fn kind_map_and_query_narrow_the_tree() {
     );
     assert_eq!(
         paths(&v),
-        ["objects\\weapons\\kit_new", "objects\\weapons\\rifle"]
+        ["halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new", "objects\\weapons\\rifle"]
     );
     assert_eq!(v["maps"], json!(["alpha", "beta"]));
 
@@ -400,7 +401,7 @@ fn kind_map_and_query_narrow_the_tree() {
     let v = list(&mut api, &mut app, json!({"query": "kit-test weap"}));
     assert_eq!(
         paths(&v),
-        ["objects\\weapons\\kit_new", "objects\\weapons\\rifle"]
+        ["halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new", "objects\\weapons\\rifle"]
     );
 
     // A package's own filter, and the limit.
@@ -514,7 +515,7 @@ fn copy_into_writes_a_like_item_with_no_bytes_of_the_source() {
         m::ASSET_COPY,
         json!({"asset": "tag:weap:objects\\weapons\\rifle", "package": "kit-test"}),
     );
-    assert_eq!(v["tag"], "tag:weap:objects\\weapons\\rifle_copy");
+    assert_eq!(v["tag"], "tag:weap:halo2\\user\\kit-test-00000001\\objects\\weapons\\rifle_copy");
     assert_eq!(v["source"], "tags/objects/weapons/rifle_copy.weap.yaml");
     assert_eq!(v["item"], 3);
     assert_eq!(v["doc"], "item:kit-test:3");
@@ -533,7 +534,7 @@ fn copy_into_writes_a_like_item_with_no_bytes_of_the_source() {
     .unwrap();
     let item = &manifest.items[3];
     assert_eq!(item.kind, ::content::package::Kind::Tag);
-    assert_eq!(item.tag.as_deref(), Some("objects\\weapons\\rifle_copy"));
+    assert_eq!(item.tag.as_deref(), Some("halo2\\user\\kit-test-00000001\\objects\\weapons\\rifle_copy"));
     let lock = std::fs::read_to_string(dir.join("package.lock")).unwrap();
     assert!(lock.contains("rifle_copy.weap.yaml"), "{lock}");
     // The browser lists it as new in the package.
@@ -583,7 +584,7 @@ fn copy_into_writes_a_like_item_with_no_bytes_of_the_source() {
         m::ASSET_COPY,
         json!({"asset": "tag:weap:objects\\weapons\\rifle", "package": "kit-test", "to": "mine/rifle2"}),
     );
-    assert_eq!(v["tag"], "tag:weap:mine\\rifle2");
+    assert_eq!(v["tag"], "tag:weap:halo2\\user\\kit-test-00000001\\mine\\rifle2");
 }
 
 #[test]

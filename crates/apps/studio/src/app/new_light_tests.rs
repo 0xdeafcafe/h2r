@@ -103,7 +103,7 @@ fn a_new_light_is_in_the_level_and_its_tag_in_the_package() {
     let (t, mut app) = open("new-light");
     let lamp = preset("street_lamp").unwrap().spec;
     let made = make(&mut app, &a_new(lamp, Some([1.0, 2.0, 0.0]))).unwrap();
-    let tag = r"ligh:lights\example\spot_1";
+    let tag = r"ligh:halo2\user\mine-00000001\lights\example\spot_1";
     assert_eq!((made["id"].as_str(), made["tag"].as_str(), made["package"].as_str()), (Some("placed:0"), Some(tag), Some("mine")));
     assert_eq!(made["files"], json!(["tags/lights/example/spot_1.ligh.yaml"]));
     assert_eq!(counts(&app), (1, 1));
@@ -113,7 +113,7 @@ fn a_new_light_is_in_the_level_and_its_tag_in_the_package() {
     assert_eq!((row.radius, row.falloff, row.shape.as_deref()), (Some(6.0), Some(4.5), Some("frustum")));
     assert_eq!((row.colour, row.bake), (Some(lamp.colour), Some(Bake::Dynamic)));
     assert!(row.cone.is_some_and(|c| (c - 60.0).abs() < 1e-3));
-    assert!(lighting::rows(&mut app).iter().any(|r| r.id == r"tag:lights\example\spot_1" && r.placed == 1));
+    assert!(lighting::rows(&mut app).iter().any(|r| r.id == r"tag:halo2\user\mine-00000001\lights\example\spot_1" && r.placed == 1));
 
     let file = t.package("mine").join("tags/lights/example/spot_1.ligh.yaml");
     let edit = lighting::Edit { colour: Some([1.0, 0.5, 0.25]), ..Default::default() };
@@ -127,11 +127,11 @@ fn a_new_light_is_in_the_level_and_its_tag_in_the_package() {
 
     // A second one takes the next name.
     let ball = Spec { reach: 3.0, ..Spec::plain(SPHERE) };
-    assert_eq!(make(&mut app, &a_new(ball, None)).unwrap()["tag"], r"ligh:lights\example\light_1");
+    assert_eq!(make(&mut app, &a_new(ball, None)).unwrap()["tag"], r"ligh:halo2\user\mine-00000001\lights\example\light_1");
     assert_eq!(lighting::find(&mut app, "placed:1").unwrap().radius, Some(3.0));
     assert!(app.session.undo());
     assert_eq!(counts(&app), (1, 1), "the row and its palette entry are one step");
-    assert_eq!(make(&mut app, &a_new(ball, None)).unwrap()["tag"], r"ligh:lights\example\light_2", "the first's tag is still in the package");
+    assert_eq!(make(&mut app, &a_new(ball, None)).unwrap()["tag"], r"ligh:halo2\user\mine-00000001\lights\example\light_2", "the first's tag is still in the package");
     assert!(app.session.undo());
 
     app.dispatch(Action::Save);
@@ -250,7 +250,7 @@ fn a_play_copy_is_given_the_new_lights_the_level_places() {
     assert_eq!(scenario(&app).left_out_of_play().len(), 1, "until the copy asks");
     app.sync_play_tags();
     let first = scenario(&app).play_tags().cloned().unwrap();
-    assert_eq!(first.tags, [(LIGH, r"lights\example\spot_1".to_owned())]);
+    assert_eq!(first.tags, [(LIGH, r"halo2\user\mine-00000001\lights\example\spot_1".to_owned())]);
     let play = scenario(&app).playable().unwrap().unwrap();
     assert_eq!((play.block(LIGHTS).len(), play.left_out_of_play().len()), (1, 0));
     assert_eq!(play.block(LIGHTS).palette[0].id, ::map::build::new_tag_id(4).unwrap());
@@ -268,7 +268,7 @@ fn a_play_copy_is_given_the_new_lights_the_level_places() {
     assert_eq!(scenario(&app).play_tags(), Some(&second));
 
     // One that names a tag nobody has.
-    let id = coming_id(&app, r"ligh:lights\example\spot_1").unwrap();
+    let id = coming_id(&app, r"ligh:halo2\user\mine-00000001\lights\example\spot_1").unwrap();
     app.lighting_tool.coming.get_mut(&id).unwrap().set("gel", &json!(r"bitm:no\such")).unwrap();
     app.sync_play_tags();
     assert!(scenario(&app).play_tags().is_none());

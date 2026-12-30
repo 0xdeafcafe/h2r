@@ -393,7 +393,7 @@ mod tests {
 
         let own = app.own_picture(app.visible_doc().unwrap()).unwrap();
         assert_eq!(own.package, "scratch");
-        assert_eq!(own.tag, r"bitm:ui\icons\relay_badge");
+        assert_eq!(own.tag, r"bitm:halo2\user\unsorted-00000001\ui\icons\relay_badge");
         let saved = std::fs::read(root.join("scratch").join(own.source)).unwrap();
         assert_eq!(crate::app::picture_files::read(&saved).unwrap().rgba, rgba);
 
@@ -410,7 +410,7 @@ mod tests {
         let (_temp, mut app, source, _) = picture_draft();
         let package = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
         std::fs::create_dir_all(package.join("bitmaps")).unwrap();
-        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\n";
+        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\nspace = \"mine-00000001\"\n";
         std::fs::write(package.join(MANIFEST_FILE), manifest).unwrap();
         app.stage_picture(&source).unwrap();
         app.new_asset.form.package = "gone".into();

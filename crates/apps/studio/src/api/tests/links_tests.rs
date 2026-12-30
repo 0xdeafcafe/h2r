@@ -195,7 +195,7 @@ fn a_tag_an_edit_line_touches_lists_the_package_and_a_package_tag_its_adder() {
     assert_eq!(by[0]["via"], "edits");
 
     // A tag a package adds has no file in the tree.
-    let v = links(&mut api, &mut app, "tag:weap:objects\\weapons\\kit_new");
+    let v = links(&mut api, &mut app, "tag:weap:halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new");
     assert!(has(&v["used_by"], "Package", "package:kit-test"), "{v}");
     assert_eq!(v["used_by"][0]["via"], "adds");
 }
@@ -258,7 +258,7 @@ fn packages_and_items_link_to_each_other() {
     assert!(has(&v["uses"], "Objects", RIFLE), "{v}");
     assert!(has(&v["used_by"], "Package", "package:kit-test"), "{v}");
     let v = links(&mut api, &mut app, "item:kit-test:0");
-    assert!(has(&v["uses"], "Objects", "tag:weap:objects\\weapons\\kit_new"), "{v}");
+    assert!(has(&v["uses"], "Objects", "tag:weap:halo2\\user\\kit-test-00000001\\objects\\weapons\\kit_new"), "{v}");
 }
 
 #[test]

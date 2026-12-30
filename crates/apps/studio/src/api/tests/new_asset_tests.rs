@@ -280,7 +280,7 @@ fn a_new_icon_is_made_at_its_size_previewed_and_kept_in_the_package() {
     assert!(t.path("data/packages/scratch/package.toml").is_file());
 
     let kept = call(&mut api, &mut app, "asset.new.keep", json!({"package": "mine"}));
-    assert_eq!(kept["tag"], "tag:bitm:ui\\icons\\a_round_blue_badge");
+    assert_eq!(kept["tag"], "tag:bitm:halo2\\user\\mine-00000001\\ui\\icons\\a_round_blue_badge");
     assert_eq!((kept["width"].clone(), kept["height"].clone()), (json!(256), json!(256)));
     let prov = std::fs::read_to_string(kept["provenance"].as_str().unwrap()).unwrap();
     assert!(prov.contains("a round blue badge"), "{prov}");

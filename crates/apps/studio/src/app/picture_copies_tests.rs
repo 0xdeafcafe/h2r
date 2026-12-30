@@ -12,7 +12,7 @@ use super::*;
 use crate::app::pixels::Pen;
 use crate::app::{Doc as Shown, tag_api, tag_tests};
 
-const MOSS: &str = r"bitm:textures\moss";
+const MOSS: &str = r"bitm:halo2\user\mine-00000001\textures\moss";
 const FLOOR: &str = r"bitm:levels\test\bitmaps\floor";
 const GREY: [u8; 4] = [90, 100, 110, 255];
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -33,7 +33,7 @@ impl Temp {
         let _ = std::fs::remove_dir_all(&t.0);
         let dir = t.mine();
         std::fs::create_dir_all(&dir).unwrap();
-        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\n";
+        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\nspace = \"mine-00000001\"\n";
         std::fs::write(dir.join(MANIFEST_FILE), manifest).unwrap();
         t
     }
@@ -317,7 +317,7 @@ fn a_picture_is_kept_another_way_and_the_usual_way_again() {
 
 #[test]
 fn bumps_are_kept_by_the_games_list_or_whole() {
-    const BUMPS: &str = r"bitm:textures\moss_bump";
+    const BUMPS: &str = r"bitm:halo2\user\mine-00000001\textures\moss_bump";
     let numbers = Stored {
         format: Some(PixelFormat::P8Bump),
         copies: true,
@@ -701,7 +701,7 @@ fn grey_png() -> Vec<u8> {
 fn two_pictures_of_one_name_are_kept_apart() {
     let (t, mut app) = takes_edits("one-name");
     let other = r"bitm:levels\other\bitmaps\floor";
-    let own = r"bitm:textures\floor";
+    let own = r"bitm:halo2\user\mine-00000001\textures\floor";
     let doc = app
         .own_picture_new("mine", r"textures\floor", (4, 4), &GREY.repeat(16))
         .unwrap();
