@@ -94,6 +94,10 @@ impl Win {
 
         page::init_theme(window.theme() == Some(winit::window::Theme::Light));
         let (mut ctx, _fonts) = crate::context(None);
+        // Dear ImGui knows a Mac at compile time, which a page is not: said
+        // here, Cmd is the command key in every text field, as on the Mac.
+        let platform = web_sys::window().and_then(|w| w.navigator().platform().ok()).unwrap_or_default();
+        ctx.io_mut().set_config_macosx_behaviors(super::clipboard::apple(&platform));
         let mut platform = WinitPlatform::new(&mut ctx).map_err(|e| err("platform", e))?;
         platform
             .attach_window(window.clone(), HiDpiMode::Default, &mut ctx)

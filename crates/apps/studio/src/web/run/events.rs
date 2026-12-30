@@ -153,17 +153,20 @@ impl Target for Win {
     fn route(&mut self, key: Key) {
         // Translate a trusted clipboard event to Dear ImGui's command
         // chord. Its text widgets, the kit and Studio::keys share it.
-        // On wasm ImGui expects Ctrl even for a Mac's Command key or a
-        // browser menu choice. Restore the physical modifiers afterwards.
+        // The chord's modifier is Cmd on an Apple computer, where ImGui reads
+        // it as its Ctrl and Ctrl as its Super, and Ctrl elsewhere. Restore
+        // the held modifiers afterwards.
         let io = self.ctx.io_mut();
+        let (command, other) =
+            if io.config_macosx_behaviors() { (Key::ModSuper, Key::ModCtrl) } else { (Key::ModCtrl, Key::ModSuper) };
         let held = [
-            (Key::ModCtrl, io.key_ctrl()),
-            (Key::ModSuper, io.key_super()),
+            (command, io.key_ctrl()),
+            (other, io.key_super()),
             (Key::ModAlt, io.key_alt()),
             (Key::ModShift, io.key_shift()),
         ];
         for (modifier, _) in held {
-            io.add_key_event(modifier, modifier == Key::ModCtrl);
+            io.add_key_event(modifier, modifier == command);
         }
         io.add_key_event(key, true);
         self.input_frame(Some(key));

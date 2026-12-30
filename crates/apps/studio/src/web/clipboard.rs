@@ -3,6 +3,12 @@
 
 use dear_imgui_rs::Key;
 
+/// Whether the browser's `navigator.platform` is an Apple one, whose
+/// command key is Cmd.
+pub(super) fn apple(platform: &str) -> bool {
+    ["Mac", "iPhone", "iPad"].iter().any(|p| platform.starts_with(p))
+}
+
 /// Only the ordinary clipboard chords belong to the browser. Shift+Cmd+V
 /// belongs to Clip, Alt+Cmd+C to Cinematics, and bare letters to the tools.
 pub(super) fn browser_key(key: &str, ctrl: bool, meta: bool, shift: bool, alt: bool) -> bool {
@@ -104,6 +110,12 @@ mod tests {
             assert!(!browser_key(key, true, true, false, false));
         }
         assert!(!browser_key("s", true, false, false, false));
+    }
+
+    #[test]
+    fn cmd_is_the_command_key_on_apple_computers_only() {
+        assert!(["MacIntel", "iPhone", "iPad"].iter().all(|p| apple(p)));
+        assert!(!["Win32", "Linux x86_64", ""].iter().any(|p| apple(p)));
     }
 
     #[test]
