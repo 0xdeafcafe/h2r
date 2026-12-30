@@ -1401,9 +1401,14 @@ impl TagDoc {
     /// [`Self::write`] into data another tag holds too, for an edit that
     /// means every tag it is in; the tab's own answer stays as it was.
     pub fn write_all(&mut self, w: TagWrite) -> Result<(), String> {
-        let tag = w.tag;
+        self.answered(w.tag, |doc| doc.write(w))
+    }
+
+    /// What `edits` does with `tag`'s tab answered **Edit both**, for lines
+    /// written after that answer was given; the tab's own stays as it was.
+    pub fn answered<R>(&mut self, tag: TagId, edits: impl FnOnce(&mut Self) -> R) -> R {
         let asked = self.shared_ok.insert(tag);
-        let done = self.write(w);
+        let done = edits(self);
         if asked {
             self.shared_ok.remove(&tag);
         }
@@ -1969,6 +1974,31 @@ impl TagDoc {
         bytes: &[u8],
         label: &str,
     ) -> Result<(), String> {
+        self.put_data((tag, element, field), layout, bytes, label, false)
+    }
+
+    /// [`Self::resize_data`] for a line a package keeps: a payload another
+    /// tag holds too is left to that one, and `tag` has room of its own.
+    pub fn resize_data_apart(
+        &mut self,
+        tag: TagId,
+        element: u32,
+        layout: &Layout,
+        field: u32,
+        bytes: &[u8],
+        label: &str,
+    ) -> Result<(), String> {
+        self.put_data((tag, element, field), layout, bytes, label, true)
+    }
+
+    fn put_data(
+        &mut self,
+        (tag, element, field): (TagId, u32, u32),
+        layout: &Layout,
+        bytes: &[u8],
+        label: &str,
+        apart: bool,
+    ) -> Result<(), String> {
         let f = layout
             .field_at(field)
             .filter(|f| f.offset == field && matches!(f.kind, Kind::Data))
@@ -1983,6 +2013,7 @@ impl TagDoc {
         if n == len && (len == 0 || self.read(tag, a, len).as_deref() == Some(bytes)) {
             return Ok(());
         }
+        let leave = apart && self.growth_refusal(tag).is_none() && !self.sharers(tag, a, n.max(len)).is_empty();
         let mut step = Step {
             label: format!(
                 "resize {}",
@@ -1996,7 +2027,7 @@ impl TagDoc {
             ..Step::default()
         };
         let mut writes: Vec<(u32, Vec<u8>)> = Vec::new();
-        if len <= self.capacity(tag, pair) {
+        if len <= self.capacity(tag, pair) && !leave {
             if len > 0 {
                 writes.push((a, bytes.to_vec()));
             }

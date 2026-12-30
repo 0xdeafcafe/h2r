@@ -148,11 +148,17 @@ pub(super) fn tag_by_ref(doc: &TagDoc, r: &str) -> Option<TagId> {
 /// Apply the lines of `e` to `doc`: its `block` lines in order, then its
 /// `set` lines (a field by value, `+0x` bytes, a `#data` payload). Each
 /// line is its own step; no guard is checked (the build's receipt did, or
-/// the lines are the draft's own). Answers what did not apply, with why.
+/// the lines are the draft's own). One into data other tags hold was allowed
+/// when it was made, and is not asked about again. Answers what did not
+/// apply, with why.
 pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
     let Some(tag) = tag_by_ref(doc, &e.tag) else {
         return vec![format!("{}: the map has no such tag", e.tag)];
     };
+    doc.answered(tag, |doc| apply_lines(doc, tag, e))
+}
+
+fn apply_lines(doc: &mut TagDoc, tag: TagId, e: &TagEdit) -> Vec<String> {
     let mut failed = Vec::new();
     // A build has a list for each look, where the document may have one for
     // several: each line goes to its own look alone.
@@ -215,8 +221,12 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
                     merge: None,
                 });
             }
-            let action = tag_api::set_kept(doc, tag, &l.path, &v)?;
-            run_on(doc, action)
+            match tag_api::set_kept(doc, tag, &l.path, &v)? {
+                TagAction::ResizeData { tag, element, layout, field, bytes, label } => {
+                    doc.resize_data_apart(tag, element, &layout, field, &bytes, &label)
+                }
+                action => run_on(doc, action),
+            }
         })();
         if let Err(why) = r {
             failed.push(format!("{} {}: {why}", e.tag, l.path));
