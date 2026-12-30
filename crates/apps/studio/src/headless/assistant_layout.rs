@@ -185,8 +185,8 @@ fn drawn(at: Moment) -> Vec<(&'static str, bool, Vec<[f32; 4]>)> {
         ],
         // These two are not in the drawing: what they share with the others.
         Moment::Opened => vec![
-            // The first message is up out of sight.
-            ("message", true, vec![[217.0, ANY, 164.0, 34.0]]),
+            // Scrolled a little way down its two messages.
+            ("message", true, vec![[71.0, ANY, 310.0, 52.0], [217.0, ANY, 164.0, 34.0]]),
             card(ANY, 92.0),
         ],
         Moment::Failed => vec![none("work"), none("change"), card(ANY, 68.0)],

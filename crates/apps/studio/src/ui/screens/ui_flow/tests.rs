@@ -133,7 +133,7 @@ fn flow_lists_one_campaign_button_and_pressing_it_opens_campaign_home() {
         h.step(&mut app, &Step::Click(on.into(), Button::Right)).unwrap();
         frames(&mut h, &mut app);
         let has = |row: &str| h.scene.items.iter().any(|i| i.label.ends_with(row));
-        assert!(has(row) && !has("###menu-flow-fit"), "{on}");
+        assert!(has(row) && !has("###menu-flow-unfold-all"), "{on}");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         frames(&mut h, &mut app);
     }
