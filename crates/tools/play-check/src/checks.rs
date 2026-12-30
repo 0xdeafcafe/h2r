@@ -546,10 +546,10 @@ fn movement<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
         ))?,
         Err(fault) => run.fail(Group::Walk, "walk.forward", &fault)?,
     }
-    let jump = run.call(
-        "probe.move",
-        json!({"player":index,"ticks":45,"steps":[{"ticks":6,"buttons":["a"]},{"ticks":39}]}),
-    );
+    // The walk can end in the air over a bump, where a press does nothing.
+    let landed = run.call("probe.move", json!({"player":index,"ticks":15,"steps":[{"ticks":15}]}));
+    let press = json!({"player":index,"ticks":45,"steps":[{"ticks":6,"buttons":["a"]},{"ticks":39}]});
+    let jump = landed.and_then(|_| run.call("probe.move", press));
     match jump {
         Ok(v) => run.emit(observed(jumping(&v), &v, run.physics).at(
             last_tick(&v),
