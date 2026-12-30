@@ -1316,7 +1316,8 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let tag = &tags[i];
             let group = group_code(&tag.group);
             let (dim, mark) = edit_mark(app, st.level_tags.get(&tag.address).copied(), st.package_mark(&tag.address));
-            let (folder, name) = tag.path.rsplit_once(['\\', '/']).unwrap_or(("", tag.path.as_str()));
+            let path = content::package::short_path(&tag.path);
+            let (folder, name) = path.rsplit_once(['\\', '/']).unwrap_or(("", path));
             let folder = end_of(ui, folder, folder_width);
             let on = cursor == Some(i);
             let (id, name) = (format!("library-result-{}", tag.address), kinds::file_name(name, group));

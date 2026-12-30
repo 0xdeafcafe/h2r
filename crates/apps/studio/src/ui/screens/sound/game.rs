@@ -4,6 +4,7 @@ mod takes;
 
 use std::collections::BTreeMap;
 
+use content::package::short_path;
 use dear_imgui_rs::{Key, TextureId, Ui};
 use level_view::atlas::{Atlas, Frame, SIDE};
 use sound_edit::{SoundKind, Target};
@@ -657,9 +658,9 @@ fn readonly(ui: &Ui, key: &str, name: &str, does: &str, value: &str) {
 
 fn called(cx: &mut Cx<'_, '_>, id: u64, target: &Target, view: &mut View) {
     let ui = cx.ui;
-    let tip = Tip::new("Called", "The sound tag's path. Press Return to keep it.");
+    let tip = Tip::new("Called", "The sound tag's path. Press Return to keep it.").note(&target.tag);
     let mut words = view.path_draft.as_ref().filter(|(old, _)| old == &target.tag)
-        .map_or_else(|| target.tag.clone(), |(_, pending)| pending.clone());
+        .map_or_else(|| short_path(&target.tag).to_owned(), |(_, pending)| pending.clone());
     let mut finished = None;
     let mut changed = false;
     land::property(ui, "sound-game-called", tip, None, |width| {
@@ -669,7 +670,7 @@ fn called(cx: &mut Cx<'_, '_>, id: u64, target: &Target, view: &mut View) {
     if let Some(keep) = finished {
         view.path_draft = None;
         let tag = words.trim().replace('/', "\\");
-        if keep && !tag.is_empty() && tag != target.tag {
+        if keep && !tag.is_empty() && tag != target.tag && tag != short_path(&target.tag) {
             let next = Target { tag, range: 0, permutation: 0, ..target.clone() };
             ask(cx, id, Edit::Target(Some(next)));
         }

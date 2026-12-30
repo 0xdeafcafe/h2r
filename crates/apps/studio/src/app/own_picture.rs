@@ -208,7 +208,7 @@ impl App {
         {
             self.source_assets[n] = Some(asset);
         }
-        let mut words = format!("It is {} now", done.tag);
+        let mut words = format!("It is {} now", content::package::short_path(&done.tag));
         if !done.named.is_empty() {
             words += &format!(
                 ", and {} that named it follow",

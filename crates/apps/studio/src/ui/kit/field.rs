@@ -1619,7 +1619,9 @@ impl TagField<'_> {
         let well = Well::at(ui, [x, y], max);
         let dl = theme::paint();
         fill(&dl, [x, y], max, well.face());
-        let shown = if palette.is_none() && link.is_none() && none { "None" } else { name };
+        let whole = if palette.is_none() && link.is_none() && none { "None" } else { name };
+        // A tag made for a package has its short name here.
+        let shown = content::package::short_path(whole);
         let buttons = if palette.is_none() && (none || well.disabled) { 1 } else { 3 };
         let linked = link.is_some();
         let sourcing = link.as_ref().is_some_and(|link| link.active);
@@ -1635,7 +1637,7 @@ impl TagField<'_> {
         let room = tools - name_x - space::icon() * 0.5;
         let path = crate::ui::kit::words::fit_middle(ui, shown, room.max(0.0));
         let mut note = String::new();
-        let tip = if path == shown { self.tip } else { self.tip.telling(shown, &mut note) };
+        let tip = if path == whole { self.tip } else { self.tip.telling(whole, &mut note) };
         let on = touch(ui, &label(shown, self.id), [(tools - x).max(1.0), size::field()], &tip);
         if on.id != 0 {
             cut_to(shown, &path);
