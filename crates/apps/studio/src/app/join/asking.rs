@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use join_pieces::Made;
 
-use super::work::Stage;
 use super::{Asked, Looked, Run, Turn, picture_off};
 use crate::app::App;
 use crate::assistant::conversation::Choice;
@@ -111,7 +110,18 @@ impl App {
         Ok(())
     }
 
-    pub(crate) fn join_is_shown_as(&self, stage: Stage) -> bool {
-        self.join.work.stage() == stage
+    /// Whether options that were made between the sides as they are now are
+    /// there to go back to.
+    pub(crate) fn join_has_options(&self) -> bool {
+        let Some((run, looked)) = self.join_run().zip(self.join.work.looked()) else { return false };
+        Arc::ptr_eq(&run.looked, looked) && run.turns.iter().any(|t| matches!(t, Turn::In(_)))
+    }
+
+    /// Goes back to them. Nobody is asked.
+    pub(crate) fn join_options(&mut self) {
+        if self.join_has_options() {
+            self.join.work.options_begin();
+            self.join_show_first();
+        }
     }
 }

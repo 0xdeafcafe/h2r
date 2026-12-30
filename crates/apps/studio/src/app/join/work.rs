@@ -44,6 +44,7 @@ pub(crate) enum Way {
 
 /// What the picture and the pane show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "native"), allow(dead_code, reason = "nobody is asked in the browser"))]
 pub(crate) enum Stage {
     #[default]
     Asking,
@@ -339,10 +340,7 @@ impl App {
             let words = if who.is_some() { work.words.clone() } else { String::new() };
             work.kept.insert(id, Kept { name, between: looked.join.names.clone(), words, who, sides: [first, second] });
         }
-        work.sides = [None, None];
-        work.words.clear();
-        work.changed();
-        self.join_forget();
+        self.join_leave();
         Ok(id)
     }
 
@@ -362,8 +360,9 @@ impl App {
         self.take_world_tool(crate::app::world_tool::WorldTool::Join)
     }
 
-    /// Escape, and Leave it: one step back. What is being made is stopped,
-    /// what is shown is left out, and then the side picked last is let go.
+    /// Escape: one step back. What is being made is stopped, then what is
+    /// shown goes out of the picture, and then the side picked last is let
+    /// go. Options that were asked for are there to go back to.
     pub(crate) fn join_back(&mut self) {
         if self.join.work.stage == Stage::Options && self.join_is_working() {
             self.join_stop();
@@ -374,13 +373,22 @@ impl App {
         let work = &mut self.join.work;
         if std::mem::take(&mut work.stage) != Stage::Asking {
             work.straight = None;
-            return self.join_forget();
+            return;
         }
         let last = work.last;
         let side = if work.sides[last].is_some() { Some(last) } else { work.sides.iter().position(Option::is_some) };
         if let Some(n) = side {
             work.let_go(n);
         }
+    }
+
+    /// Lets all of it go: the options, the sides and the words.
+    pub(crate) fn join_leave(&mut self) {
+        let work = &mut self.join.work;
+        work.sides = [None, None];
+        work.words.clear();
+        work.changed();
+        self.join_forget();
     }
 }
 

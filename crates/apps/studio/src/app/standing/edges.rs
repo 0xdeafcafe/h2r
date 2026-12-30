@@ -92,6 +92,12 @@ impl Joining {
 }
 
 impl Standing {
+    /// The edges a slice left open, of everything that stands in the map.
+    pub(crate) fn open_lines(&self) -> Vec<[Vec3; 2]> {
+        let all = self.now.placed.iter().flat_map(|p| self.list_openings(p.id));
+        all.flat_map(|o| o.at.segments().collect::<Vec<_>>()).collect()
+    }
+
     /// The ways along the open edges of `p`, in the map.
     fn lines_of(&self, p: &Placed) -> Vec<CutLine> {
         let stand = p.stand();

@@ -694,7 +694,7 @@ impl App {
     }
 
     /// Why nothing that stands in the open map can be changed, if it cannot.
-    fn structures_shut(&self) -> Option<&'static str> {
+    pub(crate) fn structures_shut(&self) -> Option<&'static str> {
         if self.forge_mode_on() {
             return Some("Turn Forge mode off first");
         }

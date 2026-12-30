@@ -291,9 +291,9 @@ impl ViewportView {
     }
 
     /// Whether the selection has the keyboard: a run goes, a handle is held
-    /// and Escape is what puts it back, or a bridge is tried.
+    /// and Escape is what puts it back, or a bridge or what Join made is shown.
     pub(crate) fn has_keys(&self, ui: &Ui) -> bool {
-        if self.tools.slice.under_way() || self.tools.edges.is_trying() {
+        if self.tools.slice.under_way() || self.tools.edges.is_trying() || self.tools.join.has_keys() {
             return true;
         }
         let held = self.let_go || self.drag.iter().any(Option::is_some);

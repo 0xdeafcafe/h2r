@@ -64,13 +64,17 @@ impl EdgesInput {
                 marks.line(nearer(a), nearer(b), ink, wide);
             }
         }
-        for face in joining.iter().flat_map(|j| &j.faces) {
-            let [a, b, c] = face.points();
-            let up = normalize(cross(sub(b, a), sub(c, a)));
-            let lit = 0.55 + 0.45 * dot(up, LIGHT).abs();
-            let [r, g, blue] = FACE.map(|v| v * lit);
-            marks.tri(a, b, c, [r, g, blue, FACE_ALPHA]);
-        }
+        ghost(marks, joining.iter().flat_map(|j| &j.faces).map(|face| face.points()));
+    }
+}
+
+/// Faces that are shown before they are kept.
+pub(super) fn ghost(marks: &mut Marks, faces: impl Iterator<Item = [Vec3; 3]>) {
+    for [a, b, c] in faces {
+        let up = normalize(cross(sub(b, a), sub(c, a)));
+        let lit = 0.55 + 0.45 * dot(up, LIGHT).abs();
+        let [r, g, blue] = FACE.map(|v| v * lit);
+        marks.tri(a, b, c, [r, g, blue, FACE_ALPHA]);
     }
 }
 

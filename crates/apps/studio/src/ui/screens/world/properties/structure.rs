@@ -20,17 +20,17 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::words::thousands;
 use crate::ui::screens::world::open_edges::{self, OpenEdges};
-use crate::ui::screens::world::{land, parts, structures, takes};
+use crate::ui::screens::world::{join, land, parts, structures, takes};
 use crate::ui::shell::Cx;
 
 pub(super) struct Structure {
-    open: [bool; 4],
+    open: [bool; 5],
     edges: OpenEdges,
 }
 
 impl Default for Structure {
     fn default() -> Self {
-        Self { open: [true; 4], edges: OpenEdges::default() }
+        Self { open: [true; 5], edges: OpenEdges::default() }
     }
 }
 
@@ -49,6 +49,7 @@ impl Structure {
             }
             acts(cx);
         }
+        join::made_of(cx, id, &mut self.open[4]);
         self.edges.draw(cx, id);
         along(cx, id, &mut self.open[2]);
         takes::draw(cx, "structure-limits", &mut self.open[3]);
@@ -68,6 +69,7 @@ fn kind(cx: &Cx<'_, '_>, id: u32) -> String {
     let what = match about {
         Some(about) if about.level => "level",
         _ if cx.app.standing.building(id).is_some() => "building",
+        _ if cx.app.join_kept(id).is_some() => "joined",
         _ => "structure",
     };
     if sliced { format!("{what}, sliced") } else { what.to_owned() }
