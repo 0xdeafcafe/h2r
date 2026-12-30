@@ -44,6 +44,8 @@ pub struct StandIn {
     pub ends: AtomicBool,
     /// This many of the next connections are lost after a megabyte and a half.
     pub cuts: AtomicUsize,
+    /// This many of the next installs lose the device on the way.
+    pub drops: AtomicUsize,
     calls: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -79,6 +81,7 @@ impl StandIn {
             locked: AtomicBool::new(false),
             ends: AtomicBool::new(false),
             cuts: AtomicUsize::new(0),
+            drops: AtomicUsize::new(0),
             calls: Arc::default(),
         })
     }
@@ -222,6 +225,11 @@ impl Driver for Drives {
     }
 
     fn install(&self, _: &Job, app: &App) -> Result<(), Fail> {
+        let drops = &self.0.drops;
+        if drops.load(Ordering::Relaxed) > 0 {
+            drops.fetch_sub(1, Ordering::Relaxed);
+            return Err(Fail::Said("ERROR: Broken pipe (os error 32)".into()));
+        }
         add(&self.0.counts.installs);
         app.id.clone_into(&mut self.0.installed.lock().unwrap());
         // A system ends the app it replaces.

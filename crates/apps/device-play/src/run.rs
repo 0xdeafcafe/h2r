@@ -131,6 +131,9 @@ const TRIES: u32 = 7;
 const TRIES_AFTER: u32 = 40;
 /// How often it may be lost in one copy at all.
 const LOSSES: u32 = 60;
+/// What a system's own tool does there is done again this often when the
+/// device went away under it.
+const TOOL_TRIES: u32 = 5;
 
 /// A game that answers.
 #[derive(Clone, Debug)]
@@ -321,9 +324,17 @@ impl Progress {
 /// Whether a tool says that the device went away while it was at work.
 fn dropped(said: &str) -> bool {
     let said = said.to_lowercase();
-    ["broken pipe", "connection reset", "connection was", "connection interrupted", "timed out"]
-        .iter()
-        .any(|n| said.contains(n))
+    [
+        "broken pipe",
+        "connection reset",
+        "connection was",
+        "connection interrupted",
+        "remote side was unexpectedly closed",
+        "socket is not connected",
+        "timed out",
+    ]
+    .iter()
+    .any(|n| said.contains(n))
 }
 
 /// Waits a moment, unless it is stopped.
@@ -360,9 +371,10 @@ pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Op
     let app = progress.stage(order, memory, Stage::Build, || {
         Ok(with.driver.build(&job)?)
     })?;
-    let new = progress.stage(order, memory, Stage::Install, || does.install(&app))?;
-    let Sent { way, runs, after } =
-        progress.stage(order, memory, Stage::Content, || does.content(&app, new))?;
+    let new = progress.stage(order, memory, Stage::Install, || does.keeps_at(|| does.install(&app)))?;
+    let Sent { way, runs, after } = progress.stage(order, memory, Stage::Content, || {
+        does.keeps_at(|| does.content(&app, new))
+    })?;
     let status = progress.stage(order, memory, Stage::Start, || does.start(&way, runs))?;
     progress.stage(order, memory, Stage::Connect, || does.connect(&way))?;
     Ok(Reached { way, app, status, after })
@@ -502,6 +514,23 @@ impl Does<'_> {
         }
         self.with.driver.check(self.job)?;
         Ok(())
+    }
+
+    /// Does `what` again when the device went away under it. What was built
+    /// and what is there already count, so it goes on more than it repeats.
+    fn keeps_at<T>(&self, what: impl Fn() -> Result<T, Wrong>) -> Result<T, Wrong> {
+        let name = self.name();
+        for tries in 1..TOOL_TRIES {
+            let why = match what() {
+                Err(Wrong::Fail(Fail::Said(why))) if dropped(&why) && !self.stopped() => why,
+                done => return done,
+            };
+            eprintln!("devices: {name}: {why}. Try {tries} of {TOOL_TRIES}");
+            self.progress
+                .tell(&format!("Lost the connection to {name}. Trying again"), None);
+            self.rests(Duration::from_secs(1 << tries))?;
+        }
+        what()
     }
 
     /// Whether the app was put there now.
@@ -644,7 +673,7 @@ impl Does<'_> {
             }
             (way, client) = self.again(app, &mut tries, opens, format!("{e:#}"))?;
         }
-        Err(Fail::Said("the connection was lost again and again".into()).into())
+        Err(Fail::Said("it went away again and again".into()).into())
     }
 
     /// The app that is open there, if it is and answers.

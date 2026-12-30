@@ -40,6 +40,10 @@ then connects again and goes on with the blocks that are missing
 (`Does::carry`), a little later each time, and opens the app again from the
 third try. A run fails after seven tries in a row in which nothing got there.
 
+Xcode's and Android's own tools put the app there and open it. When one of
+them says that the device went away (`dropped`), its stage is done again, up to
+five times (`Does::keeps_at`). What is built and sent already counts.
+
 ## What the game waits for
 
 Halo 2 is all it needs. With **Halo 2** picked, the game starts once the module,

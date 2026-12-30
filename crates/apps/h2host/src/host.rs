@@ -474,6 +474,19 @@ pub unsafe extern "C" fn h2host_discard_failed_start(host: *mut H2Host) -> bool 
     true
 }
 
+/// Whether the game has a picture yet. Until then the layer is black and the
+/// app says that the game starts.
+///
+/// # Safety
+/// As [`h2host_redraw`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2host_has_picture(host: *mut H2Host) -> bool {
+    // SAFETY: the caller's contract.
+    unsafe { host.as_ref() }
+        .and_then(|t| t.shell.as_ref())
+        .is_some_and(|s| s.has_frame())
+}
+
 /// # Safety
 /// `host` is from [`h2host_start`]; main thread only.
 #[unsafe(no_mangle)]
@@ -923,6 +936,8 @@ mod tests {
             h2host_resize(host, 1, 1);
             h2host_set_paused(host, true);
             assert_eq!(h2host_status(std::ptr::null_mut()), 2);
+            assert!(!h2host_has_picture(host));
+            assert!(!h2host_has_picture(std::ptr::null_mut()));
             assert!(h2host_discard_failed_start(host));
             assert!(!h2host_discard_failed_start(std::ptr::null_mut()));
         }

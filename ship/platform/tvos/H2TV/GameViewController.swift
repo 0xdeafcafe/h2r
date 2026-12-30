@@ -19,6 +19,7 @@ final class GameViewController: GamepadViewController {
     private let coming = HeldView()
     private var waitingForDisc = false
     private var held: Timer?
+    private var begins = false
 
     override func loadView() {
         view = metalView
@@ -70,7 +71,7 @@ final class GameViewController: GamepadViewController {
     /// Starts the game, once a paired computer has sent what it lacks.
     private func startWhenSent() {
         guard tv == nil, held == nil else { return }
-        guard let words = h2host_link_held() else { return start(drawableSize) }
+        guard let words = h2host_link_held() else { return begin() }
         showHeld(words)
         // A device that sleeps closes the connection the files come over.
         UIApplication.shared.isIdleTimerDisabled = true
@@ -83,8 +84,7 @@ final class GameViewController: GamepadViewController {
             timer.invalidate()
             UIApplication.shared.isIdleTimerDisabled = false
             self.held = nil
-            self.coming.isHidden = true
-            self.start(self.drawableSize)
+            self.begin()
         }
     }
 
@@ -92,6 +92,20 @@ final class GameViewController: GamepadViewController {
     private func showHeld(_ words: UnsafePointer<CChar>) {
         coming.show(String(cString: words), share: h2host_link_share())
         coming.isHidden = false
+    }
+
+    /// Says that the game starts, and starts it once that is on the screen:
+    /// starting holds this thread, and the first picture comes later still.
+    private func begin() {
+        guard tv == nil, !begins else { return }
+        begins = true
+        label.text = nil
+        coming.starts()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.begins = false
+            self.start(self.drawableSize)
+        }
     }
 
     private func start(_ size: CGSize) {
@@ -102,6 +116,7 @@ final class GameViewController: GamepadViewController {
         let game = h2host_start(layer, UInt32(size.width), UInt32(size.height), bundle, caches, nil)
         if let message = discardForDiscImport(game) {
             waitingForDisc = true
+            coming.isHidden = true
             label.text = message + "\n\nAfter transferring the game, return to the Home Screen and reopen Halo 2."
             return
         }
@@ -121,10 +136,12 @@ final class GameViewController: GamepadViewController {
             link?.invalidate()
             link = nil
             detachGame()
+            coming.isHidden = true
             label.text = "Halo 2 stopped.\n\n" + String(cString: h2host_message(tv))
             return
         }
         h2host_redraw(tv)
+        if !coming.isHidden, h2host_has_picture(tv) { coming.isHidden = true }
         keyInput.follow()
     }
 
@@ -140,7 +157,7 @@ final class GameViewController: GamepadViewController {
             let games = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Games")
             if files.fileExists(atPath: games.appending(path: "Incoming/ready").path)
                 || files.fileExists(atPath: games.appending(path: "halo2.iso").path) {
-                start(drawableSize)
+                begin()
             }
         }
     }
