@@ -58,8 +58,8 @@ pub struct Placement {
 /// `bounds`. The popup is at least as wide as the anchor. Above, the pivot
 /// holds its bottom edge at the gap, so a popup that shrinks or grows as
 /// it is used stays clear of the anchor. An anchor with no size is the
-/// pointer: the popup's corner is at it, and it opens to the right unless
-/// it would cross the edge.
+/// pointer: the popup's corner is at it. One with no width opens to the
+/// right unless the popup would cross the edge.
 pub fn place(anchor: Rect, size: [f32; 2], bounds: Rect, gap: f32) -> Placement {
     let w = size[0].max(anchor.w());
     let h = size[1].max(0.0);
@@ -67,7 +67,7 @@ pub fn place(anchor: Rect, size: [f32; 2], bounds: Rect, gap: f32) -> Placement 
     let gap = if pointer { 0.0 } else { gap };
     let mid = (bounds.min[0] + bounds.max[0]) * 0.5;
     let anchor_mid = (anchor.min[0] + anchor.max[0]) * 0.5;
-    let right = (anchor_mid > mid && !pointer) || anchor.min[0] + w > bounds.max[0];
+    let right = (anchor_mid > mid && anchor.w() > 0.0) || anchor.min[0] + w > bounds.max[0];
     let x = if right { anchor.max[0] - w } else { anchor.min[0] };
     let x = x.min(bounds.max[0] - w).max(bounds.min[0]);
     let below = bounds.max[1] - (anchor.max[1] + gap);
@@ -286,11 +286,10 @@ pub fn place_next_popup(ui: &Ui, id: &str) {
 /// the left end of what has the keyboard.
 pub(crate) fn asked_at(ui: &Ui, rect: Rect) -> Rect {
     let keys = [Key::Menu, Key::F10, Key::Enter, Key::KeypadEnter];
-    let at = if keys.into_iter().any(|key| ui.is_key_pressed(key)) {
-        [rect.min[0], rect.max[1]]
-    } else {
-        ui.io().mouse_pos()
-    };
+    if keys.into_iter().any(|key| ui.is_key_pressed(key)) {
+        return Rect { min: rect.min, max: [rect.min[0], rect.max[1]] };
+    }
+    let at = ui.io().mouse_pos();
     Rect { min: at, max: at }
 }
 
