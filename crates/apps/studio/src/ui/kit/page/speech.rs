@@ -6,7 +6,8 @@ use dear_imgui_rs::Ui;
 use super::heading;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::motion::{Bar, Swap};
+use crate::ui::kit::motion::Swap;
+use crate::ui::kit::talk::states::{self, Act, Chat, Choose, Live, Mark};
 use crate::ui::kit::talk::{self, Gist, Go, Label, Say, Work};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, space};
@@ -43,7 +44,7 @@ pub(super) fn draw(ui: &Ui, s: &mut Speech) {
         ui.dummy([1.0, space::EDGE]);
         heading(ui, "The box, and what goes along");
         let labels: Vec<Label<'_>> =
-            s.left.iter().map(|(icon, words, long)| Label { id: words, icon: *icon, words, tip: Tip::new("Goes along", long).note("Press to leave it out") }).collect();
+            s.left.iter().map(|(icon, words, long)| Label { id: words, icon: *icon, words, tip: Tip::new("Goes along", long).note("Press to leave it out"), picture: None }).collect();
         let mut hit = None;
         let sent = talk::composer(ui, WIDTH, s.works, |width| {
             hit = talk::labels(ui, &labels, width);
@@ -64,8 +65,13 @@ pub(super) fn draw(ui: &Ui, s: &mut Speech) {
         }
         ui.dummy([1.0, space::EDGE]);
         heading(ui, "What works, what is over, and its steps");
-        let bars = [Bar::Done, Bar::Done, Bar::Bad, Bar::Now];
-        Work { id: "kit-work", words: "Moving it: the doorway was blocked", note: "4 steps", bars: &bars, grown: 1.0, row: 1.0 }.show(ui, &mut s.line, WIDTH);
+        Work { id: "kit-work", words: "Moving it: the doorway was blocked", note: "8 s" }.show(ui, &mut s.line, WIDTH);
+        let live = [
+            Live { words: "Measured the way in from the gulch", came: "41 m", bad: false },
+            Live { words: "Tried a rock by the doorway", came: "Blocked", bad: true },
+        ];
+        states::live(ui, &live, WIDTH);
+        states::waits(ui, "kit-waits", "Then play it with four bots", "Next", "Is sent when the answer under way is done", WIDTH);
         let line = Gist { id: "kit-gist", mark: Icon::Tick, of: None, words: "Looked at 3 things, tried 2 places", note: "9 s", open: s.open, does: "Shows each step" };
         if line.show(ui, WIDTH).clicked {
             s.open = !s.open;
@@ -77,6 +83,22 @@ pub(super) fn draw(ui: &Ui, s: &mut Speech) {
                 talk::step(ui, "kit-step-2", "Tried a rock by the doorway", "Blocked the door", true, WIDTH);
             });
         }
+        ui.dummy([1.0, space::EDGE]);
+        heading(ui, "What can be done with an answer");
+        let act = |id, icon, words, off| Act { id, icon, words, does: "Does nothing here", off };
+        states::acts(ui, &[act("kit-copy", Icon::Copy, "Copy", None), act("kit-again", Icon::Refresh, "Ask again", None), act("kit-back", Icon::Undo, "Take back", Some("This answer changed nothing"))], WIDTH);
+        states::newest(ui, "kit-newest", "2 new answers");
+        ui.dummy([1.0, space::EDGE]);
+        heading(ui, "A question, the list, and who can answer");
+        for (n, words) in ["The front door", "The roof"].into_iter().enumerate() {
+            let id = ["kit-choice-1", "kit-choice-2"][n];
+            Choose { id, words, means: "", number: n + 1, of: 2, on: n == 0, several: false }.show(ui, WIDTH);
+        }
+        let chat = |id, more, mark, name, line, here| Chat { id, more, mark, name, line, note: "2 min", here };
+        chat("kit-chat-1", "kit-more-1", Mark::Dot(t::GOLD), "Cover at red base", "Wants to start a game with four bots", true).show(ui, WIDTH);
+        chat("kit-chat-2", "kit-more-2", Mark::Ring, "Evening sky", "Working: baking the light round the bases", false).show(ui, WIDTH);
+        chat("kit-chat-3", "kit-more-3", Mark::None, "Sea wall lights", "Six lamps moved, all kept", false).show(ui, WIDTH);
+        states::who(ui, "Codex", "Not on this computer", &Button::new("kit-who", "Get it", "Does nothing here"), WIDTH);
         ui.dummy([1.0, space::EDGE]);
         heading(ui, "A change");
         talk::change_card(ui, WIDTH, t::ACCENT, || {

@@ -4,6 +4,8 @@
 //! with the picture of before and after, and what may be asked first
 //! (docs/apps/studio/component-kit.md, "What a conversation is made of").
 
+pub(crate) mod states;
+
 use std::cell::Cell;
 
 use dear_imgui_rs::{InputTextCallback, InputTextMultilineFlags, Key, MouseButton, MouseCursor, Ui};
@@ -14,7 +16,7 @@ use super::field::{CaretEnd, bare, item_focused};
 use super::icon::{self, Icon};
 use super::layout::{Area, Len, Pad, Stick, across, flow};
 use super::markdown;
-use super::motion::{self, Bar, Swap, ease};
+use super::motion::{self, Swap, ease};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, label, line, mid, text, touch};
@@ -22,34 +24,34 @@ use super::words;
 use crate::theme;
 use crate::theme::motion::{MAX_STEP, reduced};
 
-/// The most lines the box shows at once, and the least it is tall: with
-/// nothing in it there is room for three lines already.
+/// The most lines the box shows at once, and the least it is tall: there is
+/// room for three lines already with one in it.
 const LINES: f32 = 10.0;
 const COMPOSER_MIN: f32 = 3.0 * LINE + 2.0 * COMPOSER_PAD[1];
 /// From the box's edge to what is typed.
-const COMPOSER_PAD: [f32; 2] = [10.0, 9.0];
+const COMPOSER_PAD: [f32; 2] = [10.0, 8.0];
 /// A line of plain words here.
 const LINE: f32 = 16.0;
 /// A message of the owner's: the widest it is, and the room round its words.
-const MESSAGE: f32 = 300.0;
+const MESSAGE: f32 = 310.0;
 const MESSAGE_PAD: [f32; 2] = [12.0, 8.0];
 /// The coloured edge along the top of a card, and the room in one.
 const EDGE: f32 = 2.0;
 const CARD_PAD: Pad = Pad { left: 12.0, top: 10.0 + EDGE, right: 12.0, bottom: 12.0 };
 /// The head and the foot of a change's card, and the room at their sides.
 const HEAD: f32 = 32.0;
-const FOOT: f32 = 44.0;
+const FOOT: f32 = 40.0;
 const SIDE: f32 = 10.0;
-/// The line of what works now, and the one it folds to. A step is as tall
-/// as the second.
-pub(crate) const WORK: f32 = 28.0;
-pub(crate) const FOLDED: f32 = 24.0;
+/// The line of what works now, the one it folds to, and a step.
+pub(crate) const WORK: f32 = 22.0;
+pub(crate) const FOLDED: f32 = 22.0;
+pub(crate) const STEP: f32 = 20.0;
 /// Where the words of either begin, after the mark.
 pub(crate) const AFTER_MARK: f32 = size::ICON + space::WORD;
 /// The dot of a step.
 const DOT: f32 = 5.0;
 /// How tall before and after are, for how wide.
-const PAIR: f32 = 236.0 / 370.0;
+const PAIR: f32 = 168.0 / 366.0;
 /// The square that is held to move the line between them.
 const KNOB: f32 = 20.0;
 /// How near the edge the line comes before that side's name goes.
@@ -57,10 +59,12 @@ const NAMED: [f32; 2] = [0.16, 0.86];
 /// A label over the box, and one of the three things to ask.
 const LABEL_PAD: f32 = 6.0;
 const LABEL_ICON: f32 = 14.0;
+/// A picture over the box: it shows itself.
+const LABEL_PICTURE: [f32; 2] = [72.0, 48.0];
 const SUGGESTION: f32 = 34.0;
 /// Send and Stop.
 const GO: [f32; 2] = [28.0, 24.0];
-const GO_OFF: f32 = 0.45;
+const GO_OFF: f32 = 0.6;
 /// The title of an empty conversation: how large its letters are, and a line.
 const TITLE: [f32; 2] = [20.0, 26.0];
 /// The tallest a picture is among the words.
@@ -213,19 +217,49 @@ pub(crate) struct Label<'a> {
     pub words: &'a str,
     /// Its kind and what the program is told.
     pub tip: Tip<'a>,
+    /// It is a picture, which shows itself once it is read.
+    pub picture: Option<Option<Shown>>,
 }
 
 /// The labels in rows across `width`. Under the pointer the icon of one is a
-/// cross. The one pressed.
+/// cross. A picture shows itself, with the cross in its corner. The one
+/// pressed.
 pub(crate) fn labels(ui: &Ui, all: &[Label<'_>], width: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
-    let (mut left, mut top) = (x, y);
+    let (mut left, mut top, mut tall) = (x, y, size::BUTTON);
     let mut hit = None;
     for (n, one) in all.iter().enumerate() {
+        if let Some(shown) = one.picture {
+            let [w, h] = [LABEL_PICTURE[0].min(width), LABEL_PICTURE[1]];
+            if left > x && left + w > x + width {
+                (left, top) = (x, top + tall + space::ICON);
+            }
+            tall = h;
+            ui.set_cursor_screen_pos([left, top]);
+            let on = touch(ui, &label(one.words, one.id), [w, h], &one.tip);
+            let dl = theme::paint();
+            fill(&dl, on.min, on.max, t::WELL);
+            match shown {
+                Some(shown) => cover(ui, shown, on.min, on.max, [0.5; 2]),
+                None => icon::draw(ui, one.icon, [mid(left, w, size::ICON), mid(top, h, size::ICON)]),
+            }
+            if on.hovered || on.focused {
+                let corner = [on.max[0] - size::BUTTON, top];
+                fill(&dl, corner, corner.map(|v| v + size::BUTTON), t::BUTTON);
+                icon::draw_at(ui, Icon::Close, corner.map(|v| mid(v, size::BUTTON, LABEL_ICON)), LABEL_ICON, 1.0);
+            }
+            on.ring(ui, &dl, false);
+            place("picture", on.min, on.max);
+            if on.clicked {
+                hit = Some(n);
+            }
+            left += w + space::ICON;
+            continue;
+        }
         let sides = LABEL_ICON + space::ICON + 2.0 * LABEL_PAD;
         let w = (ui.calc_text_size(one.words)[0].ceil() + sides).min(width).min(180.0);
         if left > x && left + w > x + width {
-            (left, top) = (x, top + size::BUTTON + space::ICON);
+            (left, top, tall) = (x, top + tall + space::ICON, size::BUTTON);
         }
         ui.set_cursor_screen_pos([left, top]);
         let on = touch(ui, &label(one.words, one.id), [w, size::BUTTON], &one.tip);
@@ -241,7 +275,7 @@ pub(crate) fn labels(ui: &Ui, all: &[Label<'_>], width: f32) -> Option<usize> {
         }
         left += w + space::ICON;
     }
-    end_at(ui, [x, if all.is_empty() { y } else { top + size::BUTTON }]);
+    end_at(ui, [x, if all.is_empty() { y } else { top + tall }]);
     hit
 }
 
@@ -258,6 +292,7 @@ pub(crate) const GO_SIZE: [f32; 2] = GO;
 /// Send or Stop, as large as [`GO_SIZE`]. `off` says why it does nothing.
 pub(crate) fn go(ui: &Ui, what: Go, id: &str, does: &str, key: Bound, off: Option<&str>) -> bool {
     let (name, icon, face, over) = match what {
+        Go::Send if off.is_some() => ("Send", Icon::SendUp, t::BUTTON, t::BUTTON),
         Go::Send => ("Send", Icon::SendUp, t::ACCENT, t::ACCENT_HOVER),
         Go::Stop => ("Stop", Icon::Halt, t::BUTTON, t::BUTTON_HOVER),
     };
@@ -288,7 +323,7 @@ pub(crate) fn yours(ui: &Ui, id: &str, said: &str, width: f32) -> Touch {
     ui.set_cursor_screen_pos([left, y]);
     let on = touch(ui, &label("Your message", id), [wide, tall], &tip);
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, on.ease(t::MESSAGE, t::BUTTON_HOVER, t::BUTTON_PRESS));
+    fill(&dl, on.min, on.max, on.ease(t::MESSAGE, t::SELECTED_CARD, t::SELECTED_CARD));
     markdown::typed(ui, id, Some([left + side, y + over]), said, room, t::TEXT);
     on.ring(ui, &dl, false);
     place("message", on.min, on.max);
@@ -296,16 +331,13 @@ pub(crate) fn yours(ui: &Ui, id: &str, said: &str, width: f32) -> Touch {
     on
 }
 
-/// What works now: one line, and under it a small bar for each step.
+/// What works now, in one line. The last steps before it are under it
+/// ([`states::live`]).
 pub(crate) struct Work<'a> {
     pub id: &'a str,
     pub words: &'a str,
-    /// "4 steps", at the right.
+    /// "8 s", at the right.
     pub note: &'a str,
-    pub bars: &'a [Bar],
-    /// How far the last bar has come out, and how much of their row is there.
-    pub grown: f32,
-    pub row: f32,
 }
 
 impl Work<'_> {
@@ -314,7 +346,6 @@ impl Work<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let on = touch(ui, &label(self.words, self.id), [width, WORK], &Tip::new("At work", "Shows each step"));
         let dl = theme::paint();
-        let foot = y + WORK;
         motion::ring(ui, [x, mid(y, WORK, size::ICON)]);
         let note = ui.calc_text_size(self.note)[0].ceil();
         text(ui, &dl, x + width - note, y, WORK, note + 1.0, if on.hovered { t::TEXT } else { t::DIM }, self.note);
@@ -322,15 +353,8 @@ impl Work<'_> {
         let room = (width - AFTER_MARK - note - space::WORD).max(1.0);
         line.show(ui, [left, mid(y, WORK, size::BUTTON)], size::BUTTON, room, self.words);
         on.ring(ui, &dl, false);
-        place("work", [x, y], [x + width, foot]);
-        let row = if self.bars.is_empty() { 0.0 } else { motion::BARS * self.row };
-        if row > 0.0 {
-            let _clip = dl.clip([left, foot], [x + width, foot + row]);
-            motion::bars(ui, [left, foot], width - AFTER_MARK, self.bars, self.grown);
-            fill(&dl, [left, foot], [x + width, foot + row], theme::faded(t::PANE, 1.0 - self.row));
-            place("bars", [left, foot], [x + width, foot + row]);
-        }
-        end_at(ui, [x, foot + row]);
+        place("work", on.min, on.max);
+        end_at(ui, [x, y + WORK]);
         on
     }
 }
@@ -401,22 +425,22 @@ pub(crate) fn steps(ui: &Ui, body: impl FnOnce()) {
 /// one that did not work.
 pub(crate) fn step(ui: &Ui, id: &str, did: &str, came: &str, bad: bool, width: f32) -> Touch {
     let [x, y] = ui.cursor_screen_pos();
-    let on = touch(ui, &label(did, id), [width, FOLDED], &Tip::new(did, "Shows what was asked, and what came back").note(came));
+    let on = touch(ui, &label(did, id), [width, STEP], &Tip::new(did, "Shows what was asked, and what came back").note(came));
     let dl = theme::paint();
     // The line beside the steps does not go through the dot.
-    let top = mid(y, FOLDED, size::ICON);
+    let top = mid(y, STEP, size::ICON);
     fill(&dl, [x, top], [x + size::ICON, top + size::ICON], t::PANE);
-    let dot = [mid(x, size::ICON, DOT), mid(y, FOLDED, DOT)];
+    let dot = [mid(x, size::ICON, DOT), mid(y, STEP, DOT)];
     fill(&dl, dot, dot.map(|v| v + DOT), if bad { t::GOLD } else { t::STEP_DOT });
     let note = ui.calc_text_size(came)[0].ceil().min(width * 0.5);
     let right = x + width - note;
-    text(ui, &dl, right, y, FOLDED, note + 1.0, t::DIM, came);
+    text(ui, &dl, right, y, STEP, note + 1.0, if bad { t::GOLD } else { t::DIM }, came);
     let left = x + AFTER_MARK;
     let end = if came.is_empty() { x + width } else { right - space::WORD };
-    text(ui, &dl, left, y, FOLDED, end - left, if on.hovered { t::LINK } else { t::TEXT }, did);
+    text(ui, &dl, left, y, STEP, end - left, if on.hovered { t::LINK } else { t::TEXT }, did);
     on.ring(ui, &dl, false);
     place("step", on.min, on.max);
-    end_at(ui, [x, y + FOLDED]);
+    end_at(ui, [x, y + STEP]);
     on
 }
 
@@ -864,9 +888,9 @@ mod tests {
 
     #[test]
     fn composer_grows_from_the_drawn_minimum_to_ten_lines() {
-        assert_eq!(composer_height(12.0, 12.0), 66.0);
-        assert_eq!(composer_height(12.0, 60.0), 78.0);
-        assert_eq!(composer_height(12.0, 180.0), 138.0);
+        assert_eq!(composer_height(12.0, 12.0), 64.0);
+        assert_eq!(composer_height(12.0, 60.0), 76.0);
+        assert_eq!(composer_height(12.0, 180.0), 136.0);
     }
 
     #[test]
