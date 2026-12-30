@@ -555,6 +555,13 @@ fn the_spawn_wait_does_not_run_while_the_level_loads() {
     assert!(play.pending_spawn.is_some());
     assert!(play.spawn_deadline.unwrap() > Instant::now());
     assert!(game.calls(agent_proto::sim::method::STATE_SET).is_empty());
+    // A level's opening cutscene is not a boot still going on.
+    app.pairing.play_state = super::warm::PlayState::Booting;
+    play.status.as_mut().unwrap().at.phase = Phase::Cinematic;
+    play.maybe_spawn(&mut app);
+    assert_eq!(app.pairing.play_state, super::warm::PlayState::Playing);
+    assert_eq!(play.waiting, Waiting::Launch, "the spawn still waits for the cutscene's end");
+    assert!(play.pending_spawn.is_some());
     play.status.as_mut().unwrap().at.phase = Phase::Gameplay;
     play.spawn_deadline = Some(Instant::now());
     play.maybe_spawn(&mut app);

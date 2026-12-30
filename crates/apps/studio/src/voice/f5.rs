@@ -2,7 +2,7 @@
 //! process of its own after everything else on the machine: it is taught a
 //! voice (`teach`), and says lines (`serve`, which keeps the model loaded
 //! between them). It is found beside Studio. The voice it starts from is
-//! fetched once. docs/apps/studio/voice-cloning.md, "The voice model".
+//! fetched once. docs/apps/studio/voice-cloning.md, "The models".
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};

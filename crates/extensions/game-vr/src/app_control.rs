@@ -338,6 +338,12 @@ impl Feature for AppPause {
             .after_feature("theater-pause-driver")
             .after_feature("vr-headset")
             .optional();
+        // The latch this module set is not in the saved state: a load under
+        // it would leave the campaign paused with nobody to let it go.
+        b.snapshot(hooks::SnapshotPolicy::forbid_while(|| {
+            (WANT.load(Ordering::Relaxed) || HELD.load(Ordering::Relaxed))
+                .then(|| "the headset app holds the campaign paused".to_string())
+        }));
         Ok(())
     }
 }

@@ -505,6 +505,9 @@ agent-proto entries, `dh-lobby`):
 | `host.lobby.start` | `{}` | `{}` |
 | `host.lobby.close` | `{}` | `{}` |
 
+`map` is a map's name or its scenario path. A bare name that maps of several
+games have is Halo 2's own.
+
 ### 10. Linux x86-64 build (owned by `dh-linux-*`)
 
 - The target triple is `x86_64-unknown-linux-gnu`.

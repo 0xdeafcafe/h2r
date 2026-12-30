@@ -42,6 +42,9 @@ struct Config {
     live: bool,
 }
 
+/// Where the maps on the Halo 2 disc have their scenarios.
+const DISC_MAPS: &str = "scenarios\\";
+
 fn invalid(msg: impl Into<String>) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, msg)
 }
@@ -64,20 +67,23 @@ impl Config {
         if name.is_empty() || name.len() > 260 {
             return Err(invalid("map must name a multiplayer map"));
         }
-        let mut matches = maps.all().filter(|m| {
-            m.short_name().eq_ignore_ascii_case(name)
-                || m.path.eq_ignore_ascii_case(name)
-                || m.name.eq_ignore_ascii_case(name)
-        });
-        let map = matches
-            .next()
-            .ok_or_else(|| invalid(format!("unknown multiplayer map {name:?}")))?
-            .id;
-        if matches.next().is_some() {
-            return Err(invalid(
-                "ambiguous multiplayer map name; use its scenario path",
-            ));
+        let mut matches: Vec<_> = maps
+            .all()
+            .filter(|m| {
+                m.short_name().eq_ignore_ascii_case(name)
+                    || m.path.eq_ignore_ascii_case(name)
+                    || m.name.eq_ignore_ascii_case(name)
+            })
+            .collect();
+        // Halo 3 has a Lockout too: a bare name is Halo 2's own map.
+        if matches.len() > 1 && matches.iter().any(|m| m.path.starts_with(DISC_MAPS)) {
+            matches.retain(|m| m.path.starts_with(DISC_MAPS));
         }
+        let map = match matches[..] {
+            [m] => m.id,
+            [] => return Err(invalid(format!("unknown multiplayer map {name:?}"))),
+            _ => return Err(invalid("ambiguous multiplayer map name; use its scenario path")),
+        };
         let variant = if params.synchronous {
             if params.live || params.variant.is_some() {
                 return Err(invalid("synchronous open requires System Link and no variant"));

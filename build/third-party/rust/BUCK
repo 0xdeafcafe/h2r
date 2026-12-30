@@ -29894,6 +29894,12 @@ cargo.rust_library(
     deps = [":serde_core-1"],
 )
 
+alias(
+    name = "toml_datetime",
+    actual = ":toml_datetime-1",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "toml_datetime-1.1.3+spec-1.1.0.crate",
     sha256 = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49",
@@ -29924,19 +29930,11 @@ cargo.rust_library(
     features = [
         "alloc",
         "default",
+        "serde",
         "std",
     ],
-    platform = {
-        "macos-arm64": dict(
-            features = ["serde"],
-            deps = [":serde_core-1"],
-        ),
-        "macos-x86_64": dict(
-            features = ["serde"],
-            deps = [":serde_core-1"],
-        ),
-    },
     visibility = [],
+    deps = [":serde_core-1"],
 )
 
 alias(

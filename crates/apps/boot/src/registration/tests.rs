@@ -626,7 +626,7 @@ fn campaign_loading_keeps_every_entry_when_the_hud_is_off() {
 fn the_arena_sim_ext_and_frame_guard_features_are_audited_for_snapshots() {
     for switches in ["", "impl.sim.frame-guard=on"] {
         let plan = plan(&Case::full(switches)).unwrap();
-        for id in ["tag-arena", "map-list-slots", "sim-ext", "frame-guard"] {
+        for id in ["tag-arena", "map-list-slots", "sim-ext", "frame-guard", "head-look", "middle-finger", "vr-app-pause"] {
             let Some(f) = plan.snapshot.iter().find(|f| f.id == id) else {
                 continue;
             };

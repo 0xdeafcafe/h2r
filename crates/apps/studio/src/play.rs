@@ -3641,6 +3641,16 @@ impl Play {
         if !loaded {
             self.spawn_deadline = Some(Instant::now() + SPAWN_WAIT);
         }
+        // A level that opens with a cutscene is up and running: its scripts
+        // can be stopped and changed while it plays. The player moves to the
+        // chosen spawn once the cutscene is over.
+        if self.waiting == Waiting::Launch
+            && !app.pairing.held
+            && self.status.as_ref().is_some_and(|s| s.at.phase == Phase::Cinematic)
+            && self.map_match(app) == MapMatch::Same
+        {
+            app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Ready);
+        }
         let deadline = *self
             .spawn_deadline
             .get_or_insert_with(|| Instant::now() + SPAWN_WAIT);

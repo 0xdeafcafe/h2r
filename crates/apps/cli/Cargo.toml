@@ -166,6 +166,10 @@ ark-install = { path = "../ark-install", optional = true }
 # h2studio's tiny-skia (resvg) turns on bytemuck's aarch64_simd; h2 desktop
 # does too, for one shared feature set (docs/dev/build-speed.md, "One feature set").
 bytemuck = { version = "1", default-features = false, features = ["aarch64_simd"], optional = true }
+# Likewise the `default` of regex (code-edit's search) and `serde` of
+# toml_datetime (the terminal's toml).
+regex = { version = "1", optional = true }
+toml_datetime = { version = "1.1", features = ["serde"], optional = true }
 
 [dev-dependencies]
 tag-defs-data.workspace = true
@@ -269,6 +273,8 @@ desktop = [
     "dep:objc2-core-graphics",
     "dep:objc2-uniform-type-identifiers",
     "dep:rustix",
+    "dep:regex",
+    "dep:toml_datetime",
     "dep:bytemuck",
     "dep:debug-menu",
     "dep:lockstep",

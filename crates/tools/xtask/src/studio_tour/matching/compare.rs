@@ -514,7 +514,7 @@ fn structure_differences(out: &mut Vec<Difference>, a: &[Structure], b: &[Struct
             }
         }
     }
-    for (j, right) in b.iter().enumerate().filter(|(j, _)| !pairs.used[*j]) {
+    for (_, right) in b.iter().enumerate().filter(|(j, _)| !pairs.used[*j]) {
         let subject = Subject {
             role: &right.role,
             name: right.label.as_deref().unwrap_or(&right.role),

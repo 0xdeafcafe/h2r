@@ -1,4 +1,4 @@
-//! The Weather tab (docs/apps/studio/sky-weather.md, "The tab"): a few plain
+//! The Weather tab (docs/apps/studio/sky-weather.md, "The Weather tab"): a few plain
 //! words or a card for all of the weather, the time of day, and a row for each
 //! thing it set, which can be changed or locked by itself.
 

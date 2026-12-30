@@ -257,6 +257,10 @@ thing checked.
   The next request misses. The VFS then resolves the current source if
   the path is still installed.
   [VFS content maps](../../crates/runtime/vfs/src/content_maps.rs)
+- **What an open file does.** A level's image stays the one a handle opened
+  until the last handle closes, and a copy started meanwhile reads that
+  one. A film's worker, which hashes the map after a match starts, has a
+  reader of its own (`Backend::film_source`) and holds no handle.
 - **What it leaves alone.**
   - Slots 0-2: copies of other maps check their headers as dependencies
     (state 4, `0x214390`).

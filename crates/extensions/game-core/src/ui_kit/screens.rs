@@ -13,7 +13,7 @@ use crate::coop_live::{self, FriendRows, HostRows, JoinRows, Lobby};
 use crate::list_class::Rows;
 use crate::skulls::{self, SKULLS, State};
 use crate::skulls_menu::{self, Mode, SkullsScreen};
-use crate::ui_kit::input::{Glyph, Input, Prompt};
+use crate::ui_kit::input::Input;
 pub use crate::ui_kit::screen_registry::{Hooks, register, register_variant_detail};
 use crate::ui_kit::screen_registry;
 use crate::ui_kit::page::{Driven, ListPage, Live, Samples, described};

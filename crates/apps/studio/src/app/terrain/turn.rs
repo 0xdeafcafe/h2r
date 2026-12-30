@@ -1,5 +1,5 @@
 //! The ground's turn in the level's Undo while Ground or Paint is in hand
-//! (docs/apps/studio/studio-flow.md, "Undo and unsaved changes"): its steps
+//! (docs/apps/studio/studio-flow.md, "Unsaved edits at every exit"): its steps
 //! and the level's go in the order they were made (`app::map_undo`). What
 //! stood on the ground goes up and down with it, which is a step of the
 //! level's own. That one is no turn of its own: it goes back with the step of

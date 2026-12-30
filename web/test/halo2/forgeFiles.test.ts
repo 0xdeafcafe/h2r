@@ -55,11 +55,11 @@ test("a save keeps what a game saved meanwhile", async () => {
 });
 
 test("what cannot be kept is said, and the next is tried again", async () => {
-  expect(studio(null).files.keep(castle, "1")).rejects.toThrow("Export the Forge map");
+  await expect(studio(null).files.keep(castle, "1")).rejects.toThrow("Export the Forge map");
   const store = memory();
   await store.put("h2-forge-files.json", new TextEncoder().encode("{"));
   const { files } = studio(store);
-  expect(files.keep(castle, "1")).rejects.toThrow();
+  await expect(files.keep(castle, "1")).rejects.toThrow();
   await store.remove("h2-forge-files.json");
   await files.keep(castle, "1");
   expect(await loadForge(store)).toEqual({ [castle]: "1" });

@@ -25,6 +25,11 @@ enum Bytes {
         id: MapId,
     },
     Memory(Arc<[u8]>),
+    /// A level's image, read by a reader of its own: the backend can serve
+    /// another build of the level meanwhile.
+    Stream(crate::StreamFile),
+    /// Read through the backend, which keeps the file open under the name
+    /// until this is dropped.
     Backend {
         vfs: Arc<Mutex<Vfs>>,
         mount: usize,
@@ -136,6 +141,18 @@ impl FilmMapSource {
     pub(crate) fn memory(bytes: Arc<[u8]>) -> Self {
         Self::new(Bytes::Memory(bytes))
     }
+    /// `source`'s bytes, when they are a stream.
+    pub(crate) fn stream(source: crate::FileSource) -> Option<Self> {
+        match source {
+            crate::FileSource::Stream(file) => Some(Self::new(Bytes::Stream(file))),
+            _ => None,
+        }
+    }
+    /// Whether it reads by offset on every system, holding nothing open in
+    /// the backend.
+    fn stands_alone(&self) -> bool {
+        cfg!(unix) || matches!(self.bytes, Bytes::Stream(_))
+    }
     fn read(&self, offset: u64, buffer: &mut [u8]) -> Result<usize> {
         let n = match &self.bytes {
             Bytes::Region(file, start) => {
@@ -162,6 +179,7 @@ impl FilmMapSource {
                 let i = usize::try_from(offset).map_err(|_| Error::FileCorrupt)?;
                 bytes.get(i..).ok_or(Error::FileCorrupt)?.read(buffer)?
             }
+            Bytes::Stream(file) => file.read_at(offset, buffer)?,
             Bytes::Backend { vfs, mount, path } => {
                 let mut vfs = vfs.lock().unwrap_or_else(|e| e.into_inner());
                 vfs.mounts[*mount].backend.read_at(path, offset, buffer)?
@@ -352,8 +370,7 @@ impl FilmMap {
         };
         // Unix pread leaves a shared file description's seek cursor untouched.
         // On other targets use the serialised backend's own read operation.
-        let detached = if cfg!(unix) { detached } else { None };
-        let source = detached.unwrap_or_else(|| {
+        let source = detached.filter(FilmMapSource::stands_alone).unwrap_or_else(|| {
             backend.opened(&path);
             let mut source = FilmMapSource::new(Bytes::Backend {
                 vfs: vfs.clone(),
