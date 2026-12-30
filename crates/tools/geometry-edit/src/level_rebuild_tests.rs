@@ -328,3 +328,21 @@ fn a_stroke_is_live_collision_and_the_live_save_leaves_it_out() {
     assert!(s.undo());
     assert!(s.live_collision().unwrap().is_empty());
 }
+
+#[test]
+fn a_face_laid_over_the_floor_is_cut_apart_from_it() {
+    let src = map_bytes();
+    let level = read(&mut open(&src), structure()).unwrap();
+    let before = triangles(&session(&src));
+    let [a, b, c] = before[0].points;
+    let up = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    // Over both of the floor's triangles, so it is a part of neither.
+    let mut points = [[1.0, 1.0, a[2]], [3.0, 1.0, a[2]], [2.0, 3.0, a[2]]];
+    if up < 0.0 {
+        points.reverse();
+    }
+    let mut after = before.clone();
+    after.push(Tri { points, material: before[0].material });
+    let change = level.rebuild(&[SectionEdit { cluster: 0, before, after }]).expect("it is cut apart");
+    assert!(verify::check(&change.rebuilt.level.bsp, 1).is_empty());
+}

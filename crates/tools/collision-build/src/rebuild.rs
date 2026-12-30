@@ -19,7 +19,9 @@
 //!    A render material that had no collision under it gets none. Unchanged
 //!    triangles under a removed surface are added again with its
 //!    attributes, so a large surface the change only crossed stays whole.
-//! 4. Compiles the result whole ([`crate::build_with`]), and keeps each
+//! 4. Compiles the result whole ([`crate::build_with`]), with faces that lie
+//!    over each other on one plane cut apart first (a render skirt behind a
+//!    wall, a side pulled up along one), and keeps each
 //!    plane a caller asks for (a portal's) resolvable: [`Rebuilt::planes`]
 //!    gives its new index, the plane appended when no surface uses it.
 //! 5. Gives each new leaf the per-leaf element of the old leaf its cell's
@@ -33,7 +35,7 @@ use tags::collision::{Bsp, Plane};
 
 use crate::from_render::{FromRender, from_render};
 use crate::level::{LEAF_SIZE, Level, rebuild_mopp};
-use crate::{Error, Options, Polygon, Result, build_with, query, verify};
+use crate::{Compiled, Error, Options, Polygon, Result, WELDED, build_with, disjoint_welded, query, verify};
 
 type Vec3 = [f32; 3];
 
@@ -366,7 +368,7 @@ impl Level {
         }
 
         // 4: compile, and keep the planes asked for.
-        let mut new = build_with(&polygons, opts)?.bsp;
+        let mut new = compiled(&polygons, opts)?.bsp;
         let mut planes = Vec::with_capacity(keep_planes.len());
         for &p in keep_planes {
             let old = bsp.planes.get(p).ok_or_else(|| Error::Invalid(format!("plane {p} is not in the level")))?.0;
@@ -434,6 +436,19 @@ impl Level {
             .chunks_exact(LEAF_SIZE)
             .find(|e| i16::from_le_bytes([e[0], e[1]]) == cluster)
             .and_then(|e| e.try_into().ok())
+    }
+}
+
+/// The build of `polygons`. The render surface has faces over each other that
+/// the level's own collision has not, and an edit brings them in: those are
+/// cut apart, which leaves every place that was solid solid.
+fn compiled(polygons: &[Polygon], opts: &Options) -> Result<Compiled> {
+    match build_with(polygons, opts) {
+        Err(Error::Overlap { .. }) => {
+            let apart = disjoint_welded(polygons, opts.weld);
+            build_with(&apart.polygons, &Options { weld: WELDED, ..*opts })
+        }
+        done => done,
     }
 }
 

@@ -540,7 +540,8 @@ modeling-targets.md's ("Structure collision", step 1):
   surfaces off what its parent hands it. The 2D tree over those surfaces splits on their
   edge lines, or on lines across them when there are many; a surface
   reaching both sides goes to both, unsplit.
-  Overlapping coplanar surfaces have no separating line and are refused.
+  Overlapping coplanar surfaces have no separating line and are refused; a
+  level rebuilt after an edit has them cut apart and is compiled again.
   Two two-sided surfaces on the same corners, one facing each way, are not
   refused: each is seen from its own open side. The disc's levels draw
   invisible cliffs so (Coagulation has 140 pairs).
