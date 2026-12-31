@@ -10,8 +10,9 @@ use crate::{CheckResult, Group::Campaign as GROUP, Status};
 
 /// Ticks after a scene before what it left behind is judged.
 const SETTLE: u64 = 150;
-/// A scene this much longer than its script says never ends.
-const NEVER: u64 = 90 * 30;
+/// A scene this much longer than its script says never ends. Halo 1's opening
+/// film is over four minutes, in scripts the timeline does not add up.
+const NEVER: u64 = 7 * 60 * 30;
 
 /// One cutscene on screen.
 struct Scene {

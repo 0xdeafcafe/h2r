@@ -19,8 +19,10 @@ The Clanker's own brain ([bots.md](bots.md)) walks, fights and drives.
 
 ## What it weighs
 
-It walks to the ground inside a script's place with the shortest way there, not
-to the place's own floor, which can lie under the level's.
+It walks to the ground nearest the middle of a script's place, of the ground
+inside it, not to the place's own floor, which can lie under the level's. A
+script that begins to wait at a place is answered at once: a door or a search
+is dropped for it, and an earlier failure to get there no longer counts.
 
 An aim is worth less a quarter for each unit of walking, or a twentieth to a
 marker or a script's place, and less 30 for each time it was tried (10 for a script's place it reached:

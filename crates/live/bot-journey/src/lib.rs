@@ -213,6 +213,8 @@ pub struct Journey {
     /// Ground it could not get onto, and doors that stopped it.
     walls: HashSet<u32>,
     barred: HashSet<String>,
+    /// The places the scripts waited at in the last tick.
+    asked: HashSet<String>,
     think_at: u32,
     tries: BTreeMap<Key, Tries>,
     aim: Option<Aim>,
@@ -264,6 +266,7 @@ impl Journey {
             opened: HashSet::new(),
             walls: HashSet::new(),
             barred: HashSet::new(),
+            asked: HashSet::new(),
             think_at: 0,
             tries: BTreeMap::new(),
             aim: None,
@@ -389,6 +392,7 @@ impl Journey {
         for wait in &s.waits {
             news |= self.waits.insert(wait.clone());
         }
+        self.listen(s);
         if let Some(here) = ground.on(s.at) {
             let mut near = vec![here];
             ground.next(here, &mut near);
@@ -406,6 +410,26 @@ impl Journey {
             self.stuck = None;
         } else {
             self.quiet += 1;
+        }
+    }
+
+    /// A script that begins to wait at a place wants the player there now:
+    /// what came of the place before no longer counts, and searching the
+    /// ground or standing at a door can wait.
+    fn listen(&mut self, s: &Sight) {
+        let now: HashSet<String> = s.hints.iter().map(|h| h.name.clone()).collect();
+        let mut new = false;
+        for name in now.difference(&self.asked) {
+            new = true;
+            if let Some(tries) = self.tries.get_mut(&Key(Kind::Hint, name.clone())) {
+                tries.failed = 0;
+                tries.rests_until = 0;
+            }
+        }
+        self.asked = now;
+        if self.hints && new && self.aim.as_ref().is_some_and(|a| matches!(a.kind, Kind::Door | Kind::Explore)) {
+            self.end(Outcome::Dropped);
+            self.think_at = 0;
         }
     }
 
@@ -590,7 +614,7 @@ impl Journey {
         }
         if self.hints {
             for h in &s.hints {
-                let at = reach.best(ground, &h.spots).unwrap_or(h.at);
+                let at = reach.best(ground, &h.spots, h.at).unwrap_or(h.at);
                 offer(Kind::Hint, &h.name, at, 80.0, true);
             }
         }
