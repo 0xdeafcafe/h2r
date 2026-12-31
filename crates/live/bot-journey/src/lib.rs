@@ -576,7 +576,9 @@ impl Journey {
                 None => return,
             };
             let step = if matches!(kind, Kind::NavPoint | Kind::Hint) { 0.05 } else { 0.25 };
-            let score = worth - step * way - 30.0 * (tries.failed + tries.done) as f32;
+            // A place a script waits at again after it went on is wanted again.
+            let again = if kind == Kind::Hint { 10.0 } else { 30.0 };
+            let score = worth - step * way - 30.0 * tries.failed as f32 - again * tries.done as f32;
             if best.as_ref().is_none_or(|b| score > b.0) {
                 best = Some((score, kind, name.to_owned(), at, goal, short));
             }

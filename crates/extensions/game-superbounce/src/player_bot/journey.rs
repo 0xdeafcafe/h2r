@@ -26,6 +26,8 @@ const LOOK: u32 = 10;
 const MOVES: f32 = 0.001;
 /// It rose or sank this much in a look without walking off: a lift.
 const RISES: f32 = 0.05;
+/// Ticks it stands in a script's place doing what is asked there, at most.
+const STANDS: u32 = 1200;
 /// It sank this much in one tick: it falls.
 const FALLS: f32 = 0.12;
 /// A nav point's builtins put it at a flag or an object, by argument.
@@ -102,6 +104,8 @@ pub(super) struct Play {
     calls: u64,
     /// What the scripts ask of the controls.
     hands: Hands,
+    /// Ticks it has stood in a script's place doing what is asked there.
+    stood: u32,
     /// What couldn't be read, for the status.
     fault: Option<String>,
 }
@@ -121,6 +125,7 @@ impl Play {
             markers: Vec::new(),
             calls: 0,
             hands: Hands::default(),
+            stood: 0,
             fault: None,
         }
     }
@@ -164,6 +169,15 @@ impl Play {
         if self.looked.is_none_or(|t| v.tick < t || v.tick - t >= LOOK) {
             self.looked = Some(v.tick);
             self.fault = self.look(v, m).err();
+        }
+        // A script that asks for something in a place wants both at once:
+        // to step out of it starts the test over.
+        let asked_here = self.hands.busy() && self.sight.hints.iter().any(|h| h.inside);
+        if !asked_here || cinematic || !self.sight.alive {
+            self.stood = 0;
+        } else if self.stood < STANDS {
+            self.stood += 1;
+            return (Some(Order::Hold(self.sight.at, 0.5)), Do::default());
         }
         let act = self.journey.step(&self.sight, &Mesh(self.mesh.as_deref()));
         let order = match act.goal {

@@ -20,7 +20,8 @@ The Clanker's own brain ([bots.md](bots.md)) walks, fights and drives.
 ## What it weighs
 
 An aim is worth less a quarter for each unit of walking, or a twentieth to a
-marker or a script's place, and less 30 for each time it was tried.
+marker or a script's place, and less 30 for each time it was tried (10 for a script's place it reached:
+a script that waits there again wants it again).
 
 | Aim | Worth | From |
 |---|---|---|
@@ -49,7 +50,9 @@ holds (`crates/extensions/game-superbounce/src/player_bot/asks.rs`).
 | `player_action_test_jump`, `_accept`, `_cancel`, `_action`, `_zoom`, `_primary_trigger`, `_grenade_trigger` | that button |
 | `objects_can_see_object`, `objects_can_see_flag` | turn to it |
 
-A test under a `not` is left alone.
+A test under a `not` is left alone. While something is asked and the player
+is inside a place a script waits at, it stands there, for up to 40 seconds:
+the tutorial's looking test starts over when its red square is left.
 
 ## When it is stuck
 
