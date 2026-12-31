@@ -16,6 +16,13 @@ impl Losses {
         }
     }
 
+    /// Takes over the lines of another.
+    pub fn append(&mut self, other: Self) {
+        for (why, count) in other.0 {
+            self.add_many(why, count);
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

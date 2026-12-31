@@ -13,6 +13,7 @@ use crate::halo2::ty;
 use crate::orders::Named;
 use crate::script::{Frame, Translator, Value};
 use crate::text::Node;
+use crate::vignettes;
 use crate::zones::CURRENT;
 
 /// Another name for the same thing: Halo 3's, Halo 2's, and why.
@@ -100,18 +101,22 @@ pub const DROPPED: &[(&str, &[&str])] = &[
         "spoken lines",
         &[
             "ai_play_line", "ai_play_line_at_player", "ai_play_line_on_object", "ai_play_line_on_point_set",
-            "vs_play_line", "cs_play_line",
+            "vs_play_line", "cs_play_line", "vs_stop_sound",
         ],
     ),
     (
         "postures and other small things an actor does",
         &[
             "cs_draw", "cs_stow", "cs_posture_set", "cs_posture_exit", "cs_lower_weapon", "cs_walk", "cs_action",
-            "cs_action_at_player", "cs_equipment", "cs_shoot_secondary_trigger",
+            "cs_action_at_player", "cs_equipment", "cs_shoot_secondary_trigger", "cs_swarm_from",
             "cs_suppress_activity_termination", "cs_abort_on_vehicle_exit", "ai_activity_abort", "ai_activity_set",
-            "ai_set_weapon_up", "ai_dont_do_avoidance", "ai_bring_forward", "ai_set_targeting_group",
+            "ai_set_weapon_up", "ai_dont_do_avoidance", "ai_bring_forward", "ai_set_targeting_group", "vs_draw",
+            "vs_stow", "vs_posture_set", "vs_posture_exit", "vs_lower_weapon", "vs_walk", "vs_action",
+            "vs_action_at_player", "vs_action_at_object", "vs_swarm_from", "vs_abort_on_vehicle_exit",
         ],
     ),
+    // Here a scene always goes on to its end, and does there what this would.
+    ("what puts things right after a scene that was cut short", &["vs_set_cleanup_script"]),
 ];
 
 /// Halo 2's place in a rule for a call named `name`.
@@ -143,6 +148,9 @@ pub fn rewrite<'a>(
     e: &'a Expr,
     frame: Option<&Frame<'a, '_>>,
 ) -> Option<Value> {
+    if name.starts_with("vs_") {
+        return vignettes::rewrite(t, name, e, frame);
+    }
     let args = e.args.as_slice();
     Some(match (name, args) {
         // Halo 2 tests a list of objects, so the players are one.
@@ -278,16 +286,10 @@ pub fn rewrite<'a>(
             }
             statement(Node::call("object_damage_damage_section", [object.node, section.node, amount.node]))
         }
-        // Halo 2 also says how long to blend in.
-        ("cs_custom_animation", [graph, animation, hold, ..]) => {
-            let graph = t.value(graph, t.type_index("animation_graph"), frame);
-            let animation = t.value(animation, ty::STRING_ID, frame);
-            let hold = t.value(hold, types::BOOLEAN, frame);
-            if graph.missing {
-                return Some(t.nowhere(e));
-            }
-            statement(Node::call(name, [graph.node, animation.node, Node::atom("0.0"), hold.node]))
-        }
+        ("cs_custom_animation", said @ [_, _, _, ..]) => match custom_animation(t, said, frame) {
+            Some(played) => statement(played),
+            None => t.nowhere(e),
+        },
         // Halo 2's enemies all prefer a target, not one group alone.
         ("ai_prefer_target_ai", [_, target, on]) => {
             let target = t.value(target, types::OBJECT_LIST, frame);
@@ -313,6 +315,32 @@ pub fn rewrite<'a>(
         }
         _ => return None,
     })
+}
+
+/// An animation of a graph the import wrote, and whether to blend into it.
+pub fn animation<'a>(
+    t: &mut Translator<'a>,
+    graph: &'a Expr,
+    animation: &'a Expr,
+    hold: &'a Expr,
+    frame: Option<&Frame<'a, '_>>,
+) -> Option<[Node; 3]> {
+    let graph = t.value(graph, t.type_index("animation_graph"), frame);
+    let animation = t.value(animation, ty::STRING_ID, frame);
+    let hold = t.value(hold, types::BOOLEAN, frame);
+    (!graph.missing).then_some([graph.node, animation.node, hold.node])
+}
+
+/// What a command script plays. Halo 2 also says how long to blend in, and
+/// has no point to play it from: it is played where the actor stands.
+pub fn custom_animation<'a>(
+    t: &mut Translator<'a>,
+    said: &'a [Expr],
+    frame: Option<&Frame<'a, '_>>,
+) -> Option<Node> {
+    let [graph, name, hold, ..] = said else { return None };
+    let [graph, name, hold] = animation(t, graph, name, hold, frame)?;
+    Some(Node::call("cs_custom_animation", [graph, name, Node::atom("0.0"), hold]))
 }
 
 /// Halo 3 counts a squad's fireteams together, and places some of them only

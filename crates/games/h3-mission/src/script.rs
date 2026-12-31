@@ -20,6 +20,7 @@ use crate::names::{Names, enum_name};
 use crate::orders::Named;
 use crate::tasks::{Goals, NEEDS, STATUS, Said};
 use crate::text::Node;
+use crate::vignettes::Vignettes;
 use crate::zones::Zones;
 
 /// Halo 2 keeps a name in 32 bytes with its closing zero.
@@ -107,6 +108,7 @@ pub struct Translator<'a> {
     pub zones: Zones,
     pub counts: Counts,
     pub goals: Goals,
+    pub vignettes: Vignettes,
     asked: Asked,
     /// The scripts that say whether a task is open.
     conditions: BTreeSet<usize>,
@@ -116,9 +118,9 @@ pub struct Translator<'a> {
     has_orders: bool,
     /// Each global that nothing sets, by its number.
     constants: Vec<Option<f32>>,
-    in_film: bool,
+    pub in_film: bool,
     /// Inside what a wait waits for.
-    waiting: bool,
+    pub waiting: bool,
     nested: usize,
 }
 
@@ -131,6 +133,7 @@ impl<'a> Translator<'a> {
             zones,
             counts: Counts::default(),
             goals: Goals::new(&names.cast, &names.objectives),
+            vignettes: Vignettes::new(program, halo2),
             asked: Asked::default(),
             conditions: names.objectives.all.iter().flat_map(|o| &o.tasks).filter_map(|t| t.condition).collect(),
             deciding: false,
@@ -149,6 +152,7 @@ impl<'a> Translator<'a> {
             let before = (self.asked.clone(), self.zones.clone(), self.goals.clone());
             self.counts = Counts::default();
             self.goals.again();
+            self.vignettes.again();
             let definitions = self.pass();
             if before == (self.asked.clone(), self.zones.clone(), self.goals.clone()) {
                 return definitions;
@@ -173,6 +177,9 @@ impl<'a> Translator<'a> {
         out.extend(globals);
         out.extend(scripts);
         out.extend(tasks);
+        let (globals, scenes) = self.vignettes.definitions(self.halo2);
+        out.extend(globals);
+        out.extend(scenes);
         for (head, name, body) in self.zones.scripts() {
             let kind = if head == "continuous" { "continuous" } else { "static" };
             let returns = head.strip_prefix("static ");
@@ -226,7 +233,9 @@ impl<'a> Translator<'a> {
     fn waits(&self, i: usize, depth: usize) -> bool {
         depth > NESTED
             || self.program.scripts[i].root.walk().any(|e| match e.kind {
-                Kind::Builtin => e.name.as_deref().is_some_and(|n| n.starts_with("sleep") || n.starts_with("cs_")),
+                Kind::Builtin => {
+                    e.name.as_deref().is_some_and(|n| ["sleep", "cs_", "vs_"].iter().any(|p| n.starts_with(p)))
+                }
                 Kind::Call(i) => self.waits(i, depth + 1),
                 _ => false,
             })
@@ -274,13 +283,14 @@ impl<'a> Translator<'a> {
         let returns = if kind == "static" { self.halo2.type_of(def.root.ty).unwrap_or(types::VOID) } else { types::VOID };
         self.in_film = calls::is_film(&def.root);
         self.deciding = self.conditions.contains(&i);
+        self.vignettes.open(i);
         let value = self.value(&def.root, returns, None);
         self.in_film = false;
         self.deciding = false;
         if returns != types::VOID && matches!(value.node, Node::Atom(_)) && (value.known.is_some() || value.unknown) {
             self.asked.settled.insert(i, (value.known.map(f32::to_bits), value.unknown));
         }
-        let mut body = value.node;
+        let mut body = self.vignettes.close(value.node, returns != types::VOID);
         if self.asked.followed.contains(&i) {
             let set = |name: String| Node::call("set", [Node::atom(name), Node::atom("true")]);
             body = Node::begin([set(started(i)), body, set(finished(i))]);
@@ -583,6 +593,30 @@ impl<'a> Translator<'a> {
         self.zero(self.wanted(e, want))
     }
 
+    /// A command of a command script, by Halo 3's name for it. `None` when
+    /// Halo 2 has none like it, or it names what the level does not have.
+    pub fn command<'f>(&mut self, name: &str, args: &'a [Expr], frame: Option<&'f Frame<'a, 'f>>) -> Option<Node> {
+        let halo2 = self.halo2;
+        let name = calls::renamed(name).unwrap_or(name);
+        let (name, args) = match halo2.taking(name, args.len()) {
+            Some(_) => (name, args),
+            None => {
+                let row = calls::SHORTER.iter().find(|r| r.0 == name && r.2 <= args.len())?;
+                (row.1, &args[..row.2])
+            }
+        };
+        let builtin = halo2.taking(name, args.len())?;
+        let mut given = Vec::with_capacity(args.len());
+        for (a, &p) in args.iter().zip(builtin.parameters) {
+            let value = self.value(a, p, frame);
+            if value.missing || (value.unknown && !is_number(p) && p != types::BOOLEAN) {
+                return None;
+            }
+            given.push(value.node);
+        }
+        Some(Node::Call(halo2.head(name, builtin), given))
+    }
+
     /// The call as Halo 2's builtin `halo2`, each argument in the type it
     /// takes.
     fn pass_on<'f>(
@@ -716,9 +750,15 @@ impl<'a> Translator<'a> {
             ("sleep_until", [test, rest @ ..]) => self.wait(test, rest, frame),
             ("sleep_forever", []) => Value::of(Node::call(name, []), types::VOID),
             ("sleep_forever" | "wake", [script]) => {
+                let scene = match self.source(script, frame).0.kind {
+                    Kind::Script(i) if name == "sleep_forever" => self.vignettes.cut_short(i),
+                    _ => Node::Nothing,
+                };
                 let script = self.value(script, ty::SCRIPT, frame);
-                let node = if script.missing { Node::Nothing } else { Node::call(name, [script.node]) };
-                Value::of(node, types::VOID)
+                if script.missing {
+                    return Some(Value::of(Node::Nothing, types::VOID));
+                }
+                Value::of(Node::begin([scene, Node::call(name, [script.node])]), types::VOID)
             }
             ("unit", [object]) => {
                 let v = self.value(object, types::OBJECT, frame);
@@ -799,6 +839,7 @@ impl<'a> Translator<'a> {
         let value = self.value(value, t, frame);
         self.waiting = waiting;
         let value = if value.node.is_nothing() { self.zero(t).node } else { value.node };
+        self.vignettes.assigned(name, &value);
         Value::of(Node::call("set", [Node::atom(name), value]), types::VOID)
     }
 

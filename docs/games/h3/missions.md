@@ -1,6 +1,6 @@
 # Halo 3 missions, translated whole
 
-Status: Partly built. Scripts, squads, zones, points and AI objectives are translated. Vignettes are stubs.
+Status: Partly built. Scripts, squads, zones, points, AI objectives and vignettes are translated. Dialogue is a stub.
 Code: `crates/games/h3-mission`. The import calls it from `crates/games/h3-import/src/h3_store_mission.rs`.
 Tests: `crates/games/h3-mission/src/tests.rs`; `tests/disc.rs` beside it reads the discs.
 Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
@@ -38,6 +38,7 @@ No mission text is in the repository. The rules name builtins; the scripts come 
 | A global that no script sets is its number | The developers' switches settle their branches |
 | A script another asks about sets a global as it starts and ends | Halo 2 has no `script_started` |
 | `unit_open` and `unit_close` run on a unit that is there | They read one that is none as if it were |
+| An animation graph only a script names is converted by the import (`h3_mission::graphs`) | No object of the level brings a vignette's own |
 | A call that names what the level does not have is a stub | The engine reads such an index unchecked |
 
 A definition the compiler refuses is left empty and named in the losses. The rest still compile.
@@ -103,12 +104,45 @@ h3_objectives (continuous) ─▶ h3_objective_O ─▶ for each task, by priori
 
 The generated scripts share registers in globals. An objective is gone over in one tick, so no other script sees them half set.
 
+## Vignettes
+
+A script plays a scene with actors it takes off the mission's squads. Halo 2 has no `vs_*`: it steers an actor from a command script that runs on him. `vignettes.rs` makes each thing a scene tells an actor a command script, and the scene runs it on him.
+
+```
+(vs_go_to X true p)  ─▶  on X, in a queue:                  the scene:
+                         1 h3_vs_do_N   settings, cs_go_to    waits while 1 is queued,
+                         2 h3_vs_do_M   settings, stays       60 seconds at most
+                         3 h3_vignette_S  lets him go
+```
+
+The third, the tether, says the actor is still in scene `S`. One who died, was cut short or was given another command script has it no longer. Every call asks for it first, so the scene goes on without him.
+
+| Halo 3 | Here |
+|---|---|
+| `vs_cast` | each line named is a role. It gets the living actor of the squads nearest a player that no scene has, or only one of a lower priority. The scene waits 3 seconds at most, and a role nobody fills is no one |
+| `vs_role` | the actor of that role in the last cast |
+| `vs_enable_*`, `vs_look*`, `vs_aim*`, `vs_face*`, `vs_shoot*`, `vs_crouch`, `vs_movement_mode`, `vs_vehicle_speed`, `vs_force_combat_status` | a setting: the `cs_` of the same name, said again in each of his command scripts from then on |
+| `vs_abort_on_*` | the same. An actor who aborts leaves the scene, and the scene goes on |
+| `vs_go_to*`, `vs_fly_to*`, `vs_swarm_to`, `vs_approach*`, `vs_move_in_direction`, `vs_go_to_vehicle`, `vs_grenade`, `vs_jump` | the `cs_` of the same name, and a wait for its end when it blocks |
+| `vs_custom_animation` | `cs_custom_animation`. The `_loop` is `custom_animation_loop` on his unit, and after the `_death` he is killed |
+| `vs_teleport`, `vs_stop_custom_animation` | waited for, since the next thing he is told would replace them |
+| `vs_running_atom*` | whether his last order is still queued |
+| A squad's or a group's name | every actor the scene cast from it |
+| An actor the scene did not cast, `vs_reserve` | taken into the scene, or steered in the one that has him |
+| `vs_release`, `vs_release_all`, the end of the script, `sleep_forever` on it | he goes back to his squad |
+| `vs_set_cleanup_script` | not run: a scene always reaches its own end |
+
+Settings are followed through a script as it is written: one set in a branch counts as set after it. Of several calls to an actor in one tick only the last is run, with all that is set by then.
+
+All scenes together hold 12 actors. A mission whose scripts do not fit with the scenes in them is compiled without, and the losses say so.
+
 ## What is not translated
 
 | Part | State |
 |---|---|
-| Vignettes (`vs_*`) | stubs |
 | Dialogue | stubs that take no time |
+| Gestures (`vs_action`, `cs_action`), stowing and drawing a weapon, walking, a secondary trigger, activities | stubs: Halo 2's command scripts have none of them |
+| An animation played from a point | played where the actor stands |
 | Films | skipped |
 | Equipment, postures, training text, scoring | left out, counted by name |
 

@@ -77,7 +77,8 @@ const READS: &[&str] = &[
     "object_get_shield", "unit_get_health", "unit_get_shield", "unit_in_vehicle", "vehicle_driver",
     "vehicle_gunner", "vehicle_test_seat", "vehicle_test_seat_list", "device_get_position",
     "device_group_get", "structure_bsp_index", "objects_distance_to_flag", "objects_distance_to_object",
-    "objects_can_see_flag", "objects_can_see_object", "game_safe_to_save", "game_saving", "game_reverted",
+    "objects_can_see_flag", "objects_can_see_object", "cs_command_script_queued", "cs_command_script_running",
+    "game_safe_to_save", "game_saving", "game_reverted",
 ];
 
 /// Text in the compiler's quoted form, its escapes as `hs` reads them.

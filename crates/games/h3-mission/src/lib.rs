@@ -10,6 +10,7 @@
 //! | [`orders`] | AI objectives, and an order for each task |
 //! | [`tasks`] | the scripts that hand the tasks to squads |
 //! | [`zones`] | zone sets as Halo 2's structures |
+//! | [`vignettes`] | the scenes a script plays with the mission's actors |
 //! | [`names`] | the value a script holds for a thing of the level |
 //! | [`calls`] | what becomes of a builtin Halo 2 lacks |
 //! | [`script`] | the scripts, as source |
@@ -44,6 +45,7 @@ pub mod tasks;
 #[cfg(test)]
 mod tests;
 pub mod text;
+pub mod vignettes;
 pub mod zones;
 
 use cast::Cast;
@@ -152,16 +154,32 @@ fn translate<R: Read + Seek>(
     names.written = written.clone();
     names.prefix = prefix.to_owned();
 
-    let zones = Zones::read(mission, slots, root);
-    let mut translator = Translator::new(&program, halo2, &names, zones);
-    let definitions = translator.translate();
-    let Translator { counts, zones, .. } = translator;
-    counts.lose(&mut losses);
+    let mut vignettes = true;
+    let (counts, zones, compiled) = loop {
+        let mut translator = Translator::new(&program, halo2, &names, Zones::read(mission, slots, root));
+        translator.vignettes.on &= vignettes;
+        vignettes = translator.vignettes.on;
+        let definitions = translator.translate();
+        let Translator { counts, zones, .. } = translator;
 
-    let scripts = definitions.iter().filter(|d| d.kind.is_some());
-    let commands = scripts.enumerate().filter(|(_, d)| d.kind == Some("command_script"));
-    names.command_scripts = commands.map(|(i, d)| (d.name.clone(), i as u32)).collect();
-    let compiled = compile::compile(&definitions, &names, halo2, &mut losses)?;
+        let scripts = definitions.iter().filter(|d| d.kind.is_some());
+        let commands = scripts.enumerate().filter(|(_, d)| d.kind == Some("command_script"));
+        names.command_scripts = commands.map(|(i, d)| (d.name.clone(), i as u32)).collect();
+        let mut refused = Losses::default();
+        match compile::compile(&definitions, &names, halo2, &mut refused) {
+            Ok(compiled) => {
+                losses.append(refused);
+                break (counts, zones, compiled);
+            }
+            // The mission can be played without them.
+            Err(why) if vignettes => {
+                losses.add(format!("scripts: no vignette plays: {why}"));
+                vignettes = false;
+            }
+            Err(why) => return Err(why),
+        }
+    };
+    counts.lose(&mut losses);
     compile::check(&compiled, halo2, &mut losses)?;
     compile::install(root, refs, &compiled, &names);
 

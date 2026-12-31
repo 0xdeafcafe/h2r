@@ -18,6 +18,7 @@ use crate::zones::Zones;
 
 mod disc;
 mod tasks;
+mod vignettes;
 
 /// Halo 2's value types, by index: the language's own, not a game's file.
 const TYPES: [&str; 62] = [
@@ -38,6 +39,11 @@ fn type_index(name: &str) -> u16 {
 
 /// An executable with a handful of builtins, each where these tests put it.
 fn halo2() -> Halo2 {
+    halo2_with(&[])
+}
+
+/// The same with some builtins more.
+fn halo2_with(also: &[(&'static str, &str, &[&str])]) -> Halo2 {
     const SPECIAL: &[(&str, &str)] = &[
         ("begin", "passthrough"), ("begin_random", "passthrough"), ("if", "passthrough"), ("set", "passthrough"),
         ("and", "boolean"), ("or", "boolean"), ("*", "real"), ("-", "real"), ("=", "boolean"), (">", "boolean"),
@@ -76,11 +82,13 @@ fn halo2() -> Halo2 {
     let special = |&(name, returns): &(&'static str, &str)| {
         (name, Builtin { returns: type_index(returns), flags: 2, parameters: Vec::new(), usage: None })
     };
-    let fixed = FIXED.iter().map(|&(name, returns, parameters)| {
+    let fixed = |&(name, returns, parameters): &(&'static str, &str, &[&str])| {
         let parameters = parameters.iter().map(|p| type_index(p)).collect();
         (name, Builtin { returns: type_index(returns), flags: 0, parameters, usage: None })
-    });
-    let (names, builtins): (Vec<_>, Vec<_>) = SPECIAL.iter().map(special).chain(fixed).chain(MORE.iter().map(special)).unzip();
+    };
+    let first = SPECIAL.iter().map(special).chain(FIXED.iter().map(fixed));
+    let all = first.chain(MORE.iter().map(special)).chain(also.iter().map(fixed));
+    let (names, builtins): (Vec<_>, Vec<_>) = all.unzip();
     let exe = Exe { types: TYPES.map(str::to_owned).to_vec(), builtins, external_type: type_index("ai"), ..Exe::default() };
     let learnt = Learnt::from_names("invented", names.into_iter().enumerate().map(|(i, n)| (i as u16, n.to_owned())));
     let externals = BTreeMap::from([("ai_current_actor".to_owned(), (0x8003, type_index("ai")))]);
