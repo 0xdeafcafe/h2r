@@ -72,6 +72,18 @@ pub struct Squad {
     pub starts: Vec<Start>,
 }
 
+/// One Halo 3 squad: what an objective hands from task to task.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Unit {
+    pub name: String,
+    /// Its fireteams, by index in [`Cast::squads`].
+    pub squads: Vec<usize>,
+    /// The squad group it is in, not the one made of its fireteams.
+    pub parent: Option<usize>,
+    /// The objective it belongs to until a script says another.
+    pub objective: Option<usize>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub name: String,
@@ -82,6 +94,8 @@ pub struct Group {
 pub struct Cast {
     pub groups: Vec<Group>,
     pub squads: Vec<Squad>,
+    /// Halo 3's squads, in the mission's order.
+    pub units: Vec<Unit>,
     /// Each Halo 3 squad's own, by its name in lower case.
     pub fireteams: BTreeMap<String, Vec<usize>>,
     /// The Halo 3 squads the level places by itself as it starts.
@@ -251,6 +265,7 @@ impl Cast {
             ..Self::default()
         };
         let zones = rows(scenario, "zones").len();
+        let objectives = rows(scenario, "ai_objectives").len();
         for row in rows(scenario, "squads") {
             let name = text(row, "name");
             let teams = rows(row, "fire_teams");
@@ -282,7 +297,11 @@ impl Cast {
                     starts,
                 });
             }
-            cast.fireteams.insert(name.to_ascii_lowercase(), (first..cast.squads.len()).collect());
+            let squads: Vec<_> = (first..cast.squads.len()).collect();
+            let objective = index(row, "initial_objective_index", objectives)
+                .or_else(|| inherited(source_groups, parent, objectives));
+            cast.units.push(Unit { name: name.clone(), squads: squads.clone(), parent, objective });
+            cast.fireteams.insert(name.to_ascii_lowercase(), squads);
         }
         cast
     }
@@ -329,7 +348,18 @@ impl Cast {
         self.squads.iter().filter(|s| self.within(s.parent, group)).collect()
     }
 
-    fn within(&self, mut parent: Option<usize>, group: usize) -> bool {
+    /// The squads of Halo 3's a name reaches: one, one that has the start
+    /// named, or all in a group.
+    pub fn units_of(&self, name: &str) -> Vec<usize> {
+        let squad = name.split_once('/').map_or(name, |(squad, _)| squad);
+        if let Some(unit) = self.units.iter().position(|u| u.name.eq_ignore_ascii_case(squad)) {
+            return vec![unit];
+        }
+        let Some(group) = self.group(name) else { return Vec::new() };
+        (0..self.units.len()).filter(|&u| self.within(self.units[u].parent, group)).collect()
+    }
+
+    pub fn within(&self, mut parent: Option<usize>, group: usize) -> bool {
         for _ in 0..=self.groups.len() {
             let Some(p) = parent else { return false };
             if p == group {
@@ -417,6 +447,18 @@ impl Cast {
     }
 }
 
+/// The objective of the nearest group that has one.
+fn inherited(groups: &[Struct], mut group: Option<usize>, objectives: usize) -> Option<usize> {
+    for _ in 0..groups.len() {
+        let row = &groups[group?];
+        if let Some(objective) = index(row, "initial_objective_index", objectives) {
+            return Some(objective);
+        }
+        group = index(row, "parent_index", groups.len());
+    }
+    None
+}
+
 /// Halo 2 has the first two kinds. A Brute's own throw as plasma.
 fn grenades(halo3: i64, losses: &mut Losses) -> u16 {
     match halo3 {
@@ -430,7 +472,7 @@ fn grenades(halo3: i64, losses: &mut Losses) -> u16 {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     fn start(name: &str, place_on: u16) -> Start {
@@ -480,9 +522,22 @@ mod tests {
                 squad("sq_two_ft0", Some(1), vec![start("first", 0)]),
                 squad("sq_two_ft1", Some(1), vec![start("second", 0)]),
             ],
+            units: vec![
+                Unit { name: "sq_one".into(), squads: vec![0], parent: Some(0), objective: None },
+                Unit { name: "sq_two".into(), squads: vec![1, 2], parent: Some(0), objective: Some(0) },
+            ],
             fireteams: BTreeMap::from([("sq_one".into(), vec![0]), ("sq_two".into(), vec![1, 2])]),
             at_start: Vec::new(),
         }
+    }
+
+    #[test]
+    fn an_objective_takes_squads_whole() {
+        let c = cast();
+        assert_eq!(c.units_of("everyone"), [0, 1]);
+        assert_eq!(c.units_of("sq_two"), [1], "both of its fireteams are one");
+        assert_eq!(c.units_of("sq_one/scout"), [0]);
+        assert!(c.units_of("nobody").is_empty());
     }
 
     #[test]

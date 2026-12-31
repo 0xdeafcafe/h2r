@@ -1,6 +1,6 @@
 # Halo 3 missions, translated whole
 
-Status: Partly built. Scripts, squads, zones and points are translated. Tasks and vignettes are stubs.
+Status: Partly built. Scripts, squads, zones, points and AI objectives are translated. Vignettes are stubs.
 Code: `crates/games/h3-mission`. The import calls it from `crates/games/h3-import/src/h3_store_mission.rs`.
 Tests: `crates/games/h3-mission/src/tests.rs`; `tests/disc.rs` beside it reads the discs.
 Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
@@ -10,7 +10,7 @@ Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
 ```
 scnr ─▶ Program ─▶ Translator ─▶ source ─▶ hs::compile ─▶ script tables ─┐
      ├▶ Cast (squads) ───── names ───▲                                   ├▶ Halo 2 scnr
-     └▶ Points, zones, zone sets ────┘                                   ┘
+     └▶ Points, zones, objectives ─────┘                                 ┘
 ```
 
 No mission text is in the repository. The rules name builtins; the scripts come from the player's disc.
@@ -61,7 +61,7 @@ The import converts every character of the mission's palette with its parents an
 | Block | Rule |
 |---|---|
 | Script points | each set after the player starts' own, in the first structure that holds all of the set's |
-| Zones | in the mission's order, in the structure most of their firing positions are in. A position's cluster and sector are the joined structure's |
+| Zones | in the mission's order, in the structure most of their firing positions are in. One a task uses is written again for each other structure it can be walked in A position's cluster and sector are the joined structure's |
 | Flags, trigger volumes | as `h3-convert` writes them. Flags that stand on points follow |
 | Cameras | the same rows |
 | Chapter titles | the text the import wrote, in Halo 2's own title area |
@@ -73,11 +73,40 @@ A zone set is the structure, or structures, `h3-convert` made of it. `zones.rs` 
 
 Halo 2's switch rows are always on. A volume that `zone_set_trigger_volume_enable` names leaves the rows, and the generated `h3_zone_volumes` watches it while its global is on. A volume that leads to a converted set and has no row is watched too.
 
+## Objectives
+
+`orders.rs` reads each AI objective's tree of tasks. A task that holds squads is a Halo 2 order: its areas, whom it follows, and the flags both games have. The engine passes over a zone whose structure is not loaded (`0x262180`), so an order names an area in every copy of its zone.
+
+`tasks.rs` generates the scripts that hand the orders out.
+
+```
+h3_objectives (continuous) ─▶ h3_objective_O ─▶ for each task, by priority:
+   every 15 ticks, or the         1. is it open?   its gates, its condition script, latch, deaths
+   tick after squads come         2. h3_fill_L     first the squads that hold it, then free ones
+                                  3. ai_set_orders to each squad that is new to it
+```
+
+| Halo 3 | Here |
+|---|---|
+| A squad's objective and task | two globals, so a save keeps them. The squad and group rows give the first objective |
+| A squad of several fireteams | moves whole |
+| `capacity` | the most bodies a task takes, but for a first squad larger than that. The least must be free for it to start |
+| `maximum_body_count`, `lifetime_count`, `minimum_strength` | the task is given up when that many have died, or less than that part is left |
+| `latch_on`; `latch_off`, `single_use` | stays open once open; stays shut once shut |
+| `filter`, `squad_group_filter_index` | settled at import by the squad's characters, vehicles, team and group. A filter on what an actor is doing takes anyone |
+| Entry and exhaustion scripts | called by the generated script, unless they can sleep |
+| A task's command script | run by each squad that comes to it |
+| `ai_task_count` | the living at the task. Squads that have just come count as one until they are placed |
+| `ai_task_status` | 0 never held, 1 held, 2 empty, 3 shut, 4 given up, or held once with nobody of the objective left |
+| `ai_set_task_condition` | goes over the condition from then on |
+| Any other call on an objective or a task | the call on each squad in it |
+
+The generated scripts share registers in globals. An objective is gone over in one tick, so no other script sees them half set.
+
 ## What is not translated
 
 | Part | State |
 |---|---|
-| AI objectives and tasks (`ai_set_objective`, `ai_task_count`, `ai_task_status`) | stubs: squads keep their own zones |
 | Vignettes (`vs_*`) | stubs |
 | Dialogue | stubs that take no time |
 | Films | skipped |

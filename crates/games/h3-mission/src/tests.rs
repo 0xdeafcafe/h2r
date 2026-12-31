@@ -17,6 +17,7 @@ use crate::script::{Definition, Translator};
 use crate::zones::Zones;
 
 mod disc;
+mod tasks;
 
 /// Halo 2's value types, by index: the language's own, not a game's file.
 const TYPES: [&str; 62] = [
@@ -66,15 +67,20 @@ fn halo2() -> Halo2 {
         ("random_range", "short", &["short", "short"]),
         ("structure_bsp_index", "short", &[]),
         ("switch_bsp", "void", &["short"]),
+        ("ai_set_orders", "void", &["ai", "ai_orders"]),
+        ("ai_spawn_count", "short", &["ai"]),
+        ("ai_combat_status", "short", &["ai"]),
     ];
-    let special = SPECIAL.iter().map(|&(name, returns)| {
+    // After the rest, which some tests know by their place.
+    const MORE: &[(&str, &str)] = &[("+", "real"), ("<", "boolean"), ("min", "real")];
+    let special = |&(name, returns): &(&'static str, &str)| {
         (name, Builtin { returns: type_index(returns), flags: 2, parameters: Vec::new(), usage: None })
-    });
+    };
     let fixed = FIXED.iter().map(|&(name, returns, parameters)| {
         let parameters = parameters.iter().map(|p| type_index(p)).collect();
         (name, Builtin { returns: type_index(returns), flags: 0, parameters, usage: None })
     });
-    let (names, builtins): (Vec<_>, Vec<_>) = special.chain(fixed).unzip();
+    let (names, builtins): (Vec<_>, Vec<_>) = SPECIAL.iter().map(special).chain(fixed).chain(MORE.iter().map(special)).unzip();
     let exe = Exe { types: TYPES.map(str::to_owned).to_vec(), builtins, external_type: type_index("ai"), ..Exe::default() };
     let learnt = Learnt::from_names("invented", names.into_iter().enumerate().map(|(i, n)| (i as u16, n.to_owned())));
     let externals = BTreeMap::from([("ai_current_actor".to_owned(), (0x8003, type_index("ai")))]);
@@ -154,7 +160,7 @@ fn names() -> Names {
 }
 
 fn cast() -> Cast {
-    use crate::cast::{Group, Squad};
+    use crate::cast::{Group, Squad, Unit};
     let squad = |name: &str, place_on, count| Squad {
         name: name.into(),
         parent: None,
@@ -170,6 +176,10 @@ fn cast() -> Cast {
     Cast {
         groups: vec![Group { name: "sq_pair".into(), parent: None }],
         squads: vec![squad("sq_lone", 0, 2), squad("sq_pair_ft0", 0, 3), squad("sq_pair_ft1", 0b1100, 1)],
+        units: vec![
+            Unit { name: "sq_lone".into(), squads: vec![0], parent: None, objective: Some(0) },
+            Unit { name: "sq_pair".into(), squads: vec![1, 2], parent: None, objective: None },
+        ],
         fireteams: BTreeMap::from([("sq_lone".into(), vec![0]), ("sq_pair".into(), vec![1, 2])]),
         at_start: Vec::new(),
     }

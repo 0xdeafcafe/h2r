@@ -10,6 +10,9 @@ pub struct Counts {
     pub scripts: usize,
     /// Scripts that had nothing left to do.
     pub idle: usize,
+    /// Objectives that have squads, and the tasks those can be given.
+    pub objectives: usize,
+    pub tasks: usize,
     /// Calls that are the same in both games.
     pub passed: usize,
     /// Calls said another way, by Halo 3's name.
@@ -51,11 +54,13 @@ impl Counts {
     pub fn summary(&self) -> String {
         let (rewritten, stubbed) = (Self::total(&self.rewritten), Self::total(&self.stubbed));
         format!(
-            "{} scripts, {} more with nothing left to do; {} calls: {} the same, {rewritten} said another way, {stubbed} stubs",
+            "{} scripts, {} more with nothing left to do; {} calls: {} the same, {rewritten} said another way, {stubbed} stubs; {} objectives with {} tasks",
             self.scripts,
             self.idle,
             self.passed + rewritten + stubbed,
             self.passed,
+            self.objectives,
+            self.tasks,
         )
     }
 

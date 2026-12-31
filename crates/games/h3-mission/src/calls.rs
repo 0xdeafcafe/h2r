@@ -10,6 +10,7 @@ use h3_map::campaign::scripts::{Expr, Kind};
 use hs::casts::types;
 
 use crate::halo2::ty;
+use crate::orders::Named;
 use crate::script::{Frame, Translator, Value};
 use crate::text::Node;
 use crate::zones::CURRENT;
@@ -183,6 +184,42 @@ pub fn rewrite<'a>(
             let marker = Node::name("default");
             statement(Node::call("activate_team_nav_point_flag", [marker, team.node, flag.node, height.node]))
         }
+        ("ai_set_objective", [who, objective]) => {
+            let Some(Named::Objective(o)) = t.goal(objective, frame) else { return None };
+            let who = t.token(who, frame)?;
+            let Some(join) = t.goals.join(&t.names.cast, who, o) else { return Some(t.nowhere(e)) };
+            statement(join)
+        }
+        ("ai_set_task_condition", [task, on]) => {
+            let on = t.value(on, types::BOOLEAN, frame);
+            // An objective is shut by the tasks all others are under.
+            let tasks: Vec<_> = match t.goal(task, frame)? {
+                Named::Task(o, task) => vec![(o, task)],
+                Named::Objective(o) => t.names.objectives.all[o].roots.iter().map(|&task| (o, task)).collect(),
+            };
+            statement(t.goals.rule(&tasks, &on.node))
+        }
+        ("ai_task_status", [task]) => {
+            let Some(Named::Task(o, task)) = t.goal(task, frame) else { return None };
+            Value::of(t.goals.status((o, task)), types::SHORT)
+        }
+        // Halo 2 counts a squad or a group. These count who is in an
+        // objective, or at a task.
+        ("ai_task_count" | "ai_living_count" | "ai_body_count" | "ai_nonswarm_count", [who])
+            if t.goal(who, frame).is_some() =>
+        {
+            match t.goal(who, frame)? {
+                Named::Task(o, task) => {
+                    let ty = if t.deciding { types::SHORT } else { types::REAL };
+                    Value::of(t.goals.count((o, task), t.deciding), ty)
+                }
+                Named::Objective(o) => Value::of(t.goals.living(o), types::SHORT),
+            }
+        }
+        ("ai_combat_status", [who]) if t.goal(who, frame).is_some() => {
+            let (Named::Task(o, _) | Named::Objective(o)) = t.goal(who, frame)?;
+            Value::of(t.goals.alert(o), types::SHORT)
+        }
         ("ai_place", [who]) => place(t, who, None, frame)?,
         ("ai_place", [who, count]) => place(t, who, Some(count), frame)?,
         // Halo 2 has no folders: each object in one by its own name.
@@ -304,7 +341,13 @@ fn place<'a>(
             t.counts.stub("ai_place");
             return Some(Value::unknown(Node::Nothing, types::VOID));
         }
-        return Some(statement(one(who.node, count.map(|c| c.node))));
+        // A start of a squad: its squad has come.
+        let units = match &who.node {
+            Node::Atom(name) => t.names.cast.units_of(name.trim_matches('"')),
+            _ => Vec::new(),
+        };
+        let place = one(who.node, count.map(|c| c.node));
+        return Some(statement(Node::begin([place, t.placed(&units)])));
     }
     // A number goes to the fireteams in order, each up to its own count.
     let mut left = count.as_ref().and_then(|c| c.known);
@@ -325,6 +368,8 @@ fn place<'a>(
         };
         placed.push(on_difficulties(place_on, one(Node::name(&name), number)));
     }
+    let units = t.token(who, frame).map(|name| t.names.cast.units_of(name)).unwrap_or_default();
+    placed.push(t.placed(&units));
     Some(statement(Node::begin(placed)))
 }
 

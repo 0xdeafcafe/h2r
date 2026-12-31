@@ -7,6 +7,8 @@
 //! |---|---|
 //! | [`cast`] | squad groups, squads and their starts |
 //! | [`ground`] | script points, firing positions, cameras, titles, seats |
+//! | [`orders`] | AI objectives, and an order for each task |
+//! | [`tasks`] | the scripts that hand the tasks to squads |
 //! | [`zones`] | zone sets as Halo 2's structures |
 //! | [`names`] | the value a script holds for a thing of the level |
 //! | [`calls`] | what becomes of a builtin Halo 2 lacks |
@@ -36,7 +38,9 @@ pub mod ground;
 pub mod halo2;
 pub mod losses;
 pub mod names;
+pub mod orders;
 pub mod script;
+pub mod tasks;
 #[cfg(test)]
 mod tests;
 pub mod text;
@@ -48,6 +52,7 @@ use ground::{Points, Seats, Slot};
 use halo2::Halo2;
 use losses::Losses;
 use names::Names;
+use orders::Objectives;
 use script::Translator;
 use zones::Zones;
 
@@ -142,6 +147,7 @@ fn translate<R: Read + Seek>(
     names.titles = ground::write_titles(root, refs, map, source, written, prefix);
     names.points = Points::read(source, root, &mut losses);
     names.cast = Cast::read(map, source, written, prefix, &mut losses);
+    names.objectives = Objectives::read(map, source, program.scripts.len(), &mut losses);
     names.seats = Seats::read(map, source, seats_named(&program), written, prefix);
     names.written = written.clone();
     names.prefix = prefix.to_owned();
@@ -165,15 +171,16 @@ fn translate<R: Read + Seek>(
     names.seats.write(root, refs);
     names.write_flags(root);
     zones.write(root);
-    let firing_positions = ground::write_zones(root, source, slots, &mut losses);
+    let zoned = ground::write_zones(root, source, slots, &names.objectives.zones(), &mut losses);
+    names.objectives.write(root, &names.cast, &zoned.rows);
 
     let report = Report {
         counts,
         groups: names.cast.groups.len(),
         squads: names.cast.squads.len(),
         starts: names.cast.squads.iter().map(|s| s.starts.len()).sum(),
-        zones: blocks::rows(source, "zones").len(),
-        firing_positions,
+        zones: zoned.rows.iter().map(Vec::len).sum(),
+        firing_positions: zoned.positions,
         points: names.points.sets.iter().map(|s| s.points.len()).sum(),
         nodes: compiled.nodes().len(),
         losses: losses.lines(),

@@ -157,31 +157,81 @@ impl Points {
     }
 }
 
-/// Every zone with its areas and firing positions, in the mission's order.
-/// Returns how many positions were written.
-pub fn write_zones(root: &mut Block, scenario: &Struct, slots: &[Slot], losses: &mut Losses) -> usize {
-    let mut written = 0;
-    let zones = rows(scenario, "zones").iter().map(|zone| {
-        let positions = rows(zone, "firing_positions");
-        written += positions.len();
-        write_zone(zone, positions, slots, losses)
-    });
-    let zones = zones.collect();
-    put_rows(root, at::ZONES, zones);
-    written
+/// The mission's zones as Halo 2's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Zoned {
+    /// Every row of each zone: its own, then its copies.
+    pub rows: Vec<Vec<u16>>,
+    /// Firing positions written, copies too.
+    pub positions: usize,
 }
 
-fn write_zone(zone: &Struct, positions: &[Struct], slots: &[Slot], losses: &mut Losses) -> Block {
-    // A Halo 2 zone stands in one structure: the one most of it is in.
+/// Every zone with its areas and firing positions: the mission's, in its
+/// order, then copies. A Halo 2 zone stands in one structure, and one part
+/// of the mission can be in several: a zone of `copied` is written once for
+/// each it can be walked in.
+pub fn write_zones(
+    root: &mut Block,
+    scenario: &Struct,
+    slots: &[Slot],
+    copied: &BTreeSet<usize>,
+    losses: &mut Losses,
+) -> Zoned {
+    let mut out = Zoned::default();
+    let mut written = Vec::new();
+    let mut copies = Vec::new();
+    for (i, zone) in rows(scenario, "zones").iter().enumerate() {
+        let positions = rows(zone, "firing_positions");
+        let bsp = most(positions);
+        let slot = bsp.and_then(|bsp| home(slots, bsp)).map(|(i, _)| i);
+        if slot.is_none() && !positions.is_empty() {
+            losses.add("a zone stands in a part of the mission that is not built: its actors have no cover there");
+        }
+        written.push(write_zone(zone, positions, slots, slot, losses));
+        out.rows.push(vec![i as u16]);
+        out.positions += positions.len();
+        if copied.contains(&i) {
+            copies.extend(others(slots, bsp, slot).map(|slot| (i, slot)));
+        }
+    }
+    for (i, slot) in copies {
+        let Ok(row) = i16::try_from(written.len()) else {
+            losses.add("a zone is not copied into every structure it stands in: there are too many");
+            break;
+        };
+        let zone = &rows(scenario, "zones")[i];
+        let positions = rows(zone, "firing_positions");
+        // What it loses, it lost in its own structure too.
+        written.push(write_zone(zone, positions, slots, Some(slot), &mut Losses::default()));
+        out.rows[i].push(row as u16);
+        out.positions += positions.len();
+    }
+    put_rows(root, at::ZONES, written);
+    out
+}
+
+/// The part of the mission most of the positions are in.
+fn most(positions: &[Struct]) -> Option<usize> {
     let mut held = BTreeMap::<usize, usize>::new();
     for bsp in positions.iter().filter_map(|p| index(p, "bsp_index", 32)) {
         *held.entry(bsp).or_default() += 1;
     }
-    let most = held.into_iter().max_by_key(|&(_, n)| n).map(|(bsp, _)| bsp);
-    let slot = most.and_then(|bsp| home(slots, bsp)).map(|(i, _)| i);
-    if slot.is_none() && !positions.is_empty() {
-        losses.add("a zone stands in a part of the mission that is not built: its actors have no cover there");
-    }
+    held.into_iter().max_by_key(|&(_, n)| n).map(|(bsp, _)| bsp)
+}
+
+/// The structures besides `home` that `bsp` can be walked in.
+fn others(slots: &[Slot], bsp: Option<usize>, home: Option<usize>) -> impl Iterator<Item = usize> {
+    let walked = move |s: &Slot| s.members.iter().any(|m| Some(m.bsp) == bsp && m.sectors.is_some());
+    slots.iter().enumerate().filter(move |(i, s)| Some(*i) != home && walked(s)).map(|(i, _)| i)
+}
+
+fn write_zone(
+    zone: &Struct,
+    positions: &[Struct],
+    slots: &[Slot],
+    slot: Option<usize>,
+    losses: &mut Losses,
+) -> Block {
     let members = slot.map(|i| slots[i].members.as_slice()).unwrap_or_default();
     let areas = rows(zone, "areas");
     let mut clusters = vec![[0u32; 16]; areas.len()];
@@ -367,6 +417,8 @@ mod tests {
         assert_eq!(home(&slots, 0).unwrap().0, 0);
         assert_eq!(home(&slots, 1).unwrap().0, 1, "the first slot has only part of it");
         assert!(home(&slots, 2).is_none());
+        assert_eq!(others(&slots, Some(1), Some(1)).count(), 0, "no one walks in the first slot's part");
+        assert_eq!(others(&slots, Some(0), None).collect::<Vec<_>>(), [0]);
     }
 
     #[test]

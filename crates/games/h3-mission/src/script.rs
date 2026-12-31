@@ -17,6 +17,8 @@ use crate::calls;
 use crate::counts::Counts;
 use crate::halo2::{Halo2, is_number, is_object, is_object_name, ty};
 use crate::names::{Names, enum_name};
+use crate::orders::Named;
+use crate::tasks::{Goals, NEEDS, STATUS, Said};
 use crate::text::Node;
 use crate::zones::Zones;
 
@@ -104,7 +106,14 @@ pub struct Translator<'a> {
     pub names: &'a Names,
     pub zones: Zones,
     pub counts: Counts,
+    pub goals: Goals,
     asked: Asked,
+    /// The scripts that say whether a task is open.
+    conditions: BTreeSet<usize>,
+    /// Inside one of them.
+    pub deciding: bool,
+    /// Halo 2 has what the objectives are run by.
+    has_orders: bool,
     /// Each global that nothing sets, by its number.
     constants: Vec<Option<f32>>,
     in_film: bool,
@@ -121,7 +130,11 @@ impl<'a> Translator<'a> {
             names,
             zones,
             counts: Counts::default(),
+            goals: Goals::new(&names.cast, &names.objectives),
             asked: Asked::default(),
+            conditions: names.objectives.all.iter().flat_map(|o| &o.tasks).filter_map(|t| t.condition).collect(),
+            deciding: false,
+            has_orders: NEEDS.iter().all(|&(name, n)| halo2.taking(name, n).is_some()),
             constants: constants(program),
             in_film: false,
             waiting: false,
@@ -133,10 +146,11 @@ impl<'a> Translator<'a> {
     /// out to do nothing, since that empties the ones that only call it.
     pub fn translate(&mut self) -> Vec<Definition> {
         loop {
-            let before = (self.asked.clone(), self.zones.clone());
+            let before = (self.asked.clone(), self.zones.clone(), self.goals.clone());
             self.counts = Counts::default();
+            self.goals.again();
             let definitions = self.pass();
-            if before == (self.asked.clone(), self.zones.clone()) {
+            if before == (self.asked.clone(), self.zones.clone(), self.goals.clone()) {
                 return definitions;
             }
         }
@@ -155,7 +169,10 @@ impl<'a> Translator<'a> {
                 out.push(global_text("boolean", &name, "false", "false"));
             }
         }
+        let (globals, tasks) = self.tasks();
+        out.extend(globals);
         out.extend(scripts);
+        out.extend(tasks);
         for (head, name, body) in self.zones.scripts() {
             let kind = if head == "continuous" { "continuous" } else { "static" };
             let returns = head.strip_prefix("static ");
@@ -170,13 +187,69 @@ impl<'a> Translator<'a> {
         let at_start = at_start.map(|s| {
             calls::on_difficulties(s.place_on, Node::call("ai_place", [Node::name(&s.name)]))
         });
-        let at_start = Node::begin(at_start.collect::<Vec<_>>());
+        let units: Vec<_> = self.names.cast.at_start.iter().flat_map(|name| self.names.cast.units_of(name)).collect();
+        let at_start = Node::begin(at_start.chain([self.placed(&units)]).collect::<Vec<_>>());
         if !at_start.is_nothing() {
             out.push(script_text("startup", None, "h3_first_squads", &Node::begin([player_is_there(), at_start]), &Node::Nothing));
         }
         self.counts.scripts = out.iter().filter(|d| d.kind.is_some()).count();
         self.counts.idle = self.asked.empty.len();
         out
+    }
+
+    /// The globals and scripts that run the objectives.
+    fn tasks(&mut self) -> (Vec<Definition>, Vec<Definition>) {
+        let mut goals = std::mem::take(&mut self.goals);
+        let said = Said {
+            objectives: &self.names.objectives,
+            cast: &self.names.cast,
+            answer: &|i| self.answer(i),
+            run: &|i| self.at_once(i),
+            command: &|i| self.command(i),
+        };
+        let out = if self.has_orders { goals.definitions(&said) } else { Default::default() };
+        (self.counts.objectives, self.counts.tasks) = goals.sizes(&self.names.objectives);
+        self.goals = goals;
+        out
+    }
+
+    /// The call of a script that is over in the tick it is called.
+    fn at_once(&self, i: usize) -> Option<Node> {
+        let def = &self.program.scripts[i];
+        if def.schedule != Some("static") || self.asked.empty.contains(&i) || self.waits(i, 0) {
+            return None;
+        }
+        Some(self.answer(i).node).filter(|node| matches!(node, Node::Call(..)))
+    }
+
+    /// Whether a script, or one it calls, can stop on the way.
+    fn waits(&self, i: usize, depth: usize) -> bool {
+        depth > NESTED
+            || self.program.scripts[i].root.walk().any(|e| match e.kind {
+                Kind::Builtin => e.name.as_deref().is_some_and(|n| n.starts_with("sleep") || n.starts_with("cs_")),
+                Kind::Call(i) => self.waits(i, depth + 1),
+                _ => false,
+            })
+    }
+
+    fn command(&self, i: usize) -> Option<String> {
+        let def = &self.program.scripts[i];
+        (def.schedule == Some("command_script") && def.name.len() <= NAME).then(|| def.name.clone())
+    }
+
+    /// The objective or task an expression names, when no squad has the
+    /// name.
+    pub fn goal(&self, e: &'a Expr, frame: Option<&Frame<'a, '_>>) -> Option<Named> {
+        let name = self.token(e, frame)?;
+        if !self.has_orders || self.names.cast.value(name).is_some() {
+            return None;
+        }
+        self.names.objectives.named(name)
+    }
+
+    /// What follows placing squads of Halo 3's.
+    pub fn placed(&self, units: &[usize]) -> Node {
+        if self.has_orders { self.goals.placed(units) } else { Node::Nothing }
     }
 
     fn global(&mut self, name: &str, halo3: &str, root: &'a Expr) -> Option<Definition> {
@@ -200,8 +273,10 @@ impl<'a> Translator<'a> {
         let kind = def.schedule?;
         let returns = if kind == "static" { self.halo2.type_of(def.root.ty).unwrap_or(types::VOID) } else { types::VOID };
         self.in_film = calls::is_film(&def.root);
+        self.deciding = self.conditions.contains(&i);
         let value = self.value(&def.root, returns, None);
         self.in_film = false;
+        self.deciding = false;
         if returns != types::VOID && matches!(value.node, Node::Atom(_)) && (value.known.is_some() || value.unknown) {
             self.asked.settled.insert(i, (value.known.map(f32::to_bits), value.unknown));
         }
@@ -281,6 +356,9 @@ impl<'a> Translator<'a> {
         if let Some(&(_, t)) = self.halo2.externals.get(name) {
             return Value::of(Node::atom(name), t);
         }
+        if let Some(&(_, status)) = STATUS.iter().find(|s| s.0 == name) {
+            return Value::number(status, types::SHORT);
+        }
         self.counts.stub(name);
         self.zero(self.wanted(e, want))
     }
@@ -297,19 +375,7 @@ impl<'a> Translator<'a> {
         let program = self.program;
         let def = &program.scripts[i];
         if def.parameters.is_empty() {
-            if self.asked.empty.contains(&i) {
-                return Value::of(Node::Nothing, types::VOID);
-            }
-            let returns = self.halo2.type_of(def.root.ty).unwrap_or(types::VOID);
-            let Some(&(bits, unknown)) = self.asked.settled.get(&i) else {
-                return Value::of(Node::Call(def.name.clone(), Vec::new()), returns);
-            };
-            let value = match bits.map(f32::from_bits) {
-                Some(n) if returns == types::BOOLEAN => Value::truth(n != 0.0),
-                Some(n) => Value::number(n, returns),
-                None => self.zero(returns),
-            };
-            return Value { unknown, ..value };
+            return self.answer(i);
         }
         if self.nested >= NESTED {
             self.counts.stub(&def.name);
@@ -320,6 +386,24 @@ impl<'a> Translator<'a> {
         let value = self.value(&def.root, want, Some(&inner));
         self.nested -= 1;
         value
+    }
+
+    /// The call of a script that takes nothing, or what it always answers.
+    fn answer(&self, i: usize) -> Value {
+        if self.asked.empty.contains(&i) {
+            return Value::of(Node::Nothing, types::VOID);
+        }
+        let def = &self.program.scripts[i];
+        let returns = self.halo2.type_of(def.root.ty).unwrap_or(types::VOID);
+        let Some(&(bits, unknown)) = self.asked.settled.get(&i) else {
+            return Value::of(Node::Call(def.name.clone(), Vec::new()), returns);
+        };
+        let value = match bits.map(f32::from_bits) {
+            Some(n) if returns == types::BOOLEAN => Value::truth(n != 0.0),
+            Some(n) => Value::number(n, returns),
+            None => self.zero(returns),
+        };
+        Value { unknown, ..value }
     }
 
     /// The words of a literal, through the arguments of the scripts it was
@@ -514,8 +598,14 @@ impl<'a> Translator<'a> {
             self.counts.stub(name);
             return self.zero(self.wanted(e, want));
         };
+        // An objective, or a task, is each squad that is in it.
+        let whole = args.first().and_then(|a| self.goal(a, frame));
+        let whole = whole.filter(|_| builtin.returns == types::VOID && builtin.parameters.first() == Some(&types::AI));
         let mut given = Vec::with_capacity(args.len());
-        for (a, &p) in args.iter().zip(builtin.parameters) {
+        for (i, (a, &p)) in args.iter().zip(builtin.parameters).enumerate() {
+            if whole.is_some() && i == 0 {
+                continue;
+            }
             let value = self.value(a, p, frame);
             // Nobody to do it, or nothing to do it to.
             if value.missing || (value.unknown && !is_number(p) && p != types::BOOLEAN) {
@@ -524,12 +614,27 @@ impl<'a> Translator<'a> {
             }
             given.push(value.node);
         }
+        if let Some(whole) = whole {
+            self.counts.rewrite(name);
+            let head = self.halo2.head(halo2, builtin);
+            let call = |who: Node| Node::Call(head.clone(), std::iter::once(who).chain(given.iter().cloned()).collect());
+            return Value::of(self.each(whole, call), types::VOID);
+        }
         if name == halo2 && given.len() == e.args.len() {
             self.counts.passed += 1;
         } else {
             self.counts.rewrite(name);
         }
         Value::of(Node::Call(self.halo2.head(halo2, builtin), given), builtin.returns)
+    }
+
+    /// `call` for each squad of an objective, or at a task.
+    fn each(&self, whole: Named, call: impl Fn(Node) -> Node) -> Node {
+        let (o, tasks) = match whole {
+            Named::Objective(o) => (o, None),
+            Named::Task(o, t) => (o, Some(self.names.objectives.all[o].leaves(t))),
+        };
+        self.goals.each(&self.names.cast, o, tasks.as_deref(), call)
     }
 
     /// A rewritten call that names what the level does not have.
@@ -875,12 +980,12 @@ fn folder_name(folder: usize, make: bool) -> String {
     format!("h3_folder_{folder}_{}", if make { "create" } else { "destroy" })
 }
 
-fn global_text(ty: &str, name: &str, value: &str, zero: &str) -> Definition {
+pub fn global_text(ty: &str, name: &str, value: &str, zero: &str) -> Definition {
     let text = |value| format!("(global {} {name} {value})\n", crate::text::quoted(ty));
     Definition { name: name.to_owned(), kind: None, text: text(value), without: text(zero) }
 }
 
-fn script_text(kind: &'static str, returns: Option<&str>, name: &str, body: &Node, zero: &Node) -> Definition {
+pub fn script_text(kind: &'static str, returns: Option<&str>, name: &str, body: &Node, zero: &Node) -> Definition {
     let returns = returns.map(|t| format!("{} ", crate::text::quoted(t))).unwrap_or_default();
     let text = |body: &Node| format!("(script {kind} {returns}{name} {body})\n");
     Definition { name: name.to_owned(), kind: Some(kind), text: text(body), without: text(zero) }

@@ -16,6 +16,7 @@ use tags::repo::TagKey;
 use crate::blocks::{at, half, int, name32, name_in, put_rows, put3, rows, split, text};
 use crate::cast::{Cast, DIFFICULTIES};
 use crate::ground::{Points, Seats};
+use crate::orders::Objectives;
 
 /// Halo 2 reads an enum, or an index of a name, from the low half.
 const HALF: u32 = 0xffff_0000;
@@ -69,6 +70,7 @@ pub struct Names {
     pub points: Points,
     pub seats: Seats,
     pub cast: Cast,
+    pub objectives: Objectives,
     pub written: BTreeSet<TagKey>,
     pub prefix: String,
     asked_tags: RefCell<Vec<TagKey>>,
@@ -160,6 +162,11 @@ impl Names {
         }
         match ty {
             "ai" => self.cast.value(name),
+            // An order is only ever named by a script of ours, by its row.
+            "ai_orders" => {
+                let row: usize = name.strip_prefix('#')?.parse().ok()?;
+                (row < self.objectives.orders).then_some(row as u32)
+            }
             "object_name" | "unit_name" | "vehicle_name" | "weapon_name" | "device_name" | "scenery_name" => {
                 self.object(name)
             }
