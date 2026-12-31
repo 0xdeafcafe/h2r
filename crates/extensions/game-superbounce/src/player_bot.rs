@@ -429,6 +429,12 @@ impl Seat {
             }
             press = act.press;
             hands = Some(play);
+            if CINEMATIC.load(Ordering::Relaxed) {
+                // A button skips a film: it watches with its hands off.
+                self.pad = Gamepad::default();
+                self.driving = true;
+                return self.pad;
+            }
         }
         let host = source.pad(&Frame {
             frame: self.frame,

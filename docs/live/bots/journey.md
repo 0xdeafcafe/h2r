@@ -50,6 +50,8 @@ holds (`crates/extensions/game-superbounce/src/player_bot/asks.rs`).
 | `player_action_test_jump`, `_accept`, `_cancel`, `_action`, `_zoom`, `_primary_trigger`, `_grenade_trigger` | that button |
 | `objects_can_see_object`, `objects_can_see_flag` | turn to it |
 
+It touches nothing while a film plays, since any button skips it.
+
 A test under a `not` is left alone. While something is asked and the player
 is inside a place a script waits at, it stands there, for up to 40 seconds:
 the tutorial's looking test starts over when its red square is left.
