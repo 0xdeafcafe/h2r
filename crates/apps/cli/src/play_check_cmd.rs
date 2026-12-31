@@ -610,6 +610,32 @@ impl Serve {
                 )
             })
     }
+
+    fn end_game(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    /// What a game that still runs and no longer answers was doing: each
+    /// thread's calls, beside the logs. Nothing for one that has ended.
+    fn look_at_stopped(&mut self) {
+        let Some(child) = self.child.as_mut() else { return };
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        if cfg!(target_os = "macos") {
+            let file = self.out.join("logs").join(format!("stopped-{}.txt", child.id()));
+            let _ = Command::new("/usr/bin/sample")
+                .arg(child.id().to_string())
+                .args(["3", "-file"])
+                .arg(file)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
 }
 
 impl Connection for Serve {
@@ -730,37 +756,11 @@ impl Connection for Serve {
         for _ in 0..2 {
             match self.connect() {
                 Ok(()) => return true,
-                Err(why) => eprintln!("the game did not start again: {why:#}"),
+                Err(why) => eprintln!("the game did not start again: {}", why.message),
             }
             self.end_game();
         }
         false
-    }
-
-    fn end_game(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-
-    /// What a game that still runs and no longer answers was doing: each
-    /// thread's calls, beside the logs. Nothing for one that has ended.
-    fn look_at_stopped(&mut self) {
-        let Some(child) = self.child.as_mut() else { return };
-        if !matches!(child.try_wait(), Ok(None)) {
-            return;
-        }
-        if cfg!(target_os = "macos") {
-            let file = self.out.join("logs").join(format!("stopped-{}.txt", child.id()));
-            let _ = Command::new("/usr/bin/sample")
-                .arg(child.id().to_string())
-                .args(["3", "-file"])
-                .arg(file)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
     }
 
     fn log_cut(&mut self) -> Vec<String> {
