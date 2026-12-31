@@ -77,10 +77,59 @@ pub(super) fn write<R: Read + Seek>(
     step: &mut LevelStep,
 ) -> Result<h3_mission::Report, String> {
     encounter_characters(store, source, set, out, variants, step, Encounter::Palette)?;
+    graphs(store, source, set, inputs, campaign, out, variants, step);
     let mut written: BTreeSet<TagKey> = out.written.keys().chain(inputs.sounds).cloned().collect();
     written.extend(text(store, set, campaign));
     h3_mission::write(scenario, &set.main, &campaign.mission, &slots(campaign), &written, halo2)
         .map_err(|e| e.to_string())
+}
+
+/// Converts the animation graphs the mission's scripts play that no object of
+/// the level brought: a vignette has its own. One that does not convert costs
+/// the animations in it.
+#[allow(clippy::too_many_arguments)]
+fn graphs<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    campaign: &Campaign,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    // Scripts that can not be read fail the mission, which says why.
+    let Ok(named) = h3_mission::graphs(&campaign.mission) else { return };
+    for path in named {
+        let key = h3_convert::structure::key(Game::Halo3.prefix(), FourCC(*b"jmad"), &path);
+        if out.written.contains_key(&key) {
+            continue;
+        }
+        match graph(set, inputs.sounds, &path) {
+            Ok((built, lost)) => match store.put_built(source, CONVERTER, &built) {
+                Ok(put) => {
+                    step.objects.add(&put);
+                    note_variant(variants, &key, &put);
+                    out.written.insert(key.clone(), tags::repo::format::encode(&built.tag));
+                    out.losses.extend(lost.into_iter().map(|why| (key.clone(), why)));
+                }
+                Err(why) => out.losses.push((key, format!("not stored: {why}"))),
+            },
+            Err(why) => out.losses.push((key, format!("not converted, and what plays it does not: {why}"))),
+        }
+    }
+}
+
+/// One graph by its path, and what it loses.
+fn graph<R: Read + Seek>(set: &mut MapSet<R>, sounds: &BTreeSet<TagKey>, path: &str) -> Result<(Built, Vec<String>), String> {
+    let jmad = h3_map::FourCc::new("jmad").expect("a group");
+    let id = set.main.find_tag(path, jmad).ok_or("the map does not have it")?;
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut sound = |set: &mut MapSet<R>, id| exported_sound(sounds, set, id);
+        h3_convert::characters::graph_out(set, id, Game::Halo3.prefix(), Some(&mut sound))
+    }));
+    let (graph, lost) = done.map_err(|_| "the conversion panicked")?.map_err(|e| e.to_string())?;
+    Ok((graph.to_store().map_err(|e| e.to_string())?, lost))
 }
 
 /// The mission's chapter titles, which the strings step wrote.

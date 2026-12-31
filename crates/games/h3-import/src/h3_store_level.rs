@@ -895,7 +895,7 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), format!("the units of the mission's characters: {why}")));
         }
         objects.losses.push((losses_key(&path),
-            "dialogue is not installed, squads do not move between tasks, and no vignette or film plays".into()));
+            "dialogue is not installed, and no film plays".into()));
     } else if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
             "campaign AI orders, dialogue and music are not installed".into()));
