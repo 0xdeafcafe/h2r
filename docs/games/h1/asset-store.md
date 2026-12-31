@@ -549,7 +549,7 @@ What a level was built for (its rules, physics, HUD and tag formats) follows the
 
 | Held | Bound |
 |---|---|
-| ready levels (`READY_BYTES`) | 256 MiB of skeleton (a multiplayer level is 7 to 25 MB) |
+| ready levels (`READY_BYTES`) | 256 MiB of skeleton (a multiplayer level is 7 to 25 MB); 32 MiB on a TV or a phone |
 | asked levels past it, until read (`SPARE`) | 2 levels |
 | images the backend holds (`IDLE_IMAGES`) | the open ones and the 2 used last |
 

@@ -55,7 +55,11 @@ final class GameViewController: GamepadViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let scale = view.window?.screen.nativeScale ?? UIScreen.main.nativeScale
+        // A 4K game's targets are a sixth of the memory tvOS lets an app have:
+        // it is drawn at 1440 lines at most, and the TV's own scaler does the rest.
+        let native = view.window?.screen.nativeScale ?? UIScreen.main.nativeScale
+        let lines = max(view.bounds.height * native, 1)
+        let scale = native * min(1, 1440 / lines)
         let size = CGSize(width: view.bounds.width * scale, height: view.bounds.height * scale)
         guard size.width > 0, size.height > 0, size != drawableSize else { return }
         drawableSize = size

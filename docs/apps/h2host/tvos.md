@@ -174,6 +174,15 @@ second number is the system's own (`os_proc_available_memory`). Every two
 seconds it hands back what a map load freed. The Devices page shows the same
 numbers.
 
+| Kept small there | How |
+|---|---|
+| The picture | drawn at 1440 lines at most (`GameViewController.viewDidLayoutSubviews`); the TV scales it |
+| Freed memory | goes back to the system at once (`mem_watch::TaggedAllocator`, the desktop's) |
+| Levels made ready ahead | 32 MB in place of 256 (`READY_BYTES`, [asset-store.md](../../games/h1/asset-store.md#resolved-ahead)) |
+
+The app's own record of a run that ended is in its data folder, `logs/mem`:
+which part had how much, every ten seconds.
+
 ## Known gaps
 
 - Run on an Apple TV 4K (3rd generation, A15): it boots to the menu with the

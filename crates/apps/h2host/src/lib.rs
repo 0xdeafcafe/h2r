@@ -45,6 +45,14 @@ pub mod touch;
 // build everywhere (the Linux CI job checks them).
 #[cfg(any(target_vendor = "apple", windows, target_os = "android"))]
 mod host;
+
+// Without it malloc keeps each large block it is given back, in the memory
+// tvOS counts (`mem_watch::blocks`), and the flight recorder can't say whose
+// memory is whose.
+#[cfg(any(target_os = "tvos", target_os = "ios"))]
+#[global_allocator]
+static ALLOCATOR: mem_watch::TaggedAllocator = mem_watch::TaggedAllocator;
+
 #[cfg(any(target_vendor = "apple", windows, target_os = "android"))]
 pub use host::*;
 

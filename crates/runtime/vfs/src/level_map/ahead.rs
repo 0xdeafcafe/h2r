@@ -31,8 +31,9 @@ use crate::store_map::open_image;
 /// Skeleton bytes kept ready past any open handle. A multiplayer level's
 /// skeleton is 7 to 25 MB, so ten to thirty levels of one sandbox fit; a
 /// table level past it opens again at its next use (no build: the worker
-/// built it).
-pub(super) const READY_BYTES: u64 = 256 << 20;
+/// built it). A TV or a phone ends a game at about 2 GB, so there it is the
+/// level in play and the one picked next.
+pub(super) const READY_BYTES: u64 = if cfg!(any(target_os = "tvos", target_os = "ios")) { 32 << 20 } else { 256 << 20 };
 
 /// Levels a background reader asked for that are kept past
 /// [`READY_BYTES`] until it reads them: the oldest goes first.
