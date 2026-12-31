@@ -1,0 +1,410 @@
+//! Halo 3's builtins that Halo 2 lacks, or has another way. One of the
+//! same name with the same arguments is not here: it is passed on.
+//!
+//! [`RENAMED`], [`SHORTER`] and [`ANSWERED`] are the rules that need no
+//! code, [`rewrite`] the ones that do, and [`DROPPED`] what Halo 2 has no
+//! place for. Whatever is in none of them is a stub too, and counted by
+//! name the same.
+
+use h3_map::campaign::scripts::{Expr, Kind};
+use hs::casts::types;
+
+use crate::halo2::ty;
+use crate::script::{Frame, Translator, Value};
+use crate::text::Node;
+use crate::zones::CURRENT;
+
+/// Another name for the same thing: Halo 3's, Halo 2's, and why.
+pub const RENAMED: &[(&str, &str, &str)] = &[
+    ("chud_cinematic_fade", "hud_cinematic_fade", "the HUD's own fade"),
+    ("hud_deactivate_team_nav_point_flag", "deactivate_team_nav_point_flag", "the same marker"),
+    ("flock_create", "flock_start", "a converted flock is in the level from the start, stopped"),
+    ("flock_delete", "flock_stop", "it stays, and flies no more"),
+    ("cs_vehicle_speed_instantaneous", "cs_vehicle_speed", "Halo 2 has one speed, reached in its own time"),
+    ("cs_swarm_to", "cs_go_to", "a swarm goes as any actor does"),
+    ("ai_migrate_infanty", "ai_migrate", "Halo 2 moves the vehicles' crews along"),
+    ("ai_allegiance_break", "ai_allegiance_remove", "the same end to an alliance"),
+    ("unit_set_emotion_by_name", "unit_set_emotional_state", "the same faces by name"),
+];
+
+/// The same call with fewer arguments: Halo 3's name, Halo 2's, how many of
+/// the first ones it takes, and what goes.
+pub const SHORTER: &[(&str, &str, usize, &str)] = &[
+    ("cs_go_to_and_posture", "cs_go_to", 1, "Halo 2's actors take no posture"),
+    ("cs_crouch", "cs_crouch", 1, "how long it takes to crouch"),
+    ("cs_go_to_vehicle", "cs_go_to_vehicle", 1, "which seat: the actor takes a free one"),
+    ("sound_impulse_start_with_subtitle", "sound_impulse_start", 3, "the subtitle"),
+    ("sound_impulse_start_cinematic", "sound_impulse_start", 3, "where in a film it is heard"),
+];
+
+/// What a question is always answered with here, and why.
+pub const ANSWERED: &[(&str, f32, &str)] = &[
+    ("game_insertion_point_get", 0.0, "a mission starts at its start"),
+    ("campaign_metagame_enabled", 0.0, "there is no scoring"),
+    ("campaign_is_finished_normal", 0.0, "Halo 2's profile does not say"),
+    ("campaign_is_finished_heroic", 0.0, "Halo 2's profile does not say"),
+    ("campaign_is_finished_legendary", 0.0, "Halo 2's profile does not say"),
+];
+
+/// What a film is made of. A script of these is not played
+/// ([`Translator`]): it ends at once and leaves the player as it found him.
+pub const FILM: &[&str] = &["cinematic_set_shot", "camera_set_cinematic_scene", "camera_set_cinematic", "cinematic_set"];
+
+/// Calls left out, by the part of Halo 3 they speak to. Each is counted.
+pub const DROPPED: &[(&str, &[&str])] = &[
+    ("the developers' own text and records", &["print", "cinematic_print", "data_mine_set_mission_segment"]),
+    (
+        "scoring and unlocking",
+        &[
+            "campaign_metagame_time_pause", "campaign_metagame_award_points",
+            "campaign_metagame_award_primary_skull", "campaign_metagame_award_secondary_skull",
+            "game_award_level_complete_achievements", "game_insertion_point_unlock",
+        ],
+    ),
+    (
+        "Halo 3's renderer",
+        &[
+            "render_exposure", "render_exposure_fade_out", "render_autoexposure_instant", "render_weather",
+            "render_atmosphere_fog", "render_patchy_fog", "render_depth_of_field_enable",
+            "render_cinematic_motion_blur", "motion_blur", "texture_camera_on", "texture_camera_off",
+            "texture_camera_set_object_marker", "texture_camera_enable_dynamic_lights",
+        ],
+    ),
+    (
+        "how the player's weapon and controls ease in and out",
+        &[
+            "unit_lower_weapon", "unit_raise_weapon", "player_control_fade_in_all_input",
+            "player_control_fade_out_all_input", "player_control_scale_all_input", "player_control_lock_gaze",
+            "player_control_unlock_gaze", "player0_set_pitch", "player1_set_pitch", "player2_set_pitch",
+            "player3_set_pitch",
+        ],
+    ),
+    (
+        "HUD parts and text the level does not have",
+        &[
+            "cinematic_set_chud_objective", "chud_show_arbiter_ai_navpoint", "chud_show_fire_grenades",
+            "chud_show_spike_grenades", "chud_show_grenades", "chud_show_motion_sensor", "chud_show_shield",
+            "chud_show_weapon_stats", "hud_set_training_text", "play_cortana_effect", "chud_cortana_suck",
+            "cortana_effect_kill",
+        ],
+    ),
+    (
+        "loading and housekeeping Halo 2 does by itself",
+        &[
+            "prepare_to_switch_to_zone_set", "cinematic_zone_activate", "cinematic_zone_deactivate",
+            "add_recycling_volume", "soft_ceiling_enable", "game_safe_to_respawn", "object_set_persistent",
+            "object_set_always_active",
+        ],
+    ),
+    (
+        "spoken lines",
+        &[
+            "ai_play_line", "ai_play_line_at_player", "ai_play_line_on_object", "ai_play_line_on_point_set",
+            "vs_play_line", "cs_play_line",
+        ],
+    ),
+    (
+        "postures and other small things an actor does",
+        &[
+            "cs_draw", "cs_stow", "cs_posture_set", "cs_posture_exit", "cs_lower_weapon", "cs_walk", "cs_action",
+            "cs_action_at_player", "cs_equipment", "cs_shoot_secondary_trigger",
+            "cs_suppress_activity_termination", "cs_abort_on_vehicle_exit", "ai_activity_abort", "ai_activity_set",
+            "ai_set_weapon_up", "ai_dont_do_avoidance", "ai_bring_forward", "ai_set_targeting_group",
+        ],
+    ),
+];
+
+/// Halo 2's place in a rule for a call named `name`.
+pub fn renamed(name: &str) -> Option<&'static str> {
+    RENAMED.iter().find(|r| r.0 == name).map(|r| r.1)
+}
+
+pub fn dropped(name: &str) -> bool {
+    DROPPED.iter().any(|(_, names)| names.contains(&name))
+}
+
+fn boolean(node: Node) -> Value {
+    Value::of(node, types::BOOLEAN)
+}
+
+fn statement(node: Node) -> Value {
+    Value::of(node, types::VOID)
+}
+
+fn players() -> Node {
+    Node::call("players", [])
+}
+
+/// A call that takes code to say in Halo 2's words. `None` leaves it to the
+/// other rules.
+pub fn rewrite<'a>(
+    t: &mut Translator<'a>,
+    name: &str,
+    e: &'a Expr,
+    frame: Option<&Frame<'a, '_>>,
+) -> Option<Value> {
+    let args = e.args.as_slice();
+    Some(match (name, args) {
+        // Halo 2 tests a list of objects, so the players are one.
+        ("volume_test_players" | "volume_test_players_all", [volume]) => {
+            let name = if name == "volume_test_players" { "volume_test_objects" } else { "volume_test_objects_all" };
+            let volume = t.value(volume, t.type_index("trigger_volume"), frame);
+            if volume.missing {
+                return Some(t.nowhere(e));
+            }
+            boolean(Node::call(name, [volume.node, players()]))
+        }
+        ("game_coop_player_count", []) => Value::of(Node::call("list_count", [players()]), types::SHORT),
+        ("current_zone_set" | "current_zone_set_fully_active", []) => {
+            Value::of(Node::call(CURRENT, []), types::SHORT)
+        }
+        ("switch_zone_set", [zone]) => {
+            let zone = t.literal_index(zone, frame)?;
+            let Some(load) = t.zones.load(zone) else {
+                t.counts.unplaced("a zone set that is not converted");
+                return Some(t.nowhere(e));
+            };
+            statement(load)
+        }
+        ("zone_set_trigger_volume_enable", [volume, on]) => {
+            let volume = t.token(volume, frame)?.to_owned();
+            let on = t.value(on, types::BOOLEAN, frame);
+            let set = t.zones.enable(&volume, &on.node, &t.names.volumes);
+            statement(set.unwrap_or(Node::Nothing))
+        }
+        // Halo 2 also says which marker.
+        ("hud_activate_team_nav_point_flag", [team, flag, height]) => {
+            let team = t.value(team, t.type_index("team"), frame);
+            let flag = t.value(flag, ty::CUTSCENE_FLAG, frame);
+            let height = t.value(height, types::REAL, frame);
+            if team.missing || flag.missing {
+                return Some(t.nowhere(e));
+            }
+            let marker = Node::name("default");
+            statement(Node::call("activate_team_nav_point_flag", [marker, team.node, flag.node, height.node]))
+        }
+        ("ai_place", [who]) => place(t, who, None, frame)?,
+        ("ai_place", [who, count]) => place(t, who, Some(count), frame)?,
+        // Halo 2 has no folders: each object in one by its own name.
+        ("object_create_folder" | "object_destroy_folder", [folder]) => {
+            let folder = t.folder_of(folder, frame)?;
+            statement(t.folder(folder, name == "object_create_folder"))
+        }
+        // Halo 2's effects and teleports go to a flag, so a flag of ours
+        // stands on the point.
+        ("effect_new_at_ai_point" | "effect_new_random", [effect, point]) => {
+            let effect = t.value(effect, t.type_index("effect"), frame);
+            let flags = flags_on(t, point, frame);
+            if effect.missing || flags.is_empty() {
+                return Some(t.nowhere(e));
+            }
+            statement(Node::call("effect_new", [effect.node, any_of(&flags)]))
+        }
+        ("object_teleport_to_ai_point" | "ai_teleport", [who, point]) => {
+            let who = t.value(who, types::OBJECT, frame);
+            let flags = flags_on(t, point, frame);
+            if who.missing || who.unknown || flags.is_empty() {
+                return Some(t.nowhere(e));
+            }
+            statement(Node::call("object_teleport", [who.node, any_of(&flags)]))
+        }
+        // Halo 2 chooses no point for a script: any of the set's will do.
+        ("ai_random_smart_point" | "ai_nearest_point" | "ai_point_set_get_point", _) => {
+            let points: Vec<_> = t.points(e, frame).into_iter().map(|p| t.names.points.name(p)).collect();
+            if points.is_empty() {
+                return Some(t.nowhere(e));
+            }
+            Value::of(any_of(&points), ty::POINT)
+        }
+        ("ai_get_point_count", [set]) => Value::number(t.points(set, frame).len() as f32, types::SHORT),
+        // The exit by its own animation, as Halo 1's rule has it.
+        ("unit_exit_vehicle", [unit]) => {
+            let unit = t.value(unit, ty::UNIT, frame);
+            statement(Node::call("unit_exit_vehicle", [unit.node, Node::atom("0")]))
+        }
+        // These two read a unit that is none as if it were one.
+        ("unit_open" | "unit_close", [unit]) => {
+            let unit = t.value(unit, ty::UNIT, frame);
+            if unit.missing || unit.unknown || t.halo2.taking(name, 1).is_none() {
+                return Some(t.nowhere(e));
+            }
+            let there = Node::call(">", [Node::call("list_count", [unit.node.clone()]), Node::atom("0")]);
+            statement(Node::when(there, Node::call(name, [unit.node])))
+        }
+        // Halo 2's own `damage_object` takes a damage tag. This one takes
+        // the section and how much, as Halo 3's does.
+        ("damage_object", [object, section, amount]) => {
+            let object = t.value(object, types::OBJECT, frame);
+            let section = t.value(section, ty::STRING_ID, frame);
+            let amount = t.value(amount, types::REAL, frame);
+            if object.missing || object.unknown {
+                return Some(t.nowhere(e));
+            }
+            statement(Node::call("object_damage_damage_section", [object.node, section.node, amount.node]))
+        }
+        // Halo 2 also says how long to blend in.
+        ("cs_custom_animation", [graph, animation, hold, ..]) => {
+            let graph = t.value(graph, t.type_index("animation_graph"), frame);
+            let animation = t.value(animation, ty::STRING_ID, frame);
+            let hold = t.value(hold, types::BOOLEAN, frame);
+            if graph.missing {
+                return Some(t.nowhere(e));
+            }
+            statement(Node::call(name, [graph.node, animation.node, Node::atom("0.0"), hold.node]))
+        }
+        // Halo 2's enemies all prefer a target, not one group alone.
+        ("ai_prefer_target_ai", [_, target, on]) => {
+            let target = t.value(target, types::OBJECT_LIST, frame);
+            let on = t.value(on, types::BOOLEAN, frame);
+            if target.missing || target.unknown {
+                return Some(t.nowhere(e));
+            }
+            statement(Node::call("ai_prefer_target", [target.node, on.node]))
+        }
+        // The dead are the ones who came and do not live.
+        ("ai_body_count", [who]) => {
+            let who = t.value(who, types::AI, frame);
+            if who.missing || who.unknown {
+                return Some(t.nowhere(e));
+            }
+            let came = Node::call("ai_spawn_count", [who.node.clone()]);
+            let live = Node::call("ai_living_count", [who.node]);
+            Value::of(Node::call("-", [came, live]), types::REAL)
+        }
+        ("script_started" | "script_finished", [script]) => {
+            let script = t.token(script, frame)?.to_owned();
+            t.followed(&script, name == "script_finished")?
+        }
+        _ => return None,
+    })
+}
+
+/// Halo 3 counts a squad's fireteams together, and places some of them only
+/// on some difficulties: here each is a squad, asked for by itself.
+fn place<'a>(
+    t: &mut Translator<'a>,
+    who: &'a Expr,
+    count: Option<&'a Expr>,
+    frame: Option<&Frame<'a, '_>>,
+) -> Option<Value> {
+    let count = count.map(|c| t.value(c, types::SHORT, frame));
+    if count.as_ref().is_some_and(|c| c.known == Some(0.0)) {
+        return Some(statement(Node::Nothing));
+    }
+    let one = |name: Node, count: Option<Node>| Node::call("ai_place", std::iter::once(name).chain(count));
+    let squads: Vec<_> = match t.token(who, frame) {
+        Some(name) if !name.contains('/') => {
+            t.names.cast.placed_by(name).into_iter().map(|s| (s.name.clone(), s.place_on, s.count)).collect()
+        }
+        _ => Vec::new(),
+    };
+    if squads.is_empty() {
+        let who = t.value(who, types::AI, frame);
+        if who.missing || who.unknown {
+            t.counts.stub("ai_place");
+            return Some(Value::unknown(Node::Nothing, types::VOID));
+        }
+        return Some(statement(one(who.node, count.map(|c| c.node))));
+    }
+    // A number goes to the fireteams in order, each up to its own count.
+    let mut left = count.as_ref().and_then(|c| c.known);
+    let mut placed = Vec::new();
+    for (i, (name, place_on, own)) in squads.into_iter().enumerate() {
+        let number = match (&count, left) {
+            (None, _) => None,
+            (Some(_), Some(n)) => {
+                let mine = n.min(f32::from(own));
+                left = Some(n - mine);
+                if mine <= 0.0 {
+                    continue;
+                }
+                Some(Node::atom(format!("{mine}")))
+            }
+            (Some(_), None) if i > 0 => break,
+            (Some(c), None) => Some(c.node.clone()),
+        };
+        placed.push(on_difficulties(place_on, one(Node::name(&name), number)));
+    }
+    Some(statement(Node::begin(placed)))
+}
+
+/// The statement, on the difficulties of a `place_on` mask alone.
+pub fn on_difficulties(mask: u16, statement: Node) -> Node {
+    if mask == 0 || mask == 0xf {
+        return statement;
+    }
+    let difficulty = || Node::call("game_difficulty_get", []);
+    let named = crate::cast::DIFFICULTIES.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0);
+    let mut tests: Vec<_> = named.map(|(_, name)| Node::call("=", [difficulty(), Node::name(name)])).collect();
+    let test = if tests.len() == 1 { tests.remove(0) } else { Node::call("or", tests) };
+    Node::when(test, statement)
+}
+
+fn flags_on<'a>(t: &Translator<'a>, point: &'a Expr, frame: Option<&Frame<'a, '_>>) -> Vec<String> {
+    sample(t.points(point, frame)).into_iter().map(|p| t.names.flag_on(p)).collect()
+}
+
+/// The most things one choice is made among.
+const CHOICES: usize = 6;
+
+/// A few of many, spread over all of them.
+fn sample<T>(all: Vec<T>) -> Vec<T> {
+    let step = all.len().div_ceil(CHOICES).max(1);
+    all.into_iter().step_by(step).collect()
+}
+
+/// One of the names, chosen anew each time.
+fn any_of(names: &[String]) -> Node {
+    let some = sample(names.iter().collect());
+    let Some((last, before)) = some.split_last() else { return Node::name("none") };
+    before.iter().rev().enumerate().fold(Node::name(last), |rest, (after, name)| {
+        let draw = Node::call("random_range", [Node::atom("0"), Node::atom((after + 2).to_string())]);
+        let first = Node::call("=", [draw, Node::atom("0")]);
+        Node::call("if", [first, Node::name(name), rest])
+    })
+}
+
+/// Whether a script is a film's: it sets a shot or holds the film's camera.
+pub fn is_film(root: &Expr) -> bool {
+    root.walk().any(|e| e.kind == Kind::Builtin && e.name.as_deref().is_some_and(|n| FILM.contains(&n)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_name_has_one_rule() {
+        let mut seen = std::collections::BTreeSet::new();
+        let dropped = DROPPED.iter().flat_map(|(_, names)| names.iter().copied());
+        let renamed = RENAMED.iter().map(|r| r.0);
+        let shorter = SHORTER.iter().map(|r| r.0);
+        let answered = ANSWERED.iter().map(|r| r.0);
+        for name in dropped.chain(renamed).chain(shorter).chain(answered) {
+            assert!(seen.insert(name), "{name} has two rules");
+        }
+        assert!(RENAMED.iter().all(|r| !r.2.is_empty()));
+    }
+
+    #[test]
+    fn a_choice_is_even_and_bounded() {
+        let names: Vec<_> = (0..3).map(|i| format!("p{i}")).collect();
+        assert_eq!(
+            any_of(&names).to_string(),
+            "(if (= (random_range 0 3) 0) \"p0\" (if (= (random_range 0 2) 0) \"p1\" \"p2\"))"
+        );
+        assert_eq!(any_of(&names[..1]).to_string(), "\"p0\"");
+        assert!(sample((0..100).collect()).len() <= CHOICES);
+    }
+
+    #[test]
+    fn a_fireteam_for_some_difficulties_is_asked_for_on_those() {
+        let place = || Node::call("ai_place", [Node::name("sq")]);
+        assert_eq!(on_difficulties(0, place()), place());
+        assert_eq!(on_difficulties(0xf, place()), place());
+        assert_eq!(
+            on_difficulties(0b1100, place()).to_string(),
+            "(if (or (= (game_difficulty_get) \"heroic\") (= (game_difficulty_get) \"legendary\")) (ai_place \"sq\"))"
+        );
+    }
+}

@@ -1,0 +1,193 @@
+//! A Halo 3 campaign mission, translated whole for Halo 2
+//! (docs/games/h3/missions.md): every script by rule, every squad, zone,
+//! point and flag, written into the scenario `h3-convert` made of its
+//! structures and objects.
+//!
+//! | Part | What it does |
+//! |---|---|
+//! | [`cast`] | squad groups, squads and their starts |
+//! | [`ground`] | script points, firing positions, cameras, titles, seats |
+//! | [`zones`] | zone sets as Halo 2's structures |
+//! | [`names`] | the value a script holds for a thing of the level |
+//! | [`calls`] | what becomes of a builtin Halo 2 lacks |
+//! | [`script`] | the scripts, as source |
+//! | [`compile`] | the source, as tables in the scenario |
+//!
+//! No script of the mission's is in the repository: these are the rules,
+//! and the import reads the player's own disc.
+
+use std::collections::BTreeSet;
+use std::io::{Read, Seek};
+
+use h1_store::Refs;
+use h3_convert::scenario::Converted;
+use h3_map::campaign::Mission;
+use h3_map::campaign::scripts::{Kind, Program};
+use h3_map::{H3Map, campaign};
+use map::build::Block;
+use tags::repo::TagKey;
+
+pub mod blocks;
+pub mod calls;
+pub mod cast;
+pub mod compile;
+pub mod counts;
+pub mod ground;
+pub mod halo2;
+pub mod losses;
+pub mod names;
+pub mod script;
+#[cfg(test)]
+mod tests;
+pub mod text;
+pub mod zones;
+
+use cast::Cast;
+use counts::Counts;
+use ground::{Points, Seats, Slot};
+use halo2::Halo2;
+use losses::Losses;
+use names::Names;
+use script::Translator;
+use zones::Zones;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Halo3(#[from] h3_map::Error),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub(crate) fn invalid(why: impl Into<String>) -> Error {
+    Error::Invalid(why.into())
+}
+
+/// The missions this translates. The two films of the campaign have
+/// nothing to play and keep their own writer.
+pub fn translates(stem: &str) -> bool {
+    !campaign::cutscene_level(stem)
+}
+
+/// What became of a mission.
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    pub counts: Counts,
+    pub groups: usize,
+    pub squads: usize,
+    pub starts: usize,
+    pub zones: usize,
+    pub firing_positions: usize,
+    pub points: usize,
+    /// Syntax slots the scripts take of the 65,535 there are.
+    pub nodes: usize,
+    /// What was left out, a line each.
+    pub losses: Vec<String>,
+}
+
+impl Report {
+    /// The numbers, in one line for a person.
+    pub fn summary(&self) -> String {
+        format!(
+            "{}; {} squads in {} groups with {} starts; {} zones with {} firing positions; {} script points; {} script nodes",
+            self.counts.summary(),
+            self.squads,
+            self.groups,
+            self.starts,
+            self.zones,
+            self.firing_positions,
+            self.points,
+            self.nodes,
+        )
+    }
+}
+
+/// Translates the mission into `scenario`, over whatever squads, zones and
+/// scripts it has. `written` are the tags the import wrote, the only ones a
+/// script or a squad can name. A failure leaves `scenario` as it was.
+pub fn write<R: Read + Seek>(
+    scenario: &mut Converted,
+    map: &H3Map<R>,
+    mission: &Mission,
+    slots: &[Slot],
+    written: &BTreeSet<TagKey>,
+    halo2: &Halo2,
+) -> Result<Report> {
+    let (mut root, mut refs) = (scenario.root.clone(), scenario.refs.clone());
+    let (report, _) = translate(&mut root, &mut refs, map, mission, slots, written, halo2)?;
+    scenario.root = root;
+    scenario.refs = refs;
+    Ok(report)
+}
+
+/// The translation itself, and the scripts as they were compiled.
+fn translate<R: Read + Seek>(
+    root: &mut Block,
+    refs: &mut Refs,
+    map: &H3Map<R>,
+    mission: &Mission,
+    slots: &[Slot],
+    written: &BTreeSet<TagKey>,
+    halo2: &Halo2,
+) -> Result<(Report, hs::Scenario)> {
+    let prefix = h1_store::key::Game::Halo3.prefix();
+    let source = &mission.scenario.root;
+    let program = Program::read(source)?;
+    let mut losses = Losses::default();
+
+    let mut names = Names::read(map, source, root);
+    names.cameras = ground::write_cameras(root, source);
+    names.titles = ground::write_titles(root, refs, map, source, written, prefix);
+    names.points = Points::read(source, root, &mut losses);
+    names.cast = Cast::read(map, source, written, prefix, &mut losses);
+    names.seats = Seats::read(map, source, seats_named(&program), written, prefix);
+    names.written = written.clone();
+    names.prefix = prefix.to_owned();
+
+    let zones = Zones::read(mission, slots, root);
+    let mut translator = Translator::new(&program, halo2, &names, zones);
+    let definitions = translator.translate();
+    let Translator { counts, zones, .. } = translator;
+    counts.lose(&mut losses);
+
+    let scripts = definitions.iter().filter(|d| d.kind.is_some());
+    let commands = scripts.enumerate().filter(|(_, d)| d.kind == Some("command_script"));
+    names.command_scripts = commands.map(|(i, d)| (d.name.clone(), i as u32)).collect();
+    let compiled = compile::compile(&definitions, &names, halo2, &mut losses)?;
+    compile::check(&compiled, halo2, &mut losses)?;
+    compile::install(root, refs, &compiled, &names);
+
+    let command = |name: &str| names.command_scripts.get(name).and_then(|&i| u16::try_from(i).ok());
+    names.cast.write(root, refs, command)?;
+    names.points.write(root, slots);
+    names.seats.write(root, refs);
+    names.write_flags(root);
+    zones.write(root);
+    let firing_positions = ground::write_zones(root, source, slots, &mut losses);
+
+    let report = Report {
+        counts,
+        groups: names.cast.groups.len(),
+        squads: names.cast.squads.len(),
+        starts: names.cast.squads.iter().map(|s| s.starts.len()).sum(),
+        zones: blocks::rows(source, "zones").len(),
+        firing_positions,
+        points: names.points.sets.iter().map(|s| s.points.len()).sum(),
+        nodes: compiled.nodes().len(),
+        losses: losses.lines(),
+    };
+    Ok((report, compiled))
+}
+
+/// Every seat text the scripts name, with the run Halo 3 compiled it to.
+fn seats_named(program: &Program) -> Vec<(String, u32)> {
+    let all = program.scripts.iter().chain(&program.globals).flat_map(|d| d.root.walk());
+    all.filter(|e| e.ty == "unit_seat_mapping")
+        .filter_map(|e| match e.kind {
+            Kind::Literal(run) => Some((e.name.clone()?, run)),
+            _ => None,
+        })
+        .collect()
+}

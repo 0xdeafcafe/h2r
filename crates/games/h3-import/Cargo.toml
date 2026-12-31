@@ -34,12 +34,14 @@ h3-map = { path = "../h3-map" }
 h3-tags.workspace = true
 h3-assets = { path = "../h3-assets" }
 h3-convert = { path = "../h3-convert" }
+h3-mission = { path = "../h3-mission" }
+# What Halo 2's exported scripts call its builtins, for the missions' own.
+h1-campaign = { path = "../h1-campaign" }
 tag-writers.workspace = true
 
 [dev-dependencies]
 h1-convert = { path = "../h1-convert" }
 h1-map = { path = "../h1-map" }
-h1-campaign = { path = "../h1-campaign" }
 tag-defs-data.workspace = true
 h1-game.workspace = true
 h2-game.workspace = true

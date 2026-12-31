@@ -38,6 +38,9 @@ use workspace::sandbox::{Row, Sandbox};
 
 use crate::h3_store_import::{CONVERTER, Counts, MAX_WORKERS, SourceReader};
 
+#[path = "h3_store_mission.rs"]
+mod mission;
+
 /// A Halo 3 level's native sandbox: its items are Halo 2's, and a `halo1`
 /// or `halo3` build swaps them by role (the level step converts Halo 3's
 /// own items for the `halo3` one, [`item_step`]).
@@ -877,7 +880,23 @@ fn convert_and_enter<R: Read + Seek>(
     src.bound_sky_scenery = std::mem::take(&mut objects.bound_sky_scenery);
     objects.losses.extend(env_losses);
     character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &src.placements, &mut objects, variants, step)?;
-    if inputs.campaign.is_some() {
+    // A mission is translated whole where Halo 2's builtins can be read.
+    let halo2 = match (inputs.campaign, mission::halo2(store, inputs.data, source)) {
+        (Some(_), Some(Ok(halo2))) => Some(halo2),
+        (Some(_), Some(Err(why))) => {
+            objects.losses.push((losses_key(&path),
+                format!("the mission's own scripts are not translated, and only the encounters linked by hand play: {why}")));
+            None
+        }
+        _ => None,
+    };
+    if halo2.is_some() {
+        if let Err(why) = mission::units(store, source, set, inputs, &mut objects, variants, step) {
+            objects.losses.push((losses_key(&path), format!("the units of the mission's characters: {why}")));
+        }
+        objects.losses.push((losses_key(&path),
+            "dialogue is not installed, squads do not move between tasks, and no vignette or film plays".into()));
+    } else if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
             "campaign AI orders, dialogue and music are not installed".into()));
     }
@@ -1063,7 +1082,24 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut c = convert_scenario(&set.main, inputs.campaign, &src, &level).map_err(|e| e.to_string())?;
     objects.losses.extend(crate::h3_store_plants::palette(store, source, set, &mut c, variants, step));
-    if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "020_base" && c.onward.len() == 2) {
+    let mut translated = false;
+    if let (Some(campaign), Some(halo2)) = (inputs.campaign, &halo2) {
+        match mission::write(store, source, set, inputs, campaign, halo2, &mut c, &mut objects, variants, step) {
+            Ok(report) => {
+                translated = true;
+                objects.losses.push((losses_key(&path), format!("the mission as translated: {}", report.summary())));
+                objects.losses.extend(report.losses.into_iter().map(|why| (losses_key(&path), why)));
+            }
+            Err(why) => {
+                step.objects_failed += 1;
+                step.unmapped.push((losses_key(&path),
+                    format!("the mission is not translated, and only the encounters linked by hand play: {why}")));
+            }
+        }
+    }
+    // The encounters linked by hand, for a mission that is not translated.
+    let by_hand = inputs.campaign.filter(|_| !translated);
+    if let Some(campaign) = by_hand.filter(|c| source.stem == "020_base" && c.onward.len() == 2) {
         let install = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Hangar)
             .and_then(|_| {
                 let written = objects.written.keys().cloned().collect();
@@ -1077,7 +1113,7 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), "Hangar A omits Marine encounters and orders, the crane Pelican, pilot physics and shadow toggles, recycling, music and dialogue. Loop 1 stops at the first return checkpoint.".into()));
         }
     }
-    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {
+    if let Some(campaign) = by_hand.filter(|_| source.stem == "070_waste") {
         let install = (|| -> Result<_, String> {
             if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ArkBowl) {
                 step.objects_failed += 1;
@@ -1112,7 +1148,7 @@ fn convert_and_enter<R: Read + Seek>(
             }
         }
     }
-    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "010_jungle") {
+    if let Some(campaign) = by_hand.filter(|_| source.stem == "010_jungle") {
         let install = (|| -> Result<(), String> {
             use scenario::campaign::squads;
             use h3_map::campaign::squads::{read, read_jungle_walk};
@@ -1268,14 +1304,14 @@ fn convert_and_enter<R: Read + Seek>(
             step.unmapped.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
-    if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "040_voi" && c.onward.len() >= 2) {
+    if let Some(campaign) = by_hand.filter(|c| source.stem == "040_voi" && c.onward.len() >= 2) {
         encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Storm)?;
         let written = objects.written.keys().cloned().collect();
         scenario::campaign::schedule_storm(
             &mut c, &set.main, &campaign.mission, &campaign.opening, &written,
         ).map_err(|why| format!("Storm encounters: {why}"))?;
     }
-    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "120_halo") {
+    if let Some(campaign) = by_hand.filter(|_| source.stem == "120_halo") {
         for key in arsenal::control_room_gear(Game::Halo3.prefix()) {
             if !objects.written.contains_key(&key) {
                 return Err(format!("Halo control room requires the exported item {key}"));
@@ -1289,7 +1325,7 @@ fn convert_and_enter<R: Read + Seek>(
             &campaign.onward, &campaign.slots, &written,
         ).map_err(|why| format!("Halo summit: {why}"))?;
     }
-    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "100_citadel") {
+    if let Some(campaign) = by_hand.filter(|_| source.stem == "100_citadel") {
         encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Tower)?;
         let written = objects.written.keys().cloned().collect();
         scenario::campaign::schedule_tower(
@@ -1298,7 +1334,7 @@ fn convert_and_enter<R: Read + Seek>(
         ).map_err(|why| format!("first tower: {why}"))?;
     }
     let mut warehouse_linked = false;
-    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi") {
+    if let Some(campaign) = by_hand.filter(|_| source.stem == "050_floodvoi") {
         let install = (|| -> Result<(), String> {
             encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Workertown)?;
             for (name, group) in [
@@ -1361,7 +1397,7 @@ fn convert_and_enter<R: Read + Seek>(
                 "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), task movement, the distance fire effect and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
         }
     }
-    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi")
+    if let Some(campaign) = by_hand.filter(|_| source.stem == "050_floodvoi")
         && let Some(switch) = campaign.onward.first()
     {
         if !warehouse_linked {
@@ -2489,6 +2525,8 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 }
 
 enum Encounter {
+    /// Every character the mission names.
+    Palette,
     Hangar,
     ArkBowl,
     Storm,
@@ -2519,6 +2557,7 @@ fn encounter_characters<R: Read + Seek>(
         .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
         .cloned().collect();
     let export = match encounter {
+        Encounter::Palette => h3_convert::characters::ai::palette,
         Encounter::Hangar => h3_convert::characters::ai::hangar,
         Encounter::ArkBowl => h3_convert::characters::ai::ark_bowl,
         Encounter::Summit => h3_convert::characters::ai::summit,

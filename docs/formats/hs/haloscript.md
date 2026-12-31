@@ -476,13 +476,19 @@ argument evaluation (flags bit 1) has no parameter list. Its arguments
 take the type this map's own calls of it give that position (first,
 middle, last, or only): the call's own type where every call seen agrees
 with it, else one type where every call seen has it, else the argument's
-own type. The disc run below measures this inference (**S**).
+own type. The disc run below measures this inference (**S**). A builtin
+the map never calls takes the types its evaluator reads
+(`Cx::special_form`, [hs_vm.md](hs_vm.md)), so scripts compile into a
+scenario that has none.
 
-For a comparison without a learned right operand type, an enum on the left
-supplies that type to the resolver. The VM reads both operands as the
-left type (`0x002084c0`, `0x00208570`), so a new scenario can bind an
-enum name without any earlier use in its tables. A value of another
-type than its node's is accepted only where `castable` has the cast.
+`set` gives its value the global's type. In a comparison the VM reads both
+operands as the left type (`0x002084c0`, `0x00208570`): the left one's type
+goes to a name on the right, and two numbers both take the wider of their
+types. A value of another type than its node's is accepted only where
+`castable` has the cast.
+
+`Options::externals` names the game's own globals for a map whose scripts
+use none. `Scenario::engine_globals` reads them from a map that does.
 
 **Literals.** `true`, `false`, `none`, integers (short where it fits,
 long otherwise, or the type the parent wants), reals and `#real-bits:`

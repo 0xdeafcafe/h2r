@@ -72,7 +72,8 @@ pub const STRUCTURE: u32 = 265;
 /// What floats does so by the water's numbers and its own shape's box.
 /// A match starts at the placed respawn points, not the scenario's old list.
 /// A turret stands a little clear of the ground, or no one may sit at it.
-pub const LEVEL: u32 = 271;
+/// A mission is translated whole: its scripts, squads, zones and points.
+pub const LEVEL: u32 = 272;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

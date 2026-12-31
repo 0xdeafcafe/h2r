@@ -63,34 +63,40 @@ pub(crate) fn locales(repo: &mut dyn TagSource) -> Result<Locales> {
         .map_err(|e| invalid(format!("{key}: English locale: {e}")))
 }
 
+/// The script tables of every exported Halo 2 scenario: what spells the
+/// builtins and the engine's globals, which the executable leaves unnamed.
+/// Shared keys with distinct variants contribute once per variant.
+pub fn exported_scripts(repo: &TagRepo) -> Result<Vec<hs::Scenario>> {
+    let mut exports = BTreeSet::new();
+    for stem in repo.maps()? {
+        let manifest = repo.manifest(&stem)?;
+        exports.extend(
+            manifest
+                .tags
+                .into_iter()
+                .filter(|(key, _)| key.group == FourCC(*b"scnr")),
+        );
+    }
+    if exports.is_empty() {
+        return Err(invalid(
+            "the Halo 2 script catalogue needs exported scenarios",
+        ));
+    }
+    let mut scenarios = Vec::new();
+    for (key, variant) in exports {
+        let path = repo.path_of(&key, variant.as_deref());
+        let bytes =
+            hostfs::read(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
+        scenarios.push(script_tables(&key, &bytes)?);
+    }
+    Ok(scenarios)
+}
+
 impl Scripting {
     /// Learn builtin names and external globals from the script tables of
-    /// every exported Halo 2 scenario. Shared keys with distinct variants
-    /// contribute once per variant. No scenario supplies level data.
+    /// every exported Halo 2 scenario. No scenario supplies level data.
     pub fn from_repo(h1_xbe: &[u8], h2_xbe: &[u8], repo: &TagRepo) -> Result<Self> {
-        let mut exports = BTreeSet::new();
-        for stem in repo.maps()? {
-            let manifest = repo.manifest(&stem)?;
-            exports.extend(
-                manifest
-                    .tags
-                    .into_iter()
-                    .filter(|(key, _)| key.group == FourCC(*b"scnr")),
-            );
-        }
-        if exports.is_empty() {
-            return Err(invalid(
-                "the Halo 2 script catalogue needs exported scenarios",
-            ));
-        }
-        let mut scenarios = Vec::new();
-        for (key, variant) in exports {
-            let path = repo.path_of(&key, variant.as_deref());
-            let bytes =
-                hostfs::read(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
-            scenarios.push(script_tables(&key, &bytes)?);
-        }
-        Self::new(h1_xbe, h2_xbe, &scenarios)
+        Self::new(h1_xbe, h2_xbe, &exported_scripts(repo)?)
     }
 }
 
