@@ -115,7 +115,7 @@ fn on<B: Backend>(what: &str, args: &[String]) -> Result<()> {
             let long = act::teach::lesson(&ears, &paths, out.as_ref())?;
             println!("{} lines, {long:.1} minutes", paths.len());
         }
-        // What is wrong with teaching: BASE LESSON FRAMES slopes LOSS, or
+        // What is wrong with teaching: BASE LESSON FRAMES slopes LOSS [PART OF A NAME], or
         // BASE LESSON FRAMES overfit LOSSES STEPS RATE. A last word of cpu
         // does it there.
         ("probe", [base, lesson, most, how @ ..]) => {
@@ -124,8 +124,9 @@ fn on<B: Backend>(what: &str, args: &[String]) -> Result<()> {
             let (base, lesson, most) = (base.as_ref(), lesson.as_ref(), most.parse()?);
             let mut on = |row: String| println!("{row}");
             match how {
-                [what, loss] if what == "slopes" => {
-                    probe::slopes::<Slopes<B>>(base, lesson, most, loss, &device, &mut on)?;
+                [what, loss, only @ ..] if what == "slopes" => {
+                    let only = only.first().map_or("", String::as_str);
+                    probe::slopes::<Slopes<B>>(base, lesson, most, loss, only, &device, &mut on)?;
                 }
                 [what, losses, steps, rate] if what == "overfit" => {
                     let losses: Vec<&str> = losses.split(',').collect();
