@@ -75,7 +75,7 @@ line.wav ─┬► content ─► what is said, 768 values every 20 ms
 voice-as act-weights hubert_base.pt rmvpe.pt f0G32k.pth f0D32k.pth FOLDER
 voice-as lesson FOLDER/ears.safetensors LINES.jsonl lesson.safetensors
 voice-as teach FOLDER/base.safetensors lesson.safetensors held.safetensors OUT STEPS [MINUTES] [REST]
-voice-as probe FOLDER/base.safetensors lesson.safetensors FRAMES slopes LOSS
+voice-as probe FOLDER/base.safetensors lesson.safetensors FRAMES slopes LOSS [PART OF A NAME]
 voice-as probe FOLDER/base.safetensors lesson.safetensors FRAMES overfit LOSSES STEPS RATE
 voice-as act FOLDER/ears.safetensors OUT/voice-STEP.safetensors JOBS.tsv
 ```
@@ -100,7 +100,10 @@ she speaks and not that she is muffled. `h1_speech` (an example of `h1-assets`) 
 
 `probe` finds what is wrong with teaching, on one batch cut to `FRAMES`. `slopes`
 holds the slope Burn gives each kind of layer against what the loss does when
-the layer is moved: each row begins with the ratio, which is 1 when it is right.
+the layer is moved: each row begins with the ratio over a long step and over one
+a tenth as long. The second is 1 when the slope is right. The first is off where
+the loss bends. Name a part of the layers to measure only those: the memory a
+device takes grows with every measurement.
 `overfit` teaches that batch alone, with any of `against,mel,apart,unlike,fooled`.
 
 `again EARS BASE LINE.wav OUT.wav` makes a recording again through the voice's own

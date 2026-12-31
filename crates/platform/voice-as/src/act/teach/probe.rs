@@ -12,6 +12,8 @@ struct Bench<B: AutodiffBackend> {
     against: Side<B>,
     ready: Ready<B>,
     hears: spectrum::Judge<B>,
+    /// What the voice makes as it is. The judges are held to it.
+    sound: Tensor<B, 3>,
 }
 impl<B: AutodiffBackend> Bench<B> {
     fn load(base: &Path, lesson: &Path, most: usize, device: &B::Device) -> Result<Self> {
@@ -21,22 +23,34 @@ impl<B: AutodiffBackend> Bench<B> {
         let mut batch = round(&frames, 1).swap_remove(0);
         batch.frames = batch.frames.min(most);
         let (mut all, _) = load(base)?;
-        Ok(Self {
+        let mut bench = Self {
+            sound: Tensor::empty([1, 1, 1], device),
             voice: Side::take(&mut all, "voice.", device),
             against: Side::take(&mut all, "against.", device),
             ready: Ready::new(&lines, &sizes, &batch, &mut Chance(9), device),
             hears: spectrum::Judge::new(device),
-        })
+        };
+        bench.listen(device)?;
+        Ok(bench)
+    }
+    /// Takes down what the voice makes by now: as numbers, so that none of
+    /// what made it is kept.
+    fn listen(&mut self, device: &B::Device) -> Result<()> {
+        let made = self.ready.make(&self.voice.still())?.sound;
+        let shape = made.dims();
+        let made = TensorData::new(numbers(made.inner().flatten::<1>(0, 2))?, shape);
+        self.sound = Tensor::from_data(made, device);
+        B::memory_cleanup(device);
+        Ok(())
     }
     /// One loss, with `voice` in place of the voice's weights.
     fn loss(&self, which: &str, voice: &Leaves<B>, against: &Leaves<B>) -> Result<Tensor<B, 1>> {
         let judges = || judge::Against::load(against);
         if which == "against" {
-            let made = self.ready.make(&self.voice.still())?.sound;
             let judges = judges()?;
             return Ok(judge::caught(
                 &judges.apply(&self.ready.wave),
-                &judges.apply(&made),
+                &judges.apply(&self.sound),
             ));
         }
         let made = self.ready.make(voice)?;
@@ -53,9 +67,17 @@ impl<B: AutodiffBackend> Bench<B> {
     }
 }
 
-/// The kind of layer a weight is in: its name without the numbers, but for
-/// which network it is.
+/// The kind of layer a weight is in: its name without the numbers. A judge's
+/// keeps which layer it is, and whether it is in the judge of the whole sound
+/// or in one of the eight that take every so many samples.
 fn kind(name: &str) -> String {
+    if let Some(rest) = name.strip_prefix("discriminators.") {
+        return match rest.split_once('.') {
+            Some(("0", layer)) => format!("whole.{layer}"),
+            Some((_, layer)) => format!("every.{layer}"),
+            None => rest.to_owned(),
+        };
+    }
     let keep = |p: &&str| p.parse::<u32>().is_err();
     let kind: Vec<&str> = name.split('.').filter(keep).collect();
     kind.join(".")
@@ -66,12 +88,15 @@ fn one(x: Tensor<impl Backend, 1>) -> Result<f64> {
 }
 
 /// For each kind of layer: how steep Burn says the loss is along its own
-/// slope, and how steep it is. The two are the same or the slope is wrong.
+/// slope, and how steep it is over a long step and over one a tenth as long.
+/// The slope is right if the short step gives what Burn says. If only the
+/// long one is off, the loss bends. `only` is a part of the names wanted.
 pub fn slopes<B: AutodiffBackend>(
     base: &Path,
     lesson: &Path,
     most: usize,
     which: &str,
+    only: &str,
     device: &B::Device,
     on: &mut dyn FnMut(String),
 ) -> Result<()> {
@@ -94,6 +119,9 @@ pub fn slopes<B: AutodiffBackend>(
         "{none} tensors have no slope, as nothing is made with them"
     ));
     for (kind, all) in kinds {
+        if !kind.contains(only) {
+            continue;
+        }
         let mut long = 0.;
         for (_, g) in &all {
             long += one((g.clone() * g.clone()).sum())?;
@@ -103,8 +131,6 @@ pub fn slopes<B: AutodiffBackend>(
             on(format!("{kind}: flat"));
             continue;
         }
-        // As far as moves the loss by a two hundredth.
-        let far = 0.005 * at / long;
         let moved = |by: f64| -> Result<f64> {
             let mut leaves = side.still();
             for (name, g) in &all {
@@ -116,12 +142,20 @@ pub fn slopes<B: AutodiffBackend>(
             } else {
                 bench.loss(which, &leaves, &bench.against.still())?
             };
-            one(loss.inner())
+            let loss = one(loss.inner())?;
+            // Burn keeps the room a run took until it is told.
+            B::memory_cleanup(device);
+            Ok(loss)
         };
-        let real = (moved(far)? - moved(-far)?) / (2. * far);
+        // As far as moves the loss by a two hundredth, and by a tenth of that.
+        let steep = |part: f64| -> Result<f64> {
+            let far = part * at / long;
+            Ok((moved(far)? - moved(-far)?) / (2. * far) / long)
+        };
         on(format!(
-            "{:7.4}  {kind}: is {real:.5}, said to be {long:.5}, {} tensors",
-            real / long,
+            "{:7.4} {:7.4}  {kind}: said to be {long:.5}, {} tensors",
+            steep(0.005)?,
+            steep(0.0005)?,
             all.len()
         ));
     }
@@ -146,6 +180,7 @@ pub fn overfit<B: AutodiffBackend>(
         let began = Instant::now();
         let mut told = Vec::new();
         if which.contains(&"against") {
+            bench.listen(device)?;
             let loss = bench.loss("against", &bench.voice.leaves, &bench.against.leaves)?;
             told.push(format!("against {:.3}", one(loss.clone().inner())?));
             bench.against.learn(&loss.backward(), step, rate);
