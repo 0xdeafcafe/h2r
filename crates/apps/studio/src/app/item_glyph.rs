@@ -42,7 +42,8 @@ impl App {
         let tags = self.shown_tags();
         let tag = tags.tag(id)?;
         let lines = tag.address.checked_add(LINES).and_then(|at| tags.read(id, at, 4 * LINE_COUNT));
-        let lines = lines.unwrap_or_default().as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b));
+        let bytes = lines.unwrap_or_default();
+        let lines = bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b));
         Some(Wanted {
             group: tag.group.0,
             path: tag.name.clone(),
