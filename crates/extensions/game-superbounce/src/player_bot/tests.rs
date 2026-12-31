@@ -36,6 +36,7 @@ fn fake_view(_: &dyn GuestMemory, port: u32) -> Result<Option<View>, String> {
                 x if x < 0 => None,
                 x => Some(route::Position::test_point([x as f32 / 100.0, 0.0, 0.0])),
             },
+            aim: None,
         })),
         1 => Ok(None),
         _ => Err("split screen".into()),

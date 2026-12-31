@@ -379,6 +379,7 @@ pub mod terrain;
 pub mod texture_editor;
 pub mod textures;
 pub mod glyph_set;
+mod item_glyph;
 /// The game's menus and ours, its HUDs and those packages draw.
 #[cfg(feature = "web-screens")]
 pub mod hud;
