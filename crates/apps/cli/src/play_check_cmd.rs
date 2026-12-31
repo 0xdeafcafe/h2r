@@ -720,15 +720,44 @@ impl Connection for Serve {
 
     fn restart(&mut self) -> bool {
         self.client.take();
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.look_at_stopped();
+        self.end_game();
         self.error = None;
         // Its log is read from the start.
         (self.log_offset, self.log_cursor) = (0, 0);
         self.faults.clear();
-        self.connect().is_ok()
+        // A busy machine can be too slow for one start.
+        for _ in 0..2 {
+            match self.connect() {
+                Ok(()) => return true,
+                Err(why) => eprintln!("the game did not start again: {why:#}"),
+            }
+            self.end_game();
+        }
+        false
+    }
+
+    fn end_game(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    /// What a game that still runs and no longer answers was doing: each
+    /// thread's calls, beside the logs. Nothing for one that has ended.
+    fn look_at_stopped(&mut self) {
+        let Some(child) = self.child.as_mut().filter(|c| matches!(c.try_wait(), Ok(None))) else { return };
+        if cfg!(target_os = "macos") {
+            let file = self.out.join("logs").join(format!("stopped-{}.txt", child.id()));
+            let _ = Command::new("/usr/bin/sample")
+                .arg(child.id().to_string())
+                .args(["3", "-file"])
+                .arg(file)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
     }
 
     fn log_cut(&mut self) -> Vec<String> {
