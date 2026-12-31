@@ -152,6 +152,7 @@ impl<'a> Translator<'a> {
             let before = (self.asked.clone(), self.zones.clone(), self.goals.clone());
             self.counts = Counts::default();
             self.goals.again();
+            self.names.lines.again();
             self.vignettes.again();
             let definitions = self.pass();
             if before == (self.asked.clone(), self.zones.clone(), self.goals.clone()) {
@@ -500,6 +501,9 @@ impl<'a> Translator<'a> {
             let none = if want == ty::STRING_ID { "" } else { "none" };
             return Value::of(Node::name(none), want);
         }
+        if e.ty == "ai_line" && let Some(line) = self.names.lines.kept(name) {
+            return Value::of(Node::name(&line), ty::STRING_ID);
+        }
         if is_object(want) || want == types::OBJECT_LIST {
             let (object, actors) = (has(types::OBJECT_NAME), has(types::AI));
             // Where a list is wanted the compiler takes neither of two things
@@ -595,7 +599,7 @@ impl<'a> Translator<'a> {
 
     /// A command of a command script, by Halo 3's name for it. `None` when
     /// Halo 2 has none like it, or it names what the level does not have.
-    pub fn command<'f>(&mut self, name: &str, args: &'a [Expr], frame: Option<&'f Frame<'a, 'f>>) -> Option<Node> {
+    pub fn cs_command<'f>(&mut self, name: &str, args: &'a [Expr], frame: Option<&'f Frame<'a, 'f>>) -> Option<Node> {
         let halo2 = self.halo2;
         let name = calls::renamed(name).unwrap_or(name);
         let (name, args) = match halo2.taking(name, args.len()) {

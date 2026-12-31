@@ -31,6 +31,8 @@ pub mod at {
     pub const CAMERAS: (u32, usize) = (0x1e8, 0x40);
     pub const TITLES: (u32, usize) = (0x1f0, 0x24);
     pub const TITLE_TEXT: u32 = 0x200;
+    pub const SUBTITLES: u32 = 0x358;
+    pub const DIALOGUE: (u32, usize) = (0x3b0, 8);
     pub const SEATS: (u32, usize) = (0x228, 8);
     pub const NODES: u32 = 0x238;
     pub const ORDERS: (u32, usize) = (0x240, 0x7c);

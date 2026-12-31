@@ -11,6 +11,7 @@
 //! | [`tasks`] | the scripts that hand the tasks to squads |
 //! | [`zones`] | zone sets as Halo 2's structures |
 //! | [`vignettes`] | the scenes a script plays with the mission's actors |
+//! | [`lines`] | what is said, by whom, and for how long |
 //! | [`names`] | the value a script holds for a thing of the level |
 //! | [`calls`] | what becomes of a builtin Halo 2 lacks |
 //! | [`script`] | the scripts, as source |
@@ -22,7 +23,7 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
-use h1_store::Refs;
+use h1_store::{Built, Refs};
 use h3_convert::scenario::Converted;
 use h3_map::campaign::Mission;
 use h3_map::campaign::scripts::{Kind, Program};
@@ -37,6 +38,7 @@ pub mod compile;
 pub mod counts;
 pub mod ground;
 pub mod halo2;
+pub mod lines;
 pub mod losses;
 pub mod names;
 pub mod orders;
@@ -52,6 +54,7 @@ use cast::Cast;
 use counts::Counts;
 use ground::{Points, Seats, Slot};
 use halo2::Halo2;
+use lines::Lines;
 use losses::Losses;
 use names::Names;
 use orders::Objectives;
@@ -90,6 +93,11 @@ pub struct Report {
     pub points: usize,
     /// Syntax slots the scripts take of the 65,535 there are.
     pub nodes: usize,
+    /// The takes the scripts say, and how many seconds they are together.
+    pub lines: usize,
+    pub speech: f32,
+    /// The dialogue tag that holds them, to be stored: the scenario names it.
+    pub dialogue: Option<Built>,
     /// What was left out, a line each.
     pub losses: Vec<String>,
 }
@@ -98,7 +106,7 @@ impl Report {
     /// The numbers, in one line for a person.
     pub fn summary(&self) -> String {
         format!(
-            "{}; {} squads in {} groups with {} starts; {} zones with {} firing positions; {} script points; {} script nodes",
+            "{}; {} squads in {} groups with {} starts; {} zones with {} firing positions; {} script points; {} script nodes; {} lines of {:.0} seconds",
             self.counts.summary(),
             self.squads,
             self.groups,
@@ -107,13 +115,16 @@ impl Report {
             self.firing_positions,
             self.points,
             self.nodes,
+            self.lines,
+            self.speech,
         )
     }
 }
 
 /// Translates the mission into `scenario`, over whatever squads, zones and
 /// scripts it has. `written` are the tags the import wrote, the only ones a
-/// script or a squad can name. A failure leaves `scenario` as it was.
+/// script or a squad can name, and `lines` the mission's dialogue. A failure
+/// leaves `scenario` as it was.
 pub fn write<R: Read + Seek>(
     scenario: &mut Converted,
     map: &H3Map<R>,
@@ -121,15 +132,17 @@ pub fn write<R: Read + Seek>(
     slots: &[Slot],
     written: &BTreeSet<TagKey>,
     halo2: &Halo2,
+    lines: Lines,
 ) -> Result<Report> {
     let (mut root, mut refs) = (scenario.root.clone(), scenario.refs.clone());
-    let (report, _) = translate(&mut root, &mut refs, map, mission, slots, written, halo2)?;
+    let (report, _) = translate(&mut root, &mut refs, map, mission, slots, written, halo2, lines)?;
     scenario.root = root;
     scenario.refs = refs;
     Ok(report)
 }
 
 /// The translation itself, and the scripts as they were compiled.
+#[allow(clippy::too_many_arguments)]
 fn translate<R: Read + Seek>(
     root: &mut Block,
     refs: &mut Refs,
@@ -138,6 +151,7 @@ fn translate<R: Read + Seek>(
     slots: &[Slot],
     written: &BTreeSet<TagKey>,
     halo2: &Halo2,
+    lines: Lines,
 ) -> Result<(Report, hs::Scenario)> {
     let prefix = h1_store::key::Game::Halo3.prefix();
     let source = &mission.scenario.root;
@@ -153,6 +167,7 @@ fn translate<R: Read + Seek>(
     names.seats = Seats::read(map, source, seats_named(&program), written, prefix);
     names.written = written.clone();
     names.prefix = prefix.to_owned();
+    names.lines = lines;
 
     let mut vignettes = true;
     let (counts, zones, compiled) = loop {
@@ -187,6 +202,8 @@ fn translate<R: Read + Seek>(
     names.cast.write(root, refs, command)?;
     names.points.write(root, slots);
     names.seats.write(root, refs);
+    let dialogue = names.lines.write(root, refs)?;
+    let (lines, speech) = names.lines.said();
     names.write_flags(root);
     zones.write(root);
     let zoned = ground::write_zones(root, source, slots, &names.objectives.zones(), &mut losses);
@@ -201,6 +218,9 @@ fn translate<R: Read + Seek>(
         firing_positions: zoned.positions,
         points: names.points.sets.iter().map(|s| s.points.len()).sum(),
         nodes: compiled.nodes().len(),
+        lines,
+        speech,
+        dialogue,
         losses: losses.lines(),
     };
     Ok((report, compiled))

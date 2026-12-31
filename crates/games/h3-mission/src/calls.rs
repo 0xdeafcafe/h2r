@@ -10,6 +10,7 @@ use h3_map::campaign::scripts::{Expr, Kind};
 use hs::casts::types;
 
 use crate::halo2::ty;
+use crate::lines;
 use crate::orders::Named;
 use crate::script::{Frame, Translator, Value};
 use crate::text::Node;
@@ -35,7 +36,7 @@ pub const SHORTER: &[(&str, &str, usize, &str)] = &[
     ("cs_go_to_and_posture", "cs_go_to", 1, "Halo 2's actors take no posture"),
     ("cs_crouch", "cs_crouch", 1, "how long it takes to crouch"),
     ("cs_go_to_vehicle", "cs_go_to_vehicle", 1, "which seat: the actor takes a free one"),
-    ("sound_impulse_start_with_subtitle", "sound_impulse_start", 3, "the subtitle"),
+    ("sound_impulse_start_with_subtitle", "sound_impulse_start", 3, "the subtitle, where the disc has no words"),
     ("sound_impulse_start_cinematic", "sound_impulse_start", 3, "where in a film it is heard"),
 ];
 
@@ -97,11 +98,12 @@ pub const DROPPED: &[(&str, &[&str])] = &[
             "object_set_always_active",
         ],
     ),
+    // Said everywhere else ([`lines::rewrite`]).
     (
-        "spoken lines",
+        "the lines of a film, which is not played",
         &[
             "ai_play_line", "ai_play_line_at_player", "ai_play_line_on_object", "ai_play_line_on_point_set",
-            "vs_play_line", "cs_play_line", "vs_stop_sound",
+            "vs_play_line", "cs_play_line", "cs_play_sound", "vs_stop_sound",
         ],
     ),
     (
@@ -148,6 +150,9 @@ pub fn rewrite<'a>(
     e: &'a Expr,
     frame: Option<&Frame<'a, '_>>,
 ) -> Option<Value> {
+    if let Some(said) = lines::rewrite(t, name, e, frame) {
+        return Some(said);
+    }
     if name.starts_with("vs_") {
         return vignettes::rewrite(t, name, e, frame);
     }

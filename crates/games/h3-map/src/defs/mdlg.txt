@@ -1,0 +1,10 @@
+# ai_mission_dialogue: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Read on the nine missions of the disc: every string ID has its name and every sound is a snd!.
+group mdlg 0xc ai_mission_dialogue
+  0x0 block lines 0x14
+    0x0 stringid name
+    0x4 block variants 0x18
+      0x0 stringid designation
+      0x4 tagref sound
+      0x14 stringid sound_effect
+    0x10 stringid default_sound_effect

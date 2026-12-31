@@ -62,6 +62,8 @@ pub const NEEDS: [(&str, usize); 10] = [
     ("list_count", 1),
     ("list_get", 2),
 ];
+/// How many ticks a sound that is heard has left.
+const LEFT: &str = "sound_impulse_language_time";
 /// The actor a command script runs on.
 const SELF: &str = "ai_current_actor";
 
@@ -195,6 +197,8 @@ struct Actor {
     doing: Doing,
     /// The last order he was given.
     last: Option<String>,
+    /// The sound of the last line he was given to say.
+    said: Option<String>,
 }
 
 /// The scene the script being translated plays.
@@ -251,6 +255,16 @@ impl Vignettes {
             casts: Vec::new(),
             used: BTreeSet::new(),
         }
+    }
+
+    /// The script whose scene is open.
+    pub fn script(&self) -> usize {
+        self.scene.script
+    }
+
+    /// Notes the sound of a line an actor is given to say.
+    pub fn speaks(&mut self, who: &Node, sound: &str) {
+        self.scene.actors.entry(who.to_string()).or_default().said = Some(sound.to_owned());
     }
 
     /// Forgets what was written, before the scripts are gone over again.
@@ -652,6 +666,18 @@ fn targets<'a>(t: &mut Translator<'a>, who: &'a Expr, frame: Option<&Frame<'a, '
     Some(vec![Target { who: key, mine: false }])
 }
 
+/// The actor a line is given to, as the scene has him, and the squad or group
+/// he is from, when the script says.
+pub fn speaker<'a>(
+    t: &mut Translator<'a>,
+    who: &'a Expr,
+    frame: Option<&Frame<'a, '_>>,
+) -> Option<(Node, Option<String>)> {
+    let target = targets(t, who, frame)?.into_iter().next()?;
+    let from = t.vignettes.scene.actors.get(&target.who).and_then(|a| a.from.clone());
+    Some((target.node(), from.or_else(|| t.token(who, frame).map(str::to_owned))))
+}
+
 /// A vignette's call in Halo 2's words. `None` leaves it a stub.
 pub fn rewrite<'a>(
     t: &mut Translator<'a>,
@@ -704,11 +730,10 @@ pub fn rewrite<'a>(
             }
             statement(if scene.holds { leave(scene.script) } else { Node::Nothing })
         }
-        ("vs_running_atom" | "vs_running_atom_movement", [who]) => {
+        ("vs_running_atom" | "vs_running_atom_movement" | "vs_running_atom_dialogue", [who]) => {
             let Some(targets) = targets(t, who, frame) else { return Some(t.nowhere(e)) };
-            running(t, &targets)
+            running(t, &targets, name)
         }
-        ("vs_running_atom_dialogue", [_]) => Value::truth(false),
         ("vs_custom_animation_loop", [who, said @ ..]) => {
             let animation = looping(t, said, frame);
             let Some((animation, targets)) = animation.zip(targets(t, who, frame)) else { return Some(t.nowhere(e)) };
@@ -721,7 +746,7 @@ pub fn rewrite<'a>(
         // These take no time, and what follows in the same tick would
         // replace them: the scene waits until they were done.
         ("vs_teleport" | "vs_stop_custom_animation", [who, said @ ..]) => {
-            let command = t.command(&ordinary(name), said, frame);
+            let command = t.cs_command(&ordinary(name), said, frame);
             tell(t, who, command, &Doing::Nothing, true, e, frame)
         }
         (_, [who, blocks, said @ ..]) if GOING.contains(&name) || ONCE.contains(&name) => {
@@ -732,7 +757,7 @@ pub fn rewrite<'a>(
                     let dies = dies.map_or(Node::Nothing, |_| Node::call("ai_kill_silent", [Node::atom(SELF)]));
                     Node::begin([played, dies])
                 }),
-                _ => t.command(&ordinary(name), said, frame),
+                _ => t.cs_command(&ordinary(name), said, frame),
             };
             let blocks = t.value(blocks, types::BOOLEAN, frame).known != Some(0.0);
             let doing = match &command {
@@ -796,7 +821,7 @@ fn setting<'a>(
     // to an actor for whom the scene has it on.
     let on_for_all = who.is_some() && t.vignettes.scene.everyone.contains_key(&family);
     let off = on == Some(0.0) && family != FAILSAFE && !on_for_all;
-    let said = if off { None } else { t.command(&ordinary(name), said, frame) };
+    let said = if off { None } else { t.cs_command(&ordinary(name), said, frame) };
     if said.is_none() && !off {
         return t.nowhere(e);
     }
@@ -821,12 +846,21 @@ fn setting<'a>(
     statement(Node::begin(steps.collect::<Vec<_>>()))
 }
 
-/// Whether any of them is still at the last thing the scene told him.
-fn running(t: &mut Translator<'_>, targets: &[Target]) -> Value {
+/// Whether any of them is still at the last thing the scene told him, or at
+/// the last line it gave him, as `name` asks.
+fn running(t: &mut Translator<'_>, targets: &[Target], name: &str) -> Value {
+    let (moves, speaks) = (name != "vs_running_atom_dialogue", name != "vs_running_atom_movement");
+    let speaks = speaks && t.halo2.taking(LEFT, 1).is_some();
     let mut tests = Vec::new();
     let waiting = t.waiting;
     for target in targets {
         let actor = t.vignettes.actor(target);
+        if let Some(sound) = actor.said.as_ref().filter(|_| speaks) {
+            tests.push(Node::call(">", [Node::call(LEFT, [Node::name(sound)]), number(0)]));
+        }
+        if !moves {
+            continue;
+        }
         // Past a wait for it, it is over.
         if waiting && !matches!(actor.doing, Doing::Looping(_)) {
             actor.doing = Doing::Nothing;

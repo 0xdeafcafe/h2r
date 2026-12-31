@@ -16,6 +16,7 @@ use tags::repo::TagKey;
 use crate::blocks::{at, half, int, name32, name_in, put_rows, put3, rows, split, text};
 use crate::cast::{Cast, DIFFICULTIES};
 use crate::ground::{Points, Seats};
+use crate::lines::Lines;
 use crate::orders::Objectives;
 
 /// Halo 2 reads an enum, or an index of a name, from the low half.
@@ -71,6 +72,7 @@ pub struct Names {
     pub seats: Seats,
     pub cast: Cast,
     pub objectives: Objectives,
+    pub lines: Lines,
     pub written: BTreeSet<TagKey>,
     pub prefix: String,
     pub(crate) asked_tags: RefCell<Vec<TagKey>>,
