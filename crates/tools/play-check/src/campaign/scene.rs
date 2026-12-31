@@ -138,16 +138,14 @@ impl Scenes {
         let Some(mut scene) = self.on.take() else { return };
         scene.pictures.extend(run.picture(&format!("scene.{}.end", scene.name)));
         let ran = tick.saturating_sub(scene.began);
-        match scene.script {
-            Some((length, open)) => {
-                let slack = 60 + length / 10;
-                if ran + slack < length {
-                    scene.faults.push(format!("it ran {ran} ticks and its script takes {length}"));
-                } else if !open && ran > length + slack {
-                    scene.faults.push(format!("it ran {ran} ticks and its script takes only {length}"));
-                }
+        // A scene in a script that another one calls has no timeline of its own.
+        if let Some((length, open)) = scene.script {
+            let slack = 60 + length / 10;
+            if ran + slack < length {
+                scene.faults.push(format!("it ran {ran} ticks and its script takes {length}"));
+            } else if !open && ran > length + slack {
+                scene.faults.push(format!("it ran {ran} ticks and its script takes only {length}"));
             }
-            None => scene.faults.push("no running script looks like it".into()),
         }
         let calls = calls(run, scene.calls);
         scene.sounds = calls.iter().any(|(name, _)| {
