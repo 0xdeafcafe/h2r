@@ -71,9 +71,11 @@ The import converts every character of the mission's palette with its parents an
 
 ## Zone sets
 
-A zone set is the structure, or structures, `h3-convert` made of it. `zones.rs` generates `h3_zone_set`, which answers the loaded set's number, and a script for each set that loads its first structure unless one of them is loaded.
+A mission has every zone set it is played in ([geometry.md](geometry.md#the-zone-sets-of-a-mission)). Each is the structure, or structures, `h3-convert` made of it. `zones.rs` generates `h3_zone_set`, which answers the loaded set's number, and a script for each set that loads it unless it is loaded. Of several structures that is the first that has most of the rooms the player can be in whole.
 
-Halo 2's switch rows are always on. A volume that `zone_set_trigger_volume_enable` names leaves the rows, and the generated `h3_zone_volumes` watches it while its global is on. A volume that leads to a converted set and has no row is watched too.
+Zone sets that share their structures have a global, `h3_zone_of_N`, that says which of them is loaded. The script that loads one sets it.
+
+Halo 2's switch rows are always on. A volume that `zone_set_trigger_volume_enable` names leaves the rows, and the generated `h3_zone_volumes` watches it while its global is on. A volume that leads to a converted set and has no row is watched too, and so is one that leads to a set with shared structures. Where the level has rows for a watched volume, the script changes structure as they would.
 
 ## Objectives
 

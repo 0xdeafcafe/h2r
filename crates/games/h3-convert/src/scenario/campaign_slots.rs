@@ -1,18 +1,19 @@
 //! Automatic changes between campaign zones and between collision
 //! partitions of one zone. Keep source volumes at their original indices.
 use super::*;
+use super::reached::STRUCTURES;
 use map::scenario_layout::cluster_switch;
 use std::ops::Range;
 
-const SWITCHES: u32 = 0x130;
-const STRIDE: usize = 14;
+pub(super) const SWITCHES: u32 = 0x130;
+pub(super) const STRIDE: usize = 14;
 
 /// Own each member once. Every slot must keep all authored crossings and
 /// the same global cluster numbers, including on the destination side.
-fn owners(slots: &[ActiveSlot], members: &[ZoneMember], zone: usize) -> Result<Vec<u16>> {
+pub(super) fn owners(slots: &[ActiveSlot], members: &[ZoneMember], zone: usize) -> Result<Vec<u16>> {
     let first = slots.first().ok_or_else(|| invalid("empty active zone"))?;
     let n = members.len();
-    if n == 0 || slots.len() > 16 || first.geometry.members.len() != n {
+    if n == 0 || slots.len() > STRUCTURES || first.geometry.members.len() != n {
         return Err(invalid("invalid campaign slot or member count"));
     }
     let mut home = vec![u16::MAX; n];
@@ -83,7 +84,7 @@ pub(super) fn homes(slots: &[ActiveSlot], opening: &Opening) -> Result<Vec<u16>>
 }
 
 pub(super) fn change(volume: usize, from: usize, to: u16) -> Result<Block> {
-    if volume > i16::MAX as usize || from > 15 || to > 15 || from == usize::from(to) {
+    if volume > i16::MAX as usize || from >= STRUCTURES || usize::from(to) >= STRUCTURES || from == usize::from(to) {
         return Err(invalid("invalid campaign switch volume or structure"));
     }
     let mut b = Block::new(vec![0xff; STRIDE]);
@@ -114,9 +115,9 @@ fn trigger(name: &str, clusters: Range<usize>) -> Result<Block> {
 #[derive(Default)]
 pub(super) struct Changes {
     automatic: Vec<Block>,
-    internal: Vec<Block>,
-    extra: Vec<Block>,
-    transfers: std::collections::BTreeMap<usize, Range<usize>>,
+    pub(super) internal: Vec<Block>,
+    pub(super) extra: Vec<Block>,
+    pub(super) transfers: std::collections::BTreeMap<usize, Range<usize>>,
     pub(super) homes: Vec<Vec<u16>>,
 }
 
@@ -218,7 +219,7 @@ fn landing(retained: &[bool], full: &[&[bool]]) -> Result<usize> {
 // contain, use the commit box to exclude retained members that the
 // players cannot be entering from. Never pick an arbitrary home when
 // the box overlaps disjoint members. Attached boxes move with their object.
-fn gate_bounds(v: &Struct) -> Result<[[f32; 2]; 3]> {
+pub(super) fn gate_bounds(v: &Struct) -> Result<[[f32; 2]; 3]> {
     if int(v, "object_name_index")? != -1 {
         return Err(invalid("cannot localise an attached campaign switch"));
     }
@@ -247,7 +248,7 @@ fn oriented_bounds(f: [f32; 3], u: [f32; 3], p: [f32; 3], e: [f32; 3]) -> [[f32;
     })
 }
 
-fn touches(a: [[f32; 2]; 3], b: [[f32; 2]; 3]) -> bool {
+pub(super) fn touches(a: [[f32; 2]; 3], b: [[f32; 2]; 3]) -> bool {
     // An unknown extent gives no evidence for excluding this member.
     !crate::structure::bounded_box(&b.as_flattened().try_into().unwrap())
         || (0..3).all(|i| a[i][0] <= b[i][1] && b[i][0] <= a[i][1])
@@ -290,6 +291,7 @@ pub(super) fn overlap(
     initial: &[ActiveSlot],
     steps: &[(&Switch, &Geometry)],
     partitions: &[&[ActiveSlot]],
+    shared: &std::collections::BTreeMap<usize, usize>,
     changes: &mut Changes,
     bsps: &mut Vec<BspRef>,
 ) -> Result<()> {
@@ -310,9 +312,9 @@ pub(super) fn overlap(
         let group = partitions.get(index).copied().unwrap_or_default();
         let base = bsps.len();
         let width = group.len().max(1);
-        let (previous, origin, source) = origins.get(&switch.from).cloned()
+        let (previous, origin, source) = origins.get(shared.get(&switch.from).unwrap_or(&switch.from)).cloned()
             .ok_or_else(|| invalid("unbound campaign transition origin"))?;
-        if base + width > 16
+        if base + width > STRUCTURES
             || switch.from_mask != mission.zones[switch.from].mask
             || switch.retained() == 0
             || origins.contains_key(&switch.to)

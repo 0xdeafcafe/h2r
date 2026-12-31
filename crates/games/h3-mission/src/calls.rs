@@ -51,7 +51,7 @@ pub const ANSWERED: &[(&str, f32, &str)] = &[
 
 /// What a film is made of. A script of these is not played
 /// ([`Translator`]): it ends at once and leaves the player as it found him.
-pub const FILM: &[&str] = &["cinematic_set_shot", "camera_set_cinematic_scene", "camera_set_cinematic", "cinematic_set"];
+pub use h3_map::campaign::played::{FILM, is_film};
 
 /// Calls left out, by the part of Halo 3 they speak to. Each is counted.
 pub const DROPPED: &[(&str, &[&str])] = &[
@@ -439,11 +439,6 @@ fn any_of(names: &[String]) -> Node {
         let first = Node::call("=", [draw, Node::atom("0")]);
         Node::call("if", [first, Node::name(name), rest])
     })
-}
-
-/// Whether a script is a film's: it sets a shot or holds the film's camera.
-pub fn is_film(root: &Expr) -> bool {
-    root.walk().any(|e| e.kind == Kind::Builtin && e.name.as_deref().is_some_and(|n| FILM.contains(&n)))
 }
 
 #[cfg(test)]

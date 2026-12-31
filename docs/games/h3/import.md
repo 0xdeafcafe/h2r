@@ -277,6 +277,12 @@ own joined geometry, collision, lighting and material dependencies.
 The importer reads each shared structure once and reuses its conversion
 before remapping indices for each destination.
 
+This is the route the encounters linked by hand go. The import adds every other
+zone set the mission is played in ([geometry.md](geometry.md#the-zone-sets-of-a-mission)).
+Without Halo 2's program, or when a translation fails, the level is the route
+alone. The Covenant has no such fallback: two sets of its route share their
+structures, so nobody is in it then.
+
 | Mission | Active zone | Next active zone | Commit volume |
 |---|---|---|---|
 | Sierra 117 | `set_chief_crater` | `set_jungle_walk` | 2 |

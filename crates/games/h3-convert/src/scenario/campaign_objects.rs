@@ -181,6 +181,28 @@ fn placement_flags(
     flags & SHARED
 }
 
+/// Keeps a placement in every structure that has its room: `within`, a bit
+/// each, `home` the one it names. The structures it needs a copy for.
+///
+/// Halo 2 makes what is unnamed and cannot break when its own structure is
+/// loaded, and deletes it with that (`0xd5640`, `0xd4e60`). It makes the rest
+/// as the level starts (`0xd5560`), and puts scenery, sounds, machines and
+/// controls away while another structure is loaded (`0xd5a70`), unless they
+/// are placed always. Every other kind stays.
+fn follow(b: &mut Block, ty: u8, named: bool, home: u16, within: u16) -> Vec<u16> {
+    let scenery = matches!(ty, object_type::SCENERY | object_type::SOUND_SCENERY);
+    let device = matches!(ty, object_type::MACHINE | object_type::CONTROL);
+    if within.count_ones() < 2 || !(scenery || device) {
+        return Vec::new();
+    }
+    if named || device {
+        b.bytes[placement::BSP_POLICY] = placement::ALWAYS;
+        return Vec::new();
+    }
+    (0..16).filter(|&i| within >> i & 1 != 0 && i != home).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn write<R: Read + Seek>(
     map: &H3Map<R>,
     s: &Struct,
@@ -188,6 +210,7 @@ pub(super) fn write<R: Read + Seek>(
     level: &Level<'_>,
     mask: u32,
     sections: Sections<'_>,
+    within: &BTreeMap<usize, u16>,
     root: &mut Block,
     refs: &mut Refs,
     report: &mut Report,
@@ -195,6 +218,7 @@ pub(super) fn write<R: Read + Seek>(
     let prefix = Game::Halo3.prefix();
     let mut misses = Misses::default();
     let mut blocks = BTreeMap::<u8, (Layout, Placed)>::new();
+    let mut copies = src.placements.len();
     let mut names = Vec::new();
     for name in rows(s, "object_names")? {
         let mut e = Block::zeroed(OBJECT_NAME_STRIDE as usize);
@@ -335,7 +359,21 @@ pub(super) fn write<R: Read + Seek>(
         for why in losses {
             misses.add(key.clone(), why, false);
         }
+        let home = opening_threads::word(&b.bytes, placement::ORIGIN_BSP);
+        let named = opening_threads::word(&b.bytes, placement::NAME) != u16::MAX;
+        let within = usize::try_from(p.bsp).ok().and_then(|bsp| within.get(&bsp)).copied().unwrap_or_default();
+        let others = follow(&mut b, l.ty, named, home, within);
         placed.placements.push(b);
+        for section in others {
+            if placed.placements.len() >= l.limit {
+                return Err(invalid(format!("{} exceeds its {} placement limit", p.block, l.limit)));
+            }
+            let mut b = placed.placements[placed.placements.len() - 1].clone();
+            b.put_u16(placement::ORIGIN_BSP, section)
+                .put_u32(placement::UNIQUE_ID, UNIQUE_ID_HIGH << 16 | (copies as u32 & 0xffff));
+            copies += 1;
+            placed.placements.push(b);
+        }
     }
     for (ty, (l, placed)) in blocks {
         let counts = (placed.placements.len(), placed.palette.len());
@@ -429,6 +467,22 @@ mod tests {
         assert_eq!(&b.bytes[0x4c..0x50], &0.5f32.to_le_bytes());
         assert_eq!(&b.bytes[0x50..], &[5, 0, 0, 0]);
         assert_eq!(losses, ["unsupported biped unit flags 0x2"]);
+    }
+
+    #[test]
+    fn a_placement_follows_its_room_into_every_structure() {
+        let block = || Block::zeroed(0x54);
+        let mut b = block();
+        assert_eq!(follow(&mut b, object_type::SCENERY, false, 1, 0b10110), [2, 4], "a copy for each other one");
+        assert_eq!(b, block());
+        assert!(follow(&mut b, object_type::SCENERY, false, 1, 0b10).is_empty());
+        assert!(follow(&mut b, object_type::CRATE, false, 1, 0b110).is_empty());
+        assert_eq!(b, block(), "a crate stays by itself");
+        assert!(follow(&mut b, object_type::SCENERY, true, 1, 0b110).is_empty(), "a script means one thing by a name");
+        assert_eq!(b.bytes[placement::BSP_POLICY], placement::ALWAYS);
+        let mut b = block();
+        assert!(follow(&mut b, object_type::MACHINE, false, 1, 0b110).is_empty());
+        assert_eq!(b.bytes[placement::BSP_POLICY], placement::ALWAYS);
     }
 
     #[test]

@@ -75,7 +75,8 @@ pub const STRUCTURE: u32 = 265;
 /// A mission is translated whole: its scripts, squads, zones and points.
 /// Its vignettes play, with the animation graphs only its scripts name.
 /// Its lines are said, by the actors its scripts give them to or on the radio.
-pub const LEVEL: u32 = 274;
+/// It has every zone set it is played in, from its first to its last.
+pub const LEVEL: u32 = 275;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

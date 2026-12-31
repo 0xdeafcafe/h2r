@@ -21,6 +21,8 @@ use crate::losses::Losses;
 pub struct Slot {
     /// The mission's zone set it stands for.
     pub zone: usize,
+    /// The others whose rooms are its own too.
+    pub shared: Vec<usize>,
     pub members: Vec<Member>,
 }
 
@@ -32,6 +34,8 @@ pub struct Member {
     pub clusters: Range<usize>,
     /// Its walkable sectors among the slot's, when all of them are there.
     pub sectors: Option<Range<usize>>,
+    /// Whether the slot has all of its collision.
+    pub whole: bool,
 }
 
 /// The first structure that holds all of the mission's `bsp`, else the
@@ -404,10 +408,15 @@ mod tests {
     use super::*;
 
     fn slots() -> Vec<Slot> {
-        let member = |bsp, clusters: Range<usize>, sectors: Option<Range<usize>>| Member { bsp, clusters, sectors };
+        let member = |bsp, clusters: Range<usize>, sectors: Option<Range<usize>>| Member {
+            bsp,
+            clusters,
+            whole: sectors.is_some(),
+            sectors,
+        };
         vec![
-            Slot { zone: 4, members: vec![member(0, 0..3, Some(0..9)), member(1, 3..5, None)] },
-            Slot { zone: 7, members: vec![member(1, 0..2, Some(0..6))] },
+            Slot { zone: 4, shared: vec![], members: vec![member(0, 0..3, Some(0..9)), member(1, 3..5, None)] },
+            Slot { zone: 7, shared: vec![], members: vec![member(1, 0..2, Some(0..6))] },
         ]
     }
 

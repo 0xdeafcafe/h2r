@@ -593,8 +593,11 @@ pub struct Campaign {
     /// A film level's named places, which the starts of `opening` are
     /// worked out from once its structures convert. `None` for a mission.
     pub film: Option<h3_map::campaign::Cutscene>,
-    /// Authored automatic changes in order, each with a complete destination.
+    /// Authored automatic changes in order, each with a complete destination:
+    /// the route the encounters linked by hand go.
     pub onward: Vec<h3_map::campaign::transition::Switch>,
+    /// The other zone sets the mission is played in.
+    pub reached: scenario::campaign::Reached,
     /// Empty when the source structure can be loaded directly.
     pub slots: Vec<h3_convert::structure::zone::ActiveSlot>,
 }
@@ -603,18 +606,58 @@ impl Campaign {
     /// Read each source structure only once across all selected zones.
     pub fn required(&self) -> impl Iterator<Item = &h3_map::campaign::ZoneMember> {
         let mut seen = BTreeSet::new();
-        self.opening.members.iter().chain(self.onward.iter().flat_map(|s| &s.members))
+        let reached = self.reached.zones.iter().flat_map(|(_, members)| members);
+        self.opening.members.iter().chain(self.onward.iter().flat_map(|s| &s.members)).chain(reached)
             .filter(move |m| seen.insert(m.bsp_index))
     }
 
     /// Direct openings already have their own slot zero in the source
     /// tag library. Multi-member openings need an assembled slot zero.
     pub fn direct_opening(&self) -> bool {
-        self.opening.members.len() == 1 && !self.onward.is_empty()
+        self.opening.members.len() == 1 && self.goes_on()
+    }
+
+    /// Whether it has more zone sets than its opening.
+    fn goes_on(&self) -> bool {
+        !self.onward.is_empty() || !self.reached.zones.is_empty()
     }
 
     pub fn composed(&self) -> bool {
-        !self.onward.is_empty() || self.opening.members.len() > 1
+        self.goes_on() || self.opening.members.len() > 1
+    }
+
+    /// The zone sets joined into structures of their own, in the order the
+    /// scenario has them.
+    pub fn joined(&self) -> Vec<(usize, &[h3_map::campaign::ZoneMember])> {
+        let opening = (!self.direct_opening()).then_some((self.opening.zone_index, self.opening.members.as_slice()));
+        let onward = self.onward.iter().map(|s| (s.to, s.members.as_slice()));
+        let reached = self.reached.zones.iter().map(|(zone, members)| (*zone, members.as_slice()));
+        let all = opening.into_iter().chain(onward).chain(reached);
+        all.filter(|(zone, _)| !self.reached.shared.contains_key(zone)).collect()
+    }
+
+    /// Takes the zone sets of `slots` that do not fit a scenario into others
+    /// that have all of their rooms.
+    pub fn fit(&mut self, slots: &mut Vec<h3_convert::structure::zone::ActiveSlot>) -> h3_convert::Result<()> {
+        use scenario::campaign::Held;
+        let held = |zone: usize, slots: usize| Held { zone, mask: self.mission.zones[zone].mask, slots };
+        let direct = self.direct_opening().then(|| held(self.opening.zone_index, 1));
+        let joined = slots.chunk_by(|a, b| a.zone == b.zone).map(|group| held(group[0].zone, group.len()));
+        let held: Vec<_> = direct.into_iter().chain(joined).collect();
+        self.reached.fit(&held, 1 + self.onward.len())?;
+        slots.retain(|slot| !self.reached.shared.contains_key(&slot.zone));
+        Ok(())
+    }
+
+    /// The structures of the route linked by hand, all of its zone sets'.
+    /// `None` when one of them has become another's.
+    fn linked(&self) -> Option<&[h3_convert::structure::zone::ActiveSlot]> {
+        if self.onward.iter().any(|s| self.reached.shared.contains_key(&s.to)) {
+            return None;
+        }
+        let past = |slot: &h3_convert::structure::zone::ActiveSlot| self.reached.zones.iter().any(|(zone, _)| *zone == slot.zone);
+        let end = self.slots.iter().position(past).unwrap_or(self.slots.len());
+        Some(&self.slots[..end])
     }
 
     /// Whether a later step reads the converted structure `bsp_index`
@@ -803,21 +846,26 @@ fn multiplayer_item(
 }
 
 /// The Halo 2 scenario of `src`: a multiplayer level's, or a mission's with
-/// the structure slots of its zones.
+/// the structure slots of its zones. The encounters linked by hand need the
+/// ones of their `route` alone.
 pub fn convert_scenario<R: Read + Seek>(
     map: &h3_map::H3Map<R>,
     campaign: Option<&Campaign>,
     src: &scenario::Source,
     level: &Level<'_>,
+    route: bool,
 ) -> h3_convert::Result<scenario::Converted> {
     let Some(c) = campaign else { return scenario::convert(src, level) };
     if c.slots.is_empty() {
         return scenario::campaign::convert_with_source(map, &c.mission, &c.opening, src, level);
     }
-    if c.onward.is_empty() {
+    if !c.goes_on() {
         return scenario::campaign::convert_slots(map, &c.mission, &c.opening, src, level, &c.slots);
     }
-    scenario::campaign::convert_route(map, &c.mission, &c.opening, src, level, &c.slots, &c.onward)
+    if route && !c.onward.is_empty() && let Some(slots) = c.linked() {
+        return scenario::campaign::convert_route(map, &c.mission, &c.opening, src, level, slots, &c.onward);
+    }
+    scenario::campaign::convert_reached(map, &c.mission, &c.opening, src, level, &c.slots, &c.onward, &c.reached)
 }
 
 fn convert_and_enter<R: Read + Seek>(
@@ -1080,7 +1128,9 @@ fn convert_and_enter<R: Read + Seek>(
         skies: &skies,
         sound_scenery: &sounds,
     };
-    let mut c = convert_scenario(&set.main, inputs.campaign, &src, &level).map_err(|e| e.to_string())?;
+    let laid = |route| convert_scenario(&set.main, inputs.campaign, &src, &level, route).map_err(|e| e.to_string());
+    let mut c = laid(halo2.is_none())?;
+    let route = halo2.is_some().then(|| laid(true));
     objects.losses.extend(crate::h3_store_plants::palette(store, source, set, &mut c, variants, step));
     let mut translated = false;
     if let (Some(campaign), Some(halo2)) = (inputs.campaign, &halo2) {
@@ -1094,11 +1144,20 @@ fn convert_and_enter<R: Read + Seek>(
                 step.objects_failed += 1;
                 step.unmapped.push((losses_key(&path),
                     format!("the mission is not translated, and only the encounters linked by hand play: {why}")));
+                if let Some(route) = route {
+                    c = route?;
+                    objects.losses.extend(crate::h3_store_plants::palette(store, source, set, &mut c, variants, step));
+                }
             }
         }
     }
     // The encounters linked by hand, for a mission that is not translated.
-    let by_hand = inputs.campaign.filter(|_| !translated);
+    let mut by_hand = inputs.campaign.filter(|_| !translated);
+    if by_hand.is_some_and(|c| c.linked().is_none()) {
+        by_hand = None;
+        objects.losses.push((losses_key(&path),
+            "nobody is in the mission: the encounters linked by hand need two zone sets that share their structures here".into()));
+    }
     if let Some(campaign) = by_hand.filter(|c| source.stem == "020_base" && c.onward.len() == 2) {
         let install = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Hangar)
             .and_then(|_| {
@@ -1322,7 +1381,7 @@ fn convert_and_enter<R: Read + Seek>(
         let written = objects.written.keys().cloned().collect();
         scenario::campaign::schedule_summit(
             &mut c, &set.main, &campaign.mission, &campaign.opening,
-            &campaign.onward, &campaign.slots, &written,
+            &campaign.onward, campaign.linked().unwrap_or_default(), &written,
         ).map_err(|why| format!("Halo summit: {why}"))?;
     }
     if let Some(campaign) = by_hand.filter(|_| source.stem == "100_citadel") {
@@ -1330,7 +1389,7 @@ fn convert_and_enter<R: Read + Seek>(
         let written = objects.written.keys().cloned().collect();
         scenario::campaign::schedule_tower(
             &mut c, &set.main, &campaign.mission, &campaign.opening,
-            &campaign.onward, &campaign.slots, &written,
+            &campaign.onward, campaign.linked().unwrap_or_default(), &written,
         ).map_err(|why| format!("first tower: {why}"))?;
     }
     let mut warehouse_linked = false;

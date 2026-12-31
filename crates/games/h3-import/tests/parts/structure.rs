@@ -169,10 +169,9 @@ fn zones(
         return Some(campaign);
     }
     let base = usize::from(campaign.direct_opening());
-    let opening = (base == 0).then_some((campaign.opening.zone_index, &campaign.opening.members));
     let mut slots = Vec::new();
     let mut whole = true;
-    for (zone, members) in opening.into_iter().chain(campaign.onward.iter().map(|s| (s.to, &s.members))) {
+    for (zone, members) in campaign.joined() {
         let source: Vec<_> = members.iter().filter_map(|m| kept.get(&m.bsp_index).cloned()).collect();
         if source.len() != members.len() {
             f.note(format!("zone {zone} not joined: a structure of it did not convert"));
@@ -183,6 +182,9 @@ fn zones(
             Some(joined) => slots.extend(joined),
             None => whole = false,
         }
+    }
+    if whole {
+        f.ok("the zones in one scenario", campaign.fit(&mut slots).map_err(|e| e.to_string()));
     }
     f.limit("structure slots of the zones", base + slots.len(), MAX_SLOTS);
     f.note(format!("{} structure slot(s) of joined zones", slots.len()));
@@ -240,7 +242,7 @@ fn level(set: &mut Set, stem: &str, campaign: Option<&Campaign>, refs: &[Option<
         skies: &skies,
         sound_scenery: &sounds,
     };
-    let Some(c) = f.attempt("the scenario", || convert_scenario(&set.main, campaign, &src, &level)) else { return };
+    let Some(c) = f.attempt("the scenario", || convert_scenario(&set.main, campaign, &src, &level, false)) else { return };
     f.attempt("the scenario: laying out the tag", || c.to_store().map(|_| ()));
     f.note(format!("{} placement(s) in the source, {} dropped", src.placements.len(), c.report.dropped()));
 }

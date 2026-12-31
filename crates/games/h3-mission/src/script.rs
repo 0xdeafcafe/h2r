@@ -166,8 +166,8 @@ impl<'a> Translator<'a> {
         let mut out: Vec<_> = program.globals.iter().filter_map(|g| self.global(&g.name, g.root.ty, &g.root)).collect();
         let scripts: Vec<_> = (0..program.scripts.len()).filter_map(|i| self.script(i)).collect();
         // The generated ones last: what they are is known only now.
-        for gate in self.zones.globals() {
-            out.push(global_text("boolean", &gate, "true", "true"));
+        for (ty, name, value) in self.zones.globals() {
+            out.push(global_text(ty, &name, &value, &value));
         }
         for &i in &self.asked.followed {
             for name in [started(i), finished(i)] {

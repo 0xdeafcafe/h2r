@@ -170,21 +170,24 @@ fn text<R: Read + Seek>(store: &mut Store, set: &MapSet<R>, campaign: &Campaign)
 /// source's own, with nothing joined to it.
 fn slots(campaign: &Campaign) -> Vec<Slot> {
     let mut slots = Vec::new();
+    let shared = |zone| campaign.reached.sharers(zone);
     if campaign.slots.is_empty() || campaign.direct_opening() {
         let opening = &campaign.opening;
         let members = opening.members.iter().map(|m| {
             let source = &campaign.mission.bsps[m.bsp_index];
-            Member { bsp: m.bsp_index, clusters: 0..source.clusters as usize, sectors: Some(0..usize::from(u16::MAX)) }
+            Member { bsp: m.bsp_index, clusters: 0..source.clusters as usize, sectors: Some(0..usize::from(u16::MAX)), whole: true }
         });
-        slots.push(Slot { zone: opening.zone_index, members: members.collect() });
+        slots.push(Slot { zone: opening.zone_index, shared: shared(opening.zone_index), members: members.collect() });
     }
     slots.extend(campaign.slots.iter().map(|slot| Slot {
         zone: slot.zone,
+        shared: shared(slot.zone),
         members: slot
             .geometry
             .members
             .iter()
-            .map(|m| Member { bsp: m.source.bsp_index, clusters: m.clusters.clone(), sectors: m.sectors.clone() })
+            .zip(&slot.full)
+            .map(|(m, &whole)| Member { bsp: m.source.bsp_index, clusters: m.clusters.clone(), sectors: m.sectors.clone(), whole })
             .collect(),
     }));
     slots
