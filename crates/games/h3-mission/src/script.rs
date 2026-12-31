@@ -595,7 +595,7 @@ impl<'a> Translator<'a> {
 
     /// A command of a command script, by Halo 3's name for it. `None` when
     /// Halo 2 has none like it, or it names what the level does not have.
-    pub fn command<'f>(&mut self, name: &str, args: &'a [Expr], frame: Option<&'f Frame<'a, 'f>>) -> Option<Node> {
+    pub fn cs_command<'f>(&mut self, name: &str, args: &'a [Expr], frame: Option<&'f Frame<'a, 'f>>) -> Option<Node> {
         let halo2 = self.halo2;
         let name = calls::renamed(name).unwrap_or(name);
         let (name, args) = match halo2.taking(name, args.len()) {

@@ -721,7 +721,7 @@ pub fn rewrite<'a>(
         // These take no time, and what follows in the same tick would
         // replace them: the scene waits until they were done.
         ("vs_teleport" | "vs_stop_custom_animation", [who, said @ ..]) => {
-            let command = t.command(&ordinary(name), said, frame);
+            let command = t.cs_command(&ordinary(name), said, frame);
             tell(t, who, command, &Doing::Nothing, true, e, frame)
         }
         (_, [who, blocks, said @ ..]) if GOING.contains(&name) || ONCE.contains(&name) => {
@@ -732,7 +732,7 @@ pub fn rewrite<'a>(
                     let dies = dies.map_or(Node::Nothing, |_| Node::call("ai_kill_silent", [Node::atom(SELF)]));
                     Node::begin([played, dies])
                 }),
-                _ => t.command(&ordinary(name), said, frame),
+                _ => t.cs_command(&ordinary(name), said, frame),
             };
             let blocks = t.value(blocks, types::BOOLEAN, frame).known != Some(0.0);
             let doing = match &command {
@@ -796,7 +796,7 @@ fn setting<'a>(
     // to an actor for whom the scene has it on.
     let on_for_all = who.is_some() && t.vignettes.scene.everyone.contains_key(&family);
     let off = on == Some(0.0) && family != FAILSAFE && !on_for_all;
-    let said = if off { None } else { t.command(&ordinary(name), said, frame) };
+    let said = if off { None } else { t.cs_command(&ordinary(name), said, frame) };
     if said.is_none() && !off {
         return t.nowhere(e);
     }
