@@ -140,8 +140,9 @@ const BOOT_TIME: Duration = Duration::from_secs(75);
 const LEVEL_TIME: Duration = Duration::from_secs(15 * 60);
 const OPEN_TIME: Duration = Duration::from_secs(65);
 const CHECK_TIME: Duration = Duration::from_secs(24);
-/// A whole level, played faster than real time.
-const CAMPAIGN_TIME: Duration = Duration::from_secs(60 * 60);
+/// A whole level. The check itself ends one after two hours of its own time
+/// (`play_check::campaign`); a busy computer plays slower than that.
+const CAMPAIGN_TIME: Duration = Duration::from_secs(8 * 60 * 60);
 /// One answer while a level is played: longer than a load or a hang takes.
 const ANSWER_TIME: Duration = Duration::from_secs(190);
 

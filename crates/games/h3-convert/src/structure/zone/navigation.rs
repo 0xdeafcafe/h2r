@@ -227,7 +227,7 @@ impl Hints {
             let kind = int(row, "hint_type")?;
             let id = match kind {
                 9 | 10 => NONE,
-                1 | 6 if omit => NONE,
+                _ if omit => NONE,
                 0 | 1 | 5 | 6 if count <= i16::MAX as usize => {
                     count += 1;
                     (count - 1) as u16
@@ -417,11 +417,17 @@ fn append(
     if !block(nav, "giant_pathfinding_data")?.is_empty() {
         return Err(invalid("unsupported navigation giant_pathfinding_data"));
     }
-    if let Some(root) = detached::read(nav)? {
+    match detached::read(nav) {
         // The ordinary nodes, sectors and links survive. H2 has no
         // independent start reference for this extra projection.
-        projection.reference(root.0, pf)?;
-        *lost.entry(detached::UNBOUND.into()).or_default() += 1;
+        Ok(Some(root)) => {
+            projection.reference(root.0, pf)?;
+            *lost.entry(detached::UNBOUND.into()).or_default() += 1;
+        }
+        Ok(None) => {}
+        // Nothing starts from it either way, so one of another shape is no
+        // reason to leave out the level's own ground.
+        Err(why) => *lost.entry(format!("{} ({why})", detached::UNBOUND)).or_default() += 1,
     }
     // H3 per-object BSP surface projections are not H2's contiguous
     // sector ranges. Preserve the world graph without dangling object IDs.
@@ -449,6 +455,12 @@ fn append(
     }
     for (skip, seam) in mobile.iter_mut().zip(seams) {
         *skip |= seam;
+    }
+    for (skip, row) in mobile.iter_mut().zip(hints) {
+        // Climbs, vaults, mounts, floors that break and rails.
+        if matches!(int(row, "hint_type")?, 2 | 3 | 4 | 7 | 8) && !std::mem::replace(skip, true) {
+            *lost.entry("navigation hints of a kind left out".into()).or_default() += 1;
+        }
     }
     let ids = Hints::read(hints, pf.hints.len(), &mobile)?;
     for (i, h) in hints.iter().enumerate() {
@@ -531,6 +543,7 @@ fn append(
                         other: None,
                     });
                 }
+                _ if ids.map[hi as usize] == NONE => {}
                 _ => return Err(invalid("unexpected navigation link hint")),
             }
             ids.map[hi as usize]
@@ -1034,6 +1047,9 @@ mod tests {
         assert_eq!(mobile, [true, false]);
         let ids = Hints::read(&hints, 7, &mobile).unwrap();
         assert_eq!(ids.chain(0).unwrap(), 7);
+        let floor = [row("pathfinding_hints", &[7, 1, 0, 0, 0, 0]), row("pathfinding_hints", &[6, -1, 0x10000, 0x30002, 0x20000, -1])];
+        assert!(Hints::read(&floor, 7, &[false; 2]).is_err());
+        assert_eq!(Hints::read(&floor, 7, &[true, false]).unwrap().chain(0).unwrap(), 7);
         assert!(mobile_jumps(&hints, &sectors, 3, &[false; 2]).is_err());
         sectors[1] = row("sectors", &[1, -1, 0]);
         assert!(mobile_jumps(&hints, &sectors, 4, &[false; 2]).is_err());
