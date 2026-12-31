@@ -411,10 +411,8 @@ pub fn note_start(start: Start, files: &dyn PayloadFiles) {
     // copied into the slot's own file.
     if files.slot_views() {
         files.unbind_view(start.slot_file);
-        let key = (start.source, start.slot_file, start.total);
-        if view_of(key) == Some(View::Ended) {
-            set_view(key, None);
-        }
+        // What came of the same payload before is no answer for this one.
+        set_view((start.source, start.slot_file, start.total), None);
     }
     files.note_source(start.slot_file, start.source);
 }
@@ -1421,6 +1419,8 @@ mod tests {
         let len = 40 * MIB as usize + 0x800 + 4_321;
         let (_, plain_g, _) = load(len, false, None);
         for (run, reads) in [("first", 41), ("cached", 2)] {
+            // The machine idles between two copies.
+            idle();
             let (alias, alias_g, _) = frames_with(len, true, STEPS, None, |d: &mut Disk| {
                 viewing("alias-late")(d);
                 d.no_buffer = true;

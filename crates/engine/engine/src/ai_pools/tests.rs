@@ -224,7 +224,7 @@ fn the_game_makes_its_larger_rows_in_the_region_and_notes_them() {
     let (pools, g) = made();
     let noted = pool_sizes::outside::entries(&g);
     let names: Vec<_> = noted.iter().map(|e| e.pool.row().name).collect();
-    assert_eq!(names, ["actors", "props", "prop_refs", "tracks", "squads", "command_scripts"]);
+    assert_eq!(names, ["actors", "props", "prop_refs", "tracks", "squads", "squad_groups", "command_scripts"]);
     assert_eq!(noted.iter().map(|e| (e.at, e.len)).collect::<Vec<_>>(), pools.outside_spans());
     for e in &noted {
         assert_eq!(g.u32(e.at + layout::MAXIMUM_COUNT).unwrap(), e.pool.here(), "{}", e.pool.row().name);
@@ -260,7 +260,7 @@ fn no_room_outside_leaves_the_row_at_its_base() {
     let mut pools = Pools::new(&Limits::WIDE, Reservation::NONE, 0);
     pools.settle(|_| None);
     assert!(pools.is_retail());
-    assert_eq!(pools.refused().len(), 6);
+    assert_eq!(pools.refused().len(), 7);
     assert!(pools.outside_spans().is_empty());
 
     let reservation = Reservation { squad_rows: 386, group_tail_per_actor: 0x1c };
