@@ -7,6 +7,10 @@ use crate::{CheckResult, Game, Group::Vehicles as GROUP, MotionSample, Status};
 
 /// `sim.unit.enter`'s words for a seat this level's player has no pose for.
 const NO_POSE: &str = "has no pose for seat";
+/// The game's words for a player who died and waits to come back.
+const BETWEEN_LIVES: &str = "between lives";
+/// Where the player stands to get in: the game seats no one from far away.
+const BESIDE: [[f64; 2]; 4] = [[0.0, 1.3], [0.0, -1.3], [1.3, 0.0], [-1.3, 0.0]];
 
 pub(crate) fn check<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
     let player = match player(run) {
@@ -45,6 +49,7 @@ pub(crate) fn check<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
         let key = thing.clone().unwrap_or_else(|| format!("{name}.{count}"));
         Trial {
             id,
+            stand: vehicle["mounted_on"].as_str().unwrap_or(id),
             name,
             key,
             position: vehicle["mounted_on"]
@@ -160,8 +165,11 @@ fn loaded_tags<E>(
                     continue;
                 };
                 let vehicle = format!("vehicle.{}", normalise_tag(handle));
+                // It falls the last of the way to the floor.
+                let _ = run.wait_ticks(45);
                 Trial {
                     id: &vehicle,
+                    stand: &vehicle,
                     name,
                     key: format!("tag.{name}"),
                     position: Some(pos),
@@ -204,6 +212,8 @@ fn spawn_position<E>(run: &mut Checks<'_, E>, [x, y, z]: [f64; 3]) -> Option<[f6
 
 struct Trial<'a> {
     id: &'a str,
+    /// The vehicle the player stands beside: the one a turret is on.
+    stand: &'a str,
     name: &'a str,
     key: String,
     position: Option<[f64; 3]>,
@@ -307,6 +317,18 @@ impl Trial<'_> {
         let label = seat["label"].as_str().filter(|name| !name.is_empty());
         let mut params = json!({"unit":self.player,"vehicle":self.id});
         let key = self.key(&format!("seat.{index}.enter"));
+        if seat["role"] == "boarding" {
+            self.emit(
+                run,
+                CheckResult::new(
+                    GROUP,
+                    key,
+                    Status::NotRun,
+                    format!("{} seat {index} boards another seat's rider, and no one rides there.", self.name),
+                ),
+            )?;
+            return Ok(false);
+        }
         if let Some(label) = label {
             params["seat"] = json!(label);
         } else if index != 0 {
@@ -321,7 +343,7 @@ impl Trial<'_> {
             )?;
             return Ok(false);
         }
-        let result = run.call("sim.unit.enter", params).and_then(|entered| {
+        let result = self.get_in(run, &params).and_then(|entered| {
             let unit = entered["unit"].as_str().unwrap_or("");
             let raw = format!("0x{}", normalise_tag(unit));
             let sim = run.call("sim.objects", json!({"kinds":["bipd"]}))?;
@@ -378,6 +400,28 @@ impl Trial<'_> {
             }
         }
         Ok(entered)
+    }
+
+    /// `sim.unit.enter` from each side in turn, until one seats the player.
+    fn get_in<E>(&self, run: &mut Checks<'_, E>, params: &Value) -> Result<Value, Fault> {
+        let mut last = None;
+        for [dx, dy] in BESIDE {
+            let [x, y, z] = sample(run, self.stand)?.position;
+            let to = json!({"player":self.player,"pos":[x + dx, y + dy, z + 0.3]});
+            let mut stood = run.call("sim.state.set", to.clone());
+            if stood.as_ref().is_err_and(|fault| fault.message.contains(BETWEEN_LIVES)) {
+                run.wait_ticks(240)?;
+                stood = run.call("sim.state.set", to);
+            }
+            let entered = stood
+                .and_then(|_| run.wait_ticks(15))
+                .and_then(|_| run.call("sim.unit.enter", params.clone()));
+            match entered {
+                Err(fault) if !fault.message.contains(NO_POSE) => last = Some(fault),
+                done => return done,
+            }
+        }
+        Err(last.expect("every side was tried"))
     }
 
     fn exit<E>(&self, run: &mut Checks<'_, E>, index: u64, stationary: bool) -> Result<bool, E> {

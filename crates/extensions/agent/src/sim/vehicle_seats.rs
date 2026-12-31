@@ -3,7 +3,7 @@
 
 use agent_proto::{RpcError, code};
 use bots::vehicle::read::{
-    SEAT_DRIVER, SEAT_FLAGS, SEAT_GUNNER, SEAT_STRIDE, VEHI_SEATS, VEHI_TYPE,
+    SEAT_BOARDING, SEAT_DRIVER, SEAT_FLAGS, SEAT_GUNNER, SEAT_STRIDE, VEHI_SEATS, VEHI_TYPE,
 };
 use guest_layout::{
     DatumHandle, GuestMemory, MemFault,
@@ -95,7 +95,9 @@ fn read_tag(m: &dyn GuestMemory, tag: u32) -> Result<Roster, RpcError> {
             let flags = m.u32(row + SEAT_FLAGS).map_err(fault)?;
             let label = m.u32(row + LABEL).map_err(fault)?;
             let controls = flags & (SEAT_DRIVER | SEAT_GUNNER) != 0;
-            let role = if controls && drive == Some(DriveKind::Turret) {
+            let role = if flags & SEAT_BOARDING != 0 {
+                "boarding"
+            } else if controls && drive == Some(DriveKind::Turret) {
                 "gunner"
             } else if flags & SEAT_DRIVER != 0 {
                 "driver"
@@ -144,17 +146,20 @@ mod tests {
     #[test]
     fn names_every_seat_in_tag_order_and_exposes_a_missing_name() {
         let mut g = FakeGuest::new();
-        g.put_u32(TAG + VEHI_SEATS, 3)
+        g.put_u32(TAG + VEHI_SEATS, 4)
             .put_u32(TAG + VEHI_SEATS + 4, BASE)
             .put_u16(TAG + VEHI_TYPE, 1)
             .put_u32(BASE + SEAT_FLAGS, SEAT_DRIVER)
             .put_u32(BASE + LABEL, 21)
             .put_u32(BASE + SEAT_STRIDE + SEAT_FLAGS, SEAT_GUNNER)
             .put_u32(BASE + SEAT_STRIDE + LABEL, 22)
-            .put_u32(BASE + 2 * SEAT_STRIDE + LABEL, 23);
+            .put_u32(BASE + 2 * SEAT_STRIDE + LABEL, 23)
+            .put_u32(BASE + 3 * SEAT_STRIDE + SEAT_FLAGS, SEAT_BOARDING)
+            .put_u32(BASE + 3 * SEAT_STRIDE + LABEL, 24);
         let labels = |l| match l {
             21 => Some("driver_label".to_owned()),
             22 => Some("gun_label".to_owned()),
+            24 => Some("board_label".to_owned()),
             _ => None,
         };
         let roster = read_tag(&g, TAG).unwrap();
@@ -166,6 +171,7 @@ mod tests {
                 {"index": 0, "role": "driver", "label": "driver_label"},
                 {"index": 1, "role": "gunner", "label": "gun_label"},
                 {"index": 2, "role": "passenger", "label": null},
+                {"index": 3, "role": "boarding", "label": "board_label"},
             ])
         );
 

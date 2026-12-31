@@ -43,6 +43,8 @@ pub const SEAT_STRIDE: u32 = 0xb0;
 pub const SEAT_FLAGS: u32 = 0;
 pub const SEAT_DRIVER: u32 = 1 << 2;
 pub const SEAT_GUNNER: u32 = 1 << 3;
+/// Entered only to take the seat it boards from its rider.
+pub const SEAT_BOARDING: u32 = 1 << 11;
 /// Seats looked at per vehicle, at most.
 pub const MAX_SEATS: i32 = 16;
 

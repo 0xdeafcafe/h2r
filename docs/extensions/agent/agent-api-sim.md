@@ -1736,7 +1736,9 @@ vehicle's definition at the tick boundary. It returns
 The vehicle tag's drive kind supplies `mobility`: `ground` for treads or
 wheels, `hover`, `flying` for planes and fliers, `water` for boats and
 `stationary` for turrets. An unknown drive kind gives null. The role is
-`driver`, `gunner` or `passenger` from the seat flags and vehicle type.
+`driver`, `gunner`, `passenger` or `boarding` from the seat flags and
+vehicle type; a boarding seat takes a unit only while someone sits in the
+seat it boards.
 Pass the label as `seat` to `sim.unit.enter`. A null label means the
 loaded level cannot resolve a unique name for the seat's string ID.
 The read works at any distance, even with no player unit.
