@@ -123,8 +123,10 @@ The mesh holds:
 **A campaign's falls.** A campaign level's mesh also links a ledge, or the top
 of a bank too steep to stand on, with the ground a body lands on when it walks
 off there: up to 8 units down and 6 out (`nav::NavMesh::add_falls`). Halo's
-first valley is entered down such a bank. A multiplayer map's mesh has none, so
-`autonav::fingerprint` mixes the falls' own version (`CAMPAIGN_LINKS`) into a
+first valley is entered down such a bank. It links two floors through a doorway
+in a long wall too (`nav::NavMesh::add_doorways`): their shared side is judged at
+its middle otherwise, which is wall. A multiplayer map's mesh has neither, so
+`autonav::fingerprint` mixes their version (`CAMPAIGN_LINKS`) into a
 campaign's alone.
 
 **In the map.** Each polygon is in the map or out of it

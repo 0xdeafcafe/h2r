@@ -207,6 +207,37 @@ pub(crate) fn crossing_clear(walls: &Walls, a: V3, b: V3, z: f32) -> bool {
     })
 }
 
+/// The longest part of the floor side `a`-`b` a body walks across, when it
+/// is at least [`DOORWAY`] long.
+fn open_part(walls: &Walls, a: V3, b: V3) -> Option<(V3, V3)> {
+    let side = sub(b, a);
+    let length = len(side);
+    if length < DOORWAY {
+        return None;
+    }
+    let pieces = (length / 0.1).ceil().min(400.0) as usize;
+    let at = |i: usize| add(a, scale(side, i as f32 / pieces as f32));
+    let open = |i: usize| {
+        let (p, q) = (at(i), at(i + 1));
+        standing_clear(walls, mid(p, q)) && crossing_clear(walls, p, q, p[2].max(q[2]))
+    };
+    let (mut best, mut start) = (0..0, 0);
+    for i in 0..=pieces {
+        if i < pieces && open(i) {
+            continue;
+        }
+        if i - start > best.len() {
+            best = start..i;
+        }
+        start = i + 1;
+    }
+    (length * best.len() as f32 / pieces as f32 >= DOORWAY).then(|| (at(best.start), at(best.end)))
+}
+
+/// The least of a floor's side that is a way through (world units): half a
+/// body's width, as a doorway is often shared by two floors.
+const DOORWAY: f32 = 0.2;
+
 /// Whether a standing body fits anywhere on `poly`: at its centre, or at
 /// a corner pulled [`CLEARANCE`] toward the centre. Judged at the centre
 /// alone, a floor whose middle runs in under a low lip (the floor a crouch
@@ -935,6 +966,38 @@ impl NavMesh {
         edges.extend(back);
         mesh.set_edges(edges);
         mesh
+    }
+
+    /// Links two floors that share a side a wall stands on the middle of,
+    /// through its widest open part: a doorway in a long wall is a short
+    /// piece of the floor's side, and [`Self::from_collision`] judges a side
+    /// at its middle. Returns how many sides it opened.
+    pub(crate) fn add_doorways(&mut self, walls: &Walls) -> usize {
+        let linked: FxHashSet<_> = self.edges.iter().map(|e| (e.from, e.to)).collect();
+        let mut sides: FxHashMap<_, (u32, V3, V3)> = FxHashMap::default();
+        let mut found = Vec::new();
+        for (i, poly) in self.polys.iter().enumerate() {
+            let i = i as u32;
+            let n = poly.verts.len();
+            for k in 0..n {
+                let (a, b) = (poly.verts[k], poly.verts[(k + 1) % n]);
+                let Some((other, a, b)) = sides.insert(pair(key(a), key(b)), (i, a, b)) else { continue };
+                if other == i
+                    || linked.contains(&(i, other))
+                    || ![i, other].iter().all(|&p| stands_on(walls, &self.polys[p as usize]))
+                {
+                    continue;
+                }
+                if let Some((a, b)) = open_part(walls, a, b) {
+                    found.extend([(i, other), (other, i)].map(|(from, to)| Edge { from, to, a, b, kind: Kind::Walk }));
+                }
+            }
+        }
+        let opened = found.len() / 2;
+        let mut edges = std::mem::take(&mut self.edges);
+        edges.extend(found);
+        self.set_edges(edges);
+        opened
     }
 
     /// Links each ledge and the top of each slope too steep to stand on

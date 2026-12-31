@@ -382,6 +382,22 @@ fn a_campaign_s_mesh_walks_off_a_high_ledge_and_slides_out_to_the_ground() {
 }
 
 #[test]
+fn a_campaign_s_mesh_goes_through_a_doorway_off_the_middle_of_a_wall() {
+    let floor = |x: f32| Poly::new(vec![[x, 0.0, 0.0], [x + 2.0, 0.0, 0.0], [x + 2.0, 6.0, 0.0], [x, 6.0, 0.0]]);
+    let wall = |from: f32, to: f32| [[2.0, from, -1.0], [2.0, to, -1.0], [2.0, to, 2.0], [2.0, from, 2.0]];
+    let two = || NavMesh::with_polys(vec![floor(0.0), floor(2.0)]);
+    let (left, right) = (wall(-1.0, 4.0), wall(5.0, 7.0));
+    let mut m = two();
+    assert_eq!(m.add_doorways(&Walls::from_polygons([&left[..], &right[..]])), 1);
+    assert_eq!((kinds(&m, 0, 1), kinds(&m, 1, 0)), (vec![Kind::Walk], vec![Kind::Walk]));
+    let through = m.out(0).next().unwrap();
+    let (low, high) = (through.a[1].min(through.b[1]), through.a[1].max(through.b[1]));
+    assert!(low > 3.95 && high < 5.05 && high - low > 0.8, "{low} to {high}");
+    let whole = wall(-1.0, 7.0);
+    assert_eq!(two().add_doorways(&Walls::from_polygons([&whole[..]])), 0);
+}
+
+#[test]
 fn a_stair_standing_on_an_uncut_floor_is_walked_up() {
     // The floor runs on under the treads, as a block-out's does.
     let m = floors(&[
