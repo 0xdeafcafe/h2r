@@ -368,7 +368,8 @@ scenario picker. You can edit the script with no map open.
 Each pane's head has **Save**, its test (**Test my waves** or **Walk
 phases**), where the variant is saved, or that it changed since, and
 **Marks in the picture**. The test runs the editor's setup as it is now, unsaved edits
-included, and is refused for the reason Save is
+included, and is refused for the reason Save is, or for defend points the game
+would not build over
 (`SetupAction::Playtest`, `App::playtest_map_mode`):
 
 | Test | What runs | What it does not do |
@@ -386,7 +387,7 @@ part done, missing (Save waits on it) or worth a look.
 | Check | Save waits on it |
 |---|---|
 | A wave drop | yes |
-| A defend point for the home team | no |
+| A defend point for each team, or none: the game then finds the bases from the map's flags | no, but **Test my waves** does |
 | Crates | no, optional |
 | The waves' problems against the map | no |
 | Saved and up to date | no |

@@ -53,6 +53,17 @@ fn started(play: &mut Play, app: &mut App) -> PathBuf {
     launch::launch_copy(launch.map_dir.as_deref().unwrap(), &launch.level)
 }
 
+/// The game would run a plain round there, and say why in its log alone.
+#[test]
+fn firefight_on_a_level_without_its_ground_is_refused_in_words() {
+    let (_t, mut app, mut play) = on_disc("firefight-start", STORM);
+    let map = app.session.map_name().unwrap().to_owned();
+    app.pairing.modes.set(&map, mode::Mode::Firefight);
+    assert_eq!(play.start_own(&mut app).unwrap_err(), NO_WAVE_GROUND);
+    app.pairing.modes.set(&map, mode::Mode::Default);
+    assert_eq!(Play::chosen_variant(&app), Ok(None));
+}
+
 #[test]
 fn a_start_waits_for_the_package_once() {
     let (_t, mut app, mut play) = on_disc("with-package", STORM);

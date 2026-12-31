@@ -156,6 +156,9 @@ use sync::Baseline;
 /// How long a launched game may take to open its socket (`h2 play` may
 /// build the game image first).
 pub const LAUNCH_WAIT: Duration = Duration::from_secs(20 * 60);
+
+/// Why Firefight does not start on a level of the disc as it is.
+const NO_WAVE_GROUND: &str = "this level isn't set up for Firefight. Place its marks in the Firefight pane, then press Test my waves there";
 /// Who plays a game type's script in Studio's own game when no bots were
 /// picked for it: seven, so with you there are two teams of four.
 const SCRIPT_BOTS: boot::editor_bots::Request =
@@ -1155,7 +1158,17 @@ impl Play {
     /// `None` for the game's default.
     fn chosen_variant(app: &App) -> Result<Option<String>, String> {
         let Some(document) = app.session.map_name() else { return Ok(None) };
-        app.pairing.modes.get(document).variant_text()
+        let mode = app.pairing.modes.get(document);
+        if mode == mode::Mode::Firefight && !Self::holds_waves(app) {
+            return Err(NO_WAVE_GROUND.to_owned());
+        }
+        mode.variant_text()
+    }
+
+    /// Whether the open level has the squads Firefight's waves spawn into. The
+    /// game runs none on another level, and says so only in its log.
+    fn holds_waves(app: &App) -> bool {
+        app.session.encounters().is_some_and(|e| e.now.squads.iter().any(|s| s.name().starts_with("ff_slot_")))
     }
 
     fn start_own_variant(&mut self, app: &mut App, variant: Option<&str>) -> Result<(), String> {

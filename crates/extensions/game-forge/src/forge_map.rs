@@ -180,7 +180,9 @@ fn open_checked(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> anyhow::Result<O
         Some(crate::map_variant::read_installed(&source.base_name)
             .context("The installed map the kit was built on is unknown.")?)
     } else {
-        None
+        // ick plays an edited copy, and says which map it is a copy of.
+        game_core::map_override::dir()
+            .and_then(|dir| forge::files::play_base::read(&dir, &source.base_name))
     };
     let mut file = crate::bots_nav_auto::VfsFile::open(Arc::clone(vfs), &loaded.path)?;
     let len = file.seek(SeekFrom::End(0))?;

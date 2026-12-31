@@ -395,7 +395,9 @@ impl Driver {
         }
         self.draft = take_draft().or_else(|| crate::lobby_start::forge_map().map(Draft::Saved));
         let mut editor = Editor::new(opened, &self.data, loaded.scenario, self.calls.clone());
-        editor.set_map_name(editor.session.document().base.map.clone());
+        // The running cache's own name, which a copy to reload is named for:
+        // a level of the store or a package has another than its base's.
+        editor.set_map_name(loaded.name.clone());
         // The body D-pad Up swaps into: the profile's choice
         // (docs/game/forge-design-slices.md, "The monitor body").
         if let Some(store) = self.store.as_deref() {

@@ -281,7 +281,12 @@ fn firefight_places_marks_edits_waves_and_saves_a_variant() {
     let checks = s["checklist"].as_array().unwrap();
     assert_eq!(checks[0]["label"], "Wave drop");
     assert_eq!(checks[0]["done"], true, "{s}");
-    assert_eq!(checks[1]["done"], true, "a red defend point for the red home");
+    assert_eq!(checks[1]["done"], false, "red alone has a defend point");
+    let one = api.call(&mut app, m::FIREFIGHT_SET, json!({"playtest": true}));
+    assert!(format!("{one:?}").contains("one for each team"), "{one:?}");
+    call(&mut api, &mut app, m::FIREFIGHT_PLACE, json!({"label": "ff_base", "position": [9, 2, 0]}));
+    let s = call(&mut api, &mut app, m::FIREFIGHT_STATUS, json!({}));
+    assert_eq!(s["checklist"][1]["done"], true, "the second is the other team's: {s}");
     call(&mut api, &mut app, m::FIREFIGHT_SUPPLY, json!({"kind": "ammo", "item": "multiplayer\\powerups\\ammo", "position": [0, 0, 1]}));
     call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "f", "name": "f"}));
     let saved = call(&mut api, &mut app, m::FIREFIGHT_SAVE, json!({"package": "f"}));

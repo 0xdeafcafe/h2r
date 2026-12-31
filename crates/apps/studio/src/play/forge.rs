@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use super::link::Purpose;
 use super::{Play, launch};
 use crate::app::App;
+use crate::app::game_setup::variant_doc;
+use forge::files::play_base;
 
 impl Play {
     /// The own game, in editor mode and in Forge, on the open map: the
@@ -25,6 +27,13 @@ impl Play {
         let mut launch = self.prepare_with_copy(app, None, None, None, None, Some(setup))?;
         launch.forge = true;
         launch.map_variant_file = map_variant_file(app, &launch.level)?;
+        if let Some(dir) = &launch.map_dir {
+            // The game plays an edited copy, whose own hash no variant names.
+            let copy = launch::launch_copy(dir, &launch.level);
+            let map = copy.file_stem().and_then(|s| s.to_str()).unwrap_or(&launch.level).to_owned();
+            let base = forge_doc::MapRef { map, sha256: variant_doc::base_hash(app)? };
+            play_base::write(dir, &base).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
         self.run_launch(app, launch)?;
         Ok(())
     }
@@ -58,6 +67,11 @@ impl Play {
     pub(super) fn forge_tool_answer(&self, app: &mut App, method: &str, result: Result<Value, agent_proto::RpcError>) {
         match result {
             Ok(reply) => {
+                let refused = reply.get("draft_refused").and_then(Value::as_str);
+                if let Some(why) = refused.filter(|why| app.forge_variants.live.refused.as_deref() != Some(why)) {
+                    app.error(format!("Forge opened without your map variant: {why}"));
+                    app.forge_variants.live.refused = Some(why.to_owned());
+                }
                 app.forge_variants.live.tool = reply.get("tool")
                     .and_then(|tool| serde_json::from_value::<Tool>(tool.clone()).ok());
             }
@@ -96,6 +110,7 @@ impl Play {
         if !running {
             app.forge_variants.live.pool = None;
             app.forge_variants.live.tool = None;
+            app.forge_variants.live.refused = None;
         }
         if let Some(next) = pool_due(running, now, self.next_forge_pool) {
             self.next_forge_pool = next;

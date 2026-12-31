@@ -511,7 +511,10 @@ with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); i
 same searchable game-type picker (`ui/play/launch_options.rs`). Choose a
 built-in game type, a saved variant, Siege or Firefight. **Use a file…**
 takes the path of a `.h2variant` or `.rules` file. For Firefight,
-`game.start` accepts `script: "firefight"` or `mode: "firefight"`.
+`game.start` accepts `script: "firefight"` or `mode: "firefight"`. A level of
+the disc has no squads for its waves to spawn into, and the start is refused
+with the way there: the Firefight pane's **Test my waves**
+([game-setup.md](game-setup.md)).
 
 The Game pane holds the live session, bots, player and advanced controls.
 **Changes** at the foot says where each change stands in the running game

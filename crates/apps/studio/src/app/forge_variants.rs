@@ -1075,6 +1075,8 @@ pub struct LiveThings {
     pub pool: Option<(u32, u32)>,
     /// The latest confirmed tool of the paired monitor.
     pub tool: Option<agent_proto::forge::Tool>,
+    /// Why the game opened without the variant it was started with.
+    pub refused: Option<String>,
 }
 
 impl LiveThings {

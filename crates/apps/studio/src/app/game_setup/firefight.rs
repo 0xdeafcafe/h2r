@@ -410,12 +410,11 @@ pub fn places(session: &Session) -> Vec<(usize, LabelKind, [f32; 3], f32, u8)> {
 }
 
 /// The Firefight editor's readiness list: a drop (Save waits on it), the
-/// home team's defend point, crates, the wave set's problems against the
-/// map, and whether the variant is saved. `bases` counts defend points by
+/// defend points ([`bases_problem`]), crates, the wave set's problems against
+/// the map, and whether the variant is saved. `bases` counts defend points by
 /// team; `saved` is whether the edit target holds the variant.
-pub fn checklist(drops: usize, bases: [usize; 2], home: u8, crates: usize, problems: usize, saved: bool, dirty: bool) -> Vec<Check> {
-    let team = if home == 0 { "red" } else { "blue" };
-    let home_bases = bases[usize::from(home.min(1))];
+pub fn checklist(drops: usize, bases: [usize; 2], crates: usize, problems: usize, saved: bool, dirty: bool) -> Vec<Check> {
+    let bases_wrong = bases_problem(bases);
     vec![
         Check {
             label: "Wave drop",
@@ -424,9 +423,13 @@ pub fn checklist(drops: usize, bases: [usize; 2], home: u8, crates: usize, probl
             blocks: true,
         },
         Check {
-            label: "Home defend point",
-            done: home_bases > 0,
-            note: if home_bases > 0 { format!("{home_bases} for {team}") } else { format!("None for {team}, the home team") },
+            label: "Defend points",
+            done: bases_wrong.is_none(),
+            note: match bases_wrong {
+                Some(why) => why,
+                None if bases == [0, 0] => "Optional: found from the map's flags".into(),
+                None => "One for each team".into(),
+            },
             blocks: false,
         },
         Check {
@@ -456,6 +459,14 @@ pub fn checklist(drops: usize, bases: [usize; 2], home: u8, crates: usize, probl
             blocks: false,
         },
     ]
+}
+
+/// Why the game would build no ground over these defend points
+/// (`firefight_kit`'s labels): it takes one for each team, or finds both
+/// itself.
+fn bases_problem(bases: [usize; 2]) -> Option<String> {
+    let [red, blue] = bases;
+    (bases != [0, 0] && bases != [1, 1]).then(|| format!("Place one for each team, or none ({red} red, {blue} blue)"))
 }
 
 /// The item collections of the open map a crate may spawn, by path.
@@ -641,6 +652,9 @@ impl App {
         if let Some(open) = self.forge_variants.open.as_ref().filter(|o| o.dirty()) {
             return Err(format!("Forge's open variant {} has unsaved edits: save or close it first", open.doc.title));
         }
+        if let Some(why) = bases_problem(self.firefight_bases()) {
+            return Err(format!("defend points: {why}"));
+        }
         let sha = variant_doc::base_hash(self)?;
         let doc = self.firefight_document(sha)?;
         let what = if self.firefight_dirty() {
@@ -677,18 +691,24 @@ impl App {
         fw::problems(&t.waves, &t.built_classes(), drops)
     }
 
+    /// The open map's defend points, by team.
+    fn firefight_bases(&self) -> [usize; 2] {
+        let mut bases = [0usize; 2];
+        for p in places(&self.session).iter().filter(|p| p.1 == LabelKind::Base) {
+            bases[usize::from(p.4.min(1))] += 1;
+        }
+        bases
+    }
+
     /// [`checklist`] for the open map.
     pub fn firefight_checklist(&mut self) -> Vec<Check> {
         let problems = self.firefight_problems().len();
         let dirty = self.firefight_dirty();
         let places = places(&self.session);
         let drops = places.iter().filter(|p| p.1 == LabelKind::Drop).count();
-        let mut bases = [0usize; 2];
-        for p in places.iter().filter(|p| p.1 == LabelKind::Base) {
-            bases[usize::from(p.4.min(1))] += 1;
-        }
+        let bases = self.firefight_bases();
         let t = self.firefight_tool();
-        checklist(drops, bases, t.home, t.supplies.len(), problems, t.source.is_some(), dirty)
+        checklist(drops, bases, t.supplies.len(), problems, t.source.is_some(), dirty)
     }
 
     /// What `firefight.status` answers.
@@ -796,17 +816,17 @@ mod tests {
     }
 
     #[test]
-    fn the_checklist_waits_on_a_drop_and_names_the_home_team() {
-        let c = checklist(0, [0, 1], 0, 0, 2, false, false);
+    fn the_checklist_waits_on_a_drop_and_wants_a_defend_point_for_each_team() {
+        let c = checklist(0, [0, 1], 0, 2, false, false);
         assert_eq!(c.iter().filter(|c| c.blocks && !c.done).count(), 1);
         assert_eq!(c[0].label, "Wave drop");
-        assert_eq!(c[1].note, "None for red, the home team");
+        assert_eq!(c[1].note, "Place one for each team, or none (0 red, 1 blue)");
         assert_eq!(c[3].note, "2 problems");
         assert_eq!(c[4].note, "Not in the edit target yet");
-        let c = checklist(3, [0, 1], 1, 2, 0, true, false);
+        let c = checklist(3, [0, 0], 2, 0, true, false);
         assert!(c.iter().all(|c| c.done), "{c:?}");
-        assert_eq!(c[1].note, "1 for blue");
-        assert_eq!(checklist(3, [1, 1], 0, 0, 0, true, true)[4].note, "Unsaved changes");
+        assert_eq!(checklist(3, [1, 1], 0, 0, true, true)[1].note, "One for each team");
+        assert_eq!(checklist(3, [1, 1], 0, 0, true, true)[4].note, "Unsaved changes");
     }
 
     #[test]

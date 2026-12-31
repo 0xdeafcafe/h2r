@@ -96,6 +96,8 @@ fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<Stri
     counted(result.map_err(|e| e.to_string()))
 }
 
+pub mod play_base;
+
 /// The map variant store (docs/extensions/forge/forge-map-variants.md, "The map variant
 /// file"): `<data>/map-variants/<base map>/<stem>.h2mapvariant`, with the ones
 /// fetched from Live under `live/`, and the `map-variant` items of the

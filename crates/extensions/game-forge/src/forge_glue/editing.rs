@@ -150,6 +150,11 @@ pub struct Editor {
     /// the profile's store ([`Editor::take_setting_writes`]).
     setting_writes: Vec<(&'static str, settings::Value)>,
     notice: Option<(String, u32)>,
+    /// The variant the session was asked to open with is being loaded.
+    loading_draft: bool,
+    /// Why that variant was not opened, for as long as the session lasts
+    /// (`forge.status`'s `draft_refused`).
+    draft_refused: Option<String>,
     /// The right trigger is held: a held thing is being turned.
     rotating: bool,
     /// The sentence of the last refused edit and its tick: the readout's
@@ -297,6 +302,8 @@ impl Editor {
             surfaces: Vec::new(),
             setting_writes: Vec::new(),
             notice: None,
+            loading_draft: false,
+            draft_refused: None,
             rotating: false,
             refusal: None,
             link_dialog: None,
@@ -531,8 +538,19 @@ impl Editor {
     /// Loads the saved map `name` into the session as it opens (the Forge
     /// lobby's choice). A refusal is the editor's notice.
     pub fn load_draft(&mut self, tick: u32, name: String) {
+        self.loading_draft = true;
         if let Err(reason) = self.choose(tick, Choice::Load(name)) {
+            self.refuse_draft(&reason);
             self.notice = Some((reason, tick));
+        }
+    }
+
+    /// A notice passes and the map plays on without the variant, so the
+    /// log and `forge.status` keep the reason.
+    fn refuse_draft(&mut self, reason: &str) {
+        if std::mem::take(&mut self.loading_draft) {
+            logging::info!(target: "forge", "the map variant asked for was not opened: {reason}");
+            self.draft_refused = Some(reason.to_owned());
         }
     }
 
@@ -542,6 +560,7 @@ impl Editor {
     /// by the session's load (`Session::load_variant`, which needs the
     /// session's base); the refusal is the editor's notice.
     pub fn load_draft_doc(&mut self, tick: u32, doc: forge_doc::ForgeDoc) {
+        self.loading_draft = true;
         if let Err(reason) = self.load_with(tick, move |_, base| {
             if !doc.base.map.eq_ignore_ascii_case(&base.map) {
                 return Err(format!(
@@ -551,6 +570,7 @@ impl Editor {
             }
             Ok(doc)
         }) {
+            self.refuse_draft(&reason);
             self.notice = Some((reason, tick));
         }
     }
@@ -782,7 +802,7 @@ impl Editor {
             "body_choice":self.body.key(),
             "bodies":self.body_rows().iter().map(|r| json!({"kind":r.body.key(), "name":r.label, "refused":r.refused})).collect::<Vec<_>>(),
             "pending_call":self.pending.is_some(), "pending_file":self.file_job.is_some(), "file":self.filename,
-            "notice":self.notice.as_ref().map(|(text,_)|text)
+            "notice":self.notice.as_ref().map(|(text,_)|text), "draft_refused":self.draft_refused
         })
     }
 
@@ -2241,7 +2261,10 @@ impl Editor {
                 }
                 self.variants = listed;
             }
-            Ok(FileResult::Loaded(pending)) => self.pending = Some(pending),
+            Ok(FileResult::Loaded(pending)) => {
+                self.loading_draft = false;
+                self.pending = Some(pending);
+            }
             Ok(FileResult::Ground(done)) => {
                 // No edit runs while a file job does: the copy is the
                 // session as it was, with the build recorded.
@@ -2304,6 +2327,8 @@ impl Editor {
                 {
                     let _ = answer.send(Err(reason.clone()));
                 }
+                self.refuse_draft(&reason);
+                logging::info!(target: "forge", "refused: {reason}");
                 self.notice = Some((reason, tick));
             }
         }
