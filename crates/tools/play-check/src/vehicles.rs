@@ -149,7 +149,7 @@ fn loaded_tags<E>(
                 GROUP,
                 id,
                 Status::NotRun,
-                format!("No level floor was found near the player to spawn {name}."),
+                format!("No level floor with room around it was found near the player to spawn {name}."),
             ))?;
             continue;
         };
@@ -190,21 +190,39 @@ fn loaded_tags<E>(
     Ok(())
 }
 
+/// A floor's point under `start` when it is nearly level.
+fn level_floor<E>(run: &mut Checks<'_, E>, start: [f64; 3]) -> Option<[f64; 3]> {
+    let hit = trace(run, start, [0.0, 0.0, -2.5])?;
+    let level = hit["plane"][2].as_f64().is_some_and(|normal| normal >= 0.95);
+    level.then(|| point(&hit["position"])).flatten()
+}
+
+fn trace<E>(run: &mut Checks<'_, E>, start: [f64; 3], delta: [f64; 3]) -> Option<Value> {
+    run.call("collision.trace", json!({"start":start,"delta":delta,"flags":13})).ok()
+}
+
+/// Level ground near the player with room for a vehicle: the floor holds one
+/// height as far as a tank reaches, and nothing stands within that.
 fn spawn_position<E>(run: &mut Checks<'_, E>, [x, y, z]: [f64; 3]) -> Option<[f64; 3]> {
-    for [dx, dy] in [[3.0, 0.0], [-3.0, 0.0], [0.0, 3.0], [0.0, -3.0]] {
-        let start = [x + dx, y + dy, z + 1.0];
-        let floor = run
-            .call(
-                "collision.trace",
-                json!({"start":start,"delta":[0.0,0.0,-2.5],"flags":13}),
-            )
-            .ok()?;
-        if floor["plane"][2]
-            .as_f64()
-            .is_some_and(|normal| normal >= 0.85)
-            && let Some([x, y, z]) = point(&floor["position"])
-        {
-            return Some([x, y, z + 0.5]);
+    const REACH: f64 = 1.6;
+    const AROUND: [[f64; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
+    for ring in [3.0, 4.5, 6.0, 8.0] {
+        for turn in 0..8 {
+            let (dy, dx) = (f64::from(turn) * std::f64::consts::FRAC_PI_4).sin_cos();
+            let Some([cx, cy, floor]) = level_floor(run, [x + dx * ring, y + dy * ring, z + 1.0]) else {
+                continue;
+            };
+            let roomy = AROUND.iter().all(|[ax, ay]| {
+                let out = [ax * REACH, ay * REACH, 0.0];
+                let clear = trace(run, [cx, cy, floor + 0.7], out)
+                    .is_some_and(|hit| hit["fraction"].as_f64().is_some_and(|f| f >= 1.0));
+                clear
+                    && level_floor(run, [cx + out[0], cy + out[1], floor + 0.7])
+                        .is_some_and(|[_, _, edge]| (edge - floor).abs() < 0.15)
+            });
+            if roomy {
+                return Some([cx, cy, floor + 0.5]);
+            }
         }
     }
     None
