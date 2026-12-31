@@ -176,7 +176,7 @@ impl<R: Read + Seek> Palettes<'_, R> {
             name: self.string(start, "name"),
             position: floats(start, "position"),
             facing: floats(start, "facing"),
-            flags: start_flags(int(start, "flags") as u32),
+            flags: start_flags(int(start, "flags").max(0) as u32, losses),
             place_on: int(start, "place_on") as u16,
             character,
             primary,
@@ -193,17 +193,37 @@ impl<R: Read + Seek> Palettes<'_, R> {
     }
 }
 
-/// Halo 2 puts `initially asleep` before Halo 3's first flag, and has none
-/// of the two about vehicles.
-fn start_flags(halo3: u32) -> u32 {
-    (halo3 & 0b1101) << 1
+/// Halo 2's bit for each of Halo 3's start flags, as its engine reads them.
+/// `squad_get_actor_starting_location` (`0x2039d0`) ranks a start with bit 3
+/// over every seat, so it is always used; `actor_place` (`0x1e0850`) hides
+/// the object of one with bit 4. Bit 0 there is Halo 2's own, asleep.
+fn start_flags(halo3: u32, losses: &mut Losses) -> u32 {
+    const BITS: [(u32, u32); 2] = [(2, 3), (3, 4)];
+    if halo3 & 1 != 0 {
+        losses.add("a start whose infection forms burst when placed: they are placed whole");
+    }
+    if halo3 & 0b11_0000 != 0 {
+        losses.add("a start whose vehicle is open, or is destroyed with no driver: Halo 2 has no flag for it");
+    }
+    moved(halo3, &BITS)
 }
 
-/// Halo 2's bit for each of Halo 3's squad flags. A squad placed as the
-/// level starts is placed by a script instead ([`Cast::at_start`]).
+/// Halo 2's bit for each of Halo 3's squad flags, as its engine reads them:
+/// `squad_new` (`0x200c20`) copies 8 and 9 to the bits `ai_set_blind` and
+/// `ai_set_deaf` write (`ai_script_state_methods/squads.rs`), `actor_place`
+/// hands 10 to a new actor as its idle bit (`sim-ai/src/spawn.rs`), and
+/// `squad_create` (`0x201520`) sets for 13 what `unit_set_enterable_by_player`
+/// clears on the squad's vehicle. Bit 12 places a squad as the level starts
+/// (`0x200d80`), but on every difficulty, so a script does that instead
+/// ([`Cast::at_start`]).
 fn squad_flags(halo3: u32) -> u32 {
     const BITS: [(u32, u32); 4] = [(1, 8), (2, 9), (3, 10), (5, 13)];
-    BITS.iter().filter(|(from, _)| halo3 & (1 << from) != 0).fold(0, |all, (_, to)| all | 1 << to)
+    moved(halo3, &BITS)
+}
+
+/// The bits of `from`, each at its other place.
+fn moved(from: u32, places: &[(u32, u32)]) -> u32 {
+    places.iter().filter(|(bit, _)| from & (1 << bit) != 0).fold(0, |all, (_, to)| all | 1 << to)
 }
 
 /// The name of a squad's fireteam `team`, within Halo 2's 31 letters.
@@ -501,7 +521,11 @@ mod tests {
     fn flags_land_on_halo_2s_bits() {
         assert_eq!(squad_flags(0b10_1110), 1 << 8 | 1 << 9 | 1 << 10 | 1 << 13);
         assert_eq!(squad_flags(1 << 4), 0, "placed by a script instead");
-        assert_eq!(start_flags(0b11_1101), 0b1_1010);
+        let mut losses = Losses::default();
+        assert_eq!(start_flags(0b1100, &mut losses), 0b1_1000);
+        assert!(losses.is_empty());
+        assert_eq!(start_flags(0b1_0001, &mut losses), 0);
+        assert_eq!(losses.lines().len(), 2);
         assert_eq!(fireteam_name(&"a".repeat(31), 12).len(), 31);
     }
 }
