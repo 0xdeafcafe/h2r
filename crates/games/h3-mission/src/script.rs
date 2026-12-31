@@ -663,7 +663,13 @@ impl<'a> Translator<'a> {
             return Value::of(node, types::VOID);
         }
         let yes = self.value(yes, want, frame);
-        let no = no.map_or_else(|| self.zero(self.none_of(e, want)), |no| self.value(no, want, frame));
+        let no = match no {
+            Some(no) => self.value(no, want, frame),
+            None => {
+                let none = self.none_of(e, want);
+                self.zero(none)
+            }
+        };
         let (t, unknown) = (yes.ty, yes.unknown && no.unknown);
         Value { unknown, ..Value::of(Node::call("if", [test.node, yes.node, no.node]), t) }
     }

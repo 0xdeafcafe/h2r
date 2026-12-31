@@ -34,15 +34,15 @@ const PLACED: [&str; 10] = [
 /// The tag groups a script's tag type can name.
 fn groups(ty: &str) -> &'static [[u8; 4]] {
     match ty {
-        "sound" => &[*b"snd!"],
-        "looping_sound" => &[*b"lsnd"],
-        "effect" => &[*b"effe"],
-        "damage" | "damage_effect" => &[*b"jpt!"],
-        "animation_graph" => &[*b"jmad"],
-        "render model" => &[*b"mode"],
-        "bitmap" => &[*b"bitm"],
+        "sound" => const { &[*b"snd!"] },
+        "looping_sound" => const { &[*b"lsnd"] },
+        "effect" => const { &[*b"effe"] },
+        "damage" | "damage_effect" => const { &[*b"jpt!"] },
+        "animation_graph" => const { &[*b"jmad"] },
+        "render model" => const { &[*b"mode"] },
+        "bitmap" => const { &[*b"bitm"] },
         "object_definition" => {
-            &[*b"weap", *b"vehi", *b"bipd", *b"eqip", *b"scen", *b"bloc", *b"mach", *b"ctrl", *b"proj", *b"crea"]
+            const { &[*b"weap", *b"vehi", *b"bipd", *b"eqip", *b"scen", *b"bloc", *b"mach", *b"ctrl", *b"proj", *b"crea"] }
         }
         _ => &[],
     }
