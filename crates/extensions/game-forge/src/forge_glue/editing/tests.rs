@@ -2022,7 +2022,8 @@ mod rebuild {
     fn opened_over(e: &Editor, palette: Vec<forge::PaletteItem>) -> Opened {
         let mut opened = opened();
         let world = Some(WorldBounds { min: [-10.; 3], max: [10.; 3] });
-        let limits = Limits { world, ..Limits::default() };
+        let base_counts = palette.iter().map(|p| (p.block, 2)).collect();
+        let limits = Limits { world, base_counts, ..Limits::default() };
         opened.tags = (0..palette.len() as u32).map(|i| 100 + i).collect();
         opened.session = Session::new(e.session.document().clone(), limits, palette, 8).unwrap();
         opened

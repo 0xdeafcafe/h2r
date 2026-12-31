@@ -276,7 +276,14 @@ fn a_panel_at_rest_asks_for_no_frame() {
     for at in Moment::ALL.into_iter().filter(|at| !works.contains(at)) {
         let mut it = Laid::new(at);
         crate::theme::motion::force_reduced(Some(false));
-        it.h.frames(&mut it.app, 400).unwrap();
-        assert_ne!(it.h.studio.busy(), Some("assistant"), "{at:?} still asks for frames");
+        let mut quiet = 0;
+        for _ in 0..400 {
+            it.h.frames(&mut it.app, 1).unwrap();
+            quiet = if it.h.studio.busy() == Some("assistant") { 0 } else { quiet + 1 };
+            if quiet == 30 {
+                break;
+            }
+        }
+        assert_eq!(quiet, 30, "{at:?} still asks for frames");
     }
 }
