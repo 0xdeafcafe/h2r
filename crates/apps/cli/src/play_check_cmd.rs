@@ -136,7 +136,8 @@ fn game_arg(name: &str) -> Result<Game> {
 }
 
 const BOOT_TIME: Duration = Duration::from_secs(75);
-const LEVEL_TIME: Duration = Duration::from_secs(240);
+/// Every check of one level under each physics; [`CHECK_TIME`] catches a hang.
+const LEVEL_TIME: Duration = Duration::from_secs(15 * 60);
 const OPEN_TIME: Duration = Duration::from_secs(65);
 const CHECK_TIME: Duration = Duration::from_secs(24);
 /// A whole level, played faster than real time.
