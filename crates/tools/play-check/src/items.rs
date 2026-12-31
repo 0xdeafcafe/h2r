@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
@@ -33,6 +34,9 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
     }
     let tags: Vec<&str> = weapons.iter().filter_map(|w| w["tag"].as_str()).collect();
     let mut start = None;
+    // The kinds fired already. Each copy is picked up, one is fired: firing
+    // them all outlasts a match, which then starts over.
+    let mut fired = BTreeSet::new();
     let mut copies = BTreeMap::new();
     for weapon in weapons {
         if !weapon["id"].as_str().is_some_and(|id| id.starts_with("weapon.")) {
@@ -73,8 +77,13 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
             start,
             same,
             other: tags.iter().copied().find(|t| Some(*t) != own),
+            fires: !fired.contains(name),
+            picked: Cell::new(false),
         };
         trial.check(run)?;
+        if trial.picked.get() {
+            fired.insert(name);
+        }
     }
     Ok(())
 }
@@ -93,6 +102,9 @@ struct Weapon<'a> {
     same: Vec<&'a str>,
     /// Another weapon of the level, held while this one is picked up.
     other: Option<&'a str>,
+    /// Whether to fire it once it is held.
+    fires: bool,
+    picked: Cell<bool>,
 }
 
 /// Where the player stands to pick a weapon up, from it: a wall or a ledge
@@ -202,6 +214,7 @@ impl Weapon<'_> {
                 let Some(held) = held else {
                     return Ok(());
                 };
+                self.picked.set(true);
                 held
             }
             Err(fault) => return self.emit(run, fault_result(WEAPONS, &key, &fault)),
@@ -212,7 +225,7 @@ impl Weapon<'_> {
                 json!({"player":format!("player.{}",self.index),"pos":start}),
             );
         }
-        if self.name.contains(r"\melee\") {
+        if !self.fires || self.name.contains(r"\melee\") {
             return Ok(());
         }
         run.wait_ticks(20).ok();
