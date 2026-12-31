@@ -14,7 +14,10 @@
 //! ([`ObjectKind::of_header`]), or an item, scenery or machine whose
 //! definition's source lists it ([`FloaterSource::kinds`]), with a physics
 //! body and no parent (a rider or a carried crate moves with what holds
-//! it). The lift is weighed against the gravity the match's physics gives
+//! it). A living biped is not: none of the three games lifts or slows one
+//! that wades, and a Halo 1 or Halo 3 step builds each tick's walk on the
+//! last tick's velocity, so a push from here every tick would hold it still.
+//! A dead one drifts. The lift is weighed against the gravity the match's physics gives
 //! every object ([`sim_objects::gravity`]). A vehicle whose physics floats it
 //! itself is left out ([`MovementStep::reads_water`], Halo 1's: its step
 //! places the vehicle, so a push from here would be undone the next tick).
@@ -25,6 +28,7 @@
 use std::sync::Mutex;
 
 use guest_layout::entry::{Cx, EntryError};
+use guest_layout::object::DEPLETED;
 use sim_core::water::Bodies;
 use sim_objects::{ObjectCore, ObjectTable};
 use sim_objects::defs::GuestTags;
@@ -70,6 +74,10 @@ fn candidates(objects: &Mutex<ObjectTable>, sources: &FloaterSources, vehicles: 
                 sources.claiming(data, datum)?.kinds().contains(&kind).then_some(kind)
             })?;
             if record.body_addr == 0 || (kind == ObjectKind::Vehicle && !vehicles) {
+                return None;
+            }
+            let dead = record.field(ObjectCore::DAMAGE_FLAGS) & DEPLETED != 0;
+            if kind == ObjectKind::Biped && !dead {
                 return None;
             }
             let physics = record.field(ObjectCore::PHYSICS);

@@ -29,7 +29,7 @@
 //! |---|---|---|---|
 //! | vehicle | [`VEHICLE_DENSITY`] | [`VEHICLE_DRAG`] | floats half under, as a hull does |
 //! | crate | [`CRATE_DENSITY`] | [`CRATE_DRAG`] | floats, mostly under |
-//! | biped | [`BIPED_DENSITY`] | [`BIPED_DRAG`] | wading and swimming are not Halo 2: the lift is nil, drag alone slows it, and it stands on the bottom |
+//! | biped | [`BIPED_DENSITY`] | [`BIPED_DRAG`] | a dead one (a living biped is not asked): no lift, drag alone slows it, and it sinks to the bottom |
 //!
 //! The box is the cube inscribed in the object's bounding sphere
 //! (`obje +0x4` radius, `+0x8` offset), the mass 1 (a mass cancels out of
@@ -428,7 +428,7 @@ mod tests {
         assert!((vehicle * VEHICLE_DENSITY - crate_ * CRATE_DENSITY).abs() < 1e-3 * vehicle, "{vehicle} {crate_}");
         // The lighter vehicle's half-under lift already beats gravity.
         assert!(vehicle / DT > G, "{}", vehicle / DT);
-        // Drag slows a wading biped, a drop in its speed and none in height.
+        // Drag slows a body, a drop in its speed and none in height.
         let r = resolve(&sources, ObjectKind::Biped, &def(TagFormat::Halo2));
         let moving = tick(&r, &b, [4.0, 0.0, 0.0]);
         assert!(moving.linear[0] < 4.0 && moving.linear[0] > 0.0, "{:?}", moving.linear);

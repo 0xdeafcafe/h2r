@@ -129,6 +129,9 @@ const STILL_UNDER_STICK: &str = "its playing animation carries no root motion un
 /// The biped part's flag bit the unit's airborne state is (the animation
 /// reads it; [`Motion::unit_airborne`]).
 pub(super) const UNIT_AIRBORNE: u8 = 1 << 2;
+/// The biped part's flag bit Halo 2 counts airborne ticks by. Halo 2's
+/// ground mode clears it, which does not run for a biped a step moves.
+const IN_THE_AIR: u8 = 1;
 
 /// The phantom loop marks the biped at 1d2765 (def30, body +348 bit 7)
 /// before applying its impulse to the rigid body at 1d30c0. Only an active
@@ -848,9 +851,10 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
     }
     // Halo 2's animation plays its airborne state while the unit's airborne
     // bit is set: the biped is airborne when the step left it no ground.
+    // Ground also ends the airborne ticks a seat's exit began.
     if prepared.pill.is_some() {
         let flags = part(host, object, BipedPart::FLAGS);
-        let flags = if after.ground_normal.is_none() { flags | UNIT_AIRBORNE } else { flags & !UNIT_AIRBORNE };
+        let flags = if after.ground_normal.is_none() { flags | UNIT_AIRBORNE } else { flags & !(UNIT_AIRBORNE | IN_THE_AIR) };
         set_part(host, object, BipedPart::FLAGS, flags);
     }
     let mut velocity = after.velocity;
@@ -1716,12 +1720,14 @@ mod tests {
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         let before = motion(&f, o, &p);
         let up = Motion { ground_normal: None, ..before };
+        // As a biped leaves a seat.
+        set_part(&mut f, o, BipedPart::FLAGS, IN_THE_AIR);
         block_on(finish(&mut f, o, &p, &before, &up));
-        assert_eq!(part(&f, o, BipedPart::FLAGS) & UNIT_AIRBORNE, UNIT_AIRBORNE);
+        assert_eq!(part(&f, o, BipedPart::FLAGS), UNIT_AIRBORNE | IN_THE_AIR);
         assert!(motion(&f, o, &p).unit_airborne);
         let down = Motion { ground_normal: Some([0.0, 0.0, 1.0]), ..before };
         block_on(finish(&mut f, o, &p, &before, &down));
-        assert_eq!(part(&f, o, BipedPart::FLAGS) & UNIT_AIRBORNE, 0);
+        assert_eq!(part(&f, o, BipedPart::FLAGS), 0);
     }
 
     #[test]

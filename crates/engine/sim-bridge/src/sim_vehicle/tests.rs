@@ -388,7 +388,7 @@ fn a_material_pair_skids_when_as_many_skid_as_roll() {
 /// Exercise the same phase as the native tick with an imported object
 /// table and the entry harness's guest callouts.
 #[test]
-fn the_water_phase_writes_a_wet_vehicle_impulse_and_preserves_a_dry_vehicle() {
+fn the_water_phase_pushes_a_wet_vehicle_and_body_and_leaves_a_dry_vehicle_and_a_wading_biped() {
     use crate::object_writes::ObjectReads;
     use guest_layout::{DatumArray, object::Object};
     use sim_core::water::{Bodies, Sample, WaveSurfaces};
@@ -420,12 +420,21 @@ fn the_water_phase_writes_a_wet_vehicle_impulse_and_preserves_a_dry_vehicle() {
     const VELOCITY: u32 = BODY + Object::VELOCITY.offset;
     const SPIN: u32 = BODY + Object::ANGULAR_VELOCITY.offset;
 
-    for (surface, want_calls) in [
-        (None, &[][..]),
-        (Some(0.0), &[ROOT_VELOCITY][..]),
-        (Some(10.0), &[ROOT_VELOCITY, OBJECT_SET_VELOCITIES_INTERNAL, HAVOK_OBJECT_SET_VELOCITIES][..]),
+    // Object header types, and the damage flags' "body depleted".
+    const BIPED: u8 = 0;
+    const VEHICLE: u8 = 1;
+    const DEAD: u16 = 1 << 2;
+    const PUSHED: &[u32] = &[ROOT_VELOCITY, OBJECT_SET_VELOCITIES_INTERNAL, HAVOK_OBJECT_SET_VELOCITIES];
+
+    for (kind, damage, surface, want_calls) in [
+        (VEHICLE, 0, None, &[][..]),
+        (VEHICLE, 0, Some(0.0), &[ROOT_VELOCITY][..]),
+        (VEHICLE, 0, Some(10.0), PUSHED),
+        (BIPED, 0, Some(10.0), &[][..]),
+        (BIPED, DEAD, Some(10.0), PUSHED),
     ] {
-        let mut guest = image(0, 0);
+        let mut guest = image(0, damage);
+        guest.set_u8(DATA_AT + 12 + 3, kind).unwrap();
         let array = DatumArray::at(ARRAY);
         array.set(&mut guest, DatumArray::MAXIMUM_COUNT, 2).unwrap();
         array.set(&mut guest, DatumArray::ELEMENT_SIZE, 12).unwrap();
@@ -490,7 +499,7 @@ fn the_water_phase_writes_a_wet_vehicle_impulse_and_preserves_a_dry_vehicle() {
         assert_eq!(calls, want_calls);
         let mut body = [0; BODY_SIZE as usize];
         run.guest.read(BODY, &mut body).unwrap();
-        let wet = surface == Some(10.0);
+        let wet = want_calls == PUSHED;
         assert_eq!(run.result, Ok(Ret::new(u32::from(wet), 0)));
         if wet {
             let velocity_z = f32::from_bits(run.guest.u32(VELOCITY + 8).unwrap());
