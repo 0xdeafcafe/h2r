@@ -10,7 +10,7 @@ Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
 ```
 scnr ─▶ Program ─▶ Translator ─▶ source ─▶ hs::compile ─▶ script tables ─┐
      ├▶ Cast (squads) ───── names ───▲                                   ├▶ Halo 2 scnr
-     └▶ Points, zones, objectives ─────┘                                 ┘
+     └▶ Points, zones, objectives ──┘                                   ┘
 ```
 
 No mission text is in the repository. The rules name builtins; the scripts come from the player's disc.
