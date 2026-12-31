@@ -95,6 +95,35 @@ pub fn block_bytes(format: wgpu::TextureFormat) -> Option<usize> {
     }
 }
 
+/// What BC blocks are repacked in for a device that takes only ASTC
+/// (`gfx::astc`).
+const ASTC: wgpu::TextureFormat =
+    wgpu::TextureFormat::Astc { block: wgpu::AstcBlock::B4x4, channel: wgpu::AstcChannel::Unorm };
+
+/// `b` in [`ASTC`].
+fn repacked(b: &Blocks) -> Option<Blocks> {
+    let kind = match b.format {
+        wgpu::TextureFormat::Bc1RgbaUnorm => gfx::dxt::BcKind::Bc1,
+        wgpu::TextureFormat::Bc2RgbaUnorm => gfx::dxt::BcKind::Bc2,
+        wgpu::TextureFormat::Bc3RgbaUnorm => gfx::dxt::BcKind::Bc3,
+        _ => return None,
+    };
+    Some(Blocks { format: ASTC, levels: b.levels.iter().map(|l| gfx::astc::from_bc(kind, l)).collect() })
+}
+
+/// Sends off what was written to `queue` once much is waiting. wgpu keeps
+/// each write's own copy until the next submit, and a map load writes a
+/// whole level's textures with no frame between them.
+fn flush_writes(queue: &wgpu::Queue, bytes: usize) {
+    const EACH: usize = 32 << 20;
+    static WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let before = WAITING.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+    if before + bytes >= EACH {
+        WAITING.store(0, std::sync::atomic::Ordering::Relaxed);
+        queue.submit(None);
+    }
+}
+
 impl Image {
     pub fn solid(rgba: [u8; 4]) -> Self {
         Self::from_rgba(1, 1, rgba.to_vec(), Vec::new())
@@ -643,10 +672,16 @@ fn track_geometry(world: &World) -> mem_watch::Gauge {
 }
 
 pub fn texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
-    if let Some(b) = &image.blocks
-        && device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
-    {
-        return block_texture(device, queue, image, b, label);
+    if let Some(b) = &image.blocks {
+        let takes = |feature| device.features().contains(feature);
+        if takes(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+            return block_texture(device, queue, image, b, label);
+        }
+        if takes(wgpu::Features::TEXTURE_COMPRESSION_ASTC)
+            && let Some(b) = repacked(b)
+        {
+            return block_texture(device, queue, image, &b, label);
+        }
     }
     let size = wgpu::Extent3d {
         width: image.width.max(1),
@@ -689,13 +724,14 @@ fn write_rgba_levels(queue: &wgpu::Queue, t: &wgpu::Texture, image: &Image) {
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
+        flush_writes(queue, bytes.len());
     }
 }
 
 /// `image` from its BC blocks (a level
 /// smaller than a block is copied at its physical, rounded-up size).
 fn block_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, b: &Blocks, label: &str) -> wgpu::TextureView {
-    let unit = block_bytes(b.format).expect("a BC format") as u32;
+    let unit = unit_of(b.format).expect("a block format") as u32;
     let t = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 },
@@ -708,6 +744,11 @@ fn block_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, b: &
     });
     write_block_levels(queue, &t, b, unit);
     t.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Bytes a block of what a texture of blocks is made in.
+fn unit_of(format: wgpu::TextureFormat) -> Option<usize> {
+    if format == ASTC { Some(gfx::astc::BLOCK) } else { block_bytes(format) }
 }
 
 /// `b`'s levels over `t` (a level smaller than a block at its physical,
@@ -734,6 +775,7 @@ fn write_block_levels(queue: &wgpu::Queue, t: &wgpu::Texture, b: &Blocks, unit: 
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
+        flush_writes(queue, bytes.len());
     }
 }
 
@@ -769,7 +811,7 @@ pub fn check_rewrite(t: &wgpu::Texture, image: &Image) -> Result<(), ImageRefusa
         1 + image.mips.len()
     } else {
         match &image.blocks {
-            Some(b) if b.format == t.format() => b.levels.len(),
+            Some(b) if b.format == t.format() || t.format() == ASTC => b.levels.len(),
             _ => return Err(ImageRefusal::Format),
         }
     };
@@ -786,6 +828,10 @@ pub fn rewrite_texture(queue: &wgpu::Queue, t: &wgpu::Texture, image: &Image) ->
     check_rewrite(t, image)?;
     match (t.format(), &image.blocks) {
         (wgpu::TextureFormat::Rgba8Unorm, _) => write_rgba_levels(queue, t, image),
+        (ASTC, Some(b)) => {
+            let b = repacked(b).ok_or(ImageRefusal::Format)?;
+            write_block_levels(queue, t, &b, gfx::astc::BLOCK as u32);
+        }
         (format, Some(b)) => write_block_levels(queue, t, b, block_bytes(format).ok_or(ImageRefusal::Format)? as u32),
         (_, None) => return Err(ImageRefusal::Format),
     }

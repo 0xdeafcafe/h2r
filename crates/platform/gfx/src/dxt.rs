@@ -49,7 +49,7 @@ pub fn level_bytes(kind: BcKind, width: u32, height: u32) -> usize {
     bw * bh * kind.block_bytes()
 }
 
-fn expand565(c: u16) -> [u8; 3] {
+pub(crate) fn expand565(c: u16) -> [u8; 3] {
     let r = (c >> 11) as u8 & 0x1f;
     let g = (c >> 5) as u8 & 0x3f;
     let b = c as u8 & 0x1f;
@@ -88,7 +88,7 @@ fn decode_color(block: &[u8], allow_alpha_mode: bool) -> [[u8; 4]; 16] {
     out
 }
 
-fn decode_bc3_alpha(block: &[u8]) -> [u8; 16] {
+pub(crate) fn decode_bc3_alpha(block: &[u8]) -> [u8; 16] {
     let (a0, a1) = (block[0] as u32, block[1] as u32);
     let mut pal = [0u8; 8];
     pal[0] = a0 as u8;

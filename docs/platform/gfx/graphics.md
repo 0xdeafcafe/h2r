@@ -49,8 +49,24 @@ The app shell is the only code that knows about windows: it builds a
 `wgpu::Surface`, passes it to `Presenter::new`, forwards resizes and drives
 `acquire` and `present`. `Presenter` and `OffscreenTarget` both yield a
 `RenderTarget`, so the native renderer draws to a window or a texture
-identically. A target without BC compression (tvOS) is why the CPU DXT decoder
-exists (`DecodeOptions::bc_supported = false`).
+identically.
+
+### Textures a device does not take
+
+An Apple TV, a phone and a Quest take no BC textures. The native renderer
+repacks each DXT block as one ASTC 4x4 block there
+(`gfx::astc`, from `native_render::gpu::texture`).
+
+| Block | Becomes | Off by |
+|---|---|---|
+| Colour only | two 8-bit colours, four mixes | rounding |
+| One alpha throughout | the same with that alpha | rounding |
+| Alpha that varies | a second set of four mixes for the alpha, ends in 48 levels | up to 8 of 255 in a colour and 46 in an alpha between the ends. Clear and solid stay exact |
+
+A texel takes one byte in place of four. What has no blocks, and every image
+where neither kind is offered, is decoded on the CPU (`gfx::dxt`,
+`DecodeOptions::bc_supported = false`). A map load sends its textures off
+every 32 MB, since wgpu keeps a copy of each until then.
 
 ## Texture handling
 

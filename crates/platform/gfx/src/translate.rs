@@ -60,6 +60,9 @@ impl Capabilities {
             | wgpu::Features::POLYGON_MODE_POINT
             | wgpu::Features::ADDRESS_MODE_CLAMP_TO_BORDER
             | wgpu::Features::TEXTURE_COMPRESSION_BC
+            // What DXT textures are repacked in where there is no BC
+            // (`crate::astc`).
+            | wgpu::Features::TEXTURE_COMPRESSION_ASTC
             | wgpu::Features::DEPTH32FLOAT_STENCIL8
             | wgpu::Features::DEPTH_CLIP_CONTROL
             // Two-layer render passes for the stereo draw's single-pass

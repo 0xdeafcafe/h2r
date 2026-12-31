@@ -34,6 +34,7 @@
 
 #[cfg(feature = "gpu")]
 pub mod blit;
+pub mod astc;
 #[cfg(feature = "gpu")]
 pub mod churn;
 #[cfg(feature = "gpu")]

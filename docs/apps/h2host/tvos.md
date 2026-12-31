@@ -182,8 +182,8 @@ numbers.
 - The system keyboard for the game's text fields is unverified on tvOS
   (`UIKeyInput` may not bring up the tvOS keyboard).
 - Speed: expect 3 to 4 fps in a level. Nothing is tuned for the A15 yet.
-- No BC textures on the Apple TV's GPU: DXT textures are decoded on the CPU
-  (`gfx::dxt`), which costs load time and memory.
+- No BC textures on the Apple TV's GPU: DXT textures are repacked as ASTC
+  ([graphics.md](../../platform/gfx/graphics.md#textures-a-device-does-not-take)).
 - Saves and settings live in Caches and can be purged by tvOS.
 - Audio uses the default output through cpal; if it fails to open, the game
   runs silent (the log says so).
