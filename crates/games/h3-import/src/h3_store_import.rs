@@ -478,6 +478,13 @@ impl Summary {
             }
         }
         if !problems.is_empty() {
+            // The levels are all there and play: say so before what is not.
+            if self.maps.iter().all(|m| unit_result(self, &m.stem).is_ok()) && self.shared.iter().all(|m| m.failed.is_none()) {
+                return Err(anyhow!(
+                    "every level asked for is imported, without some of its things (listed in tags/halo3/errors.txt):\n  {}",
+                    problems.join("\n  ")
+                ));
+            }
             return Err(anyhow!("incomplete Halo 3 import (see tags/halo3/errors.txt):\n  {}", problems.join("\n  ")));
         }
         Ok(())
@@ -736,7 +743,7 @@ pub fn import_with_until(
     let sum = Summary { maps, shared: cast };
     if sum.rejection_count() != 0 {
         let log = root.join(Game::Halo3.dir()).join("errors.txt");
-        say(format!("incomplete Halo 3 conversion: {} named error(s), see {}", sum.rejection_count(), log.display()));
+        say(format!("{} thing(s) of the disc could not be converted and are left out, listed in {}", sum.rejection_count(), log.display()));
     }
     // Packs of the layout before the index, of maps this run did not
     // convert: rewritten as indexes, no map converted again
