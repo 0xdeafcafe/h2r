@@ -747,7 +747,10 @@ impl Connection for Serve {
     /// What a game that still runs and no longer answers was doing: each
     /// thread's calls, beside the logs. Nothing for one that has ended.
     fn look_at_stopped(&mut self) {
-        let Some(child) = self.child.as_mut().filter(|c| matches!(c.try_wait(), Ok(None))) else { return };
+        let Some(child) = self.child.as_mut() else { return };
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
         if cfg!(target_os = "macos") {
             let file = self.out.join("logs").join(format!("stopped-{}.txt", child.id()));
             let _ = Command::new("/usr/bin/sample")
