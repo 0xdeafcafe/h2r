@@ -1818,8 +1818,13 @@ async fn run_call(
             .await?;
             // The routine answers nothing: only the unit's parent says it sat.
             if cx.read(|m| body_of(m, unit)?.parent(m).ok()?) != Some(DatumHandle(vehicle)) {
+                if cx.read(|m| objects::takes_seat(m, body_of(m, unit)?.addr, label)) == Some(false) {
+                    return Ok(Err(unavailable(format!(
+                        "the game seated no one: the unit has no pose for seat {label:#010x} on this level (its animation graph has no mode of that name)"
+                    ))));
+                }
                 return Ok(Err(unavailable(format!(
-                    "the game seated no one (UNIT_ENTER_VEHICLE, 0x11ade0, left the unit out of seat {label:#010x}: the vehicle has no seat with that label, the seat is taken, or the unit's animation graph has no mode for it)"
+                    "the game seated no one (UNIT_ENTER_VEHICLE, 0x11ade0, left the unit out of seat {label:#010x}: the vehicle has no seat with that label, the seat is taken, or the unit may not sit just then)"
                 ))));
             }
             Ok(Ok(json!({ "unit": hex(unit), "vehicle": hex(vehicle), "seat": hex(label) })))

@@ -186,7 +186,7 @@ fn seat_guest(labels: &[u32], any_seat: u8) -> (guest_layout::testing::FakeGuest
     g.put_u8(unit + ANY_SEAT, any_seat)
         .put_u16(unit + ANIMATION_STATE, state_offset)
         .put_u32(unit + u32::from(state_offset) + STATE_GRAPH, 0xe000_0005)
-        .put_u32(TAG_TABLE, table)
+        .put_u32(points::TAG_ENTRIES.base, table)
         .put_u32(table + 5 * 16 + 8, graph_tag)
         .put_u32(graph_tag + GRAPH_MODES, labels.len() as u32)
         .put_u32(graph_tag + GRAPH_MODES + 4, modes);

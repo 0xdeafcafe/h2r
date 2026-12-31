@@ -445,50 +445,8 @@ pub fn pick(m: &dyn GuestMemory, on: bool, kit: &KitLayout, team: i16) -> Option
 /// (`crates/extensions/agent/src/sim/calls.rs`).
 const UNIT_ACTION: u32 = 0x000e_68c0;
 const EXIT_VEHICLE: u32 = 0x1e;
-/// The tag table global (`[4e3b44]`: 16-byte entries, the definition at
-/// `+8`).
-const TAG_TABLE: u32 = 0x004e_3b44;
 
-pub use guest_layout::view::objects::first_seat_label as seat_label;
-
-/// A unit's animation state sits at the signed word at `+0x12a` from the
-/// unit; the state's graph (`jmad`) datum is at `+0x68`; a graph's modes
-/// block is at `+0x34`, 20 bytes a mode, its label (a string ID) first.
-/// A unit whose byte at `+0xaa` is 1 takes any seat.
-const ANIMATION_STATE: u32 = 0x12a;
-const STATE_GRAPH: u32 = 0x68;
-const GRAPH_MODES: u32 = 0x34;
-const MODE_STRIDE: u32 = 20;
-const ANY_SEAT: u32 = 0xaa;
-
-/// Whether the unit object at `unit` passes the engine's seat test for a
-/// seat labelled `label` (`0xc8200`, which `UNIT_ENTER_VEHICLE` asks
-/// before it requests the entry, and quietly seats no one when it fails):
-/// its animation graph has a mode of that label (`0x1cb920`). None when
-/// the unit or its graph does not read.
-pub fn takes_seat(m: &dyn GuestMemory, unit: u32, label: u32) -> Option<bool> {
-    if m.u8(unit.checked_add(ANY_SEAT)?).ok()? == 1 {
-        return Some(true);
-    }
-    let state = unit.wrapping_add(m.u16(unit.checked_add(ANIMATION_STATE)?).ok()? as i16 as i32 as u32);
-    let graph = m.u32(state.checked_add(STATE_GRAPH)?).ok()?;
-    if graph == u32::MAX {
-        return Some(false);
-    }
-    let table = m.u32(TAG_TABLE).ok()?;
-    let tag = m.u32(table.checked_add((graph & 0xffff) * 16 + 8)?).ok()?;
-    if tag == 0 {
-        return None;
-    }
-    let count = m.u32(tag + GRAPH_MODES).ok()?;
-    let modes = m.u32(tag + GRAPH_MODES + 4).ok()?;
-    for i in 0..count.min(0x400) {
-        if m.u32(modes.checked_add(i * MODE_STRIDE)?).ok()? == label {
-            return Some(true);
-        }
-    }
-    Some(false)
-}
+pub use guest_layout::view::objects::{first_seat_label as seat_label, takes_seat};
 
 /// The object address of the live object `handle`.
 fn object_address(m: &dyn GuestMemory, handle: u32) -> Option<u32> {

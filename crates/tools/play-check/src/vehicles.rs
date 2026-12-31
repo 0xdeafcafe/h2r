@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use crate::checks::{Checks, Fault, FaultKind, distance, fault_result, player, point, verdict};
 use crate::{CheckResult, Game, Group::Vehicles as GROUP, MotionSample, Status};
 
+/// `sim.unit.enter`'s words for a seat this level's player has no pose for.
+const NO_POSE: &str = "has no pose for seat";
+
 pub(crate) fn check<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
     let player = match player(run) {
         Ok(v) => v,
@@ -352,7 +355,10 @@ impl Trial<'_> {
             ),
             Err(fault) => {
                 let mut row = fault_result(GROUP, &key, &fault);
-                if fault.kind == FaultKind::Unavailable {
+                // A level's disc keeps only the poses its own vehicles use.
+                if fault.message.contains(NO_POSE) {
+                    row.status = Status::NotRun;
+                } else if fault.kind == FaultKind::Unavailable {
                     row.status = Status::Failed;
                 }
                 row
