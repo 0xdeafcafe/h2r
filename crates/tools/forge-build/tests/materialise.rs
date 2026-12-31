@@ -8,7 +8,7 @@ use std::{
 
 use content::{Library, MapId, ResolveError};
 use content_hash::Sha256;
-use forge_build::{Built, Error, KIT_RECIPE, VERSIONS, build};
+use forge_build::{Built, Error, KIT_RECIPE, VERSIONS, build, build_over};
 use forge_doc::{
     BlockKind, Edit, Expected, F32, FORMAT, FieldWrite, ForgeDoc, MapRef, Op, OpId, Placement,
     Recipe, TagKey, TagWrite, Value,
@@ -113,6 +113,29 @@ fn stale_base_and_bad_expect_are_named_build_errors() {
         materialise(&doc, &source),
         Err(Error::ExpectedGeometry { .. })
     ));
+}
+
+/// ick's play copy hashes to no installed map: as a map looked up it is
+/// refused, as the copy the caller vouches for it is built over, edits kept.
+#[test]
+fn a_play_copy_stands_for_the_base_with_its_edits_kept() {
+    let installed = source(fixture::fixture_at_end());
+    let mut doc = draft(&installed);
+    doc.ops.push(edit());
+    let copy = source(materialise(&doc, &installed).unwrap().map_bytes().to_vec());
+
+    let plain = draft(&installed);
+    assert!(matches!(materialise(&plain, &copy), Err(Error::BaseHash { .. })));
+    let tree = std::path::Path::new("");
+    let over = build_over(&plain, tree, Some(copy), |_| None).unwrap();
+    let scale = |built: &Built| {
+        let mut map = Map::from_reader(Cursor::new(built.map_bytes())).unwrap();
+        let scenario = Scenario::read(&mut map).unwrap();
+        scenario.get(BlockKind::Weapons, 0, "scale").unwrap().as_f32()
+    };
+    assert_eq!(scale(&over), Some(2.0));
+    let without = build_over(&plain, tree, None, |_| Some(installed.clone())).unwrap();
+    assert_ne!(scale(&without), Some(2.0));
 }
 
 #[test]

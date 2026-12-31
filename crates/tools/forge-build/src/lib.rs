@@ -230,6 +230,20 @@ pub fn build_in(
     build_with(doc, None, &ClassTable::retail().in_tree(tree), lookup)
 }
 
+/// [`build_in`] over `copy` where the document names its base: ick's play
+/// copy of that map, with the open level's edits in it, whose bytes hash to
+/// no installed map. The caller vouches that it was made from the base the
+/// document names (`forge::files::play_base`). The donors are checked as in
+/// every build, and with no copy the base comes from `lookup` like them.
+pub fn build_over(
+    doc: &ForgeDoc,
+    tree: &Path,
+    copy: Option<MapSource>,
+    lookup: impl FnMut(&str) -> Option<MapSource>,
+) -> Result<Built, Error> {
+    build_on(doc, None, &ClassTable::retail().in_tree(tree), copy, lookup)
+}
+
 /// [`build_for`] with the ground's enemy classes copied by `table` (the
 /// game's is [`ClassTable::retail`]): the one seam a test uses to copy an
 /// invented donor's classes.
@@ -237,6 +251,16 @@ pub fn build_with(
     doc: &ForgeDoc,
     engine: Option<i32>,
     table: &ClassTable,
+    lookup: impl FnMut(&str) -> Option<MapSource>,
+) -> Result<Built, Error> {
+    build_on(doc, engine, table, None, lookup)
+}
+
+fn build_on(
+    doc: &ForgeDoc,
+    engine: Option<i32>,
+    table: &ClassTable,
+    copy: Option<MapSource>,
     mut lookup: impl FnMut(&str) -> Option<MapSource>,
 ) -> Result<Built, Error> {
     let mut limits = Limits {
@@ -256,9 +280,18 @@ pub fn build_with(
         });
     }
 
-    let mut source =
-        lookup(&doc.base.map).ok_or_else(|| Error::MissingMap(doc.base.map.clone()))?;
-    let whole = check_map(&doc.base, &source, true)?;
+    let (mut source, whole) = match copy {
+        Some(copy) => {
+            let whole = source_bytes(&doc.base.map, &copy, true)?;
+            (copy, whole)
+        }
+        None => {
+            let source =
+                lookup(&doc.base.map).ok_or_else(|| Error::MissingMap(doc.base.map.clone()))?;
+            let whole = check_map(&doc.base, &source, true)?;
+            (source, whole)
+        }
+    };
     // The map is built alone. What followed it in its file (the areas of its
     // flags and its Forge record) goes after the built one, with the
     // document's laid over it.

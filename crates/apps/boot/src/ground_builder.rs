@@ -1,7 +1,7 @@
 //! The AI ground builder Forge's **Build AI ground** and **Test waves** rows
-//! run (docs/extensions/forge/forge-map-variants.md, "AI ground"): `forge_build::build`
-//! over the document's play form, with the ground recipe, over the maps of
-//! this machine's disc. `game` may not use `tools`, so the composition root
+//! run (docs/extensions/forge/forge-map-variants.md, "AI ground"): `forge_build::build_over`
+//! over the document's play form, with the ground recipe, over ick's play
+//! copy ([`play_copy`]) or the maps of this machine's disc. `game` may not use `tools`, so the composition root
 //! supplies this, through `forge_glue::ground::install`.
 //!
 //! The build runs on the worker the editor gives it
@@ -28,6 +28,21 @@ use forge::{
 use forge_doc::{ForgeDoc, MapRef};
 use scenario_edit::MapSource;
 
+/// ick's play copy of the map `doc` is made for, when that is what this game
+/// runs on (`forge::files::play_base`): what Forge builds is loaded in its
+/// place, so it is built over the copy, with the level's edits in it. The
+/// shared caches are `disc`'s.
+pub fn play_copy(disc: &Path, doc: &ForgeDoc) -> Option<MapSource> {
+    copy_in(&crate::map_override::dir()?, disc, doc)
+}
+
+fn copy_in(dir: &Path, disc: &Path, doc: &ForgeDoc) -> Option<MapSource> {
+    let base = forge::files::play_base::read(dir, &doc.base.map)?;
+    let file = dir.join(format!("{}.map", doc.base.map));
+    (base == doc.base.sha256 && file.is_file())
+        .then(|| MapSource::file(file).with_shared(Some(disc.to_owned())))
+}
+
 /// The maps the build reads, by name.
 pub type Maps = Box<dyn FnMut() -> Result<Vec<(String, MapSource)>, String> + Send>;
 
@@ -37,6 +52,8 @@ pub type After = Box<dyn FnMut(&forge_build::Built) -> Result<(), String> + Send
 
 pub struct AppGround {
     maps: Maps,
+    /// The disc image the maps are of; empty for a builder given maps.
+    disc: PathBuf,
     /// The tag tree the ground's Elite is read from (`store_status::root`);
     /// empty for a builder given none, whose ground is refused by name.
     tree: PathBuf,
@@ -45,13 +62,13 @@ pub struct AppGround {
 
 impl AppGround {
     pub fn new(maps: Maps) -> Self {
-        Self { maps, tree: PathBuf::new(), after: None }
+        Self { maps, disc: PathBuf::new(), tree: PathBuf::new(), after: None }
     }
 
     /// The maps of the disc image at `disc`, the Elite's rows from the tag
     /// tree at `tree`.
     pub fn disc(disc: PathBuf, tree: PathBuf) -> Self {
-        Self { tree, ..Self::new(disc_maps(disc)) }
+        Self { tree, disc: disc.clone(), ..Self::new(disc_maps(disc)) }
     }
 
     /// Hand each map built to `after`.
@@ -92,7 +109,7 @@ impl GroundBuilder for AppGround {
     }
 
     fn build(&mut self, play: &ForgeDoc) -> Result<GroundReport, String> {
-        let built = materialise(&mut self.maps, &self.tree, play)?;
+        let built = materialise(&mut self.maps, &self.disc, &self.tree, play)?;
         let report = built
             .ground
             .as_ref()
@@ -152,11 +169,11 @@ pub fn choose_donors(
     Ok(out)
 }
 
-/// `forge_build::build_in` of `doc` over the maps `maps` reads, the Elite's
-/// rows from the tag tree at `tree`.
-fn materialise(maps: &mut Maps, tree: &Path, doc: &ForgeDoc) -> Result<forge_build::Built, String> {
+/// `forge_build::build_over` of `doc` over its play copy, else over the maps
+/// `maps` reads, the Elite's rows from the tag tree at `tree`.
+fn materialise(maps: &mut Maps, disc: &Path, tree: &Path, doc: &ForgeDoc) -> Result<forge_build::Built, String> {
     let maps = maps()?;
-    forge_build::build_in(doc, tree, |name| {
+    forge_build::build_over(doc, tree, play_copy(disc, doc), |name| {
         maps.iter()
             .find(|(map, _)| map.eq_ignore_ascii_case(name))
             .map(|(_, source)| source.clone())
@@ -168,25 +185,26 @@ fn materialise(maps: &mut Maps, tree: &Path, doc: &ForgeDoc) -> Result<forge_bui
 /// (`forge::live_form`) materialised over the disc's maps.
 pub struct AppCopy {
     maps: Maps,
+    disc: PathBuf,
     /// The tag tree the ground's Elite is read from.
     tree: PathBuf,
 }
 
 impl AppCopy {
     pub fn new(maps: Maps) -> Self {
-        Self { maps, tree: PathBuf::new() }
+        Self { maps, disc: PathBuf::new(), tree: PathBuf::new() }
     }
 
     /// The maps of the disc image at `disc`, the Elite's rows from the tag
     /// tree at `tree`.
     pub fn disc(disc: PathBuf, tree: PathBuf) -> Self {
-        Self { tree, ..Self::new(disc_maps(disc)) }
+        Self { tree, disc: disc.clone(), ..Self::new(disc_maps(disc)) }
     }
 }
 
 impl game::forge_glue::reload::CopyBuilder for AppCopy {
     fn build(&mut self, doc: &ForgeDoc) -> Result<Vec<u8>, String> {
-        materialise(&mut self.maps, &self.tree, doc).map(|built| built.map_bytes().to_vec())
+        materialise(&mut self.maps, &self.disc, &self.tree, doc).map(|built| built.map_bytes().to_vec())
     }
 }
 
@@ -264,6 +282,24 @@ mod tests {
             expect: None,
             waves: None,
         }
+    }
+
+    #[test]
+    fn a_play_copy_is_taken_for_the_base_it_was_made_from_alone() {
+        let dir = std::env::temp_dir().join(format!("h2-play-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let disc = Path::new("disc.iso");
+        let doc = document();
+        assert!(copy_in(&dir, disc, &doc).is_none(), "an unmarked folder");
+        forge::files::play_base::write(&dir, &doc.base).unwrap();
+        assert!(copy_in(&dir, disc, &doc).is_none(), "no copy in it");
+        std::fs::write(dir.join("court.map"), b"edited").unwrap();
+        let copy = copy_in(&dir, disc, &doc).unwrap();
+        assert_eq!((copy.path, copy.shared), (dir.join("court.map"), Some(disc.to_owned())));
+        let mut other = document();
+        other.base.sha256 = Sha256::of(b"another version of the court");
+        assert!(copy_in(&dir, disc, &other).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

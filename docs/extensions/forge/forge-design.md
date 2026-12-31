@@ -228,7 +228,9 @@ spare rows) reaches the game.
   (`forge::live_form`, `Session::rebuild_form`) off the game thread
   with the composition root's builder
   (`forge_glue::reload::install_builder`, `boot::ground_builder::AppCopy`:
-  `forge_build` over the disc's maps) and writes it as
+  `forge_build` over the disc's maps, or over ick's play copy of the
+  level when the game runs on one, so the level's other edits stay) and
+  writes it as
   `<data>/cache/forge-play/<cache name>.map`
   (`Editor::start_rebuild`). The live form keeps every row where the
   session has it: a loaded block is never reordered under a running

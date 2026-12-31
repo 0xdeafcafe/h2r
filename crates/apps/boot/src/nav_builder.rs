@@ -1,6 +1,7 @@
 //! The nav generator Forge's **Generate nav** row runs
-//! (docs/tools/forge-nav/forge-nav.md): `forge_build::build` over the document's play
-//! form, over the maps of this machine's disc, then `forge_nav` over the
+//! (docs/tools/forge-nav/forge-nav.md): `forge_build::build_over` over the document's
+//! play form, over ick's play copy (`ground_builder::play_copy`) or the maps
+//! of this machine's disc, then `forge_nav` over the
 //! built map with the placements the document adds as solids. `game` may
 //! not use `tools`, so the composition root supplies this, through
 //! `forge_glue::nav::install`.
@@ -20,13 +21,14 @@ pub type Maps = Box<dyn FnMut() -> Result<Vec<(String, MapSource)>, String> + Se
 
 pub struct AppNav {
     maps: Maps,
+    disc: PathBuf,
     /// The tag tree the document's ground reads the Elite from.
     tree: PathBuf,
 }
 
 impl AppNav {
     pub fn new(maps: Maps) -> Self {
-        Self { maps, tree: PathBuf::new() }
+        Self { maps, disc: PathBuf::new(), tree: PathBuf::new() }
     }
 
     /// The maps of the disc image at `disc`, the Elite's rows from the tag
@@ -34,6 +36,7 @@ impl AppNav {
     pub fn disc(disc: PathBuf, tree: PathBuf) -> Self {
         Self {
             tree,
+            disc: disc.clone(),
             ..Self::new(Box::new(move || {
                 MapSource::disc_maps(&disc).map_err(|e| format!("The disc's maps do not read ({e})."))
             }))
@@ -48,7 +51,8 @@ impl NavBuilder for AppNav {
         base_counts: &BTreeMap<BlockKind, u32>,
     ) -> Result<NavReport, String> {
         let maps = (self.maps)()?;
-        let built = forge_build::build_in(play, &self.tree, |name| {
+        let copy = crate::ground_builder::play_copy(&self.disc, play);
+        let built = forge_build::build_over(play, &self.tree, copy, |name| {
             maps.iter()
                 .find(|(map, _)| map.eq_ignore_ascii_case(name))
                 .map(|(_, source)| source.clone())

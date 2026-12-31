@@ -24,7 +24,8 @@ generator, so what the overlay shows is what a bot would walk.
 2. **The build.** The worker calls the installed generator
    (`forge_glue::nav::install`; the app's is `boot::nav_builder::AppNav`)
    with the document's play form and the loaded map's block counts.
-   `AppNav` materialises the play form over the disc's maps
+   `AppNav` materialises the play form over the disc's maps, or over
+   ick's play copy of the level when the game runs on one
    (`forge_build::build`), as the AI ground's build does.
 3. **The inputs.** `forge_nav::read::read` takes from the built map the
    first structure BSP's collision, the starting locations, each
