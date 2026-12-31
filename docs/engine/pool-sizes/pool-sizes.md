@@ -18,6 +18,7 @@ reports it as `sizes`, and the editor reads it there.
 | What each character knows (`prop_refs`) | 1,024 | 2,048 | |
 | Things characters follow (`tracks`) | 100 | 200 | |
 | Squads | 335 | 670 | |
+| Squad groups | 100 | 200 | Halo 3's Sierra 117 has 123 |
 | Command scripts running | 40 | 80 | |
 | Effects | 256 | 4,096 | |
 | Places effects play at | 512 | 8,192 | |
@@ -124,7 +125,7 @@ export is held to `Row::original`.
 |---|---|
 | Objects, object memory | Both are in the block, whose free bytes nobody has measured, and `0x124700` hands out bytes past its end without a check. Outside, they need about 2.5 MiB more than the region has, the object memory's own state carried as well (it is not a datum array), and `data-salts`' and `lockstep`'s object pool readers, which expect it in the block |
 | Physics parts | No run has read how full it gets (`sim.pools`, `components`) |
-| Squad groups, swarms, flocks, lines said, decals | No larger size is chosen |
+| Swarms, flocks, lines said, decals | No larger size is chosen |
 
 `sim.pools` on a heavy level answers both questions: `objects.game_state.least_free`
 and the marks of `components`.

@@ -5,8 +5,8 @@
 //! [`super::Reservation`]; the pools' hooks then make the squad array with that many rows of
 //! memory and the retail count in its header, and the group array with an actor-state row
 //! behind it for each slot of the actor array. [`prepare`] raises the header's count to what the
-//! loaded scenario needs, between maps. The group array keeps its retail capacity and nothing
-//! moves between maps.
+//! loaded scenario needs, between maps. The group array keeps the capacity it was made with and
+//! nothing moves between maps.
 //!
 //! The actor-state table has the actor array's capacity (`[0x4f55f0]`'s maximum count):
 //! `1c7790` makes the actors (`1dfae0`, called at `1c7804`) before the squads (`200930`, called
@@ -57,6 +57,12 @@ pub fn actors(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     Ok(Some((m.u32(array + layout::MAXIMUM_COUNT)? as i32).max(0) as u32))
 }
 
+/// Where the actor-state table starts behind the group array at `group`: past the rows the
+/// array was made with.
+fn group_end(m: &dyn GuestMemory, group: u32) -> Result<u32, MemFault> {
+    Ok(group + bytes(m.u32(group + layout::MAXIMUM_COUNT)? as usize, GROUP_SIZE))
+}
+
 /// Whether a scenario's squads and groups fit the reservation.
 pub fn holds(squads: usize, groups: usize) -> bool {
     squads <= LIMIT && groups <= GROUPS
@@ -82,7 +88,7 @@ pub fn prepare(m: &mut dyn GuestMemory, floor: usize, reserved: usize) -> Result
     let scenario = m.u32(guest_layout::points::SCENARIO.base)?;
     let squads = m.u32(scenario + 0x160)? as usize;
     let groups = m.u32(scenario + 0x158)? as usize;
-    if squads > reserved || groups > GROUPS {
+    if squads > reserved {
         return Err(invalid(scenario + 0x160));
     }
     let count = squads.max(floor);
@@ -96,6 +102,9 @@ pub fn prepare(m: &mut dyn GuestMemory, floor: usize, reserved: usize) -> Result
     {
         return Err(invalid(SQUAD_ARRAY));
     }
+    if groups > m.u32(group + layout::MAXIMUM_COUNT)? as usize {
+        return Err(invalid(scenario + 0x158));
+    }
     clear_actor_state(m, group)?;
     if m.u32(squad + layout::MAXIMUM_COUNT)? as usize == count {
         return Ok(());
@@ -107,7 +116,7 @@ pub fn prepare(m: &mut dyn GuestMemory, floor: usize, reserved: usize) -> Result
 
 fn clear_actor_state(m: &mut dyn GuestMemory, group: u32) -> Result<(), MemFault> {
     let rows = actors(m)?.ok_or_else(|| invalid(ACTORS.base))?;
-    m.write(group + GROUP_BYTES, &vec![0; (rows * ACTOR_STATE_SIZE) as usize])
+    m.write(group_end(m, group)?, &vec![0; (rows * ACTOR_STATE_SIZE) as usize])
 }
 
 /// Rewindable campaign state behind the native group array, one row per slot of the actor
@@ -122,7 +131,7 @@ pub fn actor_state(m: &dyn GuestMemory, index: u16) -> Result<Option<u32>, MemFa
     if group == 0 || super::group_tail_made(m)? < ACTOR_STATE_SIZE {
         return Ok(None);
     }
-    Ok((group != 0).then(|| group + GROUP_BYTES + index * ACTOR_STATE_SIZE))
+    Ok(Some(group_end(m, group)? + index * ACTOR_STATE_SIZE))
 }
 
 #[cfg(test)]
@@ -185,6 +194,9 @@ mod tests {
         assert_eq!(m.u32(group + GROUP_BYTES).unwrap(), 0);
         assert_eq!(actor_state(&m, 255).unwrap(), Some(group + group_allocation_bytes(256) - ACTOR_STATE_SIZE));
         assert_eq!(actor_state(&m, 256).unwrap(), None);
+        m.set_u32(scenario + 0x158, GROUPS as u32 + 1).unwrap();
+        assert!(prepare(&mut m, RETAIL_SQUADS, LIMIT).is_err(), "past the group array's rows");
+        m.set_u32(scenario + 0x158, 75).unwrap();
         assert!(!holds(LIMIT + 1, 75));
         m.set_u32(scenario + 0x160, LIMIT as u32 + 1).unwrap();
         assert!(prepare(&mut m, RETAIL_SQUADS, LIMIT).is_err(), "past the reserved rows");

@@ -69,7 +69,9 @@ actor-state table. The actors are made before the squads (`1c7804`, then
 `1c7813`), so the tail is sized from the actor array's capacity. The header
 starts at the planned count; `squads::prepare`, on `AI_SQUADS_INITIALIZE`,
 sets it per map to the scenario's squads, at least the count made, at most the
-rows made (both from the record). `squads::actor_state` answers only when the
+rows made (both from the record). A scenario with more groups than the group array's
+header holds is refused, and the actor-state table starts past the rows that header
+counts. `squads::actor_state` answers only when the
 record says the tail was made.
 
 ## Outside the block

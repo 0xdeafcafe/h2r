@@ -97,7 +97,7 @@ pub const TABLE: [Row; 22] = [
     raised(Pool::PropRefs, "prop_refs", "What each character knows", 1024, 2048, false),
     raised(Pool::Tracks, "tracks", "Things characters follow", 100, 200, false),
     raised(Pool::Squads, "squads", "Squads", 335, 670, false),
-    held(Pool::SquadGroups, "squad_groups", "Squad groups", 100, Unit::Things, "not asked for: no larger size is written"),
+    raised(Pool::SquadGroups, "squad_groups", "Squad groups", 100, 200, false),
     raised(Pool::CommandScripts, "command_scripts", "Command scripts running", 40, 80, false),
     held(Pool::Swarms, "swarms", "Swarms", 32, Unit::Things, "not asked for: no larger size is written"),
     held(Pool::Flocks, "flocks", "Flocks", 10, Unit::Things, "not asked for: no larger size is written"),
