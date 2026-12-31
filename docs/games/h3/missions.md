@@ -30,6 +30,7 @@ No mission text is in the repository. The rules name builtins; the scripts come 
 | Rule | Why |
 |---|---|
 | A statement that does nothing is left out, then a script of none, then the calls of it | A mission has more syntax than Halo 2's 65,535 slots, most of it films and the developers' own text |
+| Past the slots all the same, a part that is written again takes the slots of the first (`compiler/share.rs`) | "Halo" would need 93,889. The interpreter only reads a slot, so many callers can stand in one |
 | A wait on a stub alone passes, or sleeps its timeout. In an `and` or `or` the stub is left out | It could never end |
 | A film's scripts keep no pause and no fade | They end at once, and the script around them gives the player back |
 | `(sleep n)` below zero is `sleep_forever` | Halo 2 takes it for no pause |

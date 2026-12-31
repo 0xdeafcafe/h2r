@@ -79,7 +79,8 @@ pub struct Options<'a> {
     /// own calls use always count.
     pub naming: Option<&'a Naming>,
     /// Most node slots the tables may hold; [`RETAIL_NODES`] by default.
-    /// A scenario already larger keeps its size as the limit.
+    /// A scenario already larger keeps its size as the limit. Definitions
+    /// that would pass it are written with each repeated part once.
     pub node_limit: Option<usize>,
     /// Names of scenario things as they are, read from its blocks by the
     /// caller.
@@ -241,6 +242,7 @@ struct Def<'t> {
 }
 
 /// A node before it has a slot. `child` and `next` index the arena.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct New {
     opcode: u16,
     ty: u16,
@@ -1178,13 +1180,17 @@ impl<'a> Cx<'a> {
             nodes[slot].salt = 0;
         }
         let free: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].salt == 0).collect();
-        let needed = self.arena.len();
-        let grown = needed.saturating_sub(free.len());
         let limit = self
             .node_limit
             .unwrap_or(RETAIL_NODES)
             .max(s.nodes.len())
             .min(MAX_NODES);
+        let mut roots = roots.to_vec();
+        if nodes.len() + self.arena.len().saturating_sub(free.len()) > limit {
+            (self.arena, roots) = share::shared(&self.arena, &roots);
+        }
+        let needed = self.arena.len();
+        let grown = needed.saturating_sub(free.len());
         if nodes.len() + grown > limit {
             return Err(raw(
                 "nodes.limit",
@@ -1233,7 +1239,7 @@ impl<'a> Cx<'a> {
         let mut scripts = s.scripts.clone();
         let mut globals = s.globals.clone();
         let mut items = Vec::with_capacity(defs.len());
-        for (d, &root) in defs.iter().zip(roots) {
+        for (d, root) in defs.iter().zip(roots) {
             let root = datums[root];
             if d.global {
                 items.push(Item::Global(d.index));
@@ -1408,5 +1414,6 @@ fn unescape(raw: &str) -> std::result::Result<Vec<u8>, String> {
     Ok(out)
 }
 
+mod share;
 #[cfg(test)]
 pub(crate) mod tests;

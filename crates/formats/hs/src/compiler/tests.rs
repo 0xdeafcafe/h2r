@@ -437,6 +437,26 @@ fn a_compile_past_the_node_limit_is_refused_with_both_counts() {
 }
 
 #[test]
+fn definitions_past_the_limit_share_what_they_repeat() {
+    let (s, c) = setup();
+    let source = "(script startup more (begin (invented_flag) (invented_flag) (invented_flag)))
+        (script startup again (begin (invented_flag) (invented_flag) (invented_flag)))";
+    let apart = ok(&s, &c, source);
+    let options = Options {
+        node_limit: Some(s.nodes().len() + apart.nodes / 2),
+        ..Options::default()
+    };
+    let shared = compile(&s, &c, source, &options).unwrap();
+    assert!(shared.nodes * 2 <= apart.nodes, "{} of {}", shared.nodes, apart.nodes);
+    let read = |compiled: &Compiled, name: &str| {
+        compiled.scenario.decompile(&c, Some(name)).unwrap().source
+    };
+    for name in ["more", "again"] {
+        assert_eq!(read(&shared, name), read(&apart, name));
+    }
+}
+
+#[test]
 fn a_shared_node_stays_with_the_definition_that_keeps_it() {
     let (s, c) = setup();
     // Point `ratio`'s value at `count`'s literal: replacing `count` must
