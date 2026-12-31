@@ -238,8 +238,9 @@ spare rows) reaches the game.
   row `base + n` in the copy as in the running game.
 - **The reload** is `map.reload`'s, one function for both
   (`agent::sim::MapReloader`, `Sim::start_reload`): the driver hands
-  it the copy's file and the game queues the reload onto it with the
-  options it is running. It needs what `map.reload {file}` needs, the
+  it the copy's file inside a tick, the reload begins between two slices
+  (`SimHandle::start_asked`), because preparing it takes the guest's
+  memory, and the game queues it with the options it is running. It needs what `map.reload {file}` needs, the
   agent socket and the editor map mount, or a reloader of the host's own
   (`forge_glue::reload::install_host`), as the
   [browser's page](../../apps/web-runtime/web-forge.md#the-builds-of-a-session)

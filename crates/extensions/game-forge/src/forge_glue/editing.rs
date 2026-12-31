@@ -379,11 +379,6 @@ impl Editor {
         self.copy.take()
     }
 
-    /// Whether [`Self::take_copy`] has one.
-    pub fn has_copy(&self) -> bool {
-        self.copy.is_some()
-    }
-
     /// The driver reloads the map (edits wait), or has stopped. A reload
     /// that stopped without going on over the copy leaves a Test waves
     /// that waited for it untested.

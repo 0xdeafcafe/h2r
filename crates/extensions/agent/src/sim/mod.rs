@@ -121,10 +121,9 @@ pub struct Sim {
     /// serves store levels.
     level_refresh: Option<LevelRefresh>,
     adopt_editor: Option<Box<dyn Fn() -> Result<(), String> + Send>>,
-    /// A caller inside a game tick waits for the adoption, or why it was
-    /// refused ([`MapReloader::ready`]).
-    adopt_asked: bool,
-    adopt_refused: Option<String>,
+    /// Reloads asked for inside a tick, begun between two slices
+    /// ([`SimHandle::start_asked`]).
+    asked: Vec<edits::Asked>,
     /// Tag names for `sim.give` and `sim.spawn`.
     tags: Option<Box<dyn Tags>>,
     /// `player.mark`'s saved places, by slot.
@@ -140,16 +139,6 @@ pub struct SimHandle(Arc<Mutex<Sim>>);
 impl SimHandle {
     fn lock(&self) -> MutexGuard<'_, Sim> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// The simulation when nobody else has it. The game's thread asks this
-    /// way where the one who has it may be waiting for the guest's memory.
-    fn free(&self) -> Option<MutexGuard<'_, Sim>> {
-        match self.0.try_lock() {
-            Ok(sim) => Some(sim),
-            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => None,
-        }
     }
 
     /// Swaps the bots backend (in tests).
@@ -248,8 +237,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
         map_rebind: None,
         level_refresh: None,
         adopt_editor: None,
-        adopt_asked: false,
-        adopt_refused: None,
+        asked: Vec::new(),
         tags: None,
         marks: BTreeMap::new(),
         overhead: None,

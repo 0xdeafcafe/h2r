@@ -79,17 +79,38 @@ impl Reloading {
 
 /// A reload a game-side caller asked for ([`MapReloader::reload`]).
 pub struct MapReload {
-    reloading: Reloading,
+    state: State,
     /// The queue of a game with no agent ([`reload_onto`]): nothing there
     /// sees the map start, so the reload is over once the game has it.
     alone: Option<calls::Shared>,
+}
+
+enum State {
+    Asked(Arc<Mutex<Option<Result<Reloading, String>>>>),
+    Begun(Reloading),
+}
+
+/// A reload asked for and not begun; its caller holds the other end.
+pub(super) struct Asked {
+    file: String,
+    begun: std::sync::Weak<Mutex<Option<Result<Reloading, String>>>>,
 }
 
 impl MapReload {
     /// The play copy's header checksum once the game has queued the
     /// reload onto it, or why it did not; none while it is under way.
     pub fn poll(&mut self) -> Option<Result<u32, String>> {
-        let out = self.reloading.poll()?;
+        if let State::Asked(begun) = &self.state {
+            let begun = begun.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+            match begun {
+                Ok(reloading) => self.state = State::Begun(reloading),
+                Err(why) => return Some(Err(why)),
+            }
+        }
+        let State::Begun(reloading) = &mut self.state else {
+            return None;
+        };
+        let out = reloading.poll()?;
         if let Some(queue) = self.alone.take() {
             calls::lock(&queue).forget_transition();
         }
@@ -102,58 +123,34 @@ impl MapReload {
 
 /// `map.reload {file}` for a caller on the game thread (Forge's **Rebuild
 /// map**; docs/extensions/forge/forge-design.md): the same reload
-/// ([`Sim::start_reload`]), with the checks the method makes read from the
-/// guest at the caller's tick.
+/// ([`Sim::start_reload`]), begun once the caller's tick is over.
 #[derive(Clone)]
 pub struct MapReloader {
     sim: SimHandle,
-    input: Arc<Mutex<crate::Input>>,
 }
 
 impl MapReloader {
-    /// Whether [`Self::reload`] can run. The first edit adopts the game,
-    /// which takes the guest's memory: a caller inside a tick holds it, so
-    /// the adoption is asked for here and made between two slices
-    /// ([`SimHandle::adopt_if_asked`]).
-    pub fn ready(&self) -> bool {
-        let Some(mut sim) = self.sim.free() else {
-            return false;
-        };
-        if sim.adopt_editor.is_none() || sim.adopt_refused.is_some() {
-            return true;
-        }
-        sim.adopt_asked = true;
-        false
-    }
-
-    /// Reload the running map onto the play copy at `file`. `m` is the
-    /// guest at the caller's tick: the session must take host writes, and
-    /// the map, the simulation and the session must be the same when the
-    /// reload runs. The file must be named for the running cache, as
-    /// `map.reload`'s.
-    pub fn reload(&self, m: &dyn GuestMemory, file: &Path) -> Result<MapReload, String> {
-        let mut sim = self.sim.lock();
-        if sim.adopt_editor.is_some() {
-            let why = sim.adopt_refused.take();
-            return Err(why.unwrap_or_else(|| "the game is not ready to load an edited map".into()));
-        }
-        let q = sim.calls().map_err(|e| e.message)?;
-        let session = read_session(&sim.probe, m);
-        session.kind.writes().map_err(str::to_owned)?;
-        let identity = EditIdentity::read(m).map_err(|e| e.message)?;
-        let len = identity.name.iter().position(|&b| b == 0).unwrap_or(identity.name.len());
-        let name = String::from_utf8_lossy(&identity.name[..len]).into_owned();
-        if name.is_empty() {
-            return Err("the running map has no name".into());
-        }
-        let options = active_options(m).map_err(|e| e.message)?;
-        let probe = Arc::clone(&sim.probe);
-        let check = unchanged(identity, session, move |m| read_session(&probe, m));
+    /// Reload the running map onto the play copy at `file`, which must be
+    /// named for the running cache, as `map.reload`'s. The caller's tick
+    /// holds the guest's memory, which adopting the game and preparing the
+    /// copy take: the reload begins in [`SimHandle::start_asked`].
+    pub fn reload(&self, file: &Path) -> Result<MapReload, String> {
         let file = file.to_str().ok_or("the play copy's path is not UTF-8")?.to_owned();
-        sim.start_reload(name, options, Some(file), q, check, &self.input)
-            .map(|reloading| MapReload { reloading, alone: None })
-            .map_err(|e| e.message)
+        let begun = Arc::default();
+        self.sim.lock().asked.push(Asked { file, begun: Arc::downgrade(&begun) });
+        Ok(MapReload { state: State::Asked(begun), alone: None })
     }
+}
+
+/// The map, the session and the options block a reload is asked over.
+fn running(
+    probe: &SharedProbe,
+    m: &dyn GuestMemory,
+) -> Result<(EditIdentity, SessionView, Vec<u8>), String> {
+    let session = read_session(probe, m);
+    session.kind.writes().map_err(str::to_owned)?;
+    let identity = EditIdentity::read(m).map_err(|e| e.message)?;
+    Ok((identity, session, active_options(m).map_err(|e| e.message)?))
 }
 
 /// The check at the execution boundary of a reload a game-side caller asked
@@ -211,7 +208,7 @@ pub fn reload_onto(
     };
     pending.schedule_reload(options, Some(binding));
     let reloading = Reloading { pending, preparing: None, _guard: PreparationGuard::default(), result };
-    Ok(MapReload { reloading, alone: Some(q.clone()) })
+    Ok(MapReload { state: State::Begun(reloading), alone: Some(q.clone()) })
 }
 
 /// A validated file and the host operation that retires its old cache entry.
@@ -291,14 +288,15 @@ impl SimHandle {
         }));
     }
 
-    /// The adoption a caller inside a tick asked for. The host calls it
-    /// between slices, with no lock of the guest held.
-    pub fn adopt_if_asked(&self) {
-        let Some(mut sim) = self.free() else {
-            return;
-        };
-        if std::mem::take(&mut sim.adopt_asked) {
-            sim.adopt_refused = sim.adopt_editor().err().map(|e| e.message);
+    /// Begin the reloads asked for inside a tick. The host calls it between
+    /// slices, with no lock of the guest held.
+    pub fn start_asked(&self, agent: &Agent, game: &mut dyn crate::Reader) {
+        let input = agent.edit_input();
+        let mut sim = self.lock();
+        for asked in std::mem::take(&mut sim.asked) {
+            let Some(begun) = asked.begun.upgrade() else { continue };
+            let reloading = sim.start_asked(asked.file, &input, game);
+            *begun.lock().unwrap_or_else(|e| e.into_inner()) = Some(reloading);
         }
     }
 
@@ -309,10 +307,9 @@ impl SimHandle {
 
     /// The map reload for a caller on the game thread ([`MapReloader`]).
     /// It holds no strong reference to the agent.
-    pub fn map_reloader(&self, agent: &Agent) -> MapReloader {
+    pub fn map_reloader(&self) -> MapReloader {
         MapReloader {
             sim: self.clone(),
-            input: agent.edit_input(),
         }
     }
 
@@ -406,6 +403,28 @@ impl EditIdentity {
 }
 
 impl Sim {
+    /// The session must take host writes, and the map, the simulation and
+    /// the session must be the same when the reload runs.
+    fn start_asked(
+        &mut self,
+        file: String,
+        input: &Mutex<crate::Input>,
+        game: &mut dyn crate::Reader,
+    ) -> Result<Reloading, String> {
+        let q = self.calls().map_err(|e| e.message)?;
+        let mut read = Err("the running game cannot be read".to_owned());
+        game.with_guest(&mut |m| read = running(&self.probe, m));
+        let (identity, session, options) = read?;
+        let len = identity.name.iter().position(|&b| b == 0).unwrap_or(identity.name.len());
+        let name = String::from_utf8_lossy(&identity.name[..len]).into_owned();
+        if name.is_empty() {
+            return Err("the running map has no name".into());
+        }
+        let probe = Arc::clone(&self.probe);
+        let check = unchanged(identity, session, move |m| read_session(&probe, m));
+        self.start_reload(name, options, Some(file), q, check, input).map_err(|e| e.message)
+    }
+
     fn adopt_editor(&mut self) -> Result<(), RpcError> {
         if let Some(install) = &self.adopt_editor {
             install().map_err(refused)?;
@@ -818,8 +837,7 @@ mod tests {
             map_rebind: None,
             level_refresh: None,
             adopt_editor: None,
-            adopt_asked: false,
-            adopt_refused: None,
+            asked: Vec::new(),
             tags: None,
             marks: Default::default(),
             overhead: None,

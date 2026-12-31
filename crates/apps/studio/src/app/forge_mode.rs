@@ -479,7 +479,9 @@ impl App {
         }
     }
 
-    /// Run `with` over the level as it is under the variant shown on it.
+    /// Run `with` over the level as it is under the variant shown on it, its
+    /// palettes with the tags the variant places: the game adds an object
+    /// only from the palette of the map it plays.
     #[cfg(feature = "native")]
     pub(crate) fn under_the_variant<T>(&mut self, with: impl FnOnce(&mut Self) -> T) -> T {
         let selected = self.session.selection();
@@ -487,12 +489,42 @@ impl App {
         while hidden < self.forge_mode.shown.len() && self.session.undo() {
             hidden += 1;
         }
+        let tried = self.session.try_out();
+        let brings = self.forge_brings();
+        if !brings.is_empty() {
+            let command = scenario_edit::Command { label: "variant palettes".into(), ops: brings, merge: None };
+            if let Err(e) = self.session.apply(command) {
+                self.info(format!("Forge: an object the variant places has no room in the level: {e}"));
+            }
+        }
         let out = with(self);
+        if let Some(tried) = tried
+            && let Err(e) = self.session.take_back(tried)
+        {
+            self.error(format!("Forge: the level was not put back after the game's copy of it: {e}"));
+        }
         for _ in 0..hidden {
             self.session.redo();
         }
         self.session.select_many(selected);
         out
+    }
+
+    /// The palette entries the open variant's things need and the level lacks.
+    #[cfg(feature = "native")]
+    fn forge_brings(&self) -> Vec<scenario_edit::edit::Op> {
+        let (Some(open), Some(s)) = (&self.forge_variants.open, self.session.scenario()) else {
+            return Vec::new();
+        };
+        let mut brings = Vec::new();
+        for thing in things(&open.doc).iter().filter(|t| !t.removed) {
+            for op in thing.fields.iter().filter_map(|(_, value)| palette_op(s, thing.block, value)) {
+                if !brings.contains(&op) {
+                    brings.push(op);
+                }
+            }
+        }
+        brings
     }
 
     /// Undo or redo of the variant moves the display with it.

@@ -1508,30 +1508,30 @@ fn only_an_authorized_world_write_adopts_the_game() {
 }
 
 #[test]
-fn a_reload_asked_inside_a_tick_waits_for_the_adoption_between_slices() {
+fn a_reload_asked_inside_a_tick_begins_between_slices() {
     let (h, _q, sim) = with_calls_and_sim();
-    let installs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let count = installs.clone();
+    let (mut g, _, file) = reload_fixture();
+    let made = Arc::new(Mutex::new(Vec::new()));
+    let (adopted, prepared) = (made.clone(), made.clone());
     sim.on_first_edit(&h.agent, move |_| {
-        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        adopted.lock().unwrap().push("adopt");
         Ok(())
     });
-    let reloader = sim.map_reloader(&h.agent);
-    let made = || installs.load(std::sync::atomic::Ordering::Relaxed);
-    sim.adopt_if_asked();
-    assert_eq!(made(), 0, "nothing asked for it");
-    assert!(!reloader.ready());
-    assert_eq!(made(), 0, "the tick holds the guest's memory");
-    sim.adopt_if_asked();
-    assert_eq!(made(), 1);
-    assert!(reloader.ready());
-    // A game that cannot be adopted says why, and the tick does not wait.
-    sim.on_first_edit(&h.agent, |_| Err("no room".into()));
-    assert!(!reloader.ready());
-    sim.adopt_if_asked();
-    assert!(reloader.ready());
-    let file = std::path::Path::new("/copy.map");
-    assert_eq!(reloader.reload(&game(), file).err().as_deref(), Some("no room"));
+    sim.set_map_rebind(Box::new(move |_, _, _, _| {
+        prepared.lock().unwrap().push("prepare");
+        Ok(finished_preparation(Err("no room".into())))
+    }));
+    let reloader = sim.map_reloader();
+    // Asked for and forgotten: never begun.
+    drop(reloader.reload(&file).unwrap());
+    sim.start_asked(&h.agent, &mut g);
+    assert!(made.lock().unwrap().is_empty());
+    let mut reload = reloader.reload(&file).unwrap();
+    assert!(reload.poll().is_none());
+    assert!(made.lock().unwrap().is_empty(), "the tick holds the guest's memory");
+    sim.start_asked(&h.agent, &mut g);
+    assert_eq!(*made.lock().unwrap(), ["adopt", "prepare"]);
+    assert_eq!(reload.poll(), Some(Err("no room".into())));
 }
 
 #[test]

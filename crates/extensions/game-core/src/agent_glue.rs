@@ -258,10 +258,10 @@ impl AgentGlue {
 
     /// Between slices: answer what's queued.
     pub fn after_slice(&self, rt: &runtime::Runtime, presents: u64) {
-        if let Some(sim) = &self.sim {
-            sim.adopt_if_asked();
-        }
         let mut reader = agent::GuestReader::new(|| rt.memory());
+        if let Some(sim) = &self.sim {
+            sim.start_asked(&self.agent, &mut reader);
+        }
         self.agent.between_slices(&mut reader, presents);
     }
 }

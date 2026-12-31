@@ -536,10 +536,7 @@ impl Driver {
                 None => {}
             }
             // A play copy built: reload the map onto it.
-            if e.has_copy()
-                && self.reloader.as_mut().is_none_or(|r| r.ready())
-                && let Some(copy) = e.take_copy()
-            {
+            if let Some(copy) = e.take_copy() {
                 let request = match self.reloader.as_mut() {
                     Some(reloader) => reloader.request(m, &copy.file),
                     None => Err(reload::NO_RELOAD.into()),
@@ -838,7 +835,7 @@ pub fn install(
             let mut driver = driver.lock().unwrap_or_else(|e| e.into_inner());
             driver.reloader = reload::host(&driver.calls).or_else(|| {
                 let a = agent?;
-                let reloader = a.sim.as_ref()?.map_reloader(&a.agent);
+                let reloader = a.sim.as_ref()?.map_reloader();
                 Some(Box::new(reloader) as Box<dyn reload::Reloader>)
             });
             if driver.reloader.is_some() {
