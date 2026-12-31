@@ -204,7 +204,9 @@ impl Further {
                 if local != 0 {
                     path.push_str(&format!("_slot_{local}"));
                 }
-                if c.sbsp != TagKey::new(FourCC(*b"sbsp"), &path) || c.ltmp != TagKey::new(FourCC(*b"ltmp"), &path) {
+                // A set of one structure is that structure, by its own name.
+                let joined = members.len() > 1;
+                if joined && (c.sbsp != TagKey::new(FourCC(*b"sbsp"), &path) || c.ltmp != TagKey::new(FourCC(*b"ltmp"), &path)) {
                     return Err(invalid(format!("expected campaign slot {path}")));
                 }
                 bsps.push(BspRef::from(c));
