@@ -35,12 +35,9 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
     let mut start = None;
     let mut copies = BTreeMap::new();
     for weapon in weapons {
-        let Some(id) = weapon["id"]
-            .as_str()
-            .and_then(|id| id.strip_prefix("weapon."))
-        else {
+        if !weapon["id"].as_str().is_some_and(|id| id.starts_with("weapon.")) {
             continue;
-        };
+        }
         let name = weapon["tag_name"]
             .as_str()
             .or_else(|| weapon["tag"].as_str())
@@ -61,15 +58,20 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
             start = player(run).ok().and_then(|p| point(&p["pos"]));
         }
         let own = weapon["tag"].as_str();
+        let same = weapons
+            .iter()
+            .filter(|w| w["tag"].as_str() == own)
+            .filter_map(|w| w["id"].as_str()?.strip_prefix("weapon."))
+            .collect();
         let trial = Weapon {
             name,
-            id,
             key,
             authored,
             pos: point(&weapon["pos"]),
             index,
             unit: &unit,
             start,
+            same,
             other: tags.iter().copied().find(|t| Some(*t) != own),
         };
         trial.check(run)?;
@@ -79,7 +81,6 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
 
 struct Weapon<'a> {
     name: &'a str,
-    id: &'a str,
     key: String,
     authored: Option<String>,
     pos: Option<[f64; 3]>,
@@ -87,6 +88,9 @@ struct Weapon<'a> {
     unit: &'a str,
     /// Where the player began, to fire from: a weapon can lie over a drop.
     start: Option<[f64; 3]>,
+    /// The level's weapons of this kind: two often lie side by side, and
+    /// either is a fair pick.
+    same: Vec<&'a str>,
     /// Another weapon of the level, held while this one is picked up.
     other: Option<&'a str>,
 }
@@ -167,15 +171,18 @@ impl Weapon<'_> {
                 run.wait_ticks(20)?;
                 let scan = run.call("sim.objects", json!({"kinds":["bipd"]}))?;
                 let held = unit_row(&scan, self.unit).and_then(|u| u["unit"]["held"].as_str());
-                if held.is_some_and(|held| held.trim_start_matches("0x") == self.id) {
-                    return Ok::<_, Fault>(true);
+                if let Some(held) = held.map(|held| held.trim_start_matches("0x"))
+                    && self.same.contains(&held)
+                {
+                    return Ok::<_, Fault>(Some(held.to_owned()));
                 }
             }
-            Ok(false)
+            Ok(None)
         })();
         let _ = run.call("input.release", json!({"player":0}));
-        match pickup {
-            Ok(picked) => {
+        let held = match pickup {
+            Ok(held) => {
+                let picked = held.is_some();
                 self.emit(
                     run,
                     CheckResult::new(
@@ -192,12 +199,13 @@ impl Weapon<'_> {
                         },
                     ),
                 )?;
-                if !picked {
+                let Some(held) = held else {
                     return Ok(());
-                }
+                };
+                held
             }
             Err(fault) => return self.emit(run, fault_result(WEAPONS, &key, &fault)),
-        }
+        };
         if let Some(start) = self.start {
             let _ = run.call(
                 "sim.state.set",
@@ -211,7 +219,7 @@ impl Weapon<'_> {
         let key = self.key("fire");
         let capture = run.call(
             "probe.weapon",
-            json!({"player":self.index,"object":self.id,"ticks":60,
+            json!({"player":self.index,"object":held,"ticks":60,
             "steps":[{"ticks":45,"rt":1.0},{"ticks":15}]}),
         );
         let capture = match capture {
@@ -243,7 +251,7 @@ impl Weapon<'_> {
         if reserve > 0 && loaded < capture["initial"]["loaded"].as_i64().unwrap_or(0) {
             let result = run.call(
                 "probe.weapon",
-                json!({"player":self.index,"object":self.id,"ticks":180,
+                json!({"player":self.index,"object":held,"ticks":180,
                 "steps":[{"ticks":10,"buttons":["x"]},{"ticks":170}]}),
             );
             let row = match result {
