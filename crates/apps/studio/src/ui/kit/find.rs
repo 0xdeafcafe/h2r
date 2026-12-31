@@ -6,6 +6,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags, sys};
 
 use super::field::Search;
 use super::icon::{self, Icon};
+use super::weapon_mark;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{end_at, fill, label, line, mid, past_tab, scroll, text, tight, bare_touch};
@@ -106,6 +107,8 @@ pub(super) fn matched(words: &str, typed: &str) -> Vec<Range<usize>> {
 pub(crate) struct Found {
     pub kind: Kind,
     pub icon: Icon,
+    /// The tag it is (`weap:path`), for the glyph of an item.
+    pub tag: String,
     pub words: String,
     /// Where it is, or what it does.
     pub note: String,
@@ -134,6 +137,7 @@ impl Found {
         Self {
             kind,
             icon,
+            tag: String::new(),
             words: words.into(),
             note: note.into(),
             keys: String::new(),
@@ -470,8 +474,15 @@ impl CommandPane {
             _ => (t::LABEL, t::TEXT, t::DIM),
         };
         let y = on.min[1];
-        let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
-        icon::draw_at(ui, f.icon, [grid.icon, mid(y, RESULT_H, size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
+        let mut grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
+        let alpha = if f.off.is_some() && !lit { 0.5 } else { 1.0 };
+        if let Some(mark) = weapon_mark::at(&f.tag) {
+            let slot = weapon_mark::NARROW;
+            weapon_mark::draw(ui, mark, f.icon, [grid.icon, mid(y, RESULT_H, slot[1])], slot, alpha, lit);
+            grid.name += slot[0] - size::ICON;
+        } else {
+            icon::draw_at(ui, f.icon, [grid.icon, mid(y, RESULT_H, size::ICON)], size::ICON, alpha);
+        }
         super::audit::row(ui, &f.words, grid, y, RESULT_H);
         let note = if f.keys.is_empty() { f.note.clone() } else { format!("{}   {}", f.note, host_shell::words::keys(&f.keys)) };
         let fit = grid.fit(ui, &f.words, &note);

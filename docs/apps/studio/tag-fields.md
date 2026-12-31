@@ -339,10 +339,12 @@ with `tag.choices`. Each edit is one undo step.
   and the kinds of what is likely come first (`picker::link::by_kind`): a
   field that suggests two effects lists the level's effects next. A search
   is one list, best matches first.
-  A weapon has its own picture beside its name, here, in a tag field and on
-  a weapon placed in the level: its outline as the HUD draws one, made from
-  its model (`ui/kit/weapon_mark.rs`). An item collection has that of its
-  first weapon.
+  A weapon or a grenade has its own picture beside its name: here, in a tag
+  field, the Library, a search, **Used by** and on a weapon placed in the
+  level (`ui/kit/weapon_mark.rs`). It is the glyph the game's pick-up line
+  shows (`app/item_glyph.rs`): out of Halo 2's font, or the one the import
+  drew for a Halo 1 or Halo 3 item. A weapon with none has its outline, made
+  from its model. An item collection has the picture of its first weapon.
   **Choose tag** on a filled field searches by group, path and kind name. Matches at
   the start of the name come first, followed by matches elsewhere in
   the name, then in the path or kind (`picker::tags`). Narrow by kind

@@ -114,7 +114,7 @@ fn off(detail: &str) -> (String, String) {
 pub(super) fn found(row: &Value, shown: Option<&str>) -> Found {
     let (kind, icon) = (kind(row), icon(row));
     let one_line = |s: &str| s.lines().next().unwrap_or("").to_owned();
-    if let Some((map, group, _)) = tag_parts(text(row, "id")) {
+    if let Some((map, group, path)) = tag_parts(text(row, "id")) {
         let here = shown_tag(row, shown).is_some();
         let sound = matches!(preview::peek_kind(group), PeekKind::Sound { .. });
         return Found {
@@ -124,6 +124,7 @@ pub(super) fn found(row: &Value, shown: Option<&str>) -> Found {
             used: true,
             copies: true,
             plays: (here && sound).then_some(false),
+            tag: if here { format!("{}:{path}", tags::defs::fourcc_text(group)) } else { String::new() },
             ..Found::new(kind, icon, text(row, "label"), place(group, map, shown))
         };
     }
