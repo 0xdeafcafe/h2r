@@ -9,7 +9,7 @@ use super::New;
 /// The arena with each repeated node once, the roots in it.
 pub(super) fn shared(arena: &[New], roots: &[usize]) -> (Vec<New>, Vec<usize>) {
     let mut place: Vec<Option<usize>> = vec![None; arena.len()];
-    let mut known = HashMap::default();
+    let mut known = HashMap::new();
     let mut out = Vec::new();
     let mut stack = Vec::new();
     for &root in roots {
