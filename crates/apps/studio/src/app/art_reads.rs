@@ -23,7 +23,7 @@ use super::fx::render;
 use super::graph_picture::{self, Mesh};
 use super::map_pack::Picture;
 use super::shader::{self, ShaderRead};
-use super::{App, object_light, shader_users, tag_api};
+use super::{App, item_glyph, object_light, shader_users, tag_api};
 pub(crate) use super::object_light::LightKey;
 use scenario_edit::geometry::Camera;
 
@@ -191,13 +191,25 @@ impl App {
             |app| {
                 let tags = app.shown_tags();
                 let is = |id: TagId, group: &[u8; 4]| tags.tag(id).is_some_and(|t| t.group.0 == *group);
-                let mut id = tag_api::find_tag(tags, key).ok_or("this map has no such tag")?;
-                if is(id, b"itmc") {
-                    let links = tags.tag_refs(id, app.session.scenario()).links;
-                    id = links.iter().map(|link| link.tag).find(|to| is(*to, b"weap")).ok_or("it has no weapon")?;
-                }
-                let (map, glyph, weapon) = (app.shown_map()?, app.wanted_glyph(id), is(id, b"weap"));
+                // A list has Halo 1's and Halo 3's items of other levels too.
+                let own = item_glyph::is_import(key).then(|| (app.data_root(), key.to_owned()));
+                let here = match tag_api::find_tag(tags, key) {
+                    Some(mut id) => {
+                        if is(id, b"itmc") {
+                            let links = tags.tag_refs(id, app.session.scenario()).links;
+                            let weapon = links.iter().map(|link| link.tag).find(|to| is(*to, b"weap"));
+                            id = weapon.ok_or("it has no weapon")?;
+                        }
+                        Some((app.shown_map()?, app.wanted_glyph(id), is(id, b"weap"), id))
+                    }
+                    None if own.is_some() => None,
+                    None => return Err("this map has no such tag".to_owned()),
+                };
                 Ok(move || {
+                    if let Some(glyph) = own.and_then(|(data, key)| item_glyph::imported_by_key(&data, &key)) {
+                        return Ok(glyph);
+                    }
+                    let (map, glyph, weapon, id) = here.ok_or("this map has no such tag")?;
                     let (mut map, mut files) = map.open()?;
                     if let Some(glyph) = glyph.and_then(|wanted| wanted.read(&mut map)) {
                         return Ok(glyph);

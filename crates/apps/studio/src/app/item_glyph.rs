@@ -71,6 +71,17 @@ impl Wanted {
     }
 }
 
+/// Whether `key` (`weap:halo3\objects\..`) is of a Halo 1 or Halo 3 import.
+pub(crate) fn is_import(key: &str) -> bool {
+    key.split_once(':').is_some_and(|(_, path)| path.starts_with("halo1\\") || path.starts_with("halo3\\"))
+}
+
+/// [`imported`] for a tag's key, which needs no open level.
+pub(crate) fn imported_by_key(data: &Path, key: &str) -> Option<Picture> {
+    let (class, path) = key.split_once(':')?;
+    imported(data, class.as_bytes().try_into().ok()?, path)
+}
+
 /// The glyph a Halo 1 or Halo 3 import drew for the item at `path`.
 fn imported(data: &Path, group: &[u8; 4], path: &str) -> Option<Picture> {
     let glyph = if let Some(path) = path.strip_prefix("halo1\\") {
@@ -131,6 +142,9 @@ mod tests {
         set.write(&content::store::h1_weapon_glyphs(&data.0)).unwrap();
         let mine = imported(&data.0, b"weap", &format!("halo1\\{path}")).unwrap();
         assert_eq!((mine.width, mine.height, mine.rgba[3], mine.rgba[7]), (2, 1, 255, 0));
+        let key = format!("weap:halo1\\{path}");
+        assert!(is_import(&key) && imported_by_key(&data.0, &key).is_some());
+        assert!(!is_import(&format!("weap:{path}")));
         assert!(imported(&data.0, b"weap", path).is_none(), "a Halo 2 tag of that name is another thing");
     }
 }
