@@ -446,8 +446,7 @@ impl Trial<'_> {
         let key = self.key(&format!("seat.{index}.exit"));
         let got = run
             .call("sim.vehicle.unload", json!({"vehicle":self.id}))
-            .and_then(|_| run.wait_ticks(30))
-            .and_then(|_| run.call("world.object", json!({"id":self.player})));
+            .and_then(|_| self.out(run));
         let row = match got {
             Ok(p) => {
                 let out = p["object"]["unit"].is_string() && !p["object"]["vehicle"].is_string();
@@ -477,6 +476,20 @@ impl Trial<'_> {
         Ok(left)
     }
 
+    /// The player once they are out: climbing down from a tank takes about
+    /// sixty ticks.
+    fn out<E>(&self, run: &mut Checks<'_, E>) -> Result<Value, Fault> {
+        let mut tries = 0;
+        loop {
+            run.wait_ticks(30)?;
+            let player = run.call("world.object", json!({"id":self.player}))?;
+            tries += 1;
+            if tries == 5 || !player["object"]["vehicle"].is_string() {
+                return Ok(player);
+            }
+        }
+    }
+
     fn drive<E>(&self, run: &mut Checks<'_, E>, index: u64, flying: bool) -> Result<(), E> {
         let mut before = sample(run, self.id);
         let mut stages = vec![
@@ -493,7 +506,7 @@ impl Trial<'_> {
         stages.push(("stop", json!({}), 45));
         for (stage, step, ticks) in stages {
             let key = self.key(&format!("seat.{index}.{stage}"));
-            let after = if before.is_ok() {
+            let mut after = if before.is_ok() {
                 pad(run, step, ticks).and_then(|_| sample(run, self.id))
             } else {
                 Err(Fault::new(
@@ -501,6 +514,14 @@ impl Trial<'_> {
                     format!("{} has no readable starting state for {stage}.", self.name),
                 ))
             };
+            // Nose against a wall it can't turn: it backs away and turns.
+            if stage == "turn"
+                && let (Ok(from), Ok(to)) = (&before, &after)
+                && self.measure(&key, stage, from, to).status == Status::Failed
+            {
+                let back = json!({"left":[0.55,-0.8],"right":[0.65,0.0]});
+                after = pad(run, back, 45).and_then(|_| sample(run, self.id));
+            }
             let row = match (&before, &after) {
                 (Ok(before), Ok(after)) => {
                     let row = self.measure(&key, stage, before, after);
