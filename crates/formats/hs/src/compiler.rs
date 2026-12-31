@@ -19,7 +19,7 @@
 //! (`Rule`), and otherwise their own type. A value of another type is
 //! accepted only where [`castable`] has the cast.
 
-use std::collections::{BTreeSet, HashMap, hash_map::Entry};
+use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
 
 use crate::cast::{castable, types};
 use crate::expression::global_word;
@@ -87,6 +87,10 @@ pub struct Options<'a> {
     /// Leave the replaced definitions' nodes where they are, for a level
     /// whose threads may be inside them ([`crate::swap`]).
     pub keep_replaced: bool,
+    /// The engine's own globals by name, as another map's scripts use them
+    /// ([`Scenario::engine_globals`]), for a scenario whose scripts name
+    /// none yet: `(data word, type)`.
+    pub externals: Option<&'a BTreeMap<String, (u32, u16)>>,
     /// The class of a tag datum the resolver supplies, for the script's
     /// tag-reference block. Existing references are retained.
     pub tag_group: Option<TagGroup<'a>>,
@@ -318,6 +322,11 @@ fn merge<K: Eq + std::hash::Hash, V: PartialEq>(map: &mut HashMap<K, Option<V>>,
     }
 }
 
+/// The builtins that read both operands with the first one's type.
+fn comparison(name: &str) -> bool {
+    matches!(name, "=" | "!=" | ">" | "<" | ">=" | "<=")
+}
+
 /// `None` where any type is taken as it is: no expectation, or passthrough.
 fn want(expected: Option<u16>) -> Option<u16> {
     expected.filter(|&t| t != types::PASSTHROUGH)
@@ -409,6 +418,9 @@ impl<'a> Cx<'a> {
             errors: Vec::new(),
         };
         cx.harvest();
+        for (name, &found) in options.externals.into_iter().flatten() {
+            cx.externals.entry(name.clone()).or_insert(Some(found));
+        }
         let mut at = 0usize;
         for piece in scenario.strings.split(|&b| b == 0) {
             if at + piece.len() < scenario.strings.len() {
@@ -434,10 +446,7 @@ impl<'a> Cx<'a> {
                 };
                 if n.global() {
                     let Ok(raw) = global_word(n.data) else { continue };
-                    let Some(&ty) = (raw & 0x8000 != 0)
-                        .then(|| self.catalog.external_global_types().get(usize::from(raw & 0x7fff)))
-                        .flatten()
-                    else {
+                    let Some(&ty) = engine_global(self.catalog, raw) else {
                         continue;
                     };
                     if let Ok(name) = std::str::from_utf8(token) {
@@ -814,21 +823,24 @@ impl<'a> Cx<'a> {
             let parent = ty.unwrap_or(returns);
             for (k, a) in args.iter().enumerate() {
                 let mut expected = self.rule(index, k, args.len(), parent);
+                // `set` stores its value in the global's cell as it is, and
                 // Equal and Compare (2084c0, 208570) read both operands
                 // using the first one's type. A fresh scenario has no
-                // examples to type a symbolic enum on the right, so give
-                // the resolver that context before parsing the token.
-                if k == 1 && args.len() == 2 && expected.is_none()
-                    && matches!(label.as_str(), "=" | "!=" | ">" | "<" | ">=" | "<=")
-                    && let [left] = children.as_slice()
-                    && crate::vm::HsType(self.arena[*left].ty).is_enum()
-                {
-                    expected = Some(self.arena[*left].ty);
+                // examples to type the second operand, so give the first
+                // one's to a name, and to whatever `set` stores.
+                if k == 1 && args.len() == 2 && expected.is_none() && let [left] = children.as_slice() {
+                    let first = self.arena[*left].ty;
+                    if label == "set" || (comparison(&label) && !matches!(first, types::SHORT | types::LONG | types::REAL)) {
+                        expected = Some(first);
+                    }
                 }
                 match self.expr(a, expected, depth + 1) {
                     Some(c) => children.push(c),
                     None => ok = false,
                 }
+            }
+            if let [left, right] = children[..] && ok && comparison(&label) {
+                self.same_number(left, right);
             }
         }
         if !ok {
@@ -856,7 +868,39 @@ impl<'a> Cx<'a> {
                 };
             }
         }
-        None
+        self.special_form(index, k, len, parent)
+    }
+
+    /// What the evaluators of the special forms read (docs/formats/hs/hs_vm.md),
+    /// for a map whose own scripts give no example of one.
+    fn special_form(&self, index: u16, k: usize, len: usize, parent: u16) -> Option<u16> {
+        let name = self.named.get(usize::from(index))?.as_deref()?;
+        match (name, k) {
+            ("begin", k) if k + 1 < len => Some(types::VOID),
+            ("begin" | "begin_random", _) => Some(parent),
+            ("if", 0) => Some(types::BOOLEAN),
+            ("if", _) => Some(parent),
+            ("and" | "or" | "not", _) => Some(types::BOOLEAN),
+            ("+" | "-" | "*" | "/" | "min" | "max", _) => Some(types::REAL),
+            ("sleep_until", 0) => Some(types::BOOLEAN),
+            ("sleep_until", 1) | ("sleep", 0) => Some(types::SHORT),
+            ("sleep_until", 2) => Some(types::LONG),
+            ("sleep", 1) | ("wake" | "sleep_forever", 0) => Some(SCRIPT),
+            ("unit", 0) => Some(types::OBJECT),
+            _ => None,
+        }
+    }
+
+    /// Gives two compared numbers one type, the wider: the evaluator reads
+    /// both with the first one's, and never converts the second.
+    fn same_number(&mut self, left: usize, right: usize) {
+        const WIDER: [u16; 3] = [types::SHORT, types::LONG, types::REAL];
+        let rank = |t: u16| WIDER.iter().position(|&w| w == t);
+        let (a, b) = (self.arena[left].ty, self.arena[right].ty);
+        let (Some(x), Some(y)) = (rank(a), rank(b)) else { return };
+        let wide = WIDER[x.max(y)];
+        self.arena[left].ty = wide;
+        self.arena[right].ty = wide;
     }
 
     /// The node type of a value of type `natural` where `expected` is wanted.
@@ -1255,6 +1299,27 @@ impl<'a> Cx<'a> {
             grown,
             new_strings,
         })
+    }
+}
+
+/// The type of the engine global a global atom's word names, if it names one.
+fn engine_global(catalog: &Catalog, word: u16) -> Option<&u16> {
+    if word & 0x8000 == 0 {
+        return None;
+    }
+    catalog.external_global_types().get(usize::from(word & 0x7fff))
+}
+
+impl Scenario {
+    /// The engine's own globals these scripts name: `(data word, type)`.
+    /// The executable holds no names, so a script knows one only from here.
+    pub fn engine_globals(&self, catalog: &Catalog) -> BTreeMap<String, (u32, u16)> {
+        let named = |n: &Node| {
+            let &ty = engine_global(catalog, global_word(n.data).ok()?)?;
+            let name = std::str::from_utf8(self.string_bytes(n.string_offset).ok()?).ok()?;
+            Some((name.to_owned(), (n.data, ty)))
+        };
+        self.nodes.iter().filter(|n| n.live() && n.global()).filter_map(named).collect()
     }
 }
 

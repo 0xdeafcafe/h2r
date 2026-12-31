@@ -525,3 +525,52 @@ fn a_script_loses_our_builtins_and_keeps_the_rest_of_itself() {
     assert!(text.contains("invented_print") && text.contains("-1"), "{text}");
     assert!(!text.contains("sun_") && !text.contains("time_of_day"), "{text}");
 }
+
+/// The special forms as the executable has them, on a scenario with no
+/// script to learn their arguments' types from.
+#[test]
+fn a_fresh_scenario_types_what_the_special_forms_read() {
+    let special = |returns| Builtin { returns, flags: 2, parameters: Vec::new(), usage: None };
+    let mut exe = exe();
+    exe.builtins.extend([special(3), special(6), special(5), special(4), special(3)]);
+    exe.external_type = 19;
+    let catalog = {
+        let mut c = exe.catalog();
+        for (i, name) in [
+            (2, "begin"), (3, "if"), (6, "flag"), (7, "count_of"), (8, "wake"),
+            (10, "set"), (11, "*"), (12, ">="), (13, "sleep"), (14, "begin_random"),
+        ] {
+            c.functions[i].name = Some(name.to_owned());
+        }
+        c
+    };
+    let empty = Scenario::from_tables(&[], Vec::new(), &[], &[], &[]).unwrap();
+    let engine = BTreeMap::from([("engine_actor".to_owned(), (0x8002, 19))]);
+    let resolve = |ty: u16, _: &str, token: &[u8]| (ty == 19 && token == b"squad").then_some(7);
+    let options = Options { externals: Some(&engine), resolve: Some(&resolve), ..Options::default() };
+    let source = "(global t19 g_actor \"squad\")
+        (global short g_time (* 30 60))
+        (script static void go (begin (flag) (set g_actor engine_actor) (set g_actor \"squad\")
+            (sleep (* 30 2)) (if (>= g_time 1.5) (sleep 1))))";
+    let out = compile(&empty, &catalog, source, &options).unwrap_or_else(|e| panic!("{e:?}")).scenario;
+    let types_of = |opcode: u16| -> Vec<Vec<u16>> {
+        let calls = out.nodes.iter().filter(|n| n.live() && !n.atom() && !n.script_call() && n.opcode == opcode);
+        calls
+            .map(|n| {
+                let mut found = Vec::new();
+                let mut next = out.node(Datum(n.data)).unwrap().next;
+                while next != Datum::NULL {
+                    let a = out.node(next).unwrap();
+                    found.push(a.value_type);
+                    next = a.next;
+                }
+                found
+            })
+            .collect()
+    };
+    assert_eq!(types_of(2), [vec![4, 4, 4, 4, 4]], "a begin throws away all but its last value");
+    assert_eq!(types_of(11), [vec![6, 6], vec![6, 6]], "arithmetic is in reals");
+    assert_eq!(types_of(12), [vec![6, 6]], "a short meets a real as a real");
+    assert_eq!(types_of(10), [vec![19, 19], vec![19, 19]]);
+    assert_eq!(out.engine_globals(&catalog), engine);
+}
