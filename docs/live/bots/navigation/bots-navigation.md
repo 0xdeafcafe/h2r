@@ -123,7 +123,9 @@ The mesh holds:
 **A campaign's falls.** A campaign level's mesh also links a ledge, or the top
 of a bank too steep to stand on, with the ground a body lands on when it walks
 off there: up to 8 units down and 6 out (`nav::NavMesh::add_falls`). Halo's
-first valley is entered down such a bank. It links two floors through a doorway
+first valley is entered down such a bank.
+
+It links two floors through a doorway
 in a long wall too (`nav::NavMesh::add_doorways`): their shared side is judged at
 its middle otherwise, which is wall. And where two grounds have no other way
 between them and a full jump crosses the gap, it jumps (`nav::NavMesh::add_hops`):
