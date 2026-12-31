@@ -321,7 +321,17 @@ impl Sim {
     fn session(&mut self, ctx: &mut GameCtx<'_>) -> SessionView {
         let mut v = None;
         ctx.reader.with_guest(&mut |m| v = Some(read_session(&self.probe, m)));
-        v.unwrap_or_else(|| SessionView::default().settle())
+        let mut v = v.unwrap_or_else(|| SessionView::default().settle());
+        v.people = self.people_elsewhere(&v);
+        v
+    }
+
+    /// [`SessionView::people`] of `session`.
+    fn people_elsewhere(&self, session: &SessionView) -> Option<u32> {
+        if session.kind != SessionKind::MpHost {
+            return None;
+        }
+        session.peers?.saturating_sub(1).checked_sub(self.bots.joined_phantoms())
     }
 
     fn entry(&self, id: &str) -> Result<(u32, &Entry), RpcError> {

@@ -868,6 +868,11 @@ pub struct SessionView {
     pub host: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peers: Option<u32>,
+    /// The people on the other machines of a game this one hosts: its peers
+    /// less itself and the bots, each of which is a peer of its own. None
+    /// when the counts do not agree yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub players: Option<u32>,
     /// `local`, `synchronous` or `distributed`.

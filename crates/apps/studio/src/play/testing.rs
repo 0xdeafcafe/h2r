@@ -362,6 +362,7 @@ pub(crate) mod fake {
         pub(crate) teleport_map_ticks: u64,
         pub(crate) external_live: bool,
         pub(crate) peers: Option<u32>,
+        pub(crate) people: Option<u32>,
         pub(crate) bytes: std::collections::HashMap<String, String>,
         // The epoch the edited bytes belong to: a new map load starts from its file.
         bytes_epoch: Option<u64>,
@@ -480,6 +481,7 @@ pub(crate) mod fake {
                 let mut session = agent_proto::sim::SessionView {
                     kind,
                     peers: state.peers,
+                    people: state.people,
                     ..Default::default()
                 }
                 .settle();

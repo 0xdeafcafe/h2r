@@ -803,6 +803,30 @@ fn host_peer_confirmation_allows_loading_another_map_but_keeps_field_writes_guar
     );
 }
 
+/// Seven bots are seven peers, and no person's copy of the map.
+#[test]
+fn a_round_of_bots_takes_edits_unasked_until_a_person_joins() {
+    let (_t, game, mut app, mut play) = paired("peer-bots", "example", SessionKind::MpHost);
+    let count = |peers, people| {
+        let mut state = game.edits.lock().unwrap();
+        (state.peers, state.people) = (Some(peers), people);
+    };
+    count(8, Some(0));
+    until(&mut play, &mut app, "eight machines", |p, a| {
+        p.edits.journal_ready && a.pairing.peer_confirmation.is_some_and(|scope| scope.peers == 8)
+    });
+    assert_eq!(play.session_refusal(&app), None);
+    assert_eq!(play.edits.confirmed, Some(8), "the game is still told the count");
+    // The counts disagree while one joins, and then it is a person.
+    for people in [None, Some(1)] {
+        count(9, people);
+        until(&mut play, &mut app, "nine machines", |_, a| {
+            a.pairing.peer_confirmation.is_some_and(|scope| scope.peers == 9)
+        });
+        assert!(play.session_refusal(&app).unwrap().contains("confirm"));
+    }
+}
+
 #[test]
 fn host_peer_confirmation_expires_with_the_count_epoch_or_pairing() {
     let (_t, game, mut app, mut play) = paired("peer-scope", "example", SessionKind::MpHost);

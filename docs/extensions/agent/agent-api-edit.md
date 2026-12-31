@@ -32,7 +32,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 All three edit writes check the session at the game boundary. Co-op, clients,
 matchmade or other-hosted Live games, film playback and unknown sessions
 refuse writes. A System Link or Live custom game host with remote peers requires `confirm_peers` equal to the current total peer
-count. A client can pass `known_epoch:null` to `edit.map` to include the loaded
+count. Bots are peers too: `edit.map`'s `session.people` counts the others, and Studio asks nobody when it is 0. A client can pass `known_epoch:null` to `edit.map` to include the loaded
 tag datums in `loaded`, then send its cached epoch to receive the table only
 after a cut. An epoch pins a write or field read to the map reported by `edit.map`.
 A BSP switch revalidates the journal against surviving tag allocations.

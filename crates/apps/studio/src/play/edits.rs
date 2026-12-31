@@ -360,6 +360,12 @@ impl Play {
             self.reset_baseline(app);
             self.edits.journal_requested = false;
         }
+        // Bots alone are on the other machines, and this game runs them:
+        // nobody's copy of the map is left behind, so nothing is asked.
+        if session.people == Some(0) && self.edits.confirmed != self.edits.peers {
+            self.edits.confirmed = self.edits.peers;
+            self.objects.confirm_objects();
+        }
         if let Some(epoch) = epoch {
             self.request_journal(epoch);
         }
