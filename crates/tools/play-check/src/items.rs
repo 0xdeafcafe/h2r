@@ -31,18 +31,8 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
             "Only the first 500 loose weapons were listed.",
         ))?;
     }
-    let player = match player(run) {
-        Ok(v) => v,
-        Err(fault) => return run.fail(WEAPONS, "weapons.player", &fault),
-    };
-    let (Some(index), Some(unit)) = (player_index(&player), player["unit"].as_str()) else {
-        return run.emit(CheckResult::new(
-            WEAPONS,
-            "weapons.player",
-            Status::NotRun,
-            "No live local unit was identified.",
-        ));
-    };
+    let tags: Vec<&str> = weapons.iter().filter_map(|w| w["tag"].as_str()).collect();
+    let mut start = None;
     let mut copies = BTreeMap::new();
     for weapon in weapons {
         let Some(id) = weapon["id"]
@@ -61,6 +51,16 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
         let key = authored
             .clone()
             .unwrap_or_else(|| format!("{name}.{occurrence}"));
+        // A trial can end the player, who is waited for: a body lost once
+        // is not the fault of every weapon after it.
+        let (index, unit) = match living(run) {
+            Ok(v) => v,
+            Err(fault) => return run.fail(WEAPONS, &format!("weapons.{key}.player"), &fault),
+        };
+        if start.is_none() {
+            start = player(run).ok().and_then(|p| point(&p["pos"]));
+        }
+        let own = weapon["tag"].as_str();
         let trial = Weapon {
             name,
             id,
@@ -68,7 +68,9 @@ pub(crate) fn weapons<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
             authored,
             pos: point(&weapon["pos"]),
             index,
-            unit,
+            unit: &unit,
+            start,
+            other: tags.iter().copied().find(|t| Some(*t) != own),
         };
         trial.check(run)?;
     }
@@ -83,6 +85,34 @@ struct Weapon<'a> {
     pos: Option<[f64; 3]>,
     index: u32,
     unit: &'a str,
+    /// Where the player began, to fire from: a weapon can lie over a drop.
+    start: Option<[f64; 3]>,
+    /// Another weapon of the level, held while this one is picked up.
+    other: Option<&'a str>,
+}
+
+/// Where the player stands to pick a weapon up, from it: a wall or a ledge
+/// is often on one side.
+const BESIDE: [[f64; 2]; 4] = [[-0.3, 0.0], [0.3, 0.0], [0.0, -0.3], [0.0, 0.3]];
+
+/// How often a player between lives is asked for, thirty ticks apart.
+const RESPAWN_ASKS: u32 = 20;
+
+/// Player one's index and unit, waited for while it is between lives.
+fn living<E>(run: &mut Checks<'_, E>) -> Result<(u32, String), Fault> {
+    let mut asked = 0;
+    loop {
+        match player(run) {
+            Ok(p) => {
+                return player_index(&p)
+                    .zip(p["unit"].as_str().map(str::to_owned))
+                    .ok_or_else(|| Fault::new(FaultKind::Refused, "No live local unit was identified."));
+            }
+            Err(fault) if fault.kind != FaultKind::Refused || asked == RESPAWN_ASKS => return Err(fault),
+            Err(_) => asked += 1,
+        }
+        run.wait_ticks(30)?;
+    }
 }
 
 impl Weapon<'_> {
@@ -108,20 +138,32 @@ impl Weapon<'_> {
             );
         };
         let pickup = (|| {
-            let at = [x - 0.3, y, z];
-            run.call(
-                "sim.state.set",
-                json!({"player":format!("player.{}",self.index),"pos":at,"facing":[1.0,0.0,0.0]}),
-            )?;
-            run.wait_ticks(5)?;
-            run.call(
-                "input.pad",
-                json!({"player":0,"steps":[{"ticks":14,"buttons":["x"]}]}),
-            )?;
-            run.wait_ticks(20)?;
-            let scan = run.call("sim.objects", json!({"kinds":["bipd"]}))?;
-            let held = unit_row(&scan, self.unit).and_then(|u| u["unit"]["held"].as_str());
-            Ok::<_, Fault>(held.is_some_and(|held| held.trim_start_matches("0x") == self.id))
+            // Of a weapon already carried only the ammunition is taken.
+            if let Some(other) = self.other {
+                run.call(
+                    "sim.give",
+                    json!({"player":format!("player.{}",self.index),"weapon":other}),
+                )?;
+            }
+            for [dx, dy] in BESIDE {
+                let at = [x + dx, y + dy, z];
+                run.call(
+                    "sim.state.set",
+                    json!({"player":format!("player.{}",self.index),"pos":at,"facing":[-dx,-dy,0.0]}),
+                )?;
+                run.wait_ticks(5)?;
+                run.call(
+                    "input.pad",
+                    json!({"player":0,"steps":[{"ticks":14,"buttons":["x"]}]}),
+                )?;
+                run.wait_ticks(20)?;
+                let scan = run.call("sim.objects", json!({"kinds":["bipd"]}))?;
+                let held = unit_row(&scan, self.unit).and_then(|u| u["unit"]["held"].as_str());
+                if held.is_some_and(|held| held.trim_start_matches("0x") == self.id) {
+                    return Ok::<_, Fault>(true);
+                }
+            }
+            Ok(false)
         })();
         let _ = run.call("input.release", json!({"player":0}));
         match pickup {
@@ -147,6 +189,12 @@ impl Weapon<'_> {
                 }
             }
             Err(fault) => return self.emit(run, fault_result(WEAPONS, &key, &fault)),
+        }
+        if let Some(start) = self.start {
+            let _ = run.call(
+                "sim.state.set",
+                json!({"player":format!("player.{}",self.index),"pos":start}),
+            );
         }
         run.wait_ticks(20).ok();
         let key = self.key("fire");

@@ -571,8 +571,8 @@ Machine snapshots preserve round history and refuse
 an in-progress capture. Take a snapshot before a destructive experiment and
 load it afterwards.
 
-The simulation hooks measure the barrel fire call at `0x104150`, the launch
-call at `0x1052c5`, projectile collision at `0xfaa60` and its nested damage
+The simulation hooks measure the barrel fire call at `0x104150`, a projectile's
+first step at `0xf8eb0`, projectile collision at `0xfaa60` and its nested damage
 report. The animation selectors are `0x1db170` and `0x1dbc80`, with entry
 resolution at `0x1daea0`. The round observer uses the two non-neutral
 per-player callers of `0xc6de0`. None of the probes requires rendering.

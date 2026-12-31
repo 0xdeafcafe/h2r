@@ -76,17 +76,22 @@ fn collision(m: &dyn GuestMemory, at: u32, projectile: u32) -> Result<Value, Mem
     )
 }
 
+/// Where the barrel fire's frame starts, from the velocity its first
+/// projectile step is handed: the copy lies under the launch's return address
+/// (`sim_objects::weapon_fire::shots::barrel_projectile`).
+const FRAME_FROM_VELOCITY: u32 = 0x10;
+
+/// A projectile's first step, inside the barrel fire that launched it. A
+/// later step comes from the projectile's own update, which has no such frame.
 fn projectile(o: &Obs, c: &mut Capture) -> Result<(), MemFault> {
+    let (Some(made), Some(velocity)) = (o.arg_u32("object"), o.arg_u32("velocity")) else {
+        return Ok(());
+    };
     let guard = o.guest();
     let m: &dyn GuestMemory = &*guard;
-    let sp = o.cpu.esp;
-    if m.u32(sp)? != 0x1052ca {
-        return Ok(());
-    }
-    // The caller has pushed only the return address. These are the barrel
-    // fire routine's original arguments and live projectile-loop locals.
-    let frame = sp + 4;
-    if Some(m.u32(frame + 0x1eac)?) != c.weapon {
+    // The barrel fire routine's arguments and live projectile-loop locals.
+    let frame = velocity.wrapping_add(FRAME_FROM_VELOCITY);
+    if m.u32(frame.wrapping_add(0x1eac)).ok() != c.weapon || m.u32(frame + 0x5c)? != made {
         return Ok(());
     }
     let Some(shot) = c.shots.last_mut() else {
@@ -98,7 +103,7 @@ fn projectile(o: &Obs, c: &mut Capture) -> Result<(), MemFault> {
     let angle = direction_angle(before, after);
     let error = m.f32(frame + 0x54)?;
     let bloom = m.f32(m.u32(frame + 0x34)? + 0x1c)?;
-    let tag = objects::get(m, DatumHandle(o.cpu.ecx))?
+    let tag = objects::get(m, DatumHandle(made))?
         .map(|(_, body)| m.u32(body.addr))
         .transpose()?;
     if angle.is_none() || !error.is_finite() || !bloom.is_finite() {
@@ -108,7 +113,7 @@ fn projectile(o: &Obs, c: &mut Capture) -> Result<(), MemFault> {
     let pellets = shot["projectiles"]
         .as_array_mut()
         .expect("shot owns an array");
-    pellets.push(json!({"datum":o.cpu.ecx,"definition":tag,"bloom":bloom,"cone":error,"angle":angle,"direction":after}));
+    pellets.push(json!({"datum":made,"definition":tag,"bloom":bloom,"cone":error,"angle":angle,"direction":after}));
     Ok(())
 }
 
@@ -154,7 +159,7 @@ impl Feature for Probes {
             });
         let active = self.active.clone();
         b.raw().observe_before(
-            &points::BARREL_PROJECTILE,
+            &points::PROJECTILE_STEP,
             "capture launched projectile",
             move |o| {
                 let Some(c) = lock(&active).upgrade() else {
