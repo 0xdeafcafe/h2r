@@ -95,6 +95,14 @@ struct Weapon<'a> {
 /// is often on one side.
 const BESIDE: [[f64; 2]; 4] = [[-0.3, 0.0], [0.3, 0.0], [0.0, -0.3], [0.0, 0.3]];
 
+/// The ways a target is stood from where the player began.
+const SIDES: [[f64; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
+
+/// How many damage reports a `probe.hit` answer holds.
+fn damaged(answer: &Value) -> usize {
+    answer["damage"].as_array().map_or(0, Vec::len)
+}
+
 /// How often a player between lives is asked for, thirty ticks apart.
 const RESPAWN_ASKS: u32 = 20;
 
@@ -282,7 +290,7 @@ impl Weapon<'_> {
             .iter()
             .flat_map(|shot| shot["projectiles"].as_array().into_iter().flatten())
             .find_map(|shot| shot["definition"].as_u64());
-        self.hit(run, projectile, [x, y, z])
+        self.hit(run, projectile, self.start.unwrap_or([x, y, z]))
     }
 
     fn hit<E>(
@@ -314,27 +322,34 @@ impl Weapon<'_> {
                     "A loaded vehicle definition for the controlled target was unavailable.",
                 )
             })?;
-            let target_at = [x + 1.5, y, z + 0.15];
-            let spawned = run.call("sim.spawn", json!({"tag":definition,"pos":target_at}))?;
-            let target = spawned["object"].as_str().ok_or_else(|| {
-                Fault::new(
-                    FaultKind::Refused,
-                    "The game gave no handle for the hit target.",
-                )
-            })?;
-            let shot = run.call("probe.hit", json!({
-                "target":target.trim_start_matches("0x"),"projectile":format!("0x{projectile:08x}"),
-                "from":[x,y,z+0.5],"to":[target_at[0],target_at[1],target_at[2]+0.35],"ticks":45
-            }));
-            let _ = run.call(
-                "world.object.delete",
-                json!({"id":format!("vehicle.{}",target.trim_start_matches("0x"))}),
-            );
-            shot
+            // The open side is not known: a target can land in a wall.
+            let mut answer = Err(Fault::new(FaultKind::Refused, "No side was tried."));
+            for [dx, dy] in SIDES {
+                let target_at = [x + dx * 2.5, y + dy * 2.5, z + 0.15];
+                let spawned = run.call("sim.spawn", json!({"tag":definition,"pos":target_at}))?;
+                let target = spawned["object"].as_str().ok_or_else(|| {
+                    Fault::new(
+                        FaultKind::Refused,
+                        "The game gave no handle for the hit target.",
+                    )
+                })?;
+                answer = run.call("probe.hit", json!({
+                    "target":target.trim_start_matches("0x"),"projectile":format!("0x{projectile:08x}"),
+                    "from":[x+dx*0.8,y+dy*0.8,z+0.5],"to":[target_at[0],target_at[1],target_at[2]+0.35],"ticks":45
+                }));
+                let _ = run.call(
+                    "world.object.delete",
+                    json!({"id":format!("vehicle.{}",target.trim_start_matches("0x"))}),
+                );
+                if answer.as_ref().is_ok_and(|a| damaged(a) > 0) {
+                    break;
+                }
+            }
+            answer
         })();
         let row = match result {
             Ok(answer) => {
-                let hits = answer["damage"].as_array().map_or(0, Vec::len);
+                let hits = damaged(&answer);
                 CheckResult::new(
                     WEAPONS,
                     key,
