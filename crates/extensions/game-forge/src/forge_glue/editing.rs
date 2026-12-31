@@ -452,11 +452,14 @@ impl Editor {
         mut live: impl FnMut(BlockKind, u32) -> Option<u32>,
         tick: u32,
     ) -> Result<Self, (String, Opened)> {
-        let regular = |item: &&PaletteItem| !forge::piece::is_piece_item(item);
-        if !opened.session.palette().iter().filter(regular)
-            .eq(self.session.palette().iter().filter(regular))
-        {
-            return Err(("The rebuilt map's palette is not the session's.".into(), opened));
+        // The build may add rows of its own (the ground's Elites bring their
+        // plasma rifle's); it never drops one of the session's.
+        let missing = self.session.palette().iter()
+            .filter(|item| !forge::piece::is_piece_item(item))
+            .find(|&item| !opened.session.palette().contains(item));
+        if let Some(PaletteItem { tag, .. }) = missing {
+            let why = format!("The rebuilt map's palette lacks {}.{}.", tag.path, tag.group);
+            return Err((why, opened));
         }
         // Document palette indices stay anchored to the original map.
         // The rebuilt definitions are resolved separately by their paths.

@@ -2018,6 +2018,38 @@ mod rebuild {
         );
     }
 
+    /// `opened()` with `palette` for its session's.
+    fn opened_over(e: &Editor, palette: Vec<forge::PaletteItem>) -> Opened {
+        let mut opened = opened();
+        let world = Some(WorldBounds { min: [-10.; 3], max: [10.; 3] });
+        let limits = Limits { world, ..Limits::default() };
+        opened.tags = (0..palette.len() as u32).map(|i| 100 + i).collect();
+        opened.session = Session::new(e.session.document().clone(), limits, palette, 8).unwrap();
+        opened
+    }
+
+    /// The ground's Elites bring a weapon palette row the session never had.
+    #[test]
+    fn a_palette_row_the_build_added_does_not_stop_the_session() {
+        let e = editor();
+        let copy = reload::PlayCopy {
+            file: PathBuf::from("/tmp/testroom.map"),
+            built: e.session.rebuild_form().unwrap(),
+            kind: forge::CopyKind::Rebuild,
+        };
+        let own = e.session.palette().to_vec();
+        let mut palette = vec![forge::PaletteItem {
+            block: BlockKind::Weapons,
+            tag: forge_doc::TagKey { group: "weap".into(), path: "invented\\rifle".into() },
+        }];
+        palette.extend(own.iter().cloned());
+        let opened = opened_over(&e, palette);
+        let e = e.reopen(opened, 9, &copy, |_, _| None, 5).map_err(|(why, _)| why).unwrap();
+        assert_eq!(e.session.palette(), own);
+        let datums: Vec<u32> = (0..own.len() as u32).map(|i| 101 + i).collect();
+        assert_eq!(e.tags[..], datums, "each row finds its own tag");
+    }
+
     #[test]
     fn a_map_with_another_palette_is_not_gone_on_over() {
         let e = editor();
@@ -2026,20 +2058,7 @@ mod rebuild {
             built: e.session.rebuild_form().unwrap(),
             kind: forge::CopyKind::Rebuild,
         };
-        let mut opened = opened();
-        opened.session = Session::new(
-            e.session.document().clone(),
-            forge_doc::Limits {
-                world: Some(WorldBounds {
-                    min: [-10.; 3],
-                    max: [10.; 3],
-                }),
-                ..Limits::default()
-            },
-            vec![],
-            8,
-        )
-        .unwrap();
+        let opened = opened_over(&e, vec![]);
         let (why, back) = match e.reopen(opened, 9, &copy, |_, _| None, 5) {
             Err(refused) => refused,
             Ok(_) => panic!("another palette is refused"),
