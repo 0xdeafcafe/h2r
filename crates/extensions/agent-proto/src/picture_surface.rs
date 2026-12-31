@@ -640,8 +640,9 @@ mod tests {
         let cells = Arc::new([AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)]);
         game.set_pair(pair(1));
         let stop = Arc::new(AtomicBool::new(false));
+        let read = Arc::new(AtomicBool::new(false));
         let reader = {
-            let (path, cells, stop) = (path.clone(), cells.clone(), stop.clone());
+            let (path, cells, stop, read) = (path.clone(), cells.clone(), stop.clone(), read.clone());
             std::thread::spawn(move || {
                 let block = SurfaceBlock::open(&path).unwrap();
                 let (mut last, mut taken) = (0, 0u64);
@@ -654,12 +655,14 @@ mod tests {
                     last = t.meta.frame;
                     taken += 1;
                     block.release(t.slot);
+                    read.store(true, Ordering::Relaxed);
                 }
                 taken
             })
         };
         let mut frame = 0;
-        while frame < 20_000 {
+        // On a busy machine the reader's thread may start after 20,000 frames.
+        while frame < 20_000 || !(read.load(Ordering::Relaxed) || reader.is_finished()) {
             let Some(w) = game.begin_write() else { continue };
             frame += 1;
             cells[w.slot].store(frame, Ordering::SeqCst);
