@@ -7,6 +7,7 @@ use crate::structure::zone::{ActiveSlot, Geometry};
 #[path = "campaign_slots.rs"]
 mod slots;
 use h3_map::campaign::{Mission, Opening, ZoneMember, transition::Switch};
+use reached::{Further, Groups};
 
 #[path = "campaign_checkpoint.rs"]
 mod checkpoint;
@@ -30,6 +31,8 @@ mod halo;
 pub use halo::schedule_summit;
 mod opening_threads;
 mod points;
+mod reached;
+pub use reached::{Held, Reached, STRUCTURES};
 mod storm;
 pub use storm::schedule_storm;
 mod tsavo;
@@ -266,7 +269,13 @@ fn radius(extents: [f32; 3]) -> f32 {
     0.5 * extents.into_iter().map(|d| d * d).sum::<f32>().sqrt()
 }
 
-fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &mut Block, changes: slots::Changes) -> Result<()> {
+fn volumes_and_flags<R: Read + Seek>(
+    map: &H3Map<R>,
+    scenario: &Struct,
+    root: &mut Block,
+    changes: slots::Changes,
+    further: Vec<Block>,
+) -> Result<()> {
     let film = h3_map::campaign::cutscene_level(&map.header().name);
     let volumes = rows(scenario, "trigger_volumes")?;
     let kills = rows(scenario, "scenario_kill_triggers")?;
@@ -296,6 +305,7 @@ fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &m
         targets.push(b);
     }
     changes.install(root, &mut targets);
+    targets.extend(further);
     put_block(root, flocks::TRIGGER_VOLUMES, flocks::TRIGGER_VOLUME, targets);
     let mut triggers = Vec::new();
     for (index, kill) in kills.iter().enumerate() {
@@ -344,7 +354,7 @@ pub fn convert_with_source<R: Read + Seek>(
     src: &Source,
     level: &Level<'_>,
 ) -> Result<Converted> {
-    build(map, mission, opening, src, level, None, &[], &[], &[])
+    build(map, mission, opening, src, level, None, &[], &[], &[], None)
 }
 
 /// Build a single active H2 section from both original members. Supply the
@@ -358,7 +368,7 @@ pub fn convert_composed<R: Read + Seek>(
     level: &Level<'_>,
     geometry: &Geometry,
 ) -> Result<Converted> {
-    build(map, mission, opening, src, level, Some(geometry), &[], &[], &[])
+    build(map, mission, opening, src, level, Some(geometry), &[], &[], &[], None)
 }
 
 /// Link every collision slot of one opening. Slot zero must own all starts.
@@ -371,7 +381,7 @@ pub fn convert_slots<R: Read + Seek>(
     active: &[ActiveSlot],
 ) -> Result<Converted> {
     let first = active.first().ok_or_else(|| invalid("missing campaign slots"))?;
-    build(map, mission, opening, src, level, Some(&first.geometry), active, &[], &[])
+    build(map, mission, opening, src, level, Some(&first.geometry), active, &[], &[], None)
 }
 
 /// Keep the opening active until an authored switch into a joined zone
@@ -389,7 +399,7 @@ pub fn convert_overlap<R: Read + Seek>(
     if steps.is_empty() || initial.is_some() != (opening.members.len() > 1) {
         return Err(invalid("missing initial structure or transition destinations"));
     }
-    build(map, mission, opening, src, level, initial, &[], steps, &[])
+    build(map, mission, opening, src, level, initial, &[], steps, &[], None)
 }
 
 /// Bind consecutive H2 collision partitions to the zones they represent.
@@ -403,20 +413,61 @@ pub fn convert_route<R: Read + Seek>(
     slots: &[ActiveSlot],
     onward: &[Switch],
 ) -> Result<Converted> {
+    route(map, mission, opening, src, level, slots, onward, None)
+}
+
+/// A route, then the structures of the zone sets it does not have
+/// ([`Reached`]), with a switch row from every zone set to every one that a
+/// volume in its rooms commits. `slots` holds no structure of a shared one.
+#[allow(clippy::too_many_arguments)]
+pub fn convert_reached<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    src: &Source,
+    level: &Level<'_>,
+    slots: &[ActiveSlot],
+    onward: &[Switch],
+    reached: &Reached,
+) -> Result<Converted> {
+    route(map, mission, opening, src, level, slots, onward, Some(reached))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    src: &Source,
+    level: &Level<'_>,
+    slots: &[ActiveSlot],
+    onward: &[Switch],
+    reached: Option<&Reached>,
+) -> Result<Converted> {
     let mut groups = slots.chunk_by(|a, b| a.zone == b.zone);
     let initial = if opening.members.len() == 1 {
         &[][..]
     } else {
         groups.next().ok_or_else(|| invalid("missing campaign opening partitions"))?
     };
-    let targets: Vec<_> = groups.collect();
-    if onward.is_empty() || targets.len() != onward.len() {
+    let groups: Vec<_> = groups.collect();
+    let own = |s: &&Switch| reached.is_none_or(|r| !r.shared.contains_key(&s.to));
+    let onward: Vec<_> = onward.iter().filter(own).collect();
+    let zones: &[(usize, Vec<ZoneMember>)] = match reached {
+        Some(r) => &r.zones,
+        None => &[],
+    };
+    if groups.is_empty() || groups.len() != onward.len() + zones.len() {
         return Err(invalid("campaign route missing destination partitions"));
     }
-    let steps: Vec<_> = onward.iter().zip(targets.iter().map(|g| &g[0].geometry)).collect();
+    let (targets, further) = groups.split_at(onward.len());
+    if !further.iter().map(|g| g[0].zone).eq(zones.iter().map(|z| z.0)) {
+        return Err(invalid("campaign structures out of the zone sets' order"));
+    }
+    let steps: Vec<_> = onward.into_iter().zip(targets.iter().map(|g| &g[0].geometry)).collect();
     build(
         map, mission, opening, src, level, initial.first().map(|s| &s.geometry),
-        initial, &steps, &targets,
+        initial, &steps, targets, reached.map(|reached| Groups { reached, slots: further }),
     )
 }
 
@@ -476,6 +527,7 @@ fn build<R: Read + Seek>(
     active: &[ActiveSlot],
     steps: &[(&Switch, &Geometry)],
     partitions: &[&[ActiveSlot]],
+    further: Option<Groups<'_>>,
 ) -> Result<Converted> {
     let s = &mission.scenario.root;
     let prefix = Game::Halo3.prefix();
@@ -531,12 +583,14 @@ fn build<R: Read + Seek>(
     );
     let mut changes = slots::Changes::default();
     changes.partition(rows(s, "trigger_volumes")?.len(), active, homes.as_deref().unwrap_or_default(), 0)?;
+    let none = BTreeMap::new();
+    let shared = further.map_or(&none, |f| &f.reached.shared);
     if !steps.is_empty() {
         // A second departure from an earlier zone is valid only after
         // the source reader proves the return path and its script guards.
         if steps.windows(2).any(|w| w[0].0.to != w[1].0.from) {
             let expected = h3_map::campaign::transition::opening_switches(map, mission, opening)?;
-            if !steps.iter().map(|(s, _)| *s).eq(&expected) {
+            if !steps.iter().map(|(s, _)| *s).eq(expected.iter().filter(|s| !shared.contains_key(&s.to))) {
                 return Err(invalid("unexpected campaign branch or return origin"));
             }
         }
@@ -548,12 +602,21 @@ fn build<R: Read + Seek>(
             active,
             steps,
             partitions,
+            shared,
             &mut changes,
             &mut bsps,
         )?;
+    }
+    let opening_only = steps.is_empty() && further.is_none();
+    let mut further = match further {
+        Some(groups) => Further::build(mission, opening, level, active, partitions, steps, groups, &mut changes, &mut bsps)?,
+        None => Further::default(),
+    };
+    if !opening_only {
         merge_palettes(&mut bsps)?;
     }
     write_world(&mut root, &mut refs, &src.path, &bsps, level.fog.as_ref())?;
+    further.hide(&mut root);
     if map.header().name == "010_jungle" {
         write_starts(&mut root, opening, sections)?;
         let scripts = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
@@ -595,7 +658,7 @@ fn build<R: Read + Seek>(
     } else {
         None
     };
-    volumes_and_flags(map, s, &mut root, changes)?;
+    volumes_and_flags(map, s, &mut root, changes, std::mem::take(&mut further.volumes))?;
     if map.header().name == "050_floodvoi" {
         workertown::write(&mut root, s, opening.script_pitch)?;
     }
@@ -617,12 +680,19 @@ fn build<R: Read + Seek>(
         }
         mask |= switch.to_mask;
     }
-    let sections = if steps.is_empty() {
+    for (m, home) in std::mem::take(&mut further.homes) {
+        if mask & (1 << m.bsp_index) == 0 {
+            mask |= 1 << m.bsp_index;
+            placement_members.push(m);
+            placement_homes.push(home);
+        }
+    }
+    let sections = if placement_members.len() == opening.members.len() {
         sections
     } else {
         Sections { members: &placement_members, homes: Some(&placement_homes) }
     };
-    objects::write(map, s, src, level, mask, sections, &mut root, &mut refs, &mut report)?;
+    objects::write(map, s, src, level, mask, sections, &further.within, &mut root, &mut refs, &mut report)?;
     report.unmapped.extend(lost.into_iter().map(|why| Unmapped {
         key: TagKey::new(level.key.group, &format!(r"{}\player_starting_profile", level.key.path)),
         why,
@@ -649,6 +719,7 @@ fn build<R: Read + Seek>(
     } else if !matches!(map.header().name.as_str(), "010_jungle" | "050_floodvoi") {
         return Err(invalid(format!("no campaign opening for {}", map.header().name)));
     }
+    further.install(&mut root);
     Ok(Converted {
         key: level.key.clone(),
         root,

@@ -47,6 +47,7 @@ use h1_objects::base::stored_materials as halo2_globals;
 use h1_store::key::Game;
 use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
 use h3_assets::store::{Ctx, ReadBitmap, Sink};
+use h3_convert::scenario::campaign::Reached;
 use h3_convert::scenario::{BspRef, apply_zone_skies};
 use h3_convert::structure;
 use h3_convert::structure::floors::{Ground, Placed};
@@ -1408,7 +1409,7 @@ pub fn import_lightmaps(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summ
         let known = campaign_level(&stem);
         let composed = match set.main.header().map_type {
             h3_map::MapType::Campaign if known => {
-                let (campaign, _) = read_campaign(r.iso, &mut set, &stem)?;
+                let (mut campaign, _) = read_campaign(r.iso, &mut set, &stem)?;
                 if !campaign.composed() {
                     return Ok((set, false));
                 }
@@ -1419,7 +1420,7 @@ pub fn import_lightmaps(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summ
                     c.fogged = false;
                     members.insert(n, Ok(c));
                 }
-                compose_opening(r.data, &stem, &mut set, &campaign, members)?;
+                compose_opening(r.data, &stem, &mut set, &mut campaign, members)?;
                 true
             }
             h3_map::MapType::Multiplayer if !known => false,
@@ -1584,7 +1585,14 @@ pub fn read_campaign(
             "{stem}: a single opening structure must occupy slot zero");
     }
     let onward = h3_map::campaign::transition::opening_switches(&set.main, &mission, &opening)?;
-    Ok((Campaign { mission, opening, film, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
+    let reached = if film.is_some() {
+        Reached::default()
+    } else {
+        let linked: Vec<_> = std::iter::once(opening.zone_index).chain(onward.iter().map(|s| s.to)).collect();
+        let played = h3_map::campaign::played::played(&mission, opening.zone_index)?;
+        Reached::new(&mission, &linked, &played)?
+    };
+    Ok((Campaign { mission, opening, film, onward, reached, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
 }
 
 /// The structures of every zone the import takes, a bit each.
@@ -1639,7 +1647,8 @@ pub fn compose_zone(
 
 /// The lighting of structure slot `index`, linked to the slot's structure.
 /// `insertion` is the BSP the players start in, which chooses the sun of the
-/// opening; a later zone takes that of a structure it keeps.
+/// opening; a later zone takes that of a structure it keeps, and one past the
+/// route that of the first an earlier zone has too.
 pub fn slot_lighting(
     set: &mut h3_map::resource::MapSet<SourceReader>,
     stem: &str,
@@ -1650,11 +1659,18 @@ pub fn slot_lighting(
     insertion: usize,
 ) -> Result<level_packs::lightmap_bundle::Bundle> {
     let entry = campaign.onward.iter().find(|s| s.to == slot.zone);
+    let reached = campaign.reached.zones.iter().position(|(zone, _)| *zone == slot.zone);
     // Select a retained member at each continuous crossing. The
     // insertion structure can be absent after the first retirement.
     let start = if let Some(step) = entry {
         step.members.iter().find(|m| step.retained() & (1 << m.bsp_index) != 0)
             .context("zone switch without shared structure")?.bsp_index
+    } else if let Some(at) = reached {
+        let zones = &campaign.reached.zones;
+        let before = campaign.onward.iter().flat_map(|s| &s.members).chain(zones[..at].iter().flat_map(|(_, m)| m));
+        let before: BTreeSet<_> = before.chain(&campaign.opening.members).map(|m| m.bsp_index).collect();
+        let members = &zones[at].1;
+        members.iter().find(|m| before.contains(&m.bsp_index)).or(members.first()).context("empty zone")?.bsp_index
     } else {
         insertion
     };
@@ -1672,17 +1688,12 @@ fn compose_opening(
     data: &Path,
     stem: &str,
     set: &mut h3_map::resource::MapSet<SourceReader>,
-    campaign: &Campaign,
+    campaign: &mut Campaign,
     mut members: Members,
 ) -> Result<(Vec<structure::zone::ActiveSlot>, Option<Placed>)> {
-    let opening = &campaign.opening;
     let base = usize::from(campaign.direct_opening());
     let mut uses = BTreeMap::<usize, usize>::new();
-    let mut zones = Vec::new();
-    if base == 0 {
-        zones.push((opening.zone_index, &opening.members));
-    }
-    zones.extend(campaign.onward.iter().map(|s| (s.to, &s.members)));
+    let zones = campaign.joined();
     for &(_, active) in &zones {
         for m in active {
             *uses.entry(m.bsp_index).or_default() += 1;
@@ -1693,11 +1704,11 @@ fn compose_opening(
         let source = active.iter()
             .map(|m| opening_member(&mut members, &mut uses, stem, m.bsp_index, zone))
             .collect::<Result<Vec<_>>>()?;
-        let composed = compose_zone(set, campaign, zone, source)?;
-        anyhow::ensure!(slots.len() + base + composed.len() <= 16,
-            "{stem}: zone {zone} exceeds the scenario's 16 structure slots");
-        slots.extend(composed);
+        slots.extend(compose_zone(set, campaign, zone, source).with_context(|| format!("{stem}: zone {zone}"))?);
     }
+    campaign.fit(&mut slots).with_context(|| stem.to_owned())?;
+    let campaign = &*campaign;
+    let opening = &campaign.opening;
     if base == 1 {
         let initial = h3_convert::lighting::convert(set, 0, stem)?;
         write_bundle(data, stem, 0, &initial.bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
@@ -1945,7 +1956,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
                 };
                 return Ok((Vec::new(), placed));
             }
-            let (mut slots, placed) = compose_opening(r.data, &source.stem, &mut set, &campaign, members)?;
+            let (mut slots, placed) = compose_opening(r.data, &source.stem, &mut set, &mut campaign, members)?;
             for (i, slot) in slots.iter_mut().enumerate() {
                 let index = i + usize::from(campaign.direct_opening());
                 // The scenario structure slot a wide slot's `wgeo` tag names.

@@ -2,11 +2,15 @@
 //!
 //! The level's writer gives each zone set it converts one structure, or
 //! several where its collision needs parts, and a row for each trigger
-//! volume that changes structure by itself. Halo 3's scripts ask for zone
-//! sets by name, read which one is loaded, and turn those volumes on and
-//! off. Halo 2's rows can not be turned off, so a volume a script turns off
-//! leaves the rows and is watched by a script of ours.
+//! volume that changes structure by itself. Zone sets with the same rooms
+//! can share their structures: a global says which of them is loaded.
+//!
+//! Halo 3's scripts ask for zone sets by name, read which one is loaded, and
+//! turn those volumes on and off. Halo 2's rows can not be turned off, so a
+//! volume a script turns off leaves the rows and is watched by a script of
+//! ours.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use h3_map::campaign::Mission;
@@ -25,10 +29,18 @@ struct Commit {
     changes: Vec<(u16, u16)>,
 }
 
+/// One of the level's structures.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Part {
+    /// The zone sets it stands for, never none.
+    zones: Vec<usize>,
+    /// The mission's structures in it, and whether each is there whole.
+    rooms: Vec<(usize, bool)>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Zones {
-    /// The zone set each structure stands for.
-    slots: Vec<usize>,
+    slots: Vec<Part>,
     commits: Vec<Commit>,
     /// The volumes a script of ours watches, by index in `commits`.
     watched: BTreeSet<usize>,
@@ -61,18 +73,36 @@ impl Zones {
                 changes: own.map(|s| (half(s, 2), half(s, 4))).collect(),
             })
         }).collect();
-        let slots: Vec<_> = slots.iter().map(|s| s.zone).collect();
+        let slots = slots.iter().map(|s| Part {
+            zones: std::iter::once(s.zone).chain(s.shared.iter().copied()).collect(),
+            rooms: s.members.iter().map(|m| (m.bsp, m.whole)).collect(),
+        });
+        let mut zones = Self { slots: slots.collect(), commits, ..Self::default() };
         // One with no row, though the level has where it leads, is ours to
-        // watch from the start.
-        let watched = commits.iter().enumerate().filter(|(_, c)| c.changes.is_empty() && slots.contains(&c.zone));
-        let watched = watched.map(|(i, _)| i).collect();
-        Self { slots, commits, watched, ..Self::default() }
+        // watch from the start. So is one to a zone set that shares its
+        // structures: a row can not say which it is.
+        let ours = |c: &Commit| zones.stands(c.zone) && (c.changes.is_empty() || zones.which(c.zone).is_some());
+        let watched = zones.commits.iter().enumerate().filter(|(_, c)| ours(c)).map(|(i, _)| i).collect();
+        zones.watched = watched;
+        zones
+    }
+
+    /// Whether the level has the zone set.
+    fn stands(&self, zone: usize) -> bool {
+        self.slots.iter().any(|s| s.zones.contains(&zone))
+    }
+
+    /// The global that says which zone set is loaded, of those that share
+    /// their structures with this one.
+    fn which(&self, zone: usize) -> Option<String> {
+        let part = self.slots.iter().find(|s| s.zones.len() > 1 && s.zones.contains(&zone))?;
+        Some(shared(part.zones[0]))
     }
 
     /// The statement that loads a zone set, if the level has it. Asking for
     /// the one that is loaded does nothing.
     pub fn load(&mut self, zone: usize) -> Option<Node> {
-        if !self.slots.contains(&zone) {
+        if !self.stands(zone) {
             return None;
         }
         self.asked.insert(zone);
@@ -89,7 +119,7 @@ impl Zones {
             .iter()
             .enumerate()
             .filter(|(_, c)| volumes.get(c.volume).is_some_and(called))
-            .filter(|(_, c)| self.slots.contains(&c.zone))
+            .filter(|(_, c)| self.stands(c.zone))
             .map(|(i, _)| i)
             .collect();
         if found.is_empty() {
@@ -99,9 +129,14 @@ impl Zones {
         Some(Node::begin(found.iter().map(|i| Node::call("set", [Node::atom(gate(*i)), on.clone()]))))
     }
 
-    /// The globals the volumes' watch needs, each on until a script says no.
-    pub fn globals(&self) -> Vec<String> {
-        self.watched.iter().map(|&i| gate(i)).collect()
+    /// The globals the scripts need, with their type and first value: the
+    /// volumes' watch, each on until a script says no, and which of the zone
+    /// sets of shared structures is loaded.
+    pub fn globals(&self) -> Vec<(&'static str, String, String)> {
+        let gates = self.watched.iter().map(|&i| ("boolean", gate(i), "true".to_owned()));
+        let many = self.slots.iter().filter(|s| s.zones.len() > 1).map(|s| s.zones[0]);
+        let which = many.collect::<BTreeSet<_>>().into_iter().map(|zone| ("short", shared(zone), zone.to_string()));
+        gates.chain(which).collect()
     }
 
     /// The scripts the statements above call.
@@ -122,22 +157,51 @@ impl Zones {
 
     /// Which zone set is loaded: the one the structure stands for.
     fn current(&self) -> Node {
-        let Some((&last, before)) = self.slots.split_last() else { return number(-1) };
-        before.iter().enumerate().rev().fold(number(last), |rest, (slot, &zone)| {
+        let zone = |s: &Part| if s.zones.len() > 1 { Node::atom(shared(s.zones[0])) } else { number(s.zones[0]) };
+        let Some((last, before)) = self.slots.split_last() else { return number(-1) };
+        before.iter().enumerate().rev().fold(zone(last), |rest, (slot, s)| {
             let test = Node::call("=", [here(), number(slot)]);
-            Node::call("if", [test, number(zone), rest])
+            Node::call("if", [test, zone(s), rest])
         })
     }
 
+    /// The statement that says which zone set is loaded, where the
+    /// structure does not.
+    fn say(&self, zone: usize) -> Node {
+        self.which(zone).map_or(Node::Nothing, |name| Node::call("set", [Node::atom(name), number(zone)]))
+    }
+
     fn load_script(&self, zone: usize) -> Node {
-        let own: Vec<_> = (0..self.slots.len()).filter(|&i| self.slots[i] == zone).collect();
+        let own: Vec<_> = (0..self.slots.len()).filter(|&i| self.slots[i].zones.contains(&zone)).collect();
         let loaded = own.iter().map(|&i| Node::call("=", [here(), number(i)]));
         let loaded = match own.len() {
             1 => loaded.collect::<Vec<_>>().remove(0),
             _ => Node::call("or", loaded),
         };
-        let load = Node::call("switch_bsp", [number(own[0])]);
-        Node::when(Node::call("not", [loaded]), load)
+        let load = |slot: usize| Node::call("switch_bsp", [number(slot)]);
+        // A player stays in a room he is in: not every part has it whole.
+        let others = (0..self.slots.len()).rev().filter(|from| !own.contains(from));
+        let elsewhere = others.map(|from| (from, self.landing(from, &own))).filter(|&(_, to)| to != own[0]);
+        let load = elsewhere.fold(load(own[0]), |rest, (from, to)| {
+            Node::call("if", [Node::call("=", [here(), number(from)]), load(to), rest])
+        });
+        let load = Node::when(Node::call("not", [loaded]), load);
+        if self.which(zone).is_none() {
+            return load;
+        }
+        Node::begin([self.say(zone), load])
+    }
+
+    /// Which of the structures `own` a player goes to from another: the first
+    /// with the most of the rooms he can be in whole.
+    fn landing(&self, from: usize, own: &[usize]) -> usize {
+        let there = &self.slots[from].rooms;
+        let best = own.iter().max_by_key(|&&to| {
+            let whole = self.slots[to].rooms.iter().filter(|r| r.1);
+            let kept: Vec<_> = whole.filter_map(|r| there.iter().find(|t| t.0 == r.0)).collect();
+            (kept.iter().filter(|t| t.1).count(), kept.len(), Reverse(to))
+        });
+        best.copied().unwrap_or(own[0])
     }
 
     fn watch(&self, i: usize) -> Node {
@@ -153,6 +217,9 @@ impl Zones {
         let mut change = Node::begin(changes);
         if change.is_nothing() {
             change = Node::call(&load_name(commit.zone), []);
+        }
+        if !commit.changes.is_empty() && self.which(commit.zone).is_some() {
+            change = Node::begin([self.say(commit.zone), change]);
         }
         Node::when(Node::call("and", [Node::atom(gate(i)), entered]), change)
     }
@@ -170,6 +237,11 @@ fn load_name(zone: usize) -> String {
     format!("h3_load_zone_{zone}")
 }
 
+/// Which of the zone sets that share the structures of `zone` is loaded.
+fn shared(zone: usize) -> String {
+    format!("h3_zone_of_{zone}")
+}
+
 fn gate(i: usize) -> String {
     format!("h3_zone_volume_{i}_on")
 }
@@ -183,9 +255,13 @@ pub fn by_place(row: usize) -> String {
 mod tests {
     use super::*;
 
+    fn part(zones: &[usize], rooms: &[(usize, bool)]) -> Part {
+        Part { zones: zones.to_vec(), rooms: rooms.to_vec() }
+    }
+
     fn zones() -> Zones {
         Zones {
-            slots: vec![3, 3, 5],
+            slots: vec![part(&[3], &[(0, true), (1, false)]), part(&[3], &[(0, false), (1, true)]), part(&[5], &[(1, true)])],
             commits: vec![
                 Commit { volume: 9, zone: 5, changes: vec![(0, 2), (1, 2)] },
                 Commit { volume: 11, zone: 3, changes: Vec::new() },
@@ -207,9 +283,36 @@ mod tests {
         );
         assert_eq!(
             scripts[1].2.to_string(),
-            "(if (not (or (= (structure_bsp_index) 0) (= (structure_bsp_index) 1))) (switch_bsp 0))"
+            "(if (not (or (= (structure_bsp_index) 0) (= (structure_bsp_index) 1))) \
+             (if (= (structure_bsp_index) 2) (switch_bsp 1) (switch_bsp 0)))",
+            "to the part that has the room the two share"
         );
         assert_eq!(scripts.len(), 2, "nothing to watch");
+    }
+
+    #[test]
+    fn a_global_says_which_zone_set_shared_structures_stand_for() {
+        let row = |volume, zone, changes| Commit { volume, zone, changes };
+        let mut z = Zones {
+            slots: vec![part(&[1, 2], &[(0, true)]), part(&[4], &[(0, true), (1, true)])],
+            commits: vec![row(9, 2, vec![(1, 0)]), row(10, 1, Vec::new())],
+            watched: [0, 1].into(),
+            ..Zones::default()
+        };
+        assert_eq!(z.globals()[2], ("short", "h3_zone_of_1".to_owned(), "1".to_owned()));
+        assert_eq!(z.current().to_string(), "(if (= (structure_bsp_index) 0) h3_zone_of_1 4)");
+        assert!(z.load(2).is_some() && z.load(4).is_some());
+        assert_eq!(
+            z.load_script(2).to_string(),
+            "(begin (set h3_zone_of_1 2) (if (not (= (structure_bsp_index) 0)) (switch_bsp 0)))"
+        );
+        assert_eq!(z.load_script(4).to_string(), "(if (not (= (structure_bsp_index) 1)) (switch_bsp 1))");
+        assert_eq!(
+            z.watch(0).to_string(),
+            "(if (and h3_zone_volume_0_on (volume_test_objects \"#9\" (players))) \
+             (begin (set h3_zone_of_1 2) (if (= (structure_bsp_index) 1) (switch_bsp 0))))"
+        );
+        assert!(z.watch(1).to_string().ends_with("(h3_load_zone_1))"), "which says it itself");
     }
 
     #[test]

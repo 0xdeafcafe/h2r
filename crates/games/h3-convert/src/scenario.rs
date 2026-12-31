@@ -869,6 +869,10 @@ pub mod placement {
     pub const ORIGIN_BSP: usize = 0x2c;
     pub const TYPE: usize = 0x2e;
     pub const SOURCE: usize = 0x2f;
+    /// Which structures it is in (`u8`): 0 the origin, 1 all ([`ALWAYS`]), 2
+    /// those of a mask.
+    pub const BSP_POLICY: usize = 0x30;
+    pub const ALWAYS: u8 = 1;
     pub const WORD_32: usize = 0x32;
     /// A machine's power and position groups (`i16`, -1 none), then its
     /// device and machine flags.

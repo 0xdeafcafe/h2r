@@ -68,9 +68,9 @@ fn level(mission: &Mission) -> (Block, Vec<Slot>) {
         let members = mission.zone_members(zone).unwrap().into_iter().map(|m| {
             let count = mission.bsps[m.bsp_index].clusters as usize;
             first += count;
-            Member { bsp: m.bsp_index, clusters: first - count..first, sectors: Some(0..0x8000) }
+            Member { bsp: m.bsp_index, clusters: first - count..first, sectors: Some(0..0x8000), whole: true }
         });
-        Slot { zone, members: members.collect() }
+        Slot { zone, shared: Vec::new(), members: members.collect() }
     });
     (root, slots.collect())
 }

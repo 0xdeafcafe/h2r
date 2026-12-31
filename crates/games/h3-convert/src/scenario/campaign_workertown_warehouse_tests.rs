@@ -103,6 +103,7 @@ fn check_route<R: Read + Seek>(
             members: &installed,
             homes: Some(&homes),
         },
+        &std::collections::BTreeMap::new(),
         &mut placements,
         &mut c.refs,
         &mut c.report,

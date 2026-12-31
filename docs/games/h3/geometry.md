@@ -291,13 +291,71 @@ Its oriented box must touch at least one retained member. A single slot
 must hold all retained members whose cluster bounds intersect its world
 bounds. Invalid cluster bounds give no basis to exclude a member.
 
-The importer rejects ambiguous coverage or more than 16 slots in one scenario.
-Lighting and texture packs have the same absolute slot numbers as
-the scenario. A placement belongs to its first complete collision slot.
+The importer rejects ambiguous coverage. Lighting and texture packs have
+the same absolute slot numbers as the scenario. A placement belongs to its
+first complete collision slot.
 
 The game uses
 the active root object’s location and waits for the team to regroup before
 requesting a switch. Persistence of off-section actors needs in-game checks.
+
+### The zone sets of a mission
+
+A mission has the zone sets it is played in, in its own order
+(`h3_map::campaign::played`):
+
+| A zone set | Taken |
+|---|---|
+| it opens in, or a trigger volume commits | yes |
+| a script loads, which starts by itself or is called or woken by one that does | yes |
+| loaded before the film that ends the mission, and by nothing else | no |
+| only a developer's script loads, which nothing calls | no |
+
+`transition::opening_switches` has the first of them, the route that the
+encounters linked by hand go. `scenario/campaign/reached.rs` appends the
+rest. One with the same rooms as another has no structures of its own.
+
+A scenario holds 16 structures: the game state has 32 bytes of panes for each,
+and the panes of the instances start right after the sixteenth (`0x183fc0`,
+`0x184000`). When the zone sets need more, one whose rooms are all in another
+becomes that one, the smallest difference first (`Reached::fit`). A set of the
+route only becomes an earlier one with the very same rooms.
+
+| Mission | Zone sets | Structures | Shared |
+|---|---|---|---|
+| `010_jungle` | 9 | 9 | |
+| `020_base` | 12 | 11 | 3 is 1 |
+| `030_outskirts` | 6 | 10 | |
+| `040_voi` | 9 | 9 | |
+| `050_floodvoi` | 8 | 9 | |
+| `070_waste` | 13 | 14 | |
+| `100_citadel` | 13 | 16 | 2 is 1, 8 is 6 |
+| `110_hc` | 7 | 13 | |
+| `120_halo` | 8 | 15 | 5 is 4 |
+
+These are worked out from the disc's tags. The import settles how many parts a
+zone set's collision needs.
+
+A commit volume gets a switch row from every structure whose zone set has a
+room the volume's box reaches. It leads to the part that has most of those
+rooms whole. From a zone set that comes later in the mission it leads back only
+if a volume leads on to that one and none of those overlaps it, or the two
+would take turns. A row the route has stays, and a volume the route leaves to a
+script gets none. A volume that takes vehicles along is held to the room it
+crosses in only when it leads from one zone set, and that is the one room both
+have.
+
+An object is in every structure that has its room
+(`campaign_objects.rs`, `follow`):
+
+| Object | In several structures |
+|---|---|
+| Unnamed scenery and sounds | a copy for each. The game makes them with their structure and deletes them with it (`0xd5640`, `0xd4e60`) |
+| Named scenery, machines, controls | placed always (`+0x30` is 1). With an origin alone they are put away while another structure is loaded (`0xd5a70`) |
+| Anything else | as it is: the game keeps it |
+
+Unnamed scenery that can break is made as the level starts, each copy of it,
+and is put right at the first switch.
 
 Members without a shared seam stay disconnected. A shared seam requires
 a unique opposite ring for each face. Composition rejects a 2D search tree

@@ -174,6 +174,7 @@ mod tests {
                 members: &plan.switch.members,
                 homes: None,
             },
+            &std::collections::BTreeMap::new(),
             &mut root,
             &mut Refs::new(),
             &mut Report::default(),
