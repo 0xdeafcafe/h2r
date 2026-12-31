@@ -45,6 +45,8 @@ pub const SEAT_DRIVER: u32 = 1 << 2;
 pub const SEAT_GUNNER: u32 = 1 << 3;
 /// Entered only to take the seat it boards from its rider.
 pub const SEAT_BOARDING: u32 = 1 << 11;
+/// Only a unit no player drives may sit here.
+pub const SEAT_NOT_PLAYER: u32 = 1 << 16;
 /// Seats looked at per vehicle, at most.
 pub const MAX_SEATS: i32 = 16;
 
@@ -135,7 +137,7 @@ fn definition(
         seat.boards = (flags & (1 << 11) != 0)
             .then(|| m.u16(address + 0x3e).ok().filter(|&n| u32::from(n) < count))
             .flatten();
-        let eligible = flags & (1 << 16) == 0 && (flags & (1 << 11) == 0 || seat.boards.is_some());
+        let eligible = flags & SEAT_NOT_PLAYER == 0 && (flags & (1 << 11) == 0 || seat.boards.is_some());
         seat.role = if class != Class::Turret {
             role
         } else if flags & (SEAT_DRIVER | SEAT_GUNNER) != 0 {

@@ -71,7 +71,8 @@ pub const STRUCTURE: u32 = 265;
 /// A campaign level keeps the unseen walls that stop the player.
 /// What floats does so by the water's numbers and its own shape's box.
 /// A match starts at the placed respawn points, not the scenario's old list.
-pub const LEVEL: u32 = 270;
+/// A turret stands a little clear of the ground, or no one may sit at it.
+pub const LEVEL: u32 = 271;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

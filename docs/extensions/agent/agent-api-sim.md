@@ -1732,13 +1732,15 @@ h2 agent sim.unit.enter '{"unit":"player.0","vehicle":"vehicle.12340000","seat":
 
 `sim.vehicle.seats {"vehicle":"vehicle.12340000"}` reads the named live
 vehicle's definition at the tick boundary. It returns
-`{at, vehicle, mobility, seats: [{index, role, label}]}` in tag order.
+`{at, vehicle, mobility, seats: [{index, role, label, players}]}`
+in tag order.
 The vehicle tag's drive kind supplies `mobility`: `ground` for treads or
 wheels, `hover`, `flying` for planes and fliers, `water` for boats and
 `stationary` for turrets. An unknown drive kind gives null. The role is
 `driver`, `gunner`, `passenger` or `boarding` from the seat flags and
 vehicle type; a boarding seat takes a unit only while someone sits in the
-seat it boards.
+seat it boards. `players` is false for a seat the tag closes to players,
+such as the four riders' places on a Scorpion.
 Pass the label as `seat` to `sim.unit.enter`. A null label means the
 loaded level cannot resolve a unique name for the seat's string ID.
 The read works at any distance, even with no player unit.

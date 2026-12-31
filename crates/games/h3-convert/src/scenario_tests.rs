@@ -576,6 +576,12 @@ fn each_placement_gets_its_own_variant_class() {
     assert_eq!(class("weap", "smg", "smg"), 0);
 }
 
+#[test]
+fn a_turret_stands_clear_of_the_ground_and_a_ghost_stays_put() {
+    assert_eq!(stands(6, [1.0, 2.0, 3.0]), [1.0, 2.0, 3.05]);
+    assert_eq!(stands(2, [1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]);
+}
+
 /// The Halo 2 key of `block`'s element `k`'s tag reference at `at`.
 fn ref_at(c: &Converted, block: &Block, k: usize, stride: usize, at: usize) -> Option<TagKey> {
     block.fixups.iter().find_map(|f| match f.kind {

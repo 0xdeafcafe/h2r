@@ -3,7 +3,7 @@
 
 use agent_proto::{RpcError, code};
 use bots::vehicle::read::{
-    SEAT_BOARDING, SEAT_DRIVER, SEAT_FLAGS, SEAT_GUNNER, SEAT_STRIDE, VEHI_SEATS, VEHI_TYPE,
+    SEAT_BOARDING, SEAT_DRIVER, SEAT_FLAGS, SEAT_GUNNER, SEAT_NOT_PLAYER, SEAT_STRIDE, VEHI_SEATS, VEHI_TYPE,
 };
 use guest_layout::{
     DatumHandle, GuestMemory, MemFault,
@@ -27,6 +27,7 @@ pub(super) struct Params {
 pub(super) struct Seat {
     role: &'static str,
     label: u32,
+    players: bool,
 }
 
 pub(super) struct Roster {
@@ -106,7 +107,7 @@ fn read_tag(m: &dyn GuestMemory, tag: u32) -> Result<Roster, RpcError> {
             } else {
                 "passenger"
             };
-            Ok(Seat { role, label })
+            Ok(Seat { role, label, players: flags & SEAT_NOT_PLAYER == 0 })
         })
         .collect::<Result<Vec<_>, RpcError>>()?;
     Ok(Roster { mobility, seats })
@@ -117,6 +118,8 @@ pub(super) struct NamedSeat {
     index: usize,
     role: &'static str,
     label: Option<String>,
+    /// Whether the game lets a player sit here.
+    players: bool,
 }
 
 pub(super) fn named(
@@ -130,6 +133,7 @@ pub(super) fn named(
             index,
             role: seat.role,
             label: name(seat.label),
+            players: seat.players,
         })
         .collect()
 }
@@ -153,6 +157,7 @@ mod tests {
             .put_u32(BASE + LABEL, 21)
             .put_u32(BASE + SEAT_STRIDE + SEAT_FLAGS, SEAT_GUNNER)
             .put_u32(BASE + SEAT_STRIDE + LABEL, 22)
+            .put_u32(BASE + 2 * SEAT_STRIDE + SEAT_FLAGS, SEAT_NOT_PLAYER)
             .put_u32(BASE + 2 * SEAT_STRIDE + LABEL, 23)
             .put_u32(BASE + 3 * SEAT_STRIDE + SEAT_FLAGS, SEAT_BOARDING)
             .put_u32(BASE + 3 * SEAT_STRIDE + LABEL, 24);
@@ -168,10 +173,10 @@ mod tests {
         assert_eq!(
             json!(seats),
             json!([
-                {"index": 0, "role": "driver", "label": "driver_label"},
-                {"index": 1, "role": "gunner", "label": "gun_label"},
-                {"index": 2, "role": "passenger", "label": null},
-                {"index": 3, "role": "boarding", "label": "board_label"},
+                {"index": 0, "role": "driver", "label": "driver_label", "players": true},
+                {"index": 1, "role": "gunner", "label": "gun_label", "players": true},
+                {"index": 2, "role": "passenger", "label": null, "players": false},
+                {"index": 3, "role": "boarding", "label": "board_label", "players": true},
             ])
         );
 

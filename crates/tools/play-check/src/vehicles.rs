@@ -335,14 +335,21 @@ impl Trial<'_> {
         let label = seat["label"].as_str().filter(|name| !name.is_empty());
         let mut params = json!({"unit":self.player,"vehicle":self.id});
         let key = self.key(&format!("seat.{index}.enter"));
-        if seat["role"] == "boarding" {
+        let closed = if seat["role"] == "boarding" {
+            Some("boards another seat's rider, and no one rides there")
+        } else if seat["players"] == false {
+            Some("is closed to players")
+        } else {
+            None
+        };
+        if let Some(why) = closed {
             self.emit(
                 run,
                 CheckResult::new(
                     GROUP,
                     key,
                     Status::NotRun,
-                    format!("{} seat {index} boards another seat's rider, and no one rides there.", self.name),
+                    format!("{} seat {index} {why}.", self.name),
                 ),
             )?;
             return Ok(false);

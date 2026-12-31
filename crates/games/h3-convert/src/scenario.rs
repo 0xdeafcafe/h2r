@@ -1085,12 +1085,24 @@ fn equipment_class(object: &Object, collection: &TagKey) -> u8 {
             Some("ghost") => 2,
             Some("wraith" | "scorpion") => 3,
             Some("banshee") => 4,
-            _ => 6, // turret collections made by the import
+            _ => TURRET, // turret collections made by the import
         },
         "eqip" if object.name().ends_with("_grenade") => 8,
         "eqip" => 9,
         _ => 0,
     }
+}
+
+/// The spawner's class of a turret that stands on the ground.
+const TURRET: u8 = 6;
+
+/// Where an item of `class` is placed. Halo 2 lets a player into a seat only
+/// when a straight line from their middle to the vehicle's meets nothing
+/// (`0xc92c0`), and a turret's middle is its foot. Halo 3 sets some a hair
+/// under the ground (Valhalla's 1 mm, Avalanche's 2 cm), so each is lifted.
+fn stands(class: u8, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    const CLEAR: f32 = 0.05;
+    [x, y, if class == TURRET { z + CLEAR } else { z }]
 }
 
 /// A converted structure BSP as the scenario names it.
@@ -2087,7 +2099,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 }
                 b.put_u16(item::RESPAWN, mp.spawn_time as u16)
                     .put_u16(item::ABANDON, mp.abandon_time as u16);
-                put3(&mut b, item::POSITION, p.position);
+                put3(&mut b, item::POSITION, stands(b.bytes[item::CLASS], p.position));
                 put3(&mut b, item::ORIENTATION, p.rotation);
                 b.tag_ref(item::ITEM, refs.id(&to));
                 items.push(b);

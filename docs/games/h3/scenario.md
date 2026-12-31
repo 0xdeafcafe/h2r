@@ -119,7 +119,7 @@ A failed or incomplete export keeps Halo 2's shared plasma-rifle or energy-sword
 | `vehicle.turret.shrine` | Shrine's `shrine_defender` | alias: `vehicle.turret.shade` |
 | `vehicle.camera.security` | Cyberdyne's `security_camera` | `none` |
 
-A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret `c_turret_ap`, which every turret role resolves to) is placed through a one-entry `vehc` the import writes at `halo3\multiplayer\vehicles\<leaf>` (`arsenal::vehicle_collection`, called from `h3_store_level` before the collections are read).
+A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret `c_turret_ap`, which every turret role resolves to) is placed through a one-entry `vehc` the import writes at `halo3\multiplayer\vehicles\<leaf>` (`arsenal::vehicle_collection`, called from `h3_store_level` before the collections are read). Every such turret is placed 0.05 units above its Halo 3 height (`scenario::stands`): Halo 2 seats a player only when nothing lies on the line from their middle to the vehicle's (`0xc92c0`), and Halo 3 sets the feet of Valhalla's and Avalanche's turrets just under the ground.
 
 ### Characters
 
