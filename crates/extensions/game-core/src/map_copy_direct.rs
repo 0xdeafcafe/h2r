@@ -411,6 +411,10 @@ pub fn note_start(start: Start, files: &dyn PayloadFiles) {
     // copied into the slot's own file.
     if files.slot_views() {
         files.unbind_view(start.slot_file);
+        let key = (start.source, start.slot_file, start.total);
+        if view_of(key) == Some(View::Ended) {
+            set_view(key, None);
+        }
     }
     files.note_source(start.slot_file, start.source);
 }
@@ -556,6 +560,8 @@ enum View {
     Bound(Viewing),
     /// The bind failed, which was logged: the host copies the payload.
     Failed,
+    /// It ended mid-payload, which was logged: the host copies the rest.
+    Ended,
 }
 
 /// A bound payload's checksum in the making.
@@ -618,10 +624,15 @@ fn bind(cx: &Cx, files: &dyn PayloadFiles, p: &Payload, key: Key) -> Result<Opti
         .and_then(|c| files.bind_view(p.slot_file, p.source, c));
     match bound {
         Ok(identity) => {
+            // The chunks the game copied before this one could be bound,
+            // which the payload's checksum counts too.
+            let before = before(files, p);
             let v = Viewing {
-                checksum: identity.map(|id| (format!("v{} {id}", vfs::SLOT_FORMAT), PAYLOAD_FROM, p.total)),
-                next: PAYLOAD_FROM,
-                xor: 0,
+                checksum: identity
+                    .filter(|_| before.is_some())
+                    .map(|id| (format!("v{} {id}", vfs::SLOT_FORMAT), PAYLOAD_FROM, p.total)),
+                next: p.offset,
+                xor: before.unwrap_or(0),
             };
             set_view(key, Some(View::Bound(v.clone())));
             note_alias(key, 0, false);
@@ -641,6 +652,23 @@ fn bind(cx: &Cx, files: &dyn PayloadFiles, p: &Payload, key: Key) -> Result<Opti
     }
 }
 
+/// The XOR of the source's qwords from the payload's first byte to its
+/// offset; none when a read comes up short.
+fn before(files: &dyn PayloadFiles, p: &Payload) -> Option<u64> {
+    let mut buf = vec![0u8; p.chunk as usize];
+    let (mut at, mut xor) = (PAYLOAD_FROM, 0);
+    while at < p.offset {
+        let n = (p.offset - at).min(p.chunk);
+        let part = &mut buf[..n as usize];
+        if files.read_at(p.source, u64::from(at), part) != Ok(part.len()) {
+            return None;
+        }
+        xor ^= xor_qwords(part);
+        at += n;
+    }
+    Some(xor)
+}
+
 /// The payload's view past its first chunk, while the slot is still
 /// served as it. A view that has gone (the slot file overwritten or its
 /// volume formatted) leaves the payload bytes the host did not write
@@ -653,7 +681,7 @@ fn still_bound(files: &dyn PayloadFiles, p: &Payload, key: Key) -> Option<Viewin
     if files.viewed(p.slot_file) {
         return Some(v);
     }
-    set_view(key, None);
+    set_view(key, Some(View::Ended));
     logging::warn!(
         target: "map_copy",
         "slot {}: its view of the source ended mid-payload; the {:#x} payload bytes before offset {:#x} are copied into the slot file",
@@ -687,11 +715,12 @@ fn still_bound(files: &dyn PayloadFiles, p: &Payload, key: Key) -> Option<Viewin
 /// With the payload's checksum cached: the machine left as retail's state
 /// 12 leaves it after the penultimate chunk, with one read of the last two
 /// chunks (the buffer holds the penultimate; the last one's qwords come
-/// off the cached XOR). Returns the chunks it stands in for; `None` when
-/// the payload is one chunk or the read comes up short.
-fn jump(cx: &Cx, files: &dyn PayloadFiles, p: &Payload, key: Key, xor_all: u64) -> Result<Option<u32>, EntryError> {
+/// off the cached XOR, as do those of `done`, the chunks before `p.offset`
+/// that the machine's checksum already has). Returns the chunks it stands
+/// in for; `None` when one chunk is left or the read comes up short.
+fn jump(cx: &Cx, files: &dyn PayloadFiles, p: &Payload, key: Key, xor_all: u64, done: u64) -> Result<Option<u32>, EntryError> {
     let payload = p.total.saturating_sub(p.offset);
-    if p.offset != PAYLOAD_FROM || payload <= p.chunk {
+    if payload <= p.chunk {
         return Ok(None);
     }
     let chunks = (payload - 1) / p.chunk;
@@ -703,7 +732,7 @@ fn jump(cx: &Cx, files: &dyn PayloadFiles, p: &Payload, key: Key, xor_all: u64) 
         _ => return Ok(None),
     }
     let (penultimate, final_chunk) = tail.split_at(p.chunk as usize);
-    let xor = xor_all ^ xor_qwords(final_chunk);
+    let xor = xor_all ^ done ^ xor_qwords(final_chunk);
     let seed = if (p.chunk >> 3) & 1 == 1 && chunks & 1 == 1 { SEED } else { 0 };
     let checksum = p.checksum ^ fold(xor ^ seed);
     let serial = p.serial.wrapping_add(chunks);
@@ -729,36 +758,40 @@ fn jump(cx: &Cx, files: &dyn PayloadFiles, p: &Payload, key: Key, xor_all: u64) 
 /// would, until `until` (at least one chunk). Returns the chunks copied.
 /// Guest memory is not held while the files are read or written.
 ///
-/// With slot views on ([`PayloadFiles::slot_views`]), the payload's first
-/// chunk binds the slot as a view of the source instead ([`bind`]): with
+/// With slot views on ([`PayloadFiles::slot_views`]), the first chunk seen
+/// here binds the slot as a view of the source instead ([`bind`]): with
 /// the payload's checksum cached the machine is left at once as after the
 /// penultimate chunk ([`jump`]); else the chunks are read as above but not
 /// written, and the payload's checksum is cached once they are all read.
 /// A bind that fails leaves the payload to the copy above.
 pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Result<u32, EntryError> {
-    let Some(mut p) = cx.read(payload)? else {
-        return Ok(0);
-    };
     // A payload that began inside a boosted call reaches its first chunk
     // here before any hooked call of the machine sees it: record it now.
     let start = cx.read(|m| Ok::<_, EntryError>(payload_start(m)))?;
     if let Some(start) = start {
         note_start(start, files);
     }
+    let Some(mut p) = cx.read(payload)? else {
+        return Ok(0);
+    };
     let key = (p.source, p.slot_file, p.total);
     if *gave_up() == Some(key) {
         return Ok(0);
     }
     let mut view = None;
+    let mut new = false;
     if files.slot_views() {
-        view = if start.is_some() { bind(cx, files, &p, key)? } else { still_bound(files, &p, key) };
+        // The game allocates its buffer at the first chunk, and copies that
+        // one itself when it had none: the slot is bound at the next.
+        new = start.is_some() || view_of(key).is_none();
+        view = if new { bind(cx, files, &p, key)? } else { still_bound(files, &p, key) };
         if *gave_up() == Some(key) {
             return Ok(0);
         }
     }
     // The cached checksum is used only for the source the view holds now.
-    let mut cached = match (&view, start) {
-        (Some(v), Some(_)) if p.chunk % 8 == 0 => {
+    let mut cached = match &view {
+        Some(v) if new && p.chunk % 8 == 0 => {
             v.checksum.clone().and_then(|k| cached_checksum(files, &k).map(|xor| (k, xor)))
         }
         _ => None,
@@ -773,7 +806,7 @@ pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Res
         view = bind(cx, files, &p, key)?;
     }
     if let (Some(v), Some((_, xor))) = (&mut view, cached)
-        && let Some(chunks) = jump(cx, files, &p, key, xor)?
+        && let Some(chunks) = jump(cx, files, &p, key, xor, v.xor)?
     {
         v.checksum = None;
         set_view(key, Some(View::Bound(v.clone())));
@@ -937,6 +970,8 @@ mod tests {
         /// or name the source by `identity`.
         views: bool,
         bind_fails: bool,
+        /// The machine starts with no buffer, as at a session's first copy.
+        no_buffer: bool,
         identity: String,
         /// The slot is a view of the source: a write past the header must
         /// equal the source, and nothing reaches `slot`.
@@ -1098,6 +1133,8 @@ mod tests {
             let offset = m.u32(addr::OFFSET).unwrap();
             match state {
                 11 => {
+                    // `0x213fe0` allocates the buffer here when there is none.
+                    m.set_u32(addr::BUFFER_LEN, MIB).unwrap();
                     let asked = MIB.min(m.u32(addr::TOTAL).unwrap() - offset);
                     m.set_u32(addr::ASKED, asked).unwrap();
                     let serial = m.u32(addr::JOB_SERIAL).unwrap();
@@ -1193,6 +1230,9 @@ mod tests {
     ) -> (Machine, FakeGuest, u32) {
         let (mut m, mut g) = Machine::new(len);
         setup(&mut m.disk.0.lock().unwrap());
+        if m.disk.0.lock().unwrap().no_buffer {
+            g.put_u32(addr::BUFFER_LEN, 0);
+        }
         let files: Option<Arc<dyn PayloadFiles>> = direct.then(|| Arc::new(m.disk.clone()) as Arc<dyn PayloadFiles>);
         let mut frames = 0;
         while g.u32(addr::STATE).unwrap() != 13 {
@@ -1369,6 +1409,27 @@ mod tests {
             assert!(d.bound && d.binds == 1, "{run}");
             assert_eq!(d.bound_capacity, CAPACITY, "{run}");
             assert_eq!(d.slot_payload_writes, 0, "{run}: no payload bytes written");
+            assert_eq!(d.served()[0x800..], d.source[0x800..], "{run}: the slot reads as the source");
+            assert_eq!(d.host_reads, reads, "{run}");
+        }
+    }
+
+    /// A machine with no buffer yet copies the first chunk itself. The slot
+    /// is bound at the second, and all else is as if bound at the first.
+    #[test]
+    fn a_payload_that_began_with_no_buffer_is_bound_at_its_second_chunk() {
+        let len = 40 * MIB as usize + 0x800 + 4_321;
+        let (_, plain_g, _) = load(len, false, None);
+        for (run, reads) in [("first", 41), ("cached", 2)] {
+            let (alias, alias_g, _) = frames_with(len, true, STEPS, None, |d: &mut Disk| {
+                viewing("alias-late")(d);
+                d.no_buffer = true;
+            });
+            assert_eq!(globals(&alias_g), globals(&plain_g), "{run}");
+            assert_eq!(alias.result, Some(true), "{run}");
+            assert_eq!(alias.trace, [11, 12, 11, 12], "{run}: the game takes the first chunk and the last");
+            let d = alias.disk.0.lock().unwrap();
+            assert!(d.bound && d.binds == 1, "{run}");
             assert_eq!(d.served()[0x800..], d.source[0x800..], "{run}: the slot reads as the source");
             assert_eq!(d.host_reads, reads, "{run}");
         }
