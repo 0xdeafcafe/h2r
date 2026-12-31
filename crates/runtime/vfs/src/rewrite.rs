@@ -26,7 +26,7 @@ use crate::{
 
 /// A directory enumeration can visit every map before the game opens one.
 /// Retain only a bounded set of their rewritten payloads.
-const MAP_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+const MAP_CACHE_BYTES: u64 = if cfg!(any(target_os = "tvos", target_os = "ios")) { 8 << 20 } else { 64 << 20 };
 static MAP_BYTES: mem_watch::Counter = mem_watch::Counter::new("assets.rewritten_map_cache_bytes");
 static SHARED_MAP_BYTES: mem_watch::Counter =
     mem_watch::Counter::new("assets.rewritten_shared_map_cache_bytes");

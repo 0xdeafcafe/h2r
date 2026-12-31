@@ -178,6 +178,8 @@ numbers.
 |---|---|
 | The picture | drawn at 1440 lines at most (`GameViewController.viewDidLayoutSubviews`); the TV scales it |
 | Freed memory | goes back to the system at once (`mem_watch::TaggedAllocator`, the desktop's) |
+| Drawing programs | each built as it is first drawn, not a thousand ahead (`pipelines::WARMS`) |
+| Maps with our changes in them | 8 MB in place of 64 (`MAP_CACHE_BYTES`) |
 | Levels made ready ahead | 32 MB in place of 256 (`READY_BYTES`, [asset-store.md](../../games/h1/asset-store.md#resolved-ahead)) |
 
 The app's own record of a run that ended is in its data folder, `logs/mem`:

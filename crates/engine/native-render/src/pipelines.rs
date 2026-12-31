@@ -17,6 +17,11 @@ static ARCHIVE: OnceLock<Option<mpsc::SyncSender<Message>>> = OnceLock::new();
 const ARCHIVE_QUEUE: usize = 256;
 const ARCHIVE_RECIPES: usize = 8192;
 const PROGRAM_PIPELINES: usize = 256;
+/// Whether a program's pipelines of earlier sessions are built as it is made,
+/// drawn or not. A map makes a program for every object the game knows, about
+/// a thousand pipelines at half a megabyte each: a TV or a phone, whose system
+/// ends a game at 2 GB, builds each as it is first drawn.
+const WARMS: bool = !cfg!(any(target_os = "tvos", target_os = "ios"));
 
 enum Message {
     Warm(Weak<Program>),
@@ -208,7 +213,7 @@ impl Pipelines {
             id,
             entries: Mutex::default(),
         });
-        if let Some(Some(send)) = ARCHIVE.get() {
+        if WARMS && let Some(Some(send)) = ARCHIVE.get() {
             let _ = send.try_send(Message::Warm(Arc::downgrade(&program)));
         }
         Self(program)
