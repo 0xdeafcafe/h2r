@@ -2093,13 +2093,14 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                     }
                 };
                 let mut b = Block::zeroed(layout_of(BlockKind::NetgameEquipment).stride as usize);
-                b.bytes[item::CLASS] = equipment_class(object, &to);
+                let class = equipment_class(object, &to);
+                b.bytes[item::CLASS] = class;
                 for (k, s) in slots.iter().enumerate() {
                     b.put_u16(item::SLOTS + 2 * k, *s as u16);
                 }
                 b.put_u16(item::RESPAWN, mp.spawn_time as u16)
                     .put_u16(item::ABANDON, mp.abandon_time as u16);
-                put3(&mut b, item::POSITION, stands(b.bytes[item::CLASS], p.position));
+                put3(&mut b, item::POSITION, stands(class, p.position));
                 put3(&mut b, item::ORIENTATION, p.rotation);
                 b.tag_ref(item::ITEM, refs.id(&to));
                 items.push(b);

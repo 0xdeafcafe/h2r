@@ -506,11 +506,11 @@ impl Trial<'_> {
         if flying {
             stages.push((
                 "fly",
-                json!({"left":[0.0,1.0],"right":[0.0,0.65],"buttons":["a"]}),
-                30,
+                json!({"left":[0.0,1.0],"right":[0.0,0.65]}),
+                90,
             ));
         }
-        stages.push(("stop", json!({}), 45));
+        stages.push(("stop", json!({}), if flying { 90 } else { 45 }));
         for (stage, step, ticks) in stages {
             let key = self.key(&format!("seat.{index}.{stage}"));
             let mut after = if before.is_ok() {
