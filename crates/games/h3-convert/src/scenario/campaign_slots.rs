@@ -32,7 +32,7 @@ pub(super) fn owners(slots: &[ActiveSlot], members: &[ZoneMember], zone: usize) 
                 || owner.clusters != first.geometry.members[i].clusters
                 || owner.clusters.len() != mask.len()
                 || mask.is_empty()
-                || slot.full[i] != mask.iter().all(|&live| live)
+                || slot.full[i] && !mask.iter().all(|&live| live)
             {
                 return Err(invalid("inconsistent campaign cluster coverage"));
             }

@@ -17,7 +17,8 @@ use tags::collision::{Bsp, LEAF_FIRST_LIMIT};
 pub(super) struct Slot {
     /// Source members entirely resident here, in scenario order.
     pub(super) full: Vec<bool>,
-    /// Resident source clusters in the same order.
+    /// Resident source clusters in the same order. A member in a corridor
+    /// can have some of every cluster and still not be whole.
     pub(super) clusters: Vec<Vec<bool>>,
     /// Whole cells within this many world units of each seam. A slot
     /// without a margin retains complete crossing clusters instead.
@@ -127,8 +128,27 @@ pub(super) fn plan_with_navigation(
                 .collect(),
         }]);
     }
-    let mut partial = all.clone();
     let mandatory: Vec<_> = common.iter().map(|mask| !mask.contains(&false)).collect();
+    // A member whose every cluster is at a seam is whole in every slot while
+    // that fits, and has a home of its own like the others when it does not.
+    // One with no seam has nothing to be cut at.
+    let joined: Vec<_> = seam.removed.iter().map(|mask| !mask.contains(&true)).collect();
+    let found = homes(structures, seam, &common, &all, &mandatory, split_navigation);
+    if found.is_err() && mandatory != joined {
+        return homes(structures, seam, &common, &all, &joined, split_navigation);
+    }
+    found
+}
+
+fn homes(
+    structures: &[Converted],
+    seam: &Seam,
+    common: &[Vec<bool>],
+    all: &[Cost],
+    mandatory: &[bool],
+    split_navigation: bool,
+) -> Result<Vec<Slot>> {
+    let mut partial = all.to_vec();
     for (i, c) in structures.iter().enumerate() {
         if !mandatory[i] {
             let subset = cut::select(c, &common[i], &seam.removed[i], None)?;
@@ -137,12 +157,12 @@ pub(super) fn plan_with_navigation(
     }
     // Start with the first unassigned member. Include later whole members
     // when possible, without losing any other member's staging clusters.
-    let mut covered = mandatory.clone();
+    let mut covered = mandatory.to_vec();
     let mut slots = Vec::new();
     while let Some(first) = covered.iter().position(|&v| !v) {
-        let mut full = mandatory.clone();
+        let mut full = mandatory.to_vec();
         let mut staged = partial.clone();
-        let mut clusters = common.clone();
+        let mut clusters = common.to_vec();
         let mut corridor = None;
         let room = |home: &[bool], staged: &[Cost]| {
             fits(
@@ -169,7 +189,7 @@ pub(super) fn plan_with_navigation(
                 // Start each trial from the authored cluster mask, since
                 // a wider cut may have included neighbouring clusters.
                 for margin in (2..=5).rev() {
-                    clusters.clone_from(&common);
+                    clusters.clone_from_slice(common);
                     for (j, c) in structures.iter().enumerate() {
                         if !full[j] {
                             let removed = &seam.removed[j];
@@ -180,12 +200,7 @@ pub(super) fn plan_with_navigation(
                             staged[j] = cost(&cut.bsp, removed.iter().filter(|&&r| r).count());
                         }
                     }
-                    if room(&full, &staged)
-                        && clusters
-                            .iter()
-                            .zip(&full)
-                            .all(|(mask, &whole)| whole || mask.contains(&false))
-                    {
+                    if room(&full, &staged) {
                         corridor = Some(margin);
                         break;
                     }
@@ -205,10 +220,6 @@ pub(super) fn plan_with_navigation(
         for (mask, &whole) in clusters.iter_mut().zip(&full) {
             if whole {
                 mask.fill(true);
-            } else if !mask.contains(&false) {
-                return Err(invalid(
-                    "partition corridor spans every cluster of a partial member",
-                ));
             }
         }
         slots.push(Slot {
@@ -241,7 +252,7 @@ pub(super) fn apply(
     for (i, c) in structures.iter_mut().enumerate() {
         let mask = &slot.clusters[i];
         if mask.len() != c.source_clusters
-            || slot.full[i] == mask.contains(&false)
+            || slot.full[i] && mask.contains(&false)
             || mask
                 .iter()
                 .zip(&common[i])
