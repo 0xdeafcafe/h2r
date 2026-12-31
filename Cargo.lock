@@ -13958,6 +13958,7 @@ dependencies = [
  "h1-objects",
  "h1-render",
  "h1-store",
+ "h1-tags",
  "h1-view",
  "h2-web",
  "h3-map",

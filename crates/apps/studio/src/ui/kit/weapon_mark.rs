@@ -1,8 +1,9 @@
-//! A weapon's picture beside its name: its outline with the barrel to the
-//! right and its seams cut in, as the HUD's pictures of weapons are. It is
-//! drawn in code from the weapon's own model (`weapon_glyph::draw`), so every
-//! weapon a level has gets one, whichever game it came from. An item
-//! collection has the picture of its first weapon.
+//! A weapon's or a grenade's picture beside its name: the glyph the game's
+//! pick-up line shows, or the one an import drew for a Halo 1 or Halo 3 item
+//! (`app::item_glyph`). A weapon with none has its outline, drawn in code
+//! from its own model (`weapon_glyph::draw`), so every weapon a level has
+//! gets a picture, whichever game it came from. An item collection has the
+//! picture of its first weapon.
 //!
 //! A part asks with [`of`] and [`upload`] puts what is read on the GPU for
 //! the next frame. Until then, and for what is no weapon, its kind's icon
@@ -51,11 +52,11 @@ thread_local! {
     static MARKS: RefCell<Marks> = RefCell::default();
 }
 
-/// The place of the picture of the tag `path` of `class` (`weap`, or an item
-/// collection's `itmc`). None for any other class and for one that has no
+/// The place of the picture of the tag `path` of `class` (`weap`, `eqip`, or
+/// an item collection's `itmc`). None for any other class and for one that has no
 /// picture.
 pub(crate) fn of(class: &str, path: &str) -> Option<Mark> {
-    if path.is_empty() || !matches!(class, "weap" | "itmc") {
+    if path.is_empty() || !matches!(class, "weap" | "eqip" | "itmc") {
         return None;
     }
     let key = format!("{class}:{path}");
@@ -68,6 +69,12 @@ pub(crate) fn of(class: &str, path: &str) -> Option<Mark> {
             Some(Mark::Icon)
         }
     })
+}
+
+/// [`of`] the tag at `address` (`tag:weap:path`, or `weap:path`).
+pub(crate) fn at(address: &str) -> Option<Mark> {
+    let (class, path) = address.strip_prefix("tag:").unwrap_or(address).split_once(':')?;
+    of(class, path.split(['@', '#']).next().unwrap_or(path))
 }
 
 /// The place in a field `width` wide.
@@ -138,6 +145,13 @@ mod tests {
             marks.shown.insert(r"weap:objects\a".to_owned(), None);
         });
         assert!(of("weap", r"objects\a").is_none(), "one with no picture keeps its icon's usual place");
+    }
+
+    #[test]
+    fn an_address_s_map_and_part_are_no_part_of_its_name() {
+        assert!(at(r"tag:weap:objects\b@lockout#barrels").is_some());
+        MARKS.with_borrow(|marks| assert_eq!(marks.wanted, [r"weap:objects\b"]));
+        assert!(at("map:lockout").is_none());
     }
 
     #[test]

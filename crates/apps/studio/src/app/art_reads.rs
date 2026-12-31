@@ -180,9 +180,10 @@ impl App {
         )
     }
 
-    /// The picture of the weapon `key` names (`weap:path`, or an item
+    /// The picture of the item `key` names (`weap:path`, `eqip:path`, or a
     /// collection's `itmc:path`, whose first weapon it is), once it is read
-    /// ([`crate::ui::kit::weapon_mark`]).
+    /// ([`crate::ui::kit::weapon_mark`]): its glyph in the game, else a
+    /// weapon's own outline.
     pub(crate) fn art_weapon(&mut self, key: &str) -> Option<Got<Picture>> {
         self.art_read(
             &key.to_owned(),
@@ -195,9 +196,15 @@ impl App {
                     let links = tags.tag_refs(id, app.session.scenario()).links;
                     id = links.iter().map(|link| link.tag).find(|to| is(*to, b"weap")).ok_or("it has no weapon")?;
                 }
-                let map = app.shown_map()?;
+                let (map, glyph, weapon) = (app.shown_map()?, app.wanted_glyph(id), is(id, b"weap"));
                 Ok(move || {
                     let (mut map, mut files) = map.open()?;
+                    if let Some(glyph) = glyph.and_then(|wanted| wanted.read(&mut map)) {
+                        return Ok(glyph);
+                    }
+                    if !weapon {
+                        return Err("it has no glyph".to_owned());
+                    }
                     let ctx = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
                     let piece = preview::object(&mut map, &ctx, &mut files, id, None)?;
                     weapon_mark(&piece, &preview::markers(&ctx, piece.mode)?)

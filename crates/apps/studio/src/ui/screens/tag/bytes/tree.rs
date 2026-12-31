@@ -14,7 +14,6 @@ use crate::app::{Action, App, tag_tree};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::{tokens::size, words as kit_words};
-use crate::ui::tags::class;
 
 /// The rows there are: every field whose own list and entry are open.
 pub(super) fn visible(map: &ByteMap, open: &HashSet<usize>) -> Vec<usize> {
@@ -54,7 +53,7 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
             let long = at(b.map.size);
             let head = Row::new("tag-bytes-tag", tag_tree::leaf(&tag.name))
                 .tree(0, root)
-                .icon(class::icon(tag.group))
+                .tag(tag.group, &tag.name)
                 .note(&long)
                 .does("Goes to its first byte");
             let _bold = kit_words::push_bold(ui);

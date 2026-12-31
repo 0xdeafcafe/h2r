@@ -17,7 +17,6 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::parts::texels;
 use crate::ui::shell::Cx;
-use crate::ui::tags::class;
 
 const KEY: &str = "picture-preview";
 /// The list of what wears it, and the rows it shows without a scroll. One
@@ -210,7 +209,7 @@ impl Preview {
                 }
                 for user in found {
                     let subject = Subject::User(user.key());
-                    if MenuRow::new(&format!("picture-on-{}", user.key()), user.label()).does(&user.name).icon(class::icon(user.group)).check(subject == *now).show(ui) {
+                    if MenuRow::new(&format!("picture-on-{}", user.key()), user.label()).does(&user.name).tag(user.group, &user.name).check(subject == *now).show(ui) {
                         to = Some(subject);
                     }
                 }

@@ -408,7 +408,7 @@ fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry, find: &mut String) {
                     let o = list[n];
                     let key = TagKey::new(o.group, &o.name);
                     let label = tag_api::display_name(app.shown_tags(), o.id);
-                    if menu::MenuRow::new(&format!("tag-related-{}", o.id.0), &label).icon(class::icon(o.group))
+                    if menu::MenuRow::new(&format!("tag-related-{}", o.id.0), &label).tag(o.group, &o.name)
                         .note(&o.group_label()).does("Opens this tag").show(ui)
                     {
                         open = Some(Address::tag(&key).to_string());

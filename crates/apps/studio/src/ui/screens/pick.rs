@@ -11,7 +11,6 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::layout::Area;
-use crate::ui::tags::class;
 
 /// Rows seen at once.
 const ROWS: usize = 14;
@@ -48,7 +47,7 @@ impl Pick {
                 for t in ListClipper::new(found.len()).begin(ui).iter().filter_map(|i| found.get(i)) {
                     let leaf = t.name.rsplit('\\').next().unwrap_or(&t.name);
                     let on = t.name.eq_ignore_ascii_case(now);
-                    if MenuRow::new(&format!("pick-{:x}", t.id.0), leaf).does(&t.name).icon(class::icon(t.group)).check(on).show(ui) {
+                    if MenuRow::new(&format!("pick-{:x}", t.id.0), leaf).does(&t.name).tag(t.group, &t.name).check(on).show(ui) {
                         picked = Some(t.name.clone());
                     }
                 }

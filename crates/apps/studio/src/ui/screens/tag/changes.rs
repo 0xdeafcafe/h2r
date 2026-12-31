@@ -494,7 +494,7 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
                     let open = !view.shut.contains(tag);
                     let _bold = crate::ui::kit::words::push_bold(ui);
                     let hit = Row::new(&format!("tag-changes-{:08x}", tag.0), &name)
-                        .icon(class::icon(t.group))
+                        .tag(t.group, &t.name)
                         .note(&n.to_string())
                         .tree(0, Some(open))
                         .does(&t.name)

@@ -28,7 +28,7 @@ use super::kit::tokens::{self as t, size, space};
 use super::kit::touch::{still, text};
 use super::kit::words::{paragraph, push_bold};
 use super::library::grouped;
-use super::tags::{class, go_to};
+use super::tags::go_to;
 use crate::app::frame::plural;
 use crate::app::string_ids::{self as names, Ask, Asked, Field, Index, Kept, Name, Only, Origin, Plan};
 use crate::app::{Action, App, TagAction, TagDoc, tag_tree};
@@ -525,7 +525,7 @@ fn side(ui: &Ui, doc: &TagDoc, uses: &Kept, list: &mut List) -> Option<(TagId, S
         let Some(tag) = doc.tag(u.tag) else { continue };
         let does = format!("{}. Opens it there", tag.name);
         let id = format!("string-ids-use-{i}");
-        let hit = Row::new(&id, tag_tree::leaf(&tag.name)).of(&u.place()).icon(class::icon(tag.group)).list().does(&does).show(ui);
+        let hit = Row::new(&id, tag_tree::leaf(&tag.name)).of(&u.place()).tag(tag.group, &tag.name).list().does(&does).show(ui);
         if hit.clicked {
             gone = Some((u.tag, u.path.clone()));
         }
@@ -586,7 +586,7 @@ fn changed(d: &Body<'_>, ui: &Ui, doc: &TagDoc, plan: &Plan) {
         for i in ListClipper::new(plan.change.len()).items_height(size::ROW).begin(ui).iter() {
             let u = &plan.change[i];
             let Some(t) = doc.tag(u.tag) else { continue };
-            Row::new(&format!("string-ids-change-{i}"), tag_tree::leaf(&t.name)).icon(class::icon(t.group)).note(&u.place()).does(&t.name).show(ui);
+            Row::new(&format!("string-ids-change-{i}"), tag_tree::leaf(&t.name)).tag(t.group, &t.name).note(&u.place()).does(&t.name).show(ui);
         }
     });
 }

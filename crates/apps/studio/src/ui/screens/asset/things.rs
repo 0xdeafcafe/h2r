@@ -12,7 +12,6 @@ use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::tags::class;
 
 const ROWS: usize = 14;
 
@@ -48,7 +47,7 @@ impl Things {
                 }
                 for (group, path) in ListClipper::new(found.len()).begin(ui).iter().filter_map(|i| found.get(i)) {
                     let leaf = path.rsplit('\\').next().unwrap_or(path);
-                    if MenuRow::new(&format!("asset-thing-{path}"), leaf).does(path).icon(class::icon(*group)).show(ui) {
+                    if MenuRow::new(&format!("asset-thing-{path}"), leaf).does(path).tag(*group, path).show(ui) {
                         picked = Some(address(*group, path));
                     }
                 }

@@ -39,6 +39,7 @@ use super::kit::tips::Tip;
 use super::kit::tokens::size;
 use super::kit::drag::{self, Cargo, Carried};
 use super::kit::touch::Touch;
+use super::kit::weapon_mark;
 use super::kit::feedback;
 #[cfg(not(feature = "native"))]
 use super::kit::feedback::Level;
@@ -1322,7 +1323,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let on = cursor == Some(i);
             let (id, name) = (format!("library-result-{}", tag.address), kinds::file_name(name, group));
             let shipped = st.shipped_by(&tag.address).filter(|_| mark.is_none());
-            let row = Row::new(&id, &name).list().icon(class::icon(group)).note(shipped.unwrap_or(&folder)).selected(on, inside);
+            let row = Row::new(&id, &name).list().tag(group, &tag.path).note(shipped.unwrap_or(&folder)).selected(on, inside);
             let hit = row.changed(mark.is_some()).dim(dim).show(ui);
             if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked {
                 on_it = Some(tag.address.clone());
@@ -1498,7 +1499,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     let kind = if by_type { String::new() } else { kinds::group_label(code).to_lowercase() };
                     let on = folder_on.is_none() && st.selected.as_deref() == Some(address.as_str());
                     let shipped = st.shipped_by(address).filter(|_| mark.is_none());
-                    let shown = Row::new(&id, name).icon(class::icon(code)).note(shipped.unwrap_or(&kind)).tree(row.depth, None).selected(on, inside);
+                    let shown = Row::new(&id, name).icon(class::icon(code)).mark_in(weapon_mark::at(address), weapon_mark::NARROW).note(shipped.unwrap_or(&kind)).tree(row.depth, None).selected(on, inside);
                     let hit = shown.changed(mark.is_some()).dim(dim).show(ui);
                     if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked || on && !keys::steering() && folder_on.is_none() {
                         if folder_on.take().is_some() {

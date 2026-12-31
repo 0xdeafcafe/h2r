@@ -384,7 +384,7 @@ pub(crate) struct MenuRow<'a> {
     words: &'a str,
     does: &'a str,
     icon: Option<Icon>,
-    mark: Option<super::weapon_mark::Mark>,
+    mark: Option<(super::weapon_mark::Mark, [f32; 2])>,
     key: Bound,
     note: &'a str,
     checked: bool,
@@ -422,8 +422,15 @@ impl<'a> MenuRow<'a> {
     /// Its place for the picture of a weapon, in the rows of a searched
     /// list. Every row of the list has one, so the names line up.
     pub(crate) fn weapon(mut self, mark: super::weapon_mark::Mark) -> Self {
-        self.mark = Some(mark);
+        self.mark = Some((mark, super::weapon_mark::SLOT));
         self
+    }
+
+    /// The icon of a tag's class, or the game's own glyph of the item it is.
+    pub(crate) fn tag(mut self, group: map::FourCC, path: &str) -> Self {
+        let mark = super::weapon_mark::of(&tags::defs::fourcc_text(group), path);
+        self.mark = mark.map(|mark| (mark, super::weapon_mark::NARROW));
+        self.icon(crate::ui::tags::class::icon(group))
     }
 
     pub(crate) fn key(mut self, key: Bound) -> Self {
@@ -553,13 +560,12 @@ impl<'a> MenuRow<'a> {
         let [left, y] = body.min;
         let marked = self.checked || self.picked;
         let mut grid = picker.then(|| super::row::RowGrid::new(ui, left, w, 0, more));
-        if let (Some(grid), Some(_)) = (&mut grid, self.mark) {
-            grid.name += super::weapon_mark::SLOT[0] - size::ICON;
+        if let (Some(grid), Some((_, slot))) = (&mut grid, self.mark) {
+            grid.name += slot[0] - size::ICON;
         }
         let icon_alpha = if disabled { 0.35 } else { 1.0 };
         let mark_x = grid.map_or(left + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, |g| g.icon);
-        if let (Some(icon), Some(mark), true) = (self.icon, self.mark, picker) {
-            let slot = super::weapon_mark::SLOT;
+        if let (Some(icon), Some((mark, slot)), true) = (self.icon, self.mark, picker) {
             let at = [mark_x, mid(y, height, slot[1])];
             if marked {
                 let mut edge = t::LINK;

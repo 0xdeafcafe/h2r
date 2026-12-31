@@ -162,9 +162,8 @@ pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>
                     list.put(|_| menu::group(ui, "No object by that name"));
                 }
                 for t in found.iter().take(FOUND) {
-                    let icon = crate::ui::tags::class::icon(t.group);
                     let picked =
-                        list.put(|_| MenuRow::new(&format!("on-{:x}", t.id.0), leaf(&t.name)).does(&t.name).icon(icon).check(now == Some(t.id)).show(ui));
+                        list.put(|_| MenuRow::new(&format!("on-{:x}", t.id.0), leaf(&t.name)).does(&t.name).tag(t.group, &t.name).check(now == Some(t.id)).show(ui));
                     if picked {
                         to = Some(t.id);
                     }

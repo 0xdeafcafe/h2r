@@ -126,7 +126,7 @@ impl Results {
                 let id = format!("converted-hit-{i}");
                 let row = Row::new(&id, &name)
                     .list()
-                    .icon(crate::ui::tags::class::icon(hit.key.group))
+                    .tag(hit.key.group, &hit.key.path)
                     .selected(i == self.selected, true)
                     .note(state)
                     .does(&does)

@@ -514,7 +514,9 @@ fn tree_view(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &TagKey, r
                     let picked = links.picked.as_ref() == Some(&item.target);
                     let id = format!("tag-link-{}-{}", g.id, item.target.path());
                     let does = through(item);
-                    let hit = Row::new(&id, &item.name).icon(g.icon).tree(1, None).does(&does).selected(picked, cx.focused).show(ui);
+                    let row = Row::new(&id, &item.name);
+                    let row = item.target.key().map_or(row.icon(g.icon), |key| row.tag(key.group, &key.path));
+                    let hit = row.tree(1, None).does(&does).selected(picked, cx.focused).show(ui);
                     if let Some(asked) = row_menu(ui, &id, &hit.at, item) {
                         did = Some((item.target.clone(), asked));
                     }
