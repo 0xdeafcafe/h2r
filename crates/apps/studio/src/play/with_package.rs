@@ -44,6 +44,8 @@ pub(crate) struct Of {
     hour: Option<f32>,
     /// The game type's text: one of ours can add its own kit to the copy.
     variant: Option<String>,
+    /// The level without the Forge variant shown on it.
+    bare: bool,
 }
 
 impl Of {
@@ -72,6 +74,7 @@ impl Of {
             fog: app.session.fog().cloned(),
             hour: app.pairing.environment.own.made_here().then(|| app.tag_hour()),
             variant: variant.map(str::to_owned),
+            bare: app.forge_mode.starting,
         }
     }
 }
@@ -267,6 +270,8 @@ impl Play {
         if from_store {
             return Ok(false);
         }
+        // Copying the level from under a Forge variant steps its edits.
+        let of = if app.forge_mode.starting { Of::now(app, &with, variant.as_deref()) } else { of };
         let (send, done) = mpsc::sync_channel(1);
         let (file, tree, goes) = (launch::launch_copy(dir.path(), &level), app.tags_root(), Arc::clone(&with));
         std::thread::Builder::new()
@@ -556,6 +561,13 @@ impl Play {
 
     /// The request when it starts now, nothing while its package is built.
     pub(super) fn start_with_package(&mut self, app: &mut App, r: Request) -> Option<Request> {
+        app.forge_mode.starting = r == Request::StartOwnForge;
+        let r = self.start_once_built(app, r);
+        app.forge_mode.starting = false;
+        r
+    }
+
+    fn start_once_built(&mut self, app: &mut App, r: Request) -> Option<Request> {
         let variant = match &r {
             Request::StartOwn => Self::chosen_variant(app),
             Request::StartOwnVariant(text) => Ok(Some(text.clone())),

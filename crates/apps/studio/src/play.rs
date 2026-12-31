@@ -1401,6 +1401,22 @@ impl Play {
         sandbox: &setup::Sandbox,
         ready: Option<warm_copy::Ready>,
     ) -> Result<(String, bool), String> {
+        if app.forge_mode.starting {
+            // The game puts the variant's things in: a copy with them shown
+            // has each twice. A copy made ahead has them.
+            return app.under_the_variant(|app| Self::copy_as_shown(app, disc, dir, variant, sandbox, None));
+        }
+        Self::copy_as_shown(app, disc, dir, variant, sandbox, ready)
+    }
+
+    fn copy_as_shown(
+        app: &mut App,
+        disc: &std::path::Path,
+        dir: &std::path::Path,
+        variant: Option<&str>,
+        sandbox: &setup::Sandbox,
+        ready: Option<warm_copy::Ready>,
+    ) -> Result<(String, bool), String> {
         app.sync_play_tags();
         let session = &app.session;
         let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;

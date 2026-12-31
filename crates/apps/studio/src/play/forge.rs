@@ -24,7 +24,10 @@ impl Play {
     pub(super) fn start_own_forge(&mut self, app: &mut App) -> Result<(), String> {
         app.read_play_package();
         let setup = super::setup::for_start(app, true)?;
-        let mut launch = self.prepare_with_copy(app, None, None, None, None, Some(setup))?;
+        app.forge_mode.starting = true;
+        let launch = self.prepare_with_copy(app, None, None, None, None, Some(setup));
+        app.forge_mode.starting = false;
+        let mut launch = launch?;
         launch.forge = true;
         launch.map_variant_file = map_variant_file(app, &launch.level)?;
         if let Some(dir) = &launch.map_dir {

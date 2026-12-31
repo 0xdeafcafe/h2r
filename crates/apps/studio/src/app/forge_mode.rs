@@ -40,6 +40,10 @@ pub struct ForgeMode {
     preview: Option<Box<scenario_edit::TryOut>>,
     /// The level's dirty flag before showing placements from the variant.
     level_dirty: bool,
+    /// The game is being started in Forge, where the variant goes as its own
+    /// file: the level is copied without what the mode shows over it.
+    #[cfg(feature = "native")]
+    pub(crate) starting: bool,
     /// The gizmo drag in progress: the placement and where it started.
     gesture: Option<Gesture>,
     /// The variant's op counts after each finished drag that is shown in
@@ -473,6 +477,22 @@ impl App {
         } else {
             self.session.undo();
         }
+    }
+
+    /// Run `with` over the level as it is under the variant shown on it.
+    #[cfg(feature = "native")]
+    pub(crate) fn under_the_variant<T>(&mut self, with: impl FnOnce(&mut Self) -> T) -> T {
+        let selected = self.session.selection();
+        let mut hidden = 0;
+        while hidden < self.forge_mode.shown.len() && self.session.undo() {
+            hidden += 1;
+        }
+        let out = with(self);
+        for _ in 0..hidden {
+            self.session.redo();
+        }
+        self.session.select_many(selected);
+        out
     }
 
     /// Undo or redo of the variant moves the display with it.
