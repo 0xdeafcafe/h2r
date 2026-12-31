@@ -372,7 +372,9 @@ mod tests {
         let sum: u64 = t.targets.values().map(|a| a.excl_ns).sum::<u64>() + r.excl_ns;
         assert_eq!(sum, r.incl_ns, "exclusive times add up to the row");
         let order = t.row_targets("test nest row");
-        assert_eq!((order[0].0, order[0].1), (Kind::Guest, 0x1c4a20), "largest exclusive first");
+        // Which one is largest is the machine's: a busy one stops a spin half way.
+        assert_eq!(order.len(), 3);
+        assert!(order.is_sorted_by(|a, b| a.2.excl_ns >= b.2.excl_ns), "largest exclusive first: {order:?}");
     }
 
     #[test]
