@@ -9,14 +9,18 @@
 //! floor for their faces. [`Apart::of`] says how they part, for the count
 //! ([`limits::takes`]) and the build alike; [`Apart::build`] compiles them.
 
+use std::sync::Arc;
+
 use content_kit::stage::brushed::{DEFINITION_SURFACES, PlacedSolid};
 
+use super::memo::Memo;
 use super::*;
 
 /// Why an object does not stand apart, in words.
 type Alone<T> = std::result::Result<T, String>;
 
 /// A piece of an object that one collision BSP holds.
+#[derive(Clone)]
 pub(super) struct Part {
     /// Where its polygons' origin stands: whole world units, so that moving
     /// them rounds nothing off.
@@ -26,6 +30,7 @@ pub(super) struct Part {
 }
 
 /// One placed object's solid faces.
+#[derive(Clone)]
 struct Object {
     number: u32,
     /// Its triangles.
@@ -36,7 +41,7 @@ struct Object {
 }
 
 /// The placed objects of a scene.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Apart {
     objects: Vec<Object>,
     notes: Vec<String>,
@@ -95,16 +100,31 @@ fn send_back(tris: &mut [Tri], of: &[usize]) {
     }
 }
 
+/// How the last scenes' objects part, each with the triangles it gives the
+/// structure.
+static PARTED: Memo<(Arc<Apart>, Arc<Vec<usize>>)> = Memo::new();
+
 impl Apart {
     /// The objects of `tris`, each in as many parts as it needs. What cannot
     /// stand apart is the structure's after this: its triangles name no
     /// object. A structure is never left without a solid face. Only what the
     /// structure cannot hold stands apart, unless `all` is to.
     pub(super) fn of(tris: &mut [Tri], resolved: &[Resolved], all: bool) -> Self {
-        let mut out = Self::default();
         if !tris.iter().any(|t| t.collides && t.object.is_some()) {
-            return out;
+            return Self::default();
         }
+        let (apart, given) = PARTED.get(memo::key(tris, resolved, all), || {
+            let named: Vec<usize> = (0..tris.len()).filter(|&i| tris[i].object.is_some()).collect();
+            let apart = Self::part(tris, resolved, all);
+            let given = named.into_iter().filter(|&i| tris[i].object.is_none()).collect();
+            (Arc::new(apart), Arc::new(given))
+        });
+        send_back(tris, &given);
+        Arc::unwrap_or_clone(apart)
+    }
+
+    fn part(tris: &mut [Tri], resolved: &[Resolved], all: bool) -> Self {
+        let mut out = Self::default();
         if !all && is_held(&tris.iter().filter(|t| t.collides).collect::<Vec<_>>(), resolved) {
             tris.iter_mut().for_each(|t| t.object = None);
             return out;

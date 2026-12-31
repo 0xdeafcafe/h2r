@@ -22,6 +22,7 @@
 //! rooms instead, each face whole in its mesh's room (`named_zone`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use collision_build::from_render::{FromRender, from_render};
 use collision_build::{Idle, Polygon, Zoned};
@@ -973,6 +974,15 @@ fn own(tris: &[Tri]) -> Vec<&Tri> {
     tris.iter().filter(|t| t.collides && t.object.is_none()).collect()
 }
 
+/// The polygons of [`own`], those that overlap on one plane cut apart. The
+/// count and the build ask for the same.
+fn own_apart(tris: &[Tri], resolved: &[Resolved]) -> Arc<collision_build::Disjoint> {
+    static CUT: memo::Memo<Arc<collision_build::Disjoint>> = memo::Memo::new();
+    CUT.get(memo::key(tris, resolved, false), || {
+        Arc::new(collision_build::disjoint_welded(&polygons(&own(tris), resolved), collision_build::DEFAULT_WELD))
+    })
+}
+
 /// How a structure's collision and a placed object's are built: their leaves
 /// hold 23-bit first references (`Limits::STRUCTURE`), past retail's 16, and
 /// their corners are welded before they are cut apart (`disjoint_welded`).
@@ -1026,15 +1036,14 @@ impl Collider {
     /// The colliding triangles that are no placed object's as polygons, those
     /// that overlap on one plane cut apart (`collision_build::disjoint_welded`).
     fn new(tris: &[Tri], resolved: &[Resolved]) -> Result<Self> {
-        let own = own(tris);
-        if own.is_empty() {
+        if own(tris).is_empty() {
             return Err(Error::Build("no triangle collides".into()));
         }
-        let apart = collision_build::disjoint_welded(&polygons(&own, resolved), collision_build::DEFAULT_WELD);
+        let apart = own_apart(tris, resolved);
         Ok(Self {
-            polys: apart.polygons,
             cut: apart.cut.len(),
             covered: apart.covered.len(),
+            polys: Arc::unwrap_or_clone(apart).polygons,
             retries: 0,
             problems: Vec::new(),
         })
@@ -3077,6 +3086,8 @@ pub fn build(
 mod apart;
 #[path = "limits.rs"]
 pub mod limits;
+#[path = "memo.rs"]
+mod memo;
 
 #[cfg(test)]
 #[path = "build_tests.rs"]

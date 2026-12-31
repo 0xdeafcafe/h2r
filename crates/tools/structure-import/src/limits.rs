@@ -91,7 +91,7 @@ pub fn takes(scene: &Scene, opts: &Options) -> Result<Takes> {
     let faces = make_faces(scene, &world, &tris, &resolved);
     let (corners, indices) = load_of(&faces.faces);
     let placed = Apart::of(&mut tris, &resolved, opts.objects_apart);
-    let apart = collision_build::disjoint_welded(&polygons(&own(&tris), &resolved), collision_build::DEFAULT_WELD);
+    let apart = own_apart(&tris, &resolved);
     let solid = collision_build::counts(&apart.polygons, collision_build::WELDED);
     let solid = solid.map_err(|e| compile_error(&e))?;
 

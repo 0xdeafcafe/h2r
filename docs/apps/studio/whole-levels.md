@@ -362,6 +362,12 @@ slice. It stops the build, and the stage says which limit and by how much:
 | `materials` | 65,535 | 16 bits |
 | `rooms` | 512 | the most clusters of a structure |
 
+The count and the build ask the same of the same triangles: which objects stand
+apart, and how the structure's own faces are cut. The answers for the last four
+scenes are kept, known by every solid triangle that went in
+(`crates/tools/structure-import/src/memo.rs`), so a placed level is worked out
+once.
+
 `structure.limits` gives them all, and **Limits** in Properties and in the
 Slice pane has a bar for the solid faces, the rooms and each limit that is
 passed, amber when it is over. Drawn triangles have no limit of their own:
