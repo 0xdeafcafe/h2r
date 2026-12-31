@@ -73,8 +73,8 @@ pub struct Names {
     pub objectives: Objectives,
     pub written: BTreeSet<TagKey>,
     pub prefix: String,
-    asked_tags: RefCell<Vec<TagKey>>,
-    asked_flags: RefCell<Vec<(usize, usize)>>,
+    pub(crate) asked_tags: RefCell<Vec<TagKey>>,
+    pub(crate) asked_flags: RefCell<Vec<(usize, usize)>>,
     pub command_scripts: HashMap<String, u32>,
 }
 
