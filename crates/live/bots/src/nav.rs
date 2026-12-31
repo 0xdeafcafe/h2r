@@ -259,6 +259,10 @@ pub(crate) fn stands_on(walls: &Walls, poly: &Poly) -> bool {
 /// world units ([`NavMesh::add_falls`]).
 const FALL: f32 = 8.0;
 const SLIDE: f32 = 6.0;
+/// How far out a hop lands, in fifths of a unit, and the lift of its arc: a
+/// little under the whole of a standing jump ([`JUMP_APEX`]).
+const HOP_STEPS: usize = 12;
+const HOP_LIFT: f32 = 3.6;
 const JUMP_STEPS: usize = 12;
 const FLAT_JUMP_RISE: f32 = 0.36;
 /// The top of a standing jump over its takeoff (world units): a jump
@@ -1040,14 +1044,9 @@ impl NavMesh {
     /// Where a body lands that walks off the side `a`-`b` of `from`.
     fn fall(&self, from: u32, a: V3, b: V3, walls: &Walls) -> Option<Edge> {
         let m = mid(a, b);
-        let along = sub(b, a);
-        let l = len([along[0], along[1], 0.0]);
-        if l < 1e-6 || !standing_clear(walls, m) {
+        let out = self.outward(from, a, b)?;
+        if !standing_clear(walls, m) {
             return None;
-        }
-        let mut out = [along[1] / l, -along[0] / l, 0.0];
-        if dot(out, sub(m, self.polys[from as usize].center)) < 0.0 {
-            out = scale(out, -1.0);
         }
         let mut reach = 0.0;
         while reach < SLIDE {
@@ -1069,6 +1068,107 @@ impl NavMesh {
             }
         }
         None
+    }
+
+    /// Links grounds with no other way between them where a full jump
+    /// carries a body over the gap: a level's walking data leaves out the
+    /// ground under a fallen log, and the log is there to be jumped.
+    /// Returns how many it added.
+    pub(crate) fn add_hops(&mut self, walls: &Walls) -> usize {
+        let part = self.parts();
+        let walked: FxHashSet<_> =
+            self.edges.iter().filter(|e| e.kind == Kind::Walk).map(|e| pair(key(e.a), key(e.b))).collect();
+        let mut found = Vec::new();
+        for (from, poly) in self.polys.iter().enumerate() {
+            let n = poly.verts.len();
+            for i in 0..n {
+                let (a, b) = (poly.verts[i], poly.verts[(i + 1) % n]);
+                if !walked.contains(&pair(key(a), key(b)))
+                    && let Some(edge) = self.hop(from as u32, a, b, &part, walls)
+                {
+                    found.push(edge);
+                }
+            }
+        }
+        let added = found.len();
+        let mut edges = std::mem::take(&mut self.edges);
+        edges.extend(found);
+        self.set_edges(edges);
+        added
+    }
+
+    /// The jump out over the side `a`-`b` of `from` to the nearest ground of
+    /// another part.
+    fn hop(&self, from: u32, a: V3, b: V3, part: &[u32], walls: &Walls) -> Option<Edge> {
+        let m = mid(a, b);
+        let out = self.outward(from, a, b)?;
+        let takeoff = add(m, scale(out, -0.28));
+        if !standing_clear(walls, takeoff) {
+            return None;
+        }
+        let up = Build::default().max_jump_up;
+        for step in 2..=HOP_STEPS {
+            let p = add(m, scale(out, 0.2 * step as f32));
+            let Some((to, z)) = self.below(p, m[2] + up, from) else { continue };
+            if part[to as usize] == part[from as usize] || m[2] - z > FALL {
+                return None;
+            }
+            let landing = [p[0], p[1], z];
+            if standing_clear(walls, landing)
+                && JumpArc::sample(takeoff, landing, HOP_LIFT).kind(walls, true) == Some(Kind::Jump)
+            {
+                return Some(Edge { from, to, a, b, kind: Kind::Jump });
+            }
+        }
+        None
+    }
+
+    /// The level direction out of polygon `from` over its side `a`-`b`.
+    fn outward(&self, from: u32, a: V3, b: V3) -> Option<V3> {
+        let along = sub(b, a);
+        let l = len([along[0], along[1], 0.0]);
+        if l < 1e-6 {
+            return None;
+        }
+        let out = [along[1] / l, -along[0] / l, 0.0];
+        let inward = dot(out, sub(mid(a, b), self.polys[from as usize].center)) < 0.0;
+        Some(if inward { scale(out, -1.0) } else { out })
+    }
+
+    /// Which part each polygon is of: two are of one when there is a way
+    /// from each to the other.
+    fn parts(&self) -> Vec<u32> {
+        let n = self.polys.len();
+        let mut back = vec![Vec::new(); n];
+        for e in &self.edges {
+            back[e.to as usize].push(e.from);
+        }
+        // Each polygon after everything it leads to, then the ways back.
+        let mut seen = vec![false; n];
+        let mut order = Vec::with_capacity(n);
+        for start in 0..n {
+            let mut stack = vec![(start, 0)];
+            while let Some((at, next)) = stack.pop() {
+                if next == 0 && std::mem::replace(&mut seen[at], true) {
+                    continue;
+                }
+                match self.out(at as u32).nth(next) {
+                    Some(e) => stack.extend([(at, next + 1), (e.to as usize, 0)]),
+                    None => order.push(at),
+                }
+            }
+        }
+        let mut part = vec![u32::MAX; n];
+        for (id, &start) in order.iter().rev().enumerate() {
+            let mut stack = vec![start];
+            while let Some(at) = stack.pop() {
+                if part[at] == u32::MAX {
+                    part[at] = id as u32;
+                    stack.extend(back[at].iter().map(|&i| i as usize));
+                }
+            }
+        }
+        part
     }
 
     /// What lies past the boundary edge `a`-`e` of polygon `from`.

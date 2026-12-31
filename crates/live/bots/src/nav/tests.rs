@@ -382,6 +382,20 @@ fn a_campaign_s_mesh_walks_off_a_high_ledge_and_slides_out_to_the_ground() {
 }
 
 #[test]
+fn a_campaign_s_mesh_jumps_a_gap_that_is_the_only_way_on() {
+    let floor = |x: f32| Poly::new(vec![[x, 0.0, 0.0], [x + 2.0, 0.0, 0.0], [x + 2.0, 2.0, 0.0], [x, 2.0, 0.0]]);
+    let two = || NavMesh::with_polys(vec![floor(0.0), floor(3.0)]);
+    let mut m = two();
+    assert_eq!(m.add_hops(&Walls::default()), 2);
+    assert_eq!((kinds(&m, 0, 1), kinds(&m, 1, 0)), (vec![Kind::Jump], vec![Kind::Jump]));
+    assert_eq!(m.add_hops(&Walls::default()), 0, "one part now");
+    let wall = [[2.5, -1.0, -1.0], [2.5, 3.0, -1.0], [2.5, 3.0, 3.0], [2.5, -1.0, 3.0]];
+    assert_eq!(two().add_hops(&Walls::from_polygons([&wall[..]])), 0);
+    let mut far = NavMesh::with_polys(vec![floor(0.0), floor(5.0)]);
+    assert_eq!(far.add_hops(&Walls::default()), 0, "too far to jump");
+}
+
+#[test]
 fn a_campaign_s_mesh_goes_through_a_doorway_off_the_middle_of_a_wall() {
     let floor = |x: f32| Poly::new(vec![[x, 0.0, 0.0], [x + 2.0, 0.0, 0.0], [x + 2.0, 6.0, 0.0], [x, 6.0, 0.0]]);
     let wall = |from: f32, to: f32| [[2.0, from, -1.0], [2.0, to, -1.0], [2.0, to, 2.0], [2.0, from, 2.0]];
