@@ -961,9 +961,17 @@ fn make_data(run: &RunDir, shared: &Path) -> Result<()> {
 
 /// Give a game run its own guest disk, with shared content and navigation.
 pub(crate) fn link_run_data(data: &Path, shared: &Path) -> Result<()> {
+    link_shared(data, shared, &SHARED_DATA)
+}
+
+/// What a run that draws reads besides: the imported levels' textures and light.
+pub(crate) const DRAWN_DATA: [&str; 2] = ["materials", "lightmaps"];
+
+/// Links the folders `names` of `shared` into a run's own `data`, those there are.
+pub(crate) fn link_shared(data: &Path, shared: &Path, names: &[&str]) -> Result<()> {
     std::fs::create_dir_all(data)?;
     let shared = std::path::absolute(shared)?;
-    for name in SHARED_DATA {
+    for name in names {
         let from = shared.join(name);
         let link = data.join(name);
         if from.is_dir() && link.symlink_metadata().is_err() {

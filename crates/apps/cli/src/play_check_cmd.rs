@@ -531,6 +531,7 @@ impl Serve {
         let mut command = Command::new(std::env::current_exe()?);
         if cfg.only == Some(Group::Campaign) {
             // It draws, so a place and a cutscene can have a picture.
+            crate::sim_cmd::link_shared(&data, &cfg.data, &crate::sim_cmd::DRAWN_DATA)?;
             command.env("H2_BOOT_GFX", root.join("frames")).env("H2_BOOT_GFX_EVERY", "never");
         } else {
             // Some levels open on minutes of cutscene; only a play-through
