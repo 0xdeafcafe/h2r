@@ -430,17 +430,19 @@ writes a JUnit report. Rerun the builder if its archive expires.
 |---|---|---:|---|
 | Workspace | Linux | 10 | Packages outside the other suites |
 | Studio | Linux | 4 | Portable Studio, Director, protocol, Incursion and content tools |
-| Mac | macOS | 2 | GPU and Apple tests, level-view, map loading, background and timing |
+| Mac | macOS | 2 | Drawing, sound, level-view, map loading, background and timing |
+| Studio on a Mac (`apple`) | macOS on Intel, 14 GB | 3 | Studio's drawn tests and its Apple modules |
 | Windows | Windows | 3 | Studio, protocol and level-view with the disc and slow drawing exclusions |
 | Upscale (`upscale-linux`, `upscale-apple`, `upscale-windows`) | Linux, macOS, Windows | 1 each | Standalone model runner and pipe protocol |
 
-A Studio-only run uses one Mac part with Studio GPU and Apple modules,
-level-view, map loading, background and timing. Full CI builds these
-with the other Mac tests, sharing the dependencies.
+Studio's crate takes more memory than GitHub's ARM Mac runner has (7 GB),
+so its Mac tests have the larger Intel one to themselves. The tables of what
+each control does (`headless::hits`) are kept as Linux writes them, and are
+read on Linux alone.
 
 `scripts/ci/test-packages.sh` shares the drawing filter in
 `scripts/ci/studio-gpu.filter`. Linux and Mac Studio selections are
-complements. The test archives use hash partitions. The Linux Studio
+complements, but for those tables. The test archives use hash partitions. The Linux Studio
 and branch builds keep their `build-timings` for seven days. The native launcher
 and web features compile independently with the actual revision.
 

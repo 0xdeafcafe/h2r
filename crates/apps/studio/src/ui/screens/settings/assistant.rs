@@ -749,7 +749,11 @@ mod tests {
     }
 
     fn click(h: &mut Headless, app: &mut App, id: &str) {
-        h.step(app, &Step::Click(format!("##{id}"), Press::Left)).unwrap();
+        let id = format!("##{id}");
+        let met = h.account(app, &id);
+        if let Err(why) = h.step(app, &Step::Click(id, Press::Left)) {
+            panic!("{why:#}\n{met}");
+        }
         frames(h, app);
     }
 

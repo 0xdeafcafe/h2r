@@ -22,12 +22,11 @@ default = ["screens"]
 # in their place why they are not there.
 screens = ["studio/web-screens"]
 
-[dependencies]
-# Studio's web build: the shell, the theme and the tag document, without
-# any native part (crates/apps/studio, `web`).
-studio = { path = "../studio", default-features = false, features = ["web"] }
-
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Studio's web build: the shell, the theme and the tag document, without
+# any native part (crates/apps/studio, `web`). A native build has no use for
+# it, and there it would meet the native parts of the crates it shares.
+studio = { path = "../studio", default-features = false, features = ["web"] }
 # The provider allocator: Rust and the imgui-sys-v1 provider share one memory
 # (the dear-imgui-rs WASM guide).
 dear-imgui-rs = { version = "0.23", features = ["wasm"] }

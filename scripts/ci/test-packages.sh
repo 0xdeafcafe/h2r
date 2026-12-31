@@ -30,12 +30,14 @@ case $1 in
     run)
         opts=(--profile xtask --no-fail-fast --no-tests=warn)
         case $SUITE in
-            mac|apple|studio|windows)
+            apple|studio|windows)
                 drawn=$(cat scripts/ci/studio-gpu.filter)
                 # The macOS modules include tests compiled only on Apple.
                 apple="($drawn) | test(/^(asset_maker::code|device_build|dock_start|rules_web(_assets)?|play::(picture|pane_size)|ui::(console::terminal|native_menu|rules_slot|screens::game_type::web))::/) | test(/::(asset_maker_tests|jobs_tests)::/)"
                 case $SUITE in
-                    mac|apple) FILTER="not package(=studio) | ($apple)" ;;
+                    # The tables of what each control does are kept as Linux writes them,
+                    # with its keys and its words, and are read there.
+                    apple) FILTER="($apple) & not test(/^headless::hits::/)" ;;
                     studio) FILTER="not (package(=studio) & ($apple))" ;;
                     windows)
                         export H2_STUDIO_NO_GPU=1

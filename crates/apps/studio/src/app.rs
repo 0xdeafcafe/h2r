@@ -1323,7 +1323,7 @@ pub struct App {
     pub(crate) assistants: assistants::Assistants,
     /// Guilty Spark, who helps (`app::spark`).
     #[cfg(feature = "native")]
-    pub(crate) spark: spark::Spark,
+    pub(crate) spark: Box<spark::Spark>,
     /// How the change set in History stands (`app::change_sets`).
     compared: change_sets::Compared,
     pub session: Box<Session>,
@@ -1457,7 +1457,7 @@ pub struct App {
     pub(crate) piece_models: piece_models::PieceModels,
     /// What Halo 1 and Halo 3 have to place.
     pub(crate) other_games: other_games::OtherGames,
-    pub(crate) building: building::BuildingTool,
+    pub(crate) building: Box<building::BuildingTool>,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     pub(crate) upscale: crate::upscale::Upscale,
     /// The ready-made structures of the open map, moved by hand.
@@ -2130,7 +2130,7 @@ impl App {
         self.assistants = assistants::Assistants::at(&root);
         #[cfg(feature = "native")]
         {
-            self.spark = spark::Spark::at(&root);
+            self.spark = Box::new(spark::Spark::at(&root));
         }
         self.palettes = palettes::Palettes::at(&root);
         self.ready_work = ready_work::ReadyWork::at(&root);

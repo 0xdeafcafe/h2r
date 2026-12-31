@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{git, ledger, report, workspace::{self, OutsideInputs, Workspace}, xml};
 
-const MAC: &str = "app,app-icon,audio,emit,game-vr,gfx,h1-render,h3-render,hostfault,input,level-frame,level-light,light-bake,perf,reference-kit,render-bridge,runtime,shaders,simd,sse-oracle";
+const MAC: &str = "app,app-icon,audio,background,emit,game-render,game-vr,gfx,h1-render,h3-render,hostfault,input,level-frame,level-light,level-mist,level-objects,level-view,light-bake,native-render,perf,reference-kit,render-bridge,runtime,shaders,simd,sse-oracle,tags-material,timeline";
 const STUDIO: &str = "studio,studio-director,studio-proto,incursion-live,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,level-picture,texture-upscale";
-const APPLE: &str = "studio,level-view,native-render,game-render,level-mist,level-objects,tags-material,background,timeline";
+// Studio's own Mac tests, on a runner with the memory its crate takes.
+const APPLE: &str = "studio";
 // Test the model runner separately so its feature set stays out of Studio.
 const UPSCALE: &str = "texture-upscale-run,texture-upscale-wire";
 type Names = BTreeSet<String>;
@@ -29,14 +30,7 @@ fn packages(ws: &Workspace, suite: &str, requested: &str) -> Result<Names> {
             }
             return Ok(names);
         }
-        "mac" => {
-            let mut names = packages(ws, "apple", "")?;
-            for name in MAC.split(',') {
-                ensure!(ws.packages.contains_key(name), "unknown suite package {name}");
-                names.insert(name.to_owned());
-            }
-            return Ok(names);
-        }
+        "mac" => MAC,
         "studio" => STUDIO,
         "apple" => APPLE,
         "windows" => "studio,studio-proto,level-view",
@@ -311,7 +305,7 @@ pub fn record(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn full_suites_include_every_package_and_the_standalone_apple_checks() {
+    fn full_suites_include_every_package_once_and_studio_on_both_systems() {
         let names: Names = [MAC, STUDIO, APPLE, UPSCALE, "another"].into_iter()
             .flat_map(|group| group.split(',')).map(str::to_owned).collect();
         let members: Vec<_> = names.iter().map(|name| serde_json::json!({
@@ -324,8 +318,8 @@ mod tests {
         let mac = suite("mac");
         let linux = suite("studio");
         let other = suite("workspace");
-        assert!(suite("apple").is_subset(&mac));
-        assert_eq!(mac.intersection(&linux).cloned().collect::<Names>(), Names::from(["studio".into()]));
+        assert!(suite("apple").is_subset(&linux));
+        assert!(mac.is_disjoint(&linux));
         assert_eq!(other, Names::from(["another".into()]));
         let upscale = suite("upscale-linux");
         assert_eq!(upscale, suite("upscale-apple"));
