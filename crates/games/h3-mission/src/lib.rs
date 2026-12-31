@@ -188,6 +188,15 @@ fn translate<R: Read + Seek>(
     Ok((report, compiled))
 }
 
+/// The animation graphs the mission's scripts play, its films aside: no
+/// object of the level names some of them.
+pub fn graphs(mission: &Mission) -> Result<BTreeSet<String>> {
+    let program = Program::read(&mission.scenario.root)?;
+    let played = program.scripts.iter().filter(|s| !calls::is_film(&s.root)).flat_map(|s| s.root.walk());
+    let graphs = played.filter(|e| e.ty == "animation_graph" && matches!(e.kind, Kind::Literal(_)));
+    Ok(graphs.filter_map(|e| e.name.clone()).filter(|name| !name.is_empty() && name != "none").collect())
+}
+
 /// Every seat text the scripts name, with the run Halo 3 compiled it to.
 fn seats_named(program: &Program) -> Vec<(String, u32)> {
     let all = program.scripts.iter().chain(&program.globals).flat_map(|d| d.root.walk());

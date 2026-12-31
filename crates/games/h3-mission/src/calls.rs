@@ -72,12 +72,11 @@ pub const DROPPED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "how the player's weapon and controls ease in and out",
+        "how the player's controls ease in and out",
         &[
-            "unit_lower_weapon", "unit_raise_weapon", "player_control_fade_in_all_input",
-            "player_control_fade_out_all_input", "player_control_scale_all_input", "player_control_lock_gaze",
-            "player_control_unlock_gaze", "player0_set_pitch", "player1_set_pitch", "player2_set_pitch",
-            "player3_set_pitch",
+            "player_control_fade_in_all_input", "player_control_fade_out_all_input",
+            "player_control_scale_all_input", "player_control_lock_gaze", "player_control_unlock_gaze",
+            "player0_set_pitch", "player1_set_pitch", "player2_set_pitch", "player3_set_pitch",
         ],
     ),
     (
