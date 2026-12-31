@@ -71,10 +71,11 @@ pub(crate) fn of(class: &str, path: &str) -> Option<Mark> {
     })
 }
 
-/// [`of`] the tag at `address` (`tag:weap:path`, or `weap:path`).
+/// [`of`] the tag at `address` (`tag:weap:path`, or `weap:path`), for a list:
+/// a weapon with no picture keeps the place, so that the names line up.
 pub(crate) fn at(address: &str) -> Option<Mark> {
     let (class, path) = address.strip_prefix("tag:").unwrap_or(address).split_once(':')?;
-    of(class, path.split(['@', '#']).next().unwrap_or(path))
+    of(class, path.split(['@', '#']).next().unwrap_or(path)).or((class == "weap").then_some(Mark::Icon))
 }
 
 /// The place in a field `width` wide.
