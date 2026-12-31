@@ -350,6 +350,7 @@ pub fn session_view(m: &dyn guest_layout::GuestMemory) -> agent_proto::sim::Sess
         sim_mode: sim.map(|s| s.mode),
         host: s.map(|s| s.is_host()),
         peers: s.map(|s| s.peers),
+        people: s.filter(|s| s.is_host()).and_then(|s| people_elsewhere(s.peers, bots::phantom::list().iter().filter(|p| p.player.is_some()).count())),
         players: s.map(|s| s.players),
         protocol: s.map(|s| protocol_name(s.protocol).into()),
         campaign: s.map(|s| s.is_campaign()),
@@ -360,6 +361,13 @@ pub fn session_view(m: &dyn guest_layout::GuestMemory) -> agent_proto::sim::Sess
     }
 }
 
+/// The people on the other machines of a session of `peers` with `bots`
+/// joined: each bot is a peer of its own. More bots than other machines is
+/// two counts read at different moments, and says nothing.
+fn people_elsewhere(peers: u32, bots: usize) -> Option<u32> {
+    peers.saturating_sub(1).checked_sub(bots as u32)
+}
+
 impl Drop for AgentGlue {
     fn drop(&mut self) {
         self.agent.shutdown();
@@ -368,6 +376,14 @@ impl Drop for AgentGlue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bots_machine_is_no_person() {
+        assert_eq!(people_elsewhere(8, 7), Some(0));
+        assert_eq!(people_elsewhere(9, 7), Some(1));
+        assert_eq!(people_elsewhere(1, 0), Some(0));
+        assert_eq!(people_elsewhere(7, 7), None, "the counts do not agree yet");
+    }
 
     #[test]
     fn remote_live_probe_uses_the_active_session_and_refuses_unreadable_state() {
