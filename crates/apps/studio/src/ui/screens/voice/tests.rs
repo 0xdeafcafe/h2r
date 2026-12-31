@@ -172,6 +172,14 @@ fn a_voice_that_is_not_set_up_shows_its_steps() {
     page("voice-setup", false, |h, app| {
         assert_eq!(app.voices.pane, Shows::Setup);
         press(h, app, "###voice-step-read-level");
+        // They are read beside the window.
+        for _ in 0..500 {
+            if app.voice_facts("cortana").unwrap().summary.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            frames(h, app, 1);
+        }
         assert!(app.voice_facts("cortana").unwrap().summary.is_some(), "her lines were read");
         assert!(has(h, "###voice-step-listen"));
         assert!(has(h, "###voice-step-teach"), "what cannot be done yet is there, with why");
