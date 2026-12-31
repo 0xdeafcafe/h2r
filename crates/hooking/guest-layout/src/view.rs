@@ -496,6 +496,7 @@ pub mod objects {
 
     pub const BIPED: u8 = ObjectType::Biped as u8;
     pub const VEHICLE: u8 = ObjectType::Vehicle as u8;
+    pub const PROJECTILE: u8 = ObjectType::Projectile as u8;
     pub const WEAPON: u8 = ObjectType::Weapon as u8;
 
     /// The first seat's label (string ID), for `UNIT_ENTER_VEHICLE`.

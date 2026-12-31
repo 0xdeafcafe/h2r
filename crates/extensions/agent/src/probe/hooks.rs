@@ -76,22 +76,22 @@ fn collision(m: &dyn GuestMemory, at: u32, projectile: u32) -> Result<Value, Mem
     )
 }
 
-/// Where the barrel fire's frame starts, from the velocity its first
-/// projectile step is handed: the copy lies under the launch's return address
-/// (`sim_objects::weapon_fire::shots::barrel_projectile`).
-const FRAME_FROM_VELOCITY: u32 = 0x10;
+/// The placement a barrel fire makes its projectile from, in its frame
+/// (`sim_objects::weapon_fire::barrel::PLACEMENT`).
+const PLACEMENT_IN_FRAME: u32 = 0x104;
 
-/// A projectile's first step, inside the barrel fire that launched it. A
-/// later step comes from the projectile's own update, which has no such frame.
+/// An object about to be made: a projectile when the placement lies in the
+/// frame of the weapon's own barrel fire. Its datum and definition come after
+/// ([`launched`]).
 fn projectile(o: &Obs, c: &mut Capture) -> Result<(), MemFault> {
-    let (Some(made), Some(velocity)) = (o.arg_u32("object"), o.arg_u32("velocity")) else {
+    let Some(placement) = o.arg_u32("placement") else {
         return Ok(());
     };
     let guard = o.guest();
     let m: &dyn GuestMemory = &*guard;
     // The barrel fire routine's arguments and live projectile-loop locals.
-    let frame = velocity.wrapping_add(FRAME_FROM_VELOCITY);
-    if m.u32(frame.wrapping_add(0x1eac)).ok() != c.weapon || m.u32(frame + 0x5c)? != made {
+    let frame = placement.wrapping_sub(PLACEMENT_IN_FRAME);
+    if m.u32(frame.wrapping_add(0x1eac)).ok() != c.weapon {
         return Ok(());
     }
     let Some(shot) = c.shots.last_mut() else {
@@ -103,9 +103,6 @@ fn projectile(o: &Obs, c: &mut Capture) -> Result<(), MemFault> {
     let angle = direction_angle(before, after);
     let error = m.f32(frame + 0x54)?;
     let bloom = m.f32(m.u32(frame + 0x34)? + 0x1c)?;
-    let tag = objects::get(m, DatumHandle(made))?
-        .map(|(_, body)| m.u32(body.addr))
-        .transpose()?;
     if angle.is_none() || !error.is_finite() || !bloom.is_finite() {
         c.error = Some("invalid projectile direction or error".into());
         return Ok(());
@@ -113,7 +110,33 @@ fn projectile(o: &Obs, c: &mut Capture) -> Result<(), MemFault> {
     let pellets = shot["projectiles"]
         .as_array_mut()
         .expect("shot owns an array");
-    pellets.push(json!({"datum":made,"definition":tag,"bloom":bloom,"cone":error,"angle":angle,"direction":after}));
+    pellets.push(json!({"datum":null,"definition":null,"bloom":bloom,"cone":error,"angle":angle,"direction":after}));
+    Ok(())
+}
+
+/// The object just made: the projectile [`projectile`] listed, which is
+/// dropped when the game refused to make it.
+fn launched(o: &Obs, c: &mut Capture) -> Result<(), MemFault> {
+    let made = o.cpu.eax;
+    let Some(pellets) = c.shots.last_mut().and_then(|shot| shot["projectiles"].as_array_mut()) else {
+        return Ok(());
+    };
+    let Some(last) = pellets.last_mut().filter(|p| p["datum"].is_null()) else {
+        return Ok(());
+    };
+    let guard = o.guest();
+    let m: &dyn GuestMemory = &*guard;
+    let body = match objects::get(m, DatumHandle(made))? {
+        Some((objects::PROJECTILE, body)) => body,
+        // What the projectile itself carries is made inside its own making.
+        Some(_) => return Ok(()),
+        None => {
+            pellets.pop();
+            return Ok(());
+        }
+    };
+    last["datum"] = json!(made);
+    last["definition"] = json!(m.u32(body.addr)?);
     Ok(())
 }
 
@@ -159,7 +182,7 @@ impl Feature for Probes {
             });
         let active = self.active.clone();
         b.raw().observe_before(
-            &points::PROJECTILE_STEP,
+            &points::CREATURE_PROBE_OBJECT_NEW,
             "capture launched projectile",
             move |o| {
                 let Some(c) = lock(&active).upgrade() else {
@@ -170,6 +193,21 @@ impl Feature for Probes {
                     && let Err(e) = projectile(o, &mut c)
                 {
                     c.error = Some(format!("projectile read at {:#x}", e.addr));
+                }
+            },
+        );
+        let active = self.active.clone();
+        b.raw().observe_after(
+            &points::CREATURE_PROBE_OBJECT_NEW,
+            "name the launched projectile",
+            move |o| {
+                if let Some(c) = lock(&active).upgrade() {
+                    let mut c = lock(&c);
+                    if c.weapon.is_some()
+                        && let Err(e) = launched(o, &mut c)
+                    {
+                        c.error = Some(format!("projectile read at {:#x}", e.addr));
+                    }
                 }
             },
         );

@@ -196,6 +196,9 @@ impl Weapon<'_> {
                 json!({"player":format!("player.{}",self.index),"pos":start}),
             );
         }
+        if self.name.contains(r"\melee\") {
+            return Ok(());
+        }
         run.wait_ticks(20).ok();
         let key = self.key("fire");
         let capture = run.call(
