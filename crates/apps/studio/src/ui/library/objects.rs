@@ -490,6 +490,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                 let object = branch.is_some();
                 let parsed = object.then(|| Address::parse(address).ok()).flatten();
                 let icon = parsed.as_ref().and_then(|a| picture(app, gpu, pictures, a, local.is_some(), false));
+                // The game's own glyph is clearer at a row's size than its model.
+                let glyph = parsed.as_ref().and_then(|_| crate::ui::kit::weapon_mark::at(address));
                 let (_, mark) = edit_mark(app, local, st.package_mark(address));
                 let shipped = st.shipped_by(address).filter(|_| mark.is_none());
                 let code = group_code(&tag.group);
@@ -506,7 +508,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                 let details = if entry.settings.is_some() { kinds::file_name(leaf(tag), code) } else { String::new() };
                 let hit = Row::new(&id, &name)
                     .icon(entry.icon.or_else(|| entry.settings.map(kind_icon)).unwrap_or_else(|| class::icon(code)))
-                    .cutout(icon)
+                    .cutout(icon.filter(|_| glyph.is_none()))
+                    .mark_in(glyph, crate::ui::kit::weapon_mark::NARROW)
                     .note(&note)
                     .does(&details)
                     .tree(entry.depth, open(i))
