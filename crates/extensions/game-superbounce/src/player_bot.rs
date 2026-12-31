@@ -158,6 +158,8 @@ pub struct View {
     pub campaign: bool,
     /// The seat's unit's position; `None` with no living unit.
     pub position: Option<route::Position>,
+    /// The way it aims.
+    pub aim: Option<[f32; 3]>,
 }
 
 /// The name a seat with none plays under.
@@ -200,10 +202,9 @@ pub fn view(m: &dyn GuestMemory, port: u32) -> Result<Option<View>, String> {
             let map = crate::health::loaded_nav_key(m)
                 .ok()
                 .filter(|n| !n.is_empty());
-            let position = agent::sim::state::unit(m, player)
-                .ok()
-                .flatten()
-                .and_then(|body| {
+            let body = agent::sim::state::unit(m, player).ok().flatten();
+            let aim = body.as_ref().and_then(|b| guest_layout::Unit::at(b.addr).desired_aim(m).ok());
+            let position = body.and_then(|body| {
                     let origin = body.position(m).ok()?;
                     let centre = guest_layout::Object::at(body.addr).bound_center(m).ok()?;
                     origin
@@ -219,6 +220,7 @@ pub fn view(m: &dyn GuestMemory, port: u32) -> Result<Option<View>, String> {
                 map,
                 campaign,
                 position,
+                aim: aim.filter(|a| a.iter().all(|v| v.is_finite())),
             }))
         }
         Ok(None) | Err(_) => Ok(None),
@@ -403,6 +405,7 @@ impl Seat {
             }
         }
         let mut press = false;
+        let mut hands = None;
         if v.campaign
             && let Some(play) = &mut self.journey
         {
@@ -425,6 +428,7 @@ impl Seat {
                 source.replan();
             }
             press = act.press;
+            hands = Some(play);
         }
         let host = source.pad(&Frame {
             frame: self.frame,
@@ -435,6 +439,9 @@ impl Seat {
         self.pad = host.to_gamepad(&Default::default(), false);
         if press {
             self.pad.analog[input::gamepad::AnalogButton::X as usize] = u8::MAX;
+        }
+        if let Some(play) = hands {
+            play.hands(v, m, &mut self.pad);
         }
         self.driving = true;
         self.pad
@@ -932,6 +939,7 @@ fn running_route(b: &Books) -> bool {
         .is_some_and(|r| !r.done())
 }
 
+mod asks;
 mod journey;
 pub mod route;
 

@@ -17,6 +17,7 @@ use guest_layout::object::ObjectType;
 use guest_layout::view::objects;
 
 use super::View;
+use super::asks::{self, Hands};
 
 /// Ticks between looks at the things round it; its own place is read each
 /// tick.
@@ -99,6 +100,8 @@ pub(super) struct Play {
     /// The markers the scripts turned on, and the call read up to.
     markers: Vec<Thing>,
     calls: u64,
+    /// What the scripts ask of the controls.
+    hands: Hands,
     /// What couldn't be read, for the status.
     fault: Option<String>,
 }
@@ -117,6 +120,7 @@ impl Play {
             height: 0.0,
             markers: Vec::new(),
             calls: 0,
+            hands: Hands::default(),
             fault: None,
         }
     }
@@ -169,6 +173,17 @@ impl Play {
             None => Some(Order::Hold(self.sight.at, 0.5)),
         };
         (order, act)
+    }
+
+    /// Does what a script asks of the controls, over what the brain holds.
+    pub(super) fn hands(&mut self, v: &View, m: &dyn GuestMemory, pad: &mut input::gamepad::Gamepad) {
+        let (Some(p), Some(aim)) = (&v.position, v.aim) else { return };
+        if self.sight.cinematic || !self.hands.busy() {
+            return;
+        }
+        let flags = self.places.as_ref().map_or(&[][..], |p| &p.flags);
+        let flag = |name: &str| flags.iter().find(|(n, _)| n == name).map(|(_, at)| *at);
+        self.hands.put(v.tick, p.origin, aim, pad, |name| asks::object(m, name).or_else(|| flag(name)));
     }
 
     fn look(&mut self, v: &View, m: &dyn GuestMemory) -> Result<(), String> {
@@ -278,6 +293,7 @@ impl Play {
         let rests: Vec<Rest> = campaign_route::waits::now().unwrap_or_default();
         self.sight.waits.clear();
         self.sight.hints.clear();
+        let mut wanted = Vec::new();
         for rest in rests {
             for &t in &rest.triggers {
                 let Some(places) = &self.places else { break };
@@ -293,9 +309,13 @@ impl Play {
                 }
             }
             if rest.rest == "sleep_until" {
+                if self.hints {
+                    wanted.extend(asks::of_wait(&rest.expression).into_iter().filter(|a| !wanted.contains(a)).collect::<Vec<_>>());
+                }
                 self.sight.waits.push(format!("{}: {}", rest.script, rest.expression));
             }
         }
+        self.hands.asked(wanted);
         // Waits on the player come first: they say most when it is stuck.
         self.sight.waits.sort_by_key(|w| !w.contains("volume_test"));
     }

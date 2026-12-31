@@ -549,7 +549,8 @@ impl Journey {
                     .any(|&d| apart(ground.middle(c), d) <= THRESHOLD)
         });
         let mut best: Option<(f32, Kind, String, Vec3, Vec3, bool)> = None;
-        // `worth` against the way there: a unit of walking costs a quarter.
+        // `worth` against the way there. A place the level names is worth
+        // walking across it for. Ground is taken as it comes.
         let mut offer = |kind: Kind, name: &str, at: Vec3, worth: f32, draws: bool| {
             let tries = self
                 .tries
@@ -574,7 +575,8 @@ impl Journey {
                 },
                 None => return,
             };
-            let score = worth - 0.25 * way - 30.0 * (tries.failed + tries.done) as f32;
+            let step = if matches!(kind, Kind::NavPoint | Kind::Hint) { 0.05 } else { 0.25 };
+            let score = worth - step * way - 30.0 * (tries.failed + tries.done) as f32;
             if best.as_ref().is_none_or(|b| score > b.0) {
                 best = Some((score, kind, name.to_owned(), at, goal, short));
             }

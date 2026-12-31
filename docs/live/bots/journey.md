@@ -19,8 +19,8 @@ The Clanker's own brain ([bots.md](bots.md)) walks, fights and drives.
 
 ## What it weighs
 
-An aim's worth less a quarter for each unit of walking, and less 30 for each
-time it was tried.
+An aim is worth less a quarter for each unit of walking, or a twentieth to a
+marker or a script's place, and less 30 for each time it was tried.
 
 | Aim | Worth | From |
 |---|---|---|
@@ -34,6 +34,22 @@ time it was tried.
 With none of these worth anything it goes for the nearest enemy, gets out of
 its vehicle, or stands by a shut door for 40 seconds. On a lift that moves
 it stands still.
+
+## What a script asks for
+
+Some waits want the controls and not a place: Pillar of Autumn holds the
+player until they look left and right, then at each lit panel. With hints on,
+the hands do what the waits name, one thing at a time over whatever the brain
+holds (`crates/extensions/game-superbounce/src/player_bot/asks.rs`).
+
+| In the wait | The hands |
+|---|---|
+| `player_action_test_look_relative_*` | the right stick, that way |
+| `player_action_test_move_relative_all_directions` | the left stick, forward and back |
+| `player_action_test_jump`, `_accept`, `_cancel`, `_action`, `_zoom`, `_primary_trigger`, `_grenade_trigger` | that button |
+| `objects_can_see_object`, `objects_can_see_flag` | turn to it |
+
+A test under a `not` is left alone.
 
 ## When it is stuck
 
