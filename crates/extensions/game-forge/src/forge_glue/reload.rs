@@ -171,6 +171,12 @@ pub trait Ticket: Send {
 
 /// The reload of the running map onto a copy.
 pub trait Reloader: Send {
+    /// Whether a reload can be asked for in this tick; asked again in the
+    /// next when not.
+    fn ready(&mut self) -> bool {
+        true
+    }
+
     fn request(
         &mut self,
         m: &dyn guest_layout::GuestMemory,
@@ -198,6 +204,10 @@ pub(super) fn host(calls: &agent::sim::calls::Shared) -> Option<Box<dyn Reloader
 
 /// The reload `map.reload` runs, through the agent's `sim` handle.
 impl Reloader for agent::sim::MapReloader {
+    fn ready(&mut self) -> bool {
+        agent::sim::MapReloader::ready(self)
+    }
+
     fn request(
         &mut self,
         m: &dyn guest_layout::GuestMemory,

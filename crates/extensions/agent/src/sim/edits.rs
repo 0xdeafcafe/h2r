@@ -111,6 +111,21 @@ pub struct MapReloader {
 }
 
 impl MapReloader {
+    /// Whether [`Self::reload`] can run. The first edit adopts the game,
+    /// which takes the guest's memory: a caller inside a tick holds it, so
+    /// the adoption is asked for here and made between two slices
+    /// ([`SimHandle::adopt_if_asked`]).
+    pub fn ready(&self) -> bool {
+        let Some(mut sim) = self.sim.free() else {
+            return false;
+        };
+        if sim.adopt_editor.is_none() || sim.adopt_refused.is_some() {
+            return true;
+        }
+        sim.adopt_asked = true;
+        false
+    }
+
     /// Reload the running map onto the play copy at `file`. `m` is the
     /// guest at the caller's tick: the session must take host writes, and
     /// the map, the simulation and the session must be the same when the
@@ -118,6 +133,10 @@ impl MapReloader {
     /// `map.reload`'s.
     pub fn reload(&self, m: &dyn GuestMemory, file: &Path) -> Result<MapReload, String> {
         let mut sim = self.sim.lock();
+        if sim.adopt_editor.is_some() {
+            let why = sim.adopt_refused.take();
+            return Err(why.unwrap_or_else(|| "the game is not ready to load an edited map".into()));
+        }
         let q = sim.calls().map_err(|e| e.message)?;
         let session = read_session(&sim.probe, m);
         session.kind.writes().map_err(str::to_owned)?;
@@ -270,6 +289,17 @@ impl SimHandle {
             agent.editor_adopted(queue.clone());
             Ok(())
         }));
+    }
+
+    /// The adoption a caller inside a tick asked for. The host calls it
+    /// between slices, with no lock of the guest held.
+    pub fn adopt_if_asked(&self) {
+        let Some(mut sim) = self.free() else {
+            return;
+        };
+        if std::mem::take(&mut sim.adopt_asked) {
+            sim.adopt_refused = sim.adopt_editor().err().map(|e| e.message);
+        }
     }
 
     /// Where this host can bind an editor play copy on the next map load.
@@ -788,6 +818,8 @@ mod tests {
             map_rebind: None,
             level_refresh: None,
             adopt_editor: None,
+            adopt_asked: false,
+            adopt_refused: None,
             tags: None,
             marks: Default::default(),
             overhead: None,

@@ -536,7 +536,10 @@ impl Driver {
                 None => {}
             }
             // A play copy built: reload the map onto it.
-            if let Some(copy) = e.take_copy() {
+            if e.has_copy()
+                && self.reloader.as_mut().is_none_or(|r| r.ready())
+                && let Some(copy) = e.take_copy()
+            {
                 let request = match self.reloader.as_mut() {
                     Some(reloader) => reloader.request(m, &copy.file),
                     None => Err(reload::NO_RELOAD.into()),

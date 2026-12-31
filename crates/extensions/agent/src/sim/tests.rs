@@ -1508,6 +1508,33 @@ fn only_an_authorized_world_write_adopts_the_game() {
 }
 
 #[test]
+fn a_reload_asked_inside_a_tick_waits_for_the_adoption_between_slices() {
+    let (h, _q, sim) = with_calls_and_sim();
+    let installs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = installs.clone();
+    sim.on_first_edit(&h.agent, move |_| {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    });
+    let reloader = sim.map_reloader(&h.agent);
+    let made = || installs.load(std::sync::atomic::Ordering::Relaxed);
+    sim.adopt_if_asked();
+    assert_eq!(made(), 0, "nothing asked for it");
+    assert!(!reloader.ready());
+    assert_eq!(made(), 0, "the tick holds the guest's memory");
+    sim.adopt_if_asked();
+    assert_eq!(made(), 1);
+    assert!(reloader.ready());
+    // A game that cannot be adopted says why, and the tick does not wait.
+    sim.on_first_edit(&h.agent, |_| Err("no room".into()));
+    assert!(!reloader.ready());
+    sim.adopt_if_asked();
+    assert!(reloader.ready());
+    let file = std::path::Path::new("/copy.map");
+    assert_eq!(reloader.reload(&game(), file).err().as_deref(), Some("no room"));
+}
+
+#[test]
 fn input_logs_and_editor_reloads_exclude_each_other() {
     let (_, q) = with_calls();
     let mut input = crate::Input::default();
