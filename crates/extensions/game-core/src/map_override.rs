@@ -1103,7 +1103,13 @@ pub mod tests {
         sources.activated(&guest);
         publish();
         assert_eq!(seen.lock().unwrap().len(), 1);
+        // A start that opened the replacement has nothing to load again.
+        #[cfg(feature = "gpu")]
+        let generation = render_bridge::native_map_work::generation();
+        sources.starting(&guest);
         sources.activated(&guest);
+        #[cfg(feature = "gpu")]
+        assert_eq!(render_bridge::native_map_work::generation(), generation);
         let events = seen.lock().unwrap();
         assert_eq!(events.len(), 2);
         assert!(events[0].is_some() && events[0] != events[1]);

@@ -93,6 +93,8 @@ pub struct EditorSources {
     mount: Weak<Mutex<vfs::Vfs>>,
     binding: vfs::MapRebind,
     last: Mutex<Option<std::path::PathBuf>>,
+    /// The replacement the running start opened ([`Self::starting`]).
+    started: Mutex<Option<std::path::PathBuf>>,
     observers: Mutex<Vec<MapChange>>,
 }
 
@@ -102,12 +104,35 @@ impl EditorSources {
             mount: Arc::downgrade(mount),
             binding,
             last: Mutex::default(),
+            started: Mutex::default(),
             observers: Mutex::default(),
         }
     }
 
     pub fn on_change(&self, f: impl Fn(Option<&vfs::HostFile>) + Send + Sync + 'static) {
         self.observers.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(f));
+    }
+
+    /// The file of the map the guest has loaded, when an editor put it there.
+    fn replacement(&self, path: Option<&str>) -> Option<vfs::HostFile> {
+        self.mount.upgrade()?.lock().ok()?.host_file(path?)
+            .filter(|file| file.generation.is_some())
+    }
+
+    /// The guest starts the map it has loaded: the native jobs of the start
+    /// open that file. The start waits for them (`render_bridge::map_load`),
+    /// so [`Self::activated`], which follows it, is too late to say so.
+    pub fn starting(&self, guest: &dyn GuestMemory) {
+        if !self.binding.has_ever_bound() {
+            return;
+        }
+        let path = crate::map_slots::active_file(&crate::layout_glue::ReadGm(guest));
+        let file = self.replacement(path.as_deref());
+        #[cfg(feature = "gpu")]
+        if let Ok(name) = crate::health::loaded_map_name(guest) {
+            crate::native_map::set_active_source(&name, path, file.clone());
+        }
+        *self.started.lock().unwrap_or_else(|e| e.into_inner()) = file.map(|file| file.path);
     }
 
     pub fn activated(&self, guest: &dyn GuestMemory) {
@@ -123,9 +148,7 @@ impl EditorSources {
             return;
         }
         let path = crate::map_slots::active_file(&crate::layout_glue::ReadGm(guest));
-        let file = path.as_deref()
-            .and_then(|path| self.mount.upgrade()?.lock().ok()?.host_file(path))
-            .filter(|file| file.generation.is_some());
+        let file = self.replacement(path.as_deref());
         #[cfg(feature = "gpu")]
         if let Ok(name) = crate::health::loaded_map_name(guest) {
             crate::native_map::set_active_source(&name, path, file.clone());
@@ -137,9 +160,11 @@ impl EditorSources {
         *last = file.as_ref().map(|file| file.path.clone());
         drop(last);
         // GAME_ACTIVATE already ran. Retry native jobs that stood down while
-        // the DVD had the replacement but this full start had not returned.
+        // the DVD had the replacement and the start did not open it.
         #[cfg(feature = "gpu")]
-        render_bridge::native_map_work::reset();
+        if *self.started.lock().unwrap_or_else(|e| e.into_inner()) != file.as_ref().map(|file| file.path.clone()) {
+            render_bridge::native_map_work::reset();
+        }
         for notify in self.observers.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             notify(file.as_ref());
         }
@@ -170,8 +195,9 @@ pub fn publish_tags(vfs: &Mutex<vfs::Vfs>, m: &dyn GuestMemory) {
 }
 
 /// The game-start observer that publishes the loaded map's name, and its
-/// tag paths when it is given the VFS.
-pub struct LoadedMap(pub Option<Arc<Mutex<vfs::Vfs>>>);
+/// tag paths when it is given the VFS, and the editor's replacement of the
+/// map as the file it is read from.
+pub struct LoadedMap(pub Option<Arc<Mutex<vfs::Vfs>>>, pub Option<Arc<EditorSources>>);
 
 impl Feature for LoadedMap {
     fn manifest(&self) -> Manifest {
@@ -193,10 +219,14 @@ impl Feature for LoadedMap {
         // opens the map ahead of the activation's return.
         let vfs = self.0.clone();
         let restored = self.0.clone();
+        let (editor, editor_restored) = (self.1.clone(), self.1.clone());
         b.raw()
             .before(&hooks::points::GAME_ACTIVATE, "publish the loaded map's file", move |c| {
                 let rt = std::sync::Arc::clone(c.ctx.runtime());
                 publish_file(&*rt.memory());
+                if let Some(editor) = &editor {
+                    editor.starting(&*rt.memory());
+                }
                 // The rules runtime's start, after this class, reads the
                 // tag paths.
                 if let Some(vfs) = &vfs {
@@ -221,6 +251,9 @@ impl Feature for LoadedMap {
         b.snapshot(SnapshotPolicy::section(Vec::new, move |_, rt| {
             // As at a start: the file, its tags, then what reads them.
             publish_file(&*rt.memory());
+            if let Some(editor) = &editor_restored {
+                editor.starting(&*rt.memory());
+            }
             if let Some(vfs) = &restored {
                 publish_tags(vfs, &*rt.memory());
             }

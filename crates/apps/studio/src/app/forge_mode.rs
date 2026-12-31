@@ -517,8 +517,26 @@ impl App {
             return Vec::new();
         };
         let mut brings = Vec::new();
-        for thing in things(&open.doc).iter().filter(|t| !t.removed) {
-            for op in thing.fields.iter().filter_map(|(_, value)| palette_op(s, thing.block, value)) {
+        // The game goes through every op, a thing placed and deleted too.
+        let mut added = std::collections::HashMap::new();
+        for op in &open.doc.ops {
+            let (block, writes) = match &op.edit {
+                Edit::Placement(Placement::Add { block, fields, .. }) => {
+                    added.insert(op.id, *block);
+                    (*block, fields.as_slice())
+                }
+                Edit::Placement(Placement::Set { block, write, .. }) => (*block, std::slice::from_ref(write)),
+                Edit::Entry(forge_doc::EntryOp::Set { target, write }) => {
+                    let block = match target.identity() {
+                        Endpoint::Base { block, .. } => Some(block),
+                        Endpoint::Added(id) => added.get(&id).copied(),
+                    };
+                    let Some(block) = block else { continue };
+                    (block, std::slice::from_ref(write))
+                }
+                _ => continue,
+            };
+            for op in writes.iter().filter_map(|write| palette_op(s, block, &write.value)) {
                 if !brings.contains(&op) {
                     brings.push(op);
                 }
